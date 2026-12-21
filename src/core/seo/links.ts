@@ -5,6 +5,8 @@ import { findPost, permalink, type Post } from '../posts.ts';
 import { resolve } from '../query.ts';
 import { findRedirect } from '../redirects.ts';
 import { contentTypes } from '../types.ts';
+import { canEdit } from '../access.ts';
+import type { User } from '../users.ts';
 import { plain } from '../util.ts';
 import { fold, meaning, sameWord, words } from './words.ts';
 
@@ -13,14 +15,17 @@ export interface LinkRow { post_id: number; target_id: number | null; url: strin
 const LISTS = ['front', 'home', 'archive', 'term', 'author', 'date', 'search'];
 
 /** Finds out what an own address shows; `broken` when nothing is there. */
-async function follow(address: string): Promise<{ id: number | null; broken: boolean }> {
+async function follow(address: string, hops = 0): Promise<{ id: number | null; broken: boolean }> {
   const url = new URL(address, siteAddress());
+  // Rules come first, as they do for visitors.
+  const rule = /^\/(uploads|admin|api|pressa)(\/|$)/.test(url.pathname) ? null : await findRedirect(url.pathname);
+  if (rule) return rule.rule.code === 410 || hops > 4 ? { id: null, broken: true } : rule.location.startsWith('/') ? follow(rule.location, hops + 1) : { id: null, broken: false };
   if (/^\/(uploads|admin|api|pressa|feed|sitemap\.xml|robots\.txt|llms\.txt)(\/|$)/.test(url.pathname)) return { id: null, broken: url.pathname.startsWith('/uploads/') && !(await get('SELECT 1 AS found FROM {media} WHERE file = ?', decodeURIComponent(url.pathname.slice(9)))) };
   return withLanguage(splitPath(url.pathname).language, true, async () => {
     const query = await resolve(url);
     if (query.post) return { id: query.post.id, broken: false };
     if (LISTS.includes(query.kind)) return { id: null, broken: false };
-    return { id: null, broken: !query.redirect && !(await findRedirect(url.pathname)) };
+    return query.redirect && hops < 5 ? follow(query.redirect, hops + 1) : { id: null, broken: true };
   });
 }
 export async function indexLinks(post: Post): Promise<void> {
@@ -95,10 +100,10 @@ export async function suggestLinks(post: { id: number; language: string }, html:
   }
   return result;
 }
-/** How many other entries aim at the same phrase, and which. */
-export async function phraseUsers(phrase: string, id: number): Promise<{ id: number; type: string; title: string }[]> {
+/** Other entries that aim at the same phrase. An account learns only about those that are public or that it may edit. */
+export async function phraseUsers(phrase: string, id: number, user?: User): Promise<{ id: number; type: string; title: string }[]> {
   const wanted = fold(phrase.trim());
   if (!wanted) return [];
-  const rows = await all("SELECT p.id, p.type, p.title, m.value FROM {post_meta} m JOIN {posts} p ON p.id = m.post_id AND p.status != 'trash' WHERE m.name = 'seo_focus' AND m.post_id != ?", id);
-  return rows.filter((row) => { try { return fold(String(JSON.parse(row.value)).trim()) === wanted; } catch { return false; } }).map(({ id: other, type, title }) => ({ id: other, type, title }));
+  const rows = await all("SELECT p.*, m.value AS phrase FROM {post_meta} m JOIN {posts} p ON p.id = m.post_id AND p.status != 'trash' WHERE m.name = 'seo_focus' AND m.post_id != ?", id);
+  return rows.filter((row) => { try { return fold(String(JSON.parse(row.phrase)).trim()) === wanted; } catch { return false; } }).filter((row) => !user || (row.status === 'publish' && !row.password) || canEdit(user, row as Post)).map(({ id: other, type, title }) => ({ id: other, type, title }));
 }

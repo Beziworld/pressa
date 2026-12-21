@@ -33,8 +33,10 @@ export const isPatch = (candidate: string, current = VERSION): boolean => isNewe
 
 export const updateState = (): UpdateState => option<UpdateState>('update_state', { checked: '', error: '', release: null });
 export const availableUpdate = (): Release | null => { const { release } = updateState(); return release && isNewer(release.version) ? release : null; };
-/** Only the package for hosting replaces its own files; other installations are updated with git. */
-export const canInstall = (): boolean => !!home() && existsSync(path.join(home(), 'version.json')) && process.platform !== 'win32';
+/** Whether this is the package for hosting; other installations are updated with git. */
+export const isPackage = (): boolean => !!home() && existsSync(path.join(home(), 'version.json'));
+/** Windows keeps the files of a running program locked, so there the package is replaced by hand. */
+export const canInstall = (): boolean => isPackage() && process.platform !== 'win32';
 const home = (): string => process.env.PRESSA_HOME ?? '';
 
 async function fetchFile(url: string, limit: number): Promise<Buffer> {
@@ -76,7 +78,7 @@ export const isAuthentic = (archive: Buffer, signature: string, key = KEY): bool
 export async function installUpdate(): Promise<string> {
   const release = availableUpdate();
   if (!release) throw new Error('Pressa jest aktualna.');
-  if (!canInstall()) throw new Error('Ta instalacja aktualizuje się przez git.');
+  if (!canInstall()) throw new Error(isPackage() ? 'Na Windows zatrzymaj Pressę i rozpakuj nową paczkę na obecne pliki.' : 'Ta instalacja aktualizuje się przez git.');
   if (!release.archive || !release.signature) throw new Error('Wydanie nie zawiera paczki do aktualizacji.');
   const lock = path.join(home(), 'updating');
   rmSync(path.join(home(), 'next'), { recursive: true, force: true });

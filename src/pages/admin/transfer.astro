@@ -13,6 +13,7 @@ import { isTest, markAsTest, setOption } from '@/core/options';
 import { exportContent, importContent, keepUpload, planImport, takeUpload, type PlanItem } from '@/core/transfer';
 import { contentTypes } from '@/core/types';
 import { can } from '@/core/users';
+import { formFiles } from '@/core/util';
 
 const user = Astro.locals.user!;
 // Settings carry roles and plugins, so only somebody who may do everything can replace them.
@@ -22,7 +23,7 @@ let changes: Change[] | null = null;
 let plan: PlanItem[] | null = null;
 let token = '';
 const download = (data: Buffer, name: string): Response => new Response(new Uint8Array(data), { headers: { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'private, no-store' } });
-const uploaded = async (form: FormData): Promise<File[]> => { const files = form.getAll('files').filter((item): item is File => item instanceof File && item.size > 0); if (!files.length) throw new Error('Wybierz plik.'); return files; };
+const uploaded = async (form: FormData): Promise<File[]> => { const files = formFiles(form, 'files'); if (!files.length) throw new Error('Wybierz plik.'); return files; };
 async function readConfig(files: File[]): Promise<ConfigFiles> {
   const parts = await Promise.all(files.map(async (item) => {
     const data = Buffer.from(await item.arrayBuffer());
@@ -96,7 +97,7 @@ const short = (value: string) => (value.length > 140 ? `${value.slice(0, 140)}�
       </div><div class="form-foot"><button class="primary" name="_action" value="content-export">{t('Pobierz paczkę')}</button></div></form>
     <form method="post" enctype="multipart/form-data" class="panel"><h2>{t('Wczytaj treści')}</h2><p class="muted" style="margin-bottom:14px">{t('Najpierw pokażemy, co się zmieni. Treści zmienione w obu miejscach zostaną nietknięte, dopóki nie zdecydujesz inaczej.')}</p><input type="file" name="files" accept=".gz" required aria-label={t('Paczka z treściami')} /><div class="form-foot"><button name="_action" value="content-plan">{t('Pokaż zawartość')}</button></div></form>
     <form method="post" class="panel"><h2>{t('Pobierz ustawienia')}</h2><p class="muted">{t('Ustawienia, menu, widgety, typy treści, role, przekierowania, wtyczki i wygląd jako pliki JSON, które można trzymać w git. Haseł i kluczy w nich nie ma.')}</p><div class="form-foot"><button class="primary" name="_action" value="config-export">{t('Pobierz pliki')}</button></div></form>
-    <form method="post" enctype="multipart/form-data" class="panel"><h2>{t('Wczytaj ustawienia')}</h2><p class="muted" style="margin-bottom:14px">{t('Całe archiwum albo pojedyncze pliki JSON. Zanim cokolwiek zapiszemy, zobaczysz listę zmian.')}</p><input type="file" name="files" accept=".gz,.json" multiple required aria-label={t('Pliki ustawień')} /><div class="form-foot"><button name="_action" value="config-compare">{t('Pokaż zmiany')}</button></div></form>
+    <form method="post" enctype="multipart/form-data" class="panel"><h2>{t('Wczytaj ustawienia')}</h2><p class="muted" style="margin-bottom:14px">{t('Całe archiwum albo pojedyncze pliki JSON. Zanim cokolwiek zapiszemy, zobaczysz listę zmian.')}</p><input type="file" name="files[]" accept=".gz,.json" multiple required aria-label={t('Pliki ustawień')} /><div class="form-foot"><button name="_action" value="config-compare">{t('Pokaż zmiany')}</button></div></form>
     <form method="post" class="panel"><h2>{t('Środowisko')}</h2>
       {isTest() ? <><p class="muted">{t('Ta instalacja służy do testów: jest ukryta przed wyszukiwarkami, a poczta wychodzi tylko do osób z kontem.')}</p><div class="form-foot"><button name="_action" value="live" data-confirm-text={t('Zmienić tę kopię w witrynę dla odwiedzających? Poczta zacznie wychodzić do wszystkich.')}>{t('Zmień w witrynę publiczną')}</button></div></>
         : <><p class="muted">{t('Kopię do testów utworzy polecenie')} <code>npm run pressa clone</code>. {t('Możesz też wczytać kopię zapasową w drugiej instalacji i oznaczyć ją jako testową.')}</p><div class="form-foot"><button class="danger" name="_action" value="test" data-confirm-text={t('Oznaczyć tę instalację jako testową? Zniknie z wyszukiwarek, przestanie pisać do klientów, a jej klucze API zostaną usunięte.')}>{t('Oznacz jako testową')}</button></div></>}

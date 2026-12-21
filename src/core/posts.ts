@@ -99,6 +99,8 @@ export async function savePost(data: PostInput, id?: number, actor?: number): Pr
     password: input.password === undefined ? (previous?.password ?? null) : input.password || null,
     template: input.template === undefined ? (previous?.template ?? null) : input.template || null, updated_at: now(),
   };
+  // The address may depend on categories, which change below, so it is noted while it is still the old one.
+  const address = previous?.status === 'publish' ? await permalink(previous) : undefined;
   const saved = await transaction(async () => {
     if (previous && definition.supports.includes('revisions')) await addRevision(previous, actor);
     const postId = id ?? (await insert('posts', { ...values, created_at: now() }));
@@ -109,10 +111,14 @@ export async function savePost(data: PostInput, id?: number, actor?: number): Pr
     if (previous?.status === 'publish' && previous.slug !== values.slug) await setMeta(postId, '_old_slugs', [...new Set([...(await field<string[]>('_old_slugs', postId, [])), previous.slug])]);
     return (await findPost(postId))!;
   });
+  if (address) { former.set(saved.id, address); if (former.size > 500) former.delete(former.keys().next().value!); }
   await doAction('post.saved', saved, previous);
   if (saved.status === 'publish' && previous?.status !== 'publish') await doAction('post.published', saved);
   return saved;
 }
+const former = new Map<number, string>();
+/** Address an entry had right before its last save in this process. */
+export const addressBefore = (id: number): string | undefined => former.get(id);
 async function validParent(parent: number | null, id?: number): Promise<number | null> {
   let node = await findPost(parent);
   if (!node) return null;

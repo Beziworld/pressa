@@ -18,7 +18,7 @@ A monthly limit of characters stops the spending, and the settings screen lists 
 
 ## Files
 
-Interface texts live in `src/lang/{code}.json`. The source language of the code is Polish, and a missing translation falls back to it. English is complete; German covers the public site.
+Interface texts live in `src/lang/{code}.json`. The source language of the code is Polish, and a missing translation falls back to it. English and German are complete.
 
 ```bash
 npm run pressa strings

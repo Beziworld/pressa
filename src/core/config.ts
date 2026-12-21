@@ -122,6 +122,8 @@ const SHAPES: Record<(typeof CONFIG_FILES)[number], (value: any) => boolean> = {
 };
 /** Refuses files that would leave the site in a state the panel could not repair. */
 function checkConfig(files: ConfigFiles): ConfigFiles {
+  // Version 0.4 wrote these into the file; they belong to one installation and are left alone.
+  if (files.settings && typeof files.settings === 'object') files = { ...files, settings: Object.fromEntries(Object.entries(files.settings).filter(([name]) => !['ai_provider', 'ai_url', 'ai_model'].includes(name))) };
   const names = Object.keys(files);
   if (!names.length) throw new Error('Nie znaleziono plików ustawień.');
   for (const name of names) if (!Object.hasOwn(SHAPES, name) || !SHAPES[name as 'settings'](files[name])) throw new Error(t('Plik {name}.json ma nieprawidłową zawartość.', { name: name.slice(0, 60) }));

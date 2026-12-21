@@ -24,7 +24,7 @@ async function valuesFor(post: Post, page = 1): Promise<Record<string, string>> 
   const category = await mainTerm(post);
   return {
     title: post.title, site: own(option('site_title')), tagline: own(option('tagline')), sep: seoSettings().separator, page: page > 1 ? t('strona {page}', { page }) : '', category: category?.name ?? '', author: (await findUser(post.author_id))?.name ?? '',
-    date: formatDate(post.published_at ?? post.created_at), year: String(new Date().getFullYear()), excerpt: await excerpt(post, 26), description: post.excerpt,
+    date: formatDate(post.published_at ?? post.created_at), year: String(new Date().getFullYear()), excerpt: await excerpt(post, 26), description: post.password ? '' : post.excerpt,
   };
 }
 /** Title and descriptions of an entry as search engines and social media see them. */
@@ -34,7 +34,7 @@ export async function postTexts(post: Post, fields: Record<string, any>, page = 
   const home = front ? [settings.home_title || `${values.site} %sep% ${values.tagline}`, settings.home_description] : ['', ''];
   const title = fillTemplate(fields.seo_title || home[0] || settings[`title_${post.type}`] || '%title% %page% %sep% %site%', values);
   const description = post.password ? '' : fillTemplate(fields.seo_description || home[1] || settings[`description_${post.type}`] || '%excerpt%', values).slice(0, 320);
-  return { title, description, socialTitle: fields.seo_social_title ? fillTemplate(fields.seo_social_title, values) : title, socialDescription: fields.seo_social_description ? fillTemplate(fields.seo_social_description, values) : description };
+  return { title, description, socialTitle: fields.seo_social_title ? fillTemplate(fields.seo_social_title, values) : title, socialDescription: fields.seo_social_description && !post.password ? fillTemplate(fields.seo_social_description, values) : description };
 }
 
 export interface Crumb { label: string; url: string }

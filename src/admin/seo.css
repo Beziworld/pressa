@@ -32,5 +32,6 @@
 .seo-used { padding-left: 18px; } .seo-used:empty { display: none; }
 .list .score { display: inline-block; }
 .seo-side { display: grid; grid-template-columns: auto auto; gap: 8px; justify-content: space-between; align-items: center; padding-block: 12px !important; }
+.ed-section.seo-side > .score { justify-self: end; padding: 2px 8px; }
 .seo-side button { justify-content: flex-start; padding: 0; min-height: 26px; }
 .mini { display: inline-block; margin-right: 8px; } .mini .dot { display: block; margin: 0; }

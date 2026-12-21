@@ -263,18 +263,29 @@ const CHANGES = {
   seo: async (connection: Driver): Promise<void> => {
     const read = async (name: string): Promise<any> => json(((await connection.query(named('SELECT value FROM {options} WHERE name = ?'), [name]))[0] as Row | undefined)?.value, undefined);
     const active: string[] | undefined = await read('active_plugins');
-    if (!active) return;
-    const { rules = [], log } = (await read('plugin_redirects')) ?? {};
-    if (active.includes('redirects')) for (const rule of rules as { from?: string; to?: string; code?: string }[]) {
-      const source = `/${String(rule.from ?? '').trim().replace(/^https?:\/\/[^/]+/i, '').replace(/[?#].*$/, '').replace(/^\/+|\/+$/g, '')}`.slice(0, 190);
-      if (source === '/' || !rule.to || (await connection.query(named('SELECT 1 AS found FROM {redirects} WHERE source = ?'), [source])).length) continue;
-      await connection.run(named('INSERT INTO {redirects} (source, target, code, created_at) VALUES (?, ?, ?, ?)'), [source, rule.to.slice(0, 480), rule.code === '302' ? 302 : 301, now()]);
+    // The list of plugins is cleaned last, so a repeated run knows whether the work is done.
+    if (!active?.some((slug) => slug === 'seo' || slug === 'redirects') && !(await read('plugin_seo')) && !(await read('plugin_redirects'))) {
+      if (active && !(await read('seo'))) await connection.run(named("INSERT INTO {options} (name, value) VALUES ('seo', ?)"), [JSON.stringify({ enabled: false, log_missing: false })]);
+      return;
     }
-    const settings = { ...(await read('plugin_seo')), enabled: active.includes('seo'), log_missing: active.includes('redirects') && log !== false };
-    await connection.run(named("DELETE FROM {options} WHERE name IN ('seo', 'plugin_seo', 'plugin_redirects')"), []);
-    await connection.run(named("INSERT INTO {options} (name, value) VALUES ('seo', ?)"), [JSON.stringify(settings)]);
-    await connection.run(named("UPDATE {options} SET value = ? WHERE name = 'active_plugins'"), [JSON.stringify(active.filter((slug) => slug !== 'seo' && slug !== 'redirects'))]);
-    await connection.run(named("DELETE FROM {plugin_records} WHERE plugin = 'redirects'"), []);
+    if (!active) return;
+    const move = async (): Promise<void> => {
+      const { rules = [], log } = (await read('plugin_redirects')) ?? {};
+      if (active.includes('redirects')) for (const rule of rules as { from?: string; to?: string; code?: string }[]) {
+        const source = `/${String(rule.from ?? '').trim().replace(/^https?:\/\/[^/]+/i, '').replace(/[?#].*$/, '').replace(/^\/+|\/+$/g, '')}`.slice(0, 190);
+        // The first matching rule used to win, so one behind a wider rule never had any effect.
+        const shadowed = (rules as { from?: string }[]).slice(0, (rules as unknown[]).indexOf(rule)).some((other) => { const wide = String(other.from ?? '').trim(); const base = `/${wide.replace(/\*$/, '').replace(/^\/+|\/+$/g, '')}`; return wide.endsWith('*') && (base === '/' || source === base || source.startsWith(`${base}/`)); });
+        if (shadowed || !rule.to || (await connection.query(named('SELECT 1 AS found FROM {redirects} WHERE source = ?'), [source])).length) continue;
+        await connection.run(named('INSERT INTO {redirects} (source, target, code, created_at) VALUES (?, ?, ?, ?)'), [source, rule.to.slice(0, 480), rule.code === '302' ? 302 : 301, now()]);
+      }
+      const settings = { ...(await read('plugin_seo')), enabled: active.includes('seo'), log_missing: active.includes('redirects') && log !== false };
+      await connection.run(named("DELETE FROM {options} WHERE name IN ('seo', 'plugin_seo', 'plugin_redirects')"), []);
+      await connection.run(named("INSERT INTO {options} (name, value) VALUES ('seo', ?)"), [JSON.stringify(settings)]);
+      await connection.run(named("UPDATE {options} SET value = ? WHERE name = 'active_plugins'"), [JSON.stringify(active.filter((slug) => slug !== 'seo' && slug !== 'redirects'))]);
+      await connection.run(named("DELETE FROM {plugin_records} WHERE plugin = 'redirects'"), []);
+    };
+    // The definitions of tables are in place by now, so this part is atomic on MySQL as well.
+    await connection.transaction(move);
   },
 };
 

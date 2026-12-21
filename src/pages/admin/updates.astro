@@ -7,7 +7,7 @@ import { record } from '@/core/activity';
 import { readFields, type Field } from '@/core/fields';
 import { option, setOption } from '@/core/options';
 import { formatDate } from '@/core/posts';
-import { availableUpdate, canInstall, checkUpdates, installUpdate, REPOSITORY, updateState, VERSION } from '@/core/updates';
+import { availableUpdate, canInstall, checkUpdates, installUpdate, isPackage, REPOSITORY, updateState, VERSION } from '@/core/updates';
 import { can } from '@/core/users';
 
 const user = Astro.locals.user!;
@@ -45,7 +45,8 @@ const direct = canInstall();
       <button name="_action" value="check">{t('Sprawdź teraz')}</button>
       {release && <a class="button plain" href={release.url} rel="noopener" target="_blank">{t('Opis wydania na GitHubie')}</a>}
     </form>
-    {release && !direct && <><p style="margin:18px 0 8px">{t('Ta instalacja pochodzi z repozytorium. Zaktualizuj ją w terminalu:')}</p><pre class="notes">{`npm run pressa backup\ngit fetch --tags\ngit checkout v${release.version}\nnpm ci\nnpm run build`}</pre></>}
+    {release && !direct && isPackage() && <p style="margin:18px 0 0">{t('Na Windows zatrzymaj proces node.exe, a potem rozpakuj nową paczkę na obecne pliki. Ustawienia i treści zostaną. Wcześniej zrób kopię w Narzędziach.')}</p>}
+    {release && !isPackage() && <><p style="margin:18px 0 8px">{t('Ta instalacja pochodzi z repozytorium. Zaktualizuj ją w terminalu:')}</p><pre class="notes">{`npm run pressa backup\ngit fetch --tags\ngit checkout v${release.version}\nnpm ci\nnpm run build`}</pre></>}
   </section>
   {direct && <form method="post" class="panel" style="margin-top:16px"><Fields fields={fields} values={{ auto_update: option('auto_update') }} rows /><div class="form-foot"><button name="_action" value="save">{t('Zapisz ustawienia')}</button></div></form>}
   <p class="muted" style="margin-top:16px">{t('Wydania pochodzą z repozytorium {name}. Paczka z nieprawidłowym podpisem nie zostanie zainstalowana, a gdy nowa wersja się nie uruchomi, wróci poprzednia.', { name: REPOSITORY })}</p>

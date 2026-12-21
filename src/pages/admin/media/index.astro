@@ -7,6 +7,7 @@ import { changeFolder, createFolder, deleteFolder, folderTree, moveToFolder } fr
 import { deleteMedia, findMedia, listMedia, mediaUrl, restoreMedia, storeFile, trashMedia, type Media } from '@/core/media';
 import { option } from '@/core/options';
 import { can } from '@/core/users';
+import { formFiles } from '@/core/util';
 import { icon } from '@/icons';
 
 const user = Astro.locals.user!;
@@ -26,7 +27,7 @@ const chosen = async (input: Record<string, any>): Promise<Media[]> => {
 };
 const { response, notice } = await handle(Astro, {
   upload: async (_, form) => {
-    const files = form.getAll('files').filter((file): file is File => file instanceof File && file.size > 0);
+    const files = formFiles(form, 'files');
     if (!files.length) throw new Error('Wybierz pliki.');
     const failed: string[] = [];
     for (const file of files) await storeFile(file.name, Buffer.from(await file.arrayBuffer()), user.id, { folder_id: folder?.id ?? null }).catch((error) => failed.push(`${file.name}: ${t(error.message)}`));
@@ -66,7 +67,7 @@ const indent = (depth: number, name: string) => `${'\u00a0\u00a0'.repeat(depth)}
     </aside>
     <div>
       {!trash && <form method="post" enctype="multipart/form-data" class="panel inline" style="margin-bottom:16px">
-        <input type="file" name="files" multiple required aria-label={t('Pliki do dodania')} /><button class="primary" name="_action" value="upload">{t('Dodaj pliki')}</button>
+        <input type="file" name="files[]" multiple required aria-label={t('Pliki do dodania')} /><button class="primary" name="_action" value="upload">{t('Dodaj pliki')}</button>
       </form>}
       {trash && <p class="muted" style="margin-bottom:14px">{option('trash_days') > 0 ? t('Pliki znikają z kosza po {days} dniach. Do tego czasu działają w treściach, w których są użyte.', { days: option('trash_days') }) : t('Pliki w koszu działają w treściach, w których są użyte, dopóki nie usuniesz ich na stałe.')}</p>}
       <div class="filters">

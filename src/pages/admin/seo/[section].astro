@@ -5,7 +5,7 @@ import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { canEdit } from '@/core/access';
 import { isReady, suggestMeta } from '@/core/ai';
-import { all, count } from '@/core/db';
+import { all } from '@/core/db';
 import { readFields } from '@/core/fields';
 import { mainLanguage, t } from '@/core/i18n';
 import { isTest, option, setOption } from '@/core/options';
@@ -29,33 +29,45 @@ const page = Math.max(1, Number(searchParams.get('page')) || 1);
 const search = (searchParams.get('q') ?? '').trim();
 const ai = isReady() && can(user, 'use_ai');
 const editing = Number(searchParams.get('edit')) || 0;
+const problems: string[] = [];
 let ideas: Record<string, { title: string; description: string }> | null = null;
 
 const { response, notice, values } = await handle(Astro, {
   settings: async (input) => { await setOption('seo', readFields(seoFieldList(), input, option('seo'))); return { text: t('Ustawienia zapisane.') }; },
   bulk: async (input) => {
     let saved = 0;
+    const conflicts: string[] = [];
     for (const [id, row] of Object.entries((input.rows ?? {}) as Record<string, Record<string, string>>)) {
       const post = await findPost(Number(id.slice(1)));
       if (!post || !canEdit(user, post)) continue;
       const before = await meta(post.id);
-      const next = Object.fromEntries(['seo_focus', 'seo_title', 'seo_description'].map((name) => [name, String(row[name] ?? '').trim().slice(0, 1000)]));
-      if (Object.entries(next).every(([name, value]) => value === String(before[name] ?? ''))) continue;
-      for (const [name, value] of Object.entries(next)) await setMeta(post.id, name, value);
+      const clean = (value: unknown): string => String(value ?? '').replace(/\r\n/g, '\n').trim().slice(0, 1000);
+      // Only what was changed on this screen is saved, so work done meanwhile by somebody else stays.
+      const changes = Object.fromEntries(['seo_focus', 'seo_title', 'seo_description'].filter((name) => clean(row[name]) !== clean(row[`${name}_before`])).map((name) => [name, clean(row[name])]));
+      if (!Object.keys(changes).length) continue;
+      if (Object.keys(changes).some((name) => clean(before[name]) !== clean(row[`${name}_before`]))) { conflicts.push(post.title); continue; }
+      const next = { seo_focus: clean(before.seo_focus), ...changes };
+      for (const [name, value] of Object.entries(changes)) await setMeta(post.id, name, value);
       const result = await analysePost(post);
       await setMeta(post.id, '_seo_score', next.seo_focus ? result.seoScore : 0);
       saved++;
     }
     if (saved) await setOption('seo_edited', new Date().toISOString());
-    return { text: t('Zapisane treści: {saved}.', { saved }) };
+    return { text: `${t('Zapisane treści: {saved}.', { saved })}${conflicts.length ? ` ${t('Pominięte, bo ktoś zmienił je w międzyczasie: {list}.', { list: conflicts.join(', ') })}` : ''}` };
   },
   propose: async (_, form) => {
     if (!ai) throw new Error('Nie masz uprawnień do tej operacji.');
     const found: Record<string, { title: string; description: string }> = {};
     for (const id of form.getAll('missing').slice(0, 10)) {
       const post = await findPost(Number(id));
-      if (post && canEdit(user, post)) found[post.id] = (await suggestMeta({ title: post.title, html: post.content, phrase: String((await meta(post.id)).seo_focus ?? ''), language: post.language || mainLanguage() }, user))[0];
+      if (!post || !canEdit(user, post)) continue;
+      try {
+        found[post.id] = (await suggestMeta({ title: post.title, html: post.content, phrase: String((await meta(post.id)).seo_focus ?? ''), language: post.language || mainLanguage() }, user))[0];
+      } catch (error) {
+        problems.push(`${post.title}: ${t((error as Error).message)}`);
+      }
     }
+    if (!Object.keys(found).length) throw new Error(problems[0] ?? 'Usługa nie zaproponowała nic sensownego. Spróbuj ponownie.');
     ideas = found;
   },
   'redirect-save': async (input) => { await saveRedirect({ source: String(input.source ?? ''), target: String(input.target ?? ''), code: Number(input.code) }, editing || undefined); return { to: '/admin/seo/redirects', text: t('Przekierowanie zapisane.') }; },
@@ -104,7 +116,7 @@ const gone = section === 'redirects' ? (await Promise.all((await all<Post>("SELE
 const covered = new Set(section === 'redirects' && gone.length ? (await all(`SELECT source FROM {redirects} WHERE source IN (${gone.map(() => '?').join(', ')})`, ...gone.map((item) => item.path))).map((row) => String(row.source)) : []);
 const KINDS: Record<string, string> = { 301: t('Stałe (301)'), 302: t('Tymczasowe (302)'), 307: t('Tymczasowe z zachowaniem metody (307)'), 410: t('Treść usunięta na stałe (410)') };
 const uncovered = gone.filter((item) => !covered.has(item.path)).slice(0, 10);
-const drafts = section === 'overview' ? await count("SELECT COUNT(*) FROM {post_meta} WHERE name = '_seo_reading'") : 0;
+const unrated = section === 'overview' ? await rated.filter((row) => row.reading === null).length : 0;
 ---
 <Layout title="SEO" notice={notice}>
   <nav class="tabs" aria-label={t('Sekcje SEO')} style="margin-bottom:16px">{Object.entries(TABS).map(([name, label]) => <a href={`/admin/seo/${name}`} aria-current={name === section ? 'page' : undefined}>{label}</a>)}</nav>
@@ -114,7 +126,7 @@ const drafts = section === 'overview' ? await count("SELECT COUNT(*) FROM {post_
       {(['seo', 'reading'] as const).map((name) => { const totals = spread(name); return <section class="panel"><h2>{name === 'seo' ? t('Wyszukiwarki') : t('Czytelność')}</h2><div class="grade-bar" aria-hidden="true">{GRADES.map(([grade]) => totals[grade] > 0 && <i class={grade} style={`flex:${totals[grade]}`} />)}</div><ul class="plain-list">{GRADES.map(([grade, label]) => <li><span class={`score ${grade}`}>{label}</span><b>{totals[grade]}</b></li>)}</ul></section>; })}
       <section class="panel"><h2>{t('Do uzupełnienia')}</h2><ul class="plain-list">
         <li><span>{t('Bez frazy głównej')}</span><b>{rated.filter((row) => !filled(row.focus)).length}</b></li><li><span>{t('Bez własnego opisu')}</span><b>{rated.filter((row) => !filled(row.description)).length}</b></li><li><span>{t('Ukryte przed wyszukiwarkami')}</span><b>{rated.filter((row) => row.noindex === 'true').length}</b></li>
-      </ul><div class="form-foot"><a class="button" href="/admin/seo/bulk">{t('Uzupełnij zbiorczo')}</a>{drafts < rated.length && <form method="post"><button name="_action" value="rate">{t('Oceń wszystkie')}</button></form>}</div></section>
+      </ul><div class="form-foot"><a class="button" href="/admin/seo/bulk">{t('Uzupełnij zbiorczo')}</a>{unrated > 0 && <form method="post"><button name="_action" value="rate">{t('Oceń wszystkie')}</button></form>}</div></section>
       <section class="panel"><h2>{t('Stan')}</h2><ul class="plain-list">{health.map((item) => <li><span>{item.label}{!item.good && <><br /><small>{item.hint}</small></>}</span><span class:list={['status', item.good ? 'ok' : 'pending']}>{item.value}</span></li>)}</ul></section>
     </div>
     <section class="panel" style="margin-top:16px"><h2>{t('Treści kluczowe')}</h2>
@@ -125,12 +137,12 @@ const drafts = section === 'overview' ? await count("SELECT COUNT(*) FROM {post_
 
   {section === 'bulk' && <>
     <div class="filters"><nav class="tabs" aria-label={t('Rodzaj')}>{types.map((type) => <a href={link({ type: type.name, page: '' })} aria-current={type.name === chosen ? 'page' : undefined}>{type.label}</a>)}</nav><form class="inline"><input type="hidden" name="type" value={chosen} /><input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Szukaj')}</button></form></div>
-    {ideas && <p class="notice ok">{t('Propozycje są w polach. Przeczytaj je i zapisz.')}</p>}
+    {ideas && <p class="notice ok">{t('Propozycje są w polach. Przeczytaj je i zapisz.')} {problems.join(' ')}</p>}
     {ai && missing.length > 0 && <form method="post" id="propose">{missing.map(({ post }) => <input type="hidden" name="missing" value={post.id} />)}</form>}
     {rows.length ? <form method="post" data-guard>
       <div class="table-wrap"><table class="list bulk"><thead><tr><th>{t('Treść')}</th><th>{t('Fraza główna')}</th><th>{t('Tytuł w wynikach wyszukiwania')}</th><th>{t('Opis')}</th></tr></thead><tbody>{rows.map(({ post, fields, url }) => { const score = scores.get(post.id)!; const idea = proposals[post.id]; return (
         <tr><td><a href={edit(post)}>{post.title || t('(bez tytułu)')}</a><br /><small>{url}</small><br /><span class={`score ${score.seo ? gradeOf(score.seo) : 'info'}`}>{score.seo ? `${score.seo}` : t('Brak oceny')}</span></td>
-          <td><input name={`rows[p${post.id}][seo_focus]`} value={fields.seo_focus} aria-label={t('Fraza główna: {title}', { title: post.title })} /></td>
+          <td>{['seo_focus', 'seo_title', 'seo_description'].map((name) => <input type="hidden" name={`rows[p${post.id}][${name}_before]`} value={fields[name]} />)}<input name={`rows[p${post.id}][seo_focus]`} value={fields.seo_focus} aria-label={t('Fraza główna: {title}', { title: post.title })} /></td>
           <td><textarea rows="3" name={`rows[p${post.id}][seo_title]`} aria-label={t('Tytuł w wynikach: {title}', { title: post.title })} class:list={{ proposed: idea && !fields.seo_title }}>{fields.seo_title || idea?.title}</textarea></td>
           <td><textarea rows="3" name={`rows[p${post.id}][seo_description]`} aria-label={t('Opis: {title}', { title: post.title })} class:list={{ proposed: idea && !fields.seo_description }}>{fields.seo_description || idea?.description}</textarea></td></tr>); })}</tbody></table></div>
       <div class="form-foot"><button class="primary" name="_action" value="bulk">{t('Zapisz wszystkie')}</button>{ai && missing.length > 0 && <button form="propose" name="_action" value="propose" data-busy>{t('Zaproponuj brakujące opisy ({count})', { count: missing.length })}</button>}</div>

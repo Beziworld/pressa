@@ -63,7 +63,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     const html = String(form.get('html') ?? '').slice(0, 500_000);
     const phrase = String(form.get('phrase') ?? '').slice(0, 200);
     try {
-      if (form.get('action') === 'used') return Response.json({ items: await phraseUsers(phrase, id) });
+      if (form.get('action') === 'used') return Response.json({ items: await phraseUsers(phrase, id, user) });
       if (form.get('action') === 'links') return Response.json({ items: await suggestLinks({ id, language }, html) });
       if (form.get('action') === 'suggest' && can(user, 'use_ai')) return Response.json({ ideas: await suggestMeta({ title: String(form.get('title') ?? '').slice(0, 300), html, phrase, language }, user) });
     } catch (error) {

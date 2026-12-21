@@ -40,16 +40,31 @@ export async function findRedirect(pathname: string, search = ''): Promise<Answe
 }
 export const countRedirect = async (id: number): Promise<void> => { await run('UPDATE {redirects} SET hits = hits + 1, used_at = ? WHERE id = ?', now(), id); };
 
+/** Whether following the saved rules from a new target leads back to its source. */
+async function circles(source: string, target: string, id = 0): Promise<boolean> {
+  const list = (await all<Redirect>('SELECT * FROM {redirects} WHERE id != ?', id)).filter((rule) => rule.code !== 410);
+  const covers = (rule: string, path: string): boolean => { const base = cleanPath(rule.replace(/\*$/, '')).toLowerCase(); return rule.endsWith('*') ? base === '/' || path === base || path.startsWith(`${base}/`) : path === base; };
+  let address = target.replace('*', '');
+  for (let hop = 0; hop < 20 && address.startsWith('/'); hop++) {
+    const path = cleanPath(address).toLowerCase();
+    if (covers(source, path)) return true;
+    const next = list.find((rule) => !rule.source.endsWith('*') && covers(rule.source, path)) ?? list.filter((rule) => rule.source.endsWith('*')).sort((a, b) => b.source.length - a.source.length).find((rule) => covers(rule.source, path));
+    if (!next) return false;
+    address = next.target.replace('*', '');
+  }
+  return address.startsWith('/');
+}
 export async function saveRedirect(input: { source: string; target: string; code?: number; auto?: boolean }, id?: number): Promise<number> {
   const code = Number(input.code ?? 301);
   const wild = input.source.trim().endsWith('*');
   const source = `${cleanPath(input.source.trim().replace(/\*$/, ''))}${wild ? (cleanPath(input.source.trim().replace(/\*$/, '')) === '/' ? '*' : '/*') : ''}`.slice(0, 190);
   const target = code === 410 ? '' : safeUrl(input.target.trim());
   if (!(code in CODES)) throw new Error('Nieznany rodzaj przekierowania.');
-  if (source === '/' || source === '/*' || /^\/(admin|api|pressa|uploads)(\/|$)/.test(source)) throw new Error('Tego adresu nie można przekierować.');
+  if (source === '/*' || /^\/(admin|api|pressa|uploads)(\/|$)/.test(source)) throw new Error('Tego adresu nie można przekierować.');
   if (code !== 410 && !target) throw new Error('Podaj nowy adres: /strona/ albo https://…');
   if (code !== 410 && target.startsWith('/') && cleanPath(target) === source) throw new Error('Stary i nowy adres są takie same.');
   if (await get('SELECT 1 AS found FROM {redirects} WHERE source = ? AND id != ?', source, id ?? 0)) throw new Error('Ten stary adres ma już przekierowanie.');
+  if (code !== 410 && (await circles(source, target, id))) throw new Error('To przekierowanie zamknęłoby koło z innymi.');
   const values = { source, target: target.slice(0, 480), code, auto: input.auto ? 1 : 0 };
   const saved = id ?? (await insert('redirects', { ...values, hits: 0, created_at: now() }));
   if (id) await update('redirects', id, values);

@@ -3,10 +3,10 @@ import { all, json, now, run } from '../db.ts';
 import { addAction } from '../hooks.ts';
 import { mainLanguage, withLanguage } from '../i18n.ts';
 import { isTest, option, setOption, siteAddress } from '../options.ts';
-import { field, meta, permalink, setMeta, type Post } from '../posts.ts';
+import { addressBefore, field, meta, permalink, setMeta, type Post } from '../posts.ts';
 import { followMoves, freeAddress } from '../redirects.ts';
 import { isHidden } from '../render.ts';
-import { contentType } from '../types.ts';
+import { contentType, contentTypes } from '../types.ts';
 import { analyse, type Result, type Subject } from './analysis.ts';
 import { postTexts } from './head.ts';
 import { indexLinks, phraseUsers } from './links.ts';
@@ -31,9 +31,9 @@ async function rate(post: Post): Promise<void> {
 
 const isLive = (post: Post | null): boolean => post?.status === 'publish' && !post.password;
 /** Address of an entry as it was; an entry keeps its row in `previous`, while its parents may have moved since. */
-async function moved(post: Post, previous: Post): Promise<void> {
+async function moved(post: Post, previous: Post, before: string | undefined): Promise<void> {
   if (previous.status !== 'publish' || post.status !== 'publish') return;
-  const [from, to] = [await permalink(previous), await permalink(post)];
+  const [from, to] = [before ?? (await permalink(previous)), await permalink(post)];
   if (from === to) return;
   const moves: [string, string][] = [[from, to]];
   // Pages below carry the address of this one in theirs, so they have moved as well.
@@ -60,21 +60,27 @@ export async function announce(urls: string[]): Promise<void> {
   await setOption('indexnow_state', { at: now(), status: response.status, count: urls.length });
 }
 
+/** Sends an address in the background, so nobody waits for it. */
+function submit(post: Post): void {
+  if (!isLive(post)) return;
+  void (async () => { if (!(await field('seo_noindex', post, false))) await announce([await permalink(post)]); })().catch((error) => console.error('[indexnow]', error.message));
+}
+
 const store = globalThis as unknown as { __pressaSeo?: boolean };
 /** Connects the search features to events of the content; runs once in a process. */
 export function startSeo(): void {
   if (store.__pressaSeo) return;
   store.__pressaSeo = true;
   addAction('post.saved', async (post, previous) => {
-    if (previous && seoSettings().auto_redirects) await moved(post, previous);
+    if (previous && seoSettings().auto_redirects) await moved(post, previous, addressBefore(post.id));
     if (post.status === 'publish' && previous?.status !== 'publish') await freeAddress(await permalink(post));
     await indexLinks(post);
     await rate(post);
-    if (isLive(post) && !(await field('seo_noindex', post, false))) void permalink(post).then((url) => announce([url])).catch((error) => console.error('[indexnow]', error.message));
-    else if (isLive(previous) && previous) void permalink(previous).then((url) => announce([url])).catch((error) => console.error('[indexnow]', error.message));
-  }, 5, 'seo');
-  addAction('post.published', async (post) => { await indexLinks(post); }, 5, 'seo');
-  addAction('post.trashed', async (post) => { await run('DELETE FROM {links} WHERE post_id = ?', post.id); }, 5, 'seo');
+    // A first publication is announced by its own event, which also comes from the schedule.
+    if (previous?.status === 'publish') submit(isLive(post) ? post : previous);
+  }, 5, 'core');
+  addAction('post.published', async (post) => { await indexLinks(post); submit(post); }, 5, 'core');
+  addAction('post.trashed', async (post) => { await run('DELETE FROM {links} WHERE post_id = ?', post.id); }, 5, 'core');
 }
 
 export interface Scores { seo: number; reading: number; cornerstone: boolean; phrase: string }
@@ -94,7 +100,8 @@ export async function scoresOf(ids: number[]): Promise<Map<number, Scores>> {
 }
 /** Rates entries that were never rated, for example right after an update. */
 export async function rateMissing(limit = 200): Promise<number> {
-  const posts = await all<Post>("SELECT * FROM {posts} p WHERE p.status != 'trash' AND NOT EXISTS (SELECT 1 FROM {post_meta} m WHERE m.post_id = p.id AND m.name = '_seo_reading') ORDER BY p.id DESC LIMIT ?", limit);
+  const types = contentTypes().filter((type) => type.supports.includes('editor')).map((type) => type.name);
+  const posts = await all<Post>(`SELECT * FROM {posts} p WHERE p.status != 'trash' AND p.type IN (${types.map(() => '?').join(', ')}) AND NOT EXISTS (SELECT 1 FROM {post_meta} m WHERE m.post_id = p.id AND m.name = '_seo_reading') ORDER BY p.id DESC LIMIT ?`, ...types, limit);
   for (const post of posts) { await rate(post); if (post.status === 'publish') await indexLinks(post); }
   return posts.length;
 }

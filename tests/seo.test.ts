@@ -4,7 +4,9 @@ import { renderBlocks } from '../src/core/blocks.ts';
 import { compareConfig, exportConfig, importConfig } from '../src/core/config.ts';
 import { get, run } from '../src/core/db.ts';
 import { encrypt, setOption } from '../src/core/options.ts';
-import { field, permalink, savePost, saveTerm, trashPost, type Post } from '../src/core/posts.ts';
+import { guardNetwork } from '../src/core/permissions.ts';
+import { formFiles, parseForm } from '../src/core/util.ts';
+import { field, permalink, publishDue, savePost, saveTerm, trashPost, type Post } from '../src/core/posts.ts';
 import { resolve } from '../src/core/query.ts';
 import { cleanPath, findRedirect, listMissing, listRedirects, noteMissing, saveRedirect } from '../src/core/redirects.ts';
 import { headHtml } from '../src/core/render.ts';
@@ -123,7 +125,7 @@ describe('redirects', () => {
     expect(await target('/sklep/buty/zima')).toBe('/oferta/buty/zima');
     expect(await target('/sklepik/')).toBeUndefined();
     expect((await findRedirect('/znik%C5%82o/'))?.rule.code).toBe(410);
-    for (const bad of [{ source: '/', target: '/a/' }, { source: '/admin/x', target: '/a/' }, { source: '/a', target: '/a/' }, { source: '/b', target: 'javascript:x()' }, { source: '/stary', target: '/c/' }, { source: '/d', target: '/e/', code: 200 }]) await expect(saveRedirect(bad), JSON.stringify(bad)).rejects.toThrow();
+    for (const bad of [{ source: '/*', target: '/a/' }, { source: '/admin/x', target: '/a/' }, { source: '/a', target: '/a/' }, { source: '/b', target: 'javascript:x()' }, { source: '/stary', target: '/c/' }, { source: '/d', target: '/e/', code: 200 }]) await expect(saveRedirect(bad), JSON.stringify(bad)).rejects.toThrow();
   });
   it('come from changed addresses without chains and circles', async () => {
     const parent = await entry({ type: 'page', title: 'Jeden' });
@@ -189,6 +191,63 @@ describe('links', () => {
     expect(await field<number>('_seo_score', post)).toBeGreaterThan(0);
     await entry({ meta: { seo_focus: '' } }, post.id);
     expect(await field<number>('_seo_score', post)).toBe(0);
+  });
+});
+
+describe('after the review', () => {
+  it('keeps unpublished entries of others out of the list of a phrase', async () => {
+    const writer = await account('writer', 'author');
+    await entry({ title: 'Szkic szefa', status: 'draft', meta: { seo_focus: 'plan' } });
+    await entry({ title: 'Jawny', meta: { seo_focus: 'plan' } });
+    expect((await phraseUsers('plan', 0, writer)).map((item) => item.title)).toEqual(['Jawny']);
+    expect(await phraseUsers('plan', 0, admin)).toHaveLength(2);
+  });
+  it('hides the excerpt of a protected entry from every template', async () => {
+    const post = await entry({ title: 'T', excerpt: 'Poufne', password: 'x', meta: { seo_title: '%title% %description%', seo_description: '%description%', seo_social_description: '%description% %excerpt%' } });
+    expect(await page(await permalink(post))).not.toContain('Poufne');
+  });
+  it('follows a change of the category in the address', async () => {
+    await setOption('permalink', '/%category%/%slug%/');
+    const [a, b] = [await saveTerm({ taxonomy: 'category', name: 'Aaa' }), await saveTerm({ taxonomy: 'category', name: 'Bbb' })];
+    const post = await entry({ title: 'Wpis', terms: { category: [a, b] } });
+    await entry({ meta: { seo_primary: b } }, post.id);
+    expect((await findRedirect('/aaa/wpis/'))?.location).toBe('/bbb/wpis/');
+  });
+  it('refuses rules that close a circle and follows the others to the end', async () => {
+    const goal = await entry({ title: 'Cel' });
+    await saveRedirect({ source: '/a', target: '/b/' });
+    await expect(saveRedirect({ source: '/b', target: '/a/' })).rejects.toThrow();
+    await saveRedirect({ source: '/b', target: '/cel/' });
+    await expect(saveRedirect({ source: '/cel/*', target: '/a/*' })).rejects.toThrow();
+    await saveRedirect({ source: '/koniec', target: '', code: 410 });
+    await saveRedirect({ source: '/donikad', target: '/nic/' });
+    await entry({ title: 'Źródło', content: '<p><a href="/a/">a</a><a href="/koniec/">b</a><a href="/donikad/">c</a></p>' });
+    expect(await incoming(goal.id)).toBe(1);
+    expect((await brokenLinks()).map((item) => item.url)).toEqual(['/donikad/', '/koniec/']);
+  });
+  it('announces an entry published by the schedule, past the network guard', async () => {
+    guardNetwork();
+    await setOption('seo', { indexnow: true });
+    const sent = vi.fn(async (_: unknown, init?: RequestInit) => { bodies.push(JSON.parse(String(init?.body)).urlList); return new Response(); });
+    const bodies: string[][] = [];
+    const store = globalThis as any;
+    const original = store.__pressaFetch;
+    vi.stubGlobal('fetch', sent);
+    const post = await entry({ title: 'Potem', published_at: '2099-01-01T00:00:00.000Z' });
+    expect(post.status).toBe('future');
+    await run("UPDATE {posts} SET published_at = '2020-01-01T00:00:00.000Z'");
+    await publishDue();
+    await vi.waitFor(() => expect(bodies).toEqual([['https://example.com/potem/']]));
+    vi.unstubAllGlobals();
+    store.__pressaFetch = original;
+  });
+  it('reads settings written by an earlier version', async () => { const { settings } = await exportConfig(); expect(await compareConfig({ settings: { ...settings, ai_provider: '', ai_url: '', ai_model: '' } })).toEqual([]); });
+  it('takes numbered names from hostings that take forms apart', () => {
+    const form = new FormData();
+    for (const [name, value] of [['ids[0]', '4'], ['ids[1]', '5'], ['terms[category][0]', '7'], ['rows[r0][a]', 'x']]) form.append(name, value);
+    form.append('files[0]', new File(['a'], 'a.txt')); form.append('files[1]', new File(['b'], 'b.txt'));
+    expect(parseForm(form)).toMatchObject({ ids: ['4', '5'], terms: { category: ['7'] }, rows: [{ a: 'x' }] });
+    expect(formFiles(form, 'files').map((file) => file.name)).toEqual(['a.txt', 'b.txt']);
   });
 });
 

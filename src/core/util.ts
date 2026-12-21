@@ -47,6 +47,9 @@ export function localLinks(html: string, address: string): string {
 
 export const safeUrl = (value: string): string => (/^(https?:|mailto:|tel:|\/(?!\/)|#|\?)/i.test(value.trim()) ? value.trim() : '');
 
+/** Files of a field that takes many of them, whichever way the hosting has passed them on. */
+export const formFiles = (form: FormData, name: string): File[] => [...form.entries()].filter(([key, value]) => key.replace(/\[\d*\]$/, '') === name && value instanceof File && value.size > 0).map(([, value]) => value as File);
+
 const FORBIDDEN = ['__proto__', 'constructor', 'prototype'];
 /**
  * Turns form names such as `rows[r0][title]` into nested objects. Keys like `r0` become a
@@ -77,6 +80,7 @@ function listify(node: any): any {
   if (Array.isArray(node)) return node;
   if (!node || typeof node !== 'object' || node instanceof Blob) return node;
   const keys = Object.keys(node);
-  if (keys.length && keys.every((part) => /^r\d+$/.test(part))) return keys.map((part) => listify(node[part]));
+  // Plain numbers come from hostings whose PHP takes a form apart and numbers the values of `name[]` itself.
+  if (keys.length && keys.every((part) => /^r?\d+$/.test(part))) return keys.map((part) => listify(node[part]));
   return Object.fromEntries(keys.map((part) => [part, listify(node[part])]));
 }
