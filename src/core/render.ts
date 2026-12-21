@@ -8,6 +8,7 @@ import { languageLinks, type LanguageLink } from './query.ts';
 import { permalink, type Post } from './posts.ts';
 import { doShortcodes } from './shortcodes.ts';
 import { escapeHtml } from './util.ts';
+import { requestBase } from './base.ts';
 
 /** SITE_URL wins over the address saved by the installer. */
 export const siteUrl = (path = ''): string => `${(process.env.SITE_URL || option('site_url') || 'http://localhost:4321').replace(/\/+$/, '')}${path}`;
@@ -16,7 +17,7 @@ export const siteUrl = (path = ''): string => `${(process.env.SITE_URL || option
 export function visitedUrl(request: Request): string {
   const url = new URL(request.url);
   const secure = url.protocol === 'https:' || (process.env.TRUST_PROXY === '1' && request.headers.get('x-forwarded-proto') === 'https');
-  return `${secure ? 'https' : 'http'}://${request.headers.get('host') ?? url.host}`;
+  return `${secure ? 'https' : 'http'}://${request.headers.get('host') ?? url.host}${requestBase(request)}`;
 }
 
 /** Body of an entry with shortcodes and plugin filters applied. */

@@ -7,6 +7,7 @@ import { applyFilters } from '@/core/hooks';
 import { isLanguage, own, SOURCE, splitPath, t, withLanguage } from '@/core/i18n';
 import { option } from '@/core/options';
 import { siteUrl } from '@/core/render';
+import { rebaseHtml, requestBase } from '@/core/base';
 import { isRequired } from '@/core/two-factor';
 import { can, sessionUser } from '@/core/users';
 
@@ -23,7 +24,9 @@ function sameOrigin(request: Request, url: URL): boolean {
 }
 
 const OUTAGE = /^(ECONN|ETIMEDOUT|ENOTFOUND|PROTOCOL_|ER_(ACCESS_DENIED|DBACCESS|BAD_DB|CON_COUNT|SERVER_SHUTDOWN)|ERR_SQLITE)/;
-export const onRequest = defineMiddleware(async (context, next) => {
+export const onRequest = defineMiddleware(async (context, next) => rebase(context.request, await answer(context, next)));
+
+async function answer(context: APIContext, next: MiddlewareNext): Promise<Response> {
   try {
     return (await handle(context, next)) as Response;
   } catch (error: any) {
@@ -32,7 +35,16 @@ export const onRequest = defineMiddleware(async (context, next) => {
     console.error(`[${status}] ${context.request.method} ${context.url.pathname}`, error);
     return errorResponse(status, { request: context.request });
   }
-});
+}
+
+/** Pages of a site in a subfolder leave with the folder added to their links. */
+async function rebase(request: Request, response: Response): Promise<Response> {
+  const base = requestBase(request);
+  if (!base || !response.headers.get('content-type')?.startsWith('text/html') || !response.body) return response;
+  const headers = new Headers(response.headers);
+  headers.delete('content-length');
+  return new Response(rebaseHtml(await response.text(), base), { status: response.status, statusText: response.statusText, headers });
+}
 
 const handle: MiddlewareHandler = async (context, next) => {
   const { request, url, locals, cookies } = context;

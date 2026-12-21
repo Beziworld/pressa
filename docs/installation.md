@@ -9,7 +9,7 @@ Requirements:
 - PHP 7.4 or newer with `curl`,
 - a database: SQLite needs nothing more; MariaDB, MySQL or PostgreSQL need a database and a user from the hosting panel.
 - 64-bit Linux, about 250 MB of disk space,
-- the root of a domain or subdomain. A subfolder such as `example.com/blog` is not supported.
+- the main web folder (`public_html`) or any subfolder of it, such as `public_html/blog` for `example.com/blog`. In a subfolder Pressa adds the folder to its links itself and stores addresses without it, so the site can move later. When the hosting runs Node.js directly, set `BASE_PATH=/blog` for `pressa-app/server.mjs`.
 
 Files:
 

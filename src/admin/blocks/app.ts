@@ -1,3 +1,4 @@
+import { at } from '../base';
 import { t } from '../t';
 import { Editor, Extension } from '@tiptap/core';
 import { TableKit } from '@tiptap/extension-table';
@@ -64,7 +65,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       const body = new FormData();
       body.set('name', block);
       body.set('data', JSON.stringify(data));
-      previews.set(key, fetch('/admin/api/block', { method: 'POST', body }).then((response) => (response.ok ? response.text() : '')).catch(() => ''));
+      previews.set(key, fetch(at('/admin/api/block'), { method: 'POST', body }).then((response) => (response.ok ? response.text() : '')).catch(() => ''));
     }
     return previews.get(key)!;
   };
@@ -119,7 +120,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       for (const file of images) {
         const body = new FormData();
         body.append('file', file);
-        const response = await fetch('/admin/api/media', { method: 'POST', body });
+        const response = await fetch(at('/admin/api/media'), { method: 'POST', body });
         const data = await response.json();
         if (response.ok) insert(`<figure class="block-image"><img src="${encodeURI(data.url)}"><figcaption></figcaption></figure>`); else tools.toast(data.error);
       }
@@ -237,7 +238,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       clearTimeout(timer);
       if (/^(https?:|mailto:|tel:|\/|#)/.test(input.value) || input.value.length < 2) return list.replaceChildren();
       timer = window.setTimeout(async () => {
-        const response = await fetch(`/admin/api/posts?${new URLSearchParams({ q: input.value })}`);
+        const response = await fetch(at(`/admin/api/posts?${new URLSearchParams({ q: input.value })}`));
         if (response.ok) list.replaceChildren(...((await response.json()).items as { label: string; detail: string; link: string }[]).slice(0, 6).map((item) => h('button', { type: 'button', onclick: () => done(item.link) }, item.label, h('small', {}, item.detail))));
       }, 220);
     };

@@ -205,9 +205,6 @@ function configuration()
     if (is_array($config)) {
         stop_with(say('Brakuje katalogu z danymi', 'The data folder is missing'), say('Popraw ścieżkę „data” w pliku pressa-app/config.php. Po przeniesieniu witryny wskaż w nim nowe położenie katalogu.', 'Correct the “data” path in pressa-app/config.php. After moving the site, set the new location of the folder there.'), $config['data']);
     }
-    if (rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/') !== '') {
-        stop_with(say('Pressa potrzebuje własnej domeny', 'Pressa needs its own domain'), say('Wgraj pliki do głównego katalogu domeny albo subdomeny, nie do podkatalogu.', 'Upload the files to the root folder of a domain or a subdomain, not to a subfolder.'));
-    }
     $data = data_dir();
     $config = array('data' => $data, 'node' => '', 'secret' => bin2hex(random_bytes(24)), 'port' => 0, 'memory' => 384, 'env' => array());
     save_config($config);
@@ -351,13 +348,20 @@ function answers($config)
     return curl_getinfo($curl, CURLINFO_HTTP_CODE) === 204;
 }
 
+/** The folder of the site, such as /blog, when the files are not in the root of the domain. */
+function folder()
+{
+    $folder = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
+    return preg_match('#^(/[\w.~-]+)+$#', $folder) ? $folder : '';
+}
+
 function request_headers($config)
 {
     $headers = array();
     foreach ($_SERVER as $name => $value) {
         $header = strpos($name, 'HTTP_') === 0 ? substr($name, 5) : ($name === 'CONTENT_TYPE' ? $name : '');
         $header = strtolower(str_replace('_', '-', $header));
-        if ($header !== '' && $value !== '' && !in_array($header, HOP_BY_HOP, true) && !preg_match('/^(x-forwarded-|forwarded$|x-pressa-secret|x-pressa-ping|content-length|proxy$)/', $header)) {
+        if ($header !== '' && $value !== '' && !in_array($header, HOP_BY_HOP, true) && !preg_match('/^(x-forwarded-|forwarded$|x-pressa-secret|x-pressa-ping|x-pressa-base|content-length|proxy$)/', $header)) {
             $headers[$header] = $header . ': ' . $value;
         }
     }
@@ -369,6 +373,9 @@ function request_headers($config)
     $headers['x-forwarded-for'] = 'x-forwarded-for: ' . $_SERVER['REMOTE_ADDR'];
     $headers['x-forwarded-proto'] = 'x-forwarded-proto: ' . ($secure ? 'https' : 'http');
     $headers['x-pressa-secret'] = 'x-pressa-secret: ' . $config['secret'];
+    if (folder() !== '') {
+        $headers['x-pressa-base'] = 'x-pressa-base: ' . folder();
+    }
     $headers['expect'] = 'expect:';
     return $headers;
 }

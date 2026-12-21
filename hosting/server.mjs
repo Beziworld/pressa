@@ -10,6 +10,8 @@ process.env.ASTRO_NODE_AUTOSTART = 'disabled';
 process.env.PRESSA_HOME ??= import.meta.dirname;
 if (!process.env.DATA_DIR) process.env.DATA_DIR = `${import.meta.dirname}/data`;
 const { PRESSA_LISTEN: listen, PRESSA_SECRET: secret } = process.env;
+const FOLDER = /^(\/[\w.~-]+)+$/;
+const fixedBase = (process.env.BASE_PATH ?? '').replace(/\/+$/, '');
 const { handler } = await import('./app/dist/server/entry.mjs');
 
 const digest = (value) => createHash('sha256').update(String(value ?? '')).digest();
@@ -19,8 +21,42 @@ const server = createServer((request, response) => {
     delete request.headers['x-pressa-secret'];
     if (request.headers['x-pressa-ping']) return response.writeHead(204).end();
   }
+  // A site in a subfolder: index.php names the folder, or BASE_PATH does when the hosting runs Node.js itself.
+  const base = secret ? String(request.headers['x-pressa-base'] ?? '') : fixedBase;
+  delete request.headers['x-pressa-base'];
+  if (FOLDER.test(base)) inFolder(base, request, response);
   handler(request, response);
 });
+/** Takes the folder off the address of the request and puts it back on redirects and cookies. */
+function inFolder(base, request, response) {
+  const url = request.url ?? '/';
+  if (url === base || url.startsWith(`${base}/`) || url.startsWith(`${base}?`)) request.url = url.slice(base.length).replace(/^(?!\/)/, '/');
+  request.headers['x-pressa-base'] = base;
+  const move = (address) => (/^\/(?!\/)/.test(address) && address !== base && !address.startsWith(`${base}/`) && !address.startsWith(`${base}?`) ? base + address : address);
+  const cookie = (line) => String(line).replace(/;\s*path=(\/[^;]*)/i, (_, path) => `; Path=${path === '/' ? base : move(path)}`);
+  const fix = (name, value) => {
+    const key = name.toLowerCase();
+    if (key === 'location') return move(String(value));
+    if (key === 'set-cookie') return Array.isArray(value) ? value.map(cookie) : cookie(value);
+    return value;
+  };
+  const setHeader = response.setHeader.bind(response);
+  response.setHeader = (name, value) => setHeader(name, fix(name, value));
+  const writeHead = response.writeHead.bind(response);
+  response.writeHead = (status, ...rest) => {
+    const index = rest.findIndex((part) => part && typeof part === 'object');
+    if (index >= 0) {
+      const headers = rest[index];
+      if (Array.isArray(headers)) {
+        for (let i = 0; i + 1 < headers.length; i += 2) headers[i + 1] = fix(headers[i], headers[i + 1]);
+      } else {
+        for (const name of Object.keys(headers)) headers[name] = fix(name, headers[name]);
+      }
+    }
+    return writeHead(status, ...rest);
+  };
+}
+
 const socket = listen && !/^\d+$/.test(listen);
 if (socket) rmSync(listen, { force: true });
 if (socket) process.umask(0o077);

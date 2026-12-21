@@ -1,5 +1,6 @@
 import { Extension, mergeAttributes, Node, type NodeViewRendererProps } from '@tiptap/core';
 import { icon } from '@/icons';
+import { at } from '../base';
 
 export interface Media { id: number; label: string; url?: string; image?: string }
 export interface Tools {
@@ -44,7 +45,7 @@ const picture = {
   alt: { default: '', parseHTML: (element: HTMLElement) => media(element)?.getAttribute('alt') ?? '', renderHTML: () => ({}) },
 };
 const img = (attributes: Record<string, any>): [string, Record<string, any>] => ['img', { src: attributes.src, alt: attributes.alt ?? '', loading: 'lazy' }];
-const el = (tag: string, props: Record<string, any> = {}, ...children: (globalThis.Node | string)[]): HTMLElement => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
+const el = (tag: string, props: Record<string, any> = {}, ...children: (globalThis.Node | string)[]): HTMLElement => { const node = Object.assign(document.createElement(tag), typeof props.src === 'string' ? { ...props, src: at(props.src) } : typeof props.href === 'string' ? { ...props, href: at(props.href) } : props); node.append(...children); return node; };
 const dress = (node: HTMLElement, attributes: Record<string, any>): HTMLElement => { for (const [name, value] of Object.entries(attributes)) if (value !== null && value !== undefined) node.setAttribute(name, String(value)); return node; };
 
 /** A view that is rebuilt whenever the attributes change and left alone while its text is edited. */

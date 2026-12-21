@@ -1,6 +1,9 @@
+import { at, watchAddresses } from './base';
 import { t } from './t';
 const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T | null => root.querySelector<T>(selector);
 const $$ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T[] => [...root.querySelectorAll<T>(selector)];
+
+watchAddresses();
 
 let dirty = false;
 const touch = (): void => { dirty = true; document.dispatchEvent(new CustomEvent('pressa:change')); };
@@ -91,7 +94,7 @@ function openPicker(source: 'media' | 'posts', kind: string, many: boolean): Pro
     const load = async (reset: boolean): Promise<void> => {
       const current = ++request;
       if (reset) page = 1;
-      const response = await fetch(`/admin/api/${source}?${new URLSearchParams({ q: search.value, kind, page: String(page) })}`);
+      const response = await fetch(at(`/admin/api/${source}?${new URLSearchParams({ q: search.value, kind, page: String(page) })}`));
       if (current !== request || !response.ok) return;
       const data = (await response.json()) as { items: Choice[]; pages: number };
       if (reset) list.replaceChildren();
@@ -106,7 +109,7 @@ function openPicker(source: 'media' | 'posts', kind: string, many: boolean): Pro
       for (const item of file.files ?? []) {
         const body = new FormData();
         body.append('file', item);
-        const response = await fetch('/admin/api/media', { method: 'POST', body });
+        const response = await fetch(at('/admin/api/media'), { method: 'POST', body });
         const data = await response.json();
         if (response.ok) { if (!list.querySelector('button')) list.textContent = ''; add(data, true); } else toast(data.error);
       }
@@ -214,7 +217,7 @@ if (frame) {
   const refresh = (): void => {
     clearTimeout(timer);
     timer = window.setTimeout(async () => {
-      const response = await fetch('/admin/api/customize', { method: 'POST', body: new FormData(form) });
+      const response = await fetch(at('/admin/api/customize'), { method: 'POST', body: new FormData(form) });
       if (response.ok) { const top = frame.contentWindow?.scrollY ?? 0; frame.onload = () => frame.contentWindow?.scrollTo(0, top); frame.contentWindow?.location.reload(); }
     }, 350);
   };
@@ -253,7 +256,7 @@ if (palette) {
     clearTimeout(timer);
     const turn = ++request;
     if (query.length > 1) timer = window.setTimeout(async () => {
-      const response = await fetch(`/admin/api/posts?${new URLSearchParams({ q: query })}`);
+      const response = await fetch(at(`/admin/api/posts?${new URLSearchParams({ q: query })}`));
       if (!response.ok || turn !== request) return;
       const { items } = (await response.json()) as { items: { id: number; type: string; label: string; detail: string }[] };
       draw([...found, ...items.slice(0, 8).map((item) => ({ label: item.label, url: `/admin/content/${item.type}/${item.id}`, detail: item.detail }))]);
@@ -320,7 +323,7 @@ if (desk) {
       clearTimeout(timer);
       localStorage.removeItem(key);
       const changed = ['status', 'template'].some((name) => { const field = $<HTMLSelectElement>(`#${name}`, desk); return field && !field.selectedOptions[0]?.defaultSelected && !(field.selectedIndex === 0 && ![...field.options].some((option) => option.defaultSelected)); });
-      if (action === 'publish' || changed || desk.dataset.entry === 'new') return location.assign(result.url!);
+      if (action === 'publish' || changed || desk.dataset.entry === 'new') return location.assign(at(result.url!));
       state.textContent = '- zapisano';
       desk.dataset.saved = '';
       toast(result.text, true);

@@ -1,6 +1,6 @@
 {
   "name": "pressa",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A CMS built on Astro: themes, plugins, hooks, custom fields, media, menus and a full admin panel.",
   "type": "module",
   "license": "MIT",
