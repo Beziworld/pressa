@@ -1,0 +1,79 @@
+# REST, GraphQL and MCP
+
+All three use the same operations and the same permissions. Each can be switched off in **Settings → API**.
+
+## Keys
+
+A key is created on the **Security** screen of an account and acts as this account. It can be read-only. The role decides what is possible:
+
+| Permission | Allows |
+| --- | --- |
+| API keys: REST and GraphQL | connecting applications |
+| AI assistants over MCP: reading | connecting an assistant |
+| AI assistants over MCP: changes | tools that change content |
+
+Administrators have all of them. Give them to other roles in **System → Roles and permissions**. Content permissions of the role still apply, so an account that cannot publish sends its posts for review.
+
+```
+Authorization: Bearer pressa_...
+```
+
+Without a key, REST and GraphQL return published content only. MCP always needs one.
+
+## REST
+
+| Request | Result |
+| --- | --- |
+| `GET /api/v1` | types, taxonomies and languages |
+| `GET /api/v1/content/{type}` | list; `page`, `per_page`, `search`, `term`, `author`, `sort`, `order`, `language`, `status` |
+| `GET /api/v1/content/{type}/{id or slug}` | one entry with content and custom fields |
+| `POST /api/v1/content/{type}` | new entry |
+| `PATCH /api/v1/content/{type}/{id}` | changes the given properties |
+| `DELETE /api/v1/content/{type}/{id}` | moves the entry to the trash |
+| `GET /api/v1/terms/{taxonomy}`, `GET /api/v1/authors` | terms, authors |
+| `GET /api/v1/media`, `POST /api/v1/media` | library; upload in the form field `file` |
+
+```bash
+curl -X POST https://example.com/api/v1/content/post \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"title": "New post", "content": "<p>Text</p>", "status": "draft"}'
+```
+
+Errors have a matching status code and the body `{"error": "message"}`.
+
+## GraphQL
+
+`POST /api/graphql` with `{"query": "...", "variables": {}}`. Queries, not mutations, also work with `GET`. The schema can be read with introspection.
+
+```graphql
+{
+  entries(type: "post", per_page: 5) {
+    total
+    items { title url excerpt image { url alt } author { name } terms(taxonomy: "category") { name } }
+  }
+}
+```
+
+```graphql
+mutation ($input: EntryInput!) {
+  createEntry(type: "post", input: $input) { id status url }
+}
+```
+
+Very large or deep queries are refused.
+
+## MCP
+
+`/api/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server over streamable HTTP. An assistant can read and search content, prepare drafts, update entries, find files and moderate comments. It sees only the tools that the role and the key allow.
+
+```bash
+claude mcp add --transport http my-site https://example.com/api/mcp --header "Authorization: Bearer pressa_..."
+```
+
+Clients that support only OAuth cannot connect. Every change made this way is written to the activity log.
+
+A plugin adds a tool:
+
+```ts
+api.addTool({ name: 'stock', title: 'Stock', description: 'Returns the stock of a product.', input: { properties: { sku: { type: 'string' } }, required: ['sku'] }, run: ({ sku }) => readStock(sku) });
+```

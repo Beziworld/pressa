@@ -1,0 +1,32 @@
+---
+import { t } from '@/core/i18n';
+import Layout from '@/admin/Layout.astro';
+import { denied } from '@/admin/page';
+import { option } from '@/core/options';
+import { capabilityGroups, CONTENT_ACTIONS, isChanged, roles, roleUsers } from '@/core/roles';
+import { can } from '@/core/users';
+
+if (!can(Astro.locals.user, 'manage_roles')) return denied();
+const labels = new Map<string, string>(capabilityGroups().flatMap((group) => group.items.map((item) => [item.name, item.label])));
+function summary(caps: string[]): string {
+  if (caps.includes('*')) return t('Wszystko, bez ograniczeń.');
+  const content = Object.entries(CONTENT_ACTIONS).filter(([action]) => caps.some((cap) => cap.startsWith(`${action}.`))).map(([, label]) => label);
+  const list = [...content, ...caps.flatMap((cap) => labels.get(cap) ?? [])];
+  return list.length ? list.join(', ') : t('Tylko własny profil.');
+}
+const rows = await Promise.all(Object.entries(roles()).map(async ([key, role]) => ({ key, role, users: await roleUsers(key) })));
+---
+<Layout title={t('Role i uprawnienia')}>
+  <a slot="actions" class="button primary" href="/admin/roles/new">{t('Dodaj rolę')}</a>
+  <div class="table-wrap"><table class="list"><thead><tr><th>{t('Rola')}</th><th>{t('Uprawnienia')}</th><th>{t('Konta')}</th><th>{t('2FA')}</th><th></th></tr></thead><tbody>
+    {rows.map(({ key, role, users }) => (
+      <tr>
+        <td><a href={`/admin/roles/${key}`}>{role.label}</a><br /><small>{role.builtin ? (isChanged(key) ? t('Wbudowana, zmieniona') : t('Wbudowana')) : t('Własna')}</small></td>
+        <td>{summary(role.caps)}</td>
+        <td class="num">{users}</td>
+        <td>{option('two_factor_roles').includes(key) ? t('Wymagane') : t('Dobrowolne')}</td>
+        <td>{key !== 'administrator' && <a class="button" href={`/admin/roles/new?from=${key}`} aria-label={t('Utwórz kopię roli {label}', { label: role.label })}>{t('Utwórz kopię')}</a>}</td>
+      </tr>
+    ))}
+  </tbody></table></div>
+</Layout>

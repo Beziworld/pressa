@@ -1,0 +1,55 @@
+---
+import Fields from '@/admin/Fields.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import type { Field } from '@/core/fields';
+import { readFields } from '@/core/fields';
+import { isMultilingual, LANGUAGES, siteLanguages, t } from '@/core/i18n';
+import { deleteMenu, findMenu, menus, placeKey, saveMenu } from '@/core/menus';
+import { option, setOption } from '@/core/options';
+import { activeTheme } from '@/core/themes';
+import { can } from '@/core/users';
+
+if (!can(Astro.locals.user, 'edit_menus')) return denied();
+const id = Number(Astro.url.searchParams.get('id')) || undefined;
+const fields: Field[] = [{ name: 'items', label: t('Pozycje'), type: 'repeater', button: t('Dodaj pozycję'), help: t('Przeciągnij za uchwyt, aby zmienić kolejność. Poziom większy niż pozycja wyżej tworzy podmenu.'), fields: [
+  { name: 'label', label: t('Tekst'), type: 'text', help: t('Puste: użyjemy tytułu treści lub nazwy kategorii.') },
+  { name: 'kind', label: t('Prowadzi do'), type: 'select', required: true, default: 'post', options: { post: t('Wpis lub strona'), term: t('Kategoria lub tag'), url: 'Własny adres' } },
+  { name: 'post', label: t('Treść'), type: 'post', when: { field: 'kind', is: ['post'] } },
+  { name: 'term', label: t('Kategoria lub tag'), type: 'term', when: { field: 'kind', is: ['term'] } },
+  { name: 'url', label: t('Adres'), type: 'url', placeholder: 'https:// albo /strona/', when: { field: 'kind', is: ['url'] } },
+  { name: 'depth', label: t('Poziom'), type: 'select', required: true, default: '0', options: { 0: t('Główny'), 1: t('Podmenu'), 2: t('Podmenu, poziom 2'), 3: t('Podmenu, poziom 3') } },
+  { name: 'blank', label: t('Otwieraj w nowej karcie'), type: 'toggle' },
+] }];
+const spots: [string, string][] = Object.entries(activeTheme().menus ?? {}).flatMap(([key, label]) => siteLanguages().map((code): [string, string] => [placeKey(key, code), isMultilingual() ? `${t(label)}: ${LANGUAGES[code]}` : t(label)]));
+const { response, notice } = await handle(Astro, {
+  save: async (input) => {
+    const { items } = readFields(fields, input);
+    const saved = await saveMenu(String(input.name ?? ''), items.map((item: any) => ({ ...item, ref: item.kind === 'term' ? item.term : item.post })), id);
+    const places = { ...option('menu_locations') };
+    for (const [key] of spots) { if (input.places?.[key]) places[key] = saved; else if (places[key] === saved) delete places[key]; }
+    await setOption('menu_locations', places);
+    return { to: `/admin/menus?id=${saved}`, text: t('Menu zapisane.') };
+  },
+  delete: async () => { if (id) await deleteMenu(id); return { to: '/admin/menus', text: t('Menu usunięte.') }; },
+});
+if (response) return response;
+const list = await menus();
+const creating = Astro.url.searchParams.has('new') || !list.length;
+const current = creating ? undefined : ((await findMenu(id)) ?? list[0]);
+if (current && current.id !== id) return Astro.redirect(`/admin/menus?id=${current.id}`);
+const items = (current?.items ?? []).map((item) => ({ ...item, post: item.kind === 'post' ? item.ref : null, term: item.kind === 'term' ? item.ref : null, depth: String(item.depth) }));
+const places = option('menu_locations');
+---
+<Layout title={t('Menu')} notice={notice}>
+  <a slot="actions" class="button" href="?new">{t('Nowe menu')}</a>
+  {list.length > 0 && <nav class="tabs" aria-label={t('Menu')} style="margin-bottom:14px">{list.map((menu) => <a href={`?id=${menu.id}`} aria-current={menu.id === current?.id ? 'page' : undefined}>{menu.name} <small>{t('nr {id}', { id: menu.id })}</small></a>)}</nav>}
+  <form method="post" class="stack" data-guard>
+    <section class="panel fields">
+      <div><label class="label" for="name">{t('Nazwa')}</label><input id="name" name="name" value={current?.name} required /></div>
+      <div><span class="label" id="places">{t('Miejsca w motywie')}</span><div class="choices" role="group" aria-labelledby="places">{spots.map(([key, label]) => <label><input type="checkbox" name={`places[${key}]`} value="1" checked={!!current && places[key] === current.id} />{label}</label>)}</div>{isMultilingual() && <small>{t('Język bez własnego menu dostaje menu główne z przetłumaczonymi pozycjami.')}</small>}</div>
+    </section>
+    <section class="panel"><Fields fields={fields} values={{ items }} /></section>
+    <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz menu')}</button>{current && <button class="plain danger" name="_action" value="delete" data-confirm-text={t('Usunąć to menu?')}>{t('Usuń menu')}</button>}</div>
+  </form>
+</Layout>

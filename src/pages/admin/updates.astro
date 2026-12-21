@@ -1,0 +1,52 @@
+---
+import { t } from '@/core/i18n';
+import Fields from '@/admin/Fields.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { record } from '@/core/activity';
+import { readFields, type Field } from '@/core/fields';
+import { option, setOption } from '@/core/options';
+import { formatDate } from '@/core/posts';
+import { availableUpdate, canInstall, checkUpdates, installUpdate, REPOSITORY, updateState, VERSION } from '@/core/updates';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, 'manage_options')) return denied();
+const fields: Field[] = [{ name: 'auto_update', label: t('Instaluj poprawki automatycznie'), type: 'toggle', help: t('Dotyczy tylko wydań z poprawkami, na przykład z 1.2.3 na 1.2.4. O większych zmianach napiszemy na adres administracyjny.') }];
+const { response, notice } = await handle(Astro, {
+  check: async () => {
+    const state = await checkUpdates();
+    if (state.error) throw new Error(state.error);
+    return { text: availableUpdate() ? t('Jest nowa wersja.') : t('Pressa jest aktualna.') };
+  },
+  install: async () => {
+    const version = await installUpdate();
+    await record(user, t('Zainstalowano wersję {version}.', { version }), Astro.url.pathname, Astro.locals.address);
+    return { text: t('Zainstalowano wersję {version}.', { version }) };
+  },
+  save: async (input) => { await setOption('auto_update', readFields(fields, input).auto_update); return { text: t('Ustawienia zapisane.') }; },
+});
+if (response) return response;
+const state = updateState();
+const release = availableUpdate();
+const direct = canInstall();
+---
+<Layout title={t('Aktualizacje')} notice={notice}>
+  <section class="panel">
+    <h2>{release ? t('Wersja {version} jest gotowa', { version: release.version }) : t('Pressa {version}', { version: VERSION })}</h2>
+    <p class="muted" style="margin-bottom:16px">
+      {release ? t('Używasz wersji {version}.', { version: VERSION }) : state.checked && !state.error ? t('To najnowsza wersja.') : t('Nie wiemy jeszcze, czy jest nowsza wersja.')}
+      {state.checked && ` ${t('Sprawdzono: {date}.', { date: formatDate(state.checked, { dateStyle: 'medium', timeStyle: 'short' }) })}`}
+    </p>
+    {state.error && <p class="notice error">{state.error}</p>}
+    {release && <pre class="notes">{release.notes}</pre>}
+    <form method="post" class="actions">
+      {release && direct && <button class="primary" name="_action" value="install" data-confirm-text={t('Zainstalować wersję {version}? Przed zmianą plików powstanie kopia zapasowa. Witryna uruchomi się ponownie.', { version: release.version })}>{t('Zaktualizuj')}</button>}
+      <button name="_action" value="check">{t('Sprawdź teraz')}</button>
+      {release && <a class="button plain" href={release.url} rel="noopener" target="_blank">{t('Opis wydania na GitHubie')}</a>}
+    </form>
+    {release && !direct && <><p style="margin:18px 0 8px">{t('Ta instalacja pochodzi z repozytorium. Zaktualizuj ją w terminalu:')}</p><pre class="notes">{`npm run pressa backup\ngit fetch --tags\ngit checkout v${release.version}\nnpm ci\nnpm run build`}</pre></>}
+  </section>
+  {direct && <form method="post" class="panel" style="margin-top:16px"><Fields fields={fields} values={{ auto_update: option('auto_update') }} rows /><div class="form-foot"><button name="_action" value="save">{t('Zapisz ustawienia')}</button></div></form>}
+  <p class="muted" style="margin-top:16px">{t('Wydania pochodzą z repozytorium {name}. Paczka z nieprawidłowym podpisem nie zostanie zainstalowana, a gdy nowa wersja się nie uruchomi, wróci poprzednia.', { name: REPOSITORY })}</p>
+</Layout>

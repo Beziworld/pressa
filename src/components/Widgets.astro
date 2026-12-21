@@ -1,0 +1,7 @@
+---
+import { renderArea } from '@/core/widgets';
+interface Props { area: string; class?: string; as?: 'aside' | 'div' }
+const { area, class: className, as: Tag = 'aside' } = Astro.props;
+const html = await renderArea(area, Astro.url.pathname);
+---
+{html && <Tag class={className} set:html={html} />}

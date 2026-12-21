@@ -1,0 +1,184 @@
+import { registerBlock, removeBlocks, type Block } from './blocks.ts';
+import { all, count, insert, json, now, run } from './db.ts';
+import { readFields, withDefaults, type Field } from './fields.ts';
+import { addAction, addFilter, applyFilters, doAction, removeAction, removeFilter, removeOwner, type Actions, type Filters } from './hooks.ts';
+import type { Post } from './posts.ts';
+import { addStrings, ownFields, removeStrings } from './i18n.ts';
+import { option, setOption } from './options.ts';
+import { addTask, removeTasks, type Task } from './schedule.ts';
+import { registerTool, removeTools, type Tool } from './mcp.ts';
+import { addShortcode, removeShortcodes, type Shortcode } from './shortcodes.ts';
+import { registerTaxonomy, registerType, type ContentType, type Taxonomy } from './types.ts';
+import { registerCapability, removeCapabilities, type Capability, type CapabilityInfo } from './roles.ts';
+import type { User } from './users.ts';
+import { registerWidget, removeWidgets, type Widget } from './widgets.ts';
+
+export interface RequestContext { request: Request; url: URL; user: User | null; address: string }
+export interface ScreenContext { url: URL; user: User; params: URLSearchParams }
+/** A panel screen of a plugin. `render` returns HTML and escapes what it prints. */
+export interface Screen {
+  slug: string; label: string; icon?: string; capability?: Capability;
+  render: (context: ScreenContext) => string | Promise<string>;
+  actions?: Record<string, (form: FormData, context: ScreenContext) => string | void | Promise<string | void>>;
+}
+/** An extra operation next to an entry on the content list; returns the message to show. */
+export interface PostAction { name: string; label: string; run: (post: Post, user: User) => Promise<string> }
+export interface Plugin {
+  slug: string; name: string; version: string; author: string; description: string;
+  settings?: { title: string; help?: string; fields: Field[] }[];
+  register: (api: PluginApi) => void;
+}
+export interface PluginRecord<T = any> { id: number; kind: string; ref: string; data: T; created_at: string }
+
+export interface PluginApi {
+  slug: string;
+  /** Saved settings; on the public site texts come in the language of the page. */
+  settings: () => Record<string, any>;
+  saveSettings: (values: Record<string, any>) => Promise<void>;
+  addAction: <K extends keyof Actions & string>(name: K, run: (...args: Actions[K]) => unknown, priority?: number) => void;
+  addFilter: <K extends keyof Filters & string>(name: K, run: (...args: Filters[K]) => Filters[K][0] | Promise<Filters[K][0]>, priority?: number) => void;
+  addShortcode: (name: string, run: Shortcode) => void;
+  addWidget: (widget: Omit<Widget, 'owner'>) => void;
+  /** A server-rendered block in the content editor. */
+  addBlock: (block: Omit<Block, 'owner'>) => void;
+  addScreen: (screen: Screen) => void;
+  /** Tool for AI assistants; its name gets the slug of the plugin in front. */
+  addTool: (tool: Tool) => void;
+  removeAction: <K extends keyof Actions & string>(name: K, run?: (...args: Actions[K]) => unknown) => void;
+  removeFilter: <K extends keyof Filters & string>(name: K, run?: (...args: Filters[K]) => unknown) => void;
+  /** Announces an own event, named `plugin:event`, to other plugins. */
+  doAction: typeof doAction;
+  applyFilters: typeof applyFilters;
+  /** Handles `/pressa/<plugin>/<path>` on the public site. */
+  addRoute: (path: string, run: (context: RequestContext) => Response | Promise<Response>) => void;
+  addType: (type: ContentType) => void;
+  addTaxonomy: (item: Taxonomy) => void;
+  /** Extra fields in the entry editor, stored as custom fields. */
+  addPostFields: (title: string, fields: Field[], where?: { types?: string[]; template?: string }) => void;
+  addPostAction: (action: PostAction) => void;
+  /** Texts from the settings that visitors see, offered on the translation screen. */
+  addStrings: (source: () => string[]) => void;
+  /** A permission of the plugin, offered on the role screen. */
+  addCapability: (item: CapabilityInfo) => void;
+  /** A periodic task; the frequency is set on the result, as in `api.schedule('prune', 'Porządki', run).dailyAt('03:00')`. */
+  schedule: (name: string, label: string, run: () => unknown) => Task;
+  records: {
+    add: (kind: string, data: unknown, ref?: string) => Promise<number>;
+    list: <T = any>(kind: string, options?: { ref?: string; since?: string; page?: number; perPage?: number }) => Promise<PluginRecord<T>[]>;
+    count: (kind: string, options?: { ref?: string; since?: string }) => Promise<number>;
+    remove: (id: number) => Promise<void>;
+    prune: (kind: string, before: string) => Promise<void>;
+  };
+}
+
+interface Registry {
+  screens: Map<string, Screen & { plugin: string }>; routes: Map<string, (context: RequestContext) => Response | Promise<Response>>;
+  boxes: { title: string; fields: Field[]; where: { types?: string[]; template?: string }; owner: string }[]; postActions: Map<string, PostAction>; started: Set<string>;
+}
+const store = globalThis as unknown as { __pressaPlugins?: Registry };
+const registry = (): Registry => (store.__pressaPlugins ??= { screens: new Map(), routes: new Map(), boxes: [], postActions: new Map(), started: new Set() });
+
+// Command line tools load the core without the bundler, where there are no plugins.
+const modules: Record<string, { default: Plugin }> = import.meta.env ? import.meta.glob<{ default: Plugin }>('/plugins/*/plugin.ts', { eager: true }) : {};
+export const plugins = (): Plugin[] => Object.values(modules).map((module) => module.default).sort((a, b) => a.name.localeCompare(b.name));
+export const findPlugin = (slug: string): Plugin | undefined => plugins().find((plugin) => plugin.slug === slug);
+export const isActive = (slug: string): boolean => option('active_plugins').includes(slug);
+export const settingsFields = (plugin: Plugin): Field[] => (plugin.settings ?? []).flatMap((section) => section.fields);
+export const pluginSettings = (slug: string): Record<string, any> => withDefaults(settingsFields(findPlugin(slug) ?? ({} as Plugin)), option(`plugin_${slug}`, {}));
+export const savePluginSettings = (slug: string, input: Record<string, any>): Promise<void> => setOption(`plugin_${slug}`, readFields(settingsFields(findPlugin(slug)!), input, option(`plugin_${slug}`, {})));
+
+export const screens = (): (Screen & { plugin: string })[] => [...registry().screens.values()];
+export const postActions = (): [string, PostAction][] => [...registry().postActions];
+export const pluginRoute = (key: string) => registry().routes.get(key);
+export const postBoxes = (type: string, template = '') => registry().boxes.filter(({ where }) => (!where.types || where.types.includes(type)) && (!where.template || where.template === template));
+
+export function apiFor(slug: string): PluginApi {
+  const filter = (kind: string, { ref, since }: { ref?: string; since?: string } = {}): [string, string[]] => {
+    const params = [slug, kind];
+    let sql = 'plugin = ? AND kind = ?';
+    if (ref !== undefined) { sql += ' AND ref = ?'; params.push(ref); }
+    if (since) { sql += ' AND created_at >= ?'; params.push(since); }
+    return [sql, params];
+  };
+  return {
+    slug,
+    settings: () => ownFields(settingsFields(findPlugin(slug) ?? ({} as Plugin)), pluginSettings(slug)),
+    saveSettings: (values) => setOption(`plugin_${slug}`, { ...option(`plugin_${slug}`, {}), ...values }),
+    addAction: (name, run, priority) => addAction(name, run, priority, slug),
+    addFilter: (name, run, priority) => addFilter(name, run, priority, slug),
+    addShortcode: (name, run) => addShortcode(name, run, slug),
+    addWidget: (widget) => registerWidget({ ...widget, owner: slug }),
+    addBlock: (block) => registerBlock({ ...block, owner: slug }),
+    addScreen: (screen) => void registry().screens.set(`${slug}/${screen.slug}`, { ...screen, plugin: slug }),
+    addTool: (tool) => registerTool(slug, tool),
+    removeAction: (name, run) => removeAction(name, run),
+    removeFilter: (name, run) => removeFilter(name, run),
+    doAction,
+    applyFilters,
+    addRoute: (path, run) => void registry().routes.set(`${slug}/${path}`, run),
+    addType: registerType,
+    addTaxonomy: registerTaxonomy,
+    addPostFields: (title, fields, where = {}) => void registry().boxes.push({ title, fields, where, owner: slug }),
+    addPostAction: (action) => void registry().postActions.set(`${slug}/${action.name}`, action),
+    addStrings: (source) => addStrings(slug, source),
+    addCapability: (item) => registerCapability(item, slug),
+    schedule: (name, label, run) => addTask(name, label, run, slug),
+    records: {
+      add: (kind, data, ref = '') => insert('plugin_records', { plugin: slug, kind, ref: ref.slice(0, 190), data: JSON.stringify(data), created_at: now() }),
+      list: async (kind, options = {}) => {
+        const [where, params] = filter(kind, options);
+        const perPage = options.perPage ?? 50;
+        return (await all(`SELECT id, kind, ref, data, created_at FROM {plugin_records} WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, ...params, perPage, ((options.page ?? 1) - 1) * perPage)).map((row) => ({ ...row, data: json(row.data, null) })) as any;
+      },
+      count: (kind, options) => { const [where, params] = filter(kind, options); return count(`SELECT COUNT(*) FROM {plugin_records} WHERE ${where}`, ...params); },
+      remove: async (id) => { await run('DELETE FROM {plugin_records} WHERE id = ? AND plugin = ?', id, slug); },
+      prune: async (kind, before) => { await run('DELETE FROM {plugin_records} WHERE plugin = ? AND kind = ? AND created_at < ?', slug, kind, before); },
+    },
+  };
+}
+
+/** Removes everything registered under a slug; a theme uses the slug `theme`. */
+export function stopPlugin(slug: string): void {
+  removeOwner(slug);
+  removeShortcodes(slug);
+  removeWidgets(slug);
+  removeBlocks(slug);
+  removeCapabilities(slug);
+  removeTasks(slug);
+  removeStrings(slug);
+  removeTools(slug);
+  const { screens: screenMap, routes, postActions: actions, started } = registry();
+  for (const map of [screenMap, routes, actions] as Map<string, unknown>[]) for (const key of map.keys()) if (key.startsWith(`${slug}/`)) map.delete(key);
+  registry().boxes = registry().boxes.filter((box) => box.owner !== slug);
+  started.delete(slug);
+}
+/** Brings running plugins in line with the saved list; called on every request, so it must stay cheap. */
+export function syncPlugins(): void {
+  const { started } = registry();
+  const wanted = option('active_plugins');
+  for (const slug of started) if (!wanted.includes(slug)) stopPlugin(slug);
+  for (const slug of wanted) {
+    const plugin = started.has(slug) ? undefined : findPlugin(slug);
+    if (!plugin) continue;
+    started.add(slug);
+    try {
+      plugin.register(apiFor(slug));
+    } catch (error) {
+      console.error(`[plugin] ${slug} failed to start`, error);
+      stopPlugin(slug);
+      started.add(slug);
+    }
+  }
+}
+export async function togglePlugin(slug: string, active: boolean): Promise<void> {
+  if (!findPlugin(slug)) throw new Error('Nie ma takiej wtyczki.');
+  const rest = option('active_plugins').filter((item) => item !== slug);
+  await setOption('active_plugins', active ? [...rest, slug] : rest);
+  // The plugin that leaves still hears about it; the one that comes hears after it has started.
+  if (!active) await doAction('plugin.deactivated', slug);
+  syncPlugins();
+  if (active) await doAction('plugin.activated', slug);
+}
+
+// In development a changed plugin starts again with the next request.
+if (import.meta.env?.DEV) for (const slug of [...registry().started]) stopPlugin(slug);

@@ -1,0 +1,76 @@
+---
+import { language, t } from '@/core/i18n';
+import '@fontsource-variable/schibsted-grotesk';
+import './admin.css';
+import { canCreate } from '@/core/access';
+import { option } from '@/core/options';
+import { contentTypes } from '@/core/types';
+import { applyFilters } from '@/core/hooks';
+import { roleLabel } from '@/core/roles';
+import { can } from '@/core/users';
+import { icon } from '@/icons';
+import { isCurrent, navigation } from './nav';
+import { takeNotice, type Notice } from './page';
+import Texts from './Texts.astro';
+import Picker from './Picker.astro';
+interface Props { title: string; notice?: Notice | null; wide?: boolean }
+const { title, notice = null } = Astro.props;
+const user = Astro.locals.user!;
+const path = Astro.url.pathname.replace(/\/$/, '');
+const groups = await navigation(user);
+const message = notice ?? takeNotice(Astro);
+const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)).map((type) => ({ label: type.singular, url: `/admin/content/${type.name}/new`, icon: type.name === 'page' ? 'page' : 'post' })), ...(can(user, 'upload') ? [{ label: t('Plik'), url: '/admin/media', icon: 'image' }] : []), ...(can(user, 'manage_users') ? [{ label: t('Użytkownik'), url: '/admin/users/new', icon: 'user' }] : [])];
+---
+<!doctype html>
+<html lang={language()} class="admin">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/favicon.svg" />
+    <title>{title} - {option('site_title')}</title>
+    <slot name="head" />
+    <Fragment set:html={await applyFilters('admin.head', '', user)} />
+  </head>
+  <body class="shell">
+    <a class="skip" href="#main">{t('Przejdź do treści')}</a>
+    <header class="topbar">
+      <button class="nav-toggle icon-only" type="button" aria-expanded="false" aria-controls="nav" aria-label={t('Menu')} set:html={icon('menu', 20)} />
+      <button class="finder" type="button" data-palette><Fragment set:html={icon('search', 16)} />{t('Szukaj treści i ekranów')}<kbd>Ctrl K</kbd></button>
+      <a class="button icon-only hide-small" href="/" target="_blank" aria-label={t('Otwórz stronę')} data-tip={t('Otwórz stronę')} set:html={icon('external')} />
+      {creatable.length > 0 && <details class="drop"><summary class="button primary"><Fragment set:html={icon('plus', 16)} />{t('Dodaj')}</summary><div>{creatable.map((item) => <a href={item.url}><Fragment set:html={icon(item.icon, 17)} />{item.label}</a>)}</div></details>}
+      <details class="drop">
+        <summary class="avatar" aria-label={t('Konto: {name}', { name: user.name })}>{user.name.slice(0, 1).toUpperCase()}</summary>
+        <div><p><b>{user.name}</b>{roleLabel(user.role)}</p><a href={`/admin/users/${user.id}`}><Fragment set:html={icon('user', 17)} />{t('Twój profil')}</a><a href="/admin/security"><Fragment set:html={icon('shield', 17)} />{t('Bezpieczeństwo')}</a><form method="post" action="/admin/login"><button name="_action" value="logout"><Fragment set:html={icon('logout', 17)} />{t('Wyloguj')}</button></form></div>
+      </details>
+    </header>
+    <nav class="sidebar" id="nav" aria-label={t('Panel')}>
+      <a class="brand" href="/admin"><img src="/favicon.svg" alt="" />{option('site_title')}</a>
+      {groups.map((group) => (
+        <div class="nav-group">
+          {group.label && <p>{group.label}</p>}
+          <ul>
+            {group.items.map((item) => (
+              <li>
+                <a href={item.url} aria-current={isCurrent(item, path) ? 'page' : undefined}><Fragment set:html={icon(item.icon, 18)} />{item.label}{!!item.badge && <b class="badge">{item.badge}</b>}</a>
+                {!!item.children?.length && (isCurrent(item, path) || item.children.some((child) => isCurrent(child, path))) && (
+                  <ul>{item.children.map((child) => <li><a href={child.url} aria-current={isCurrent(child, path) ? 'page' : undefined}>{child.label}</a></li>)}</ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
+    <main id="main">
+      <div class="page-head"><h1>{title}</h1><div class="page-actions"><slot name="actions" /></div></div>
+      {message && <p class:list={['notice', message.ok ? 'ok' : 'error']} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+      <slot />
+    </main>
+    <dialog id="palette" class="palette" aria-label={t('Szukaj')}><input type="search" placeholder={t('Szukaj treści i ekranów')} aria-label={t('Szukaj treści i ekranów')} /><div></div></dialog>
+    <Texts />
+    <Picker />
+    <Fragment set:html={await applyFilters('admin.footer', '', user)} />
+    <script>import './client';</script>
+  </body>
+</html>

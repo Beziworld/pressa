@@ -1,0 +1,32 @@
+---
+import { t } from '@/core/i18n';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { activeTheme, screenshot, switchTheme, themes } from '@/core/themes';
+import { can } from '@/core/users';
+if (!can(Astro.locals.user, 'manage_themes')) return denied();
+const { response, notice } = await handle(Astro, { activate: async (_, form) => { await switchTheme(String(form.get('slug'))); return { text: t('Motyw włączony.') }; } });
+if (response) return response;
+const active = activeTheme().slug;
+const list = themes().sort((a, b) => Number(b.slug === active) - Number(a.slug === active));
+---
+<Layout title={t('Motywy')} notice={notice}>
+  <div class="cards">
+    {list.map((theme) => (
+      <article class:list={['card', { active: theme.slug === active }]}>
+        {screenshot(theme.slug) ? <img src={screenshot(theme.slug)} alt={t('Wygląd motywu {name}', { name: theme.name })} /> : <div class="shot"></div>}
+        <div>
+          <h2>{theme.name} <small>{theme.version}</small></h2>
+          <p>{t(theme.description)}</p>
+          <small>{theme.author}{theme.parent && `. ${t('Motyw potomny: {parent}', { parent: theme.parent })}`}</small>
+          <div class="form-foot">
+            {theme.slug === active ? <><span class="status ok">{t('Włączony')}</span><a class="button" href="/admin/customize">{t('Dostosuj')}</a></> : (
+              <><form method="post"><input type="hidden" name="slug" value={theme.slug} /><button class="primary" name="_action" value="activate">{t('Włącz')}</button></form><a class="button" href={`/admin/customize?theme=${theme.slug}`}>{t('Wypróbuj')}</a></>
+            )}
+          </div>
+        </div>
+      </article>
+    ))}
+  </div>
+  <p class="muted" style="margin-top:20px">{t('Nowy motyw dodaj do katalogu')} <code>themes/</code> {t('i zbuduj projekt ponownie. Szkielet utworzy polecenie')} <code>npm run pressa make:theme nazwa</code>.</p>
+</Layout>

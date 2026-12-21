@@ -1,0 +1,31 @@
+import { all, run } from './db.ts';
+import { applyFilters, doAction } from './hooks.ts';
+import { option } from './options.ts';
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const checkEmail = (value: unknown): string => {
+  const email = String(value ?? '').trim().toLowerCase();
+  if (!EMAIL.test(email)) throw new Error('Podaj poprawny adres e-mail.');
+  return email;
+};
+
+/** Everything the site keeps about a person, found by the email address. Plugins add their part with the `personal.export` filter. */
+export async function exportPerson(email: string): Promise<Record<string, unknown>> {
+  const [user] = await all('SELECT id, login, email, name, bio, role, created_at FROM {users} WHERE LOWER(email) = ?', email);
+  const data = {
+    account: user ?? null,
+    content: user ? await all('SELECT id, type, title, status, created_at FROM {posts} WHERE author_id = ?', user.id) : [],
+    comments: await all('SELECT author, email, url, content, created_at FROM {comments} WHERE LOWER(email) = ?', email),
+    sessions: user ? await all('SELECT agent, address, created_at FROM {sessions} WHERE user_id = ?', user.id) : [],
+    activity: user ? await all('SELECT text, path, address, created_at FROM {activity} WHERE user_id = ?', user.id) : [],
+  };
+  return applyFilters('personal.export', data, email);
+}
+
+/** Removes the traces of a visitor. Comments stay in the discussion without a signature; accounts are deleted on the user screen. */
+export async function erasePerson(email: string): Promise<number> {
+  const { changes } = await run("UPDATE {comments} SET author = ?, email = '', url = '' WHERE LOWER(email) = ?", option('language') === 'pl' ? 'Anonim' : 'Anonymous', email);
+  const removed: number[] = [changes];
+  await doAction('personal.erase', email, (count) => removed.push(count));
+  return removed.reduce((sum, count) => sum + count, 0);
+}

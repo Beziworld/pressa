@@ -1,0 +1,32 @@
+import { t } from './i18n.ts';
+import { option } from './options.ts';
+
+export type Feature = 'editor' | 'excerpt' | 'thumbnail' | 'comments' | 'revisions' | 'template';
+export interface ContentType {
+  name: string; label: string; singular: string; slug: string; hierarchical?: boolean; archive?: boolean;
+  supports: Feature[]; taxonomies: string[]; builtin?: boolean;
+}
+export interface Taxonomy { name: string; label: string; singular: string; slug: string; hierarchical: boolean; builtin?: boolean }
+
+const store = globalThis as unknown as { __pressaTypes?: Map<string, ContentType>; __pressaTax?: Map<string, Taxonomy> };
+const codeTypes = (): Map<string, ContentType> => (store.__pressaTypes ??= new Map());
+const codeTaxonomies = (): Map<string, Taxonomy> => (store.__pressaTax ??= new Map());
+
+export const registerType = (type: ContentType): void => void codeTypes().set(type.name, { ...type, builtin: true });
+export const registerTaxonomy = (item: Taxonomy): void => void codeTaxonomies().set(item.name, { ...item, builtin: true });
+export const resetTypes = (): void => { codeTypes().clear(); codeTaxonomies().clear(); };
+
+export const contentTypes = (): ContentType[] => [
+  { name: 'post', label: t('Wpisy'), singular: t('Wpis'), slug: '', supports: ['editor', 'excerpt', 'thumbnail', 'comments', 'revisions'], taxonomies: ['category', 'tag'], builtin: true },
+  { name: 'page', label: t('Strony'), singular: t('Strona'), slug: '', hierarchical: true, supports: ['editor', 'thumbnail', 'comments', 'revisions', 'template'], taxonomies: [], builtin: true },
+  ...codeTypes().values(),
+  ...option('content_types'),
+];
+export const taxonomies = (): Taxonomy[] => [
+  { name: 'category', label: t('Kategorie'), singular: t('Kategoria'), slug: option('category_base'), hierarchical: true, builtin: true },
+  { name: 'tag', label: t('Tagi'), singular: t('Tag'), slug: option('tag_base'), hierarchical: false, builtin: true },
+  ...codeTaxonomies().values(),
+  ...option('taxonomies'),
+];
+export const contentType = (name: string): ContentType | undefined => contentTypes().find((type) => type.name === name);
+export const taxonomy = (name: string): Taxonomy | undefined => taxonomies().find((item) => item.name === name);

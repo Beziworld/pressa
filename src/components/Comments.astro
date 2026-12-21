@@ -1,0 +1,37 @@
+---
+import { commentTree, commentsOpen } from '@/core/comments';
+import { t } from '@/core/i18n';
+import type { Post } from '@/core/posts';
+import { isUnlocked, unlockCookie } from '@/core/render';
+import CommentItem from './CommentItem.astro';
+interface Props { post: Post; notice?: { ok: boolean; text: string } | null }
+const { post, notice } = Astro.props;
+const { user } = Astro.locals;
+const unlocked = isUnlocked(post, Astro.cookies.get(unlockCookie(post))?.value);
+const open = commentsOpen(post);
+const comments = unlocked ? await commentTree(post.id) : [];
+const parent = Number(Astro.url.searchParams.get('odpowiedz')) || null;
+---
+{unlocked && (open || comments.length > 0) && (
+  <section class="comments" id="komentarze">
+    <h2>{t('Komentarze')}</h2>
+    {comments.length ? <ol class="comment-list">{comments.map((comment) => <CommentItem comment={comment} open={open} />)}</ol> : <p>{t('Nikt jeszcze nie skomentował tego wpisu.')}</p>}
+    {open && (
+      <form method="post" class="comment-form" id="odpowiedz">
+        <h3>{parent ? t('Odpowiedz na komentarz') : t('Dodaj komentarz')}</h3>
+        {notice && <p role="status" class:list={['notice', notice.ok ? 'notice-ok' : 'notice-error']}>{notice.text}</p>}
+        {parent && <input type="hidden" name="parent" value={parent} />}
+        {user ? <p>{t('Komentujesz jako {name}.', { name: user.name })}</p> : (
+          <div class="comment-fields">
+            <p><label for="c-author">{t('Imię')}</label><input id="c-author" name="author" autocomplete="name" maxlength="100" required /></p>
+            <p><label for="c-email">{t('E-mail (nie będzie widoczny)')}</label><input id="c-email" type="email" name="email" autocomplete="email" required /></p>
+            <p><label for="c-url">{t('Strona internetowa (opcjonalnie)')}</label><input id="c-url" type="url" name="url" autocomplete="url" /></p>
+          </div>
+        )}
+        <p><label for="c-text">{t('Komentarz')}</label><textarea id="c-text" name="comment" rows="5" maxlength="5000" required></textarea></p>
+        <p hidden><label>{t('Zostaw to pole puste')}<input name="website_confirm" tabindex="-1" autocomplete="off" /></label></p>
+        <button>{t('Wyślij komentarz')}</button>
+      </form>
+    )}
+  </section>
+)}

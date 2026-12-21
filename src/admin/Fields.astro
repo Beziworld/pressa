@@ -1,0 +1,9 @@
+---
+import type { Field } from '@/core/fields';
+import FieldInput from './FieldInput.astro';
+interface Props { fields: Field[]; values?: Record<string, any>; prefix?: string; depth?: number; rows?: boolean }
+const { fields, values = {}, prefix = '', depth = 0, rows = false } = Astro.props;
+---
+<div class:list={['fields', { rows }]} data-fields>
+  {fields.map((field) => <FieldInput field={field} value={values?.[field.name] ?? field.default} name={prefix ? `${prefix}[${field.name}]` : field.name} depth={depth} />)}
+</div>

@@ -1,0 +1,77 @@
+import { globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { parse } from '@astrojs/compiler-rs';
+import ts from 'typescript';
+
+type Area = 'site' | 'panel' | 'client';
+/** Property names whose values are shown to people in declarations of fields, screens, plugins and themes. */
+const SHOWN = new Set(['label', 'title', 'help', 'text', 'placeholder', 'singular', 'description', 'button', 'hint', 'notice']);
+/** Properties that hold a map of values and their names. */
+const MAPS = new Set(['options', 'pageTemplates', 'menus', 'areas', 'palette']);
+const DECLARING = /^(themes|plugins)\/|^src\/core\/(options|roles|error-page|fields|field-builder|widgets|blocks|types|themes)\.ts$|^src\/admin\/|^src\/pages\/admin\/|^schedule\.ts$|^src\/middleware\.ts$/;
+const PUBLIC = /^themes\/|^src\/components\/|^src\/pages\/(\[\.\.\.path\]|500|feed|pressa)|^src\/middleware\.ts$|^src\/core\/(blocks|comments|error-page|posts|query|render|widgets)\.ts$/;
+const isText = (value: string): boolean => /\p{L}{2}/u.test(value) && !/^[a-z0-9_./:#-]+$/.test(value) && !/^(https?:)?\/\/|[<>]/.test(value);
+
+/** TypeScript source of a file; Astro components are converted by their own compiler. */
+async function sourceOf(file: string): Promise<string> {
+  const code = readFileSync(file, 'utf8');
+  if (!file.endsWith('.astro')) return code;
+  const { ast } = await parse(code) as unknown as { ast: { frontmatter?: { program: Range }; body: Node[] } };
+  const parts = ast.frontmatter ? [code.slice(ast.frontmatter.program.start, ast.frontmatter.program.end)] : [];
+  collectExpressions(ast.body, code, parts);
+  return parts.join('\n;');
+}
+interface Range { start: number; end: number }
+type Node = Range & { type: string } & Record<string, unknown>;
+/** Outermost expressions of the markup; nested markup stays inside them and is read as TSX. */
+function collectExpressions(value: unknown, code: string, parts: string[]): void {
+  if (Array.isArray(value)) { value.forEach((item) => collectExpressions(item, code, parts)); return; }
+  if (!value || typeof value !== 'object') return;
+  const node = value as Node;
+  if (node.type === 'JSXExpressionContainer') { const { expression } = node as unknown as { expression: Range }; parts.push(`(${code.slice(expression.start, expression.end)})`); return; }
+  Object.values(node).forEach((child) => collectExpressions(child, code, parts));
+}
+
+const found: Record<Area, Set<string>> = { site: new Set(), panel: new Set(), client: new Set() };
+for (const path of globSync('{src,themes,plugins}/**/*.{ts,astro}').concat('schedule.ts').sort()) {
+  const file = path.replaceAll('\\', '/');
+  if (file.endsWith('.test.ts')) continue;
+  const code = await sourceOf(file);
+  const tree = ts.createSourceFile(`${file}.tsx`, code, ts.ScriptTarget.Latest, true, file.endsWith('.astro') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const area: Area = /^src\/admin\/.*\.ts$/.test(file) && /from '\.\.?\/t'/.test(code) ? 'client' : PUBLIC.test(file) ? 'site' : 'panel';
+  const add = (node: ts.Node, target: Area): void => {
+    if (ts.isStringLiteralLike(node)) { if (isText(node.text)) found[target].add(node.text); }
+    else if (ts.isConditionalExpression(node)) { add(node.whenTrue, target); add(node.whenFalse, target); }
+    else if (ts.isBinaryExpression(node)) { add(node.left, target); add(node.right, target); }
+    else if (ts.isParenthesizedExpression(node)) add(node.expression, target);
+    else if (ts.isObjectLiteralExpression(node)) node.properties.forEach((property) => ts.isPropertyAssignment(property) && add(property.initializer, target));
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const name = node.expression.getText(tree);
+      if (name === 't' && node.arguments[0]) add(node.arguments[0], area);
+      if (name === 'labels' && node.arguments[0]) add(node.arguments[0], 'panel');
+      if (name.endsWith('.schedule') || name === 'schedule.call') { if (node.arguments[1]) add(node.arguments[1], 'panel'); }
+    }
+    if (ts.isNewExpression(node) && node.expression.getText(tree) === 'Error' && node.arguments?.[0]) add(node.arguments[0], area === 'client' ? 'client' : file.endsWith('comments.ts') ? 'site' : 'panel');
+    if (ts.isNewExpression(node) && node.expression.getText(tree) === 'Refusal' && node.arguments?.[1]) add(node.arguments[1], 'panel');
+    if (ts.isPropertyAssignment(node) && DECLARING.test(file)) {
+      const name = ts.isIdentifier(node.name) || ts.isStringLiteral(node.name) ? node.name.text : '';
+      if (SHOWN.has(name) || name === 'name' && /\/(plugin|theme)\.ts$/.test(file) && ts.isStringLiteral(node.initializer) && !/^[a-z_]+$/.test(node.initializer.text) || MAPS.has(name) && ts.isObjectLiteralExpression(node.initializer)) add(node.initializer, area === 'client' ? 'client' : /(error-page|middleware)\.ts$/.test(file) ? 'site' : 'panel');
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+}
+
+const sort = (list: Iterable<string>): string[] => [...list].sort((a, b) => a.localeCompare(b, 'pl'));
+const panel = [...found.panel].filter((text) => !found.site.has(text));
+mkdirSync('src/lang', { recursive: true });
+writeFileSync('src/lang/strings.json', `${JSON.stringify({ site: sort(found.site), panel: sort(panel), client: sort(found.client) }, null, 1)}\n`);
+console.log(`Texts: site ${found.site.size}, panel ${panel.length}, scripts ${found.client.size}.`);
+for (const file of globSync('src/lang/??.json')) {
+  const texts = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
+  const known = new Set([...found.site, ...found.panel, ...found.client]);
+  const missing = [...known].filter((text) => !(text in texts));
+  const stale = Object.keys(texts).filter((text) => !known.has(text));
+  console.log(`${file.replaceAll('\\', '/')}: ${known.size - missing.length} of ${known.size} translated, ${stale.length} no longer used.`);
+}

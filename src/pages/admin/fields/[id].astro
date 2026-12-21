@@ -1,0 +1,45 @@
+---
+import { t } from '@/core/i18n';
+import Fields from '@/admin/Fields.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { insert, update } from '@/core/db';
+import { fieldGroup, readFields, type Field } from '@/core/fields';
+import { buildFields, buildLocation, builderFields, describeFields, describeLocation, locationFields } from '@/core/field-builder';
+import { isActive } from '@/core/plugins';
+import { activeTheme } from '@/core/themes';
+import { can } from '@/core/users';
+import { slugify } from '@/core/util';
+
+if (!can(Astro.locals.user, 'manage_types') || !isActive('fields')) return denied();
+const group = Astro.params.id === 'new' ? null : await fieldGroup(Number(Astro.params.id));
+if (Astro.params.id !== 'new' && !group) return Astro.redirect('/admin/fields');
+const fields: Field[] = [{ name: 'fields', label: t('Pola'), type: 'repeater', button: t('Dodaj pole'), fields: builderFields() }];
+const place = locationFields(activeTheme().pageTemplates ?? {});
+const { response, notice } = await handle(Astro, {
+  save: async (input) => {
+    const title = String(input.title ?? '').trim();
+    if (!title) throw new Error('Podaj nazwę grupy.');
+    const location = buildLocation(readFields(place, input).location);
+    if (!location.length) throw new Error('Wskaż, przy jakich treściach pokazywać grupę.');
+    const values = { title, active: input.active ? 1 : 0, position: Number(input.position) || 0, location, fields: buildFields(readFields(fields, input).fields) };
+    if (group) await update('field_groups', group.id, values);
+    const id = group?.id ?? (await insert('field_groups', { ...values, name: `${slugify(title).slice(0, 60) || 'grupa'}-${Date.now().toString(36)}` }));
+    return { to: `/admin/fields/${id}`, text: t('Grupa zapisana.') };
+  },
+});
+if (response) return response;
+---
+<Layout title={group ? t('Pola: {title}', { title: group.title }) : t('Nowa grupa pól')} notice={notice}>
+  <form method="post" class="stack" data-guard>
+    <section class="panel fields">
+      <div><label class="label" for="title">{t('Nazwa grupy')}</label><input id="title" name="title" value={group?.title} required /></div>
+      <label class="toggle"><input type="checkbox" name="active" value="1" checked={group ? !!group.active : true} />{t('Grupa włączona')}</label>
+      <div><label class="label" for="position">{t('Kolejność')}</label><input id="position" type="number" name="position" value={group?.position ?? 0} style="max-width:120px" /></div>
+    </section>
+    <section class="panel"><Fields fields={place} values={{ location: group ? describeLocation(group.location) : [{ type: 'post' }] }} /></section>
+    <section class="panel"><Fields fields={fields} values={{ fields: describeFields(group?.fields ?? []) }} /></section>
+    <div class="form-foot"><button class="primary">{t('Zapisz grupę')}</button></div>
+  </form>
+  {group && group.fields.length > 0 && <section class="panel" style="margin-top:16px"><h2>{t('Użycie w szablonie')}</h2><pre style="overflow-x:auto;margin:0"><code>{`import { field } from '@/theme';\n\n${group.fields.filter((item) => item.type !== 'tab' && item.type !== 'message').map((item) => `const ${item.name} = await field('${item.name}', post);`).join('\n')}`}</code></pre></section>}
+</Layout>

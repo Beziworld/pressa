@@ -1,0 +1,79 @@
+---
+import { t } from '@/core/i18n';
+import Layout from '@/admin/Layout.astro';
+import { handle } from '@/admin/page';
+import { allows, canCreate } from '@/core/access';
+import { listComments } from '@/core/comments';
+import { all, count, dbConfig } from '@/core/db';
+import { option } from '@/core/options';
+import { formatDate, savePost, STATUS, type Post } from '@/core/posts';
+import { isActive, plugins, pluginSettings } from '@/core/plugins';
+import { activeTheme, themeOptions } from '@/core/themes';
+import { contentType } from '@/core/types';
+import { can } from '@/core/users';
+import { icon } from '@/icons';
+
+const user = Astro.locals.user!;
+const writes = canCreate(user, 'post');
+const { response, notice } = await handle(Astro, {
+  draft: async (input) => {
+    if (!writes) throw new Error('Nie masz uprawnień do dodawania wpisów.');
+    if (!String(input.title ?? '').trim()) throw new Error('Podaj tytuł szkicu.');
+    const paragraphs = String(input.content ?? '').split(/\n+/).filter(Boolean).map((line) => `<p>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`).join('');
+    const post = await savePost({ type: 'post', title: String(input.title), content: paragraphs }, undefined, user.id);
+    return { to: `/admin/content/post/${post.id}`, text: t('Szkic zapisany.') };
+  },
+});
+if (response) return response;
+
+const stats = writes ? [
+  { label: t('Opublikowane wpisy'), icon: 'post', value: await count("SELECT COUNT(*) FROM {posts} WHERE type = 'post' AND status = 'publish'"), url: '/admin/content/post' },
+  ...(canCreate(user, 'page') ? [{ label: t('Strony'), icon: 'page', value: await count("SELECT COUNT(*) FROM {posts} WHERE type = 'page' AND status = 'publish'"), url: '/admin/content/page' }] : []),
+  ...(can(user, 'moderate') ? [{ label: t('Komentarze do sprawdzenia'), icon: 'comments', value: await count("SELECT COUNT(*) FROM {comments} WHERE status = 'pending'"), url: '/admin/comments?status=pending' }] : []),
+  ...(can(user, 'upload') ? [{ label: t('Pliki w bibliotece'), icon: 'image', value: await count('SELECT COUNT(*) FROM {media}'), url: '/admin/media' }] : []),
+] : [];
+const mine = allows(user, 'others', 'post') ? '' : `AND author_id = ${Number(user.id)}`;
+const recent = writes ? await all<Post>(`SELECT * FROM {posts} WHERE status != 'trash' ${mine} ORDER BY updated_at DESC, id DESC LIMIT 7`) : [];
+const planned = writes ? await all<Post>(`SELECT * FROM {posts} WHERE status = 'future' ${mine} ORDER BY published_at LIMIT 5`) : [];
+const pending = can(user, 'moderate') ? (await listComments('pending', 1, 4)).items : [];
+const admin = can(user, 'manage_options');
+const steps = admin ? [
+  { label: t('Dodaj opis witryny'), done: !!option('tagline'), url: '/admin/settings/general' },
+  { label: t('Wgraj logo'), done: !!themeOptions().logo, url: '/admin/customize' },
+  { label: t('Ułóż menu główne'), done: !!option('menu_locations').primary, url: '/admin/menus' },
+  { label: t('Skonfiguruj pocztę'), done: !!process.env.SMTP_HOST || (isActive('smtp') && !!pluginSettings('smtp').host), url: '/admin/plugins/smtp' },
+  { label: t('Pozwól wyszukiwarkom indeksować'), done: !option('discourage_search'), url: '/admin/settings/reading' },
+] : [];
+const left = steps.filter((step) => !step.done).length;
+---
+<Layout title={t('Cześć, {name}', { name: user.name })} notice={notice}>
+  {stats.length > 0 && <div class="stats">{stats.map((item) => <a href={item.url}><b>{item.value}</b>{item.label}<Fragment set:html={icon(item.icon, 22)} /></a>)}</div>}
+  {!writes && <p>{t('Możesz komentować wpisy i edytować')} <a href={`/admin/users/${user.id}`}>{t('swój profil')}</a>.</p>}
+  {writes && (
+    <div class="main-side">
+      <div class="stack">
+        <section>
+          {recent.length ? (
+            <div class="table-wrap"><table class="list"><thead><tr><th>{t('Ostatnio edytowane')}</th><th>{t('Rodzaj')}</th><th>{t('Status')}</th><th>{t('Zmiana')}</th></tr></thead><tbody>
+              {recent.map((post) => <tr><td><a href={`/admin/content/${post.type}/${post.id}`}>{post.title || t('(bez tytułu)')}</a></td><td>{contentType(post.type)?.singular}</td><td><span class={`status ${post.status}`}>{STATUS[post.status]}</span></td><td class="num">{formatDate(post.updated_at, { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>)}
+            </tbody></table></div>
+          ) : <div class="panel empty">{t('Tu pojawią się treści, nad którymi pracujesz.')}<br /><a class="button" href="/admin/content/post/new">{t('Napisz pierwszy wpis')}</a></div>}
+        </section>
+        {pending.length > 0 && <section class="panel"><div class="panel-head"><h2>{t('Komentarze do sprawdzenia')}</h2><a href="/admin/comments?status=pending">{t('Wszystkie')}</a></div><ul class="plain-list">{pending.map((comment) => <li><span><strong>{comment.author}</strong> <span class="muted">{comment.content.slice(0, 140)}</span></span></li>)}</ul></section>}
+        {planned.length > 0 && <section class="panel"><h2>{t('Zaplanowane')}</h2><ul class="plain-list">{planned.map((post) => <li><a href={`/admin/content/${post.type}/${post.id}`}>{post.title}</a><small>{formatDate(post.published_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></li>)}</ul></section>}
+      </div>
+      <div class="stack">
+        {left > 0 && <section class="panel"><div class="panel-head"><h2>{t('Dokończ konfigurację')}</h2><small>{steps.length - left} z {steps.length}</small></div><ul class="plain-list todo">{steps.map((step) => <li><a href={step.url} class:list={{ done: step.done }}><i set:html={step.done ? icon('check', 13) : ''} />{step.label}</a></li>)}</ul></section>}
+        <section class="panel">
+          <h2>{t('Szybki szkic')}</h2>
+          <form method="post" class="fields">
+            <div><label class="label" for="q-title">{t('Tytuł')}</label><input id="q-title" name="title" required /></div>
+            <div><label class="label" for="q-content">{t('Treść')}</label><textarea id="q-content" name="content" rows="3"></textarea></div>
+            <div><button name="_action" value="draft">{t('Zapisz szkic')}</button></div>
+          </form>
+        </section>
+        {admin && <section class="panel"><h2>{t('Witryna')}</h2><ul class="plain-list"><li><span>{t('Motyw')}</span><a href="/admin/themes">{activeTheme().name}</a></li><li><span>{t('Włączone wtyczki')}</span><a href="/admin/plugins">{plugins().filter((plugin) => isActive(plugin.slug)).length}</a></li><li><span>{t('Baza danych')}</span><span>{dbConfig()?.driver === 'mysql' ? 'MariaDB / MySQL' : 'SQLite'}</span></li></ul></section>}
+      </div>
+    </div>
+  )}
+</Layout>

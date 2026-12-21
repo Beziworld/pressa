@@ -1,0 +1,6 @@
+---
+import { imageTag, type ImageOptions } from '@/core/media';
+interface Props extends ImageOptions { id: number | null | undefined }
+const { id, ...options } = Astro.props;
+---
+<Fragment set:html={await imageTag(id, options)} />

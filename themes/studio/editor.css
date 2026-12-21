@@ -1,0 +1,14 @@
+@import '../one/editor.css';
+@import '@fontsource-variable/onest';
+
+html:not(.admin), .canvas {
+  --bg: light-dark(#ffffff, #0b1210);
+  --band: light-dark(#eef3f0, #14201b);
+  --text: light-dark(#0c1713, #e9f0ec);
+  --muted: light-dark(#4f5f58, #9db0a7);
+  --line: light-dark(#d3ddd8, #283a33);
+  --on-accent: light-dark(#ffffff, #0b1210);
+  --sans: 'Onest Variable', system-ui, sans-serif;
+}
+.entry-content :is(h1, h2, h3, h4) { font-weight: 560; letter-spacing: -0.034em; }
+.entry-content blockquote { padding: 4px 0 4px 26px; border-left: 3px solid var(--accent); border-radius: 0; background: none; font-size: 1.22em; line-height: 1.45; }

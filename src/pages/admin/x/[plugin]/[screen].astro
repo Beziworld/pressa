@@ -1,0 +1,15 @@
+---
+import { t } from '@/core/i18n';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { screens } from '@/core/plugins';
+import { can } from '@/core/users';
+const user = Astro.locals.user!;
+const screen = screens().find((item) => item.plugin === Astro.params.plugin && item.slug === Astro.params.screen);
+if (!screen) return Astro.redirect('/admin/plugins');
+if (!can(user, screen.capability ?? 'manage_options')) return denied();
+const context = { url: Astro.url, user, params: Astro.url.searchParams };
+const { response, notice } = await handle(Astro, Object.fromEntries(Object.entries(screen.actions ?? {}).map(([name, run]) => [name, async (_, form) => ({ text: (await run(form, context)) || undefined })])));
+if (response) return response;
+---
+<Layout title={t(screen.label)} notice={notice}><Fragment set:html={await screen.render(context)} /></Layout>

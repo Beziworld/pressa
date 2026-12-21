@@ -1,0 +1,399 @@
+<?php
+/**
+ * Runs Pressa on an ordinary PHP hosting.
+ *
+ * Pressa is a Node.js application. This file finds Node.js or downloads the official build,
+ * keeps the application running in the background and passes every request to it.
+ * Settings are kept in pressa-app/config.php, which is created on the first visit.
+ */
+
+error_reporting(E_ALL);
+ini_set('display_errors', '0');
+ini_set('zlib.output_compression', '0');
+ini_set('default_mimetype', '');
+header_remove('X-Powered-By');
+set_time_limit(300);
+
+const HOME = __DIR__ . '/pressa-app';
+const NODE_MIN = 24;
+const HOP_BY_HOP = array('connection', 'keep-alive', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'proxy-connection', 'expect');
+$windows = DIRECTORY_SEPARATOR === '\\';
+
+/** Shows a page for the owner of the site and stops. */
+function stop_with($title, $text, $detail = '', $status = 503)
+{
+    http_response_code($status);
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('Retry-After: 30');
+    $safe = function ($value) { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); };
+    echo '<!doctype html><html lang="' . (polish() ? 'pl' : 'en') . '"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>' . $safe($title) . '</title>'
+        . '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.6 system-ui,sans-serif;color:#141a2b;background:#f4f5f8}main{max-width:620px;margin:24px;padding:36px 40px;background:#fff;border:1px solid #dfe2ea;border-radius:10px}h1{margin:0 0 10px;font-size:25px;line-height:1.25}p{margin:0}pre{margin:18px 0 0;padding:14px;overflow:auto;font-size:13px;background:#f4f5f8;border-radius:6px;white-space:pre-wrap}</style>'
+        . '<main><h1>' . $safe($title) . '</h1><p>' . $safe($text) . '</p>' . ($detail === '' ? '' : '<pre>' . $safe($detail) . '</pre>') . '</main></html>';
+    exit;
+}
+function polish()
+{
+    return stripos(isset($_SERVER['HTTP_ACCEPT_LANGUAGE']) ? $_SERVER['HTTP_ACCEPT_LANGUAGE'] : '', 'pl') !== false;
+}
+function say($polish, $english)
+{
+    return polish() ? $polish : $english;
+}
+function available($name)
+{
+    return function_exists($name) && !in_array($name, array_map('trim', explode(',', (string) ini_get('disable_functions'))), true);
+}
+
+/** Uploads and the database stay out of reach of the web server whenever the account allows it. */
+function data_dir()
+{
+    $name = 'pressa-data-' . bin2hex(random_bytes(6));
+    $parts = explode('/', str_replace('\\', '/', __DIR__));
+    $parent = dirname(__DIR__);
+    foreach ($parts as $index => $part) {
+        if ($index > 0 && in_array(strtolower($part), array('public_html', 'htdocs', 'httpdocs', 'www', 'html', 'web'), true)) {
+            $parent = implode('/', array_slice($parts, 0, $index));
+            break;
+        }
+    }
+    $outside = rtrim($parent, '/') . '/' . $name;
+    if (@mkdir($outside, 0700)) {
+        return $outside;
+    }
+    $inside = HOME . '/' . $name;
+    if (!@mkdir($inside, 0700, true)) {
+        stop_with(say('Brak prawa zapisu', 'No permission to write'), say('Pressa nie może utworzyć katalogu na dane. Ustaw prawa 755 dla katalogu z plikami i właściciela zgodnego z kontem hostingu.', 'Pressa cannot create its data folder. Set permissions 755 on the folder with the files and make the hosting account its owner.'), HOME);
+    }
+    file_put_contents($inside . '/.htaccess', "Require all denied\n");
+    return $inside;
+}
+
+function save_config($config)
+{
+    $file = HOME . '/config.php';
+    $draft = $file . '.' . getmypid();
+    if (@file_put_contents($draft, "<?php\n\nreturn " . var_export($config, true) . ";\n") === false || !@rename($draft, $file)) {
+        stop_with(say('Brak prawa zapisu', 'No permission to write'), say('Pressa nie może zapisać pliku konfiguracji.', 'Pressa cannot save its configuration file.'), $file);
+    }
+    @chmod($file, 0600);
+    if (function_exists('opcache_invalidate')) {
+        @opcache_invalidate($file, true);
+    }
+}
+
+/** Runs a program and returns its exit code with everything it printed. */
+function execute($command)
+{
+    $process = @proc_open($command, array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
+    if (!is_resource($process)) {
+        return array(127, '');
+    }
+    $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    array_map('fclose', $pipes);
+    return array(proc_close($process), trim($output));
+}
+function node_works($file)
+{
+    list($code, $output) = execute(escapeshellarg($file) . ' -v');
+    return $code === 0 && preg_match('/^v(\d+)\./', $output, $match) && (int) $match[1] >= NODE_MIN;
+}
+
+function find_node($data)
+{
+    global $windows;
+    $own = $data . ($windows ? '/node/node.exe' : '/node/bin/node');
+    $places = array_merge(array($own), array_reverse((array) @glob('/opt/alt/alt-nodejs*/root/usr/bin/node')), array_reverse((array) @glob('/opt/cpanel/ea-nodejs*/bin/node')), array('/usr/local/bin/node', '/usr/bin/node', 'node'));
+    foreach (array_filter($places) as $place) {
+        if (node_works($place)) {
+            return $place;
+        }
+    }
+    download_node($data);
+    if (node_works($own)) {
+        return $own;
+    }
+    list(, $output) = execute(escapeshellarg($own) . ' -v');
+    stop_with(say('Node.js nie działa na tym serwerze', 'Node.js does not run on this server'), say('System hostingu jest za stary albo blokuje uruchamianie programów. Poproś dostawcę o włączenie Node.js 24 lub nowszego.', 'The system of the hosting is too old or does not allow programs to run. Ask the provider to enable Node.js 24 or newer.'), $output);
+}
+
+/** Fetches the build of Node.js named in the package and checks it against the digest stored there. */
+function download_node($data)
+{
+    global $windows;
+    $builds = json_decode((string) file_get_contents(HOME . '/node.json'), true);
+    $key = ($windows ? 'win' : strtolower(PHP_OS_FAMILY === 'Darwin' ? 'darwin' : 'linux')) . '-' . (preg_match('/aarch64|arm64/i', php_uname('m')) ? 'arm64' : 'x64');
+    $title = say('Nie udało się pobrać Node.js', 'Node.js could not be downloaded');
+    $help = say('Odśwież stronę, aby spróbować ponownie, albo włącz Node.js 24 w panelu hostingu.', 'Refresh the page to try again, or enable Node.js 24 in the panel of the hosting.');
+    if (!isset($builds['files'][$key])) {
+        stop_with($title, $help, $key);
+    }
+    list($name, $digest) = $builds['files'][$key];
+    $archive = $data . '/' . $name;
+    $target = fopen($archive, 'wb');
+    $curl = curl_init($builds['url'] . $name);
+    curl_setopt_array($curl, array(CURLOPT_FILE => $target, CURLOPT_FOLLOWLOCATION => true, CURLOPT_FAILONERROR => true, CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_TIMEOUT => 240));
+    $done = curl_exec($curl);
+    $error = curl_error($curl);
+    fclose($target);
+    if (!$done || !hash_equals($digest, (string) hash_file('sha256', $archive))) {
+        @unlink($archive);
+        stop_with($title, $help, $error);
+    }
+    $folder = preg_replace('/\.(tar\.gz|zip)$/', '', $name);
+    list($code, $output) = execute(($windows ? 'tar -xf ' : 'tar -xzf ') . escapeshellarg($archive) . ' -C ' . escapeshellarg($data) . ' ' . escapeshellarg($folder . ($windows ? '/node.exe' : '/bin/node')));
+    if ($code !== 0) {
+        try {
+            (new PharData($archive))->extractTo($data, $folder . ($windows ? '/node.exe' : '/bin/node'), true);
+        } catch (Exception $exception) {
+            stop_with($title, $help, $output . "\n" . $exception->getMessage());
+        }
+    }
+    @unlink($archive);
+    @rename($data . '/' . $folder, $data . '/node');
+    @chmod($data . '/node/bin/node', 0755);
+}
+
+function configuration()
+{
+    $file = HOME . '/config.php';
+    $config = is_file($file) ? include $file : null;
+    if (is_array($config) && is_dir($config['data'])) {
+        return $config;
+    }
+    if (is_array($config)) {
+        stop_with(say('Brakuje katalogu z danymi', 'The data folder is missing'), say('Popraw ścieżkę „data” w pliku pressa-app/config.php. Po przeniesieniu witryny wskaż w nim nowe położenie katalogu.', 'Correct the “data” path in pressa-app/config.php. After moving the site, set the new location of the folder there.'), $config['data']);
+    }
+    if (rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/') !== '') {
+        stop_with(say('Pressa potrzebuje własnej domeny', 'Pressa needs its own domain'), say('Wgraj pliki do głównego katalogu domeny albo subdomeny, nie do podkatalogu.', 'Upload the files to the root folder of a domain or a subdomain, not to a subfolder.'));
+    }
+    $data = data_dir();
+    $config = array('data' => $data, 'node' => '', 'secret' => bin2hex(random_bytes(24)), 'port' => 0, 'memory' => 384, 'env' => array());
+    save_config($config);
+    return $config;
+}
+
+/** Starts the application, unless another visitor is already doing it. */
+function start(&$config)
+{
+    global $windows;
+    foreach (array('proc_open', 'curl_init') as $needed) {
+        if (!available($needed)) {
+            stop_with(say('Hosting blokuje potrzebną funkcję', 'The hosting blocks a required function'), say('Włącz funkcję PHP podaną niżej albo poproś o to dostawcę. Jeśli panel hostingu ma ekran „Node.js”, możesz też dodać aplikację z plikiem startowym pressa-app/server.mjs.', 'Enable the PHP function given below or ask the provider to do it. If the hosting has a “Node.js” screen, you can also add an application with the startup file pressa-app/server.mjs.'), $needed);
+        }
+    }
+    $lock = fopen($config['data'] . '/start.lock', 'c');
+    if (!$lock || !flock($lock, LOCK_EX)) {
+        stop_with(say('Brak prawa zapisu', 'No permission to write'), $config['data']);
+    }
+    if (function_exists('opcache_invalidate')) {
+        @opcache_invalidate(HOME . '/config.php', true);
+    }
+    $config = include HOME . '/config.php';
+    if (!answers($config)) {
+        if ($config['node'] === '' || !node_works($config['node'])) {
+            $config['node'] = find_node($config['data']);
+        }
+        if ($windows) {
+            $free = stream_socket_server('tcp://127.0.0.1:0');
+            $config['port'] = (int) substr(strrchr(stream_socket_get_name($free, false), ':'), 1);
+            fclose($free);
+        }
+        save_config($config);
+        $error = launch($config);
+        // A version that does not start gives way to the previous one.
+        if ($error !== null && is_file(HOME . '/updated') && is_dir(HOME . '/previous')) {
+            @rename(HOME . '/app', HOME . '/failed-' . time());
+            @rename(HOME . '/previous', HOME . '/app');
+            @unlink(HOME . '/updated');
+            $error = launch($config);
+        }
+        if ($error !== null) {
+            stop_with(say('Pressa nie uruchomiła się', 'Pressa did not start'), say('Szczegóły są w pliku pressa.log w katalogu danych. Odśwież stronę, aby spróbować ponownie.', 'The details are in the file pressa.log in the data folder. Refresh the page to try again.'));
+        }
+    }
+    flock($lock, LOCK_UN);
+    fclose($lock);
+}
+
+/** Returns null once the application answers. */
+function launch($config)
+{
+    global $windows;
+    $log = $config['data'] . '/pressa.log';
+    if (is_file($log) && filesize($log) > 5 * 1048576) {
+        @rename($log, $log . '.1');
+    }
+    $env = array_merge(array(
+        'PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin', 'HOME' => $config['data'], 'NODE_ENV' => 'production', 'DATA_DIR' => $config['data'], 'TRUST_PROXY' => '1',
+        'PRESSA_HOME' => HOME, 'PRESSA_SECRET' => $config['secret'], 'PRESSA_LISTEN' => $windows ? (string) $config['port'] : socket_file($config),
+    ), $windows ? array('SystemRoot' => getenv('SystemRoot'), 'TEMP' => sys_get_temp_dir()) : array(), $config['env']);
+    $ended = $config['data'] . '/ended';
+    @unlink($ended);
+    $node = escapeshellarg($config['node']) . ' --max-old-space-size=' . (int) $config['memory'] . ' ' . escapeshellarg(HOME . '/server.mjs');
+    if ($windows) {
+        $process = proc_open('start "" /B ' . $node . ' >> ' . escapeshellarg($log) . ' 2>&1', array(array('file', 'NUL', 'r'), array('file', 'NUL', 'w'), array('file', 'NUL', 'w')), $pipes, HOME, $env);
+    } else {
+        $setsid = execute('command -v setsid');
+        $process = proc_open('(' . ($setsid[0] === 0 ? 'setsid ' : 'nohup ') . $node . ' >> ' . escapeshellarg($log) . ' 2>&1; touch ' . escapeshellarg($ended) . ') &', array(array('file', '/dev/null', 'r'), array('file', '/dev/null', 'w'), array('file', '/dev/null', 'w')), $pipes, HOME, $env);
+    }
+    if (is_resource($process)) {
+        proc_close($process);
+    }
+    for ($attempt = 0; $attempt < 100; $attempt++) {
+        usleep(200000);
+        if (answers($config)) {
+            return null;
+        }
+        clearstatcache();
+        if (is_file($ended)) {
+            return 'ended';
+        }
+    }
+    return 'timeout';
+}
+
+/** The path of a socket has a limit of about a hundred characters. */
+function socket_file($config)
+{
+    $file = $config['data'] . '/pressa.sock';
+    if (strlen($file) < 100) {
+        return $file;
+    }
+    // Other accounts share the temporary folder, so the socket needs a private one inside of it.
+    $folder = sys_get_temp_dir() . '/pressa-' . substr(hash('sha256', $config['secret']), 0, 24);
+    @mkdir($folder, 0700);
+    clearstatcache();
+    if (is_link($folder) || !is_dir($folder) || fileowner($folder) !== fileowner($config['data']) || (fileperms($folder) & 077) !== 0) {
+        stop_with(say('Pressa nie może się uruchomić', 'Pressa cannot start'), say('Folder tymczasowy serwera jest zajęty przez inne konto.', 'Another account has taken the temporary folder of the server.'), $folder);
+    }
+    return $folder . '/s.sock';
+}
+function connect($path, $config)
+{
+    global $windows;
+    $curl = curl_init(($windows ? 'http://127.0.0.1:' . $config['port'] : 'http://localhost') . $path);
+    curl_setopt_array($curl, array(CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_PROXY => '', CURLOPT_PATH_AS_IS => true) + ($windows ? array() : array(CURLOPT_UNIX_SOCKET_PATH => socket_file($config))));
+    return $curl;
+}
+function answers($config)
+{
+    $curl = connect('/', $config);
+    curl_setopt_array($curl, array(CURLOPT_HTTPHEADER => array('X-Pressa-Secret: ' . $config['secret'], 'X-Pressa-Ping: 1'), CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5));
+    curl_exec($curl);
+    return curl_getinfo($curl, CURLINFO_HTTP_CODE) === 204;
+}
+
+function request_headers($config)
+{
+    $headers = array();
+    foreach ($_SERVER as $name => $value) {
+        $header = strpos($name, 'HTTP_') === 0 ? substr($name, 5) : ($name === 'CONTENT_TYPE' ? $name : '');
+        $header = strtolower(str_replace('_', '-', $header));
+        if ($header !== '' && $value !== '' && !in_array($header, HOP_BY_HOP, true) && !preg_match('/^(x-forwarded-|forwarded$|x-pressa-secret|x-pressa-ping|content-length|proxy$)/', $header)) {
+            $headers[$header] = $header . ': ' . $value;
+        }
+    }
+    if (!isset($headers['authorization']) && !empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+        $headers['authorization'] = 'authorization: ' . $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
+    }
+    // Servers that end the encryption in front of PHP announce it in a header.
+    $secure = (!empty($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) !== 'off') || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
+    $headers['x-forwarded-for'] = 'x-forwarded-for: ' . $_SERVER['REMOTE_ADDR'];
+    $headers['x-forwarded-proto'] = 'x-forwarded-proto: ' . ($secure ? 'https' : 'http');
+    $headers['x-pressa-secret'] = 'x-pressa-secret: ' . $config['secret'];
+    $headers['expect'] = 'expect:';
+    return $headers;
+}
+
+/** Builds the fields again when PHP has already read a form with files. */
+function form_fields($values, $prefix = '')
+{
+    $fields = array();
+    foreach ($values as $name => $value) {
+        $key = $prefix === '' ? $name : $prefix . '[' . $name . ']';
+        $fields += is_array($value) ? form_fields($value, $key) : array($key => $value);
+    }
+    return $fields;
+}
+function form_files()
+{
+    $fields = array();
+    foreach ($_FILES as $name => $file) {
+        $names = form_fields(array($name => $file['name']));
+        $paths = form_fields(array($name => $file['tmp_name']));
+        $types = form_fields(array($name => $file['type']));
+        foreach ($paths as $key => $path) {
+            if ($path !== '' && is_uploaded_file($path)) {
+                $fields[$key] = new CURLFile($path, $types[$key], $names[$key]);
+            }
+        }
+    }
+    return $fields;
+}
+
+/** Passes the request on and streams the answer. Returns false when the application is not running. */
+function forward($config)
+{
+    $method = $_SERVER['REQUEST_METHOD'];
+    $length = isset($_SERVER['CONTENT_LENGTH']) ? (int) $_SERVER['CONTENT_LENGTH'] : 0;
+    $headers = request_headers($config);
+    $curl = connect($_SERVER['REQUEST_URI'], $config);
+    $options = array(CURLOPT_CUSTOMREQUEST => $method, CURLOPT_TIMEOUT => 280);
+    if ($method === 'HEAD') {
+        $options[CURLOPT_NOBODY] = true;
+    } elseif ($length > 0) {
+        // PHP may have read a form with files before the settings of this folder applied, so its variables decide.
+        $fields = stripos((string) $_SERVER['CONTENT_TYPE'], 'multipart/form-data') === 0 ? form_fields($_POST) + form_files() : array();
+        if ($fields) {
+            unset($headers['content-type']);
+            $options[CURLOPT_POSTFIELDS] = $fields;
+        } else {
+            $body = fopen('php://temp/maxmemory:4194304', 'w+b');
+            if (stream_copy_to_stream(fopen('php://input', 'rb'), $body) !== $length) {
+                stop_with(say('Plik jest za duży', 'The file is too large'), say('Hosting przyjmuje mniejsze pliki. Zwiększ post_max_size i upload_max_filesize w ustawieniach PHP.', 'The hosting accepts smaller files. Raise post_max_size and upload_max_filesize in the PHP settings.'), '', 413);
+            }
+            rewind($body);
+            $options += array(CURLOPT_UPLOAD => true, CURLOPT_INFILE => $body, CURLOPT_INFILESIZE => $length);
+        }
+    }
+    $answered = false;
+    $options[CURLOPT_HTTPHEADER] = array_values($headers);
+    $options[CURLOPT_HEADERFUNCTION] = function ($curl, $line) use (&$answered) {
+        $text = trim($line);
+        if (preg_match('/^HTTP\/\S+ (\d{3})/', $text, $match)) {
+            $answered = (int) $match[1] >= 200;
+            if ($answered) {
+                http_response_code((int) $match[1]);
+            }
+        } elseif ($answered && strpos($text, ':') && !in_array(strtolower(strstr($text, ':', true)), HOP_BY_HOP, true)) {
+            header($text, false);
+        }
+        return strlen($line);
+    };
+    $options[CURLOPT_WRITEFUNCTION] = function ($curl, $part) {
+        echo $part;
+        flush();
+        return strlen($part);
+    };
+    curl_setopt_array($curl, $options);
+    curl_exec($curl);
+    if (!$answered && in_array(curl_errno($curl), array(CURLE_COULDNT_CONNECT, 2, 35), true)) {
+        return false;
+    }
+    if (!$answered) {
+        stop_with(say('Serwer nie odpowiedział', 'The server did not answer'), say('Odśwież stronę za chwilę.', 'Refresh the page in a moment.'), '', 502);
+    }
+    return true;
+}
+
+while (ob_get_level()) {
+    ob_end_clean();
+}
+$config = configuration();
+if (!available('curl_init') || !forward($config)) {
+    start($config);
+    if (!forward($config)) {
+        stop_with(say('Pressa się uruchamia', 'Pressa is starting'), say('Odśwież stronę za chwilę.', 'Refresh the page in a moment.'));
+    }
+}

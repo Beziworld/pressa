@@ -1,0 +1,36 @@
+import { isIP } from 'node:net';
+import { t } from '@/core/i18n';
+import type { Plugin } from '@/core/plugins';
+import { formatDate } from '@/core/posts';
+import { escapeHtml } from '@/core/util';
+
+/** One connection usually owns a whole /64 network of IPv6 addresses, so it counts as one address. */
+export function network(address: string): string {
+  if (isIP(address) !== 6 || address.includes('.')) return address;
+  const [head, tail] = address.split('::').map((part) => part.split(':').filter(Boolean));
+  const groups = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+  return `${groups.slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(':')}::/64`;
+}
+
+export default {
+  slug: 'limit-login', name: 'Ochrona logowania', version: '1.0.0', author: 'Beziworld',
+  description: 'Wstrzymuje logowanie z adresu, z którego ktoś zgaduje hasła lub kody.',
+  settings: [{ title: 'Limity', fields: [
+    { name: 'attempts', label: 'Nieudane próby', type: 'number', default: 5, min: 2, max: 50 }, { name: 'minutes', label: 'W ciągu tylu minut', type: 'number', default: 15, min: 1, max: 1440, help: 'Po tym czasie od ostatnich prób logowanie znów działa.' },
+  ] }],
+  register(api) {
+    const since = (): string => new Date(Date.now() - api.settings().minutes * 6e4).toISOString();
+    api.addFilter('login.allowed', async (reason, _login, address) =>
+      reason ?? ((await api.records.count('failed', { ref: network(address), since: since() })) >= api.settings().attempts ? `Za dużo nieudanych prób. Spróbuj ponownie za ${api.settings().minutes} min.` : null));
+    api.addAction('user.login_failed', (login, address) => api.records.add('failed', { login: login.slice(0, 60) }, network(address)));
+    api.schedule('prune', 'Usuwanie starych prób logowania', () => api.records.prune('failed', new Date(Date.now() - 30 * 864e5).toISOString())).dailyAt('03:30');
+    api.addScreen({
+      slug: 'log', label: 'Nieudane logowania', icon: 'shield',
+      actions: { clear: async () => { await api.records.prune('failed', new Date(Date.now() + 1000).toISOString()); return 'Blokady zdjęte, dziennik wyczyszczony.'; } },
+      render: async () => {
+        const rows = (await api.records.list<{ login: string }>('failed', { perPage: 200 })).map((row) => `<tr><td>${escapeHtml(row.data.login || 'rejestracja')}</td><td><code>${escapeHtml(row.ref)}</code></td><td class="num">${formatDate(row.created_at, { dateStyle: 'medium', timeStyle: 'medium' })}</td></tr>`).join('');
+        return rows ? `<div class="filters"><p class="muted">${t('Ostatnie 200 prób z 30 dni.')}</p><form method="post"><button name="_action" value="clear">${t('Zdejmij blokady')}</button></form></div><div class="table-wrap"><table class="list"><thead><tr><th>${t('Login')}</th><th>${t('Adres IP')}</th><th>${t('Data')}</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="panel empty">${t('Nie było nieudanych logowań.')}</div>`;
+      },
+    });
+  },
+} satisfies Plugin;

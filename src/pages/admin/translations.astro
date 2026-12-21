@@ -1,0 +1,80 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { isLanguage, LANGUAGES, mainLanguage, ownStrings, PANEL, saveStrings, siteLanguages, t } from '@/core/i18n';
+import { AREAS, texts, type Area } from '@/core/strings';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, 'translate')) return denied();
+const { searchParams } = Astro.url;
+const codes = [...new Set([...siteLanguages(), ...PANEL])];
+const code = codes.includes(searchParams.get('language') ?? '') ? searchParams.get('language')! : (siteLanguages()[1] ?? mainLanguage());
+
+const { response, notice } = await handle(Astro, {
+  save: async (_, form) => {
+    const sources = form.getAll('source').map(String);
+    const values = form.getAll('text').map(String);
+    if (sources.length !== values.length) throw new Error('Formularz jest niekompletny. Odśwież stronę.');
+    const known = new Set((await texts(code)).map((item) => item.source));
+    await saveStrings(code, Object.fromEntries(sources.map((source, index): [string, string] => [source, values[index].slice(0, 5000)]).filter(([source]) => known.has(source))));
+    return { text: t('Tłumaczenia zapisane.') };
+  },
+  import: async (_, form) => {
+    const file = form.get('file');
+    if (!(file instanceof File) || !file.size || file.size > 5e6) throw new Error('Wybierz plik JSON.');
+    let data: unknown;
+    try { data = JSON.parse(await file.text()); } catch { throw new Error('Plik nie zawiera poprawnego JSON.'); }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Plik ma mieć postać {"tekst": "tłumaczenie"}.');
+    const known = new Set((await texts(code)).map((item) => item.source));
+    const entries = Object.entries(data).filter((entry): entry is [string, string] => known.has(entry[0]) && typeof entry[1] === 'string').map(([source, value]): [string, string] => [source, value.slice(0, 5000)]);
+    await saveStrings(code, Object.fromEntries(entries));
+    return { text: t('Wczytane tłumaczenia: {length}.', { length: entries.length }) };
+  },
+});
+if (response) return response;
+
+const all = await texts(code);
+if (searchParams.has('export') && isLanguage(code)) return new Response(JSON.stringify(Object.fromEntries(all.map((item) => [item.source, item.value])), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="pressa-${code}.json"` } });
+const areas = (Object.keys(AREAS) as Area[]).filter((area) => all.some((item) => item.area === area));
+const area = areas.includes(searchParams.get('area') as Area) ? (searchParams.get('area') as Area) : areas[0];
+const show = searchParams.get('show') ?? '';
+const search = (searchParams.get('q') ?? '').trim();
+const inArea = all.filter((item) => item.area === area);
+const needle = search.toLowerCase();
+const found = (search ? all : inArea).filter((item) => (show === 'missing' ? !item.value : show === 'changed' ? item.changed : true) && (!needle || item.source.toLowerCase().includes(needle) || item.value.toLowerCase().includes(needle)));
+const PER_PAGE = 40;
+const pages = Math.max(1, Math.ceil(found.length / PER_PAGE));
+const page = Math.min(pages, Math.max(1, Number(searchParams.get('page')) || 1));
+const rows = found.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+const link = (values: Record<string, string | number>) => `?${new URLSearchParams(Object.entries({ language: code, area: area ?? '', show, q: search, ...values }).filter(([, value]) => value !== '').map(([key, value]) => [key, String(value)]))}`;
+const done = (list: typeof all) => list.filter((item) => item.value).length;
+---
+<Layout title={t('Tłumaczenia')} notice={notice}>
+  <Fragment slot="actions"><a class="button" href={link({ export: 1 })} download>{t('Pobierz JSON')}</a></Fragment>
+  <nav class="tabs" aria-label={t('Język')} style="margin-bottom:14px">{codes.map((item) => <a href={link({ language: item, page: '' })} aria-current={item === code ? 'page' : undefined}>{LANGUAGES[item]}</a>)}</nav>
+  <div class="filters">
+    <nav class="tabs" aria-label={t('Teksty')}>{areas.map((item) => { const list = all.filter((entry) => entry.area === item); return <a href={link({ area: item, page: '', q: '' })} aria-current={!search && item === area ? 'page' : undefined}>{AREAS[item]} <small>{done(list)} z {list.length}</small></a>; })}</nav>
+    <form class="inline"><input type="hidden" name="language" value={code} /><input type="hidden" name="area" value={area} /><select name="show" aria-label={t('Pokaż')}><option value="">{t('Wszystkie')}</option><option value="missing" selected={show === 'missing'}>{t('Bez tłumaczenia')}</option><option value="changed" selected={show === 'changed'}>{t('Zmienione przez Ciebie')}</option></select><input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Filtruj')}</button></form>
+  </div>
+  {rows.length ? (
+    <form method="post" data-guard>
+      <div class="table-wrap"><table class="list strings"><thead><tr><th>{t('Tekst źródłowy')}</th><th>{LANGUAGES[code]}</th></tr></thead><tbody>
+        {rows.map((item, index) => (
+          <tr>
+            <td><label for={`s-${index}`}>{item.source}</label>{item.changed && item.shipped && item.shipped !== item.value && <small>{t('Domyślnie: {shipped}', { shipped: item.shipped })}</small>}</td>
+            <td><input type="hidden" name="source" value={item.source} /><textarea id={`s-${index}`} name="text" rows={item.source.length > 90 ? 3 : 1} lang={code} placeholder={code === mainLanguage() ? undefined : t('Bez tłumaczenia pokażemy tekst źródłowy')}>{item.value}</textarea></td>
+          </tr>
+        ))}
+      </tbody></table></div>
+      <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz tłumaczenia')}</button><span class="muted">{t('Fragmenty w klamrach zostaw bez zmian. Puste pole przywraca tekst domyślny.')}</span></div>
+    </form>
+  ) : <div class="panel empty">{t('Nic nie pasuje do tych filtrów.')}</div>}
+  {pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link({ page: page - 1 })}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages })}</span>{page < pages && <a href={link({ page: page + 1 })}>{t('Następna')}</a>}</nav>}
+  <form method="post" enctype="multipart/form-data" class="panel" style="margin-top:16px"><h2>{t('Wczytaj tłumaczenia')}</h2><p class="muted" style="margin-bottom:12px">{t('Plik JSON w tym samym układzie co pobrany. Zmienionych ręcznie: {length}.', { length: Object.keys(ownStrings(code)).length })}</p><div class="inline"><input type="file" name="file" accept=".json" aria-label={t('Plik JSON')} required /><button name="_action" value="import">{t('Wczytaj')}</button></div></form>
+</Layout>
+<style is:global>
+  .strings td { width: 50%; vertical-align: top; }
+  .strings td small { display: block; }
+  .strings textarea { field-sizing: content; min-height: 38px; }
+</style>

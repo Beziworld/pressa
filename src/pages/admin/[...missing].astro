@@ -1,0 +1,9 @@
+---
+import { t } from '@/core/i18n';
+import Layout from '@/admin/Layout.astro';
+import { errorArt } from '@/core/error-page';
+Astro.response.status = 404;
+---
+<Layout title={t('Nie ma takiego ekranu')}>
+  <div class="panel error-panel"><Fragment set:html={errorArt(404)} /><p>{t('Element mógł zostać usunięty albo adres zawiera literówkę.')}</p><div class="form-foot"><a class="button primary" href="/admin">{t('Wróć do kokpitu')}</a><button type="button" data-palette-open>{t('Szukaj w panelu')}</button></div></div>
+</Layout>

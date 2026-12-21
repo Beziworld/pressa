@@ -1,0 +1,49 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { isMultilingual, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
+import { deleteTerm, findTerm, saveTerm, termLink, terms, translations } from '@/core/posts';
+import { taxonomy } from '@/core/types';
+import { can } from '@/core/users';
+
+const kind = taxonomy(Astro.params.taxonomy!);
+if (!kind) return Astro.redirect('/admin');
+if (!can(Astro.locals.user, 'manage_terms')) return denied();
+const here = `/admin/terms/${kind.name}`;
+const found = await findTerm(Number(Astro.url.searchParams.get('edit')) || 0);
+const editing = found?.taxonomy === kind.name ? found : undefined;
+const { response, notice, values } = await handle(Astro, {
+  save: async (input) => {
+    await saveTerm({ taxonomy: kind.name, name: String(input.name ?? ''), slug: String(input.slug ?? ''), description: String(input.description ?? ''), parent_id: Number(input.parent_id) || null, ...(isMultilingual() ? { language: siteLanguages().includes(input.language) ? input.language : mainLanguage(), translates: Number(input.translates) || null } : {}) }, editing?.id);
+    return { to: here, text: t('Zapisano.') };
+  },
+  delete: async (_, form) => { const term = await findTerm(Number(form.get('id'))); if (term?.taxonomy === kind.name) await deleteTerm(term.id); return { to: here, text: t('Usunięto.') }; },
+});
+if (response) return response;
+const list = await terms(kind.name);
+const shown = values ?? editing;
+const partner = editing ? (await translations(editing)).find((term) => term.id !== editing.id && term.language === mainLanguage()) : undefined;
+---
+<Layout title={kind.label} notice={notice}>
+  <div class="two">
+    <form method="post" class="panel" data-guard>
+      <h2>{editing ? t('Edycja: {name}', { name: editing.name }) : t('Dodaj')}</h2>
+      <div class="fields">
+        <div><label class="label" for="name">{t('Nazwa')}</label><input id="name" name="name" value={shown?.name} required /></div>
+        <div><label class="label" for="slug">{t('Adres')}</label><input id="slug" name="slug" value={shown?.slug} placeholder={t('z nazwy')} /></div>
+        {kind.hierarchical && <div><label class="label" for="parent">{t('Nadrzędna')}</label><select id="parent" name="parent_id"><option value="">{t('Brak')}</option>{list.filter((term) => term.id !== editing?.id).map((term) => <option value={term.id} selected={Number(shown?.parent_id) === term.id}>{term.name}</option>)}</select></div>}
+        {isMultilingual() && <>
+          <div><label class="label" for="language">{t('Język')}</label><select id="language" name="language">{siteLanguages().map((code) => <option value={code} selected={(shown?.language || mainLanguage()) === code}>{LANGUAGES[code]}</option>)}</select></div>
+          <div><label class="label" for="translates">{t('Tłumaczenie pozycji')}</label><select id="translates" name="translates" aria-describedby="translates-help"><option value="">{t('Brak')}</option>{list.filter((term) => term.language === mainLanguage() && term.id !== editing?.id).map((term) => <option value={term.id} selected={Number(values?.translates ?? partner?.id) === term.id}>{term.name}</option>)}</select><small id="translates-help">{t('Wybierz odpowiednik w głównym języku, gdy dodajesz inną wersję językową.')}</small></div>
+        </>}
+        <div><label class="label" for="description">{t('Opis')}</label><textarea id="description" name="description" rows="3">{shown?.description}</textarea></div>
+      </div>
+      <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz')}</button>{editing && <a href={here}>{t('Anuluj')}</a>}</div>
+    </form>
+    {list.length ? (
+      <div class="table-wrap"><table class="list"><thead><tr><th>{t('Nazwa')}</th><th>{t('Treści')}</th><th></th></tr></thead><tbody>
+        {list.map((term) => <tr><td><a href={`?edit=${term.id}`}>{term.name}</a>{isMultilingual() && <small> {(term.language || mainLanguage()).toUpperCase()}</small>}<br /><small>{termLink(term)}</small></td><td class="num">{term.posts}</td><td><form method="post"><input type="hidden" name="id" value={term.id} /><button class="plain danger" name="_action" value="delete" data-confirm-text={t('Usunąć „{name}”? Treści zostaną.', { name: term.name })}>{t('Usuń')}</button></form></td></tr>)}
+      </tbody></table></div>
+    ) : <div class="panel empty">{t('Nic tu jeszcze nie ma. Dodaj pierwszą pozycję w formularzu.')}</div>}
+  </div>
+</Layout>

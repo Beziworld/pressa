@@ -1,0 +1,85 @@
+---
+import { t } from '@/core/i18n';
+import Gate from '@/admin/Gate.astro';
+import { cookieOptions, handle, signIn, takeNotice } from '@/admin/page';
+import { record } from '@/core/activity';
+import { applyFilters, doAction } from '@/core/hooks';
+import { option } from '@/core/options';
+import { checkCode, endChallenge, findChallenge, startChallenge } from '@/core/two-factor';
+import { authenticate, endSession, inTurn, type User } from '@/core/users';
+
+const next = Astro.url.searchParams.get('next') ?? '';
+const target = /^\/admin(?:[/?]|$)/.test(next) ? next : '/admin';
+const PENDING = 'pressa_login';
+const { response, notice, values } = await handle(Astro, {
+  logout: async () => {
+    await endSession(Astro.cookies.get('pressa_session')?.value);
+    Astro.cookies.delete('pressa_session', { path: '/' });
+    return { to: '/admin/login', text: t('Wylogowano.') };
+  },
+  login: (input) => inTurn(Astro.locals.address, async () => {
+    const login = String(input.login ?? '').trim();
+    const blocked = await applyFilters('login.allowed', null, login, Astro.locals.address);
+    if (blocked) throw new Error(blocked);
+    const user = await authenticate(login, String(input.password ?? ''));
+    if (!user) {
+      await record({ id: null, name: login }, 'Nieudane logowanie.', '/admin/login', Astro.locals.address);
+      await doAction('user.login_failed', login, Astro.locals.address);
+      throw new Error('Login lub hasło są nieprawidłowe.');
+    }
+    if (user.two_factor) {
+      Astro.cookies.set(PENDING, await startChallenge(user.id, !!input.remember), { ...cookieOptions(Astro), maxAge: 600 });
+      return { to: Astro.url.pathname + Astro.url.search };
+    }
+    return enter(user, !!input.remember);
+  }),
+  code: (input) => inTurn(Astro.locals.address, async () => {
+    const pending = Astro.cookies.get(PENDING)?.value;
+    const found = await findChallenge(pending);
+    if (!found) return { to: Astro.url.pathname + Astro.url.search, text: t('Czas na podanie kodu minął. Zaloguj się ponownie.'), ok: false };
+    const blocked = await applyFilters('login.allowed', null, found.user.login, Astro.locals.address);
+    if (blocked) throw new Error(blocked);
+    if (!(await checkCode(found.user.id, String(input.code ?? '')))) {
+      await record(found.user, 'Nieudane logowanie: błędny kod 2FA.', '/admin/login', Astro.locals.address);
+      await doAction('user.login_failed', found.user.login, Astro.locals.address);
+      throw new Error('Kod jest nieprawidłowy, zużyty albo prób było za dużo. Poczekaj na nowy kod.');
+    }
+    await cancel(pending);
+    return enter(found.user, found.remember);
+  }),
+  back: async () => { await cancel(Astro.cookies.get(PENDING)?.value); return { to: '/admin/login' }; },
+});
+async function cancel(token?: string): Promise<void> {
+  await endChallenge(token);
+  Astro.cookies.delete(PENDING, { path: '/' });
+}
+async function enter(user: User, remember: boolean) {
+  await signIn(Astro, user.id, remember);
+  await record(user, 'Zalogowano.', '/admin/login', Astro.locals.address);
+  await doAction('user.login', user, Astro.locals.address);
+  return { to: target };
+}
+if (response) return response;
+if (Astro.locals.user) return Astro.redirect(target);
+const waiting = await findChallenge(Astro.cookies.get(PENDING)?.value);
+---
+{waiting ? (
+<Gate title={t('Podaj kod')} notice={notice ?? takeNotice(Astro)} intro={t('Przepisz kod z aplikacji uwierzytelniającej. Bez telefonu użyj kodu zapasowego.')}>
+  <form method="post">
+    <div class="field"><label class="label" for="code">{t('Kod')}</label><input id="code" name="code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="20" required autofocus /></div>
+    <div class="form-foot"><button class="primary" name="_action" value="code">{t('Zaloguj się')}</button><button class="plain" name="_action" value="back" formnovalidate>{t('Zmień konto')}</button></div>
+  </form>
+</Gate>
+) : (
+<Gate title={t('Zaloguj się')} notice={notice ?? takeNotice(Astro)}>
+  <form method="post">
+    <div class="fields">
+      <div class="field"><label class="label" for="login">{t('Login lub e-mail')}</label><input id="login" name="login" autocomplete="username" value={values?.login} required autofocus /></div>
+      <div class="field"><label class="label" for="password">{t('Hasło')}</label><input id="password" type="password" name="password" autocomplete="current-password" required /></div>
+      <label class="toggle"><input type="checkbox" name="remember" value="1" />{t('Zapamiętaj mnie na 30 dni')}</label>
+    </div>
+    <div class="form-foot"><button class="primary" name="_action" value="login">{t('Zaloguj się')}</button><a href="/admin/reset">{t('Nie pamiętam hasła')}</a></div>
+  </form>
+  {option('registration_open') && <p class="intro">{t('Nie masz konta?')} <a href="/admin/register">{t('Zarejestruj się')}</a>.</p>}
+</Gate>
+)}

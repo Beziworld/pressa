@@ -1,0 +1,21 @@
+---
+import { t } from '@/core/i18n';
+import Fields from '@/admin/Fields.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { findPlugin, isActive, pluginSettings, savePluginSettings, screens } from '@/core/plugins';
+import { can } from '@/core/users';
+if (!can(Astro.locals.user, 'manage_plugins')) return denied();
+const plugin = findPlugin(Astro.params.slug!);
+if (!plugin?.settings || !isActive(plugin.slug)) return Astro.redirect('/admin/plugins');
+const { response, notice } = await handle(Astro, { save: async (input) => { await savePluginSettings(plugin.slug, input); return { text: t('Ustawienia zapisane.') }; } });
+if (response) return response;
+const own = screens().filter((screen) => screen.plugin === plugin.slug);
+---
+<Layout title={t('Ustawienia: {name}', { name: plugin.name })} notice={notice}>
+  <Fragment slot="actions">{own.map((screen) => <a class="button" href={`/admin/x/${plugin.slug}/${screen.slug}`}>{t(screen.label)}</a>)}</Fragment>
+  <form method="post" class="stack" data-guard>
+    {plugin.settings.map((section) => <section class="panel"><h2>{t(section.title)}</h2>{section.help && <p class="muted" style="margin-bottom:16px">{t(section.help)}</p>}<Fields fields={section.fields} values={pluginSettings(plugin.slug)} rows /></section>)}
+    <div class="form-foot"><button class="primary">{t('Zapisz ustawienia')}</button></div>
+  </form>
+</Layout>

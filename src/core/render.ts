@@ -1,0 +1,77 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { renderBlocks } from './blocks.ts';
+import { applyFilters, type PageContext } from './hooks.ts';
+import { findMedia, mediaUrl } from './media.ts';
+import { localPath, own, part, t } from './i18n.ts';
+import { encryptionKey, option } from './options.ts';
+import { languageLinks, type LanguageLink } from './query.ts';
+import { permalink, type Post } from './posts.ts';
+import { doShortcodes } from './shortcodes.ts';
+import { escapeHtml } from './util.ts';
+
+/** SITE_URL wins over the address saved by the installer. */
+export const siteUrl = (path = ''): string => `${(process.env.SITE_URL || option('site_url') || 'http://localhost:4321').replace(/\/+$/, '')}${path}`;
+
+/** Address under which the visitor opened the site. A trusted proxy names the protocol. */
+export function visitedUrl(request: Request): string {
+  const url = new URL(request.url);
+  const secure = url.protocol === 'https:' || (process.env.TRUST_PROXY === '1' && request.headers.get('x-forwarded-proto') === 'https');
+  return `${secure ? 'https' : 'http'}://${request.headers.get('host') ?? url.host}`;
+}
+
+/** Body of an entry with shortcodes and plugin filters applied. */
+export const contentHtml = async (post: Post): Promise<string> => applyFilters('content', await doShortcodes(await renderBlocks(await expandEmbeds(post.content), post), post), post);
+export const titleHtml = (post: Post): Promise<string> => applyFilters('title', escapeHtml(post.title || t('(bez tytułu)')), post);
+
+/** A paragraph holding only a YouTube or Vimeo address becomes a player. */
+async function expandEmbeds(html: string): Promise<string> {
+  return html.replace(/<p>\s*(?:<a [^>]*>)?(https:\/\/[^\s<]+)(?:<\/a>)?\s*<\/p>/g, (whole, address: string) => {
+    const youtube = address.match(/^https:\/\/(?:www\.)?(?:youtube\.com\/watch\?(?:[^#]*&(?:amp;)?)?v=|youtu\.be\/)([\w-]{11})/)?.[1];
+    const vimeo = address.match(/^https:\/\/vimeo\.com\/(\d+)/)?.[1];
+    const source = youtube ? `https://www.youtube-nocookie.com/embed/${youtube}` : vimeo ? `https://player.vimeo.com/video/${vimeo}` : '';
+    return source ? `<div class="embed"><iframe src="${source}" title="${t('Film')}" loading="lazy" allowfullscreen></iframe></div>` : whole;
+  });
+}
+
+export async function documentTitle(context: PageContext): Promise<string> {
+  const { query } = context;
+  const site = own(option('site_title'));
+  const base = query.root && query.page === 1 ? [site, own(option('tagline'))].filter(Boolean).join(' - ') : `${query.title}${query.page > 1 ? `, ${t('strona {page}', { page: query.page })}` : ''} - ${site}`;
+  return applyFilters('document.title', base, context);
+}
+
+/** Everything a theme prints inside `<head>`: title, canonical address, feed and plugin output. */
+export async function headHtml(context: PageContext): Promise<string> {
+  const { query } = context;
+  const hidden = option('discourage_search') || query.kind === 'search' || query.kind === '404' || query.post?.status === 'private' || !!query.post?.password;
+  const canonical = query.kind === '404' || query.kind === 'search' ? '' : siteUrl(`${query.post && query.kind !== 'home' ? await permalink(query.post) : query.path}${query.page > 1 ? `${part('page')}/${query.page}/` : ''}`);
+  const icon = await findMedia(option('site_icon'));
+  const parts = [
+    `<title>${escapeHtml(await documentTitle(context))}</title>`,
+    canonical && `<link rel="canonical" href="${escapeHtml(canonical)}">`,
+    `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(own(option('site_title')))}" href="${localPath('/feed')}">`,
+    ...(hidden || !canonical ? [] : alternates(await languageLinks(query))),
+    hidden && '<meta name="robots" content="noindex">',
+    `<link rel="icon" href="${escapeHtml(icon ? mediaUrl(icon, 'thumbnail') : '/favicon.svg')}">`,
+    '<meta name="generator" content="Pressa">',
+  ];
+  return applyFilters('head', parts.filter(Boolean).join('\n'), context);
+}
+/** Addresses of the other language versions, for search engines. */
+function alternates(links: LanguageLink[]): string[] {
+  const exact = links.filter((link) => link.exact);
+  if (exact.length < 2) return [];
+  return [...exact.map((link) => `<link rel="alternate" hreflang="${link.language}" href="${escapeHtml(siteUrl(link.url))}">`), `<link rel="alternate" hreflang="x-default" href="${escapeHtml(siteUrl(exact[0].url))}">`];
+}
+export const bodyStartHtml = (context: PageContext): Promise<string> => applyFilters('body.start', '', context);
+export const footerHtml = (context: PageContext): Promise<string> => applyFilters('footer', '', context);
+
+/** Signed values for cookies and preview links; they cannot be forged without the application key. */
+export const sign = (value: string): string => createHmac('sha256', encryptionKey()).update(value).digest('base64url');
+export function signedEquals(value: string, signature: string | undefined): boolean {
+  const expected = Buffer.from(sign(value));
+  const actual = Buffer.from(signature ?? '');
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+export const unlockCookie = (post: Post): string => `pressa_post_${post.id}`;
+export const isUnlocked = (post: Post, cookie: string | undefined): boolean => !post.password || signedEquals(`post:${post.id}:${post.password}`, cookie);

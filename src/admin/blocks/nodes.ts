@@ -1,0 +1,202 @@
+import { Extension, mergeAttributes, Node, type NodeViewRendererProps } from '@tiptap/core';
+import { icon } from '@/icons';
+
+export interface Media { id: number; label: string; url?: string; image?: string }
+export interface Tools {
+  pickMedia: (kind: string, many?: boolean) => Promise<Media[]>;
+  preview: (name: string, attributes: Record<string, any>) => Promise<string>;
+  describe: (name: string) => { label: string; icon: string };
+}
+
+/** Block styles are plain classes, so a theme can restyle them and the HTML stays portable. */
+export const STYLES: Record<string, { prefix: string; values: string[] }> = {
+  width: { prefix: 'is', values: ['wide', 'full'] }, align: { prefix: 'align', values: ['center', 'right'] }, size: { prefix: 'size', values: ['sm', 'lg', 'xl'] },
+  ink: { prefix: 'ink', values: ['muted', 'accent', 'light', 'dark'] }, bg: { prefix: 'bg', values: ['band', 'accent', 'dark', 'sun', 'coral', 'mint'] }, pad: { prefix: 'pad', values: ['s', 'm', 'l'] },
+};
+const OWN = /^(is|align|size|ink|bg|pad|cols|ratio|dim|block|has)-|^(embed|is-current|ProseMirror.*)$/;
+const flag = (prefix: string, values: string[], fallback: string | null) => ({
+  default: fallback, parseHTML: (element: HTMLElement) => values.find((value) => element.classList.contains(`${prefix}-${value}`)) ?? fallback,
+});
+/** An attribute kept in a class such as `cols-3`; `name` is the attribute itself. */
+const classed = (name: string, prefix: string, values: string[], fallback: string | null = null) => ({
+  [name]: { ...flag(prefix, values, fallback), renderHTML: (attributes: Record<string, any>) => (attributes[name] ? { class: `${prefix}-${attributes[name]}` } : {}) },
+});
+
+export const BLOCKS = ['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'codeBlock', 'table', 'image', 'gallery', 'video', 'file', 'embed', 'columns', 'column', 'group', 'cover', 'mediaText', 'buttons', 'button', 'callout', 'details', 'spacer', 'horizontalRule', 'dynamic'];
+
+export const BlockStyles = Extension.create({
+  name: 'blockStyles',
+  addGlobalAttributes() {
+    return [{
+      types: BLOCKS,
+      attributes: {
+        ...Object.assign({}, ...Object.entries(STYLES).map(([name, { prefix, values }]) => classed(name, prefix, values))),
+        anchor: { default: null, parseHTML: (element) => element.id || null, renderHTML: (attributes) => (attributes.anchor ? { id: attributes.anchor } : {}) },
+        extra: { default: null, parseHTML: (element) => [...element.classList].filter((item) => !OWN.test(item)).join(' ') || null, renderHTML: (attributes) => (attributes.extra ? { class: attributes.extra } : {}) },
+      },
+    }];
+  },
+});
+
+const media = (element: HTMLElement): HTMLImageElement | null => (element instanceof HTMLImageElement ? element : element.querySelector(':scope > img, :scope > a > img'));
+const picture = {
+  src: { default: null, parseHTML: (element: HTMLElement) => media(element)?.getAttribute('src') ?? null, renderHTML: () => ({}) },
+  alt: { default: '', parseHTML: (element: HTMLElement) => media(element)?.getAttribute('alt') ?? '', renderHTML: () => ({}) },
+};
+const img = (attributes: Record<string, any>): [string, Record<string, any>] => ['img', { src: attributes.src, alt: attributes.alt ?? '', loading: 'lazy' }];
+const el = (tag: string, props: Record<string, any> = {}, ...children: (globalThis.Node | string)[]): HTMLElement => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
+const dress = (node: HTMLElement, attributes: Record<string, any>): HTMLElement => { for (const [name, value] of Object.entries(attributes)) if (value !== null && value !== undefined) node.setAttribute(name, String(value)); return node; };
+
+/** A view that is rebuilt whenever the attributes change and left alone while its text is edited. */
+const view = (build: (props: NodeViewRendererProps) => { dom: HTMLElement; contentDOM?: HTMLElement }) => (props: NodeViewRendererProps) => {
+  const { dom, contentDOM } = build(props);
+  const before = JSON.stringify(props.node.attrs);
+  return {
+    dom, contentDOM,
+    update: (next: typeof props.node) => next.type === props.node.type && JSON.stringify(next.attrs) === before,
+    ignoreMutation: (mutation: { type: string; target: globalThis.Node }) => mutation.type !== 'selection' && !(contentDOM && contentDOM.contains(mutation.target)),
+    stopEvent: (event: Event) => !!(event.target as HTMLElement).closest?.('[data-ui]'),
+  };
+};
+/** Shown in place of media that has not been chosen yet. */
+function chooser(props: NodeViewRendererProps, name: string, label: string, choose: () => Promise<Record<string, any> | null>): HTMLElement {
+  const button = el('button', { type: 'button', className: 'primary', textContent: 'Wybierz z biblioteki' });
+  button.onclick = async () => {
+    const attributes = await choose();
+    const position = props.getPos();
+    if (attributes && typeof position === 'number') props.editor.chain().command(({ tr }) => { for (const [key, value] of Object.entries(attributes)) tr.setNodeAttribute(position, key, value); return true; }).setNodeSelection(position).run();
+  };
+  const box = el('div', { className: 'chooser', contentEditable: 'false' });
+  box.dataset.ui = '';
+  const title = el('p');
+  title.innerHTML = icon(name, 22);
+  title.append(label);
+  box.append(title, button);
+  return box;
+}
+
+export function blockNodes(tools: Tools) {
+  const one = async (kind: string): Promise<Record<string, any> | null> => { const [item] = await tools.pickMedia(kind); return item?.url ? { src: item.url, alt: item.label } : null; };
+  const container = (name: string, className: string, tag = 'div', content = 'block+', attributes = {}) => Node.create({
+    name, group: 'block', content, defining: true, isolating: true, addAttributes: () => attributes,
+    parseHTML: () => [{ tag: `${tag}.${className}` }], renderHTML: ({ HTMLAttributes }) => [tag, mergeAttributes({ class: className }, HTMLAttributes), 0],
+  });
+  const atom = (name: string, options: { attributes: Record<string, any>; parse: any[]; html: (attributes: Record<string, any>, all: Record<string, any>) => any; view: (props: NodeViewRendererProps) => { dom: HTMLElement } }) => Node.create({
+    name, group: 'block', atom: true, selectable: true, draggable: true, addAttributes: () => options.attributes, parseHTML: () => options.parse,
+    renderHTML: ({ node, HTMLAttributes }) => options.html(node.attrs, HTMLAttributes), addNodeView: () => view(options.view),
+  });
+  const plain = (fallback: any, read: (element: HTMLElement) => any) => ({ default: fallback, parseHTML: read, renderHTML: () => ({}) });
+
+  return [
+    Node.create({
+      name: 'image', group: 'block', content: 'inline*', isolating: true, draggable: true,
+      addAttributes: () => ({ ...picture, href: plain(null, (element) => element.querySelector(':scope > a')?.getAttribute('href') ?? null), ...classed('shape', 'is', ['small', 'medium']) }),
+      parseHTML: () => [{ tag: 'figure:not(.embed):not(.block-video)', getAttrs: (element) => (media(element as HTMLElement) ? null : false), contentElement: (element: any) => element.querySelector('figcaption') ?? document.createElement('figcaption') }, { tag: 'img[src]' }],
+      renderHTML: ({ node, HTMLAttributes }) => ['figure', mergeAttributes({ class: 'block-image' }, HTMLAttributes), ...(node.attrs.src ? [node.attrs.href ? ['a', { href: node.attrs.href }, img(node.attrs)] : img(node.attrs)] : []), ['figcaption', 0]] as any,
+      addNodeView: () => view((props) => {
+        const dom = dress(el('figure'), mergeAttributes({ class: 'block-image' }, props.HTMLAttributes));
+        const contentDOM = el('figcaption');
+        contentDOM.dataset.placeholder = 'Dodaj podpis';
+        dom.append(props.node.attrs.src ? el('img', { src: props.node.attrs.src, alt: props.node.attrs.alt, draggable: false }) : chooser(props, 'image', 'Obraz', () => one('image/')), contentDOM);
+        return { dom, contentDOM };
+      }),
+    }),
+    atom('gallery', {
+      attributes: { images: plain([], (element) => [...element.querySelectorAll('img')].map((image) => ({ src: image.getAttribute('src'), alt: image.alt }))), ...classed('cols', 'cols', ['2', '3', '4'], '3') },
+      parse: [{ tag: 'div.block-gallery' }],
+      html: (attributes, all) => ['div', mergeAttributes({ class: 'block-gallery' }, all), ...attributes.images.map(img)],
+      view: (props) => {
+        const dom = dress(el('div'), mergeAttributes({ class: 'block-gallery' }, props.HTMLAttributes));
+        dom.append(...props.node.attrs.images.map((item: any) => el('img', { src: item.src, alt: item.alt, draggable: false })));
+        if (!props.node.attrs.images.length) { dom.classList.add('is-empty'); dom.append(chooser(props, 'gallery', 'Galeria', async () => { const items = await tools.pickMedia('image/', true); return items.length ? { images: items.filter((item) => item.url).map((item) => ({ src: item.url, alt: item.label })) } : null; })); }
+        return { dom };
+      },
+    }),
+    atom('video', {
+      attributes: { src: plain(null, (element) => element.querySelector('video')?.getAttribute('src') ?? null) }, parse: [{ tag: 'figure.block-video' }],
+      html: (attributes, all) => ['figure', mergeAttributes({ class: 'block-video' }, all), ...(attributes.src ? [['video', { src: attributes.src, controls: '', preload: 'metadata' }]] : [])],
+      view: (props) => ({ dom: el('figure', { className: 'block-video' }, props.node.attrs.src ? el('video', { src: props.node.attrs.src, preload: 'metadata' }) : chooser(props, 'video', 'Film z biblioteki', () => one('video/'))) }),
+    }),
+    atom('file', {
+      attributes: { src: plain(null, (element) => element.querySelector('a')?.getAttribute('href') ?? null), alt: plain('', (element) => element.textContent) }, parse: [{ tag: 'div.block-file' }],
+      html: (attributes, all) => ['div', mergeAttributes({ class: 'block-file' }, all), ...(attributes.src ? [['a', { href: attributes.src, download: '' }, attributes.alt || 'Pobierz plik']] : [])],
+      view: (props) => ({ dom: el('div', { className: 'block-file' }, props.node.attrs.src ? el('a', { textContent: props.node.attrs.alt || 'Pobierz plik' }) : chooser(props, 'file', 'Plik do pobrania', () => one(''))) }),
+    }),
+    atom('embed', {
+      attributes: { src: plain(null, (element) => element.querySelector('iframe')?.getAttribute('src') ?? null) }, parse: [{ tag: '.embed' }],
+      html: (attributes, all) => ['figure', mergeAttributes({ class: 'embed' }, all), ...(attributes.src ? [['iframe', { src: attributes.src, title: 'Film', loading: 'lazy', allowfullscreen: '' }]] : [])],
+      view: (props) => {
+        if (props.node.attrs.src) return { dom: el('figure', { className: 'embed' }, el('iframe', { src: props.node.attrs.src, title: 'Podgląd' })) };
+        const input = el('input', { type: 'url', placeholder: 'https://www.youtube.com/watch?v=' }) as HTMLInputElement;
+        input.setAttribute('aria-label', 'Adres filmu');
+        const box = chooser(props, 'video', 'Film z YouTube lub Vimeo', async () => { const src = embedSource(input.value); if (!src) input.setCustomValidity('Podaj adres filmu z YouTube albo Vimeo.'); input.reportValidity(); return src ? { src } : null; });
+        input.oninput = () => input.setCustomValidity('');
+        input.onkeydown = (event) => { if (event.key === 'Enter') { event.preventDefault(); box.querySelector('button')!.click(); } };
+        box.querySelector('button')!.textContent = 'Osadź film';
+        box.querySelector('button')!.before(input);
+        return { dom: el('figure', { className: 'embed' }, box) };
+      },
+    }),
+    Node.create({ name: 'column', content: 'block+', isolating: true, parseHTML: () => [{ tag: 'div.block-column' }], renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes({ class: 'block-column' }, HTMLAttributes), 0] }),
+    container('columns', 'block-columns', 'div', 'column+', { ...classed('ratio', 'ratio', ['left', 'right']), ...classed('middle', 'is', ['centered']) }),
+    container('group', 'block-group', 'section'),
+    container('callout', 'block-callout', 'div', 'block+', classed('tone', 'is', ['warning', 'success'])),
+    Node.create({
+      name: 'cover', group: 'block', content: 'block+', defining: true, isolating: true,
+      addAttributes: () => ({ ...picture, ...classed('dim', 'dim', ['30', '50', '70']), ...classed('height', 'is', ['tall']) }),
+      parseHTML: () => [{ tag: 'section.block-cover', contentElement: '.block-cover-inner' }],
+      renderHTML: ({ node, HTMLAttributes }) => ['section', mergeAttributes({ class: 'block-cover' }, HTMLAttributes), ...(node.attrs.src ? [img(node.attrs)] : []), ['div', { class: 'block-cover-inner' }, 0]] as any,
+    }),
+    Node.create({
+      name: 'mediaText', group: 'block', content: 'block+', defining: true, isolating: true, addAttributes: () => ({ ...picture, ...classed('side', 'is', ['right']) }),
+      parseHTML: () => [{ tag: 'div.block-media', contentElement: (element: any) => element.querySelector(':scope > div') ?? element }],
+      renderHTML: ({ node, HTMLAttributes }) => ['div', mergeAttributes({ class: 'block-media' }, HTMLAttributes), ...(node.attrs.src ? [img(node.attrs)] : []), ['div', 0]] as any,
+      addNodeView: () => view((props) => {
+        const contentDOM = el('div');
+        const dom = dress(el('div'), mergeAttributes({ class: 'block-media' }, props.HTMLAttributes));
+        dom.append(props.node.attrs.src ? el('img', { src: props.node.attrs.src, alt: props.node.attrs.alt, draggable: false }) : chooser(props, 'image', 'Obraz obok tekstu', () => one('image/')), contentDOM);
+        return { dom, contentDOM };
+      }),
+    }),
+    container('buttons', 'block-buttons', 'div', 'button+'),
+    Node.create({
+      name: 'button', content: 'text*', marks: '', addAttributes: () => ({ href: plain('', (element) => element.getAttribute('href') ?? ''), blank: plain(false, (element) => element.getAttribute('target') === '_blank'), ...classed('look', 'is', ['outline']) }),
+      parseHTML: () => [{ tag: 'a.block-button', priority: 100 }],
+      renderHTML: ({ node, HTMLAttributes }) => ['a', mergeAttributes({ class: 'block-button', href: node.attrs.href || '#', ...(node.attrs.blank ? { target: '_blank' } : {}) }, HTMLAttributes), 0],
+    }),
+    Node.create({
+      name: 'details', group: 'block', content: 'detailsSummary detailsBody', defining: true, isolating: true, parseHTML: () => [{ tag: 'details' }],
+      renderHTML: ({ HTMLAttributes }) => ['details', mergeAttributes({ class: 'block-details' }, HTMLAttributes), 0],
+      addNodeView: () => view((props) => { const dom = dress(el('details', { open: true }), mergeAttributes({ class: 'block-details' }, props.HTMLAttributes)); dom.addEventListener('toggle', () => { (dom as HTMLDetailsElement).open = true; }); return { dom, contentDOM: dom }; }),
+      addKeyboardShortcuts() {
+        return { Enter: () => { const { $from } = this.editor.state.selection; return $from.parent.type.name === 'detailsSummary' ? this.editor.commands.setTextSelection($from.after() + 2) : false; } };
+      },
+    }),
+    Node.create({ name: 'detailsSummary', content: 'inline*', parseHTML: () => [{ tag: 'summary' }], renderHTML: () => ['summary', 0] }),
+    Node.create({ name: 'detailsBody', content: 'block+', parseHTML: () => [{ tag: 'div.block-details-body' }], renderHTML: () => ['div', { class: 'block-details-body' }, 0] }),
+    atom('spacer', { attributes: classed('height', 'is', ['s', 'l']), parse: [{ tag: 'div.block-spacer' }], html: (_, all) => ['div', mergeAttributes({ class: 'block-spacer' }, all)], view: (props) => ({ dom: dress(el('div'), mergeAttributes({ class: 'block-spacer' }, props.HTMLAttributes)) }) }),
+    atom('dynamic', {
+      attributes: { block: plain('', (element) => element.dataset.block), data: plain({}, (element) => { try { return JSON.parse(element.dataset.attrs ?? '{}'); } catch { return {}; } }) }, parse: [{ tag: 'div[data-block]' }],
+      html: (attributes, all) => ['div', mergeAttributes({ class: 'block-dynamic', 'data-block': attributes.block, 'data-attrs': JSON.stringify(attributes.data) }, all)],
+      view: (props) => {
+        const { block, data } = props.node.attrs;
+        const dom = dress(el('div'), mergeAttributes({ class: 'block-dynamic' }, props.HTMLAttributes));
+        const about = tools.describe(block);
+        const body = el('div', { inert: true });
+        const empty = el('p', { className: 'dynamic-empty' });
+        empty.innerHTML = icon(about.icon, 20);
+        empty.append(about.label);
+        body.append(empty);
+        dom.append(body);
+        void tools.preview(block, data).then((html) => { if (html.trim()) body.innerHTML = html; });
+        return { dom };
+      },
+    }),
+  ];
+}
+
+export function embedSource(address: string): string {
+  const youtube = address.match(/(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/)?.[1];
+  const vimeo = address.match(/vimeo\.com\/(?:video\/)?(\d+)/)?.[1];
+  return youtube ? `https://www.youtube-nocookie.com/embed/${youtube}` : vimeo ? `https://player.vimeo.com/video/${vimeo}` : '';
+}

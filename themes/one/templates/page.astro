@@ -1,0 +1,17 @@
+---
+import { Comments, Content, Image, titleHtml, type TemplateProps } from '@/theme';
+import Base from '../parts/Base.astro';
+type Props = TemplateProps;
+const { query, context, options, notice } = Astro.props;
+const post = query.post!;
+---
+<Base context={context} options={options}>
+  <article class="page is-page">
+    <header class="list-head band"><div class="wrap"><h1 set:html={await titleHtml(post)} /></div></header>
+    {post.featured_id && <figure class="wrap article-image"><Image id={post.featured_id} eager /></figure>}
+    <div class="page-body">
+      <Content post={post} notice={notice} />
+      <div class="wrap page-more"><Comments post={post} notice={notice} /></div>
+    </div>
+  </article>
+</Base>

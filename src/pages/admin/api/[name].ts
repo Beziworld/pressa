@@ -1,0 +1,61 @@
+import type { APIRoute } from 'astro';
+import { readFields } from '@/core/fields';
+import { listMedia, mediaUrl, storeFile, type Media } from '@/core/media';
+import { setOption } from '@/core/options';
+import { renderBlock } from '@/core/blocks';
+import { formatDate, permalink, queryPosts } from '@/core/posts';
+import { findTheme, activeTheme, optionFields } from '@/core/themes';
+import { contentType, contentTypes } from '@/core/types';
+import { isWriter } from '@/core/access';
+import { can } from '@/core/users';
+import { parseForm } from '@/core/util';
+
+const mediaItem = (media: Media) => ({ id: media.id, label: media.alt || media.title || media.name, url: mediaUrl(media, 'large'), image: media.mime.startsWith('image/') ? mediaUrl(media, 'thumbnail') : '' });
+const refuse = (error: string, status = 403): Response => Response.json({ error }, { status });
+
+/** Lists for the picker dialog. */
+export const GET: APIRoute = async ({ params, url, locals }) => {
+  if (!isWriter(locals.user)) return refuse('Brak uprawnień.');
+  const search = url.searchParams.get('q') ?? '';
+  const kind = url.searchParams.get('kind') ?? '';
+  const page = Math.max(1, Number(url.searchParams.get('page')) || 1);
+  if (params.name === 'media') {
+    const result = await listMedia({ search, kind, page });
+    return Response.json({ items: result.items.map(mediaItem), pages: result.pages });
+  }
+  if (params.name === 'posts') {
+    const result = await queryPosts({ type: contentType(kind) ? kind : contentTypes().map((type) => type.name), status: can(locals.user, 'edit_others') ? ['publish', 'draft', 'future', 'private'] : 'publish', search, page, perPage: 30, order: 'updated' });
+    const titled = (post: { title: string }): number => Number(!post.title.toLowerCase().includes(search.toLowerCase()));
+    result.posts.sort((a, b) => titled(a) - titled(b));
+    return Response.json({ items: await Promise.all(result.posts.map(async (post) => ({ id: post.id, type: post.type, link: await permalink(post), label: post.title || '(bez tytułu)', detail: `${contentType(post.type)?.singular}, ${formatDate(post.published_at ?? post.updated_at, { dateStyle: 'short' })}` }))), pages: result.pages });
+  }
+  return refuse('Nie znaleziono.', 404);
+};
+
+export const POST: APIRoute = async ({ params, request, locals }) => {
+  const form = await request.formData();
+  if (params.name === 'media') {
+    if (!can(locals.user, 'upload')) return refuse('Nie masz prawa dodawać plików.');
+    const file = form.get('file');
+    if (!(file instanceof File)) return refuse('Nie wybrano pliku.', 422);
+    try {
+      return Response.json(mediaItem(await storeFile(file.name, Buffer.from(await file.arrayBuffer()), locals.user!.id)));
+    } catch (error) {
+      return refuse((error as Error).message, 422);
+    }
+  }
+  if (params.name === 'block') {
+    if (!isWriter(locals.user)) return refuse('Brak uprawnień.');
+    let data = {};
+    try { data = JSON.parse(String(form.get('data') ?? '{}')) ?? {}; } catch { return refuse('Niepoprawne ustawienia bloku.', 422); }
+    return new Response(await renderBlock(String(form.get('name') ?? ''), data, null), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+  }
+  if (params.name === 'customize') {
+    if (!can(locals.user, 'manage_themes')) return refuse('Brak uprawnień.');
+    const theme = findTheme(String(form.get('theme') ?? ''));
+    if (!theme) return refuse('Nie ma takiego motywu.', 404);
+    await setOption(`customize_${locals.user!.id}`, readFields(optionFields(activeTheme(theme.slug)), parseForm(form).options));
+    return Response.json({ ok: true });
+  }
+  return refuse('Nie znaleziono.', 404);
+};

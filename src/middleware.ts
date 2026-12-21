@@ -1,0 +1,100 @@
+import type { APIContext, MiddlewareHandler, MiddlewareNext } from 'astro';
+import { defineMiddleware } from 'astro:middleware';
+import { isWriter } from '@/core/access';
+import { isInstalled, prepare } from '@/core/boot';
+import { errorResponse } from '@/core/error-page';
+import { applyFilters } from '@/core/hooks';
+import { isLanguage, own, SOURCE, splitPath, t, withLanguage } from '@/core/i18n';
+import { option } from '@/core/options';
+import { siteUrl } from '@/core/render';
+import { isRequired } from '@/core/two-factor';
+import { can, sessionUser } from '@/core/users';
+
+const OPEN = ['/admin/login', '/admin/reset', '/admin/register', '/admin/install'];
+
+/** Accepts state-changing requests only from pages of this site. */
+function sameOrigin(request: Request, url: URL): boolean {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return true;
+  // The API ignores cookies, and the schedule address checks its own signature.
+  if (url.pathname.startsWith('/api/') || url.pathname === '/pressa/schedule') return true;
+  const origin = request.headers.get('origin');
+  if (!origin || origin === 'null') return request.headers.get('sec-fetch-site') === 'same-origin';
+  return [new URL(siteUrl()).host, request.headers.get('host') ?? url.host].includes(URL.canParse(origin) ? new URL(origin).host : '');
+}
+
+const OUTAGE = /^(ECONN|ETIMEDOUT|ENOTFOUND|PROTOCOL_|ER_(ACCESS_DENIED|DBACCESS|BAD_DB|CON_COUNT|SERVER_SHUTDOWN)|ERR_SQLITE)/;
+export const onRequest = defineMiddleware(async (context, next) => {
+  try {
+    return (await handle(context, next)) as Response;
+  } catch (error: any) {
+    const status = OUTAGE.test(String(error?.code ?? '')) ? 503 : 500;
+    if (status === 500 && import.meta.env.DEV) throw error;
+    console.error(`[${status}] ${context.request.method} ${context.url.pathname}`, error);
+    return errorResponse(status, { request: context.request });
+  }
+});
+
+const handle: MiddlewareHandler = async (context, next) => {
+  const { request, url, locals, cookies } = context;
+  if (url.pathname.startsWith('/_')) return next();
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  locals.user = null;
+  const forwarded = process.env.TRUST_PROXY === '1' ? request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() : undefined;
+  locals.address = forwarded || context.clientAddress;
+  if (!sameOrigin(request, url)) return errorResponse(403, { request, title: 'Nie przyjęliśmy tego formularza', text: 'Został wysłany z innej witryny. Otwórz stronę ponownie i spróbuj jeszcze raz.' });
+
+  if (!(await isInstalled())) return path === '/admin/install' ? secure(await next(), true) : context.redirect('/admin/install', 302);
+  await prepare();
+  if (path === '/admin/install') return context.redirect('/admin', 302);
+  locals.user = await sessionUser(cookies.get('pressa_session')?.value);
+
+  const admin = path === '/admin' || path.startsWith('/admin/');
+  const place = splitPath(url.pathname);
+  const code = !admin ? place.language : isLanguage(locals.user?.language) ? locals.user.language : SOURCE;
+  return withLanguage(code, !admin, async () => complete(await serve(context, next, path, admin, place.path)));
+};
+
+/** Reads the whole page while its language is still set and before the headers are sent, so a failing template becomes an error page. */
+async function complete(response: Response): Promise<Response> {
+  if (!response.headers.get('content-type')?.startsWith('text/html') || !response.body) return response;
+  return new Response(await response.text(), response);
+}
+
+async function serve(context: APIContext, next: MiddlewareNext, path: string, admin: boolean, inner: string): Promise<Response> {
+  const { url, locals } = context;
+  if (admin && !OPEN.includes(path) && !locals.user) return context.redirect(`/admin/login?next=${encodeURIComponent(url.pathname + url.search)}`, 302);
+  // Until a required second step is set up, the account can only open the screen that sets it up.
+  if (locals.user && isRequired(locals.user) && path !== '/admin/security' && path !== '/admin/login') {
+    if (admin) return context.redirect('/admin/security', 302);
+    locals.user = null;
+  }
+  if (!admin && option('maintenance') && !isWriter(locals.user) && path !== '/pressa/schedule') {
+    const response = errorResponse(503, { title: t('Trwają prace'), text: option('maintenance_text') ? own(option('maintenance_text')) : t('Zmieniamy coś na lepsze. Zajrzyj tu za chwilę.') });
+    response.headers.set('Retry-After', '600');
+    return secure(response, true);
+  }
+  if (!admin) {
+    const response = await applyFilters('request', null, url);
+    if (response) return response;
+  }
+  if (url.searchParams.has('customize') && can(locals.user, 'manage_themes')) {
+    locals.preview = { theme: url.searchParams.get('customize'), values: option(`customize_${locals.user!.id}`, {}) };
+  }
+  // Languages other than the main one share the feed.
+  const feed = inner !== url.pathname && inner.replace(/\/$/, '') === '/feed';
+  return secure(await (feed ? next('/feed') : next()), admin || !!locals.user);
+}
+
+/** Scripts stay open, because the owner may add analytics and chat; the rest closes the usual ways of abusing injected markup. */
+const POLICY = "object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
+function secure(response: Response, personal: boolean): Response {
+  const { headers } = response;
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set('X-Frame-Options', 'SAMEORIGIN');
+  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (!headers.has('Content-Security-Policy')) headers.set('Content-Security-Policy', personal ? `${POLICY}; form-action 'self'` : POLICY);
+  if (siteUrl().startsWith('https:')) headers.set('Strict-Transport-Security', 'max-age=31536000');
+  if (personal && !headers.has('Cache-Control')) headers.set('Cache-Control', 'private, no-store');
+  return response;
+}

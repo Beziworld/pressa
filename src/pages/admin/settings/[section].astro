@@ -1,0 +1,98 @@
+---
+import Fields from '@/admin/Fields.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { missing, readFields, type Field } from '@/core/fields';
+import { all, run } from '@/core/db';
+import { LANGUAGES, t } from '@/core/i18n';
+import { option, setOption } from '@/core/options';
+import { siteUrl } from '@/core/render';
+import { isSensitive, outranks, roles as allRoles } from '@/core/roles';
+import { can } from '@/core/users';
+import { slugify } from '@/core/util';
+
+if (!can(Astro.locals.user, 'manage_options')) return denied();
+const roles = Object.fromEntries(Object.entries(allRoles()).filter(([key, role]) => outranks(Astro.locals.user!.role, key) && !role.caps.some(isSensitive)).map(([key, role]) => [key, role.label]));
+const zones = Object.fromEntries(Intl.supportedValuesOf('timeZone').map((zone) => [zone, zone.replaceAll('_', ' ')]));
+const sections: Record<string, { title: string; fields: Field[] }> = {
+  general: { title: t('Ogólne'), fields: [
+    { name: 'site_title', label: t('Nazwa witryny'), type: 'text', required: true }, { name: 'tagline', label: t('Opis'), type: 'text', help: t('Jedno zdanie o witrynie.') },
+    ...(process.env.SITE_URL ? [] : [{ name: 'site_url', label: t('Adres witryny'), type: 'url', required: true, help: t('Z https, jeśli domena ma certyfikat SSL. Trafia do linków w wiadomościach, kanale i mapie witryny.') } satisfies Field]),
+    { name: 'site_icon', label: t('Ikona witryny'), type: 'image', help: t('Kwadrat, co najmniej 512 × 512 px.') },
+    { name: 'admin_email', label: t('E-mail administracyjny'), type: 'email', required: true, help: t('Nadawca wiadomości i odbiorca powiadomień.') },
+    { name: 'timezone', label: t('Strefa czasowa'), type: 'select', required: true, options: zones },
+    { name: 'date_format', label: t('Format daty'), type: 'select', required: true, options: { full: t('poniedziałek, 21 grudnia 2026'), long: '21 grudnia 2026', medium: '21 gru 2026', short: '21.12.2026' } },
+    { name: 'registration_open', label: t('Każdy może założyć konto'), type: 'toggle' }, { name: 'default_role', label: t('Rola nowych kont'), type: 'select', required: true, options: roles, when: { field: 'registration_open', is: ['1'] } },
+  ] },
+  maintenance: { title: t('Tryb serwisowy'), fields: [
+    { name: 'maintenance', label: t('Zamknij witrynę dla odwiedzających'), type: 'toggle', help: t('Zobaczą stronę o trwających pracach. Konta, które tworzą treści, po zalogowaniu widzą całą witrynę.') },
+    { name: 'maintenance_text', label: t('Komunikat'), type: 'textarea', placeholder: t('Zmieniamy coś na lepsze. Zajrzyj tu za chwilę.') },
+  ] },
+  languages: { title: t('Języki'), fields: [
+    { name: 'language', label: t('Główny język witryny'), type: 'select', required: true, options: LANGUAGES, help: t('Jego adresy nie mają przedrostka, na przykład /kontakt/.') },
+    { name: 'languages', label: t('Dodatkowe języki'), type: 'checkbox', options: LANGUAGES, help: t('Ich adresy dostaną przedrostek, na przykład /en/contact/. Tłumaczenia treści dodasz w edytorze, a teksty motywu na ekranie Tłumaczenia.') },
+  ] },
+  api: { title: 'API', fields: [
+    { name: 'api_rest', label: 'REST', type: 'toggle', help: t('Adres: {url}. Bez klucza oddaje tylko opublikowane treści.', { url: siteUrl('/api/v1') }) },
+    { name: 'api_graphql', label: 'GraphQL', type: 'toggle', help: t('Adres: {url}. Bez klucza oddaje tylko opublikowane treści.', { url: siteUrl('/api/graphql') }) },
+    { name: 'api_mcp', label: t('Asystenci AI (MCP)'), type: 'toggle', help: t('Adres: {url}. Działa tylko z kluczem API konta, którego rola na to pozwala.', { url: siteUrl('/api/mcp') }) },
+  ] },
+  security: { title: t('Bezpieczeństwo'), fields: [
+    { name: 'two_factor_roles', label: t('Wymagaj logowania dwuskładnikowego (2FA)'), type: 'checkbox', options: Object.fromEntries(Object.entries(allRoles()).map(([key, role]) => [key, role.label])), help: t('Konta z tych ról skonfigurują 2FA przy najbliższym wejściu do panelu.') },
+    { name: 'activity_days', label: t('Przechowuj dziennik zdarzeń (dni)'), type: 'number', min: 1, max: 3650, default: 90, help: t('Zapisujemy w nim, kto i skąd zmieniał coś w panelu.') },
+  ] },
+  reading: { title: t('Czytanie'), fields: [
+    { name: 'front_page', label: t('Strona główna'), type: 'post', postType: 'page', help: t('Puste: na stronie głównej są najnowsze wpisy.') }, { name: 'posts_page', label: t('Strona z wpisami'), type: 'post', postType: 'page', help: t('Potrzebna, gdy strona główna jest stroną.') },
+    { name: 'posts_per_page', label: t('Wpisów na stronie'), type: 'number', min: 1, max: 100, default: 10 }, { name: 'feed_items', label: t('Wpisów w kanale RSS'), type: 'number', min: 1, max: 100, default: 10 },
+    { name: 'discourage_search', label: t('Proś wyszukiwarki, aby nie indeksowały witryny'), type: 'toggle' },
+  ] },
+  discussion: { title: t('Dyskusja'), fields: [
+    { name: 'comments_enabled', label: t('Komentarze włączone'), type: 'toggle' }, { name: 'comments_moderation', label: t('Każdy komentarz wymaga zatwierdzenia'), type: 'toggle' },
+    { name: 'comments_notify', label: t('Powiadamiaj e-mailem o nowych komentarzach'), type: 'toggle' }, { name: 'comments_close_days', label: t('Zamykaj komentarze po tylu dniach'), type: 'number', min: 0, max: 3650, default: 0, help: '0: nigdy.' },
+  ] },
+  media: { title: t('Media'), fields: [
+    { name: 'image_sizes', label: t('Szerokości obrazów w pikselach'), type: 'group', fields: [{ name: 'thumbnail', label: t('Miniatura'), type: 'number', min: 50, max: 4000, default: 320 }, { name: 'medium', label: t('Średni'), type: 'number', min: 50, max: 4000, default: 768 }, { name: 'large', label: t('Duży'), type: 'number', min: 50, max: 4000, default: 1280 }] },
+    { name: 'upload_max_mb', label: t('Największy plik (MB)'), type: 'number', min: 1, max: 1024, default: 25 },
+  ] },
+  permalinks: { title: t('Adresy'), fields: [
+    { name: 'permalink', label: t('Adres wpisu'), type: 'text', required: true, help: t('Znaczniki: %slug%, %id%, %year%, %month%, %day%, %category%, %author%. Na końcu musi być %slug% albo %id%. Stare adresy wpisów przekierują na nowe.') },
+    { name: 'category_base', label: t('Adres kategorii'), type: 'text', required: true }, { name: 'tag_base', label: t('Adres tagów'), type: 'text', required: true },
+  ] },
+};
+const key = Astro.params.section!;
+const section = sections[key];
+if (!section) return Astro.redirect('/admin/settings/general');
+const { response, notice, values } = await handle(Astro, {
+  save: async (input) => {
+    const data = readFields(section.fields, input);
+    const empty = missing(section.fields, data);
+    if (empty.length) throw new Error(t('Uzupełnij: {empty}.', { empty: empty.join(', ') }));
+    if (typeof data.site_url === 'string') {
+      if (!URL.canParse(data.site_url)) throw new Error('Podaj pełny adres witryny.');
+      data.site_url = new URL(data.site_url).origin;
+    }
+    if (key === 'permalinks') {
+      data.permalink = `/${data.permalink.replace(/[^\w%/.-]/g, '').replace(/^\/+|\/+$/g, '')}/`;
+      if (!/%(slug|id)%\/$/.test(data.permalink)) throw new Error('Adres wpisu musi kończyć się znacznikiem %slug% albo %id%.');
+      data.category_base = slugify(data.category_base); data.tag_base = slugify(data.tag_base);
+      if (!data.category_base || !data.tag_base || data.category_base === data.tag_base) throw new Error('Adresy kategorii i tagów muszą być różne.');
+    }
+    if (key === 'languages') {
+      // Content without a language belongs to the main one, so it is labelled before that changes.
+      if (data.language !== option('language')) for (const table of ['posts', 'terms']) await run(`UPDATE {${table}} SET language = ? WHERE language = ''`, option('language'));
+      // The previous main language stays available, so its content does not disappear.
+      const used = (await all('SELECT DISTINCT language FROM {posts}')).map((row) => row.language as string).filter(Boolean);
+      data.languages = [...new Set<string>([...data.languages, ...used])].filter((item) => item !== data.language);
+    }
+    if (key === 'reading' && data.front_page && data.front_page === data.posts_page) throw new Error('Strona główna i strona z wpisami muszą być różne.');
+    for (const [name, value] of Object.entries(data)) await setOption(name, value);
+    return { text: t('Ustawienia zapisane.') };
+  },
+});
+if (response) return response;
+const shown = values ? readFields(section.fields, values) : Object.fromEntries(section.fields.map((field) => [field.name, option(field.name as 'site_title')]));
+---
+<Layout title={t('Ustawienia')} notice={notice}>
+  <nav class="tabs" aria-label={t('Sekcje ustawień')} style="margin-bottom:16px">{Object.entries(sections).map(([name, item]) => <a href={`/admin/settings/${name}`} aria-current={name === key ? 'page' : undefined}>{item.title}</a>)}</nav>
+  <form method="post" class="panel" data-guard><Fields fields={section.fields} values={shown} rows /><div class="form-foot"><button class="primary">{t('Zapisz ustawienia')}</button></div></form>
+</Layout>

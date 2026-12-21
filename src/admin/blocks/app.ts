@@ -1,0 +1,507 @@
+import { t } from '../t';
+import { Editor, Extension } from '@tiptap/core';
+import { TableKit } from '@tiptap/extension-table';
+import { CharacterCount, Placeholder } from '@tiptap/extensions';
+import { DOMParser, Fragment, Slice, type Node as Block } from '@tiptap/pm/model';
+import { NodeSelection, Plugin, TextSelection, type EditorState } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import StarterKit from '@tiptap/starter-kit';
+import type { Field } from '@/core/fields';
+import { icon } from '@/icons';
+import { CATALOG, CATEGORIES, PARTS, PATTERNS, type BlockInfo } from './catalog';
+import { BlockStyles, blockNodes, BLOCKS, embedSource, type Tools as NodeTools } from './nodes';
+
+interface DynamicBlock { name: string; label: string; icon: string; category: string; description?: string; keywords?: string; fields: Field[] }
+interface Tools extends Omit<NodeTools, 'preview' | 'describe'> { touch: () => void; toast: (text: string, ok?: boolean) => void }
+interface Unit { node: Block; pos: number }
+
+const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<Record<string, any>> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (name === 'icon') node.innerHTML = icon(value) + node.innerHTML;
+    else if (name.startsWith('on')) node.addEventListener(name.slice(2), value);
+    else if (name in node && !name.startsWith('aria-')) (node as any)[name] = value;
+    else node.setAttribute(name, String(value));
+  }
+  node.append(...children);
+  return node;
+};
+const tool = (name: string, label: string, run: () => void, pressed?: boolean): HTMLButtonElement => h('button', { type: 'button', className: 'tool', icon: name, 'aria-label': label, 'data-tip': label, 'aria-pressed': pressed === undefined ? undefined : String(pressed), onclick: run });
+
+/** Nodes whose inner paragraphs belong to the block itself. */
+const CLOSED = new Set(['bulletList', 'orderedList', 'blockquote', 'table', 'codeBlock']);
+const units = (state: EditorState): Unit[] => {
+  const { selection } = state;
+  const { $from } = selection;
+  const path: Unit[] = [];
+  for (let depth = 1; depth <= $from.depth; depth++) {
+    const node = $from.node(depth);
+    if (!BLOCKS.includes(node.type.name)) continue;
+    path.push({ node, pos: $from.before(depth) });
+    if (CLOSED.has(node.type.name)) return path;
+  }
+  if (selection instanceof NodeSelection && BLOCKS.includes(selection.node.type.name)) path.push({ node: selection.node, pos: selection.from });
+  return path;
+};
+const current = (state: EditorState): Unit | undefined => units(state).at(-1);
+
+export function start(area: HTMLTextAreaElement, tools: Tools): void {
+  const $ = <T extends HTMLElement = HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
+  const dynamic: DynamicBlock[] = JSON.parse($('#block-types').textContent!);
+  const infos: BlockInfo[] = [...CATALOG, ...dynamic.map((block) => ({ ...block, category: block.category || 'dynamic', html: `<div class="block-dynamic" data-block="${block.name}" data-attrs="{}"></div>` }))];
+  const describe = (name: string): { label: string; icon: string } => infos.find((info) => info.name === name) ?? PARTS[name] ?? { label: t('Blok niedostępny'), icon: 'plug' };
+  const about = (node: Block): { label: string; icon: string } => describe(node.type.name === 'dynamic' ? node.attrs.block : node.type.name);
+  const scroller = $('.ed-canvas');
+  const mount = $('#blocks');
+  const left = $('.ed-left');
+  const side = $('#tab-block');
+
+  const previews = new Map<string, Promise<string>>();
+  const preview = (block: string, data: Record<string, any>): Promise<string> => {
+    const key = JSON.stringify([block, data]);
+    if (!previews.has(key)) {
+      const body = new FormData();
+      body.set('name', block);
+      body.set('data', JSON.stringify(data));
+      previews.set(key, fetch('/admin/api/block', { method: 'POST', body }).then((response) => (response.ok ? response.text() : '')).catch(() => ''));
+    }
+    return previews.get(key)!;
+  };
+
+  const highlight = Extension.create({
+    name: 'currentBlock',
+    addProseMirrorPlugins: () => [new Plugin({ props: { decorations: (state) => { const unit = current(state); return unit ? DecorationSet.create(state.doc, [Decoration.node(unit.pos, unit.pos + unit.node.nodeSize, { class: 'is-current' })]) : null; } } })],
+  });
+  const editor = new Editor({
+    element: mount,
+    extensions: [
+      StarterKit.configure({ link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, highlight, ...blockNodes({ ...tools, preview, describe }),
+      Placeholder.configure({
+        includeChildren: true, showOnlyCurrent: false,
+        placeholder: ({ node, hasAnchor }) => (({ heading: t('Nagłówek'), detailsSummary: t('Pytanie'), button: t('Tekst przycisku'), codeBlock: t('Wklej kod') }) as Record<string, string>)[node.type.name]
+          ?? (node.type.name === 'paragraph' && hasAnchor ? t('Pisz albo wpisz /, aby wybrać blok') : ''),
+      }),
+    ],
+    content: area.value,
+    editorProps: {
+      attributes: { 'aria-label': t('Treść'), class: 'entry-content' },
+      handleKeyDown: (_, event) => slash.key(event),
+      handlePaste: (view, event) => {
+        const text = event.clipboardData?.getData('text/plain').trim() ?? '';
+        const embed = /^https?:\/\/\S+$/.test(text) && view.state.selection.$from.parent.type.name === 'paragraph' && !view.state.selection.$from.parent.childCount ? embedSource(text) : '';
+        if (embed) { insert(`<figure class="embed"><iframe src="${embed}"></iframe></figure>`); return true; }
+        return upload([...(event.clipboardData?.files ?? [])]);
+      },
+      handleDrop: (view, event, _slice, moved) => {
+        if (moved || !event.dataTransfer?.files.length) return false;
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        if (at) view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(at.pos))));
+        return upload([...event.dataTransfer.files]);
+      },
+    },
+    onUpdate: () => { area.value = output(); tools.touch(); },
+  });
+
+  /** HTML to store: empty media and the trailing blank paragraph are left out. */
+  function output(): string {
+    const holder = document.createElement('template');
+    holder.innerHTML = editor.getHTML();
+    holder.content.querySelectorAll('.block-image:not(:has(img)), .block-gallery:empty, .block-video:empty, .block-file:empty, .embed:empty').forEach((node) => node.remove());
+    holder.content.querySelectorAll('figcaption:empty').forEach((node) => node.remove());
+    while (holder.content.lastElementChild?.matches('p:empty')) holder.content.lastElementChild.remove();
+    return holder.innerHTML;
+  }
+  function upload(files: File[]): boolean {
+    const images = files.filter((file) => file.type.startsWith('image/'));
+    if (!images.length) return false;
+    void (async () => {
+      for (const file of images) {
+        const body = new FormData();
+        body.append('file', file);
+        const response = await fetch('/admin/api/media', { method: 'POST', body });
+        const data = await response.json();
+        if (response.ok) insert(`<figure class="block-image"><img src="${encodeURI(data.url)}"><figcaption></figcaption></figure>`); else tools.toast(data.error);
+      }
+    })();
+    return true;
+  }
+
+  const select = (pos: number): void => {
+    const node = editor.state.doc.nodeAt(pos);
+    if (!node) return;
+    const selection = node.isAtom || !node.isTextblock ? NodeSelection.create(editor.state.doc, pos) : TextSelection.near(editor.state.doc.resolve(pos + 1));
+    editor.view.dispatch(editor.state.tr.setSelection(selection).scrollIntoView());
+    editor.view.focus();
+  };
+  /** Places HTML after the current block, or instead of it when it is an empty paragraph. */
+  function insert(html: string): void {
+    const unit = current(editor.state);
+    const { doc } = editor.state;
+    let from = doc.content.size;
+    let to = from;
+    if (unit) {
+      const path = units(editor.state).filter(({ node }) => !(node.type.name in PARTS));
+      const host = unit.node.type.name === 'column' ? { pos: unit.pos + 1, node: null } : (path.at(-1) ?? unit);
+      if (!host.node) from = to = unit.pos + unit.node.nodeSize - 1;
+      else if (host.node.type.name === 'paragraph' && !host.node.content.size) { from = host.pos; to = host.pos + host.node.nodeSize; } else from = to = host.pos + host.node.nodeSize;
+    }
+    const holder = document.createElement('div');
+    holder.innerHTML = html;
+    const tr = editor.state.tr.replaceWith(from, to, DOMParser.fromSchema(editor.schema).parse(holder).content);
+    const node = tr.doc.nodeAt(from);
+    if (node) tr.setSelection(node.isAtom || node.type.name === 'image' ? NodeSelection.create(tr.doc, from) : TextSelection.near(tr.doc.resolve(from + 1)));
+    editor.view.dispatch(tr.scrollIntoView());
+    editor.view.focus();
+  }
+  function move(step: -1 | 1): void {
+    const unit = current(editor.state);
+    if (!unit) return;
+    const { state } = editor;
+    const $pos = state.doc.resolve(unit.pos);
+    const target = $pos.index() + step;
+    if (target < 0 || target >= $pos.parent.childCount) return;
+    const sibling = $pos.parent.child(target);
+    const at = step < 0 ? unit.pos - sibling.nodeSize : unit.pos + sibling.nodeSize;
+    const tr = state.tr.delete(unit.pos, unit.pos + unit.node.nodeSize).insert(at, unit.node);
+    const offset = state.selection.from - unit.pos;
+    tr.setSelection(state.selection instanceof NodeSelection ? NodeSelection.create(tr.doc, at + offset) : TextSelection.near(tr.doc.resolve(at + offset)));
+    editor.view.dispatch(tr.scrollIntoView());
+    editor.view.focus();
+  }
+  const remove = (): void => {
+    const unit = current(editor.state);
+    if (!unit) return;
+    let { pos, node } = unit;
+    for (let $pos = editor.state.doc.resolve(pos); $pos.parent.childCount === 1 && $pos.depth && ['columns', 'column', 'buttons'].includes($pos.parent.type.name); $pos = editor.state.doc.resolve(pos)) { node = $pos.parent; pos = $pos.before(); }
+    editor.chain().deleteRange({ from: pos, to: pos + node.nodeSize }).focus().run();
+  };
+  const duplicate = (): void => { const unit = current(editor.state); if (unit) { const at = unit.pos + unit.node.nodeSize; editor.view.dispatch(editor.state.tr.insert(at, unit.node)); select(at); } };
+  const addNear = (before: boolean): void => {
+    const unit = current(editor.state);
+    if (!unit) return;
+    const { paragraph, column, button } = editor.schema.nodes;
+    const fresh = unit.node.type.name === 'column' ? column.createAndFill()! : unit.node.type.name === 'button' ? button.create() : paragraph.create();
+    const at = before ? unit.pos : unit.pos + unit.node.nodeSize;
+    const tr = editor.state.tr.insert(at, fresh);
+    editor.view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(at + 1))));
+    editor.view.focus();
+  };
+  const group = (): void => { const unit = current(editor.state); if (unit) { const { group: type } = editor.schema.nodes; editor.view.dispatch(editor.state.tr.replaceWith(unit.pos, unit.pos + unit.node.nodeSize, type.create({ bg: 'band', pad: 'm' }, unit.node))); select(unit.pos); } };
+  const ungroup = (): void => { const unit = current(editor.state); if (unit) editor.view.dispatch(editor.state.tr.replaceWith(unit.pos, unit.pos + unit.node.nodeSize, unit.node.content)); editor.view.focus(); };
+  const set = (attributes: Record<string, any>): void => {
+    const unit = current(editor.state);
+    if (!unit) return;
+    const tr = editor.state.tr;
+    for (const [name, value] of Object.entries(attributes)) tr.setNodeAttribute(unit.pos, name, value);
+    if (editor.state.selection instanceof NodeSelection) tr.setSelection(NodeSelection.create(tr.doc, unit.pos));
+    editor.view.dispatch(tr);
+  };
+  const turnInto: { label: string; icon: string; run: () => void }[] = [
+    { label: t('Akapit'), icon: 'paragraph', run: () => editor.chain().focus().clearNodes().setParagraph().run() },
+    ...([2, 3, 4] as const).map((level) => ({ label: t('Nagłówek {level}', { level }), icon: `h${level}`, run: () => void editor.chain().focus().clearNodes().setHeading({ level }).run() })),
+    { label: t('Lista'), icon: 'list', run: () => editor.chain().focus().clearNodes().toggleBulletList().run() }, { label: t('Lista numerowana'), icon: 'ordered', run: () => editor.chain().focus().clearNodes().toggleOrderedList().run() },
+    { label: t('Cytat'), icon: 'quote', run: () => editor.chain().focus().clearNodes().toggleBlockquote().run() }, { label: t('Kod'), icon: 'code', run: () => editor.chain().focus().clearNodes().toggleCodeBlock().run() },
+  ];
+
+  /* Menus */
+  const popup = h('div', { className: 'ed-menu', hidden: true });
+  document.body.append(popup);
+  let anchor: Element | null = null;
+  const closeMenu = (): void => { popup.hidden = true; anchor?.setAttribute('aria-expanded', 'false'); anchor = null; };
+  function openMenu(button: Element, content: Node[]): void {
+    if (anchor === button) return closeMenu();
+    closeMenu();
+    anchor = button;
+    button.setAttribute('aria-expanded', 'true');
+    popup.replaceChildren(...content);
+    popup.hidden = false;
+    const box = button.getBoundingClientRect();
+    popup.style.left = `${Math.max(8, Math.min(box.left, innerWidth - popup.offsetWidth - 8))}px`;
+    popup.style.top = `${box.bottom + popup.offsetHeight + 6 > innerHeight ? Math.max(8, box.top - popup.offsetHeight - 6) : box.bottom + 6}px`;
+    popup.querySelector<HTMLElement>('input, button')?.focus();
+  }
+  const entry = (name: string, label: string, run: () => void, danger = false): HTMLButtonElement => h('button', { type: 'button', className: danger ? 'danger' : '', icon: name, onclick: () => { closeMenu(); run(); } }, label);
+  document.addEventListener('pointerdown', (event) => { const target = event.target as Element; if (!popup.hidden && !popup.contains(target) && !anchor?.contains(target)) closeMenu(); });
+  popup.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { event.preventDefault(); closeMenu(); editor.commands.focus(); }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); const list = [...popup.querySelectorAll('button')]; list.at((list.indexOf(document.activeElement as HTMLButtonElement) + (event.key === 'ArrowDown' ? 1 : -1)) % list.length)?.focus(); }
+  });
+
+  function linkMenu(button: Element, address: string, save: (url: string) => void): void {
+    const input = h('input', { type: 'text', value: address, placeholder: t('Adres albo tytuł treści'), 'aria-label': t('Adres odnośnika') });
+    const list = h('div', { className: 'ed-found' });
+    let timer = 0;
+    const done = (url: string): void => { closeMenu(); save(url.trim()); };
+    input.oninput = () => {
+      clearTimeout(timer);
+      if (/^(https?:|mailto:|tel:|\/|#)/.test(input.value) || input.value.length < 2) return list.replaceChildren();
+      timer = window.setTimeout(async () => {
+        const response = await fetch(`/admin/api/posts?${new URLSearchParams({ q: input.value })}`);
+        if (response.ok) list.replaceChildren(...((await response.json()).items as { label: string; detail: string; link: string }[]).slice(0, 6).map((item) => h('button', { type: 'button', onclick: () => done(item.link) }, item.label, h('small', {}, item.detail))));
+      }, 220);
+    };
+    input.onkeydown = (event) => { if (event.key === 'Enter') { event.preventDefault(); done(input.value); } };
+    openMenu(button, [h('div', { className: 'ed-link' }, input, h('button', { type: 'button', className: 'primary', onclick: () => done(input.value) }, t('Zapisz')), ...(address ? [h('button', { type: 'button', className: 'plain', onclick: () => done('') }, t('Usuń'))] : [])), list]);
+  }
+
+  /* Floating toolbar */
+  const bar = h('div', { className: 'ed-bar', role: 'toolbar', 'aria-label': t('Narzędzia bloku'), hidden: true });
+  const adder = h('button', { type: 'button', className: 'ed-add', icon: 'plus', 'aria-label': t('Dodaj blok'), 'data-tip': t('Dodaj blok'), hidden: true, onclick: () => { const unit = current(editor.state); if (unit && !(unit.node.type.name === 'paragraph' && !unit.node.content.size)) addNear(false); openLeft('add'); } });
+  $('.ed-stage').append(bar, adder);
+  bar.addEventListener('mousedown', (event) => { if (!(event.target as Element).closest('.grip, input')) event.preventDefault(); });
+  const divider = (): HTMLElement => h('i', { className: 'ed-divider' });
+  const mark = (name: string, label: string, type: string): HTMLButtonElement => tool(name, label, () => editor.chain().focus().toggleMark(type).run(), editor.isActive(type));
+
+  function drawBar(unit: Unit): void {
+    const { node, pos } = unit;
+    const name = node.type.name;
+    const info = about(node);
+    const path = units(editor.state);
+    const parts: Node[] = [];
+    if (path.length > 1) parts.push(tool('up', t('Zaznacz: {label}', { label: about(path.at(-2)!.node).label }), () => select(path.at(-2)!.pos)), divider());
+    const convertible = ['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'codeBlock'].includes(name);
+    const kind = h('button', { type: 'button', className: 'tool kind', icon: name === 'heading' ? `h${node.attrs.level}` : info.icon, 'aria-label': `${info.label}${convertible ? t(', zmień rodzaj') : ''}`, 'data-tip': info.label, disabled: !convertible, onclick: () => openMenu(kind, turnInto.map((item) => entry(item.icon, item.label, item.run))) });
+    const grip = h('button', { type: 'button', className: 'tool grip', icon: 'grip', 'aria-label': t('Przeciągnij'), 'data-tip': t('Przeciągnij'), draggable: true });
+    grip.addEventListener('dragstart', (event) => {
+      const selection = NodeSelection.create(editor.state.doc, pos);
+      editor.view.dispatch(editor.state.tr.setSelection(selection));
+      event.dataTransfer!.setData('text/html', '<p></p>');
+      event.dataTransfer!.effectAllowed = 'move';
+      const dom = editor.view.nodeDOM(pos) as HTMLElement;
+      event.dataTransfer!.setDragImage(dom, 0, 0);
+      editor.view.dragging = { slice: new Slice(Fragment.from(node), 0, 0), move: true };
+    });
+    grip.addEventListener('dragend', () => { editor.view.dragging = null; });
+    parts.push(kind, grip, tool('up', t('Przesuń w górę'), () => move(-1)), tool('down', t('Przesuń w dół'), () => move(1)));
+    if (['paragraph', 'heading', 'image', 'cover', 'buttons', 'group'].includes(name)) {
+      const align = h('button', { type: 'button', className: 'tool', icon: `align-${node.attrs.align ?? 'left'}`, 'aria-label': t('Wyrównanie'), 'data-tip': t('Wyrównanie'), onclick: () => openMenu(align, [entry('align-left', t('Do lewej'), () => set({ align: null })), entry('align-center', t('Do środka'), () => set({ align: 'center' })), entry('align-right', t('Do prawej'), () => set({ align: 'right' }))]) });
+      parts.push(divider(), align);
+    }
+    if (['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'table', 'image'].includes(name) && !(editor.state.selection instanceof NodeSelection)) {
+      const link = tool('link', t('Odnośnik (Ctrl+K)'), () => editLink(link), editor.isActive('link'));
+      link.dataset.link = '';
+      parts.push(divider(), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('strike', t('Przekreślenie'), 'strike'), mark('code', t('Kod w tekście'), 'code'), link);
+    }
+    const swap = (kindOf: string): HTMLButtonElement => h('button', { type: 'button', className: 'tool text', onclick: async () => { const [item] = await tools.pickMedia(kindOf); if (item?.url) set({ src: item.url, alt: item.label }); } }, node.attrs.src ? t('Zmień') : 'Wybierz obraz');
+    if (['image', 'cover', 'mediaText'].includes(name)) parts.push(divider(), swap('image/'));
+    if (name === 'gallery') parts.push(divider(), h('button', { type: 'button', className: 'tool text', onclick: async () => { const items = await tools.pickMedia('image/', true); if (items.length) set({ images: [...node.attrs.images, ...items.filter((item) => item.url).map((item) => ({ src: item.url, alt: item.label }))] }); } }, t('Dodaj obrazy')));
+    if (name === 'button') { const link = tool('link', t('Adres przycisku'), () => linkMenu(link, node.attrs.href, (href) => set({ href })), !!node.attrs.href); parts.push(divider(), link); }
+    if (name === 'buttons' || name === 'button') parts.push(h('button', { type: 'button', className: 'tool text', onclick: () => { const host = name === 'button' ? path.at(-2)! : unit; const at = host.pos + host.node.nodeSize - 1; const tr = editor.state.tr.insert(at, editor.schema.nodes.button.create()); editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1))); editor.view.focus(); } }, t('Dodaj przycisk')));
+    if (name === 'columns' || name === 'column') parts.push(divider(), h('button', { type: 'button', className: 'tool text', onclick: () => { const host = name === 'column' ? path.at(-2)! : unit; if (host.node.childCount < 6) editor.view.dispatch(editor.state.tr.insert(host.pos + host.node.nodeSize - 1, editor.schema.nodes.column.createAndFill()!)); } }, t('Dodaj kolumnę')));
+    if (name === 'table') {
+      const cells = h('button', { type: 'button', className: 'tool text', onclick: () => openMenu(cells, [
+        entry('plus', t('Wiersz poniżej'), () => editor.chain().focus().addRowAfter().run()), entry('plus', t('Kolumna po prawej'), () => editor.chain().focus().addColumnAfter().run()), entry('table', t('Wiersz nagłówka'), () => editor.chain().focus().toggleHeaderRow().run()),
+        entry('group', t('Scal lub podziel komórki'), () => editor.chain().focus().mergeOrSplit().run()), entry('trash', t('Usuń wiersz'), () => editor.chain().focus().deleteRow().run(), true), entry('trash', t('Usuń kolumnę'), () => editor.chain().focus().deleteColumn().run(), true),
+      ]) }, t('Komórki'));
+      parts.push(cells);
+    }
+    const more = h('button', { type: 'button', className: 'tool', icon: 'more', 'aria-label': t('Więcej'), 'data-tip': t('Więcej'), onclick: () => openMenu(more, [
+      entry('copy', t('Powiel'), duplicate), entry('up', t('Dodaj przed'), () => addNear(true)), entry('down', t('Dodaj po'), () => addNear(false)),
+      ...(['group', 'callout', 'cover'].includes(name) ? [entry('group', t('Rozgrupuj'), ungroup)] : name in PARTS ? [] : [entry('group', t('Zgrupuj'), group)]), entry('trash', t('Usuń'), remove, true),
+    ]) });
+    parts.push(divider(), more);
+    bar.replaceChildren(...parts);
+  }
+  const editLink = (button: Element): void => linkMenu(button, editor.getAttributes('link').href ?? '', (href) => {
+    const chain = editor.chain().focus().extendMarkRange('link');
+    if (!href) chain.unsetLink().run();
+    else if (editor.state.selection.empty && !editor.isActive('link')) chain.insertContent({ type: 'text', text: href, marks: [{ type: 'link', attrs: { href } }] }).run();
+    else chain.setLink({ href }).run();
+  });
+  let used = false;
+  function place(): void {
+    const unit = current(editor.state);
+    const dom = unit && (editor.view.nodeDOM(unit.pos) as HTMLElement | null);
+    bar.hidden = adder.hidden = !used || !dom?.getBoundingClientRect || mount.hidden;
+    if (bar.hidden) return;
+    const base = $('.ed-stage').getBoundingClientRect();
+    const box = dom!.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    bar.style.top = `${Math.min(Math.max(box.top - bar.offsetHeight - 10, view.top + 8), Math.max(box.bottom, view.top) + 8) - base.top}px`;
+    bar.style.left = `${Math.max(8, Math.min(box.left - base.left, base.width - bar.offsetWidth - 8))}px`;
+    adder.style.top = `${box.bottom - base.top + 6}px`;
+    adder.style.left = `${box.left - base.left + box.width / 2 - 14}px`;
+  }
+
+  /* Settings of the current block */
+  const row = (label: string, control: HTMLElement, help?: string): HTMLElement => { const id = `b-${label.replace(/\W+/g, '-')}`; if (/INPUT|SELECT|TEXTAREA/.test(control.tagName)) control.id = id; return h('div', {}, h('label', { className: 'label', htmlFor: id }, label), control, ...(help ? [h('small', {}, help)] : [])); };
+  const text = (label: string, value: string, save: (value: string) => void, props: Record<string, any> = {}): HTMLElement => { const input = h('input', { type: 'text', value: value ?? '', ...props }); input.onchange = () => save(input.value.trim()); return row(label, input, props.help); };
+  const choice = (label: string, value: string | null, options: Record<string, string>, save: (value: string | null) => void): HTMLElement =>
+    h('div', {}, h('span', { className: 'label' }, label), h('div', { className: 'segments', role: 'group', 'aria-label': label }, ...Object.entries(options).map(([key, title]) => h('button', { type: 'button', 'aria-pressed': String((value ?? '') === key), onclick: () => save(key || null) }, title))));
+  const switcher = (label: string, value: boolean, save: (value: boolean) => void): HTMLElement => { const input = h('input', { type: 'checkbox', checked: value }); input.onchange = () => save(input.checked); return h('label', { className: 'toggle' }, input, label); };
+  const swatches = (label: string, value: string | null, options: Record<string, string>, save: (value: string | null) => void): HTMLElement =>
+    h('div', {}, h('span', { className: 'label' }, label), h('div', { className: 'swatches', role: 'group', 'aria-label': label }, ...Object.entries(options).map(([key, title]) => h('button', { type: 'button', className: `swatch s-${key || 'none'}`, 'aria-label': title, 'data-tip': title, 'aria-pressed': String((value ?? '') === key), onclick: () => save(key || null) }))));
+  function fieldControl(field: Field, value: any, save: (value: any) => void): HTMLElement {
+    const now = value ?? field.default ?? '';
+    if (field.type === 'toggle') return switcher(field.label, !!now, save);
+    const control = field.type === 'select' || field.type === 'term' ? h('select', {}, ...(field.required ? [] : [h('option', { value: '' }, t('Wszystkie'))]), ...Object.entries(field.options ?? {}).map(([key, title]) => h('option', { value: key, selected: String(now) === key }, title)))
+      : field.type === 'textarea' || field.type === 'code' ? h('textarea', { value: now, rows: 7, className: field.type === 'code' ? 'code' : '', spellcheck: field.type !== 'code' })
+        : h('input', { type: field.type === 'number' ? 'number' : field.type === 'color' ? 'color' : 'text', value: now, min: field.min ?? '', max: field.max ?? '', placeholder: field.placeholder ?? '' });
+    control.addEventListener('change', () => save(field.type === 'number' || field.type === 'term' ? Number(control.value) || null : control.value));
+    return row(field.label, control, field.help);
+  }
+  const section = (title: string, ...items: HTMLElement[]): HTMLElement => h('details', { className: 'ed-section', open: title !== t('Zaawansowane') }, h('summary', {}, title), h('div', { className: 'fields' }, ...items));
+  function drawSide(unit: Unit | undefined): void {
+    if (side.contains(document.activeElement) && document.activeElement!.matches('input:not([type=checkbox]), textarea')) return;
+    if (!unit) return side.replaceChildren(h('p', { className: 'ed-none' }, t('Kliknij blok, aby zobaczyć jego ustawienia.')));
+    const { node } = unit;
+    const { attrs } = node;
+    const name = node.type.name;
+    const info = infos.find((item) => item.name === (name === 'dynamic' ? attrs.block : name));
+    const own: HTMLElement[] = [];
+    if (name === 'heading') own.push(choice(t('Poziom'), String(attrs.level), { 1: 'H1', 2: 'H2', 3: 'H3', 4: 'H4' }, (value) => set({ level: Number(value) })));
+    if (name === 'image') own.push(choice(t('Wielkość'), attrs.shape, { small: 'Mała', medium: 'Średnia', '': 'Pełna' }, (shape) => set({ shape })), text(t('Odnośnik obrazu'), attrs.href, (href) => set({ href: href || null }), { placeholder: 'https:// albo /strona/' }));
+    if (['image', 'cover', 'mediaText'].includes(name) && attrs.src) own.push(text(t('Opis alternatywny'), attrs.alt, (alt) => set({ alt }), { help: 'Co widać na obrazie. Puste, gdy to ozdobnik.' }));
+    if (name === 'cover') own.push(choice(t('Przyciemnienie obrazu'), attrs.dim, { '': 'Brak', 30: '30%', 50: '50%', 70: '70%' }, (dim) => set({ dim })), choice(t('Wysokość'), attrs.height, { '': 'Zwykła', tall: 'Wysoka' }, (height) => set({ height })), ...(attrs.src ? [h('button', { type: 'button', onclick: () => set({ src: null }) }, t('Usuń obraz'))] : []));
+    if (name === 'mediaText') own.push(choice(t('Obraz po stronie'), attrs.side, { '': 'Lewej', right: 'Prawej' }, (value) => set({ side: value })));
+    if (name === 'gallery') own.push(choice(t('Kolumny'), attrs.cols, { 2: '2', 3: '3', 4: '4' }, (cols) => set({ cols })), h('ul', { className: 'ed-thumbs' }, ...attrs.images.map((item: any, index: number) => h('li', {}, h('img', { src: item.src, alt: item.alt }), h('button', { type: 'button', className: 'plain', 'aria-label': t('Usuń obraz {value}', { value: index + 1 }), onclick: () => set({ images: attrs.images.filter((_: any, at: number) => at !== index) }) }, t('Usuń'))))));
+    if (name === 'columns') own.push(...(node.childCount === 2 ? [choice(t('Proporcje'), attrs.ratio, { '': 'Równe', left: '2 : 1', right: '1 : 2' }, (ratio) => set({ ratio }))] : []), choice('W pionie', attrs.middle, { '': t('Do góry'), centered: t('Do środka') }, (middle) => set({ middle })));
+    if (name === 'button') own.push(text(t('Adres'), attrs.href, (href) => set({ href }), { placeholder: 'https:// albo /strona/' }), choice(t('Wygląd'), attrs.look, { '': 'Pełny', outline: 'Obrys' }, (look) => set({ look })), switcher(t('Otwieraj w nowej karcie'), attrs.blank, (blank) => set({ blank })));
+    if (name === 'callout') own.push(choice(t('Rodzaj'), attrs.tone, { '': 'Informacja', warning: 'Uwaga', success: 'Sukces' }, (tone) => set({ tone })));
+    if (name === 'spacer') own.push(choice(t('Wysokość'), attrs.height, { s: 'Mała', '': 'Średnia', l: 'Duża' }, (height) => set({ height })));
+    if (name === 'dynamic') own.push(...(dynamic.find((item) => item.name === attrs.block)?.fields ?? []).map((field) => fieldControl(field, attrs.data[field.name], (value) => set({ data: { ...current(editor.state)!.node.attrs.data, [field.name]: value } }))));
+    const boxed = ['group', 'cover', 'column', 'paragraph', 'heading'].includes(name);
+    const look: HTMLElement[] = [];
+    if (['paragraph', 'heading'].includes(name)) look.push(choice(t('Wielkość tekstu'), attrs.size, { sm: 'S', '': 'M', lg: 'L', xl: 'XL' }, (size) => set({ size })), swatches(t('Kolor tekstu'), attrs.ink, { '': 'Domyślny', muted: 'Stonowany', accent: 'Główny', light: 'Biały', dark: 'Ciemny' }, (ink) => set({ ink })));
+    if (boxed) look.push(swatches(t('Tło'), attrs.bg, { '': 'Brak', band: 'Jasne', accent: 'Główne', dark: 'Ciemne', sun: 'Żółte', coral: 'Koralowe', mint: 'Miętowe' }, (bg) => set({ bg })));
+    if (['group', 'cover'].includes(name)) look.push(choice(t('Odstęp wewnątrz'), attrs.pad, { '': 'Brak', s: 'S', m: 'M', l: 'L' }, (pad) => set({ pad })));
+    if (!(name in PARTS) && !['spacer', 'paragraph'].includes(name)) look.push(choice(t('Szerokość'), attrs.width, { '': 'Tekst', wide: 'Szeroka', full: 'Pełna' }, (width) => set({ width })));
+    side.replaceChildren(
+      h('div', { className: 'ed-about' }, h('span', { icon: about(node).icon }), h('div', {}, h('strong', {}, about(node).label), ...(info?.description ? [h('p', {}, info.description)] : []))),
+      ...(own.length ? [section(t('Ustawienia'), ...own)] : []), ...(look.length ? [section(t('Wygląd'), ...look)] : []),
+      section(t('Zaawansowane'), text('Kotwica', attrs.anchor, (anchorName) => set({ anchor: anchorName.replace(/\s+/g, '-').replace(/[^\w-]/g, '') || null }), { help: 'Nazwa, do której prowadzi odnośnik #nazwa.' }), text('Klasy CSS', attrs.extra, (extra) => set({ extra: extra || null }))),
+    );
+  }
+
+  /* Left panel: inserter and outline */
+  let mode: 'add' | 'patterns' | 'outline' | null = null;
+  function openLeft(next: typeof mode): void {
+    mode = mode === next ? null : next;
+    left.hidden = !mode;
+    for (const button of document.querySelectorAll<HTMLElement>('[data-left]')) button.setAttribute('aria-pressed', String(button.dataset.left === mode || (button.dataset.left === 'add' && mode === 'patterns')));
+    drawLeft();
+    if (mode === 'add') left.querySelector('input')?.focus();
+  }
+  const matches = (info: { label: string; keywords?: string }, query: string): boolean => `${info.label} ${info.keywords ?? ''}`.toLowerCase().includes(query.toLowerCase().trim());
+  function drawLeft(): void {
+    if (!mode) return;
+    if (mode === 'outline') {
+      const items: HTMLElement[] = [];
+      const active = current(editor.state)?.pos;
+      const walk = (parent: Block, start: number, depth: number): void => parent.forEach((node, offset) => {
+        const pos = start + offset;
+        if (!BLOCKS.includes(node.type.name)) return walk(node, pos + 1, depth);
+        const label = node.textContent.slice(0, 44);
+        items.push(h('li', {}, h('button', { type: 'button', icon: about(node).icon, style: `padding-left:${10 + depth * 16}px`, 'aria-current': pos === active ? 'true' : undefined, onclick: () => select(pos) }, h('span', {}, label && !['columns', 'group', 'cover', 'buttons'].includes(node.type.name) ? label : about(node).label))));
+        if (!CLOSED.has(node.type.name) && !node.isTextblock) walk(node, pos + 1, depth + 1);
+      });
+      walk(editor.state.doc, 0, 0);
+      const words = editor.storage.characterCount.words();
+      left.replaceChildren(h('h2', {}, t('Struktura')), h('p', { className: 'muted' }, t('Słowa: {words}. Czytanie: około {minutes} min.', { words, minutes: Math.max(1, Math.round(words / 200)) })), h('ul', { className: 'ed-tree' }, ...items));
+      return;
+    }
+    const tabs = h('div', { className: 'ed-tabs', role: 'group', 'aria-label': t('Biblioteka') }, h('button', { type: 'button', 'aria-pressed': String(mode === 'add'), onclick: () => { mode = 'add'; drawLeft(); } }, t('Bloki')), h('button', { type: 'button', 'aria-pressed': String(mode === 'patterns'), onclick: () => { mode = 'patterns'; drawLeft(); } }, t('Wzorce')));
+    if (mode === 'patterns') {
+      left.replaceChildren(tabs, ...[...new Set(PATTERNS.map((item) => item.category))].flatMap((category) => [h('h3', {}, category), ...PATTERNS.filter((item) => item.category === category).map((item) => {
+        const sample = h('div', { className: 'canvas-sample entry-content', inert: true });
+        sample.style.cssText = $('.canvas').style.cssText;
+        sample.innerHTML = item.html.replace(/<div class="block-dynamic[^>]*><\/div>/, '<div class="block-spacer"></div>');
+        return h('button', { type: 'button', className: 'ed-pattern', onclick: () => insert(item.html) }, h('span', { className: 'ed-pattern-view' }, sample), item.label);
+      })]));
+      return;
+    }
+    const list = h('div', {});
+    const search = h('input', { type: 'search', placeholder: t('Szukaj bloku'), 'aria-label': t('Szukaj bloku') });
+    const draw = (): void => list.replaceChildren(...Object.entries(CATEGORIES).flatMap(([category, title]) => {
+      const found = infos.filter((info) => info.category === category && matches(info, search.value));
+      return found.length ? [h('h3', {}, title), h('div', { className: 'ed-grid' }, ...found.map((info) => h('button', { type: 'button', icon: info.icon, onclick: () => insert(info.html) }, h('span', {}, info.label))))] : [];
+    }), ...(infos.some((info) => matches(info, search.value)) ? [] : [h('p', { className: 'muted' }, t('Nie ma takiego bloku.'))]));
+    search.oninput = draw;
+    search.onkeydown = (event) => { if (event.key === 'Enter') { event.preventDefault(); const info = infos.find((item) => matches(item, search.value)); if (info) insert(info.html); } };
+    draw();
+    left.replaceChildren(tabs, search, list);
+  }
+
+  /* Block menu opened by typing a slash in an empty paragraph */
+  const slashBox = h('div', { className: 'ed-menu ed-slash', hidden: true, role: 'listbox', 'aria-label': t('Bloki') });
+  document.body.append(slashBox);
+  const slash = {
+    found: [] as BlockInfo[], index: 0, dismissed: false,
+    refresh(): void {
+      const { $from, empty } = editor.state.selection;
+      const query = empty && $from.parent.type.name === 'paragraph' ? $from.parent.textContent.match(/^\/([\p{L}\d ]{0,24})$/u)?.[1] : undefined;
+      if (query === undefined) this.dismissed = false;
+      this.found = query === undefined || this.dismissed ? [] : infos.filter((info) => matches(info, query)).slice(0, 8);
+      this.index = Math.min(this.index, Math.max(0, this.found.length - 1));
+      slashBox.hidden = !this.found.length;
+      if (slashBox.hidden) { this.index = 0; return; }
+      slashBox.replaceChildren(...this.found.map((info, index) => h('button', { type: 'button', icon: info.icon, role: 'option', 'aria-selected': String(index === this.index), onmousedown: (event: Event) => { event.preventDefault(); this.pick(info); } }, info.label)));
+      const box = editor.view.coordsAtPos($from.pos);
+      slashBox.style.left = `${Math.min(box.left, innerWidth - 270)}px`;
+      slashBox.style.top = `${box.bottom + slashBox.offsetHeight + 8 > innerHeight ? box.top - slashBox.offsetHeight - 8 : box.bottom + 8}px`;
+    },
+    pick(info: BlockInfo): void { const { $from } = editor.state.selection; editor.commands.deleteRange({ from: $from.start(), to: $from.end() }); insert(info.html); },
+    key(event: KeyboardEvent): boolean {
+      if (slashBox.hidden) return false;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { this.index = (this.index + (event.key === 'ArrowDown' ? 1 : -1) + this.found.length) % this.found.length; this.refresh(); return true; }
+      if (event.key === 'Enter' || event.key === 'Tab') { this.pick(this.found[this.index]); return true; }
+      if (event.key === 'Escape') { this.dismissed = true; this.refresh(); return true; }
+      return false;
+    },
+  };
+
+  /* Keeping the interface in step with the document */
+  let frame = 0;
+  editor.on('focus', () => { used = true; });
+  const refresh = (): void => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      const path = units(editor.state);
+      const unit = path.at(-1);
+      if (unit) drawBar(unit);
+      place();
+      drawSide(unit);
+      if (mode === 'outline') drawLeft();
+      slash.refresh();
+      $('.ed-path').replaceChildren(h('button', { type: 'button', onclick: () => $('#post-title').focus() }, t('Dokument')), ...(used ? path : []).map((item) => h('button', { type: 'button', onclick: () => select(item.pos) }, about(item.node).label)));
+      $<HTMLButtonElement>('[data-run=undo]').disabled = !editor.can().undo();
+      $<HTMLButtonElement>('[data-run=redo]').disabled = !editor.can().redo();
+    });
+  };
+  editor.on('transaction', refresh);
+  scroller.addEventListener('scroll', place, { passive: true });
+  new ResizeObserver(place).observe($('.canvas'));
+  editor.on('focus', () => { document.querySelector<HTMLButtonElement>('[data-tab=block]')?.click(); });
+
+  const toggleSource = (): void => {
+    const visual = area.hidden;
+    if (!visual) editor.commands.setContent(area.value);
+    area.hidden = !visual;
+    mount.hidden = visual;
+    area.rows = Math.max(18, area.value.split('\n').length + 4);
+    place();
+  };
+  const commands: Record<string, (button: HTMLElement) => void> = {
+    undo: () => editor.chain().focus().undo().run(), redo: () => editor.chain().focus().redo().run(),
+    more: (button) => openMenu(button, [
+      entry('html', area.hidden ? t('Edytor kodu') : 'Edytor wizualny', toggleSource), entry('copy', t('Kopiuj całą treść'), () => { void navigator.clipboard.writeText(output()).then(() => tools.toast('Skopiowano treść.', true)); }),
+      h('p', { className: 'ed-keys' }, t('Ctrl+S zapisuje. Ctrl+K dodaje odnośnik. Alt+Shift+strzałki przesuwają blok. Znak / otwiera listę bloków.')),
+    ]),
+  };
+  document.addEventListener('click', (event) => {
+    const button = (event.target as Element).closest<HTMLElement>('[data-run], [data-left]');
+    if (button?.dataset.left) openLeft(button.dataset.left as typeof mode);
+    else if (button) commands[button.dataset.run!]?.(button);
+  });
+  mount.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'k') { const link = bar.querySelector('[data-link]'); if (link) { event.preventDefault(); event.stopPropagation(); editLink(link); } }
+    if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { event.preventDefault(); move(event.key === 'ArrowUp' ? -1 : 1); }
+  }, true);
+  $<HTMLElement>('.canvas').addEventListener('click', (event) => { if (event.target === event.currentTarget) editor.commands.focus('end'); });
+  $<HTMLTextAreaElement>('#post-title').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); editor.commands.setTextSelection(1); editor.view.focus(); } });
+  area.addEventListener('pressa:load', () => editor.commands.setContent(area.value));
+  area.addEventListener('input', tools.touch);
+  area.hidden = true;
+  refresh();
+}

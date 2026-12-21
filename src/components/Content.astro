@@ -1,0 +1,17 @@
+---
+import { t } from '@/core/i18n';
+import type { Post } from '@/core/posts';
+import { contentHtml, isUnlocked, unlockCookie } from '@/core/render';
+interface Props { post: Post; notice?: { ok: boolean; text: string } | null; class?: string }
+const { post, notice, class: className = 'entry-content' } = Astro.props;
+const open = isUnlocked(post, Astro.cookies.get(unlockCookie(post))?.value);
+---
+{open ? <div class={className} set:html={await contentHtml(post)} /> : (
+  <form method="post" class="password-form">
+    <p>{t('Ta treść jest chroniona hasłem.')}</p>
+    {notice && !notice.ok && <p role="alert">{notice.text}</p>}
+    <label for="post-password">{t('Hasło')}</label>
+    <input id="post-password" type="password" name="post_password" required />
+    <button>{t('Pokaż treść')}</button>
+  </form>
+)}

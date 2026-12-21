@@ -1,0 +1,5 @@
+---
+import { clientTexts } from '@/core/strings';
+const json = JSON.stringify(clientTexts()).replace(/</g, '\\u003c');
+---
+<script type="application/json" id="texts" is:inline set:html={json}></script>

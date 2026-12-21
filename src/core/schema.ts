@@ -1,0 +1,70 @@
+import type { Dialect } from './db.ts';
+
+/** All tables, in the order in which foreign keys allow them to be created. */
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule'];
+
+/**
+ * Schema steps for a dialect; every step is applied once. Append new steps at the end.
+ * Long text columns carry no defaults, because MySQL does not accept them.
+ */
+export function schema(dialect: Dialect): string[][] {
+  const mysql = dialect === 'mysql';
+  const id = mysql ? 'INT NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+  const ref = mysql ? 'INT' : 'INTEGER';
+  const key = mysql ? 'VARCHAR(191)' : 'TEXT COLLATE NOCASE';
+  const short = mysql ? 'VARCHAR(500)' : 'TEXT';
+  const long = mysql ? 'LONGTEXT' : 'TEXT';
+  const date = mysql ? 'VARCHAR(30)' : 'TEXT';
+  const end = mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+  const table = (name: string, columns: string[]): string => `CREATE TABLE IF NOT EXISTS {${name}} (${columns.join(', ')})${end}`;
+  const foreign = (column: string, target: string, rule: 'CASCADE' | 'SET NULL'): string => `FOREIGN KEY (${column}) REFERENCES {${target}} (id) ON DELETE ${rule}`;
+  const index = (name: string, target: string, columns: string): string => `CREATE INDEX {${name}} ON {${target}} (${columns})`;
+
+  return [
+    [
+      table('options', [`name ${key} NOT NULL PRIMARY KEY`, `value ${long} NOT NULL`]),
+      table('users', [`id ${id}`, `login ${key} NOT NULL UNIQUE`, `email ${key} NOT NULL UNIQUE`, `name ${short} NOT NULL`, `slug ${key} NOT NULL UNIQUE`, `password ${short} NOT NULL`, `role ${key} NOT NULL`, `bio ${long} NOT NULL`, `avatar_id ${ref} NULL`, `created_at ${date} NOT NULL`]),
+      table('sessions', [`token ${key} NOT NULL PRIMARY KEY`, `user_id ${ref} NOT NULL`, `expires_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
+      table('password_resets', [`token ${key} NOT NULL PRIMARY KEY`, `user_id ${ref} NOT NULL`, `expires_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
+      table('posts', [
+        `id ${id}`, `type ${key} NOT NULL`, `status ${key} NOT NULL`, `title ${short} NOT NULL`, `slug ${key} NOT NULL`, `content ${long} NOT NULL`, `excerpt ${long} NOT NULL`,
+        `author_id ${ref} NULL`, `parent_id ${ref} NULL`, `position ${ref} NOT NULL DEFAULT 0`, `featured_id ${ref} NULL`, `comments_open ${ref} NOT NULL DEFAULT 1`, `sticky ${ref} NOT NULL DEFAULT 0`,
+        `password ${short} NULL`, `template ${key} NULL`, `published_at ${date} NULL`, `created_at ${date} NOT NULL`, `updated_at ${date} NOT NULL`,
+        foreign('author_id', 'users', 'SET NULL'), foreign('parent_id', 'posts', 'SET NULL'),
+      ]),
+      index('posts_listing', 'posts', mysql ? 'type(60), status(20), published_at' : 'type, status, published_at'),
+      index('posts_slug', 'posts', 'slug'),
+      table('post_meta', [`post_id ${ref} NOT NULL`, `name ${key} NOT NULL`, `value ${long} NOT NULL`, 'PRIMARY KEY (post_id, name)', foreign('post_id', 'posts', 'CASCADE')]),
+      table('revisions', [`id ${id}`, `post_id ${ref} NOT NULL`, `author_id ${ref} NULL`, `title ${short} NOT NULL`, `content ${long} NOT NULL`, `excerpt ${long} NOT NULL`, `meta ${long} NOT NULL`, `created_at ${date} NOT NULL`, foreign('post_id', 'posts', 'CASCADE')]),
+      index('revisions_post', 'revisions', 'post_id'),
+      table('terms', [`id ${id}`, `taxonomy ${mysql ? 'VARCHAR(60)' : key} NOT NULL`, `name ${short} NOT NULL`, `slug ${key} NOT NULL`, `description ${long} NOT NULL`, `parent_id ${ref} NULL`, 'UNIQUE (taxonomy, slug)', foreign('parent_id', 'terms', 'SET NULL')]),
+      table('term_links', [`post_id ${ref} NOT NULL`, `term_id ${ref} NOT NULL`, 'PRIMARY KEY (post_id, term_id)', foreign('post_id', 'posts', 'CASCADE'), foreign('term_id', 'terms', 'CASCADE')]),
+      table('media', [`id ${id}`, `file ${key} NOT NULL UNIQUE`, `name ${short} NOT NULL`, `mime ${key} NOT NULL`, `bytes ${ref} NOT NULL`, `width ${ref} NULL`, `height ${ref} NULL`, `alt ${short} NOT NULL`, `title ${short} NOT NULL`, `caption ${long} NOT NULL`, `source_url ${long} NULL`, `user_id ${ref} NULL`, `created_at ${date} NOT NULL`]),
+      table('comments', [`id ${id}`, `post_id ${ref} NOT NULL`, `parent_id ${ref} NULL`, `user_id ${ref} NULL`, `author ${short} NOT NULL`, `email ${key} NOT NULL`, `url ${short} NOT NULL`, `content ${long} NOT NULL`, `status ${key} NOT NULL`, `created_at ${date} NOT NULL`, foreign('post_id', 'posts', 'CASCADE'), foreign('parent_id', 'comments', 'CASCADE')]),
+      index('comments_status', 'comments', 'status'),
+      table('menus', [`id ${id}`, `name ${short} NOT NULL`, `items ${long} NOT NULL`]),
+      table('field_groups', [`id ${id}`, `name ${key} NOT NULL UNIQUE`, `title ${short} NOT NULL`, `active ${ref} NOT NULL DEFAULT 1`, `position ${ref} NOT NULL DEFAULT 0`, `location ${long} NOT NULL`, `fields ${long} NOT NULL`]),
+      table('plugin_records', [`id ${id}`, `plugin ${mysql ? 'VARCHAR(60)' : key} NOT NULL`, `kind ${mysql ? 'VARCHAR(60)' : key} NOT NULL`, `ref ${key} NOT NULL DEFAULT ''`, `data ${long} NOT NULL`, `created_at ${date} NOT NULL`]),
+      index('plugin_records_lookup', 'plugin_records', mysql ? 'plugin, kind, ref(100)' : 'plugin, kind, ref'),
+    ],
+    [
+      table('two_factor', [`user_id ${ref} NOT NULL PRIMARY KEY`, `secret ${short} NOT NULL`, `confirmed ${ref} NOT NULL DEFAULT 0`, `last_step ${ref} NOT NULL DEFAULT 0`, `recovery ${long} NOT NULL`, `failures ${ref} NOT NULL DEFAULT 0`, `locked_until ${date} NULL`, foreign('user_id', 'users', 'CASCADE')]),
+      table('login_challenges', [`token ${key} NOT NULL PRIMARY KEY`, `user_id ${ref} NOT NULL`, `remember ${ref} NOT NULL DEFAULT 0`, `expires_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
+    ],
+    [
+      table('activity', [`id ${id}`, `user_id ${ref} NULL`, `name ${short} NOT NULL`, `text ${short} NOT NULL`, `path ${short} NOT NULL`, `address ${key} NOT NULL`, `created_at ${date} NOT NULL`]),
+      index('activity_time', 'activity', 'created_at'),
+      table('api_tokens', [`id ${id}`, `user_id ${ref} NOT NULL`, `name ${short} NOT NULL`, `token ${key} NOT NULL UNIQUE`, `writes ${ref} NOT NULL DEFAULT 0`, `used_at ${date} NULL`, `expires_at ${date} NULL`, `created_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
+      table('schedule', [`name ${key} NOT NULL PRIMARY KEY`, `slot ${date} NOT NULL`, `locked_until ${date} NULL`, `started_at ${date} NULL`, `duration ${ref} NOT NULL DEFAULT 0`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL DEFAULT ''`, `output ${long} NOT NULL`, `runs ${ref} NOT NULL DEFAULT 0`, `failures ${ref} NOT NULL DEFAULT 0`]),
+      `ALTER TABLE {sessions} ADD COLUMN agent ${mysql ? short : 'TEXT'} NOT NULL DEFAULT ''`,
+      `ALTER TABLE {sessions} ADD COLUMN address ${mysql ? key : 'TEXT'} NOT NULL DEFAULT ''`,
+      `ALTER TABLE {sessions} ADD COLUMN created_at ${date} NOT NULL DEFAULT ''`,
+      `ALTER TABLE {users} ADD COLUMN language ${mysql ? 'VARCHAR(12)' : 'TEXT'} NOT NULL DEFAULT ''`,
+      ...['posts', 'terms'].flatMap((name) => [
+        `ALTER TABLE {${name}} ADD COLUMN language ${mysql ? 'VARCHAR(12)' : 'TEXT'} NOT NULL DEFAULT ''`,
+        `ALTER TABLE {${name}} ADD COLUMN translation ${ref} NULL`,
+        index(`${name}_translation`, name, 'translation'),
+      ]),
+    ],
+  ];
+}

@@ -1,0 +1,125 @@
+import type { Comment } from './comments.ts';
+import type { Message, Transport } from './mail.ts';
+import type { Post } from './posts.ts';
+import type { Media } from './media.ts';
+import type { MenuNode } from './menus.ts';
+import type { PostInput, QueryArgs, Term } from './posts.ts';
+import type { NavGroup } from '../admin/nav.ts';
+import type { SiteQuery } from './query.ts';
+import type { User } from './users.ts';
+
+export interface PageContext { url: URL; query: SiteQuery }
+
+/** Events a plugin or theme can react to. Custom names use the `plugin:event` form. */
+export interface Actions {
+  /** Plugins and the theme have started; runs once in a process and after a change of theme. */
+  'site.ready': [];
+  'post.saved': [post: Post, previous: Post | null];
+  'post.published': [post: Post];
+  /** The entry as it was before it went to the trash. */
+  'post.trashed': [post: Post];
+  'post.deleted': [post: Post];
+  'term.saved': [term: Term, previous: Term | null];
+  'term.deleted': [term: Term];
+  'comment.created': [comment: Comment];
+  'comment.status': [comment: Comment, previous: Comment['status']];
+  'comment.deleted': [comment: Comment];
+  'media.added': [media: Media];
+  'media.deleted': [media: Media];
+  'menu.saved': [id: number];
+  'user.created': [user: User];
+  'user.updated': [user: User, previous: User];
+  'user.deleted': [user: User];
+  'option.saved': [name: string, value: unknown];
+  'plugin.activated': [slug: string];
+  'plugin.deactivated': [slug: string];
+  'user.login': [user: User, address: string];
+  'user.login_failed': [login: string, address: string];
+  'theme.switched': [slug: string];
+  'update.installed': [version: string, previous: string];
+  /** Removes what a plugin keeps about a person and reports how many items were removed. */
+  'personal.erase': [email: string, removed: (count: number) => void];
+  [custom: `${string}:${string}`]: any[];
+}
+
+/** Values a plugin or theme can change; the first element is the filtered value. */
+export interface Filters {
+  /** Input of an entry before it is checked, cleaned and saved. */
+  'post.data': [value: PostInput, previous: Post | null];
+  /** Conditions of every list of entries, on the site and in the panel. */
+  'query.args': [value: QueryArgs];
+  permalink: [value: string, post: Post];
+  'menu.items': [value: MenuNode[], location: string];
+  'block.html': [value: string, name: string, post: Post | null];
+  /** File before it is checked and stored. */
+  upload: [value: { name: string; bytes: Buffer }];
+  'admin.menu': [value: NavGroup[], user: User];
+  'admin.head': [value: string, user: User];
+  'admin.footer': [value: string, user: User];
+  content: [value: string, post: Post | null];
+  title: [value: string, post: Post];
+  excerpt: [value: string, post: Post];
+  head: [value: string, context: PageContext];
+  'body.start': [value: string, context: PageContext];
+  footer: [value: string, context: PageContext];
+  'document.title': [value: string, context: PageContext];
+  request: [value: Response | null, url: URL];
+  template: [value: string[], context: PageContext];
+  mail: [value: Message];
+  'mail.transport': [value: Transport | null];
+  'login.allowed': [value: string | null, login: string, address: string];
+  'comment.status': [value: Comment['status'], comment: { author: string; email: string; content: string }];
+  robots: [value: string];
+  'personal.export': [value: Record<string, unknown>, email: string];
+  sitemap: [value: { path: string; modified?: string }[]];
+  [custom: `${string}:${string}`]: [value: any, ...rest: any[]];
+}
+type Rest<T> = T extends [any, ...infer R] ? R : never;
+
+interface Listener { run: (...args: any[]) => any; priority: number; owner: string }
+const store = globalThis as unknown as { __pressaHooks?: Map<string, Listener[]> };
+const listeners = (): Map<string, Listener[]> => (store.__pressaHooks ??= new Map());
+
+/** Lower priority runs first; equal priorities run in the order of registration. */
+function add(name: string, run: Listener['run'], priority: number, owner: string): void {
+  const list = [...(listeners().get(name) ?? []), { run, priority, owner }];
+  listeners().set(name, list.sort((a, b) => a.priority - b.priority));
+}
+
+export const addAction = <K extends keyof Actions & string>(name: K, run: (...args: Actions[K]) => unknown, priority = 10, owner = 'core'): void => add(`a:${name}`, run as Listener['run'], priority, owner);
+export const addFilter = <K extends keyof Filters & string>(name: K, run: (...args: Filters[K]) => Filters[K][0] | Promise<Filters[K][0]>, priority = 10, owner = 'core'): void => add(`f:${name}`, run as Listener['run'], priority, owner);
+
+/** A failing listener is logged and skipped, so one plugin cannot take the site down. */
+export async function doAction<K extends keyof Actions & string>(name: K, ...args: Actions[K]): Promise<void> {
+  for (const listener of listeners().get(`a:${name}`) ?? []) {
+    try {
+      await listener.run(...(args as any[]));
+    } catch (error) {
+      console.error(`[hook] ${listener.owner} failed on ${name}`, error);
+    }
+  }
+}
+
+export async function applyFilters<K extends keyof Filters & string>(name: K, value: Filters[K][0], ...rest: Rest<Filters[K]>): Promise<Filters[K][0]> {
+  let current = value;
+  for (const listener of listeners().get(`f:${name}`) ?? []) {
+    try {
+      current = await listener.run(current, ...(rest as any[]));
+    } catch (error) {
+      console.error(`[hook] ${listener.owner} failed on ${name}`, error);
+    }
+  }
+  return current;
+}
+
+const remove = (name: string, run?: unknown): void => void listeners().set(name, run ? (listeners().get(name) ?? []).filter((listener) => listener.run !== run) : []);
+/** Removes one listener, or all of them when none is given. */
+export const removeAction = <K extends keyof Actions & string>(name: K, run?: (...args: Actions[K]) => unknown): void => remove(`a:${name}`, run);
+export const removeFilter = <K extends keyof Filters & string>(name: K, run?: (...args: Filters[K]) => unknown): void => remove(`f:${name}`, run);
+/** Whether anything listens, to skip preparing data for nobody. */
+export const hasAction = (name: keyof Actions & string): boolean => !!listeners().get(`a:${name}`)?.length;
+export const hasFilter = (name: keyof Filters & string): boolean => !!listeners().get(`f:${name}`)?.length;
+
+export function removeOwner(owner: string): void {
+  for (const [name, list] of listeners()) listeners().set(name, list.filter((listener) => listener.owner !== owner));
+}

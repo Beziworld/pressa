@@ -1,0 +1,38 @@
+---
+import { t } from '@/core/i18n';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { listMedia, mediaUrl, storeFile } from '@/core/media';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, 'upload')) return denied();
+const { response, notice } = await handle(Astro, {
+  upload: async (_, form) => {
+    const files = form.getAll('files').filter((file): file is File => file instanceof File && file.size > 0);
+    if (!files.length) throw new Error('Wybierz pliki.');
+    const failed: string[] = [];
+    for (const file of files) await storeFile(file.name, Buffer.from(await file.arrayBuffer()), user.id).catch((error) => failed.push(`${file.name}: ${error.message}`));
+    return { text: failed.length ? t('Dodano {value} z {length}. {failed}', { value: files.length - failed.length, length: files.length, failed: failed.join(' ') }) : t('Dodano pliki: {length}.', { length: files.length }), ok: !failed.length };
+  },
+});
+if (response) return response;
+const { searchParams } = Astro.url;
+const search = searchParams.get('q') ?? '';
+const kind = searchParams.get('kind') ?? '';
+const page = Math.max(1, Number(searchParams.get('page')) || 1);
+const result = await listMedia({ search, kind, page });
+const kinds = [['', t('Wszystkie')], ['image/', t('Obrazy')], ['video/', t('Filmy')], ['audio/', t('Dźwięk')], ['application/', t('Dokumenty')]];
+const link = (values: Record<string, string>) => `?${new URLSearchParams({ q: search, kind, ...values })}`;
+---
+<Layout title={t('Media')} notice={notice}>
+  <form method="post" enctype="multipart/form-data" class="panel inline" style="margin-bottom:16px">
+    <input type="file" name="files" multiple required aria-label={t('Pliki do dodania')} /><button class="primary" name="_action" value="upload">{t('Dodaj pliki')}</button>
+  </form>
+  <div class="filters">
+    <nav class="tabs" aria-label={t('Rodzaj')}>{kinds.map(([value, label]) => <a href={link({ kind: value })} aria-current={kind === value ? 'page' : undefined}>{label}</a>)}</nav>
+    <form class="inline"><input type="hidden" name="kind" value={kind} /><input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Szukaj')}</button></form>
+  </div>
+  {result.items.length ? <div class="media-grid">{result.items.map((item) => <a href={`/admin/media/${item.id}`}>{item.mime.startsWith('image/') ? <img src={mediaUrl(item, 'thumbnail')} alt={item.alt} loading="lazy" /> : <div class="file">{item.name.split('.').pop()}</div>}<span>{item.title || item.name}</span></a>)}</div> : <div class="panel empty">{search || kind ? t('Nic nie pasuje do filtrów.') : t('Biblioteka jest pusta. Dodaj pierwszy plik.')}</div>}
+  {result.pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link({ page: String(page - 1) })}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages: result.pages })}</span>{page < result.pages && <a href={link({ page: String(page + 1) })}>{t('Następna')}</a>}</nav>}
+</Layout>

@@ -1,0 +1,208 @@
+import { allows, canCreate, canDelete, canEdit } from './access.ts';
+import { record } from './activity.ts';
+import { all } from './db.ts';
+import { authorPath, isLanguage, isMultilingual, mainLanguage, siteLanguages, t } from './i18n.ts';
+import { findMedia, listMedia, mediaUrl, storeFile, type Media } from './media.ts';
+import { option } from './options.ts';
+import { excerpt, findPost, meta, permalink, postTerms, queryPosts, savePost, STATUS, termLink, terms, translations, trashPost, type Post, type PostInput, type Status, type Term } from './posts.ts';
+import { contentHtml, siteUrl } from './render.ts';
+import { tokenUser } from './tokens.ts';
+import { contentTypes, taxonomies, type ContentType } from './types.ts';
+import { can, findUser, type User } from './users.ts';
+
+/**
+ * Operations shared by the REST API, GraphQL and the server for AI assistants. Every rule about
+ * who may see or change something is here, so the three entrances cannot differ.
+ */
+export class Refusal extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+export interface Access { user: User | null; writes: boolean; via: string; address: string }
+const NOT_FOUND = 'Nie znaleziono zasobu.';
+const FORBIDDEN = 'Nie masz uprawnień do tej operacji.';
+
+/** Reads the key of a request. Cookies of the panel are never accepted here. */
+export async function authenticate(request: Request, address: string, via: string, capability = 'use_api'): Promise<Access> {
+  const header = request.headers.get('authorization');
+  const found = await tokenUser(header);
+  if (header && !found) throw new Refusal(401, 'Klucz API jest nieprawidłowy albo wygasł.');
+  if (found && !can(found.user, capability)) throw new Refusal(403, 'Rola tego konta nie pozwala na takie połączenie.');
+  return { user: found?.user ?? null, writes: found?.writes ?? false, via, address };
+}
+export function writer(access: Access): User {
+  if (!access.user) throw new Refusal(401, 'Ta operacja wymaga klucza API.');
+  if (!access.writes) throw new Refusal(403, 'Ten klucz API pozwala tylko czytać.');
+  return access.user;
+}
+/** Turns an error into what the caller may learn; anything unexpected stays in the log of the server. */
+export function explain(error: unknown): { status: number; message: string } {
+  if (error instanceof Refusal) return { status: error.status, message: t(error.message) };
+  if (error instanceof Error && error.constructor === Error && !('code' in error)) return { status: 422, message: t(error.message) };
+  console.error('[api]', error);
+  return { status: 500, message: t('Coś poszło nie tak.') };
+}
+export const note = (access: Access, text: string): Promise<void> => record(access.user!, `${access.via}: ${text}`, `/api/${access.via.toLowerCase()}`, access.address);
+
+export const mediaJson = (media: Media) => ({ id: media.id, url: siteUrl(mediaUrl(media)), title: media.title, alt: media.alt, type: media.mime, width: media.width, height: media.height });
+export const termJson = (term: Term) => ({ id: term.id, name: term.name, slug: term.slug, description: term.description, parent: term.parent_id, taxonomy: term.taxonomy, language: term.language || mainLanguage(), url: siteUrl(termLink(term)), ...(term.posts === undefined ? {} : { entries: term.posts }) });
+export const authorJson = (user: User) => ({ id: user.id, name: user.name, slug: user.slug, bio: user.bio, url: siteUrl(authorPath(user.slug)) });
+export const typeOf = (name: string): ContentType => {
+  const type = contentTypes().find((item) => item.name === name);
+  if (!type) throw new Refusal(404, NOT_FOUND);
+  return type;
+};
+
+export const about = () => ({
+  title: option('site_title'), tagline: option('tagline'), url: siteUrl('/'), languages: siteLanguages(),
+  types: contentTypes().map((type) => ({ name: type.name, label: type.label, taxonomies: type.taxonomies })), taxonomies: taxonomies().map((item) => ({ name: item.name, label: item.label })),
+});
+
+/** Parts of an entry read only when somebody asks for them. */
+export const entryParts = (access: Access, post: Post) => {
+  // Protected entries are listed without their content and fields; accounts that may edit them see everything.
+  const locked = !!post.password && !canEdit(access.user, post);
+  return {
+    url: async () => siteUrl(await permalink(post)),
+    excerpt: async () => excerpt(post),
+    author: async () => { const author = await findUser(post.author_id); return author ? { id: author.id, name: author.name } : null; },
+    image: async () => { const media = await findMedia(post.featured_id); return media ? mediaJson(media) : null; },
+    terms: async () => Object.fromEntries(await Promise.all(typeOf(post.type).taxonomies.map(async (name) => [name, (await postTerms(post.id, name)).map(termJson)] as const))),
+    translations: async (): Promise<Record<string, number>> => Object.fromEntries((isMultilingual() ? await translations(post) : []).filter((item) => item.id !== post.id && (item.status === 'publish' || canEdit(access.user, item))).map((item) => [item.language || mainLanguage(), item.id])),
+    content: async () => (locked ? null : contentHtml(post)),
+    source: async () => (canEdit(access.user, post) ? post.content : null),
+    fields: async () => (locked ? {} : Object.fromEntries(Object.entries(await meta(post.id)).filter(([name]) => !name.startsWith('_')))),
+  };
+};
+export const entryBase = (post: Post) => ({
+  id: post.id, type: post.type, status: post.status, title: post.title, slug: post.slug, language: post.language || mainLanguage(), protected: !!post.password,
+  published_at: post.published_at, updated_at: post.updated_at, parent: post.parent_id,
+});
+export async function entryJson(access: Access, post: Post, full: boolean): Promise<Record<string, unknown>> {
+  const { content, source, fields, ...rest } = entryParts(access, post);
+  const parts = { ...rest, ...(full ? { content, fields, ...(canEdit(access.user, post) ? { source } : {}) } : {}) };
+  return { ...entryBase(post), ...Object.fromEntries(await Promise.all(Object.entries(parts).map(async ([name, read]) => [name, await read()]))) };
+}
+
+export interface ListInput { type: string; search?: string; term?: number; author?: number; page?: number; per_page?: number; sort?: string; order?: string; status?: string; language?: string }
+export async function listEntries(access: Access, input: ListInput) {
+  typeOf(input.type);
+  const status = input.status || 'publish';
+  if (status !== 'publish' && !(Object.hasOwn(STATUS, status) && canCreate(access.user, input.type))) throw new Refusal(403, FORBIDDEN);
+  const own = status !== 'publish' && !allows(access.user, 'others', input.type) ? access.user!.id : undefined;
+  const sort = input.sort ?? 'date';
+  return queryPosts({
+    type: input.type, search: input.search ?? '', term: input.term ?? undefined, author: own ?? input.author ?? undefined, page: Math.max(1, Math.floor(input.page ?? 1)), perPage: Math.min(100, Math.max(1, Math.floor(input.per_page ?? 10))),
+    ...(status === 'publish' ? {} : { status: status as Status }), ...(isLanguage(input.language) ? { language: input.language } : {}),
+    order: sort === 'title' || sort === 'position' || sort === 'updated' ? sort : 'date', direction: input.order === 'asc' ? 'asc' : 'desc',
+  });
+}
+/** Finds an entry by its number, or a published one by its slug. */
+export async function findEntry(access: Access, type: string, key: string | number): Promise<Post> {
+  typeOf(type);
+  const id = /^\d+$/.test(String(key)) ? Number(key) : (await all("SELECT id FROM {posts} WHERE slug = ? AND type = ? AND status = 'publish'", String(key), type))[0]?.id;
+  const post = await findPost(id);
+  if (!post || post.type !== type || (post.status !== 'publish' && !canEdit(access.user, post))) throw new Refusal(404, NOT_FOUND);
+  return post;
+}
+
+const TEXTS = ['title', 'slug', 'content', 'excerpt', 'password', 'template'] as const;
+/** Builds the input of an entry from outside data, within the permissions of the account. */
+function entryInput(body: Record<string, unknown>, type: ContentType, user: User, previous?: Post): PostInput {
+  const data: PostInput = {};
+  const wrong = (name: string): Refusal => new Refusal(422, t('Pole „{name}” ma nieprawidłową wartość.', { name }));
+  const given = (name: string): boolean => body[name] !== undefined;
+  const id = (name: string): number | null => {
+    const value = body[name];
+    if (value !== null && (!Number.isInteger(value) || Number(value) < 1)) throw wrong(name);
+    return value as number | null;
+  };
+  for (const name of TEXTS) {
+    if (!given(name)) continue;
+    if (typeof body[name] !== 'string') throw wrong(name);
+    data[name] = body[name] as string;
+  }
+  if (given('image')) data.featured_id = id('image');
+  if (given('parent')) data.parent_id = id('parent');
+  if (given('comments_open')) data.comments_open = body.comments_open ? 1 : 0;
+  if (given('published_at')) {
+    if (typeof body.published_at !== 'string' || !Number.isFinite(Date.parse(body.published_at))) throw wrong('published_at');
+    data.published_at = new Date(body.published_at).toISOString();
+  }
+  if (given('author') && allows(user, 'others', type.name)) data.author_id = id('author');
+  if (given('language') && !previous) {
+    if (!isLanguage(body.language) || !siteLanguages().includes(body.language)) throw wrong('language');
+    data.language = body.language;
+  }
+  if (given('translates') && !previous) data.translates = id('translates') ?? undefined;
+  if (given('terms')) {
+    const lists = body.terms;
+    if (!lists || typeof lists !== 'object') throw wrong('terms');
+    data.terms = Object.fromEntries(Object.entries(lists).map(([name, list]) => {
+      if (!type.taxonomies.includes(name) || !Array.isArray(list) || !list.every(Number.isInteger)) throw wrong(`terms.${name}`);
+      return [name, list as number[]];
+    }));
+  }
+  if (given('fields')) {
+    const fields = body.fields;
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields) || Object.keys(fields).some((name) => !/^[a-z][a-z0-9_]{0,60}$/.test(name))) throw wrong('fields');
+    data.meta = fields as Record<string, unknown>;
+  }
+  if (given('status')) {
+    const status = body.status as Status;
+    if (!Object.hasOwn(STATUS, String(status)) || status === 'trash' || status === 'future') throw wrong('status');
+    data.status = allows(user, 'publish', type.name) || status === 'draft' ? status : 'pending';
+  }
+  return data;
+}
+export async function createEntry(access: Access, name: string, body: Record<string, unknown>): Promise<Post> {
+  const user = writer(access);
+  const type = typeOf(name);
+  if (!canCreate(user, name)) throw new Refusal(403, FORBIDDEN);
+  const data = entryInput(body, type, user);
+  if (data.translates) {
+    const source = await findPost(data.translates);
+    if (!source || source.type !== name || !canEdit(user, source)) throw new Refusal(404, NOT_FOUND);
+  }
+  const post = await savePost({ author_id: user.id, ...data, type: name }, undefined, user.id);
+  await note(access, t('dodano „{title}”', { title: post.title }));
+  return post;
+}
+export async function updateEntry(access: Access, name: string, id: string | number, body: Record<string, unknown>): Promise<Post> {
+  const user = writer(access);
+  const post = await findEntry(access, name, id);
+  if (!canEdit(user, post) || post.status === 'trash') throw new Refusal(403, FORBIDDEN);
+  const saved = await savePost(entryInput(body, typeOf(name), user, post), post.id, user.id);
+  await note(access, t('zmieniono „{title}”', { title: saved.title }));
+  return saved;
+}
+export async function deleteEntry(access: Access, name: string, id: string | number): Promise<void> {
+  const user = writer(access);
+  const post = await findEntry(access, name, id);
+  if (!canDelete(user, post)) throw new Refusal(403, 'Nie masz prawa usuwać tych treści.');
+  await trashPost(post.id);
+  await note(access, t('usunięto „{title}”', { title: post.title }));
+}
+
+export async function listTerms(taxonomy: string) {
+  if (!taxonomies().some((item) => item.name === taxonomy)) throw new Refusal(404, NOT_FOUND);
+  return (await terms(taxonomy)).map(termJson);
+}
+export async function listAuthors() {
+  const rows = await all("SELECT DISTINCT author_id FROM {posts} WHERE status = 'publish' AND author_id IS NOT NULL");
+  return (await Promise.all(rows.map((row) => findUser(row.author_id)))).filter((item) => !!item).map(authorJson);
+}
+export async function searchMedia(access: Access, input: { search?: string; page?: number; per_page?: number }) {
+  if (!access.user) throw new Refusal(401, 'Ta operacja wymaga klucza API.');
+  if (!can(access.user, 'upload')) throw new Refusal(403, FORBIDDEN);
+  const page = Math.max(1, Math.floor(input.page ?? 1));
+  const result = await listMedia({ search: input.search ?? '', page, perPage: Math.min(100, Math.max(1, Math.floor(input.per_page ?? 10))) });
+  return { items: result.items.map(mediaJson), page, pages: result.pages, total: result.total };
+}
+export async function uploadMedia(access: Access, name: string, bytes: Buffer, extra: { alt?: string; title?: string }) {
+  const user = writer(access);
+  if (!can(user, 'upload')) throw new Refusal(403, FORBIDDEN);
+  const media = await storeFile(name, bytes, user.id, extra);
+  await note(access, t('dodano plik „{name}”', { name: media.name }));
+  return mediaJson(media);
+}

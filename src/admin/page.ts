@@ -1,0 +1,69 @@
+import type { APIContext } from 'astro';
+import { record } from '@/core/activity';
+import { errorResponse } from '@/core/error-page';
+import { t } from '@/core/i18n';
+import { parseForm } from '@/core/util';
+import { siteUrl } from '@/core/render';
+import { can, startSession, type Capability } from '@/core/users';
+
+export interface Notice { ok: boolean; text: string }
+export type Values = Record<string, any>;
+/** Returns where to go next and what to say; an address of null reloads the current screen. */
+export type Outcome = { to?: string; text?: string; ok?: boolean } | void;
+type Page = Pick<APIContext, 'request' | 'url' | 'cookies' | 'redirect' | 'locals'>;
+
+const COOKIE = 'pressa_notice';
+export function takeNotice(page: Page): Notice | null {
+  const raw = page.cookies.get(COOKIE)?.value;
+  if (!raw) return null;
+  page.cookies.delete(COOKIE, { path: '/admin' });
+  try {
+    const value = JSON.parse(raw);
+    return { ok: !!value.ok, text: String(value.text) };
+  } catch {
+    return null;
+  }
+}
+export const leaveNotice = (page: Page, notice: Notice): void =>
+  page.cookies.set(COOKIE, JSON.stringify(notice), { path: '/admin', httpOnly: true, sameSite: 'lax', maxAge: 60 });
+
+/**
+ * Runs the action named by the pressed button. On success the browser is redirected, so a
+ * reload does not repeat the action; on failure the screen is shown again with the input.
+ */
+export async function handle(page: Page, actions: Record<string, (values: Values, form: FormData) => Outcome | Promise<Outcome>>): Promise<{ response?: Response; notice?: Notice; values?: Values }> {
+  if (page.request.method !== 'POST') return {};
+  const form = await page.request.formData();
+  const action = String(form.get('_action') ?? 'save');
+  const values = parseForm(form);
+  if (!Object.hasOwn(actions, action)) return { notice: { ok: false, text: t('Nieznana operacja.') }, values };
+  try {
+    const outcome = (await actions[action](values, form)) || {};
+    if (page.locals.user && outcome.text && outcome.ok !== false) await record(page.locals.user, outcome.text, page.url.pathname, page.locals.address);
+    if (outcome.text) leaveNotice(page, { ok: outcome.ok ?? true, text: t(outcome.text) });
+    return { response: page.redirect(outcome.to ?? page.url.pathname + page.url.search, 303) };
+  } catch (error) {
+    if (!(error instanceof Error) || 'code' in error) console.error('[admin]', error);
+    return { notice: { ok: false, text: t((error as Error).message || 'Coś poszło nie tak.') }, values };
+  }
+}
+
+export function requireCap(user: App.Locals['user'], ...capabilities: Capability[]): void {
+  if (!capabilities.some((capability) => can(user, capability))) throw new Error('Nie masz uprawnień do tej operacji.');
+}
+export const cookieOptions = (page: Page) => ({ path: '/', httpOnly: true, sameSite: 'lax', secure: siteUrl().startsWith('https:') }) as const;
+export async function signIn(page: Page, userId: number, remember: boolean): Promise<void> {
+  const days = remember ? 30 : 1;
+  page.cookies.set('pressa_session', await startSession(userId, days, { agent: page.request.headers.get('user-agent') ?? '', address: page.locals.address }), { ...cookieOptions(page), ...(remember ? { maxAge: days * 86400 } : {}) });
+}
+export const denied = (): Response => errorResponse(403, { home: '/admin' });
+export const localDate = (value: string | null, timeZone: string): string =>
+  value ? new Date(value).toLocaleString('sv-SE', { timeZone }).slice(0, 16).replace(' ', 'T') : '';
+/** Interprets a `datetime-local` value in the time zone of the site. */
+export function fromLocalDate(value: string, timeZone: string): string | null {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value)) return null;
+  const guess = new Date(`${value.slice(0, 16)}:00Z`);
+  const shift = (date: Date) => Date.parse(`${date.toLocaleString('sv-SE', { timeZone }).replace(' ', 'T')}Z`) - date.getTime();
+  const first = new Date(guess.getTime() - shift(guess));
+  return new Date(guess.getTime() - shift(first)).toISOString();
+}

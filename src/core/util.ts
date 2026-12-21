@@ -1,0 +1,73 @@
+import sanitizeHtml from 'sanitize-html';
+
+const LETTERS: Record<string, string> = { ł: 'l', ß: 'ss', æ: 'ae', ø: 'o', đ: 'd' };
+export const slugify = (value: string): string =>
+  value.toLowerCase().replace(/[łßæøđ]/g, (letter) => LETTERS[letter]).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 180);
+
+export const escapeHtml = (value: unknown): string =>
+  String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+
+export const plain = (html: string): string =>
+  sanitizeHtml(html.replace(/<\/(p|h\d|li|div)>/g, ' '), { allowedTags: [], allowedAttributes: {} })
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+
+export const trimWords = (text: string, words = 40): string => {
+  const list = text.split(' ');
+  return list.length > words ? `${list.slice(0, words).join(' ')}…` : text;
+};
+
+/** Rich text that editors may save. Scripts, event handlers, inline styles and foreign frames are dropped. */
+export const cleanHtml = (html: string): string =>
+  sanitizeHtml(html, {
+    allowedTags: [...sanitizeHtml.defaults.allowedTags, 'img', 'figure', 'figcaption', 'iframe', 'video', 'audio', 'source', 'h1', 'h2', 'del', 'ins', 'details', 'summary', 'picture'],
+    allowedAttributes: {
+      '*': ['class', 'id', 'title', 'lang', 'dir', 'aria-label'],
+      div: ['data-block', 'data-attrs'],
+      a: ['href', 'name', 'target', 'rel', 'download'],
+      img: ['src', 'srcset', 'sizes', 'alt', 'width', 'height', 'loading', 'decoding'],
+      iframe: ['src', 'title', 'width', 'height', 'allow', 'allowfullscreen', 'loading'],
+      video: ['src', 'controls', 'poster', 'width', 'height', 'preload', 'loop', 'muted', 'playsinline'],
+      audio: ['src', 'controls', 'preload'], source: ['src', 'type', 'srcset', 'media'],
+      td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan', 'scope'], ol: ['start', 'type'], details: ['open'],
+    },
+    allowedIframeHostnames: ['www.youtube.com', 'www.youtube-nocookie.com', 'player.vimeo.com', 'open.spotify.com', 'www.google.com'],
+    allowedSchemes: ['http', 'https', 'mailto', 'tel'],
+    transformTags: { a: (tagName, attribs) => ({ tagName, attribs: attribs.target === '_blank' ? { ...attribs, rel: 'noopener' } : attribs }) },
+  });
+
+export const safeUrl = (value: string): string => (/^(https?:|mailto:|tel:|\/(?!\/)|#|\?)/i.test(value.trim()) ? value.trim() : '');
+
+const FORBIDDEN = ['__proto__', 'constructor', 'prototype'];
+/**
+ * Turns form names such as `rows[r0][title]` into nested objects. Keys like `r0` become a
+ * list in the order of the fields on the page, so rows can be moved without renumbering.
+ */
+export function parseForm(form: FormData): Record<string, any> {
+  const root: Record<string, any> = {};
+  for (const [name, value] of form.entries()) {
+    const keys = [...name.matchAll(/[^[\]]+|\[\]/g)].map(([part]) => part);
+    if (!keys.length || keys.some((part) => FORBIDDEN.includes(part))) continue;
+    let node: any = root;
+    for (let index = 0; index < keys.length; index++) {
+      const part = keys[index];
+      if (part === '[]') {
+        if (Array.isArray(node)) node.push(value);
+        break;
+      }
+      if (index === keys.length - 1) node[part] = value;
+      else {
+        if (!node[part] || typeof node[part] !== 'object') node[part] = keys[index + 1] === '[]' ? [] : {};
+        node = node[part];
+      }
+    }
+  }
+  return listify(root);
+}
+function listify(node: any): any {
+  if (Array.isArray(node)) return node;
+  if (!node || typeof node !== 'object' || node instanceof Blob) return node;
+  const keys = Object.keys(node);
+  if (keys.length && keys.every((part) => /^r\d+$/.test(part))) return keys.map((part) => listify(node[part]));
+  return Object.fromEntries(keys.map((part) => [part, listify(node[part])]));
+}

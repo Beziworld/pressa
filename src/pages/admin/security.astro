@@ -1,0 +1,109 @@
+---
+import { t } from '@/core/i18n';
+import { renderSVG } from 'uqr';
+import Layout from '@/admin/Layout.astro';
+import { handle, signIn } from '@/admin/page';
+import { beginSetup, checkCode, codesLeft, confirmSetup, isRequired, removeTwoFactor, renewCodes } from '@/core/two-factor';
+import { siteUrl } from '@/core/render';
+import { record } from '@/core/activity';
+import { formatDate } from '@/core/posts';
+import { createToken, listTokens, mayConnect, removeToken } from '@/core/tokens';
+import { checkPassword, endSessions, listSessions } from '@/core/users';
+
+const token = Astro.cookies.get('pressa_session')?.value;
+/** Short name of a browser and system, enough to recognise a device. */
+function device(agent: string): string {
+  const browser = [['Edg/', 'Edge'], ['OPR/', 'Opera'], ['Firefox/', 'Firefox'], ['Chrome/', 'Chrome'], ['Safari/', 'Safari']].find(([mark]) => agent.includes(mark))?.[1] ?? t('Inna przeglądarka');
+  const system = [['Android', 'Android'], ['iPhone', 'iPhone'], ['iPad', 'iPad'], ['Windows', 'Windows'], ['Mac OS', 'macOS'], ['Linux', 'Linux']].find(([mark]) => agent.includes(mark))?.[1];
+  return system ? `${browser}, ${system}` : browser;
+}
+
+const user = Astro.locals.user!;
+let codes: string[] | null = null;
+let created: string | null = null;
+const prove = async (input: Record<string, any>): Promise<void> => {
+  if (!(await checkPassword(user.id, String(input.password ?? '')))) throw new Error('Hasło jest nieprawidłowe.');
+};
+const verify = async (input: Record<string, any>): Promise<void> => {
+  await prove(input);
+  if (!(await checkCode(user.id, String(input.code ?? '')))) throw new Error('Kod jest nieprawidłowy albo został już użyty. Poczekaj na nowy.');
+};
+const { response, notice } = await handle(Astro, {
+  enable: async (input) => {
+    await prove(input);
+    codes = await confirmSetup(user, String(input.code ?? ''));
+    await signIn(Astro, user.id, false);
+  },
+  'end-session': async (_, form) => ({ text: (await endSessions(user.id, token, String(form.get('id') ?? 'none'))) ? t('Urządzenie wylogowane.') : t('Ta sesja już wygasła.') }),
+  'end-others': async () => ({ text: t('Wylogowane urządzenia: {value}.', { value: await endSessions(user.id, token) }) }),
+  'add-token': async (input) => {
+    await prove(input);
+    created = await createToken(user, String(input.token_name ?? ''), !!input.writes, Number(input.days));
+    await record(user, t('Utworzono klucz API.'), Astro.url.pathname, Astro.locals.address);
+  },
+  'remove-token': async (input) => ({ text: (await removeToken(user.id, Number(input.id))) ? t('Klucz API usunięty.') : t('Nic nie zmieniono.') }),
+  renew: async (input) => { await verify(input); codes = await renewCodes(user); },
+  disable: async (input) => { await verify(input); await removeTwoFactor(user.id); return { text: t('2FA jest wyłączone.') }; },
+});
+// Recovery codes and keys are shown once, in the answer to the form, and never stored in plain text.
+if (response && !codes && !created) return response;
+const active = !!user.two_factor || !!codes;
+const setup = active ? null : await beginSetup(user);
+const sessions = codes ? [] : await listSessions(user.id, token);
+const keys = !codes && mayConnect(user) && !isRequired(user) ? await listTokens(user.id) : null;
+const day = (value: string) => formatDate(value, { dateStyle: 'medium' });
+const left = active ? await codesLeft(user.id) : 0;
+---
+<Layout title={t('Bezpieczeństwo konta')} notice={notice}>
+  {isRequired(user) && !codes && <p class="notice error">{t('Twoja rola wymaga 2FA. Włącz je, aby przejść do panelu.')}</p>}
+  {codes ? (
+    <section class="panel">
+      <h2>{t('Zapisz kody zapasowe')}</h2>
+      <p>{t('Każdy zadziała raz i zastąpi telefon. Zobaczysz je tylko teraz, więc zachowaj je w menedżerze haseł albo wydrukuj.')}</p>
+      <ul class="recovery">{(codes as string[]).map((code) => <li><code>{code}</code></li>)}</ul>
+      <div class="form-foot"><a class="button primary" href="/admin">{t('Kody są zapisane')}</a><button type="button" data-copy={(codes as string[]).join('\n')}>{t('Skopiuj kody')}</button></div>
+    </section>
+  ) : setup ? (
+    <section class="panel two-factor">
+      <div class="qr" role="img" aria-label={t('Kod QR z kluczem konta')} set:html={renderSVG(setup.uri, { border: 2 })} />
+      <form method="post" class="fields">
+        <div><h2>{t('Włącz 2FA')}</h2><p class="muted">{t('Po podaniu hasła panel poprosi o kod z telefonu. Samo hasło nie wystarczy do zalogowania.')}</p></div>
+        <p>{t('Zeskanuj kod aplikacją uwierzytelniającą, na przykład Aegis, Google Authenticator albo menedżerem haseł. Możesz też przepisać klucz:')}<br /><code class="secret">{setup.secret.match(/.{1,4}/g)!.join(' ')}</code></p>
+        <div><label class="label" for="code">{t('Kod z aplikacji')}</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required /></div>
+        <div><label class="label" for="password">{t('Hasło do Pressy')}</label><input id="password" type="password" name="password" autocomplete="current-password" required /></div>
+        <div><button class="primary" name="_action" value="enable">{t('Włącz')}</button></div>
+      </form>
+    </section>
+  ) : (
+    <form method="post" class="panel">
+      <div class="panel-head"><h2>{t('Logowanie dwuskładnikowe (2FA)')}</h2><span class="status ok">{t('Włączone')}</span></div>
+      <p style="margin-bottom:18px">{t('Niewykorzystane kody zapasowe:')} <strong>{left}</strong> z 10.</p>
+      <div class="fields rows">
+        <div><label class="label" for="password">{t('Hasło')}</label><input id="password" type="password" name="password" autocomplete="current-password" required /></div>
+        <div><label class="label" for="code">{t('Kod z aplikacji lub zapasowy')}</label><input id="code" name="code" autocomplete="one-time-code" maxlength="20" required /></div>
+      </div>
+      <div class="form-foot"><button name="_action" value="renew">{t('Utwórz nowe kody zapasowe')}</button><button class="plain danger" name="_action" value="disable" data-confirm-text={t('Wyłączyć 2FA?')}>{t('Wyłącz 2FA')}</button></div>
+    </form>
+  )}
+  {sessions.length > 0 && (
+    <section class="panel" style="margin-top:16px">
+      <div class="panel-head"><h2>{t('Zalogowane urządzenia')}</h2>{sessions.length > 1 && <form method="post"><button name="_action" value="end-others" data-confirm-text={t('Wylogować wszystkie inne urządzenia?')}>{t('Wyloguj pozostałe')}</button></form>}</div>
+      <ul class="plain-list">{sessions.map((item) => <li><span>{device(item.agent)}<br /><small>{t('{address}, od {date}', { address: item.address, date: formatDate(item.created_at, { dateStyle: 'medium', timeStyle: 'short' }) })}</small></span>{item.current ? <span class="status ok">{t('To urządzenie')}</span> : <form method="post"><input type="hidden" name="id" value={item.id} /><button class="plain" name="_action" value="end-session" aria-label={t('Wyloguj: {value}', { value: device(item.agent) })}>{t('Wyloguj')}</button></form>}</li>)}</ul>
+    </section>
+  )}
+  {keys && (
+    <section class="panel" style="margin-top:16px" id="api">
+      <h2>{t('Klucze API')}</h2>
+      <p class="muted" style="margin-bottom:14px">{t('Aplikacja z kluczem działa z uprawnieniami Twojego konta. Adresy: REST {rest}, GraphQL {graphql}, asystenci AI (MCP) {mcp}.', { rest: siteUrl('/api/v1'), graphql: siteUrl('/api/graphql'), mcp: siteUrl('/api/mcp') })}</p>
+      {created && <p class="notice ok">{t('Skopiuj klucz teraz, później go nie pokażemy:')} <code class="secret">{created}</code> <button type="button" data-copy={created}>{t('Kopiuj')}</button></p>}
+      {keys.length > 0 && <ul class="plain-list" style="margin-bottom:18px">{keys.map((item) => <li><span>{item.name} <span class="status">{item.writes ? t('Odczyt i zapis') : t('Tylko odczyt')}</span><br /><small>{item.used_at ? t('Ostatnio użyty: {date}', { date: day(item.used_at) }) : t('Jeszcze nieużyty')}{item.expires_at && `, ${t('ważny do {date}', { date: day(item.expires_at) })}`}</small></span><form method="post"><input type="hidden" name="id" value={item.id} /><button class="plain danger" name="_action" value="remove-token" data-confirm-text={t('Usunąć klucz „{name}”? Aplikacja, która go używa, straci dostęp.', { name: item.name })} aria-label={t('Usuń: {label}', { label: item.name })}>{t('Usuń')}</button></form></li>)}</ul>}
+      <form method="post" class="fields rows">
+        <div><label class="label" for="token_name">{t('Nazwa')}</label><input id="token_name" name="token_name" maxlength="100" placeholder={t('Aplikacja mobilna')} required /></div>
+        <div><label class="label" for="days">{t('Ważność')}</label><select id="days" name="days"><option value="90">{t('90 dni')}</option><option value="365">{t('Rok')}</option><option value="0">{t('Bez terminu')}</option></select></div>
+        <div><span class="label">{t('Zakres')}</span><label class="toggle"><input type="checkbox" name="writes" value="1" /><span>{t('Pozwól zmieniać treści')}</span></label></div>
+        <div><label class="label" for="token_password">{t('Hasło do Pressy')}</label><input id="token_password" type="password" name="password" autocomplete="current-password" required /></div>
+        <div class="form-foot"><button name="_action" value="add-token">{t('Utwórz klucz')}</button></div>
+      </form>
+    </section>
+  )}
+</Layout>

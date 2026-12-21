@@ -1,0 +1,18 @@
+---
+import type { Comment } from '@/core/comments';
+import { t } from '@/core/i18n';
+import { formatDate } from '@/core/posts';
+interface Props { comment: Comment; open: boolean }
+const { comment, open } = Astro.props;
+---
+<li id={`komentarz-${comment.id}`}>
+  <article class="comment">
+    <header>
+      {comment.url ? <a href={comment.url} rel="nofollow ugc noopener">{comment.author}</a> : <strong>{comment.author}</strong>}
+      <time datetime={comment.created_at}>{formatDate(comment.created_at)}</time>
+    </header>
+    {comment.content.split(/\n{2,}/).map((paragraph) => <p>{paragraph}</p>)}
+    {open && <a class="comment-reply" href={`?odpowiedz=${comment.id}#odpowiedz`} rel="nofollow">{t('Odpowiedz')}</a>}
+  </article>
+  {!!comment.replies?.length && <ol>{comment.replies.map((reply) => <Astro.self comment={reply} open={open} />)}</ol>}
+</li>

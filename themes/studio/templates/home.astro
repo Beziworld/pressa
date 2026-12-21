@@ -1,0 +1,37 @@
+---
+import { formatDate, option, own, Pagination, permalink, postTerms, queryPosts, t, titleHtml, type TemplateProps } from '@/theme';
+import Base from '../../one/parts/Base.astro';
+import Entry from '../../one/parts/Entry.astro';
+type Props = TemplateProps;
+const { query, context, options } = Astro.props;
+const { posts } = query.result;
+const first = query.page === 1;
+const works = first ? posts.slice(0, options.featured_count) : [];
+const older = first && options.by_category && query.result.pages > 1 ? (await queryPosts({ exclude: posts.map((post) => post.id), perPage: 6 })).posts : [];
+const rows = await Promise.all([...posts.slice(works.length), ...older].map(async (post) => ({ post, title: await titleHtml(post), url: await permalink(post), term: (await postTerms(post.id, 'category'))[0]?.name })));
+const intro = options.intro_text || own(option('tagline'));
+---
+<Base context={context} options={{ ...options, intro_title: 'own' }}>
+  {first ? (
+    <section class="wrap hero">
+      <h1>{options.intro_title || own(option('site_title'))}</h1>
+      <div>{intro && <p>{intro}</p>}{options.cta?.url && <a class="button" href={options.cta.url} target={options.cta.target || undefined}>{options.cta.label || t('Kontakt')}</a>}</div>
+    </section>
+  ) : <header class="wrap list-head"><h1>{query.root ? t('Wszystkie wpisy') : query.title}</h1></header>}
+  {works.length > 0 && (
+    <section class="wrap works">
+      {options.featured_title && <div class="block-head"><h2>{options.featured_title}</h2></div>}
+      {works.map((post, index) => <Entry post={post} look={index ? 'card' : 'lead'} />)}
+    </section>
+  )}
+  {rows.length > 0 && (
+    <section class="band index">
+      <div class="wrap">
+        {first && <div class="block-head"><h2>{t('Więcej wpisów')}</h2></div>}
+        <ol>{rows.map(({ post, title, url, term }) => <li><a href={url}><b set:html={title} /><span>{term}</span><time datetime={post.published_at}>{formatDate(post.published_at)}</time></a></li>)}</ol>
+      </div>
+    </section>
+  )}
+  {!posts.length && <p class="wrap nothing">{t('Nie ma tu jeszcze żadnych wpisów.')}</p>}
+  <div class="wrap"><Pagination query={query} /></div>
+</Base>

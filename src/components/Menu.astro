@@ -1,0 +1,8 @@
+---
+import { menuTree } from '@/core/menus';
+import { menuHtml } from '@/core/widgets';
+interface Props { location: string; label: string; class?: string }
+const { location, label, class: className } = Astro.props;
+const items = await menuTree(location, Astro.url.pathname);
+---
+{items.length > 0 && <nav aria-label={label} class={className} set:html={menuHtml(items)} />}

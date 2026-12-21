@@ -1,0 +1,8 @@
+---
+import type { PageContext } from '@/core/hooks';
+import { headHtml } from '@/core/render';
+interface Props { context: PageContext }
+---
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<Fragment set:html={await headHtml(Astro.props.context)} />

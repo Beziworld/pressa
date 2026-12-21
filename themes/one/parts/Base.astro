@@ -1,0 +1,62 @@
+---
+import { Foot, Head, homePath, Image, language, Languages, Menu, option, own, searchPath, styleSheets, t, Widgets, type TemplateProps } from '@/theme';
+import { bodyStartHtml } from '@/core/render';
+type Props = Pick<TemplateProps, 'context' | 'options'>;
+const { context, options } = Astro.props;
+const style = `--accent-base:${options.accent};--deep:${options.dark};--size:${options.text_size}px;--radius:${options.radius}px`;
+const Name = context.query.root && !options.intro_title ? 'h1' : 'p';
+const name = own(option('site_title'));
+---
+<!doctype html>
+<html lang={language()} data-scheme={options.scheme} data-font={options.body_font} style={style}>
+  <head>
+    <Head context={context} />
+    {styleSheets(Astro.locals.preview?.theme).map((href) => <link rel="stylesheet" href={href} />)}
+  </head>
+  <body>
+    <Fragment set:html={await bodyStartHtml(context)} />
+    <a class="skip" href="#tresc">{t('Przejdź do treści')}</a>
+    <header class:list={['site-head', { sticky: options.sticky }]}>
+      <div class="wrap head-row">
+        <Name class="site-name"><a href={homePath()}>{options.logo ? <Image id={options.logo} size="medium" alt={name} eager /> : name}</a></Name>
+        <button class="menu-button" type="button" aria-expanded="false" aria-controls="menu">{t('Menu')}</button>
+        <div class="head-menu" id="menu">
+          <Menu location="primary" label={t('Menu główne')} class="site-nav" />
+          {options.search && (
+            <form action={searchPath()} role="search" class="head-search">
+              <label class="visually-hidden" for="head-q">{t('Szukaj')}</label>
+              <input id="head-q" type="search" name="q" placeholder={t('Szukaj')} required />
+              <button aria-label={t('Szukaj')}><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.5" /><path d="m12 12 5 5" /></svg></button>
+            </form>
+          )}
+          {options.languages && <Languages context={context} short />}
+          {options.cta?.url && <a class="button small" href={options.cta.url} target={options.cta.target || undefined}>{options.cta.label || t('Kontakt')}</a>}
+        </div>
+      </div>
+    </header>
+    <main id="tresc"><slot /></main>
+    <footer class="site-foot">
+      <div class="wrap">
+        <div class="foot-grid">
+          <div class="foot-brand">
+            <p class="site-name"><a href={homePath()}>{name}</a></p>
+            {(options.footer_text || own(option('tagline'))) && <p>{options.footer_text || own(option('tagline'))}</p>}
+            {options.social?.length > 0 && <ul class="social">{options.social.filter((item: any) => item.url).map((item: any) => <li><a href={item.url} rel="me noopener">{item.label}</a></li>)}</ul>}
+          </div>
+          <Widgets area="footer" as="div" class="foot-widgets" />
+        </div>
+        <div class="foot-line">
+          <p>{options.copyright || `© ${new Date().getFullYear()} ${name}`}</p>
+          <Menu location="footer" label={t('Menu w stopce')} />
+        </div>
+      </div>
+    </footer>
+    <Foot context={context} />
+    <script is:inline>
+      document.querySelector('.menu-button').addEventListener('click', (event) => {
+        const open = document.querySelector('.site-head').classList.toggle('open');
+        event.currentTarget.setAttribute('aria-expanded', String(open));
+      });
+    </script>
+  </body>
+</html>

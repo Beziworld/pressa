@@ -1,0 +1,32 @@
+---
+import { t } from '@/core/i18n';
+import FieldInput from '@/admin/FieldInput.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { readFields, type Field } from '@/core/fields';
+import { option, setOption } from '@/core/options';
+import { activeTheme } from '@/core/themes';
+import { can } from '@/core/users';
+import { widgetTypes } from '@/core/widgets';
+
+if (!can(Astro.locals.user, 'manage_themes')) return denied();
+const layouts = widgetTypes().map((widget) => ({ name: widget.type, label: widget.label, fields: widget.fields }));
+const areas: Field[] = Object.entries(activeTheme().areas ?? {}).map(([name, label]) => ({ name, label, type: 'flexible', layouts }));
+const { response, notice } = await handle(Astro, {
+  save: async (input) => {
+    const values = readFields(areas, input.areas);
+    await setOption('widgets', { ...option('widgets'), ...Object.fromEntries(areas.map(({ name }) => [name, values[name].map(({ _layout, ...settings }: any) => ({ type: _layout, settings }))])) });
+    return { text: t('Widgety zapisane.') };
+  },
+});
+if (response) return response;
+const stored = option('widgets');
+---
+<Layout title={t('Widgety')} notice={notice}>
+  {areas.length ? (
+    <form method="post" class="stack" data-guard>
+      <div class="two">{areas.map((area) => <section class="panel" data-fields><FieldInput field={area} name={`areas[${area.name}]`} value={(stored[area.name] ?? []).map((item) => ({ _layout: item.type, ...item.settings }))} depth={0} /></section>)}</div>
+      <div class="form-foot"><button class="primary">{t('Zapisz widgety')}</button></div>
+    </form>
+  ) : <div class="panel empty">{t('Ten motyw nie ma miejsc na widgety.')}</div>}
+</Layout>

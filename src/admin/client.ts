@@ -1,0 +1,365 @@
+import { t } from './t';
+const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T | null => root.querySelector<T>(selector);
+const $$ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T[] => [...root.querySelectorAll<T>(selector)];
+
+let dirty = false;
+const touch = (): void => { dirty = true; document.dispatchEvent(new CustomEvent('pressa:change')); };
+
+/** Prepares fields in a freshly added part of the page as well as on the first load. */
+function enhance(root: ParentNode): void {
+  $$('[data-fields]', root).forEach(applyConditions);
+  $$('.row', root).forEach(titleRow);
+  const areas = $$<HTMLTextAreaElement>('textarea[data-editor]', root).filter((area) => !area.dataset.ready);
+  if (areas.length) {
+    areas.forEach((area) => { area.dataset.ready = '1'; });
+    void import('./editor').then(({ mount }) => areas.forEach((area) => mount(area, { pickMedia: () => openPicker('media', 'image/', false), touch })));
+  }
+}
+
+/** Shows a field only while the one it depends on has a matching value. */
+function applyConditions(set: HTMLElement): void {
+  const fields = $$(':scope > [data-field]', set);
+  for (const field of fields) {
+    if (!field.dataset.when) continue;
+    const rule = JSON.parse(field.dataset.when) as { field: string; is: string[] };
+    const source = fields.find((item) => item.dataset.field === rule.field);
+    const input = source && ($<HTMLInputElement>('input[type=radio]:checked', source) ?? $<HTMLInputElement | HTMLSelectElement>('input:not([type=hidden]), select', source));
+    const value = input instanceof HTMLInputElement && input.type === 'checkbox' ? (input.checked ? '1' : '') : (input?.value ?? '');
+    field.hidden = !rule.is.includes(value);
+  }
+}
+function titleRow(row: HTMLElement): void {
+  const target = $('.row-title', row);
+  const input = $$<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input[type=text], textarea, .pick span', row).map((item) => ('value' in item ? item.value : (item as HTMLElement).textContent ?? '').replace(/<[^>]+>/g, ' ').trim()).find(Boolean);
+  const choice = $$<HTMLSelectElement>('[data-field]:not([hidden]) select', row).filter((item) => item.value).at(-1)?.selectedOptions[0]?.textContent;
+  if (target) target.textContent = (input ?? choice ?? '').trim().slice(0, 70);
+}
+
+function addRow(repeater: HTMLElement, layout: string): void {
+  const list = $(':scope > ol', repeater)!;
+  const max = Number(repeater.dataset.max) || Infinity;
+  if (list.children.length >= max) return;
+  const template = $$<HTMLTemplateElement>(':scope > template', repeater).find((item) => item.dataset.layout === layout)!;
+  const index = Number(repeater.dataset.next);
+  repeater.dataset.next = String(index + 1);
+  const holder = document.createElement('template');
+  holder.innerHTML = template.innerHTML.replaceAll(repeater.dataset.token!, `r${index}`);
+  const row = holder.content.firstElementChild as HTMLElement;
+  list.append(row);
+  enhance(row);
+  $<HTMLElement>('input:not([type=hidden]), select, textarea', row)?.focus();
+  touch();
+}
+
+interface Choice { id: number; label: string; image?: string; url?: string; detail?: string }
+const picker = $<HTMLDialogElement>('#picker');
+
+/** Opens the library of media or entries; resolves with the chosen items, or an empty list. */
+function openPicker(source: 'media' | 'posts', kind: string, many: boolean): Promise<Choice[]> {
+  if (!picker) return Promise.resolve([]);
+  const search = $<HTMLInputElement>('input[type=search]', picker)!;
+  const list = $('.picker-list', picker)!;
+  const more = $<HTMLButtonElement>('.more', picker)!;
+  const confirm = $<HTMLButtonElement>('[data-confirm]', picker)!;
+  const upload = $('.upload', picker)!;
+  const file = $<HTMLInputElement>('input[type=file]', picker)!;
+  const chosen = new Map<number, Choice>();
+  let page = 1;
+  let request = 0;
+  let timer = 0;
+  $('#picker-title')!.textContent = source === 'media' ? t('Biblioteka mediów') : 'Wybierz treść';
+  upload.hidden = source !== 'media';
+  confirm.hidden = !many;
+  search.value = '';
+  list.className = `picker-list ${source}`;
+
+  return new Promise((resolve) => {
+    const finish = (items: Choice[]): void => { picker.onclose = null; if (picker.open) picker.close(); resolve(items); };
+    const add = (item: Choice, first = false): void => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      if (item.image) button.append(Object.assign(new Image(), { src: item.image, alt: '', loading: 'lazy' }));
+      button.append(Object.assign(document.createElement('span'), { textContent: item.label }));
+      if (item.detail) button.append(Object.assign(document.createElement('small'), { textContent: item.detail }));
+      button.onclick = () => {
+        if (!many) return finish([item]);
+        if (chosen.has(item.id)) chosen.delete(item.id); else chosen.set(item.id, item);
+        button.setAttribute('aria-pressed', String(chosen.has(item.id)));
+      };
+      if (first) list.prepend(button); else list.append(button);
+    };
+    const load = async (reset: boolean): Promise<void> => {
+      const current = ++request;
+      if (reset) page = 1;
+      const response = await fetch(`/admin/api/${source}?${new URLSearchParams({ q: search.value, kind, page: String(page) })}`);
+      if (current !== request || !response.ok) return;
+      const data = (await response.json()) as { items: Choice[]; pages: number };
+      if (reset) list.replaceChildren();
+      data.items.forEach((item) => add(item));
+      if (!list.children.length) list.textContent = t('Nic tu nie ma.');
+      more.hidden = page >= data.pages;
+    };
+    search.oninput = () => { clearTimeout(timer); timer = window.setTimeout(() => void load(true), 250); };
+    more.onclick = () => { page++; void load(false); };
+    confirm.onclick = () => finish([...chosen.values()]);
+    file.onchange = async () => {
+      for (const item of file.files ?? []) {
+        const body = new FormData();
+        body.append('file', item);
+        const response = await fetch('/admin/api/media', { method: 'POST', body });
+        const data = await response.json();
+        if (response.ok) { if (!list.querySelector('button')) list.textContent = ''; add(data, true); } else toast(data.error);
+      }
+      file.value = '';
+    };
+    picker.onclose = () => finish([]);
+    picker.showModal();
+    void load(true);
+  });
+}
+function toast(text: string, ok = false): void {
+  $$('.notice.floating').forEach((item) => item.remove());
+  const box = Object.assign(document.createElement('p'), { className: `notice floating ${ok ? 'ok' : 'error'}`, textContent: text });
+  box.setAttribute('role', ok ? 'status' : 'alert');
+  (picker?.open ? picker : document.body).append(box);
+  setTimeout(() => box.remove(), ok ? 3500 : 8000);
+}
+const storePick = (pick: HTMLElement): void => {
+  $<HTMLInputElement>('input[type=hidden]', pick)!.value = $$('li', pick).map((item) => item.dataset.id).join(',');
+  touch();
+};
+async function pickInto(pick: HTMLElement): Promise<void> {
+  const many = 'many' in pick.dataset;
+  const items = await openPicker(pick.dataset.pick as 'media' | 'posts', pick.dataset.kind ?? '', many);
+  if (!items.length) return;
+  const list = $('ul', pick)!;
+  if (!many) list.replaceChildren();
+  for (const item of items) {
+    if ($(`[data-id="${item.id}"]`, list)) continue;
+    const row = document.createElement('li');
+    row.dataset.id = String(item.id);
+    if (many) row.draggable = true;
+    if (item.image) row.append(Object.assign(new Image(), { src: item.image, alt: '' }));
+    row.append(Object.assign(document.createElement('span'), { textContent: item.label }));
+    const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'plain', textContent: t('Usuń') });
+    remove.dataset.unpick = '';
+    row.append(remove);
+    list.append(row);
+  }
+  storePick(pick);
+}
+
+document.addEventListener('click', (event) => {
+  const target = event.target as HTMLElement;
+  const button = target.closest<HTMLElement>('button');
+  if (!button) return;
+  if (button.dataset.confirmText && !window.confirm(button.dataset.confirmText)) return event.preventDefault();
+  if ('close' in button.dataset) picker?.close();
+  if (button.classList.contains('nav-toggle')) button.setAttribute('aria-expanded', String(document.body.classList.toggle('nav-open')));
+  if ('add' in button.dataset) addRow(button.closest<HTMLElement>('[data-repeater]')!, button.dataset.add!);
+  if ('openPicker' in button.dataset) void pickInto(button.closest<HTMLElement>('[data-pick]')!);
+  if ('unpick' in button.dataset) { const pick = button.closest<HTMLElement>('[data-pick]')!; button.closest('li')!.remove(); storePick(pick); }
+  const row = button.closest<HTMLElement>('.row');
+  if (row && 'remove' in button.dataset) { row.remove(); touch(); }
+  if (row && 'up' in button.dataset && row.previousElementSibling) { row.previousElementSibling.before(row); button.focus(); touch(); }
+  if (row && 'down' in button.dataset && row.nextElementSibling) { row.nextElementSibling.after(row); button.focus(); touch(); }
+});
+
+const onEdit = (event: Event): void => {
+  const target = event.target as HTMLElement;
+  if (!target.closest('form') || target.closest('dialog')) return;
+  if (target.matches('[data-check-all]')) $$<HTMLInputElement>('input[name="ids[]"]', target.closest('form')!).forEach((box) => { box.checked = (target as HTMLInputElement).checked; });
+  const set = target.closest<HTMLElement>('[data-fields]');
+  if (set) applyConditions(set);
+  const row = target.closest<HTMLElement>('.row');
+  if (row) titleRow(row);
+  if (target.closest('form[data-guard]')) touch();
+};
+document.addEventListener('input', onEdit);
+document.addEventListener('change', onEdit);
+document.addEventListener('submit', () => { dirty = false; });
+window.addEventListener('beforeunload', (event) => { if (dirty && $('form[data-guard]')) event.preventDefault(); });
+
+/** Rows are dragged by the handle only, so text inside them can still be selected. */
+let dragged: HTMLElement | null = null;
+document.addEventListener('pointerdown', (event) => {
+  const row = (event.target as HTMLElement).closest('.handle')?.closest<HTMLElement>('.row');
+  if (row) row.draggable = true;
+});
+document.addEventListener('dragstart', (event) => {
+  dragged = (event.target as HTMLElement).closest?.<HTMLElement>('.row[draggable=true], .pick li') ?? null;
+  dragged?.classList.add('dragging');
+});
+document.addEventListener('dragover', (event) => {
+  const over = (event.target as HTMLElement).closest<HTMLElement>('.row, .pick li');
+  if (!dragged || !over || over === dragged || over.parentElement !== dragged.parentElement) return;
+  event.preventDefault();
+  const box = over.getBoundingClientRect();
+  if (event.clientY < box.top + box.height / 2) over.before(dragged); else over.after(dragged);
+});
+document.addEventListener('dragend', () => {
+  if (!dragged) return;
+  dragged.classList.remove('dragging');
+  const pick = dragged.closest<HTMLElement>('[data-pick]');
+  if (dragged.classList.contains('row')) dragged.draggable = false;
+  dragged = null;
+  if (pick) storePick(pick); else touch();
+});
+
+/** Live preview of the customizer: saves a private draft and refreshes the frame. */
+const frame = $<HTMLIFrameElement>('#customize-frame');
+if (frame) {
+  const form = $<HTMLFormElement>('form[data-customize]')!;
+  let timer = 0;
+  const refresh = (): void => {
+    clearTimeout(timer);
+    timer = window.setTimeout(async () => {
+      const response = await fetch('/admin/api/customize', { method: 'POST', body: new FormData(form) });
+      if (response.ok) { const top = frame.contentWindow?.scrollY ?? 0; frame.onload = () => frame.contentWindow?.scrollTo(0, top); frame.contentWindow?.location.reload(); }
+    }, 350);
+  };
+  form.addEventListener('input', refresh);
+  document.addEventListener('pressa:change', refresh);
+  $$<HTMLButtonElement>('[data-width]').forEach((button) => button.addEventListener('click', () => {
+    frame.style.width = button.dataset.width!;
+    $$('[data-width]').forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+  }));
+}
+
+
+$$<HTMLButtonElement>('[data-copy]').forEach((button) => button.addEventListener('click', async () => { await navigator.clipboard.writeText(button.dataset.copy!); toast(t('Skopiowano.'), true); }));
+
+/* Search across the panel */
+const palette = $<HTMLDialogElement>('#palette');
+if (palette) {
+  const input = $<HTMLInputElement>('input', palette)!;
+  const list = $('div', palette)!;
+  const screens = $$<HTMLAnchorElement>('.sidebar li a').map((link) => ({ label: [...link.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join('').trim(), url: link.getAttribute('href')!, icon: $('svg', link)?.outerHTML ?? '', detail: t('Ekran') }));
+  let timer = 0;
+  let request = 0;
+  const draw = (items: { label: string; url: string; icon?: string; detail: string }[]): void => {
+    list.replaceChildren(...items.map((item, index) => {
+      const link = Object.assign(document.createElement('a'), { href: item.url, innerHTML: item.icon ?? '' });
+      link.append(item.label, Object.assign(document.createElement('small'), { textContent: item.detail }));
+      link.setAttribute('aria-selected', String(index === 0));
+      return link;
+    }));
+    if (!items.length) list.append(Object.assign(document.createElement('p'), { textContent: t('Nic nie znaleziono.') }));
+  };
+  const search = (): void => {
+    const query = input.value.trim().toLowerCase();
+    const found = screens.filter((screen) => screen.label.toLowerCase().includes(query)).slice(0, query ? 6 : 12);
+    draw(found);
+    clearTimeout(timer);
+    const turn = ++request;
+    if (query.length > 1) timer = window.setTimeout(async () => {
+      const response = await fetch(`/admin/api/posts?${new URLSearchParams({ q: query })}`);
+      if (!response.ok || turn !== request) return;
+      const { items } = (await response.json()) as { items: { id: number; type: string; label: string; detail: string }[] };
+      draw([...found, ...items.slice(0, 8).map((item) => ({ label: item.label, url: `/admin/content/${item.type}/${item.id}`, detail: item.detail }))]);
+    }, 200);
+  };
+  const open = (): void => { input.value = ''; search(); palette.showModal(); };
+  input.addEventListener('input', search);
+  $$('[data-palette], [data-palette-open]').forEach((button) => button.addEventListener('click', open));
+  palette.addEventListener('click', (event) => { if (event.target === palette) palette.close(); });
+  document.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && event.key === 'k' && !event.defaultPrevented) { event.preventDefault(); if (!palette.open) open(); } });
+  input.addEventListener('keydown', (event) => {
+    const links = $$('a', list);
+    const at = links.findIndex((link) => link.getAttribute('aria-selected') === 'true');
+    if (event.key === 'Enter') { event.preventDefault(); links[at]?.click(); }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const next = links[(at + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length];
+    links.forEach((link) => link.setAttribute('aria-selected', String(link === next)));
+    next?.scrollIntoView({ block: 'nearest' });
+  });
+}
+document.addEventListener('click', (event) => $$<HTMLDetailsElement>('.drop[open]').forEach((drop) => { if (!drop.contains(event.target as Node)) drop.open = false; }));
+$$('[data-fade]').forEach((item) => setTimeout(() => item.remove(), 3500));
+
+/* Entry editor: saving without leaving the page, a local copy of unsaved text and the side panel */
+const desk = $<HTMLFormElement>('form[data-block-editor]');
+if (desk) {
+  const state = $('[data-state]', desk)!;
+  const area = $<HTMLTextAreaElement>('#content', desk);
+  const title = $<HTMLTextAreaElement>('#post-title', desk)!;
+  const key = `pressa:${location.pathname}`;
+  let timer = 0;
+  document.addEventListener('pressa:change', () => {
+    state.textContent = '- niezapisane zmiany';
+    clearTimeout(timer);
+    timer = window.setTimeout(() => { try { localStorage.setItem(key, JSON.stringify({ saved: desk.dataset.saved, title: title.value, content: area?.value })); } catch { /* storage is full or disabled */ } }, 1500);
+  });
+  const copy = JSON.parse(localStorage.getItem(key) ?? 'null') as { saved?: string; title: string; content?: string } | null;
+  if (copy && copy.saved === desk.dataset.saved && (copy.title !== title.value || copy.content !== area?.value)) {
+    const box = Object.assign(document.createElement('div'), { className: 'notice floating ok' });
+    const use = Object.assign(document.createElement('button'), { type: 'button', className: 'plain', textContent: t('Przywróć') });
+    const drop = Object.assign(document.createElement('button'), { type: 'button', className: 'plain', textContent: t('Odrzuć') });
+    use.onclick = () => { title.value = copy.title; if (area) { area.value = copy.content ?? ''; area.dispatchEvent(new Event('pressa:load')); } box.remove(); touch(); };
+    drop.onclick = () => { localStorage.removeItem(key); box.remove(); };
+    box.append(t('W tej przeglądarce są niezapisane zmiany.'), use, drop);
+    document.body.append(box);
+  } else localStorage.removeItem(key);
+
+  desk.addEventListener('submit', async (event) => {
+    const button = event.submitter as HTMLButtonElement | null;
+    const action = button?.value || 'save';
+    if (action === 'trash') return void localStorage.removeItem(key);
+    event.preventDefault();
+    const visible = button?.hidden ? $<HTMLButtonElement>('.ed-actions [value=save]', desk)! : button!;
+    if (visible.classList.contains('busy')) return;
+    visible.classList.add('busy');
+    const body = new FormData(desk);
+    body.set('_action', action);
+    try {
+      const response = await fetch(location.href, { method: 'POST', body, headers: { 'X-Requested-With': 'pressa-editor' } });
+      const result = (await response.json()) as { ok: boolean; text: string; url?: string };
+      if (!result.ok) { dirty = true; return toast(result.text); }
+      dirty = false;
+      clearTimeout(timer);
+      localStorage.removeItem(key);
+      const changed = ['status', 'template'].some((name) => { const field = $<HTMLSelectElement>(`#${name}`, desk); return field && !field.selectedOptions[0]?.defaultSelected && !(field.selectedIndex === 0 && ![...field.options].some((option) => option.defaultSelected)); });
+      if (action === 'publish' || changed || desk.dataset.entry === 'new') return location.assign(result.url!);
+      state.textContent = '- zapisano';
+      desk.dataset.saved = '';
+      toast(result.text, true);
+    } catch {
+      dirty = true;
+      toast(t('Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.'));
+    } finally {
+      visible.classList.remove('busy');
+    }
+  });
+  document.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && event.key === 's') { event.preventDefault(); desk.requestSubmit($<HTMLButtonElement>('.ed-actions [value=save]', desk)); } });
+  title.addEventListener('input', () => { title.value = title.value.replace(/\n/g, ' '); });
+  const side = $('.ed-side', desk)!;
+  if (innerWidth <= 1000) side.hidden = true;
+  $('[data-panel]', desk)!.addEventListener('click', (event) => { side.hidden = !side.hidden; (event.currentTarget as HTMLElement).setAttribute('aria-pressed', String(!side.hidden)); });
+  $$('[data-tab]', desk).forEach((tab) => tab.addEventListener('click', () => {
+    $$('[data-tab]', desk).forEach((item) => item.setAttribute('aria-pressed', String(item === tab)));
+    $('#tab-entry')!.hidden = tab.dataset.tab !== 'entry';
+    $('#tab-block')!.hidden = tab.dataset.tab !== 'block';
+  }));
+  if (area) void import('./blocks/app').then(({ start }) => start(area, { touch, toast, pickMedia: (kind, many = false) => openPicker('media', kind, many) }));
+}
+
+enhance(document);
+
+/** A permission for all content types covers the separate ones, so those are shown as granted and locked. */
+document.querySelectorAll<HTMLElement>('[data-matrix]').forEach((matrix) => {
+  const boxes = [...matrix.querySelectorAll<HTMLInputElement>('input')];
+  const fixed = new Set(boxes.filter((box) => box.disabled));
+  const chosen = new Map(boxes.map((box) => [box, box.checked]));
+  const refresh = (): void => {
+    for (const box of boxes) {
+      const [action, type] = box.value.split('.');
+      if (type === '*') continue;
+      const all = boxes.find((item) => item.value === `${action}.*`)!.checked;
+      box.checked = all || chosen.get(box)!;
+      box.disabled = all || fixed.has(box);
+    }
+  };
+  matrix.addEventListener('change', (event) => { const box = event.target as HTMLInputElement; chosen.set(box, box.checked); refresh(); });
+  refresh();
+});

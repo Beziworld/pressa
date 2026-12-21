@@ -1,0 +1,81 @@
+---
+import FieldInput from '@/admin/FieldInput.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle, signIn } from '@/admin/page';
+import { isLanguage, LANGUAGES, PANEL, SOURCE, t } from '@/core/i18n';
+import { isPowerful, outranks, roles } from '@/core/roles';
+import { removeTwoFactor } from '@/core/two-factor';
+import { can, checkPassword, deleteUser, findUser, listUsers, saveUser } from '@/core/users';
+
+const me = Astro.locals.user!;
+const manager = can(me, 'manage_users');
+const isNew = Astro.params.id === 'new';
+const target = isNew ? undefined : await findUser(Number(Astro.params.id));
+if (!isNew && !target) return Astro.redirect('/admin/users');
+const self = target?.id === me.id;
+const admin = manager && (!target || self || outranks(me.role, target.role));
+if (!admin && !self) return denied();
+const grantable = Object.entries(roles()).filter(([key]) => outranks(me.role, key));
+const others = (await listUsers()).filter((user) => user.id !== target?.id);
+const { response, notice, values } = await handle(Astro, {
+  save: async (input) => {
+    if (admin && !self && !grantable.some(([key]) => key === input.role)) throw new Error('Nie możesz nadać tej roli.');
+    const password = String(input.password ?? '');
+    const email = String(input.email ?? '').trim();
+    if (self && (password || email !== target!.email)) {
+      if (!(await checkPassword(me.id, String(input.current ?? '')))) throw new Error('Aby zmienić hasło lub e-mail, podaj poprawne obecne hasło.');
+    }
+    // An open session alone must not be enough to take over the site.
+    const role = String(input.role ?? '');
+    if (!self && [role, target?.role ?? ''].some(isPowerful) && (password || email !== target?.email || role !== target?.role)) {
+      if (!(await checkPassword(me.id, String(input.current ?? '')))) throw new Error('Rola tego konta pozwala zarządzać witryną. Podaj swoje obecne hasło.');
+    }
+    const id = await saveUser({ login: isNew ? String(input.login ?? '') : target!.login, email, name: String(input.name ?? ''), role: admin && !self ? String(input.role ?? '') : (target?.role ?? 'subscriber'), bio: String(input.bio ?? '').slice(0, 2000), avatar_id: can(me, 'upload') ? Number(input.avatar_id) || null : (target?.avatar_id ?? null), password: password || undefined, language: isLanguage(input.language) ? input.language : '' }, target?.id);
+    if (self && password) await signIn(Astro, id, true);
+    return { to: `/admin/users/${id}`, text: t('Zapisano.') };
+  },
+  'two-factor-off': async (input) => {
+    if (!admin) throw new Error('Nie masz uprawnień do tej operacji.');
+    if (!target || self) throw new Error('Własne 2FA wyłączysz na ekranie bezpieczeństwa.');
+    if (!(await checkPassword(me.id, String(input.admin_password ?? '')))) throw new Error('Twoje hasło jest nieprawidłowe.');
+    await removeTwoFactor(target.id);
+    return { text: t('2FA tego konta jest wyłączone.') };
+  },
+  delete: async (input) => {
+    if (!admin) throw new Error('Nie masz uprawnień do tej operacji.');
+    if (!target || self) throw new Error('Nie możesz usunąć własnego konta.');
+    const heir = others.find((user) => user.id === Number(input.heir));
+    if (!heir) throw new Error('Wskaż, komu przekazać treści.');
+    await deleteUser(target.id, heir.id);
+    return { to: '/admin/users', text: t('Konto usunięte, treści przekazane.') };
+  },
+});
+if (response) return response;
+const shown = { ...target, ...values };
+---
+<Layout title={isNew ? t('Nowy użytkownik') : self ? t('Twój profil') : target!.name} notice={notice}>
+  <form method="post" class="stack" data-guard>
+    <section class="panel fields rows">
+      {isNew ? <div><label class="label" for="login">{t('Login')}</label><input id="login" name="login" value={shown.login} autocomplete="off" required /></div> : <div><span class="label">{t('Login')}</span><p style="padding-top:7px">{target!.login}</p></div>}
+      <div><label class="label" for="name">{t('Nazwa wyświetlana')}</label><input id="name" name="name" value={shown.name} autocomplete="name" /></div>
+      <div><label class="label" for="email">{t('E-mail')}</label><input id="email" type="email" name="email" value={shown.email} autocomplete="email" required /></div>
+      {admin && !self && <div><label class="label" for="role">{t('Rola')}</label><select id="role" name="role">{grantable.map(([key, role]) => <option value={key} selected={(shown.role ?? 'author') === key}>{role.label}</option>)}</select></div>}
+      <div><label class="label" for="language">{t('Język panelu')}</label><select id="language" name="language">{PANEL.map((code) => <option value={code} selected={(shown.language || SOURCE) === code}>{LANGUAGES[code]}</option>)}</select></div>
+      <div><label class="label" for="bio">{t('O autorze')}</label><textarea id="bio" name="bio" rows="3" aria-describedby="bio-help">{shown.bio}</textarea><small id="bio-help">{t('Pojawi się pod wpisami i na stronie autora.')}</small></div>
+      {can(me, 'upload') && <FieldInput field={{ name: 'avatar_id', label: t('Zdjęcie'), type: 'image' }} name="avatar_id" value={target?.avatar_id} depth={0} />}
+    </section>
+    <section class="panel"><h2>{isNew ? t('Hasło') : t('Zmiana hasła')}</h2><div class="fields rows">
+      {self && <div><label class="label" for="current">{t('Obecne hasło')}</label><input id="current" type="password" name="current" autocomplete="current-password" /></div>}
+      {admin && !self && <div><label class="label" for="current">{t('Twoje obecne hasło')}</label><input id="current" type="password" name="current" autocomplete="current-password" aria-describedby="current-help" /><small id="current-help">{t('Potrzebne, gdy rola konta pozwala zarządzać witryną.')}</small></div>}
+      <div><label class="label" for="password">{isNew ? t('Hasło') : t('Nowe hasło')}</label><input id="password" type="password" name="password" autocomplete="new-password" minlength="10" required={isNew} aria-describedby="pass-help" /><small id="pass-help">{t('Co najmniej 10 znaków.')}{!isNew && ` ${t('Puste: bez zmian. Zmiana wyloguje konto na innych urządzeniach i usunie jego klucze API.')}`}</small></div>
+    </div></section>
+    {self && <section class="panel panel-head"><div><h2>{t('Logowanie dwuskładnikowe (2FA)')}</h2><p class="muted">{me.two_factor ? t('Włączone. Logowanie wymaga hasła i kodu.') : t('Wyłączone. Do zalogowania wystarcza hasło.')}</p></div><a class="button" href="/admin/security">{me.two_factor ? t('Zarządzaj') : t('Włącz')}</a></section>}
+    <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz')}</button></div>
+  </form>
+  {admin && target && !self && !!target.two_factor && (
+    <form method="post" class="panel" style="margin-top:16px"><h2>{t('Logowanie dwuskładnikowe (2FA)')}</h2><p class="muted" style="margin-bottom:12px">{t('Wyłącz je, gdy użytkownik stracił telefon i kody zapasowe. Najpierw upewnij się, że to on prosi.')}</p><div class="inline"><label for="admin-password">{t('Twoje hasło:')}</label><input id="admin-password" type="password" name="admin_password" autocomplete="current-password" required /><button class="danger" name="_action" value="two-factor-off">{t('Wyłącz 2FA')}</button></div></form>
+  )}
+  {admin && target && !self && others.length > 0 && (
+    <form method="post" class="panel" style="margin-top:16px"><h2>{t('Usuń konto')}</h2><div class="inline"><label for="heir">{t('Treści przekaż:')}</label><select id="heir" name="heir">{others.map((user) => <option value={user.id}>{user.name}</option>)}</select><button class="danger" name="_action" value="delete" data-confirm-text={t('Usunąć konto „{name}”?', { name: target.name })}>{t('Usuń konto')}</button></div></form>
+  )}
+</Layout>

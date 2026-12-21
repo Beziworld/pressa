@@ -1,0 +1,28 @@
+---
+import { language } from '@/core/i18n';
+import '@fontsource-variable/schibsted-grotesk';
+import './admin.css';
+import type { Notice } from './page';
+interface Props { title: string; notice?: Notice | null; intro?: string; wide?: boolean }
+const { title, notice, intro, wide } = Astro.props;
+---
+<!doctype html>
+<html lang={language()} class="admin">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/favicon.svg" />
+    <title>{title} - Pressa</title>
+  </head>
+  <body class="gate">
+    <main class:list={['gate-box', { wide }]}>
+      <p class="brand"><img src="/favicon.svg" alt="" />Pressa</p>
+      <h1>{title}</h1>
+      {intro && <p class="intro">{intro}</p>}
+      {notice && <p class:list={['notice', notice.ok ? 'ok' : 'error']} role="alert">{notice.text}</p>}
+      <slot />
+    </main>
+    <script>import './client';</script>
+  </body>
+</html>

@@ -1,0 +1,147 @@
+import { doAction } from './hooks.ts';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import { all, count, get, insert, now, run, transaction, update } from './db.ts';
+import { holds, roles, type Capability } from './roles.ts';
+import { slugify } from './util.ts';
+
+export interface User { id: number; login: string; email: string; name: string; slug: string; role: string; bio: string; avatar_id: number | null; language: string; created_at: string; two_factor: number }
+export type { Capability } from './roles.ts';
+
+export const can = (user: User | null | undefined, capability: Capability): boolean => !!user && holds(user.role, capability);
+
+const derive = promisify(scrypt) as (password: string, salt: Buffer, length: number) => Promise<Buffer>;
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  return `scrypt$${salt.toString('hex')}$${(await derive(password, salt, 64)).toString('hex')}`;
+}
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const [, salt = '00', hash = ''] = stored.split('$');
+  const actual = await derive(password, Buffer.from(salt, 'hex'), 64);
+  const expected = Buffer.from(hash, 'hex');
+  return expected.length === actual.length && timingSafeEqual(actual, expected);
+}
+
+const FIELDS = 'id, login, email, name, slug, role, bio, avatar_id, language, created_at, (SELECT COUNT(*) FROM {two_factor} WHERE user_id = {users}.id AND confirmed = 1) AS two_factor';
+export const findUser = async (id: number | null | undefined): Promise<User | undefined> => (id ? get<User>(`SELECT ${FIELDS} FROM {users} WHERE id = ?`, id) : undefined);
+export const userBySlug = (slug: string): Promise<User | undefined> => get<User>(`SELECT ${FIELDS} FROM {users} WHERE slug = ?`, slug);
+export const listUsers = (): Promise<User[]> => all<User>(`SELECT ${FIELDS} FROM {users} ORDER BY name`);
+export const userCount = (): Promise<number> => count('SELECT COUNT(*) FROM {users}');
+const lastAdmin = async (id: number): Promise<boolean> => (await findUser(id))?.role === 'administrator' && (await count("SELECT COUNT(*) FROM {users} WHERE role = 'administrator'")) === 1;
+export const passwordProblem = (password: string): string | null => (password.length < 10 ? 'Hasło musi mieć co najmniej 10 znaków.' : null);
+
+export interface UserInput { login: string; email: string; name: string; role: string; bio?: string; password?: string; avatar_id?: number | null; language?: string }
+export async function saveUser(data: UserInput, id?: number): Promise<number> {
+  const login = data.login.trim();
+  const email = data.email.trim();
+  if (!/^[\w.@-]{3,60}$/.test(login)) throw new Error('Login: od 3 do 60 znaków, litery bez polskich znaków, cyfry, kropka, myślnik.');
+  if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error('Podaj poprawny adres e-mail.');
+  if (!roles()[data.role]) throw new Error('Nieznana rola.');
+  if (await get('SELECT 1 AS found FROM {users} WHERE (login = ? OR email = ?) AND id != ?', login, email, id ?? 0)) throw new Error('Taki login albo e-mail już istnieje.');
+  const problem = !id || data.password ? passwordProblem(data.password ?? '') : null;
+  if (problem) throw new Error(problem);
+  if (id && data.role !== 'administrator' && (await lastAdmin(id))) throw new Error('To ostatni administrator, nie można zmienić jego roli.');
+  const values: Record<string, unknown> = { login, email, name: data.name.trim() || login, role: data.role, bio: data.bio ?? '', avatar_id: data.avatar_id ?? null, language: data.language ?? '' };
+  if (data.password) values.password = await hashPassword(data.password);
+  if (id) {
+    const previous = (await findUser(id))!;
+    await update('users', id, values);
+    if (data.password) await endAccess(id);
+    await doAction('user.updated', (await findUser(id))!, previous);
+    return id;
+  }
+  let slug = slugify(data.name || login) || 'autor';
+  if (await userBySlug(slug)) slug = `${slug}-${Date.now().toString(36)}`;
+  const created = await insert('users', { ...values, slug, created_at: now() });
+  await doAction('user.created', (await findUser(created))!);
+  return created;
+}
+
+export async function deleteUser(id: number, inheritor: number): Promise<void> {
+  const user = await findUser(id);
+  if (!user) return;
+  if (await lastAdmin(id)) throw new Error('Nie można usunąć ostatniego administratora.');
+  await transaction(async () => {
+    await run('UPDATE {posts} SET author_id = ? WHERE author_id = ?', inheritor, id);
+    await run('DELETE FROM {users} WHERE id = ?', id);
+  });
+  await doAction('user.deleted', user);
+}
+
+export const digest = (token: string): string => createHash('sha256').update(token).digest('hex');
+/** Checked for unknown logins as well, so the response time does not reveal which accounts exist. */
+const DUMMY = `scrypt$${'00'.repeat(16)}$${'00'.repeat(64)}`;
+
+export async function authenticate(login: string, password: string): Promise<User | null> {
+  const row = await get('SELECT id, password FROM {users} WHERE login = ? OR email = ?', login, login);
+  const valid = await verifyPassword(password, row?.password ?? DUMMY);
+  return row && valid ? (await findUser(row.id))! : null;
+}
+export interface Device { agent: string; address: string }
+export interface Session { id: string; agent: string; address: string; created_at: string; expires_at: string; current: boolean }
+export async function startSession(userId: number, days = 14, device: Device = { agent: '', address: '' }): Promise<string> {
+  const token = randomBytes(32).toString('base64url');
+  await run('DELETE FROM {sessions} WHERE expires_at < ?', now());
+  await insert('sessions', { token: digest(token), user_id: userId, expires_at: new Date(Date.now() + days * 864e5).toISOString(), agent: device.agent.slice(0, 250), address: device.address.slice(0, 60), created_at: now() });
+  return token;
+}
+export async function sessionUser(token?: string): Promise<User | null> {
+  const row = token ? await get('SELECT user_id FROM {sessions} WHERE token = ? AND expires_at > ?', digest(token), now()) : undefined;
+  return (row && (await findUser(row.user_id))) || null;
+}
+export const endSession = async (token?: string): Promise<void> => { if (token) await run('DELETE FROM {sessions} WHERE token = ?', digest(token)); };
+
+/** Open sessions of an account. The identifier is a digest of the stored one and cannot be used to sign in. */
+export const listSessions = async (userId: number, token?: string): Promise<Session[]> =>
+  (await all('SELECT * FROM {sessions} WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC', userId, now())).map((row) => ({ id: digest(row.token), agent: row.agent, address: row.address, created_at: row.created_at, expires_at: row.expires_at, current: !!token && row.token === digest(token) }));
+/** Ends one session, or every session but the current one. */
+export async function endSessions(userId: number, token: string | undefined, id?: string): Promise<number> {
+  const rows = (await all('SELECT token FROM {sessions} WHERE user_id = ?', userId)).filter((row) => (id ? digest(row.token) === id : !token || row.token !== digest(token)));
+  for (const row of rows) await run('DELETE FROM {sessions} WHERE token = ?', row.token);
+  return rows.length;
+}
+
+/** Removes sessions, password links and unfinished sign-ins that have expired. */
+export async function pruneAccess(): Promise<number> {
+  let removed = 0;
+  for (const table of ['sessions', 'password_resets', 'login_challenges']) removed += (await run(`DELETE FROM {${table}} WHERE expires_at < ?`, now())).changes;
+  return removed;
+}
+
+/** Signs the account out everywhere, including sign-ins that wait for the second step, and removes its API keys. */
+async function endAccess(userId: number): Promise<void> {
+  await run('DELETE FROM {sessions} WHERE user_id = ?', userId);
+  await run('DELETE FROM {login_challenges} WHERE user_id = ?', userId);
+  await run('DELETE FROM {api_tokens} WHERE user_id = ?', userId);
+}
+
+const turns = new Map<string, Promise<unknown>>();
+/** Runs sign-in attempts from one address one after another, so that a burst cannot get ahead of the limit. */
+export async function inTurn<T>(address: string, work: () => Promise<T>): Promise<T> {
+  const mine = (turns.get(address) ?? Promise.resolve()).then(work, work);
+  turns.set(address, mine);
+  try { return await mine; } finally { if (turns.get(address) === mine) turns.delete(address); }
+}
+export async function checkPassword(userId: number, password: string): Promise<boolean> {
+  const row = await get('SELECT password FROM {users} WHERE id = ?', userId);
+  return verifyPassword(password, row?.password ?? DUMMY);
+}
+
+export async function createReset(login: string): Promise<{ user: User; token: string } | null> {
+  const row = await get('SELECT id FROM {users} WHERE email = ? OR login = ?', login, login);
+  if (!row) return null;
+  const token = randomBytes(32).toString('base64url');
+  await run('DELETE FROM {password_resets} WHERE user_id = ? OR expires_at < ?', row.id, now());
+  await insert('password_resets', { token: digest(token), user_id: row.id, expires_at: new Date(Date.now() + 36e5).toISOString() });
+  return { user: (await findUser(row.id))!, token };
+}
+export async function consumeReset(token: string, password: string): Promise<boolean> {
+  if (passwordProblem(password)) return false;
+  const hash = await hashPassword(password);
+  const row = await get('SELECT user_id FROM {password_resets} WHERE token = ? AND expires_at > ?', digest(token), now());
+  if (!row) return false;
+  await update('users', row.user_id, { password: hash });
+  await run('DELETE FROM {password_resets} WHERE user_id = ?', row.user_id);
+  await endAccess(row.user_id);
+  return true;
+}

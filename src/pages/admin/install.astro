@@ -1,0 +1,57 @@
+---
+import { t } from '@/core/i18n';
+import Fields from '@/admin/Fields.astro';
+import Gate from '@/admin/Gate.astro';
+import { handle } from '@/admin/page';
+import { dbConfig, type DbConfig } from '@/core/db';
+import type { Field } from '@/core/fields';
+import { install, setupDatabase } from '@/core/install';
+import { siteUrl, visitedUrl } from '@/core/render';
+import { startSession } from '@/core/users';
+
+const mysql = { field: 'driver', is: ['mysql'] };
+const database: Field[] = [
+  { name: 'driver', label: t('Rodzaj bazy'), type: 'radio', default: 'sqlite', options: { sqlite: t('SQLite: plik w katalogu danych, bez osobnego serwera'), mysql: t('MariaDB lub MySQL: osobny serwer bazy, dla większych witryn') } },
+  { name: 'host', label: t('Serwer'), type: 'text', default: '127.0.0.1', when: mysql },
+  { name: 'port', label: t('Port'), type: 'number', default: 3306, min: 1, max: 65535, when: mysql },
+  { name: 'database', label: t('Nazwa bazy'), type: 'text', default: 'pressa', help: t('Jeśli baza nie istnieje, a użytkownik ma do tego prawo, zostanie utworzona.'), when: mysql },
+  { name: 'user', label: t('Użytkownik'), type: 'text', when: mysql },
+  { name: 'password', label: t('Hasło'), type: 'secret', when: mysql },
+  { name: 'prefix', label: t('Prefiks tabel'), type: 'text', default: 'pr_', when: mysql },
+];
+const site: Field[] = [
+  { name: 'site_title', label: t('Nazwa witryny'), type: 'text', required: true },
+  { name: 'login', label: t('Login administratora'), type: 'text', required: true, default: 'admin' },
+  { name: 'email', label: 'E-mail', type: 'email', required: true, help: t('Na ten adres przyjdą powiadomienia i odzyskiwanie hasła.') },
+  { name: 'account_password', label: t('Hasło'), type: 'secret', required: true, help: t('Co najmniej 10 znaków.') },
+  { name: 'samples', label: t('Dodaj przykładowe wpisy, strony i menu'), type: 'toggle', default: true },
+  { name: 'hidden', label: t('Proś wyszukiwarki, aby nie indeksowały witryny'), type: 'toggle' },
+];
+
+const { response, notice, values } = await handle(Astro, {
+  database: async (input) => {
+    if (dbConfig()) return { to: '/admin/install' };
+    const text = (name: string) => String(input[name] ?? '').trim();
+    const config: DbConfig = input.driver === 'mysql'
+      ? { driver: 'mysql', host: text('host') || '127.0.0.1', port: Number(input.port) || 3306, database: text('database'), user: text('user'), password: String(input.password ?? ''), prefix: text('prefix') }
+      : { driver: 'sqlite', file: 'pressa.db', prefix: 'pr_' };
+    if (config.driver === 'mysql' && (!config.database || !config.user)) throw new Error('Podaj nazwę bazy i użytkownika.');
+    await setupDatabase(config);
+    return { to: '/admin/install' };
+  },
+  site: async (input) => {
+    const id = await install({ site_title: String(input.site_title ?? ''), login: String(input.login ?? ''), email: String(input.email ?? ''), password: String(input.account_password ?? ''), samples: input.samples === '1', hidden: input.hidden === '1', url: visitedUrl(Astro.request) });
+    Astro.cookies.set('pressa_session', await startSession(id), { path: '/', httpOnly: true, sameSite: 'lax', secure: siteUrl().startsWith('https:'), maxAge: 14 * 86400 });
+    return { to: '/admin', text: t('Witryna jest gotowa.') };
+  },
+});
+if (response) return response;
+const ready = !!dbConfig();
+const shown = values ? { ...values, samples: values.samples === '1', hidden: values.hidden === '1' } : {};
+---
+<Gate title={ready ? t('Twoja witryna') : t('Baza danych')} notice={notice} wide intro={ready ? t('Baza jest gotowa. Ostatni krok: nazwa witryny i konto administratora.') : t('Krok 1 z 2. Wybierz, gdzie Pressa ma trzymać treści.')}>
+  <form method="post">
+    <Fields fields={ready ? site : database} values={shown} />
+    <div class="form-foot"><button class="primary" name="_action" value={ready ? 'site' : 'database'}>{ready ? t('Zainstaluj') : t('Połącz z bazą')}</button></div>
+  </form>
+</Gate>

@@ -1,0 +1,64 @@
+---
+import { t } from '@/core/i18n';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { option, setOption } from '@/core/options';
+import { capabilityGroups, CONTENT_ACTIONS, deleteRole, holds, isChanged, outranks, resetRole, roles, roleUsers, saveRole } from '@/core/roles';
+import { contentTypes } from '@/core/types';
+import { can } from '@/core/users';
+
+const me = Astro.locals.user!;
+if (!can(me, 'manage_roles')) return denied();
+const key = Astro.params.role === 'new' ? undefined : Astro.params.role!;
+const all = roles();
+if (key && !all[key]) return Astro.redirect('/admin/roles');
+const role = key ? all[key] : undefined;
+const source = all[Astro.url.searchParams.get('from') ?? ''];
+const locked = key === 'administrator' ? t('Administrator ma zawsze wszystkie uprawnienia. Dzięki temu nikt nie odetnie sobie dostępu do panelu.') : key === me.role ? t('To Twoja rola. Zmienić ją może tylko ktoś z inną rolą.') : '';
+
+const { response, notice, values } = await handle(Astro, {
+  save: async (input) => {
+    const id = await saveRole(me.role, String(input.label ?? ''), [input.caps ?? []].flat().map(String), key);
+    if (can(me, 'manage_options') && option('two_factor_roles').includes(id) !== !!input.two_factor) await setOption('two_factor_roles', [...option('two_factor_roles').filter((item) => item !== id), ...(input.two_factor ? [id] : [])]);
+    return { to: `/admin/roles/${id}`, text: t('Rola „{label}” zapisana.', { label: roles()[id].label }) };
+  },
+  reset: async () => { await resetRole(me.role, key ?? ''); return { text: t('Przywrócono domyślne uprawnienia roli.') }; },
+  delete: async (input) => { await deleteRole(me.role, key ?? '', String(input.heir ?? '')); return { to: '/admin/roles', text: t('Rola „{label}” usunięta.', { label: role?.label ?? '' }) }; },
+});
+if (response) return response;
+const caps: string[] = values ? [values.caps ?? []].flat() : ((role ?? source)?.caps.filter((cap) => cap !== '*') ?? []);
+const has = (cap: string) => (role?.caps.includes('*') ?? false) || caps.includes(cap);
+const types = [{ name: '*', label: t('Wszystkie, także dodane później') }, ...contentTypes()];
+const users = key ? await roleUsers(key) : 0;
+const heirs = Object.entries(all).filter(([other]) => other !== key && outranks(me.role, other));
+---
+<Layout title={role ? t('Rola: {label}', { label: role.label }) : t('Nowa rola')} notice={notice}>
+  {locked && <p class="notice">{locked}</p>}
+  <form method="post" class="stack" data-guard>
+    <fieldset class="stack bare" disabled={!!locked}>
+      <section class="panel fields rows">
+        <div><label class="label" for="label">{t('Nazwa')}</label><input id="label" name="label" value={values?.label ?? role?.label ?? (source ? `${source.label}, kopia` : '')} maxlength="60" required /></div>
+        {can(me, 'manage_options') && <div><span class="label">{t('Logowanie')}</span><label class="toggle"><input type="checkbox" name="two_factor" value="1" checked={values ? !!values.two_factor : !!key && option('two_factor_roles').includes(key)} />{t('Wymagaj 2FA od kont z tą rolą')}</label></div>}
+      </section>
+      <section class="panel">
+        <h2>{t('Treści')}</h2>
+        <div class="table-wrap plain-table"><table class="list matrix" data-matrix>
+          <thead><tr><th>{t('Typ')}</th>{Object.values(CONTENT_ACTIONS).map((label) => <th class="tick">{label}</th>)}</tr></thead>
+          <tbody>{types.map((type) => (
+            <tr><td>{type.label}</td>{Object.entries(CONTENT_ACTIONS).map(([action, label]) => { const cap = `${action}.${type.name}`; return <td class="tick"><input type="checkbox" name="caps[]" value={cap} checked={has(cap)} disabled={!holds(me.role, cap)} aria-label={`${label}: ${type.label}`} /></td>; })}</tr>
+          ))}</tbody>
+        </table></div>
+        <p class="muted" style="margin-top:12px">{t('Bez prawa publikowania treść trafia do przeglądu, a po publikacji autor nie może jej już zmienić.')}</p>
+      </section>
+      <div class="cap-groups">{capabilityGroups().map((group) => (
+        <section class="panel"><h2>{group.title}</h2><ul class="caps">{group.items.map((item) => (
+          <li><label class="toggle"><input type="checkbox" name="caps[]" value={item.name} checked={has(item.name)} disabled={!holds(me.role, item.name)} /><span>{item.label}{item.powerful && <span class="status pending">{t('Pełna kontrola')}</span>}{item.help && <small>{item.help}</small>}</span></label></li>
+        ))}</ul></section>
+      ))}</div>
+    </fieldset>
+    {!locked && <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz rolę')}</button>{key && isChanged(key) && <button class="plain" name="_action" value="reset" formnovalidate data-confirm-text={t('Przywrócić domyślną nazwę i uprawnienia tej roli?')}>{t('Przywróć domyślne')}</button>}</div>}
+  </form>
+  {role && !role.builtin && !locked && (
+    <form method="post" class="panel" style="margin-top:16px"><h2>{t('Usuń rolę')}</h2><div class="inline"><label for="heir">{users ? t('Konta z tą rolą ({users}) dostaną:', { users }) : t('Nie ma kont z tą rolą. W razie potrzeby dostaną:')}</label><select id="heir" name="heir">{heirs.map(([id, item]) => <option value={id} selected={id === 'subscriber'}>{item.label}</option>)}</select><button class="danger" name="_action" value="delete" data-confirm-text={t('Usunąć rolę „{label}”?', { label: role.label })}>{t('Usuń rolę')}</button></div></form>
+  )}
+</Layout>

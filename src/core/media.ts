@@ -1,0 +1,92 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import sharp from 'sharp';
+import { all, count, dataDir, get, insert, now, run, update } from './db.ts';
+import { applyFilters, doAction } from './hooks.ts';
+import { t } from './i18n.ts';
+import { option } from './options.ts';
+import { escapeHtml, slugify } from './util.ts';
+
+// Cached handles would keep replaced files open.
+sharp.cache({ files: 0 });
+
+export interface Media { id: number; file: string; name: string; mime: string; bytes: number; width: number | null; height: number | null; alt: string; title: string; caption: string; source_url: string | null; created_at: string }
+
+/** Formats a browser does not execute. SVG and HTML are left out, because they can carry scripts. */
+export const MIME: Record<string, string> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
+  pdf: 'application/pdf', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', zip: 'application/zip', csv: 'text/csv', txt: 'text/plain',
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+const RESIZABLE = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
+
+export const findMedia = async (id: number | null | undefined): Promise<Media | undefined> => (id ? get<Media>('SELECT * FROM {media} WHERE id = ?', id) : undefined);
+export async function listMedia({ search = '', kind = '', page = 1, perPage = 40 } = {}): Promise<{ items: Media[]; pages: number; total: number }> {
+  const like = `%${search}%`;
+  const params = [like, like, `${kind}%`];
+  const total = await count('SELECT COUNT(*) FROM {media} WHERE (name LIKE ? OR title LIKE ?) AND mime LIKE ?', ...params);
+  return { items: await all<Media>('SELECT * FROM {media} WHERE (name LIKE ? OR title LIKE ?) AND mime LIKE ? ORDER BY id DESC LIMIT ? OFFSET ?', ...params, perPage, (page - 1) * perPage), pages: Math.ceil(total / perPage), total };
+}
+
+export async function storeFile(original: string, content: Buffer, userId: number | null, extra: { alt?: string; title?: string; caption?: string; source_url?: string } = {}): Promise<Media> {
+  const { name, bytes } = await applyFilters('upload', { name: original, bytes: content });
+  const extension = path.extname(name).slice(1).toLowerCase();
+  const mime = MIME[extension];
+  if (!mime) throw new Error(t('Pliki .{value} są niedozwolone.', { value: extension || '?' }));
+  if (bytes.length > option('upload_max_mb') * 1024 * 1024) throw new Error(t('Plik przekracza {value} MB.', { value: option('upload_max_mb') }));
+  let width: number | null = null;
+  let height: number | null = null;
+  if (mime.startsWith('image/')) {
+    const info = await sharp(bytes).metadata().catch(() => null);
+    if (!info?.width) throw new Error('To nie jest poprawny obraz.');
+    const turned = (info.orientation ?? 1) >= 5;
+    width = turned ? info.height! : info.width;
+    height = turned ? info.width : info.height!;
+  }
+  const folder = now().slice(0, 7).replace('-', '/');
+  const title = path.basename(name, path.extname(name)).slice(0, 200);
+  const file = `${folder}/${slugify(title).slice(0, 80) || 'plik'}-${randomBytes(3).toString('hex')}.${extension}`;
+  await writeFile(path.join(dataDir('uploads', folder), path.basename(file)), bytes);
+  const id = await insert('media', { file, name: name.slice(0, 300), mime, bytes: bytes.length, width, height, alt: extra.alt ?? '', title: extra.title || title, caption: extra.caption ?? '', source_url: extra.source_url ?? null, user_id: userId, created_at: now() });
+  const media = (await findMedia(id))!;
+  await doAction('media.added', media);
+  return media;
+}
+export const updateMedia = (id: number, data: Pick<Media, 'alt' | 'title' | 'caption'>): Promise<void> => update('media', id, data);
+export async function deleteMedia(id: number): Promise<void> {
+  const media = await findMedia(id);
+  if (!media) return;
+  await run('DELETE FROM {media} WHERE id = ?', id);
+  await run('UPDATE {posts} SET featured_id = NULL WHERE featured_id = ?', id);
+  rmSync(path.join(dataDir('uploads'), media.file), { force: true });
+  for (const name of readdirSync(dataDir('cache'))) if (name.startsWith(`${id}-`)) rmSync(path.join(dataDir('cache'), name), { force: true });
+  await doAction('media.deleted', media);
+}
+
+export const mediaUrl = (media: Media | null | undefined, size?: string): string => {
+  if (!media) return '';
+  const width = size ? option('image_sizes')[size] : undefined;
+  return `/uploads/${media.file}${width && RESIZABLE.includes(media.mime) && (media.width ?? 0) > width ? `?size=${size}` : ''}`;
+};
+/** WebP rendition in one of the configured sizes, created on the first request. */
+export async function rendition(media: Media, size: string): Promise<string | null> {
+  const width = option('image_sizes')[size];
+  if (!width || !RESIZABLE.includes(media.mime)) return null;
+  const target = path.join(dataDir('cache'), `${media.id}-${width}.webp`);
+  if (!existsSync(target)) {
+    const draft = `${target}.${randomBytes(4).toString('hex')}`;
+    await sharp(path.join(dataDir('uploads'), media.file)).rotate().resize({ width, withoutEnlargement: true }).webp({ quality: 82 }).toFile(draft);
+    await rename(draft, target);
+  }
+  return target;
+}
+export interface ImageOptions { size?: string; sizes?: string; className?: string; eager?: boolean; alt?: string }
+export async function imageTag(id: number | null | undefined, { size = 'large', sizes = '100vw', className = '', eager = false, alt }: ImageOptions = {}): Promise<string> {
+  const media = await findMedia(id);
+  if (!media?.mime.startsWith('image/')) return '';
+  const candidates = RESIZABLE.includes(media.mime) ? Object.entries(option('image_sizes')).filter(([, width]) => width < (media.width ?? 0)).map(([name, width]) => `${mediaUrl(media, name)} ${width}w`) : [];
+  const srcset = candidates.length ? ` srcset="${escapeHtml([...candidates, `${mediaUrl(media)} ${media.width}w`].join(', '))}" sizes="${escapeHtml(sizes)}"` : '';
+  return `<img src="${escapeHtml(mediaUrl(media, size))}"${srcset} alt="${escapeHtml(alt ?? media.alt)}" width="${media.width}" height="${media.height}"${className ? ` class="${escapeHtml(className)}"` : ''} ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">`;
+}

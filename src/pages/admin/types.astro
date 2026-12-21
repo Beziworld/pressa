@@ -1,0 +1,58 @@
+---
+import { t } from '@/core/i18n';
+import Fields from '@/admin/Fields.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { readFields, type Field } from '@/core/fields';
+import { option, setOption } from '@/core/options';
+import { RESERVED } from '@/core/posts';
+import { contentTypes, taxonomies } from '@/core/types';
+import { can } from '@/core/users';
+import { slugify } from '@/core/util';
+
+if (!can(Astro.locals.user, 'manage_types')) return denied();
+const names: Field[] = [
+  { name: 'label', label: t('Nazwa w liczbie mnogiej'), type: 'text', placeholder: t('Realizacje') }, { name: 'singular', label: t('Nazwa w liczbie pojedynczej'), type: 'text', placeholder: t('Realizacja') },
+  { name: 'name', label: t('Nazwa techniczna'), type: 'text', placeholder: 'z nazwy', help: t('Nie zmieniaj jej, gdy istnieją już treści.') }, { name: 'slug', label: t('Adres'), type: 'text', placeholder: 'z nazwy' },
+];
+const fields: Field[] = [
+  { name: 'types', label: t('Typy treści'), type: 'repeater', button: t('Dodaj typ treści'), fields: [...names,
+    { name: 'supports', label: t('Funkcje'), type: 'checkbox', default: ['editor', 'thumbnail', 'excerpt', 'revisions'], options: { editor: t('Edytor treści'), excerpt: t('Zajawka'), thumbnail: t('Obraz wyróżniający'), comments: t('Komentarze'), revisions: t('Wersje') } },
+    { name: 'taxonomies', label: t('Kategorie i tagi'), type: 'checkbox', options: Object.fromEntries(taxonomies().map((item) => [item.name, item.label])) },
+    { name: 'archive', label: t('Lista pod własnym adresem'), type: 'toggle', default: true },
+    { name: 'hierarchical', label: t('Treści mogą mieć nadrzędne'), type: 'toggle' },
+  ] },
+  { name: 'taxonomies', label: t('Taksonomie'), type: 'repeater', button: t('Dodaj taksonomię'), help: t('Własne kategorie albo tagi, na przykład „Branża”. Po zapisaniu przypiszesz je do typów treści.'), fields: [...names, { name: 'hierarchical', label: t('Z poziomami, jak kategorie'), type: 'toggle', default: true }] },
+];
+const { response, notice, values } = await handle(Astro, {
+  save: async (input) => {
+    const data = readFields(fields, input);
+    const own = { types: option('content_types'), taxonomies: option('taxonomies') };
+    const fixed = [...contentTypes().filter((type) => !own.types.some((item) => item.name === type.name)), ...taxonomies().filter((item) => !own.taxonomies.some((entry) => entry.name === item.name))];
+    const taken = new Set([...RESERVED, ...fixed.map((item) => item.slug).filter(Boolean)]);
+    const ids = new Set(fixed.map((item) => item.name));
+    const complete = (row: any) => {
+      if (!row.label) throw new Error('Każdy typ i taksonomia musi mieć nazwę.');
+      const name = slugify(row.name || row.singular || row.label).replace(/-/g, '_').slice(0, 40);
+      const slug = slugify(row.slug || row.label);
+      if (!name || ids.has(name)) throw new Error(t('Nazwa techniczna „{name}” jest już zajęta.', { name }));
+      if (!slug || taken.has(slug)) throw new Error(t('Adres „{slug}” jest już zajęty.', { slug }));
+      ids.add(name); taken.add(slug);
+      return { ...row, name, slug, singular: row.singular || row.label };
+    };
+    const types = data.types.map(complete);
+    const kinds = data.taxonomies.map(complete);
+    await setOption('content_types', types);
+    await setOption('taxonomies', kinds);
+    return { text: t('Zapisano typy treści i taksonomie.') };
+  },
+});
+if (response) return response;
+const shown = values ? readFields(fields, values) : { types: option('content_types'), taxonomies: option('taxonomies') };
+---
+<Layout title={t('Typy treści')} notice={notice}>
+  <form method="post" class="stack" data-guard>
+    <section class="panel"><p class="muted" style="margin-bottom:18px">{t('Wbudowane są wpisy i strony. Tu dodasz własne, na przykład realizacje, oferty albo wydarzenia. Usunięcie typu nie kasuje jego treści, tylko je ukrywa.')}</p><Fields fields={fields} values={shown} /></section>
+    <div class="form-foot"><button class="primary">{t('Zapisz')}</button></div>
+  </form>
+</Layout>

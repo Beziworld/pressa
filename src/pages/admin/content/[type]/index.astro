@@ -1,0 +1,102 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { allows, canCreate, canDelete, canEdit } from '@/core/access';
+import { all } from '@/core/db';
+import { isMultilingual, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
+import { findMedia, mediaUrl } from '@/core/media';
+import { deletePost, findPost, formatDate, permalink, postTerms, queryPosts, restorePost, savePost, STATUS, translations, trashPost, type Post, type Status } from '@/core/posts';
+import { postActions } from '@/core/plugins';
+import { contentType } from '@/core/types';
+import { findUser } from '@/core/users';
+
+const user = Astro.locals.user!;
+const type = contentType(Astro.params.type!);
+if (!type) return Astro.redirect('/admin');
+if (!canCreate(user, type.name)) return denied();
+const { searchParams } = Astro.url;
+
+async function each(ids: unknown, work: (post: Post) => Promise<unknown>): Promise<number> {
+  const posts = (await Promise.all([ids].flat().map((id) => findPost(Number(id))))).filter((post) => post?.type === type!.name && canEdit(user, post)) as Post[];
+  for (const post of posts) await work(post);
+  return posts.length;
+}
+const trash = (post: Post): Promise<void> => (canDelete(user, post) ? trashPost(post.id) : Promise.reject(new Error('Nie masz prawa usuwać tych treści.')));
+const { response, notice } = await handle(Astro, {
+  bulk: async (input) => {
+    const operations: Record<string, [string, (post: Post) => Promise<unknown>]> = {
+      publish: [t('Opublikowano'), (post) => (allows(user, 'publish', type.name) ? savePost({ status: 'publish' }, post.id, user.id) : Promise.reject(new Error('Nie masz prawa publikować.')))],
+      draft: [t('Zmieniono w szkic'), (post) => savePost({ status: 'draft' }, post.id, user.id)], trash: [t('Przeniesiono do kosza'), trash],
+      restore: [t('Przywrócono'), (post) => restorePost(post.id)], delete: [t('Usunięto na stałe'), (post) => (post.status === 'trash' && canDelete(user, post) ? deletePost(post.id) : Promise.resolve())],
+    };
+    const operation = operations[input.operation];
+    if (!operation) throw new Error('Wybierz operację.');
+    if (!input.ids?.length) throw new Error('Zaznacz co najmniej jedną pozycję.');
+    return { text: `${operation[0]}: ${await each(input.ids, operation[1])}.` };
+  },
+  save: async (input) => {
+    const [name, id] = String(input.row ?? '').split(':');
+    const action = postActions().find(([key]) => key === name)?.[1];
+    const post = await findPost(Number(id));
+    if (!action || !post || post.type !== type.name || !canEdit(user, post)) throw new Error('Nie można wykonać tej operacji.');
+    return { text: await action.run(post, user) };
+  },
+  trash: async (_, form) => ({ text: (await each(form.get('id'), trash)) ? t('Przeniesiono do kosza.') : t('Nic nie zmieniono.') }),
+});
+if (response) return response;
+
+const status = searchParams.get('status') ?? '';
+const search = searchParams.get('q') ?? '';
+const code = siteLanguages().includes(searchParams.get('language') ?? '') ? searchParams.get('language')! : '';
+const term = Number(searchParams.get('term')) || undefined;
+const page = Math.max(1, Number(searchParams.get('page')) || 1);
+const own = allows(user, 'others', type.name) ? undefined : user.id;
+const tallies = await all(`SELECT status, COUNT(*) AS total FROM {posts} WHERE type = ? ${own ? 'AND author_id = ?' : ''} GROUP BY status`, type.name, ...(own ? [own] : []));
+const live = (Object.keys(STATUS) as Status[]).filter((item) => item !== 'trash');
+const result = await queryPosts({ type: type.name, status: status in STATUS ? (status as Status) : live, search, author: own, language: code || null, term, page, perPage: 25, order: type.hierarchical ? 'position' : 'date' });
+const rows = await Promise.all(result.posts.map(async (post) => ({ post, author: await findUser(post.author_id), url: await permalink(post), image: await findMedia(post.featured_id), versions: isMultilingual() ? await translations(post) : [], terms: (await Promise.all(type.taxonomies.map((name) => postTerms(post.id, name)))).flat() })));
+const link = (values: Record<string, string | number>) => `?${new URLSearchParams(Object.entries({ status, q: search, language: code, ...values }).filter(([, value]) => value !== '').map(([key, value]) => [key, String(value)]))}`;
+---
+<Layout title={type.label} notice={notice}>
+  <a slot="actions" class="button primary" href={`/admin/content/${type.name}/new`}>{t('Dodaj: {singular}', { singular: type.singular.toLowerCase() })}</a>
+  <div class="filters">
+    <nav class="tabs" aria-label={t('Status')}>
+      <a href={link({ status: '', page: '' })} aria-current={!status ? 'page' : undefined}>{t('Wszystkie')}</a>
+      {(Object.keys(STATUS) as Status[]).filter((item) => tallies.some((row) => row.status === item)).map((item) => <a href={link({ status: item, page: '' })} aria-current={status === item ? 'page' : undefined}>{STATUS[item]} ({tallies.find((row) => row.status === item)!.total})</a>)}
+    </nav>
+    <form class="inline"><input type="hidden" name="status" value={status} />{isMultilingual() && <select name="language" aria-label={t('Język')}><option value="">{t('Wszystkie języki')}</option>{siteLanguages().map((item) => <option value={item} selected={item === code}>{LANGUAGES[item]}</option>)}</select>}<input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Szukaj')}</button></form>
+  </div>
+  {rows.length ? (
+    <form method="post">
+      <div class="table-wrap">
+        <table class="list">
+          <thead><tr><th class="check"><input type="checkbox" data-check-all aria-label={t('Zaznacz wszystkie')} /></th><th>{t('Tytuł')}</th><th>{t('Status')}</th><th>{t('Autor')}</th>{type.taxonomies.length > 0 && <th>{t('Kategorie i tagi')}</th>}{isMultilingual() && <th>{t('Języki')}</th>}<th>{t('Data')}</th></tr></thead>
+          <tbody>
+            {rows.map(({ post, author, url, image, terms, versions }) => (
+              <tr>
+                <td class="check"><input type="checkbox" name="ids[]" value={post.id} aria-label={t('Zaznacz: {title}', { title: post.title })} /></td>
+                <td><div class="title-cell">{type.supports.includes('thumbnail') && (image ? <img src={mediaUrl(image, 'thumbnail')} alt="" loading="lazy" /> : <span class="no-thumb"></span>)}<div>
+                  {canEdit(user, post) ? <a href={`/admin/content/${type.name}/${post.id}`}>{post.title || t('(bez tytułu)')}</a> : <strong>{post.title}</strong>}
+                  <div class="actions">{post.sticky ? <small>{t('Przypięty')}</small> : null}{post.status === 'publish' && <small><a href={url}>{t('Zobacz')}</a></small>}{canEdit(user, post) && post.status !== 'trash' && postActions().map(([key, action]) => <button class="row-action" name="row" value={`${key}:${post.id}`} aria-label={`${t(action.label)}: ${post.title}`}>{t(action.label)}</button>)}</div>
+                </div></div></td>
+                <td><span class={`status ${post.status}`}>{STATUS[post.status]}</span></td>
+                <td>{author?.name}</td>
+                {type.taxonomies.length > 0 && <td>{terms.map((item) => item.name).join(', ')}</td>}
+                {isMultilingual() && <td><span class="versions">{siteLanguages().map((item) => { const version = (post.language || mainLanguage()) === item ? post : versions.find((other) => other.language === item); if (!canEdit(user, version ?? post)) return <span class:list={{ none: !version }}>{item.toUpperCase()}</span>; return version ? <a href={`/admin/content/${type.name}/${version.id}`} class:list={{ own: version.id === post.id }} aria-label={`${LANGUAGES[item]}: ${version.title}`}>{item.toUpperCase()}</a> : <a class="none" href={`/admin/content/${type.name}/new?from=${post.id}&language=${item}`} aria-label={t('Dodaj tłumaczenie: {value}, {title}', { value: LANGUAGES[item], title: post.title })}>{item.toUpperCase()}</a>; })}</span></td>}
+                <td class="num">{formatDate(post.published_at ?? post.updated_at, { dateStyle: 'medium', timeStyle: 'short' })}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div class="form-foot">
+        <select name="operation" aria-label={t('Operacja na zaznaczonych')} style="width:auto">
+          <option value="">{t('Z zaznaczonymi')}</option>
+          {status === 'trash' ? <><option value="restore">{t('Przywróć')}</option><option value="delete">{t('Usuń na stałe')}</option></> : <><option value="publish">{t('Opublikuj')}</option><option value="draft">{t('Zmień w szkic')}</option><option value="trash">{t('Przenieś do kosza')}</option></>}
+        </select>
+        <button name="_action" value="bulk">{t('Wykonaj')}</button>
+      </div>
+    </form>
+  ) : <div class="panel empty">{search || status ? t('Nic nie pasuje do tych filtrów.') : `Nie ma tu jeszcze żadnych treści.`}<br />{!search && !status && <a class="button" href={`/admin/content/${type.name}/new`}>{t('Dodaj pierwszą')}</a>}</div>}
+  {result.pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link({ page: page - 1 })}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages: result.pages })}</span>{page < result.pages && <a href={link({ page: page + 1 })}>{t('Następna')}</a>}</nav>}
+</Layout>

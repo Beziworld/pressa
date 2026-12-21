@@ -1,0 +1,30 @@
+---
+import { t } from '@/core/i18n';
+import Layout from '@/admin/Layout.astro';
+import { denied } from '@/admin/page';
+import { listActivity } from '@/core/activity';
+import { option } from '@/core/options';
+import { formatDate } from '@/core/posts';
+import { can, listUsers } from '@/core/users';
+
+if (!can(Astro.locals.user, 'view_activity')) return denied();
+const { searchParams } = Astro.url;
+const user = Number(searchParams.get('user')) || undefined;
+const search = (searchParams.get('q') ?? '').trim();
+const page = Math.max(1, Number(searchParams.get('page')) || 1);
+const { items, pages } = await listActivity({ user, search, page });
+const users = await listUsers();
+const link = (target: number) => `?${new URLSearchParams({ ...(user ? { user: String(user) } : {}), ...(search ? { q: search } : {}), page: String(target) })}`;
+---
+<Layout title={t('Dziennik zdarzeń')}>
+  <div class="filters">
+    <p class="muted">{t('Kto i skąd zmieniał coś w panelu. Wpisy znikają po {value} dniach.', { value: option('activity_days') })}</p>
+    <form class="inline"><select name="user" aria-label={t('Użytkownik')}><option value="">{t('Wszyscy')}</option>{users.map((item) => <option value={item.id} selected={item.id === user}>{item.name}</option>)}</select><input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Filtruj')}</button></form>
+  </div>
+  {items.length ? (
+    <div class="table-wrap"><table class="list"><thead><tr><th>{t('Kiedy')}</th><th>{t('Kto')}</th><th>{t('Zdarzenie')}</th><th>{t('Ekran')}</th><th>{t('Adres IP')}</th></tr></thead><tbody>
+      {items.map((item) => <tr><td class="num">{formatDate(item.created_at, { dateStyle: 'medium', timeStyle: 'medium' })}</td><td>{item.name}</td><td>{item.text}</td><td><small>{item.path}</small></td><td class="num">{item.address}</td></tr>)}
+    </tbody></table></div>
+  ) : <div class="panel empty">{t('Nic tu nie ma.')}</div>}
+  {pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link(page - 1)}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages })}</span>{page < pages && <a href={link(page + 1)}>{t('Następna')}</a>}</nav>}
+</Layout>

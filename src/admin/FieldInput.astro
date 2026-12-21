@@ -1,0 +1,98 @@
+---
+import { t } from '@/core/i18n';
+import type { Field } from '@/core/fields';
+import { findMedia, mediaUrl } from '@/core/media';
+import { findPost, terms } from '@/core/posts';
+import { taxonomies } from '@/core/types';
+import { listUsers } from '@/core/users';
+import Fields from './Fields.astro';
+interface Props { field: Field; value: any; name: string; depth: number }
+const { field, value, name, depth } = Astro.props;
+const { type } = field;
+const id = `f-${name.replace(/[^\w]+/g, '-')}`;
+const token = `r__${depth}__`;
+const native: Partial<Record<string, 'text' | 'number' | 'range' | 'email' | 'password' | 'date' | 'time' | 'color'>> = { text: 'text', number: 'number', range: 'range', email: 'email', url: 'text', secret: 'password', date: 'date', time: 'time', color: 'color' };
+const composite = ['group', 'repeater', 'flexible', 'checkbox', 'radio', 'image', 'file', 'gallery', 'post', 'relationship', 'link'].includes(type);
+const rows: any[] = Array.isArray(value) ? value : [];
+
+const chosen = type === 'post' || type === 'relationship' ? (await Promise.all([value].flat().filter(Boolean).map(findPost))).flatMap((post) => (post ? [{ id: post.id, label: post.title || t('(bez tytułu)'), image: '' }] : []))
+  : type === 'image' || type === 'file' || type === 'gallery' ? (await Promise.all([value].flat().filter(Boolean).map(findMedia))).flatMap((media) => (media ? [{ id: media.id, label: media.title || media.name, image: media.mime.startsWith('image/') ? mediaUrl(media, 'thumbnail') : '' }] : []))
+  : [];
+const choices: [string, string][] = type === 'term'
+  ? (await Promise.all(taxonomies().filter((item) => !field.taxonomy || item.name === field.taxonomy).map(async (item) => (await terms(item.name)).map((term) => [String(term.id), field.taxonomy ? term.name : `${item.singular}: ${term.name}`] as [string, string])))).flat()
+  : type === 'user' ? (await listUsers()).map((user) => [String(user.id), user.name]) : Object.entries(field.options ?? {}).map(([key, label]) => [key, t(label)]);
+const layouts = type === 'flexible' ? field.layouts ?? [] : [{ name: '', label: '', fields: field.fields ?? [] }];
+const many = type === 'gallery' || type === 'relationship';
+const common = { id, name, required: field.required, placeholder: field.placeholder && t(field.placeholder), 'aria-describedby': field.help ? `${id}-help` : undefined };
+---
+{type === 'tab' ? <h3 class="field-tab">{t(field.label)}</h3> : type === 'message' ? <p class="field-message">{t(field.help ?? field.label)}</p> : (
+  <div class:list={['field', `field-${type}`]} data-field={field.name} data-when={field.when && JSON.stringify(field.when)}>
+    {type === 'toggle' ? (
+      <label class="toggle"><input type="checkbox" name={name} value="1" checked={!!value} aria-describedby={common['aria-describedby']} /><span>{t(field.label)}</span></label>
+    ) : composite ? <span class="label" id={`${id}-label`}>{t(field.label)}{field.required && <i aria-hidden="true"> *</i>}</span> : <label class="label" for={id}>{t(field.label)}{field.required && <i aria-hidden="true"> *</i>}</label>}
+    {native[type] && <input {...common} type={native[type]} value={type === 'secret' ? '' : value ?? ''} min={field.min} max={field.max} step={type === 'number' || type === 'range' ? field.step ?? 1 : undefined} autocomplete={type === 'secret' ? 'new-password' : undefined} />}
+    {type === 'secret' && value && <small>{t('Wartość jest zapisana. Zostaw puste, aby jej nie zmieniać.')}</small>}
+    {type === 'textarea' && <textarea {...common} rows="4">{value ?? ''}</textarea>}
+    {type === 'code' && <textarea {...common} rows="8" class="code" spellcheck="false">{value ?? ''}</textarea>}
+    {type === 'wysiwyg' && <textarea {...common} required={false} rows="8" data-editor>{value ?? ''}</textarea>}
+    {(type === 'select' || type === 'term' || type === 'user') && (
+      <select {...common}>
+        {(type !== 'select' || !field.required) && !('' in (field.options ?? {})) && <option value="">{t('Wybierz')}</option>}
+        {choices.map(([key, label]) => <option value={key} selected={String(value ?? '') === key}>{label}</option>)}
+      </select>
+    )}
+    {(type === 'radio' || type === 'checkbox') && (
+      <div class="choices" role="group" aria-labelledby={`${id}-label`}>
+        {choices.map(([key, label]) => <label><input type={type} name={type === 'checkbox' ? `${name}[]` : name} value={key} checked={type === 'checkbox' ? rows.includes(key) : String(value ?? '') === key} />{label}</label>)}
+      </div>
+    )}
+    {type === 'link' && (
+      <div class="link-field">
+        <input name={`${name}[url]`} value={value?.url ?? ''} placeholder="https://" aria-label={t('Adres')} />
+        <input name={`${name}[label]`} value={value?.label ?? ''} placeholder={t('Tekst odnośnika')} aria-label={t('Tekst odnośnika')} />
+        <label><input type="checkbox" name={`${name}[target]`} value="1" checked={!!value?.target} />{t('Nowa karta')}</label>
+      </div>
+    )}
+    {['image', 'file', 'gallery', 'post', 'relationship'].includes(type) && (
+      <div class="pick" data-pick={type === 'post' || type === 'relationship' ? 'posts' : 'media'} data-kind={type === 'image' || type === 'gallery' ? 'image/' : field.postType ?? ''} data-many={many || undefined}>
+        <input type="hidden" name={name} value={chosen.map((item) => item.id).join(',')} />
+        <ul>{chosen.map((item) => <li data-id={item.id} draggable={many ? 'true' : undefined}>{item.image && <img src={item.image} alt="" />}<span>{item.label}</span><button type="button" class="plain" data-unpick aria-label={t('Usuń: {label}', { label: item.label })}>{t('Usuń')}</button></li>)}</ul>
+        <button type="button" data-open-picker>{many ? t('Dodaj') : t('Wybierz')}</button>
+      </div>
+    )}
+    {type === 'group' && <div class="group"><Fields fields={field.fields ?? []} values={value ?? {}} prefix={name} depth={depth} /></div>}
+    {(type === 'repeater' || type === 'flexible') && (
+      <div class="repeater" data-repeater data-token={token} data-next={rows.length} data-max={field.max}>
+        <ol>
+          {rows.map((row, index) => {
+            const layout = type === 'flexible' ? layouts.find((item) => item.name === row._layout) : layouts[0];
+            return layout && (
+              <li class="row" draggable="false">
+                <details>
+                  <summary><span class="handle" aria-hidden="true"></span><b>{t(layout.label)}</b><span class="row-title"></span></summary>
+                  <div class="row-tools"><button type="button" class="plain" data-up>{t('W górę')}</button><button type="button" class="plain" data-down>{t('W dół')}</button><button type="button" class="plain" data-remove>{t('Usuń')}</button></div>
+                  {layout.name && <input type="hidden" name={`${name}[r${index}][_layout]`} value={layout.name} />}
+                  <Fields fields={layout.fields} values={row} prefix={`${name}[r${index}]`} depth={depth + 1} />
+                </details>
+              </li>
+            );
+          })}
+        </ol>
+        {layouts.map((layout) => (
+          <template data-layout={layout.name}>
+            <li class="row">
+              <details open>
+                <summary><span class="handle" aria-hidden="true"></span><b>{t(layout.label)}</b><span class="row-title"></span></summary>
+                <div class="row-tools"><button type="button" class="plain" data-up>{t('W górę')}</button><button type="button" class="plain" data-down>{t('W dół')}</button><button type="button" class="plain" data-remove>{t('Usuń')}</button></div>
+                {layout.name && <input type="hidden" name={`${name}[${token}][_layout]`} value={layout.name} />}
+                <Fields fields={layout.fields} prefix={`${name}[${token}]`} depth={depth + 1} />
+              </details>
+            </li>
+          </template>
+        ))}
+        <div class="adders">{layouts.map((layout) => <button type="button" data-add={layout.name}>{layout.label ? `+ ${t(layout.label)}` : t(field.button ?? 'Dodaj wiersz')}</button>)}</div>
+      </div>
+    )}
+    {field.help && <small id={`${id}-help`}>{t(field.help)}</small>}
+  </div>
+)}

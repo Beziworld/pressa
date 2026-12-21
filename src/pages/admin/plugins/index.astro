@@ -1,0 +1,27 @@
+---
+import { t } from '@/core/i18n';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { isActive, plugins, togglePlugin } from '@/core/plugins';
+import { can } from '@/core/users';
+if (!can(Astro.locals.user, 'manage_plugins')) return denied();
+const { response, notice } = await handle(Astro, {
+  on: async (_, form) => { await togglePlugin(String(form.get('slug')), true); return { text: t('Wtyczka włączona.') }; },
+  off: async (_, form) => { await togglePlugin(String(form.get('slug')), false); return { text: t('Wtyczka wyłączona. Jej dane i ustawienia zostają.') }; },
+});
+if (response) return response;
+---
+<Layout title={t('Wtyczki')} notice={notice}>
+  <div class="table-wrap"><table class="list">
+    <thead><tr><th>{t('Wtyczka')}</th><th>{t('Opis')}</th><th>{t('Stan')}</th><th></th></tr></thead>
+    <tbody>{plugins().map((plugin) => (
+      <tr>
+        <td><strong>{t(plugin.name)}</strong><br /><small>{plugin.version}, {plugin.author}</small></td>
+        <td>{t(plugin.description)}</td>
+        <td><span class:list={['status', { ok: isActive(plugin.slug) }]}>{isActive(plugin.slug) ? t('Włączona') : t('Wyłączona')}</span></td>
+        <td><form method="post" class="actions"><input type="hidden" name="slug" value={plugin.slug} />{isActive(plugin.slug) && plugin.settings && <a class="button" href={`/admin/plugins/${plugin.slug}`}>{t('Ustawienia')}</a>}<button name="_action" value={isActive(plugin.slug) ? 'off' : 'on'} aria-label={`${isActive(plugin.slug) ? t('Wyłącz') : t('Włącz')}: ${plugin.name}`}>{isActive(plugin.slug) ? t('Wyłącz') : t('Włącz')}</button></form></td>
+      </tr>
+    ))}</tbody>
+  </table></div>
+  <p class="muted" style="margin-top:20px">{t('Nową wtyczkę dodaj do katalogu')} <code>plugins/</code> {t('i zbuduj projekt ponownie. Szkielet utworzy polecenie')} <code>npm run pressa make:plugin nazwa</code>.</p>
+</Layout>

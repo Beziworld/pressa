@@ -1,0 +1,14 @@
+---
+import type { PageContext } from '@/core/hooks';
+import { t } from '@/core/i18n';
+import { languageLinks } from '@/core/query';
+/** `short` prints codes such as EN instead of full names. */
+interface Props { context: PageContext; short?: boolean; class?: string }
+const { context, short = false, class: className = 'languages' } = Astro.props;
+const links = await languageLinks(context.query);
+---
+{links.length > 1 && (
+  <nav class={className} aria-label={t('Wersje językowe')}><ul>{links.map((link) => (
+    <li><a href={link.url} hreflang={link.language} lang={link.language} aria-current={link.current ? 'true' : undefined} aria-label={short ? link.label : undefined}>{short ? link.language.toUpperCase() : link.label}</a></li>
+  ))}</ul></nav>
+)}

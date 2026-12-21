@@ -1,0 +1,50 @@
+---
+import { t } from '@/core/i18n';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle, requireCap } from '@/admin/page';
+import { deleteMedia, findMedia, mediaUrl, updateMedia } from '@/core/media';
+import { formatDate } from '@/core/posts';
+import { siteUrl } from '@/core/render';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, 'upload')) return denied();
+const media = await findMedia(Number(Astro.params.id));
+if (!media) return Astro.redirect('/admin/media');
+const allowed = can(user, 'edit_media') || (media as any).user_id === user.id;
+const { response, notice } = await handle(Astro, {
+  save: async (input) => {
+    if (!allowed) requireCap(user, 'edit_media');
+    await updateMedia(media.id, { alt: String(input.alt ?? '').slice(0, 500), title: String(input.title ?? '').slice(0, 500), caption: String(input.caption ?? '') });
+    return { text: t('Zapisano.') };
+  },
+  delete: async () => {
+    if (!allowed) requireCap(user, 'edit_media');
+    await deleteMedia(media.id);
+    return { to: '/admin/media', text: t('Plik usunięty.') };
+  },
+});
+if (response) return response;
+const url = siteUrl(mediaUrl(media));
+---
+<Layout title={media.title || media.name} notice={notice}>
+  <div class="two">
+    <section class="panel">
+      {media.mime.startsWith('image/') ? <img src={mediaUrl(media, 'large')} alt={media.alt} style="max-width:100%;height:auto;border-radius:6px" /> : media.mime.startsWith('video/') ? <video src={mediaUrl(media)} controls style="max-width:100%"></video> : media.mime.startsWith('audio/') ? <audio src={mediaUrl(media)} controls></audio> : <a class="button" href={mediaUrl(media)}>{t('Pobierz plik')}</a>}
+      <ul class="plain-list" style="margin-top:16px">
+        <li><span>{t('Typ')}</span><span>{media.mime}</span></li>
+        <li><span>{t('Rozmiar')}</span><span>{t('{value} KB', { value: (media.bytes / 1024).toLocaleString('pl-PL', { maximumFractionDigits: 0 }) })}{media.width && `, ${media.width} × ${media.height} px`}</span></li>
+        <li><span>{t('Dodano')}</span><span>{formatDate(media.created_at)}</span></li>
+      </ul>
+    </section>
+    <form method="post" class="panel" data-guard>
+      <div class="fields">
+        <div><label class="label" for="alt">{t('Opis alternatywny')}</label><input id="alt" name="alt" value={media.alt} aria-describedby="alt-help" /><small id="alt-help">{t('Co widać na obrazie. Zostaw puste tylko przy ozdobnikach.')}</small></div>
+        <div><label class="label" for="title">{t('Tytuł')}</label><input id="title" name="title" value={media.title} /></div>
+        <div><label class="label" for="caption">{t('Podpis')}</label><textarea id="caption" name="caption" rows="3">{media.caption}</textarea></div>
+        <div><label class="label" for="url">{t('Adres pliku')}</label><input id="url" value={url} readonly /></div>
+      </div>
+      {allowed && <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz')}</button><button class="plain danger" name="_action" value="delete" data-confirm-text={t('Usunąć plik na stałe? Zniknie też z treści, w których jest użyty.')}>{t('Usuń plik')}</button></div>}
+    </form>
+  </div>
+</Layout>

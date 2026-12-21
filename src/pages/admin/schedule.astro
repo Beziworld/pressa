@@ -1,0 +1,40 @@
+---
+import { t } from '@/core/i18n';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { findPlugin } from '@/core/plugins';
+import { formatDate } from '@/core/posts';
+import { isPaused, pauseTask, runNow, tasks, taskStates } from '@/core/schedule';
+import { can } from '@/core/users';
+
+if (!can(Astro.locals.user, 'manage_options')) return denied();
+const { response, notice } = await handle(Astro, {
+  run: async (_, form) => {
+    const state = await runNow(String(form.get('name')));
+    if (state.status === 'failed') throw new Error(t('Zadanie nie powiodło się: {output}', { output: state.output }));
+    return { text: state.output ? t('Zadanie wykonane. Wynik: {output}', { output: state.output }) : t('Zadanie wykonane.') };
+  },
+  pause: async (_, form) => { await pauseTask(String(form.get('name')), true); return { text: t('Zadanie wstrzymane.') }; },
+  resume: async (_, form) => { await pauseTask(String(form.get('name')), false); return { text: t('Zadanie wznowione.') }; },
+});
+if (response) return response;
+const states = await taskStates();
+const time = (value: string | null) => formatDate(value, { dateStyle: 'medium', timeStyle: 'short' });
+const LABEL = { '': t('Jeszcze nie było'), running: t('Trwa'), ok: t('Wykonane'), failed: t('Błąd') };
+const rows = tasks().map((task) => ({ task, state: states.get(task.name), paused: isPaused(task.name) }));
+---
+<Layout title={t('Zadania')} notice={notice}>
+  <p class="muted" style="margin-bottom:14px">{t('Zadania witryny opisuje plik {file}, a zadania wtyczek dochodzą same. Uruchomienie pominięte, gdy serwer nie działał, wykona się raz po jego starcie.', { file: 'schedule.ts' })}</p>
+  <div class="table-wrap"><table class="list"><thead><tr><th>{t('Zadanie')}</th><th>{t('Harmonogram')}</th><th>{t('Ostatnio')}</th><th>{t('Wynik')}</th><th>{t('Następne')}</th><th></th></tr></thead><tbody>
+    {rows.map(({ task, state, paused }) => (
+      <tr>
+        <td><strong>{t(task.label)}</strong><br /><small>{task.owner === 'site' ? task.name : t('Wtyczka: {name}', { name: t(findPlugin(task.owner)?.name ?? task.owner) })}</small></td>
+        <td><code>{task.expression}</code></td>
+        <td class="num">{state?.started_at ? <>{time(state.started_at)}<br /><small>{t('{duration} ms, uruchomień: {runs}', { duration: state.duration, runs: state.runs })}</small></> : null}</td>
+        <td><span class:list={['status', { ok: state?.status === 'ok', trash: state?.status === 'failed', pending: state?.status === 'running' }]}>{LABEL[state?.status ?? '']}</span>{state?.output && <><br /><small>{state.output}</small></>}</td>
+        <td class="num">{paused ? t('Wstrzymane') : time(task.next())}</td>
+        <td><form method="post" class="actions"><input type="hidden" name="name" value={task.name} /><button name="_action" value="run" aria-label={t('Uruchom teraz: {label}', { label: t(task.label) })}>{t('Uruchom teraz')}</button><button class="plain" name="_action" value={paused ? 'resume' : 'pause'} aria-label={`${paused ? t('Wznów') : t('Wstrzymaj')}: ${t(task.label)}`}>{paused ? t('Wznów') : t('Wstrzymaj')}</button></form></td>
+      </tr>
+    ))}
+  </tbody></table></div>
+</Layout>

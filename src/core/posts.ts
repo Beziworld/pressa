@@ -1,0 +1,282 @@
+import { all, count, dialect, get, insert, json, now, run, transaction, update, upsert, type Param, type Row } from './db.ts';
+import { applyFilters, doAction } from './hooks.ts';
+import { labels, baseSlug, homePath, language, localPath, mainLanguage, RESERVED_PARTS, siteLanguage, siteLanguages, t } from './i18n.ts';
+import { option } from './options.ts';
+import { contentType, contentTypes, taxonomies, taxonomy } from './types.ts';
+import { cleanHtml, plain, slugify, trimWords } from './util.ts';
+
+export type Status = 'draft' | 'pending' | 'publish' | 'future' | 'private' | 'trash';
+export const STATUS: Record<Status, string> = labels({ publish: 'Opublikowany', future: 'Zaplanowany', draft: 'Szkic', pending: 'Do przeglądu', private: 'Prywatny', trash: 'W koszu' });
+export interface Post {
+  id: number; type: string; status: Status; title: string; slug: string; content: string; excerpt: string; author_id: number | null; parent_id: number | null;
+  position: number; featured_id: number | null; comments_open: number; sticky: number; password: string | null; template: string | null;
+  published_at: string | null; created_at: string; updated_at: string; language: string; translation: number | null;
+}
+export interface Term { id: number; taxonomy: string; name: string; slug: string; description: string; parent_id: number | null; language: string; translation: number | null; posts?: number }
+
+export const findPost = async (id: number | null | undefined): Promise<Post | undefined> => (id ? get<Post>('SELECT * FROM {posts} WHERE id = ?', id) : undefined);
+export const meta = async (postId: number): Promise<Record<string, any>> =>
+  Object.fromEntries((await all('SELECT name, value FROM {post_meta} WHERE post_id = ?', postId)).map((row) => [row.name, json<unknown>(row.value, null)]));
+/** Reads one custom field. */
+export async function field<T = any>(name: string, post: Post | number | null | undefined, fallback?: T): Promise<T> {
+  const row = post ? await get('SELECT value FROM {post_meta} WHERE post_id = ? AND name = ?', typeof post === 'number' ? post : post.id, name) : undefined;
+  return row ? json(row.value, fallback as T) : (fallback as T);
+}
+export const setMeta = (postId: number, name: string, value: unknown): Promise<void> => upsert('post_meta', ['post_id', 'name'], { post_id: postId, name, value: JSON.stringify(value ?? null) });
+
+/** First path segments the application serves itself, so content may not take them. */
+export const RESERVED = ['admin', 'uploads', 'api', 'feed', 'pressa', 'sitemap-xml', 'robots-txt', ...RESERVED_PARTS];
+
+/** Condition for the language of a row; rows without one belong to the main language. */
+export const inLanguage = (column: string, code: string): [string, string[]] => (code === mainLanguage() ? [`${column} IN (?, '')`, [code]] : [`${column} = ?`, [code]]);
+
+/** All language versions of an entry or term, the given one included. */
+export const translations = async <T extends Post | Term>(item: T): Promise<T[]> => (item.translation ? all<T>(`SELECT * FROM {${'taxonomy' in item ? 'terms' : 'posts'}} WHERE translation = ?`, item.translation) : [item]);
+/** Version of an entry or term in a language; the main one stands for entries without a language. */
+export async function translationOf(item: number | null, code: string): Promise<Post | undefined>;
+export async function translationOf<T extends Post | Term>(item: T, code: string, table?: 'posts' | 'terms'): Promise<T | undefined>;
+export async function translationOf(item: any, code: string): Promise<any> {
+  const source = typeof item === 'number' ? await findPost(item) : item;
+  if (!source) return undefined;
+  return (source.language || mainLanguage()) === code ? source : (await translations<Post | Term>(source)).find((other) => other.id !== source.id && (other.language || mainLanguage()) === code);
+}
+/** Joins two rows as versions of the same content. Each language has at most one. */
+async function link(table: 'posts' | 'terms', sourceId: number, id: number, code: string): Promise<void> {
+  const source = await get(`SELECT id, language, translation FROM {${table}} WHERE id = ?`, sourceId);
+  if (!source) return;
+  const group = source.translation ?? source.id;
+  const taken = (await get(`SELECT 1 AS found FROM {${table}} WHERE translation = ? AND language = ? AND id != ?`, group, code, id)) || (source.language || mainLanguage()) === code;
+  if (taken) throw new Error('Ta treść ma już wersję w tym języku.');
+  await run(`UPDATE {${table}} SET translation = ? WHERE id IN (?, ?)`, group, source.id, id);
+}
+
+export async function uniqueSlug(wanted: string, type: string, id = 0, parent: number | null = null, code = mainLanguage()): Promise<string> {
+  const base = slugify(wanted) || 'bez-tytulu';
+  const shared = type === 'post' || type === 'page';
+  const [filter, codes] = inLanguage('language', code);
+  for (let suffix = 1; ; suffix++) {
+    const slug = suffix === 1 ? base : `${base}-${suffix}`;
+    const taken = shared
+      ? await get(`SELECT 1 AS found FROM {posts} WHERE slug = ? AND type IN ('post', 'page') AND id != ? AND status != 'trash' AND COALESCE(parent_id, 0) = ? AND ${filter}`, slug, id, parent ?? 0, ...codes)
+      : await get(`SELECT 1 AS found FROM {posts} WHERE slug = ? AND type = ? AND id != ? AND status != 'trash' AND ${filter}`, slug, type, id, ...codes);
+    const reserved = shared && !parent && (RESERVED.includes(slug) || contentTypes().some((item) => item.slug && baseSlug(item.slug, code) === slug) || taxonomies().some((item) => baseSlug(item.slug, code) === slug));
+    if (!taken && !reserved) return slug;
+  }
+}
+
+/** `translates` is the entry whose language version is being created. */
+export interface PostInput extends Partial<Omit<Post, 'id' | 'created_at' | 'updated_at' | 'translation'>> { translates?: number; meta?: Record<string, unknown>; terms?: Record<string, number[]> }
+
+export async function savePost(data: PostInput, id?: number, actor?: number): Promise<Post> {
+  const previous = id ? ((await findPost(id)) ?? null) : null;
+  const input = await applyFilters('post.data', data, previous);
+  if (id && !previous) throw new Error('Nie ma takiej treści.');
+  const type = previous?.type ?? input.type ?? 'post';
+  const definition = contentType(type);
+  if (!definition) throw new Error('Nieznany typ treści.');
+  const parent = definition.hierarchical ? await validParent(input.parent_id === undefined ? (previous?.parent_id ?? null) : input.parent_id, id) : null;
+  let status = input.status ?? previous?.status ?? 'draft';
+  let published = input.published_at === undefined ? (previous?.published_at ?? null) : input.published_at;
+  if (status === 'publish' || status === 'future') {
+    published ??= now();
+    status = published > now() ? 'future' : 'publish';
+  }
+  const code = input.language || previous?.language || mainLanguage();
+  if (!siteLanguages().includes(code) && code !== previous?.language) throw new Error('Tego języka nie ma w ustawieniach witryny.');
+  if (previous?.translation && code !== previous.language && (await translationOf(previous, code))) throw new Error('Ta treść ma już wersję w tym języku.');
+  const title = (input.title ?? previous?.title ?? '').trim().slice(0, 500);
+  const values: Row = {
+    type, status, title, slug: await uniqueSlug(input.slug !== undefined ? input.slug || title : (previous?.slug ?? title), type, id, parent, code), language: code,
+    parent_id: parent, published_at: published, content: cleanHtml(input.content ?? previous?.content ?? ''), excerpt: (input.excerpt ?? previous?.excerpt ?? '').trim(),
+    author_id: input.author_id ?? previous?.author_id ?? actor ?? null, position: input.position ?? previous?.position ?? 0,
+    featured_id: input.featured_id === undefined ? (previous?.featured_id ?? null) : input.featured_id,
+    comments_open: Number(input.comments_open ?? previous?.comments_open ?? 1), sticky: Number(input.sticky ?? previous?.sticky ?? 0),
+    password: input.password === undefined ? (previous?.password ?? null) : input.password || null,
+    template: input.template === undefined ? (previous?.template ?? null) : input.template || null, updated_at: now(),
+  };
+  const saved = await transaction(async () => {
+    if (previous && definition.supports.includes('revisions')) await addRevision(previous, actor);
+    const postId = id ?? (await insert('posts', { ...values, created_at: now() }));
+    if (id) await update('posts', id, values);
+    else if (input.translates) await link('posts', input.translates, postId, code);
+    for (const [name, value] of Object.entries(input.meta ?? {})) await setMeta(postId, name, value);
+    for (const [name, list] of Object.entries(input.terms ?? {})) if (definition.taxonomies.includes(name)) await setTerms(postId, name, list);
+    if (previous?.status === 'publish' && previous.slug !== values.slug) await setMeta(postId, '_old_slugs', [...new Set([...(await field<string[]>('_old_slugs', postId, [])), previous.slug])]);
+    return (await findPost(postId))!;
+  });
+  await doAction('post.saved', saved, previous);
+  if (saved.status === 'publish' && previous?.status !== 'publish') await doAction('post.published', saved);
+  return saved;
+}
+async function validParent(parent: number | null, id?: number): Promise<number | null> {
+  let node = await findPost(parent);
+  if (!node) return null;
+  for (let hops = 0; node; hops++) {
+    if (node.id === id || hops > 20) return null;
+    node = await findPost(node.parent_id);
+  }
+  return parent;
+}
+
+const KEEP_REVISIONS = 30;
+async function addRevision(post: Post, actor?: number): Promise<void> {
+  await insert('revisions', { post_id: post.id, author_id: actor ?? null, title: post.title, content: post.content, excerpt: post.excerpt, meta: await meta(post.id), created_at: now() });
+  const [limit] = await all('SELECT id FROM {revisions} WHERE post_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?', post.id, KEEP_REVISIONS);
+  if (limit) await run('DELETE FROM {revisions} WHERE post_id = ? AND id <= ?', post.id, limit.id);
+}
+export const revisions = (postId: number): Promise<Row[]> => all('SELECT r.*, u.name AS author FROM {revisions} r LEFT JOIN {users} u ON u.id = r.author_id WHERE r.post_id = ? ORDER BY r.id DESC', postId);
+export async function restoreRevision(postId: number, revisionId: number, actor: number): Promise<Post> {
+  const row = await get('SELECT * FROM {revisions} WHERE id = ? AND post_id = ?', revisionId, postId);
+  if (!row) throw new Error('Nie ma takiej wersji.');
+  return savePost({ title: row.title, content: row.content, excerpt: row.excerpt, meta: json(row.meta, {}) }, postId, actor);
+}
+
+export async function trashPost(id: number): Promise<void> {
+  const post = await findPost(id);
+  if (!post || post.status === 'trash') return;
+  await update('posts', id, { status: 'trash', updated_at: now() });
+  await doAction('post.trashed', post);
+}
+export async function restorePost(id: number): Promise<void> {
+  const post = await findPost(id);
+  if (post?.status === 'trash') await update('posts', id, { status: 'draft', slug: await uniqueSlug(post.slug, post.type, id, post.parent_id, post.language || undefined), updated_at: now() });
+}
+export async function deletePost(id: number): Promise<void> {
+  const post = await findPost(id);
+  if (!post) return;
+  await run('DELETE FROM {posts} WHERE id = ?', id);
+  await doAction('post.deleted', post);
+}
+
+/** Publishes everything whose planned date has passed. */
+export async function publishDue(): Promise<number> {
+  const due = await all<Post>("SELECT * FROM {posts} WHERE status = 'future' AND published_at <= ?", now());
+  for (const post of due) {
+    const { changes } = await run("UPDATE {posts} SET status = 'publish' WHERE id = ? AND status = 'future'", post.id);
+    if (changes) await doAction('post.published', (await findPost(post.id))!);
+  }
+  return due.length;
+}
+
+export interface QueryArgs {
+  type?: string | string[]; status?: Status | Status[]; term?: number; termSlug?: string; taxonomy?: string; author?: number; search?: string; parent?: number | null;
+  ids?: number[]; exclude?: number[]; perPage?: number; page?: number; order?: 'date' | 'title' | 'position' | 'random' | 'updated'; direction?: 'asc' | 'desc'; sticky?: boolean; year?: number; month?: number;
+  /** Defaults to the current language on the public site and to all of them elsewhere; null means all. */
+  language?: string | null;
+}
+export interface QueryResult { posts: Post[]; total: number; pages: number; page: number }
+
+export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
+  const args = await applyFilters('query.args', wanted);
+  const where: string[] = [];
+  const params: Param[] = [];
+  const inList = (column: string, list: (string | number)[], not = ''): void => {
+    where.push(list.length ? `${column} ${not} IN (${list.map(() => '?').join(', ')})` : '1 = 0');
+    params.push(...list);
+  };
+  inList('p.type', [args.type ?? 'post'].flat());
+  inList('p.status', [args.status ?? 'publish'].flat());
+  const term = args.termSlug && args.taxonomy ? ((await get('SELECT id FROM {terms} WHERE taxonomy = ? AND slug = ?', args.taxonomy, args.termSlug))?.id ?? -1) : args.term;
+  if (term) {
+    where.push('p.id IN (WITH RECURSIVE tree AS (SELECT id FROM {terms} WHERE id = ? UNION SELECT t.id FROM {terms} t JOIN tree ON t.parent_id = tree.id) SELECT post_id FROM {term_links} WHERE term_id IN (SELECT id FROM tree))');
+    params.push(term);
+  }
+  if (args.author) { where.push('p.author_id = ?'); params.push(args.author); }
+  if (args.parent !== undefined) { where.push('COALESCE(p.parent_id, 0) = ?'); params.push(args.parent ?? 0); }
+  const code = args.language === undefined ? (args.ids || args.term ? null : siteLanguage()) : args.language;
+  if (code) { const [filter, codes] = inLanguage('p.language', code); where.push(filter); params.push(...codes); }
+  if (args.ids) inList('p.id', args.ids);
+  if (args.exclude?.length) inList('p.id', args.exclude, 'NOT');
+  if (args.year) { where.push('p.published_at LIKE ?'); params.push(`${args.year}-${args.month ? `${String(args.month).padStart(2, '0')}-` : ''}%`); }
+  for (const word of (args.search ?? '').split(/\s+/).filter(Boolean).slice(0, 8)) {
+    const like = `%${word.replace(/[%_!]/g, '!$&')}%`;
+    // A match in the text of a protected entry would reveal it word by word.
+    where.push("(p.title LIKE ? ESCAPE '!' OR (COALESCE(p.password, '') = '' AND (p.content LIKE ? ESCAPE '!' OR p.excerpt LIKE ? ESCAPE '!')))");
+    params.push(like, like, like);
+  }
+  const filter = `FROM {posts} p WHERE ${where.join(' AND ')}`;
+  const perPage = Math.max(1, args.perPage ?? option('posts_per_page'));
+  const page = Math.max(1, args.page ?? 1);
+  const total = await count(`SELECT COUNT(*) ${filter}`, ...params);
+  const direction = args.direction ? args.direction.toUpperCase() : args.order === 'title' || args.order === 'position' ? 'ASC' : 'DESC';
+  const order = {
+    date: `COALESCE(p.published_at, p.created_at) ${direction}`, title: `p.title ${direction}`, position: `p.position ${direction}, p.title`,
+    random: (await dialect()) === 'mysql' ? 'RAND()' : 'RANDOM()', updated: `p.updated_at ${direction}`,
+  }[args.order ?? 'date'];
+  const posts = await all<Post>(`SELECT p.* ${filter} ORDER BY ${args.sticky ? 'p.sticky DESC, ' : ''}${order}, p.id DESC LIMIT ? OFFSET ?`, ...params, perPage, (page - 1) * perPage);
+  return { posts: args.ids && !args.order ? args.ids.flatMap((id) => posts.filter((post) => post.id === id)) : posts, total, pages: Math.ceil(total / perPage), page };
+}
+
+export const findTerm = (id: number): Promise<Term | undefined> => get<Term>('SELECT * FROM {terms} WHERE id = ?', id);
+export async function terms(name: string, code: string | null = siteLanguage()): Promise<Term[]> {
+  const [filter, codes] = code ? inLanguage('t.language', code) : ['1 = 1', []];
+  return all<Term>(`SELECT t.*, (SELECT COUNT(*) FROM {term_links} l JOIN {posts} p ON p.id = l.post_id AND p.status = 'publish' WHERE l.term_id = t.id) AS posts FROM {terms} t WHERE t.taxonomy = ? AND ${filter} ORDER BY t.name`, name, ...codes);
+}
+export const postTerms = (postId: number, name: string): Promise<Term[]> => all<Term>('SELECT t.* FROM {terms} t JOIN {term_links} l ON l.term_id = t.id WHERE l.post_id = ? AND t.taxonomy = ? ORDER BY t.name', postId, name);
+export async function setTerms(postId: number, name: string, list: number[]): Promise<void> {
+  const allowed = new Set((await all('SELECT id FROM {terms} WHERE taxonomy = ?', name)).map((row) => row.id as number));
+  await run('DELETE FROM {term_links} WHERE post_id = ? AND term_id IN (SELECT id FROM {terms} WHERE taxonomy = ?)', postId, name);
+  for (const id of new Set(list)) if (allowed.has(id)) await insert('term_links', { post_id: postId, term_id: id });
+}
+export async function saveTerm(data: { taxonomy: string; name: string; slug?: string; description?: string; parent_id?: number | null; language?: string; translates?: number | null }, id?: number): Promise<number> {
+  if (!taxonomy(data.taxonomy)) throw new Error('Nieznana taksonomia.');
+  if (!data.name.trim()) throw new Error('Podaj nazwę.');
+  const base = slugify(data.slug || data.name) || 'termin';
+  let slug = base;
+  for (let suffix = 2; await get('SELECT 1 AS found FROM {terms} WHERE taxonomy = ? AND slug = ? AND id != ?', data.taxonomy, slug, id ?? 0); suffix++) slug = `${base}-${suffix}`;
+  const code = data.language || (id ? (await findTerm(id))?.language : '') || mainLanguage();
+  const values = { taxonomy: data.taxonomy, name: data.name.trim(), slug, language: code, description: data.description ?? '', parent_id: data.parent_id && data.parent_id !== id ? data.parent_id : null };
+  const previous = id ? ((await findTerm(id)) ?? null) : null;
+  const result = await transaction(async () => {
+    const saved = id ?? (await insert('terms', values));
+    if (id) await update('terms', id, values);
+    if (data.translates !== undefined) {
+      await run('UPDATE {terms} SET translation = NULL WHERE id = ?', saved);
+      if (data.translates && data.translates !== saved) await link('terms', data.translates, saved, code);
+    }
+    return saved;
+  });
+  await doAction('term.saved', (await findTerm(result))!, previous);
+  return result;
+}
+/** Finds terms by name and creates the missing ones, for comma separated tag fields. */
+export async function termIds(name: string, names: string[], code = mainLanguage()): Promise<number[]> {
+  const [filter, codes] = inLanguage('language', code);
+  const ids: number[] = [];
+  for (const item of names.map((value) => value.trim()).filter(Boolean)) {
+    const found = await get(`SELECT id FROM {terms} WHERE taxonomy = ? AND (name = ? OR slug = ?) AND ${filter}`, name, item, slugify(item), ...codes);
+    ids.push(found?.id ?? (await saveTerm({ taxonomy: name, name: item, language: code })));
+  }
+  return ids;
+}
+export async function deleteTerm(id: number): Promise<void> {
+  const term = await findTerm(id);
+  if (!term) return;
+  await run('DELETE FROM {terms} WHERE id = ?', id);
+  await doAction('term.deleted', term);
+}
+
+export const permalink = async (post: Post): Promise<string> => applyFilters('permalink', await address(post), post);
+async function address(post: Post): Promise<string> {
+  const code = post.language || mainLanguage();
+  const front = option('front_page');
+  if (front && post.type === 'page' && (post.id === front || (post.translation && (await translationOf(front, code))?.id === post.id))) return homePath(code);
+  if (post.type === 'page') {
+    const parts = [post.slug];
+    let parent = await findPost(post.parent_id);
+    for (let hops = 0; parent && hops < 20; hops++) { parts.unshift(parent.slug); parent = await findPost(parent.parent_id); }
+    return localPath(`/${parts.join('/')}/`, code);
+  }
+  if (post.type !== 'post') return localPath(`/${baseSlug(contentType(post.type)?.slug || post.type, code)}/${post.slug}/`, code);
+  const pattern = option('permalink');
+  const [year, month, day] = (post.published_at ?? post.created_at).slice(0, 10).split('-');
+  const tags: Record<string, string> = { slug: post.slug, year, month, day, id: String(post.id) };
+  if (pattern.includes('%category%')) tags.category = (await postTerms(post.id, 'category'))[0]?.slug ?? 'bez-kategorii';
+  if (pattern.includes('%author%')) tags.author = (await get('SELECT slug FROM {users} WHERE id = ?', post.author_id))?.slug ?? 'autor';
+  return localPath(pattern.replace(/%(\w+)%/g, (_, tag: string) => tags[tag] ?? ''), code);
+}
+export const termLink = (term: Term): string => localPath(`/${baseSlug(taxonomy(term.taxonomy)?.slug ?? term.taxonomy, term.language || undefined)}/${term.slug}/`, term.language || undefined);
+export const excerpt = (post: Post, words = 34): Promise<string> =>
+  applyFilters('excerpt', post.password ? t('Ta treść jest chroniona hasłem.') : post.excerpt || trimWords(plain(post.content.replace(/\[[^\]]+\]/g, ' ')), words), post);
+export const formatDate = (value: string | null, options?: Intl.DateTimeFormatOptions): string =>
+  value ? new Intl.DateTimeFormat(language(), { timeZone: option('timezone'), ...(options ?? { dateStyle: option('date_format') as 'long' }) }).format(new Date(value)) : '';

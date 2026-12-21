@@ -1,0 +1,9 @@
+---
+import { Content, type TemplateProps } from '@/theme';
+import Base from '../../parts/Base.astro';
+type Props = TemplateProps;
+const { query, context, options, notice } = Astro.props;
+---
+<Base context={context} options={options}>
+  <article class="page-body landing is-page"><Content post={query.post!} notice={notice} /></article>
+</Base>
