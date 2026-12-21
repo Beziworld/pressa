@@ -17,7 +17,9 @@ import { isActive, postBoxes } from '@/core/plugins';
 import { findPost, formatDate, meta, permalink, postTerms, restoreRevision, revisions, savePost, STATUS, termIds, terms, translationOf, translations, trashPost, type PostInput, type Status } from '@/core/posts';
 import { activeTheme, editorStyle, themeOptions } from '@/core/themes';
 import { contentType, taxonomies } from '@/core/types';
-import { listUsers } from '@/core/users';
+import { can, listUsers } from '@/core/users';
+import { isReady } from '@/core/ai';
+import { translateEntry } from '@/core/translate';
 import { icon } from '@/icons';
 
 const user = Astro.locals.user!;
@@ -74,6 +76,11 @@ const { response, notice, values } = await handle(Astro, {
   },
   publish: async (input) => { const saved = await store(input, 'publish'); return { to: `/admin/content/${type.name}/${saved.id}`, text: saved.status === 'publish' ? t('Opublikowano.') : saved.status === 'future' ? t('Zaplanowano publikację.') : t('Przekazano do przeglądu.') }; },
   trash: async () => { if (!post || !canDelete(user, post)) throw new Error('Nie masz prawa usuwać tych treści.'); await trashPost(post.id); return { to: `/admin/content/${type.name}`, text: t('Przeniesiono do kosza.') }; },
+  translate: async (input) => {
+    if (!post || !can(user, 'use_ai')) throw new Error('Nie masz uprawnień do tej operacji.');
+    const { post: version, kept } = await translateEntry(post, String(input.language ?? ''), user);
+    return { to: `/admin/content/${type.name}/${version.id}`, text: `${t('Tłumaczenie jest gotowe jako szkic. Przeczytaj je przed publikacją.')}${kept ? ` ${t('Fragmenty pozostawione w oryginale: {kept}.', { kept })}` : ''}` };
+  },
   restore: async (_, form) => { await restoreRevision(post!.id, Number(form.get('revision')), user.id); return { text: t('Przywrócono wersję.') }; },
 });
 if (Astro.request.headers.get('x-requested-with') === 'pressa-editor') {
@@ -102,6 +109,7 @@ const accent = String(look.accent ?? '#2145d6');
 const editorCss = editorStyle(theme);
 const blocks = await Promise.all(blockTypes().map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), fields: await Promise.all(block.fields.map((field) => ({ ...field, label: t(field.label), help: field.help && t(field.help), options: field.options && Object.fromEntries(Object.entries(field.options).map(([key, label]) => [key, t(label)])) })).map(async (field) => (field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
 const said = notice ?? takeNotice(Astro);
+const machine = isMultilingual() && isReady() && can(user, 'use_ai');
 const live = post?.status === 'publish' || post?.status === 'private' || post?.status === 'future';
 const visual = type.supports.includes('editor');
 ---
@@ -157,6 +165,9 @@ const visual = type.supports.includes('editor');
               : source ? <p>{t('Język')}: <b>{LANGUAGES[code]}</b>. {t('Źródło tłumaczenia:')} <a href={`/admin/content/${type.name}/${source.id}`}>{source.title}</a>. {t('Skopiowaliśmy oryginał, zastąp go tłumaczeniem.')}</p>
                 : <nav class="tabs" aria-label={t('Język nowej treści')}>{siteLanguages().map((item) => <a href={`?language=${item}`} aria-current={item === code ? 'page' : undefined}>{LANGUAGES[item]}</a>)}</nav>}
             {post && <ul class="plain-list">{siteLanguages().filter((item) => item !== code).map((item) => { const version = versions.find((other) => other.language === item); return <li><span>{LANGUAGES[item]}</span>{version ? <a href={`/admin/content/${type.name}/${version.id}`} aria-label={t('Edytuj: {value}', { value: LANGUAGES[item] })}>{t('Edytuj')}</a> : <a href={`/admin/content/${type.name}/new?from=${post.id}&language=${item}`} aria-label={t('Dodaj tłumaczenie: {value}', { value: LANGUAGES[item] })}>{t('Dodaj tłumaczenie')}</a>}</li>; })}</ul>}
+            {machine && post && siteLanguages().some((item) => item !== code && !versions.some((other) => (other.language || mainLanguage()) === item)) && <div class="inline"><select form="machine" name="language" aria-label={t('Język tłumaczenia')}>{siteLanguages().filter((item) => item !== code && !versions.some((other) => (other.language || mainLanguage()) === item)).map((item) => <option value={item}>{LANGUAGES[item]}</option>)}</select><button form="machine" name="_action" value="translate" data-busy data-confirm-text={t('Przetłumaczyć ostatnio zapisaną wersję? Wynik będzie szkicem.')}>{t('Przetłumacz automatycznie')}</button></div>}
+            {machine && source && <div><input form="machine" type="hidden" name="language" value={code} /><button form="machine" name="_action" value="translate" data-busy>{t('Przetłumacz automatycznie')}</button></div>}
+            {!isReady() && can(user, 'manage_options') && <small><a href="/admin/settings/ai">{t('Włącz automatyczne tłumaczenie')}</a></small>}
           </div></details>}
           <details class="ed-section" open><summary>{t('Publikacja')}</summary><div class="fields">
             {publishes && <div><label class="label" for="status">{t('Status')}</label><select id="status" name="status">{(['draft', 'pending', 'publish', 'private'] as Status[]).map((status) => <option value={status} selected={shown.status === status || (status === 'publish' && shown.status === 'future')}>{STATUS[status]}</option>)}</select></div>}
@@ -196,6 +207,7 @@ const visual = type.supports.includes('editor');
       <nav class="ed-path" aria-label={t('Położenie bloku')}></nav>
     </form>
     {history.map((row) => <form method="post" id={`rev-${row.id}`} hidden><input type="hidden" name="_action" value="restore" /><input type="hidden" name="revision" value={row.id} /></form>)}
+    {machine && (post ?? source) && <form method="post" id="machine" action={`/admin/content/${type.name}/${(post ?? source)!.id}`} hidden></form>}
     <script type="application/json" id="block-types" set:html={JSON.stringify(blocks).replace(/</g, '\\u003c')} is:inline></script>
     <Texts /><Picker />
     <script>import '@/admin/client';</script>

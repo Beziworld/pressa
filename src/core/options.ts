@@ -15,7 +15,7 @@ export const DEFAULTS = {
   permalink: '/%slug%/', category_base: 'kategoria', tag_base: 'tag',
   comments_enabled: true, comments_moderation: true, comments_notify: true, comments_close_days: 0, comments_per_hour: 10, comments_blocked: '',
   image_sizes: { thumbnail: 320, medium: 768, large: 1280 } as Record<string, number>, upload_max_mb: 25,
-  activity_days: 90, trash_days: 30, mail_log_days: 30, environment: 'production' as 'production' | 'test', site_url: '', api_rest: true, api_graphql: true, api_mcp: true, auto_update: false, maintenance: false, maintenance_text: '', schedule_off: [] as string[],
+  activity_days: 90, trash_days: 30, mail_log_days: 30, ai_provider: '', ai_key: '', ai_model: '', ai_url: '', ai_limit: 200_000, environment: 'production' as 'production' | 'test', site_url: '', api_rest: true, api_graphql: true, api_mcp: true, auto_update: false, maintenance: false, maintenance_text: '', schedule_off: [] as string[],
   roles: {} as Record<string, Role>,
   registration_open: false, default_role: 'subscriber', two_factor_roles: [] as string[],
   theme: 'one', active_plugins: ['fields', 'seo', 'smtp', 'forms', 'redirects', 'limit-login'] as string[],

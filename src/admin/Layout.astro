@@ -6,6 +6,8 @@ import { canCreate } from '@/core/access';
 import { isTest, option } from '@/core/options';
 import { contentTypes } from '@/core/types';
 import { applyFilters } from '@/core/hooks';
+import { noticesFor } from '@/core/notices';
+import { findPlugin } from '@/core/plugins';
 import { roleLabel } from '@/core/roles';
 import { can } from '@/core/users';
 import { icon } from '@/icons';
@@ -66,6 +68,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
     <main id="main">
       <div class="page-head"><h1>{title}</h1><div class="page-actions"><slot name="actions" /></div></div>
       {message && <p class:list={['notice', message.ok ? 'ok' : 'error']} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+      {noticesFor(user).map((item) => <form method="post" action="/admin/api/notice" class={`notice from-plugin ${item.type}`} role="status"><input type="hidden" name="plugin" value={item.plugin} /><span><b>{t(findPlugin(item.plugin)?.name ?? item.plugin)}:</b> {item.text} {item.url && <a href={item.url}>{item.label}</a>}</span><button class="plain icon-only" aria-label={t('Zamknij komunikat: {name}', { name: t(findPlugin(item.plugin)?.name ?? item.plugin) })} set:html={icon('close', 16)} /></form>)}
       <slot />
     </main>
     <dialog id="palette" class="palette" aria-label={t('Szukaj')}><input type="search" placeholder={t('Szukaj treści i ekranów')} aria-label={t('Szukaj treści i ekranów')} /><div></div></dialog>

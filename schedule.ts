@@ -1,5 +1,6 @@
 import { pruneActivity } from '@/core/activity';
 import { publishDue } from '@/core/posts';
+import { pruneUsage } from '@/core/ai';
 import { pruneMail, retryMail } from '@/core/mail';
 import { schedule } from '@/core/schedule';
 import { pruneTrash } from '@/core/trash';
@@ -19,3 +20,4 @@ schedule.call('access', 'Usuwanie wygasłych sesji i linków', pruneAccess).hour
 schedule.call('mail', 'Ponawianie nieudanych wiadomości', retryMail).everyMinutes(5);
 schedule.call('mail-log', 'Porządkowanie dziennika poczty', pruneMail).dailyAt('03:25');
 schedule.call('trash', 'Opróżnianie kosza', pruneTrash).dailyAt('03:35');
+schedule.call('ai-usage', 'Porządkowanie dziennika tłumaczeń', pruneUsage).monthlyOn(1, '03:45');

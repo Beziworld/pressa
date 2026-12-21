@@ -6,7 +6,7 @@ A content management system built on [Astro](https://astro.build). It gives an e
 
 ## What is in the core
 
-- **Editor** with blocks, columns, patterns, tables, revisions, scheduled posts, password protection and preview.
+- **Editor** with blocks, a Markdown mode, columns, patterns, tables, revisions, scheduled posts, password protection and preview.
 - **Content types, taxonomies and custom fields** defined in the panel, with repeaters, flexible layouts and conditional fields.
 - **Themes** with a live customizer, child themes, page templates, menus and widget areas.
 - **Plugins** with typed actions and filters, blocks, shortcodes, widgets, screens, routes and tasks.
@@ -17,6 +17,7 @@ A content management system built on [Astro](https://astro.build). It gives an e
 - **Schedule** with every periodic task in one file.
 - **Backups, updates** and a command line tool.
 - **Test copies and settings as files**: clone a site, keep its setup in git, and bring entries back to the live site without touching comments, form entries or accounts.
+- **Automatic translation** with Claude or an OpenAI compatible service, with a monthly limit and always as a draft.
 - **Mail log** with retries and a check of SPF, DKIM and DMARC.
 - **Folders** in the media library, a trash that empties itself, and protection against spam without outside services.
 - **SQLite, MariaDB, MySQL or PostgreSQL.**

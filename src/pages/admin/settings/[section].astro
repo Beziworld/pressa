@@ -2,11 +2,12 @@
 import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
+import { DEFAULT_MODEL, listUsage, PROVIDERS, usedCharacters } from '@/core/ai';
 import { missing, readFields, type Field } from '@/core/fields';
 import { all } from '@/core/db';
-import { LANGUAGES, t } from '@/core/i18n';
+import { language, LANGUAGES, t } from '@/core/i18n';
 import { option, setOption } from '@/core/options';
-import { labelLanguage } from '@/core/posts';
+import { formatDate, labelLanguage } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { isSensitive, outranks, roles as allRoles } from '@/core/roles';
 import { can } from '@/core/users';
@@ -59,6 +60,13 @@ const sections: Record<string, { title: string; fields: Field[] }> = {
   mail: { title: t('Poczta'), fields: [
     { name: 'mail_log_days', label: t('Przechowuj dziennik poczty (dni)'), type: 'number', min: 1, max: 365, default: 30, help: t('Dziennik ma treść powiadomień, ale nigdy treści wiadomości z odnośnikami do logowania.') },
   ] },
+  ai: { title: t('Tłumaczenie AI'), fields: [
+    { name: 'ai_provider', label: t('Usługa'), type: 'select', options: { '': t('Wyłączone'), ...PROVIDERS }, help: t('Teksty wysyłamy do wybranej usługi dopiero wtedy, gdy ktoś naciśnie przycisk tłumaczenia. Wynik jest zawsze szkicem.') },
+    { name: 'ai_key', label: t('Klucz API'), type: 'secret', help: t('Zapisane w postaci zaszyfrowanej. Puste: bez zmian.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
+    { name: 'ai_model', label: t('Model'), type: 'text', help: t('Puste przy Claude: {model}. Tańszy i szybszy jest claude-haiku-5-5. Przy OpenAI wpisz nazwę modelu.', { model: DEFAULT_MODEL }), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
+    { name: 'ai_url', label: t('Adres API'), type: 'url', help: t('Puste: adres wybranej usługi. Podaj własny dla serwera zgodnego z OpenAI, na przykład http://127.0.0.1:11434/v1.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
+    { name: 'ai_limit', label: t('Miesięczny limit znaków'), type: 'number', min: 0, max: 100_000_000, default: 200_000, help: t('Liczymy znaki tekstu źródłowego. Po przekroczeniu tłumaczenie czeka do następnego miesiąca. 0: bez limitu.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
+  ] },
   media: { title: t('Media'), fields: [
     { name: 'image_sizes', label: t('Szerokości obrazów w pikselach'), type: 'group', fields: [{ name: 'thumbnail', label: t('Miniatura'), type: 'number', min: 50, max: 4000, default: 320 }, { name: 'medium', label: t('Średni'), type: 'number', min: 50, max: 4000, default: 768 }, { name: 'large', label: t('Duży'), type: 'number', min: 50, max: 4000, default: 1280 }] },
     { name: 'upload_max_mb', label: t('Największy plik (MB)'), type: 'number', min: 1, max: 1024, default: 25 },
@@ -73,7 +81,10 @@ const section = sections[key];
 if (!section) return Astro.redirect('/admin/settings/general');
 const { response, notice, values } = await handle(Astro, {
   save: async (input) => {
-    const data = readFields(section.fields, input);
+    // Fields for secrets come back empty when they are left alone.
+    const current = Object.fromEntries(section.fields.map((field) => [field.name, option(field.name, '')]));
+    const data = readFields(section.fields, input, current);
+    if (key === 'ai' && data.ai_provider === 'openai' && !data.ai_model) throw new Error('Wpisz nazwę modelu.');
     const empty = missing(section.fields, data);
     if (empty.length) throw new Error(t('Uzupełnij: {empty}.', { empty: empty.join(', ') }));
     if (typeof data.site_url === 'string') {
@@ -100,9 +111,12 @@ const { response, notice, values } = await handle(Astro, {
   },
 });
 if (response) return response;
+const usage = key === 'ai' ? await listUsage() : [];
+const used = key === 'ai' ? await usedCharacters() : 0;
 const shown = values ? readFields(section.fields, values) : Object.fromEntries(section.fields.map((field) => [field.name, option(field.name as 'site_title')]));
 ---
 <Layout title={t('Ustawienia')} notice={notice}>
   <nav class="tabs" aria-label={t('Sekcje ustawień')} style="margin-bottom:16px">{Object.entries(sections).map(([name, item]) => <a href={`/admin/settings/${name}`} aria-current={name === key ? 'page' : undefined}>{item.title}</a>)}</nav>
   <form method="post" class="panel" data-guard><Fields fields={section.fields} values={shown} rows /><div class="form-foot"><button class="primary">{t('Zapisz ustawienia')}</button></div></form>
+  {usage.length > 0 && <section style="margin-top:20px"><div class="filters"><h2>{t('Zużycie')}</h2><span class="muted">{t('W tym miesiącu: {used} znaków', { used: used.toLocaleString(language()) })}</span></div><div class="table-wrap"><table class="list"><thead><tr><th>{t('Treść')}</th><th>{t('Język')}</th><th>{t('Znaki')}</th><th>{t('Tokeny')}</th><th>{t('Kto')}</th><th>{t('Data')}</th></tr></thead><tbody>{usage.map((row) => <tr><td>{row.subject}<br /><small>{row.model}</small></td><td>{LANGUAGES[row.language] ?? row.language}</td><td class="num">{row.characters.toLocaleString(language())}</td><td class="num">{row.input_tokens.toLocaleString(language())} + {row.output_tokens.toLocaleString(language())}</td><td>{row.name}</td><td class="num">{formatDate(row.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>)}</tbody></table></div></section>}
 </Layout>

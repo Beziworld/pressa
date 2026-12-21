@@ -102,6 +102,12 @@ textarea.code { font: 13px/1.6 ui-monospace, 'Cascadia Code', Consolas, monospac
 .notes { margin: 0 0 16px; padding: 14px 16px; overflow: auto; max-height: 420px; white-space: pre-wrap; font-size: 13px; background: var(--sunken, var(--accent-soft)); border-radius: var(--radius); }
 .notice.ok { background: var(--good-soft); color: var(--good); }
 .notice.error { background: var(--bad-soft); color: var(--bad); }
+.notice.warning { background: var(--warn-soft); color: var(--warn); }
+.notice.info { background: var(--accent-soft); color: var(--accent-deep); }
+.notice.success { background: var(--good-soft); color: var(--good); }
+.from-plugin { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 6px; }
+.from-plugin a { color: inherit; }
+.from-plugin button { flex: none; color: inherit; }
 .notice.floating { position: fixed; right: 22px; bottom: 22px; z-index: 70; max-width: min(420px, calc(100vw - 44px)); margin: 0; box-shadow: var(--lift); }
 
 /* Surfaces */

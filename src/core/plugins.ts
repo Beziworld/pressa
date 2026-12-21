@@ -4,6 +4,7 @@ import { readFields, withDefaults, type Field } from './fields.ts';
 import { addAction, addFilter, applyFilters, doAction, removeAction, removeFilter, removeOwner, type Actions, type Filters } from './hooks.ts';
 import type { Post } from './posts.ts';
 import { addStrings, ownFields, removeStrings } from './i18n.ts';
+import { setNotice, type PluginNotice } from './notices.ts';
 import { option, setOption } from './options.ts';
 import { addTask, removeTasks, type Task } from './schedule.ts';
 import { registerTool, removeTools, type Tool } from './mcp.ts';
@@ -60,6 +61,8 @@ export interface PluginApi {
   addStrings: (source: () => string[]) => void;
   /** A permission of the plugin, offered on the role screen. */
   addCapability: (item: CapabilityInfo) => void;
+  /** A short plain message for the people who manage plugins, closed for good by each of them. Null removes it. */
+  notice: (notice: PluginNotice | null) => void;
   /** A periodic task; the frequency is set on the result, as in `api.schedule('prune', 'Porządki', run).dailyAt('03:00')`. */
   schedule: (name: string, label: string, run: () => unknown) => Task;
   records: {
@@ -122,6 +125,7 @@ export function apiFor(slug: string): PluginApi {
     addPostAction: (action) => void registry().postActions.set(`${slug}/${action.name}`, action),
     addStrings: (source) => addStrings(slug, source),
     addCapability: (item) => registerCapability(item, slug),
+    notice: (notice) => setNotice(slug, notice),
     schedule: (name, label, run) => addTask(name, label, run, slug),
     records: {
       add: (kind, data, ref = '') => insert('plugin_records', { plugin: slug, kind, ref: ref.slice(0, 190), data: JSON.stringify(data), created_at: now() }),
@@ -147,6 +151,7 @@ export function stopPlugin(slug: string): void {
   removeTasks(slug);
   removeStrings(slug);
   removeTools(slug);
+  setNotice(slug, null);
   const { screens: screenMap, routes, postActions: actions, started } = registry();
   for (const map of [screenMap, routes, actions] as Map<string, unknown>[]) for (const key of map.keys()) if (key.startsWith(`${slug}/`)) map.delete(key);
   registry().boxes = registry().boxes.filter((box) => box.owner !== slug);

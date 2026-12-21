@@ -1,4 +1,4 @@
-import { Extension, mergeAttributes, Node, type NodeViewRendererProps } from '@tiptap/core';
+import { Extension, Mark, mergeAttributes, Node, type NodeViewRendererProps } from '@tiptap/core';
 import { icon } from '@/icons';
 import { at } from '../base';
 
@@ -37,6 +37,14 @@ export const BlockStyles = Extension.create({
       },
     }];
   },
+});
+
+/** Colour of a part of a text. It uses the classes of the block colours, so a theme decides what they look like. */
+export const TextColor = Mark.create({
+  name: 'textColor',
+  addAttributes: () => ({ ink: { default: null, parseHTML: (element: HTMLElement) => STYLES.ink.values.find((value) => element.classList.contains(`ink-${value}`)) ?? null, renderHTML: (attributes) => (attributes.ink ? { class: `ink-${attributes.ink}` } : {}) } }),
+  parseHTML: () => [{ tag: 'span', getAttrs: (element) => (STYLES.ink.values.some((value) => (element as HTMLElement).classList.contains(`ink-${value}`)) ? null : false) }],
+  renderHTML: ({ HTMLAttributes }) => ['span', HTMLAttributes, 0],
 });
 
 const media = (element: HTMLElement): HTMLImageElement | null => (element instanceof HTMLImageElement ? element : element.querySelector(':scope > img, :scope > a > img'));

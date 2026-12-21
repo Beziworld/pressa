@@ -184,7 +184,7 @@ const onEdit = (event: Event): void => {
 };
 document.addEventListener('input', onEdit);
 document.addEventListener('change', onEdit);
-document.addEventListener('submit', () => { dirty = false; });
+document.addEventListener('submit', (event) => { dirty = false; const button = event.submitter; if (button && 'busy' in (button as HTMLElement).dataset) button.classList.add('busy'); });
 window.addEventListener('beforeunload', (event) => { if (dirty && $('form[data-guard]')) event.preventDefault(); });
 
 /** Rows are dragged by the handle only, so text inside them can still be selected. */

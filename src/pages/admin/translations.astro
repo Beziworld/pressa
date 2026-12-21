@@ -3,6 +3,8 @@ import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { isLanguage, LANGUAGES, mainLanguage, ownStrings, PANEL, saveStrings, siteLanguages, t } from '@/core/i18n';
 import { AREAS, texts, type Area } from '@/core/strings';
+import { isReady } from '@/core/ai';
+import { proposeTexts } from '@/core/translate';
 import { can } from '@/core/users';
 
 const user = Astro.locals.user!;
@@ -11,7 +13,14 @@ const { searchParams } = Astro.url;
 const codes = [...new Set([...siteLanguages(), ...PANEL])];
 const code = codes.includes(searchParams.get('language') ?? '') ? searchParams.get('language')! : (siteLanguages()[1] ?? mainLanguage());
 
+let proposals: Record<string, string> | null = null;
+const PER_PAGE = 40;
 const { response, notice } = await handle(Astro, {
+  propose: async (_, form) => {
+    if (!can(user, 'use_ai')) throw new Error('Nie masz uprawnień do tej operacji.');
+    const wanted = new Set(form.getAll('missing').map(String));
+    proposals = await proposeTexts((await texts(code)).filter((item) => wanted.has(item.source) && !item.value), code, user, t('Tłumaczenia'));
+  },
   save: async (_, form) => {
     const sources = form.getAll('source').map(String);
     const values = form.getAll('text').map(String);
@@ -32,7 +41,8 @@ const { response, notice } = await handle(Astro, {
     return { text: t('Wczytane tłumaczenia: {length}.', { length: entries.length }) };
   },
 });
-if (response) return response;
+if (response && !proposals) return response;
+const ready: Record<string, string> = proposals ?? {};
 
 const all = await texts(code);
 if (searchParams.has('export') && isLanguage(code)) return new Response(JSON.stringify(Object.fromEntries(all.map((item) => [item.source, item.value])), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="pressa-${code}.json"` } });
@@ -43,31 +53,34 @@ const search = (searchParams.get('q') ?? '').trim();
 const inArea = all.filter((item) => item.area === area);
 const needle = search.toLowerCase();
 const found = (search ? all : inArea).filter((item) => (show === 'missing' ? !item.value : show === 'changed' ? item.changed : true) && (!needle || item.source.toLowerCase().includes(needle) || item.value.toLowerCase().includes(needle)));
-const PER_PAGE = 40;
 const pages = Math.max(1, Math.ceil(found.length / PER_PAGE));
 const page = Math.min(pages, Math.max(1, Number(searchParams.get('page')) || 1));
 const rows = found.slice((page - 1) * PER_PAGE, page * PER_PAGE);
 const link = (values: Record<string, string | number>) => `?${new URLSearchParams(Object.entries({ language: code, area: area ?? '', show, q: search, ...values }).filter(([, value]) => value !== '').map(([key, value]) => [key, String(value)]))}`;
+const empty = rows.filter((item) => !item.value && !ready[item.source]);
+const machine = isReady() && can(user, 'use_ai');
 const done = (list: typeof all) => list.filter((item) => item.value).length;
 ---
 <Layout title={t('Tłumaczenia')} notice={notice}>
   <Fragment slot="actions"><a class="button" href={link({ export: 1 })} download>{t('Pobierz JSON')}</a></Fragment>
   <nav class="tabs" aria-label={t('Język')} style="margin-bottom:14px">{codes.map((item) => <a href={link({ language: item, page: '' })} aria-current={item === code ? 'page' : undefined}>{LANGUAGES[item]}</a>)}</nav>
   <div class="filters">
-    <nav class="tabs" aria-label={t('Teksty')}>{areas.map((item) => { const list = all.filter((entry) => entry.area === item); return <a href={link({ area: item, page: '', q: '' })} aria-current={!search && item === area ? 'page' : undefined}>{AREAS[item]} <small>{done(list)} z {list.length}</small></a>; })}</nav>
+    <nav class="tabs" aria-label={t('Teksty')}>{areas.map((item) => { const list = all.filter((entry) => entry.area === item); return <a href={link({ area: item, page: '', q: '' })} aria-current={!search && item === area ? 'page' : undefined}>{AREAS[item]} <small>{t('{done} z {all}', { done: done(list), all: list.length })}</small></a>; })}</nav>
     <form class="inline"><input type="hidden" name="language" value={code} /><input type="hidden" name="area" value={area} /><select name="show" aria-label={t('Pokaż')}><option value="">{t('Wszystkie')}</option><option value="missing" selected={show === 'missing'}>{t('Bez tłumaczenia')}</option><option value="changed" selected={show === 'changed'}>{t('Zmienione przez Ciebie')}</option></select><input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Filtruj')}</button></form>
   </div>
+  {proposals && <p class="notice ok">{t('Propozycje tłumaczeń: {count}. Przeczytaj je i zapisz, dopiero wtedy zaczną obowiązywać.', { count: Object.keys(ready).length })}</p>}
+  {machine && empty.length > 0 && <form method="post" id="propose">{empty.map((item) => <input type="hidden" name="missing" value={item.source} />)}</form>}
   {rows.length ? (
     <form method="post" data-guard>
       <div class="table-wrap"><table class="list strings"><thead><tr><th>{t('Tekst źródłowy')}</th><th>{LANGUAGES[code]}</th></tr></thead><tbody>
         {rows.map((item, index) => (
           <tr>
             <td><label for={`s-${index}`}>{item.source}</label>{item.changed && item.shipped && item.shipped !== item.value && <small>{t('Domyślnie: {shipped}', { shipped: item.shipped })}</small>}</td>
-            <td><input type="hidden" name="source" value={item.source} /><textarea id={`s-${index}`} name="text" rows={item.source.length > 90 ? 3 : 1} lang={code} placeholder={code === mainLanguage() ? undefined : t('Bez tłumaczenia pokażemy tekst źródłowy')}>{item.value}</textarea></td>
+            <td><input type="hidden" name="source" value={item.source} /><textarea id={`s-${index}`} name="text" rows={item.source.length > 90 ? 3 : 1} lang={code} placeholder={code === mainLanguage() ? undefined : t('Bez tłumaczenia pokażemy tekst źródłowy')} class:list={{ proposed: !!ready[item.source] }}>{item.value || ready[item.source]}</textarea></td>
           </tr>
         ))}
       </tbody></table></div>
-      <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz tłumaczenia')}</button><span class="muted">{t('Fragmenty w klamrach zostaw bez zmian. Puste pole przywraca tekst domyślny.')}</span></div>
+      <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz tłumaczenia')}</button>{machine && empty.length > 0 && <button form="propose" name="_action" value="propose" data-busy>{t('Przetłumacz brakujące na tej stronie ({count})', { count: empty.length })}</button>}<span class="muted">{t('Fragmenty w klamrach zostaw bez zmian. Puste pole przywraca tekst domyślny.')}</span></div>
     </form>
   ) : <div class="panel empty">{t('Nic nie pasuje do tych filtrów.')}</div>}
   {pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link({ page: page - 1 })}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages })}</span>{page < pages && <a href={link({ page: page + 1 })}>{t('Następna')}</a>}</nav>}
@@ -76,5 +89,6 @@ const done = (list: typeof all) => list.filter((item) => item.value).length;
 <style is:global>
   .strings td { width: 50%; vertical-align: top; }
   .strings td small { display: block; }
+  .strings textarea.proposed { border-color: var(--accent); background: var(--accent-soft); }
   .strings textarea { field-sizing: content; min-height: 38px; }
 </style>

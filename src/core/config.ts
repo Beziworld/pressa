@@ -13,7 +13,7 @@ import { widgetType } from './widgets.ts';
 /** These have files of their own. */
 const ELSEWHERE = ['roles', 'theme', 'active_plugins', 'menu_locations', 'widgets', 'content_types', 'taxonomies'];
 /** These describe one installation, not the site, so a test copy cannot pass them to the live one. */
-const LOCAL = ['site_url', 'admin_email', 'environment', 'discourage_search', 'maintenance', 'maintenance_text'];
+const LOCAL = ['site_url', 'admin_email', 'environment', 'discourage_search', 'maintenance', 'maintenance_text', 'ai_key'];
 export const PORTABLE_OPTIONS = Object.keys(DEFAULTS).filter((name) => !ELSEWHERE.includes(name) && !LOCAL.includes(name)).sort();
 const REFS: Record<string, 'post' | 'media'> = { front_page: 'post', posts_page: 'post', site_icon: 'media' };
 

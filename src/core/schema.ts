@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage'];
 
 /**
  * Schema steps for a dialect; every step is applied once. Append new steps at the end.
@@ -86,6 +86,10 @@ export function schema(dialect: Dialect): string[][] {
       "DELETE FROM {plugin_records} WHERE plugin = 'smtp' AND kind = 'mail'",
       // The moment these comments went to the trash is unknown, so their time starts now.
       `UPDATE {comments} SET trashed_at = '${new Date().toISOString()}' WHERE status = 'trash'`,
+    ],
+    [
+      table('ai_usage', [`id ${id}`, `user_id ${ref} NULL`, `name ${short} NOT NULL`, `subject ${short} NOT NULL`, `language ${mysql ? 'VARCHAR(12)' : 'TEXT'} NOT NULL`, `model ${short} NOT NULL`, `characters ${ref} NOT NULL`, `input_tokens ${ref} NOT NULL`, `output_tokens ${ref} NOT NULL`, `created_at ${date} NOT NULL`]),
+      index('ai_usage_time', 'ai_usage', 'created_at'),
     ],
   ];
 }

@@ -10,7 +10,7 @@ import StarterKit from '@tiptap/starter-kit';
 import type { Field } from '@/core/fields';
 import { icon } from '@/icons';
 import { CATALOG, CATEGORIES, PARTS, PATTERNS, type BlockInfo } from './catalog';
-import { BlockStyles, blockNodes, BLOCKS, embedSource, type Tools as NodeTools } from './nodes';
+import { BlockStyles, blockNodes, TextColor, BLOCKS, embedSource, type Tools as NodeTools } from './nodes';
 
 interface DynamicBlock { name: string; label: string; icon: string; category: string; description?: string; keywords?: string; fields: Field[] }
 interface Tools extends Omit<NodeTools, 'preview' | 'describe'> { touch: () => void; toast: (text: string, ok?: boolean) => void }
@@ -77,7 +77,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
   const editor = new Editor({
     element: mount,
     extensions: [
-      StarterKit.configure({ link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, highlight, ...blockNodes({ ...tools, preview, describe }),
+      StarterKit.configure({ link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, highlight, ...blockNodes({ ...tools, preview, describe }),
       Placeholder.configure({
         includeChildren: true, showOnlyCurrent: false,
         placeholder: ({ node, hasAnchor }) => (({ heading: t('Nagłówek'), detailsSummary: t('Pytanie'), button: t('Tekst przycisku'), codeBlock: t('Wklej kod') }) as Record<string, string>)[node.type.name]
@@ -282,7 +282,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     if (['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'table', 'image'].includes(name) && !(editor.state.selection instanceof NodeSelection)) {
       const link = tool('link', t('Odnośnik (Ctrl+K)'), () => editLink(link), editor.isActive('link'));
       link.dataset.link = '';
-      parts.push(divider(), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('strike', t('Przekreślenie'), 'strike'), mark('code', t('Kod w tekście'), 'code'), link);
+      parts.push(divider(), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), mark('strike', t('Przekreślenie'), 'strike'), mark('code', t('Kod w tekście'), 'code'), link);
     }
     const swap = (kindOf: string): HTMLButtonElement => h('button', { type: 'button', className: 'tool text', onclick: async () => { const [item] = await tools.pickMedia(kindOf); if (item?.url) set({ src: item.url, alt: item.label }); } }, node.attrs.src ? t('Zmień') : 'Wybierz obraz');
     if (['image', 'cover', 'mediaText'].includes(name)) parts.push(divider(), swap('image/'));
@@ -323,6 +323,31 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     bar.style.left = `${Math.max(8, Math.min(box.left - base.left, base.width - bar.offsetWidth - 8))}px`;
     adder.style.top = `${box.bottom - base.top + 6}px`;
     adder.style.left = `${box.left - base.left + box.width / 2 - 14}px`;
+  }
+
+  /* Formatting of a selected text, right under it */
+  const INKS = { '': t('Domyślny'), muted: t('Stonowany'), accent: t('Główny'), light: t('Biały'), dark: t('Ciemny') };
+  const bubble = h('div', { className: 'ed-bar ed-bubble', role: 'toolbar', 'aria-label': t('Formatowanie zaznaczenia'), hidden: true });
+  $('.ed-stage').append(bubble);
+  bubble.addEventListener('mousedown', (event) => event.preventDefault());
+  let pointing = false;
+  mount.addEventListener('pointerdown', () => { pointing = true; });
+  document.addEventListener('pointerup', () => { if (pointing) { pointing = false; refresh(); } });
+  function drawBubble(): void {
+    const { selection } = editor.state;
+    const formats = selection instanceof TextSelection && !selection.empty && selection.$from.parent.inlineContent && selection.$from.parent.type.spec.marks !== '';
+    const keep = !popup.hidden && !!anchor && bubble.contains(anchor);
+    bubble.hidden = !formats || pointing || mount.hidden || !(editor.isFocused || keep || bubble.contains(document.activeElement));
+    if (bubble.hidden || keep) return;
+    const current = editor.getAttributes('textColor').ink ?? '';
+    const color = h('button', { type: 'button', className: 'tool', icon: 'theme', 'aria-label': t('Kolor tekstu'), 'data-tip': t('Kolor tekstu'), 'aria-pressed': String(!!current), onclick: () => openMenu(color, [h('div', { className: 'swatches', role: 'group', 'aria-label': t('Kolor tekstu') }, ...Object.entries(INKS).map(([key, title]) => h('button', { type: 'button', className: `swatch s-${key || 'none'}`, 'aria-label': title, 'data-tip': title, 'aria-pressed': String(current === key), onclick: () => { closeMenu(); const chain = editor.chain().focus(); if (key) chain.setMark('textColor', { ink: key }).run(); else chain.unsetMark('textColor').run(); } })))]) });
+    const link = tool('link', t('Odnośnik (Ctrl+K)'), () => editLink(link), editor.isActive('link'));
+    bubble.replaceChildren(mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), link, color, tool('clear', t('Wyczyść formatowanie'), () => editor.chain().focus().unsetAllMarks().run()));
+    const base = $('.ed-stage').getBoundingClientRect();
+    const start = editor.view.coordsAtPos(selection.from);
+    const end = editor.view.coordsAtPos(selection.to);
+    bubble.style.top = `${end.bottom - base.top + 10}px`;
+    bubble.style.left = `${Math.max(8, Math.min((start.top === end.top ? (start.left + end.left) / 2 : end.left) - base.left - bubble.offsetWidth / 2, base.width - bubble.offsetWidth - 8))}px`;
   }
 
   /* Settings of the current block */
@@ -462,6 +487,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       const unit = path.at(-1);
       if (unit) drawBar(unit);
       place();
+      drawBubble();
       drawSide(unit);
       if (mode === 'outline') drawLeft();
       slash.refresh();
@@ -471,23 +497,44 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     });
   };
   editor.on('transaction', refresh);
+  editor.on('blur', refresh);
   scroller.addEventListener('scroll', place, { passive: true });
   new ResizeObserver(place).observe($('.canvas'));
   editor.on('focus', () => { document.querySelector<HTMLButtonElement>('[data-tab=block]')?.click(); });
 
-  const toggleSource = (): void => {
-    const visual = area.hidden;
-    if (!visual) editor.commands.setContent(area.value);
-    area.hidden = !visual;
-    mount.hidden = visual;
-    area.rows = Math.max(18, area.value.split('\n').length + 4);
-    place();
-  };
+  /* Writing in plain text: HTML, or Markdown for those who do not want blocks */
+  type Mode = 'visual' | 'html' | 'markdown';
+  const REMEMBERED = 'pressa:editor';
+  const notes = h('textarea', { className: 'ed-markdown', hidden: true, spellcheck: true, 'aria-label': t('Treść w Markdown'), placeholder: t('Pisz zwykłym tekstem. ## nagłówek, - lista, **pogrubienie**, [odnośnik](adres).') });
+  area.after(notes);
+  let writing: Mode = 'visual';
+  let converter: typeof import('./markdown') | null = null;
+  notes.addEventListener('input', () => { area.value = converter!.fromMarkdown(notes.value); tools.touch(); });
+  const remember = (mode: Mode): void => { try { localStorage.setItem(REMEMBERED, mode); } catch { /* storage is disabled */ } };
+  async function write(mode: Mode): Promise<void> {
+    if (mode === 'markdown') converter ??= await import('./markdown');
+    // Going through the editor brings the HTML of the other modes to one form.
+    if (writing !== 'visual') { editor.commands.setContent(area.value); }
+    writing = mode;
+    mount.hidden = mode !== 'visual';
+    area.hidden = mode !== 'html';
+    notes.hidden = mode !== 'markdown';
+    if (mode === 'html') area.rows = Math.max(18, area.value.split('\n').length + 4);
+    if (mode === 'markdown') { notes.value = converter!.toMarkdown(output()); notes.rows = Math.max(18, notes.value.split('\n').length + 4); }
+    remember(mode === 'markdown' ? mode : 'visual');
+    refresh();
+  }
+  const KEYS: [string, string][] = [
+    ['/', t('lista bloków')], ['## ', t('nagłówek, tyle znaków #, jaki poziom')], ['- ', t('lista punktowana')], ['1. ', t('lista numerowana')], ['> ', t('cytat')], ['``` ', t('blok kodu')], ['--- ', t('linia')], ['**x**', t('pogrubienie')], ['*x*', t('kursywa')], ['~~x~~', t('przekreślenie')], ['`x`', t('kod w tekście')],
+    ['Ctrl+B', t('pogrubienie')], ['Ctrl+I', t('kursywa')], ['Ctrl+U', t('podkreślenie')], ['Ctrl+K', t('odnośnik')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Alt+Shift+↑ ↓', t('przesunięcie bloku')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
+  ];
+  const help = h('dialog', { className: 'ed-help', 'aria-label': t('Skróty i znaki') }, h('h2', {}, t('Skróty i znaki')), h('dl', {}, ...KEYS.map(([keys, label]) => h('div', {}, h('dt', {}, h('kbd', {}, keys)), h('dd', {}, label)))), h('button', { type: 'button', className: 'primary', onclick: () => help.close() }, t('Zamknij')));
+  document.body.append(help);
   const commands: Record<string, (button: HTMLElement) => void> = {
     undo: () => editor.chain().focus().undo().run(), redo: () => editor.chain().focus().redo().run(),
     more: (button) => openMenu(button, [
-      entry('html', area.hidden ? t('Edytor kodu') : 'Edytor wizualny', toggleSource), entry('copy', t('Kopiuj całą treść'), () => { void navigator.clipboard.writeText(output()).then(() => tools.toast('Skopiowano treść.', true)); }),
-      h('p', { className: 'ed-keys' }, t('Ctrl+S zapisuje. Ctrl+K dodaje odnośnik. Alt+Shift+strzałki przesuwają blok. Znak / otwiera listę bloków.')),
+      ...([['visual', 'blocks', t('Edytor wizualny')], ['markdown', 'markdown', t('Zwykły tekst (Markdown)')], ['html', 'html', t('Edytor kodu')]] as const).filter(([mode]) => mode !== writing).map(([mode, picture, label]) => entry(picture, label, () => void write(mode))), entry('copy', t('Kopiuj całą treść'), () => { void navigator.clipboard.writeText(writing === 'visual' ? output() : writing === 'html' ? area.value : notes.value).then(() => tools.toast(t('Skopiowano treść.'), true)); }),
+      entry('question', t('Skróty i znaki'), () => help.showModal()),
     ]),
   };
   document.addEventListener('click', (event) => {
@@ -501,8 +548,9 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
   }, true);
   $<HTMLElement>('.canvas').addEventListener('click', (event) => { if (event.target === event.currentTarget) editor.commands.focus('end'); });
   $<HTMLTextAreaElement>('#post-title').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); editor.commands.setTextSelection(1); editor.view.focus(); } });
-  area.addEventListener('pressa:load', () => editor.commands.setContent(area.value));
+  area.addEventListener('pressa:load', () => { editor.commands.setContent(area.value); if (writing === 'markdown') notes.value = converter!.toMarkdown(output()); });
   area.addEventListener('input', tools.touch);
   area.hidden = true;
   refresh();
+  if (localStorage.getItem(REMEMBERED) === 'markdown') void write('markdown');
 }

@@ -6,11 +6,11 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import { tarEntries, tarFile } from './archive.ts';
 import { blockTypes, decode } from './blocks.ts';
 import { all, dataDir, get, insert, now, run, transaction, update } from './db.ts';
-import { groupsFor, type Field } from './fields.ts';
+import { entryFields } from './entry-fields.ts';
+import type { Field } from './fields.ts';
 import { mainLanguage, siteLanguages, t } from './i18n.ts';
 import { storeFile, type Media } from './media.ts';
 import { option } from './options.ts';
-import { isActive, postBoxes } from './plugins.ts';
 import { field, link, meta, savePost, saveTerm, setMeta, STATUS, type Post, type Status, type Term } from './posts.ts';
 import { idOf, pack, refOf, unpack, type Ref } from './references.ts';
 import { siteUrl } from './render.ts';
@@ -33,10 +33,6 @@ interface PostData {
 /** `since` is the moment this copy was made from another site; later changes there count as made in both places. */
 export interface Package { format: number; created: string; site: string; since: string; terms: TermData[]; media: MediaData[]; posts: PostData[] }
 
-async function fieldsOf(type: string, id: number, template: string): Promise<Field[]> {
-  const groups = isActive('fields') ? await groupsFor({ type, page: String(id), template }) : [];
-  return [...groups, ...postBoxes(type, template)].flatMap((box) => box.fields);
-}
 async function replaceAll(text: string, pattern: RegExp, work: (match: RegExpMatchArray) => Promise<string>): Promise<string> {
   let output = '';
   let position = 0;
@@ -74,7 +70,7 @@ export async function exportContent(ids: number[]): Promise<Buffer> {
     posts.push({
       uuid: post.uuid, type: post.type, status: post.status, title: post.title, slug: post.slug, content: await blocks(post.content, pack), excerpt: post.excerpt, author: await refOf('user', post.author_id),
       parent: ((await refOf('post', post.parent_id))?.$post as string) ?? null, position: post.position, featured: await refOf('media', post.featured_id), comments_open: post.comments_open, sticky: post.sticky, password: post.password, template: post.template,
-      published_at: post.published_at, created_at: post.created_at, updated_at: post.updated_at, language: post.language || mainLanguage(), versions: await versionsOf('posts', post), meta: await pack(await fieldsOf(post.type, id, post.template ?? ''), values), terms: links.map((term) => term.uuid),
+      published_at: post.published_at, created_at: post.created_at, updated_at: post.updated_at, language: post.language || mainLanguage(), versions: await versionsOf('posts', post), meta: await pack(await entryFields(post.type, id, post.template ?? ''), values), terms: links.map((term) => term.uuid),
     });
   }
   if (!posts.length) throw new Error('Wybierz co najmniej jedną treść.');
@@ -175,7 +171,7 @@ export async function importContent(archive: Buffer, actor: number, replace = fa
         await savePost({
           status: post.status, title: post.title, slug: post.slug, content: relocate(await blocks(post.content, (fields, values) => unpack(fields, values, {}, lost))), excerpt: post.excerpt, parent_id: post.parent ? await idOf('post', { $post: post.parent }, lost) : null, position: post.position,
           featured_id: await idOf('media', post.featured, lost), comments_open: post.comments_open, sticky: post.sticky, password: post.password, template: post.template, published_at: post.published_at,
-          meta: JSON.parse(relocate(JSON.stringify(await unpack(await fieldsOf(post.type, id, post.template ?? ''), post.meta, await meta(id), lost)))),
+          meta: JSON.parse(relocate(JSON.stringify(await unpack(await entryFields(post.type, id, post.template ?? ''), post.meta, await meta(id), lost)))),
           terms: Object.fromEntries(names.map((name) => [name, links.filter((term) => term?.taxonomy === name).map((term) => term!.id)])),
         }, id, actor);
         await join('posts', id, post.versions, post.language);

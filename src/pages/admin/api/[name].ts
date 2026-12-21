@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { readFields } from '@/core/fields';
 import { folderExists } from '@/core/folders';
 import { t } from '@/core/i18n';
+import { dismissNotice } from '@/core/notices';
 import { listMedia, mediaUrl, storeFile, type Media } from '@/core/media';
 import { setOption } from '@/core/options';
 import { renderBlock } from '@/core/blocks';
@@ -47,6 +48,11 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     } catch (error) {
       return refuse(t((error as Error).message), 422);
     }
+  }
+  if (params.name === 'notice') {
+    if (locals.user) await dismissNotice(locals.user, String(form.get('plugin') ?? ''));
+    const back = request.headers.get('referer') ?? '';
+    return new Response(null, { status: 303, headers: { Location: URL.canParse(back) && new URL(back).host === request.headers.get('host') ? new URL(back).pathname + new URL(back).search : '/admin' } });
   }
   if (params.name === 'block') {
     if (!isWriter(locals.user)) return refuse('Brak uprawnień.');

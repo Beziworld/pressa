@@ -33,6 +33,7 @@ export default {
 | `addCapability` | a permission that can be given to roles |
 | `addTool` | a tool for AI assistants connected over MCP |
 | `schedule` | a periodic task |
+| `notice` | a short message in the panel |
 | `addStrings` | texts for the translation screen |
 
 Everything a plugin adds disappears when it is switched off.
@@ -56,6 +57,14 @@ api.addBlock({
 ```
 
 The editor builds the form from `fields` and shows the result of `render`. The page stores only the settings, so a later change of `render` applies to every page.
+
+## Notices
+
+```ts
+api.notice({ type: 'warning', text: 'The key expires in 3 days.', link: { screen: 'settings', label: 'Change the key' } });
+```
+
+The panel is a place of work, so a plugin cannot advertise in it. A notice has a type (`error`, `warning`, `success`, `info`), a plain text of up to 200 characters and at most one link, which leads to a screen of the same plugin or to its settings. HTML and web addresses in the text are refused. A plugin has one notice at a time, only people who manage plugins see it, and whoever closes it will not see it again until the text changes. `api.notice(null)` removes it. Do not use the `admin.head` and `admin.footer` filters to work around this.
 
 ## Tasks
 
