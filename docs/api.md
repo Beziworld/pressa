@@ -31,7 +31,8 @@ Without a key, REST and GraphQL return published content only. MCP always needs 
 | `PATCH /api/v1/content/{type}/{id}` | changes the given properties |
 | `DELETE /api/v1/content/{type}/{id}` | moves the entry to the trash |
 | `GET /api/v1/terms/{taxonomy}`, `GET /api/v1/authors` | terms, authors |
-| `GET /api/v1/media`, `POST /api/v1/media` | library; upload in the form field `file` |
+| `GET /api/v1/media`, `POST /api/v1/media` | library; `search`, `folder` (0 means files outside of folders); upload in the form field `file`, with an optional `folder` |
+| `GET /api/v1/folders` | folders of the library, with a key |
 
 ```bash
 curl -X POST https://example.com/api/v1/content/post \

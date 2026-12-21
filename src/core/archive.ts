@@ -5,8 +5,8 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { createGzip, gunzip } from 'node:zlib';
-import { all, bind, dataDir, insert, now, run, syncIds, transaction } from './db.ts';
-import { loadOptions } from './options.ts';
+import { all, bind, dataDir, identifyRows, insert, now, run, syncIds, transaction } from './db.ts';
+import { isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
 import { TABLES } from './schema.ts';
 
 const FORMAT = 1;
@@ -103,6 +103,8 @@ export async function restoreBackup(archive: Buffer): Promise<void> {
   const data = database ? (JSON.parse(database.data.toString()) as { format: number; tables: Record<string, Record<string, unknown>[]> }) : null;
   if (data?.format !== FORMAT) throw new Error('Archiwum nie zawiera danych albo pochodzi z innej wersji.');
   if (!data.tables.users?.some((user) => user.role === 'administrator')) throw new Error('W kopii nie ma konta administratora.');
+  const test = isTest();
+  const address = option('site_url');
   await transaction(async () => {
     for (const table of [...TABLES].reverse()) await run(`DELETE FROM {${table}}`);
     for (const table of TABLES) {
@@ -116,6 +118,7 @@ export async function restoreBackup(archive: Buffer): Promise<void> {
       for (const row of rows) if (row.parent_id) await run(`UPDATE {${table}} SET parent_id = ? WHERE id = ?`, bind(row.parent_id), bind(row.id));
     }
     await syncIds(TABLES);
+    await identifyRows();
   });
   const uploads = dataDir('uploads');
   for (const entry of entries) {
@@ -130,6 +133,9 @@ export async function restoreBackup(archive: Buffer): Promise<void> {
   }
   rmSync(dataDir('cache'), { recursive: true, force: true });
   await loadOptions();
+  // A copy of the live site brought into the test one stays a test, and the other way round.
+  if (test) await markAsTest(address);
+  else if (isTest()) await setOption('environment', 'production');
 }
 
 export const listBackups = (): { name: string; size: number; created: string }[] =>

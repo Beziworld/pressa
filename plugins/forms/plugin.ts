@@ -1,10 +1,9 @@
-import { createHmac } from 'node:crypto';
-import { t } from '@/core/i18n';
+import { judge, trapHtml, visitorKey } from '@/core/antispam';
+import { mainLanguage, t } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
-import { encryptionKey, option } from '@/core/options';
+import { option } from '@/core/options';
 import { formatDate } from '@/core/posts';
 import { pluginSettings, type Plugin } from '@/core/plugins';
-import { sign, signedEquals } from '@/core/render';
 import { escapeHtml, slugify } from '@/core/util';
 
 interface Input { label: string; type: string; required: boolean; options: string }
@@ -15,8 +14,6 @@ const CONTACT: Form = {
   title: 'Kontakt', slug: 'kontakt', recipient: '', button: 'Wyślij wiadomość', thanks: 'Dziękujemy. Odpowiemy najszybciej, jak to możliwe.',
   inputs: [{ label: 'Imię i nazwisko', type: 'text', required: true, options: '' }, { label: 'E-mail', type: 'email', required: true, options: '' }, { label: 'Wiadomość', type: 'textarea', required: true, options: '' }],
 };
-/** The visitor's address is stored only as a keyed hash that serves the sending limit. */
-const visitor = (address: string): string => createHmac('sha256', encryptionKey()).update(`form:${address}`).digest('hex').slice(0, 32);
 
 export default {
   slug: 'forms', name: 'Formularze', version: '1.0.0', author: 'Beziworld',
@@ -37,13 +34,13 @@ export default {
   register(api) {
     const forms = (): Form[] => (pluginSettings('forms').forms as Form[]).map((form) => ({ ...form, slug: slugify(form.slug || form.title), inputs: form.inputs ?? [] }));
     const find = (slug: string): Form | undefined => forms().find((form) => form.slug === slug);
+    const tell = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
     const say = (text: string): string => escapeHtml(t(text));
     api.addStrings(() => forms().flatMap((form) => [form.button, form.thanks, ...form.inputs.flatMap((input) => [input.label, ...lines(input.options)])]));
 
     const render = (slug: string): string => {
       const form = find(slug);
       if (!form) return '';
-      const stamp = String(Date.now());
       const id = `form-${form.slug}`;
       const inputs = form.inputs.map((input, index) => {
         const attributes = `id="${id}-${index}" name="f${index}"${input.required ? ' required' : ''}`;
@@ -54,7 +51,7 @@ export default {
             : `<input type="${escapeHtml(input.type)}" maxlength="500" ${attributes}${input.type === 'email' ? ' autocomplete="email"' : input.type === 'tel' ? ' autocomplete="tel"' : ''}>`;
         return `<div class="form-field"><label for="${id}-${index}">${label}</label>${control}</div>`;
       }).join('');
-      return `<form class="pressa-form" id="${id}" method="post" action="/pressa/forms/send"><p class="form-message is-ok" id="${id}-ok" role="status">${say(form.thanks || CONTACT.thanks)}</p><p class="form-message is-error" id="${id}-error" role="alert">${say('Nie udało się wysłać formularza. Sprawdź pola i spróbuj ponownie za chwilę.')}</p>${inputs}<p hidden><input name="website_confirm" tabindex="-1" autocomplete="off" aria-label="${say('Zostaw puste')}"></p><input type="hidden" name="form" value="${form.slug}"><input type="hidden" name="stamp" value="${stamp}"><input type="hidden" name="check" value="${sign(`form:${stamp}`)}"><button>${say(form.button || 'Wyślij')}</button></form>`;
+      return `<form class="pressa-form" id="${id}" method="post" action="/pressa/forms/send"><p class="form-message is-ok" id="${id}-ok" role="status">${say(form.thanks || CONTACT.thanks)}</p><p class="form-message is-error" id="${id}-error" role="alert">${say('Nie udało się wysłać formularza. Sprawdź pola i spróbuj ponownie za chwilę.')}</p>${inputs}${trapHtml('form')}<input type="hidden" name="form" value="${form.slug}"><button>${say(form.button || 'Wyślij')}</button></form>`;
     };
     api.addShortcode('formularz', ({ id = 'kontakt' }) => render(id));
     api.addBlock({ name: 'form', label: 'Formularz', icon: 'form', category: 'dynamic', description: 'Formularz utworzony w ustawieniach wtyczki.', keywords: 'kontakt zapytanie', fields: [{ name: 'form', label: 'Identyfikator formularza', type: 'text', default: 'kontakt' }], render: (attributes) => render(attributes.form) });
@@ -68,20 +65,19 @@ export default {
       const back = URL.canParse(referer) && new URL(referer).host === (request.headers.get('host') ?? url.host) ? new URL(referer).pathname + new URL(referer).search : '/';
       const finish = (state: string): Response => new Response(null, { status: 303, headers: { Location: `${back}#form-${form?.slug ?? ''}-${state}` } });
       if (!form) return finish('error');
-      if (read('website_confirm')) return finish('ok');
-      const age = Date.now() - Number(read('stamp'));
-      if (!signedEquals(`form:${read('stamp')}`, read('check')) || age < 1500 || age > 864e5) return finish('error');
+      const verdict = judge('form', read);
+      if (verdict !== 'human') return finish(verdict === 'bot' ? 'ok' : 'error');
       const values = form.inputs.map((input, index) => ({ label: input.label, value: read(`f${index}`).slice(0, input.type === 'textarea' ? 10_000 : 500) }));
       const invalid = form.inputs.some((input, index) => {
         const { value } = values[index];
         return value ? (input.type === 'email' && !EMAIL.test(value)) || (input.type === 'select' && !lines(input.options).includes(value)) : input.required;
       });
-      const ref = visitor(address);
+      const ref = visitorKey('form', address);
       if (invalid || (await api.records.count('entry', { ref, since: new Date(Date.now() - 6e5).toISOString() })) >= 5) return finish('error');
       await api.records.add('entry', { form: form.title, values }, ref);
       const to = form.recipient || option('admin_email');
       const sender = values[form.inputs.findIndex((input) => input.type === 'email')]?.value;
-      if (to) sendMail({ to, subject: `${form.title}: nowe zgłoszenie`, replyTo: sender || undefined, html: `<p>Nowe zgłoszenie z formularza „${escapeHtml(form.title)}”.</p>${values.map((item) => `<p><strong>${escapeHtml(item.label)}</strong><br>${escapeHtml(item.value || 'bez odpowiedzi').replace(/\n/g, '<br>')}</p>`).join('')}` }).catch((error) => console.error('[mail]', error.message));
+      if (to) sendMail({ to, subject: tell('{title}: nowe zgłoszenie', { title: form.title }), replyTo: sender || undefined, html: `<p>${escapeHtml(tell('Nowe zgłoszenie z formularza „{title}”.', { title: form.title }))}</p>${values.map((item) => `<p><strong>${escapeHtml(item.label)}</strong><br>${escapeHtml(item.value || tell('bez odpowiedzi')).replace(/\n/g, '<br>')}</p>`).join('')}` }).catch((error) => console.error('[mail]', error.message));
       return finish('ok');
     });
     const ofPerson = async (email: string) => {
@@ -104,9 +100,9 @@ export default {
         const page = Math.max(1, Number(params.get('page')) || 1);
         const entries = await api.records.list<{ form: string; values: { label: string; value: string }[] }>('entry', { page, perPage: 25 });
         if (!entries.length) return `<div class="panel empty">${t('Nikt nie wysłał jeszcze formularza.')}</div>`;
-        const cards = entries.map((entry) => `<section class="panel"><div class="panel-head"><h2>${escapeHtml(entry.data.form)}</h2><small>${formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></div><dl class="answers">${entry.data.values.map((item) => `<div><dt>${escapeHtml(item.label)}</dt><dd>${EMAIL.test(item.value) ? `<a href="mailto:${escapeHtml(item.value)}">${escapeHtml(item.value)}</a>` : escapeHtml(item.value || 'bez odpowiedzi').replace(/\n/g, '<br>')}</dd></div>`).join('')}</dl><form method="post" class="form-foot"><input type="hidden" name="id" value="${entry.id}"><button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć zgłoszenie na stałe?')}">${t('Usuń')}</button></form></section>`).join('');
+        const cards = entries.map((entry) => `<section class="panel"><div class="panel-head"><h2>${escapeHtml(entry.data.form)}</h2><small>${formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></div><dl class="answers">${entry.data.values.map((item) => `<div><dt>${escapeHtml(item.label)}</dt><dd>${EMAIL.test(item.value) ? `<a href="mailto:${escapeHtml(item.value)}">${escapeHtml(item.value)}</a>` : escapeHtml(item.value || t('bez odpowiedzi')).replace(/\n/g, '<br>')}</dd></div>`).join('')}</dl><form method="post" class="form-foot"><input type="hidden" name="id" value="${entry.id}"><button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć zgłoszenie na stałe?')}">${t('Usuń')}</button></form></section>`).join('');
         const pages = Math.ceil(total / 25);
-        return `<div class="stack">${cards}</div>${pages > 1 ? `<nav class="pager" aria-label="${t('Strony')}">${page > 1 ? `<a href="?page=${page - 1}">${t('Poprzednia')}</a>` : ''}<span>Strona ${page} z ${pages}</span>${page < pages ? `<a href="?page=${page + 1}">${t('Następna')}</a>` : ''}</nav>` : ''}`;
+        return `<div class="stack">${cards}</div>${pages > 1 ? `<nav class="pager" aria-label="${t('Strony')}">${page > 1 ? `<a href="?page=${page - 1}">${t('Poprzednia')}</a>` : ''}<span>${t('Strona {page} z {pages}', { page, pages })}</span>${page < pages ? `<a href="?page=${page + 1}">${t('Następna')}</a>` : ''}</nav>` : ''}`;
       },
     });
   },

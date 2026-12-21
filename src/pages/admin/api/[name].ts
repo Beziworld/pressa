@@ -1,12 +1,14 @@
 import type { APIRoute } from 'astro';
 import { readFields } from '@/core/fields';
+import { folderExists } from '@/core/folders';
+import { t } from '@/core/i18n';
 import { listMedia, mediaUrl, storeFile, type Media } from '@/core/media';
 import { setOption } from '@/core/options';
 import { renderBlock } from '@/core/blocks';
 import { formatDate, permalink, queryPosts } from '@/core/posts';
 import { findTheme, activeTheme, optionFields } from '@/core/themes';
 import { contentType, contentTypes } from '@/core/types';
-import { isWriter } from '@/core/access';
+import { allows, isWriter } from '@/core/access';
 import { can } from '@/core/users';
 import { parseForm } from '@/core/util';
 
@@ -18,16 +20,17 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
   if (!isWriter(locals.user)) return refuse('Brak uprawnień.');
   const search = url.searchParams.get('q') ?? '';
   const kind = url.searchParams.get('kind') ?? '';
+  const folder = url.searchParams.get('folder') ?? '';
   const page = Math.max(1, Number(url.searchParams.get('page')) || 1);
   if (params.name === 'media') {
-    const result = await listMedia({ search, kind, page });
+    const result = await listMedia({ search, kind, page, ...(folder ? { folder: Number(folder) || null } : {}) });
     return Response.json({ items: result.items.map(mediaItem), pages: result.pages });
   }
   if (params.name === 'posts') {
-    const result = await queryPosts({ type: contentType(kind) ? kind : contentTypes().map((type) => type.name), status: can(locals.user, 'edit_others') ? ['publish', 'draft', 'future', 'private'] : 'publish', search, page, perPage: 30, order: 'updated' });
+    const result = await queryPosts({ type: contentType(kind) ? kind : contentTypes().map((type) => type.name), status: contentTypes().every((type) => allows(locals.user, 'others', type.name)) ? ['publish', 'draft', 'future', 'private'] : 'publish', search, page, perPage: 30, order: 'updated' });
     const titled = (post: { title: string }): number => Number(!post.title.toLowerCase().includes(search.toLowerCase()));
     result.posts.sort((a, b) => titled(a) - titled(b));
-    return Response.json({ items: await Promise.all(result.posts.map(async (post) => ({ id: post.id, type: post.type, link: await permalink(post), label: post.title || '(bez tytułu)', detail: `${contentType(post.type)?.singular}, ${formatDate(post.published_at ?? post.updated_at, { dateStyle: 'short' })}` }))), pages: result.pages });
+    return Response.json({ items: await Promise.all(result.posts.map(async (post) => ({ id: post.id, type: post.type, link: await permalink(post), label: post.title || t('(bez tytułu)'), detail: `${contentType(post.type)?.singular}, ${formatDate(post.published_at ?? post.updated_at, { dateStyle: 'short' })}` }))), pages: result.pages });
   }
   return refuse('Nie znaleziono.', 404);
 };
@@ -37,11 +40,12 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
   if (params.name === 'media') {
     if (!can(locals.user, 'upload')) return refuse('Nie masz prawa dodawać plików.');
     const file = form.get('file');
+    const folder = Number(form.get('folder')) || null;
     if (!(file instanceof File)) return refuse('Nie wybrano pliku.', 422);
     try {
-      return Response.json(mediaItem(await storeFile(file.name, Buffer.from(await file.arrayBuffer()), locals.user!.id)));
+      return Response.json(mediaItem(await storeFile(file.name, Buffer.from(await file.arrayBuffer()), locals.user!.id, { folder_id: (await folderExists(folder)) ? folder : null })));
     } catch (error) {
-      return refuse((error as Error).message, 422);
+      return refuse(t((error as Error).message), 422);
     }
   }
   if (params.name === 'block') {

@@ -1,7 +1,10 @@
 import type { Dialect } from './db.ts';
 
+/** Tables whose rows keep their identity when they move between installations. */
+export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
+
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log'];
 
 /**
  * Schema steps for a dialect; every step is applied once. Append new steps at the end.
@@ -68,6 +71,21 @@ export function schema(dialect: Dialect): string[][] {
         `ALTER TABLE {${name}} ADD COLUMN translation ${ref} NULL`,
         index(`${name}_translation`, name, 'translation'),
       ]),
+    ],
+    [
+      ...PORTABLE.flatMap((name) => [`ALTER TABLE {${name}} ADD COLUMN uuid ${mysql ? 'VARCHAR(36)' : 'TEXT'} NOT NULL DEFAULT ''`, index(`${name}_uuid`, name, 'uuid')]),
+      table('media_folders', [`id ${id}`, `name ${short} NOT NULL`, `parent_id ${ref} NULL`, `created_at ${date} NOT NULL`, foreign('parent_id', 'media_folders', 'SET NULL')]),
+      `ALTER TABLE {media} ADD COLUMN folder_id ${ref} NULL`,
+      `ALTER TABLE {media} ADD COLUMN trashed_at ${date} NULL`,
+      index('media_folder', 'media', 'folder_id'),
+      `ALTER TABLE {comments} ADD COLUMN trashed_at ${date} NULL`,
+      `ALTER TABLE {comments} ADD COLUMN visitor ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL DEFAULT ''`,
+      table('mail_log', [`id ${id}`, `recipient ${key} NOT NULL`, `subject ${short} NOT NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `error ${long} NOT NULL`, `body ${long} NOT NULL`, `attempts ${ref} NOT NULL DEFAULT 0`, `next_at ${date} NULL`, `created_at ${date} NOT NULL`, `updated_at ${date} NOT NULL`]),
+      index('mail_log_status', 'mail_log', 'status'),
+      // The log of the SMTP plugin gave way to the one of the core.
+      "DELETE FROM {plugin_records} WHERE plugin = 'smtp' AND kind = 'mail'",
+      // The moment these comments went to the trash is unknown, so their time starts now.
+      `UPDATE {comments} SET trashed_at = '${new Date().toISOString()}' WHERE status = 'trash'`,
     ],
   ];
 }

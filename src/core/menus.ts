@@ -7,10 +7,10 @@ import { safeUrl } from './util.ts';
 
 /** `depth` describes the nesting: an item belongs to the nearest shallower item above it. */
 export interface MenuItem { kind: 'post' | 'term' | 'url'; ref: number | null; url: string; label: string; blank: boolean; depth: number }
-export interface Menu { id: number; name: string; items: MenuItem[] }
+export interface Menu { id: number; uuid: string; name: string; items: MenuItem[] }
 export interface MenuNode { label: string; url: string; blank: boolean; current: boolean; children: MenuNode[] }
 
-const hydrate = (row: any): Menu => ({ id: row.id, name: row.name, items: json(row.items, []) });
+const hydrate = (row: any): Menu => ({ id: row.id, uuid: row.uuid, name: row.name, items: json(row.items, []) });
 export const menus = async (): Promise<Menu[]> => (await all('SELECT * FROM {menus} ORDER BY name')).map(hydrate);
 export const findMenu = async (id: number | undefined): Promise<Menu | undefined> => { const row = id ? await get('SELECT * FROM {menus} WHERE id = ?', id) : undefined; return row && hydrate(row); };
 

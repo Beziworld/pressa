@@ -11,13 +11,14 @@ import { rebaseHtml, requestBase } from '@/core/base';
 import { isRequired } from '@/core/two-factor';
 import { can, sessionUser } from '@/core/users';
 
+const SIGNED = ['/pressa/schedule', '/pressa/config'];
 const OPEN = ['/admin/login', '/admin/reset', '/admin/register', '/admin/install'];
 
 /** Accepts state-changing requests only from pages of this site. */
 function sameOrigin(request: Request, url: URL): boolean {
   if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return true;
-  // The API ignores cookies, and the schedule address checks its own signature.
-  if (url.pathname.startsWith('/api/') || url.pathname === '/pressa/schedule') return true;
+  // The API ignores cookies, and the addresses of the command line check their own signature.
+  if (url.pathname.startsWith('/api/') || SIGNED.includes(url.pathname)) return true;
   const origin = request.headers.get('origin');
   if (!origin || origin === 'null') return request.headers.get('sec-fetch-site') === 'same-origin';
   return [new URL(siteUrl()).host, request.headers.get('host') ?? url.host].includes(URL.canParse(origin) ? new URL(origin).host : '');
@@ -80,7 +81,7 @@ async function serve(context: APIContext, next: MiddlewareNext, path: string, ad
     if (admin) return context.redirect('/admin/security', 302);
     locals.user = null;
   }
-  if (!admin && option('maintenance') && !isWriter(locals.user) && path !== '/pressa/schedule') {
+  if (!admin && option('maintenance') && !isWriter(locals.user) && !SIGNED.includes(path)) {
     const response = errorResponse(503, { title: t('Trwają prace'), text: option('maintenance_text') ? own(option('maintenance_text')) : t('Zmieniamy coś na lepsze. Zajrzyj tu za chwilę.') });
     response.headers.set('Retry-After', '600');
     return secure(response, true);

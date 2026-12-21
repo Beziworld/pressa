@@ -54,7 +54,7 @@ const BUILTIN: Block[] = [
   { name: 'html', label: 'Własny HTML', icon: 'html', category: 'dynamic', description: 'Fragment kodu HTML bez skryptów.', keywords: 'kod', fields: [{ name: 'code', label: 'Kod HTML', type: 'code' }], render: (attributes) => cleanHtml(attributes.code ?? '') },
 ];
 
-const decode = (value: string): string => value.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+export const decode = (value: string): string => value.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 export async function renderBlock(name: string, attributes: Record<string, any>, post: Post | null): Promise<string> {
   const block = registry().get(name);
   if (!block) return '';

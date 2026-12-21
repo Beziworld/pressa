@@ -60,6 +60,34 @@ docker run -p 4321:4321 -e SITE_URL=http://localhost:4321 -v pressa:/data pressa
 
 A running application performs its tasks by itself. On a site with little traffic on shared hosting, the process may be stopped. Add the address from **System → Schedule** to the cron of the hosting, or call `npm run pressa schedule:run` every minute and set `SCHEDULER=cron`.
 
+Without a cron or visits nothing is retried or cleaned, so one of the two is needed for the mail queue and the trash as well.
+
+## Test copies
+
+```bash
+npm run pressa clone ../pressa-test -- --url http://127.0.0.1:4322
+```
+
+The command copies the database, the files and the encryption key into another data folder. SQLite gets its own file; MariaDB, MySQL and PostgreSQL get the table prefix `test_`, or another server given with `--db-host`, `--db-name` and `--db-user`. Start the copy with the variables it prints.
+
+A copy is marked as a test environment: it is hidden from search engines, writes only to people who have an account in it, and has no API keys and no webhooks. On a hosting package, install Pressa in a second folder, restore a backup and use **Transfer → Mark as a test site**. A backup of the live site restored into a test one later leaves it a test.
+
+### Settings as files
+
+```bash
+npm run pressa config:export          # writes config/*.json
+npm run pressa config:import          # shows the differences
+npm run pressa config:import -- --yes # applies them, all or none
+```
+
+The files hold settings, menus, widgets, content types, fields, roles, redirects, plugins, the theme and changed texts. Property names are sorted, so git shows real changes only. Passwords and keys are replaced with `{"$secret": true}`, and an import keeps the ones the site already has. The address of the site, the administration email, the maintenance mode and the visibility in search engines belong to one installation and are not exported. Both commands need a running server and work with the same `DATA_DIR`; the **Transfer** screen does the same in a browser.
+
+### Content
+
+**Transfer → Download content** packs chosen entries with their terms, fields and files. The other site shows what is new, what will change and what was changed in both places, and leaves the last group alone unless you decide otherwise. Entries are recognized by a permanent identity, not by a number or an address. Comments, form entries and accounts are never part of a package.
+
+Content stores links to its own site without the domain, so a change of domain needs no search and replace.
+
 ## Updates
 
 The **Updates** screen compares the site with the newest release of this repository. On a hosting package one button installs it:

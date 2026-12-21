@@ -1,8 +1,10 @@
 ---
+import { folderTree } from '@/core/folders';
 import { t } from '@/core/i18n';
+const folders = await folderTree();
 ---
 <dialog id="picker" class="picker" aria-labelledby="picker-title">
-  <div class="picker-head"><h2 id="picker-title">{t('Wybierz')}</h2><input type="search" placeholder={t('Szukaj')} aria-label={t('Szukaj')} /><label class="button upload" hidden>{t('Dodaj plik')}<input type="file" multiple hidden /></label><button type="button" class="plain" data-close>{t('Zamknij')}</button></div>
+  <div class="picker-head"><h2 id="picker-title">{t('Wybierz')}</h2><input type="search" placeholder={t('Szukaj')} aria-label={t('Szukaj')} />{folders.length > 0 && <select aria-label={t('Folder')} hidden><option value="">{t('Wszystkie pliki')}</option><option value="0">{t('Poza folderami')}</option>{folders.map((item) => <option value={item.id}>{'\u00a0\u00a0'.repeat(item.depth)}{item.name}</option>)}</select>}<label class="button upload" hidden>{t('Dodaj plik')}<input type="file" multiple hidden /></label><button type="button" class="plain" data-close>{t('Zamknij')}</button></div>
   <div class="picker-list"></div>
   <div class="picker-foot"><button type="button" class="more" hidden>{t('Pokaż więcej')}</button><button type="button" class="primary" data-confirm hidden>{t('Wstaw wybrane')}</button></div>
 </dialog>

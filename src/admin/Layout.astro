@@ -3,7 +3,7 @@ import { language, t } from '@/core/i18n';
 import '@fontsource-variable/schibsted-grotesk';
 import './admin.css';
 import { canCreate } from '@/core/access';
-import { option } from '@/core/options';
+import { isTest, option } from '@/core/options';
 import { contentTypes } from '@/core/types';
 import { applyFilters } from '@/core/hooks';
 import { roleLabel } from '@/core/roles';
@@ -37,6 +37,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
     <header class="topbar">
       <button class="nav-toggle icon-only" type="button" aria-expanded="false" aria-controls="nav" aria-label={t('Menu')} set:html={icon('menu', 20)} />
       <button class="finder" type="button" data-palette><Fragment set:html={icon('search', 16)} />{t('Szukaj treści i ekranów')}<kbd>Ctrl K</kbd></button>
+      {isTest() && <span class="status pending">{t('Środowisko testowe')}</span>}
       <a class="button icon-only hide-small" href="/" target="_blank" aria-label={t('Otwórz stronę')} data-tip={t('Otwórz stronę')} set:html={icon('external')} />
       {creatable.length > 0 && <details class="drop"><summary class="button primary"><Fragment set:html={icon('plus', 16)} />{t('Dodaj')}</summary><div>{creatable.map((item) => <a href={item.url}><Fragment set:html={icon(item.icon, 17)} />{item.label}</a>)}</div></details>}
       <details class="drop">

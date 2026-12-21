@@ -1,19 +1,14 @@
 import type { APIRoute } from 'astro';
 import { errorResponse } from '@/core/error-page';
 import { pluginRoute } from '@/core/plugins';
-import { signedEquals } from '@/core/render';
+import { isSigned } from '@/core/signed';
 import { runDue, runNow, tasks } from '@/core/schedule';
 
-const SIGNED_FOR = 60_000;
-/**
- * Lets the command line work with tasks, which live in the running server. The command signs
- * the time and the task with the key of the site, so the address is of no use to anyone else.
- */
+
+/** Lets the command line work with tasks, which live in the running server. */
 const schedule: APIRoute = async ({ request, url }) => {
-  const stamp = request.headers.get('x-pressa-time') ?? '';
   const task = url.searchParams.get('task') ?? '';
-  const fresh = Math.abs(Date.now() - Number(stamp)) < SIGNED_FOR;
-  if (request.method !== 'POST' || !fresh || !signedEquals(`schedule:${stamp}:${task}`, request.headers.get('x-pressa-signature') ?? '')) return errorResponse(404, { request });
+  if (!isSigned(request, `schedule:${task}`)) return errorResponse(404, { request });
   if (task === 'list') return Response.json(tasks().map((item) => ({ name: item.name, label: item.label, expression: item.expression, next: item.next() })));
   if (!task) return Response.json({ done: await runDue() });
   try {

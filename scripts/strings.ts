@@ -8,7 +8,7 @@ const SHOWN = new Set(['label', 'title', 'help', 'text', 'placeholder', 'singula
 /** Properties that hold a map of values and their names. */
 const MAPS = new Set(['options', 'pageTemplates', 'menus', 'areas', 'palette']);
 const DECLARING = /^(themes|plugins)\/|^src\/core\/(options|roles|error-page|fields|field-builder|widgets|blocks|types|themes)\.ts$|^src\/admin\/|^src\/pages\/admin\/|^schedule\.ts$|^src\/middleware\.ts$/;
-const PUBLIC = /^themes\/|^src\/components\/|^src\/pages\/(\[\.\.\.path\]|500|feed|pressa)|^src\/middleware\.ts$|^src\/core\/(blocks|comments|error-page|posts|query|render|widgets)\.ts$/;
+const PUBLIC = /^themes\/|^src\/components\/|^src\/pages\/(\[\.\.\.path\]|500|feed|pressa)|^src\/middleware\.ts$|^src\/core\/(antispam|blocks|comments|error-page|posts|query|render|widgets)\.ts$/;
 const isText = (value: string): boolean => /\p{L}{2}/u.test(value) && !/^[a-z0-9_./:#-]+$/.test(value) && !/^(https?:)?\/\/|[<>]/.test(value);
 
 /** TypeScript source of a file; Astro components are converted by their own compiler. */

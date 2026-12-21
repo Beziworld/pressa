@@ -30,7 +30,7 @@ const stats = writes ? [
   { label: t('Opublikowane wpisy'), icon: 'post', value: await count("SELECT COUNT(*) FROM {posts} WHERE type = 'post' AND status = 'publish'"), url: '/admin/content/post' },
   ...(canCreate(user, 'page') ? [{ label: t('Strony'), icon: 'page', value: await count("SELECT COUNT(*) FROM {posts} WHERE type = 'page' AND status = 'publish'"), url: '/admin/content/page' }] : []),
   ...(can(user, 'moderate') ? [{ label: t('Komentarze do sprawdzenia'), icon: 'comments', value: await count("SELECT COUNT(*) FROM {comments} WHERE status = 'pending'"), url: '/admin/comments?status=pending' }] : []),
-  ...(can(user, 'upload') ? [{ label: t('Pliki w bibliotece'), icon: 'image', value: await count('SELECT COUNT(*) FROM {media}'), url: '/admin/media' }] : []),
+  ...(can(user, 'upload') ? [{ label: t('Pliki w bibliotece'), icon: 'image', value: await count('SELECT COUNT(*) FROM {media} WHERE trashed_at IS NULL'), url: '/admin/media' }] : []),
 ] : [];
 const mine = allows(user, 'others', 'post') ? '' : `AND author_id = ${Number(user.id)}`;
 const recent = writes ? await all<Post>(`SELECT * FROM {posts} WHERE status != 'trash' ${mine} ORDER BY updated_at DESC, id DESC LIMIT 7`) : [];
@@ -63,7 +63,7 @@ const left = steps.filter((step) => !step.done).length;
         {planned.length > 0 && <section class="panel"><h2>{t('Zaplanowane')}</h2><ul class="plain-list">{planned.map((post) => <li><a href={`/admin/content/${post.type}/${post.id}`}>{post.title}</a><small>{formatDate(post.published_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></li>)}</ul></section>}
       </div>
       <div class="stack">
-        {left > 0 && <section class="panel"><div class="panel-head"><h2>{t('Dokończ konfigurację')}</h2><small>{steps.length - left} z {steps.length}</small></div><ul class="plain-list todo">{steps.map((step) => <li><a href={step.url} class:list={{ done: step.done }}><i set:html={step.done ? icon('check', 13) : ''} />{step.label}</a></li>)}</ul></section>}
+        {left > 0 && <section class="panel"><div class="panel-head"><h2>{t('Dokończ konfigurację')}</h2><small>{t('{done} z {all}', { done: steps.length - left, all: steps.length })}</small></div><ul class="plain-list todo">{steps.map((step) => <li><a href={step.url} class:list={{ done: step.done }}><i set:html={step.done ? icon('check', 13) : ''} />{step.label}</a></li>)}</ul></section>}
         <section class="panel">
           <h2>{t('Szybki szkic')}</h2>
           <form method="post" class="fields">
@@ -72,7 +72,7 @@ const left = steps.filter((step) => !step.done).length;
             <div><button name="_action" value="draft">{t('Zapisz szkic')}</button></div>
           </form>
         </section>
-        {admin && <section class="panel"><h2>{t('Witryna')}</h2><ul class="plain-list"><li><span>{t('Motyw')}</span><a href="/admin/themes">{activeTheme().name}</a></li><li><span>{t('Włączone wtyczki')}</span><a href="/admin/plugins">{plugins().filter((plugin) => isActive(plugin.slug)).length}</a></li><li><span>{t('Baza danych')}</span><span>{dbConfig()?.driver === 'mysql' ? 'MariaDB / MySQL' : 'SQLite'}</span></li></ul></section>}
+        {admin && <section class="panel"><h2>{t('Witryna')}</h2><ul class="plain-list"><li><span>{t('Motyw')}</span><a href="/admin/themes">{activeTheme().name}</a></li><li><span>{t('Włączone wtyczki')}</span><a href="/admin/plugins">{plugins().filter((plugin) => isActive(plugin.slug)).length}</a></li><li><span>{t('Baza danych')}</span><span>{{ sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' }[dbConfig()?.driver ?? 'sqlite']}</span></li></ul></section>}
       </div>
     </div>
   )}

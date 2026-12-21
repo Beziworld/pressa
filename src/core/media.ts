@@ -12,7 +12,7 @@ import { escapeHtml, slugify } from './util.ts';
 // Cached handles would keep replaced files open.
 sharp.cache({ files: 0 });
 
-export interface Media { id: number; file: string; name: string; mime: string; bytes: number; width: number | null; height: number | null; alt: string; title: string; caption: string; source_url: string | null; created_at: string }
+export interface Media { id: number; file: string; name: string; mime: string; bytes: number; width: number | null; height: number | null; alt: string; title: string; caption: string; source_url: string | null; user_id: number | null; folder_id: number | null; trashed_at: string | null; created_at: string; uuid: string }
 
 /** Formats a browser does not execute. SVG and HTML are left out, because they can carry scripts. */
 export const MIME: Record<string, string> = {
@@ -23,14 +23,18 @@ export const MIME: Record<string, string> = {
 const RESIZABLE = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
 
 export const findMedia = async (id: number | null | undefined): Promise<Media | undefined> => (id ? get<Media>('SELECT * FROM {media} WHERE id = ?', id) : undefined);
-export async function listMedia({ search = '', kind = '', page = 1, perPage = 40 } = {}): Promise<{ items: Media[]; pages: number; total: number }> {
+/** `folder` null means files outside of folders; without it the whole library is searched. */
+export interface MediaQuery { search?: string; kind?: string; folder?: number | null; trashed?: boolean; page?: number; perPage?: number }
+export async function listMedia({ search = '', kind = '', folder, trashed = false, page = 1, perPage = 40 }: MediaQuery = {}): Promise<{ items: Media[]; pages: number; total: number }> {
   const like = `%${search}%`;
-  const params = [like, like, `${kind}%`];
-  const total = await count('SELECT COUNT(*) FROM {media} WHERE (name LIKE ? OR title LIKE ?) AND mime LIKE ?', ...params);
-  return { items: await all<Media>('SELECT * FROM {media} WHERE (name LIKE ? OR title LIKE ?) AND mime LIKE ? ORDER BY id DESC LIMIT ? OFFSET ?', ...params, perPage, (page - 1) * perPage), pages: Math.ceil(total / perPage), total };
+  const params: (string | number)[] = [like, like, `${kind}%`];
+  const where = `(name LIKE ? OR title LIKE ?) AND mime LIKE ? AND trashed_at IS ${trashed ? 'NOT ' : ''}NULL${folder === undefined ? '' : ' AND COALESCE(folder_id, 0) = ?'}`;
+  if (folder !== undefined) params.push(folder ?? 0);
+  const total = await count(`SELECT COUNT(*) FROM {media} WHERE ${where}`, ...params);
+  return { items: await all<Media>(`SELECT * FROM {media} WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, ...params, perPage, (page - 1) * perPage), pages: Math.ceil(total / perPage), total };
 }
 
-export async function storeFile(original: string, content: Buffer, userId: number | null, extra: { alt?: string; title?: string; caption?: string; source_url?: string } = {}): Promise<Media> {
+export async function storeFile(original: string, content: Buffer, userId: number | null, extra: { alt?: string; title?: string; caption?: string; source_url?: string; folder_id?: number | null } = {}): Promise<Media> {
   const { name, bytes } = await applyFilters('upload', { name: original, bytes: content });
   const extension = path.extname(name).slice(1).toLowerCase();
   const mime = MIME[extension];
@@ -49,12 +53,15 @@ export async function storeFile(original: string, content: Buffer, userId: numbe
   const title = path.basename(name, path.extname(name)).slice(0, 200);
   const file = `${folder}/${slugify(title).slice(0, 80) || 'plik'}-${randomBytes(3).toString('hex')}.${extension}`;
   await writeFile(path.join(dataDir('uploads', folder), path.basename(file)), bytes);
-  const id = await insert('media', { file, name: name.slice(0, 300), mime, bytes: bytes.length, width, height, alt: extra.alt ?? '', title: extra.title || title, caption: extra.caption ?? '', source_url: extra.source_url ?? null, user_id: userId, created_at: now() });
+  const id = await insert('media', { file, name: name.slice(0, 300), mime, bytes: bytes.length, width, height, alt: extra.alt ?? '', title: extra.title || title, caption: extra.caption ?? '', source_url: extra.source_url ?? null, folder_id: extra.folder_id ?? null, user_id: userId, created_at: now() });
   const media = (await findMedia(id))!;
   await doAction('media.added', media);
   return media;
 }
 export const updateMedia = (id: number, data: Pick<Media, 'alt' | 'title' | 'caption'>): Promise<void> => update('media', id, data);
+/** The file stays on the disk and in the content until the trash is emptied. */
+export const trashMedia = (id: number): Promise<void> => update('media', id, { trashed_at: now() });
+export const restoreMedia = (id: number): Promise<void> => update('media', id, { trashed_at: null });
 export async function deleteMedia(id: number): Promise<void> {
   const media = await findMedia(id);
   if (!media) return;

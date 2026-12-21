@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
+import type { Change } from '../src/core/config-files.ts';
 
 process.chdir(path.join(import.meta.dirname, '..'));
 if (existsSync('.env')) process.loadEnvFile('.env');
@@ -34,18 +35,21 @@ async function wake(url: string): Promise<void> {
   }
 }
 
-/** Calls the running server, because the tasks of plugins exist only there. */
-async function callSchedule(task: string, flags: Flags): Promise<any> {
+/** Calls the running server, because plugins and themes exist only there. */
+async function callServer(path: string, subject: string, flags: Flags, body = ''): Promise<any> {
   const { encryptionKey } = await import('../src/core/options.ts');
   const stamp = String(Date.now());
-  const signature = createHmac('sha256', encryptionKey()).update(`schedule:${stamp}:${task}`).digest('base64url');
-  const response = await fetch(`${address(flags)}/pressa/schedule?task=${encodeURIComponent(task)}`, { method: 'POST', headers: { 'X-Pressa-Time': stamp, 'X-Pressa-Signature': signature } })
+  const signature = createHmac('sha256', encryptionKey()).update(`${stamp}:${subject}`).digest('base64url');
+  const response = await fetch(`${address(flags)}/pressa/${path}`, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'X-Pressa-Time': stamp, 'X-Pressa-Signature': signature } })
     .catch(() => { throw new Problem(`Serwer nie odpowiada pod adresem ${address(flags)}. Uruchom go: npm run pressa serve`); });
   const data = await response.json().catch(() => null);
   if (!data) throw new Problem('Serwer odrzucił wywołanie. Polecenie i serwer muszą używać tego samego DATA_DIR albo APP_KEY.');
   if (data.error) throw new Problem(data.error);
   return data;
 }
+
+const callSchedule = (task: string, flags: Flags): Promise<any> => callServer(`schedule?task=${encodeURIComponent(task)}`, `schedule:${task}`, flags);
+const callConfig = (mode: string, flags: Flags, files: unknown = {}): Promise<any> => { const body = JSON.stringify(files); return callServer(`config?mode=${mode}`, `config:${mode}:${body}`, flags, body); };
 
 async function connected() {
   const db = await import('../src/core/db.ts');
@@ -158,6 +162,51 @@ const commands: Record<string, Command> = {
       console.log('Kopia przywrócona.');
     },
   },
+  'config:export': {
+    usage: 'config:export [katalog=config]', about: 'Zapisuje ustawienia, menu, widgety, typy treści, role, wtyczki i motyw jako pliki JSON, bez haseł i kluczy.',
+    run: async ([dir = 'config'], flags) => {
+      const files = await callConfig('export', flags);
+      const { configText } = await import('../src/core/config-files.ts');
+      mkdirSync(dir, { recursive: true });
+      for (const [name, value] of Object.entries(files)) writeFileSync(path.join(dir, `${name}.json`), configText(value));
+      console.log(`Zapisane pliki: ${Object.keys(files).length}, katalog ${dir}.`);
+    },
+  },
+  'config:import': {
+    usage: 'config:import [katalog=config] [--yes]', about: 'Pokazuje, co zmienią pliki JSON. Z --yes wprowadza te zmiany, wszystkie albo żadnej.',
+    run: async ([dir = 'config'], flags) => {
+      if (!existsSync(dir)) throw new Problem(`Nie ma katalogu ${dir}.`);
+      const { parseConfig } = await import('../src/core/config-files.ts');
+      const files = parseConfig(readdirSync(dir).filter((name) => name.endsWith('.json')).map((name) => ({ name, text: readFileSync(path.join(dir, name), 'utf8') })));
+      const { changes } = await callConfig('compare', flags, files) as { changes: Change[] };
+      const sign = { added: '+', changed: '~', removed: '-' };
+      for (const change of changes) console.log(`${sign[change.kind]} ${change.file}: ${change.path}${change.before && `  ${change.before.slice(0, 80)}`}${change.after && ` -> ${change.after.slice(0, 80)}`}`);
+      if (!changes.length) { console.log('Witryna jest zgodna z plikami.'); return; }
+      if (!flags.yes) { console.log(`\nZmiany: ${changes.length}. Dodaj --yes, aby je wprowadzić.`); return; }
+      const { remarks } = await callConfig('import', flags, files) as { remarks: string[] };
+      console.log(['Ustawienia wczytane.', ...remarks].join('\n'));
+    },
+  },
+  clone: {
+    usage: 'clone <katalog-danych> [--url http://127.0.0.1:4322] [--driver sqlite|mysql|postgres] [--db-prefix test_]', about: 'Tworzy kopię witryny do testów: osobne pliki i osobna baza albo prefiks tabel.',
+    run: async ([dir], flags) => {
+      if (!dir) throw new Problem('Podaj katalog, w którym mają być dane kopii.');
+      const { dbConfig } = await connected();
+      const { defaultPort, driverName } = await import('../src/core/db.ts');
+      const source = dbConfig()!;
+      const driver = flags.driver ? driverName(text(flags, 'driver')) : source.driver;
+      const same = driver === source.driver;
+      const prefix = text(flags, 'db-prefix', driver === 'sqlite' ? source.prefix : 'test_');
+      const config = driver === 'sqlite' ? { driver, prefix } : {
+        driver, prefix, host: text(flags, 'db-host', (same && source.host) || '127.0.0.1'), port: Number(text(flags, 'db-port', String((same && source.port) || defaultPort(driver)))),
+        database: text(flags, 'db-name', same ? source.database : 'pressa_test'), user: text(flags, 'db-user', same ? source.user : ''), password: text(flags, 'db-password', process.env.TEST_DB_PASSWORD ?? (same ? source.password : '')),
+      };
+      const url = text(flags, 'url', 'http://127.0.0.1:4322');
+      if (!URL.canParse(url)) throw new Problem('Podaj pełny adres kopii, na przykład --url https://test.example.com');
+      await (await import('../src/core/clone.ts')).cloneSite(dir, config, url);
+      console.log(`Kopia jest gotowa. Wyszukiwarki jej nie zobaczą, a poczta wyjdzie tylko do osób z kontem.\nUruchom ją ze zmiennymi: DATA_DIR=${path.resolve(dir)} PORT=${new URL(url).port || '4322'} SITE_URL=${url}${process.env.DB_DRIVER ? ' oraz bez zmiennych DB_*, bo wskazują bazę oryginału' : ''}`);
+    },
+  },
   'make:theme': {
     usage: 'make:theme <nazwa> [--from one]', about: 'Tworzy motyw jako kopię innego motywu.',
     run: ([slug], flags) => {
@@ -203,7 +252,7 @@ export default {
 
 const { values: flags, positionals: [name = 'help', ...args] } = parseArgs({
   allowPositionals: true, strict: false,
-  options: { prod: { type: 'boolean' }, yes: { type: 'boolean' }, empty: { type: 'boolean' }, ...Object.fromEntries(['port', 'host', 'from', 'driver', 'title', 'login', 'email', 'password', 'db-host', 'db-port', 'db-name', 'db-user', 'db-password', 'db-prefix'].map((item) => [item, { type: 'string' as const }])) },
+  options: { prod: { type: 'boolean' }, yes: { type: 'boolean' }, empty: { type: 'boolean' }, ...Object.fromEntries(['port', 'host', 'from', 'driver', 'title', 'url', 'login', 'email', 'password', 'db-host', 'db-port', 'db-name', 'db-user', 'db-password', 'db-prefix'].map((item) => [item, { type: 'string' as const }])) },
 });
 const command = Object.hasOwn(commands, name) ? commands[name] : undefined;
 if (!command) {

@@ -4,7 +4,7 @@ import { setCommentStatus, type CommentStatus } from './comments.ts';
 import { t } from './i18n.ts';
 import { option } from './options.ts';
 import { plain } from './util.ts';
-import { about, createEntry, deleteEntry, entryBase, entryJson, explain, findEntry, listEntries, listTerms, note, Refusal, searchMedia, typeOf, updateEntry, writer, type Access } from './service.ts';
+import { about, createEntry, deleteEntry, entryBase, entryJson, explain, findEntry, listEntries, listTerms, mediaFolders, note, Refusal, searchMedia, typeOf, updateEntry, writer, type Access } from './service.ts';
 import { contentTypes } from './types.ts';
 import { can, type User } from './users.ts';
 import { VERSION } from './updates.ts';
@@ -53,7 +53,8 @@ const TOOLS: Tool[] = [
   },
   { name: 'get_entry', title: 'Read an entry', description: 'Returns one entry with its body, terms and custom fields.', input: { properties: { type, id: { type: ['integer', 'string'], description: 'Number or slug' } }, required: ['type', 'id'] }, run: async (args, access) => entryJson(access, await findEntry(access, String(args.type), args.id), true) },
   { name: 'list_terms', title: 'List categories and tags', description: 'Terms of a taxonomy with their numbers.', input: { properties: { taxonomy: string('For example category or tag') }, required: ['taxonomy'] }, run: (args) => listTerms(String(args.taxonomy)) },
-  { name: 'search_media', title: 'Search files', description: 'Finds files in the media library.', input: { properties: { search: string('Part of the name, title or description'), page: number('Page, from 1') } }, allowed: (user) => can(user, 'upload'), run: (args, access) => searchMedia(access, { ...args, per_page: 30 }) },
+  { name: 'search_media', title: 'Search files', description: 'Finds files in the media library.', input: { properties: { search: string('Part of the name, title or description'), folder: number('Number of a folder from list_media_folders; 0 means files outside of folders'), page: number('Page, from 1') } }, allowed: (user) => can(user, 'upload'), run: (args, access) => searchMedia(access, { ...args, per_page: 30 }) },
+  { name: 'list_media_folders', title: 'List folders of files', description: 'Folders of the media library with their numbers and parents.', allowed: (user) => can(user, 'upload'), run: (_, access) => mediaFolders(access) },
   {
     name: 'create_entry', title: 'Create an entry', description: 'Adds an entry. It is a draft unless a status is given.', writes: true, allowed: writesAnything,
     input: { properties: { type, ...ENTRY, language: string('Language code'), translates: number('Number of the entry this one translates') }, required: ['type', 'title'] },

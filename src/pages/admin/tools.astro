@@ -4,6 +4,7 @@ import { readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
+import { emptyTrash } from '@/core/trash';
 import { count, dataDir, dbConfig, get, run } from '@/core/db';
 import { isActive, plugins } from '@/core/plugins';
 import { checkEmail, erasePerson, exportPerson } from '@/core/privacy';
@@ -20,7 +21,7 @@ const { response, notice, values } = await handle(Astro, {
     return { text: t('Mniejsze wersje obrazów utworzą się na nowo.') };
   },
   revisions: async () => ({ text: t('Usunięte wersje: {changes}.', { changes: (await run('DELETE FROM {revisions} WHERE created_at < ?', new Date(Date.now() - 90 * 864e5).toISOString())).changes }) }),
-  trash: async () => ({ text: t('Usunięte z kosza: {changes}.', { changes: (await run("DELETE FROM {posts} WHERE status = 'trash'")).changes }) }),
+  trash: async () => ({ text: t('Usunięte z kosza: {changes}.', { changes: await emptyTrash() }) }),
 });
 if (person) return new Response(JSON.stringify(person, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="personal-data.json"' } });
 if (response) return response;
@@ -32,20 +33,20 @@ const admins = await count("SELECT COUNT(*) FROM {users} WHERE role = 'administr
 const secured = await count("SELECT COUNT(*) FROM {users} u JOIN {two_factor} t ON t.user_id = u.id AND t.confirmed = 1 WHERE u.role = 'administrator'");
 const checks = [
   { label: t('Adres witryny'), value: siteUrl(), good: siteUrl().startsWith('https:') || /^http:\/\/(localhost|127\.)/.test(siteUrl()), hint: t('Włącz certyfikat SSL i zmień adres witryny na https w ustawieniach.') },
-  { label: t('Administratorzy z 2FA'), value: `${secured} z ${admins}`, good: secured === admins, hint: t('Każdy włącza je w menu konta, na ekranie Bezpieczeństwo.') },
+  { label: t('Administratorzy z 2FA'), value: t('{done} z {all}', { done: secured, all: admins }), good: secured === admins, hint: t('Każdy włącza je w menu konta, na ekranie Bezpieczeństwo.') },
   { label: t('Ochrona logowania'), value: isActive('limit-login') ? t('Włączona') : t('Wyłączona'), good: isActive('limit-login'), hint: t('Włącz wtyczkę.') },
   { label: t('Kopie zapasowe'), value: isActive('backup') ? t('Włączone') : t('Wyłączone'), good: isActive('backup'), hint: t('Włącz wtyczkę.') },
 ];
 const jobs = [
   { name: 'images', label: t('Mniejsze wersje obrazów'), text: t('Zajmują {value} MB. Usuń je po zmianie rozmiarów w ustawieniach mediów.', { value: (cache / 1048576).toFixed(1) }), button: t('Usuń') },
   { name: 'revisions', label: t('Stare wersje treści'), text: t('Zapisane wersje: {value}. Usuniemy starsze niż 90 dni.', { value: await count('SELECT COUNT(*) FROM {revisions}') }), button: t('Usuń stare'), confirm: t('Usunąć wersje starsze niż 90 dni?') },
-  { name: 'trash', label: t('Kosz'), text: t('Pozycje w koszu: {value}.', { value: await count("SELECT COUNT(*) FROM {posts} WHERE status = 'trash'") }), button: t('Opróżnij'), confirm: t('Usunąć na stałe wszystko z kosza?') },
+  { name: 'trash', label: t('Kosz'), text: t('Pozycje w koszu: {value}.', { value: (await count("SELECT COUNT(*) FROM {posts} WHERE status = 'trash'")) + (await count("SELECT COUNT(*) FROM {comments} WHERE status = 'trash'")) + (await count('SELECT COUNT(*) FROM {media} WHERE trashed_at IS NOT NULL')) }), button: t('Opróżnij'), confirm: t('Usunąć na stałe wszystko z kosza?') },
 ];
 ---
 <Layout title={t('Narzędzia')} notice={notice}>
   <div class="two">
     <section class="panel"><h2>{t('Stan witryny')}</h2><ul class="plain-list">{checks.map((item) => <li><span>{item.label}{!item.good && <><br /><small>{item.hint}</small></>}</span><span class:list={['status', item.good ? 'ok' : 'pending']}>{item.value}</span></li>)}</ul></section>
-    <section class="panel"><h2>{t('Środowisko')}</h2><ul class="plain-list"><li><span>Node.js</span><span>{process.versions.node}</span></li><li><span>{t('Baza danych')}</span><span>{({ sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' })[driver]} {version}</span></li><li><span>{t('Katalog danych')}</span><code>{dataDir()}</code></li><li><span>{t('Włączone wtyczki')}</span><span>{plugins().filter((plugin) => isActive(plugin.slug)).length} z {plugins().length}</span></li></ul></section>
+    <section class="panel"><h2>{t('Środowisko')}</h2><ul class="plain-list"><li><span>Node.js</span><span>{process.versions.node}</span></li><li><span>{t('Baza danych')}</span><span>{({ sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' })[driver]} {version}</span></li><li><span>{t('Katalog danych')}</span><code>{dataDir()}</code></li><li><span>{t('Włączone wtyczki')}</span><span>{t('{done} z {all}', { done: plugins().filter((plugin) => isActive(plugin.slug)).length, all: plugins().length })}</span></li></ul></section>
   </div>
   <section class="panel" style="margin-top:16px"><h2>{t('Porządki')}</h2><ul class="plain-list">{jobs.map((job) => <li><span>{job.label}<br /><small>{job.text}</small></span><form method="post"><button name="_action" value={job.name} data-confirm-text={job.confirm} aria-label={`${job.button}: ${job.label}`}>{job.button}</button></form></li>)}</ul></section>
   <section class="panel" style="margin-top:16px"><h2>{t('Dane osobowe')}</h2><p class="muted" style="margin-bottom:14px">{t('Odpowiedz na prośbę o wgląd albo usunięcie danych. Szukamy w kontach, komentarzach i zgłoszeniach z formularzy. Konto z panelu usuniesz na ekranie Użytkownicy.')}</p>

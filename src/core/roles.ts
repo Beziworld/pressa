@@ -18,7 +18,7 @@ export interface CapabilityGroup { title: string; items: CapabilityInfo[] }
 
 const BUILTIN: Record<string, Role> = {
   administrator: { label: 'Administrator', caps: ['*'] },
-  editor: { label: 'Redaktor', caps: ['edit.*', 'publish.*', 'others.*', 'delete.*', 'manage_terms', 'read_private', 'upload', 'edit_media', 'moderate', 'edit_menus', 'view_entries'] },
+  editor: { label: 'Redaktor', caps: ['edit.*', 'publish.*', 'others.*', 'delete.*', 'manage_terms', 'read_private', 'upload', 'edit_media', 'manage_folders', 'moderate', 'edit_menus', 'view_entries'] },
   author: { label: 'Autor', caps: ['edit.post', 'publish.post', 'delete.post', 'upload'] },
   contributor: { label: 'Współpracownik', caps: ['edit.post', 'delete.post'] },
   subscriber: { label: 'Subskrybent', caps: [] },
@@ -26,7 +26,7 @@ const BUILTIN: Record<string, Role> = {
 const GROUPS: CapabilityGroup[] = [
   { title: 'Treść i media', items: [
     { name: 'manage_terms', label: 'Kategorie i tagi' }, { name: 'read_private', label: 'Czytanie treści prywatnych' },
-    { name: 'upload', label: 'Dodawanie plików' }, { name: 'edit_media', label: 'Edycja i usuwanie cudzych plików' },
+    { name: 'upload', label: 'Dodawanie plików' }, { name: 'edit_media', label: 'Edycja i usuwanie cudzych plików' }, { name: 'manage_folders', label: 'Foldery w bibliotece mediów' },
     { name: 'moderate', label: 'Moderowanie komentarzy' }, { name: 'translate', label: 'Tłumaczenia tekstów witryny' },
   ] },
   { title: 'Wygląd', items: [{ name: 'edit_menus', label: 'Menu' }, { name: 'manage_themes', label: 'Motywy, wygląd i widgety' }] },

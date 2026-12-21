@@ -1,18 +1,18 @@
 import { all, count, dialect, get, insert, json, now, run, transaction, update, upsert, type Param, type Row } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { labels, baseSlug, homePath, language, localPath, mainLanguage, RESERVED_PARTS, siteLanguage, siteLanguages, t } from './i18n.ts';
-import { option } from './options.ts';
+import { option, siteAddress } from './options.ts';
 import { contentType, contentTypes, taxonomies, taxonomy } from './types.ts';
-import { cleanHtml, plain, slugify, trimWords } from './util.ts';
+import { cleanHtml, localLinks, plain, slugify, trimWords } from './util.ts';
 
 export type Status = 'draft' | 'pending' | 'publish' | 'future' | 'private' | 'trash';
 export const STATUS: Record<Status, string> = labels({ publish: 'Opublikowany', future: 'Zaplanowany', draft: 'Szkic', pending: 'Do przeglądu', private: 'Prywatny', trash: 'W koszu' });
 export interface Post {
   id: number; type: string; status: Status; title: string; slug: string; content: string; excerpt: string; author_id: number | null; parent_id: number | null;
   position: number; featured_id: number | null; comments_open: number; sticky: number; password: string | null; template: string | null;
-  published_at: string | null; created_at: string; updated_at: string; language: string; translation: number | null;
+  published_at: string | null; created_at: string; updated_at: string; language: string; translation: number | null; uuid: string;
 }
-export interface Term { id: number; taxonomy: string; name: string; slug: string; description: string; parent_id: number | null; language: string; translation: number | null; posts?: number }
+export interface Term { id: number; taxonomy: string; name: string; slug: string; description: string; parent_id: number | null; language: string; translation: number | null; uuid: string; posts?: number }
 
 export const findPost = async (id: number | null | undefined): Promise<Post | undefined> => (id ? get<Post>('SELECT * FROM {posts} WHERE id = ?', id) : undefined);
 export const meta = async (postId: number): Promise<Record<string, any>> =>
@@ -30,6 +30,11 @@ export const RESERVED = ['admin', 'uploads', 'api', 'feed', 'pressa', 'sitemap-x
 /** Condition for the language of a row; rows without one belong to the main language. */
 export const inLanguage = (column: string, code: string): [string, string[]] => (code === mainLanguage() ? [`${column} IN (?, '')`, [code]] : [`${column} = ?`, [code]]);
 
+/** Content without a language belongs to the main one, so it is labelled before that changes. */
+export async function labelLanguage(): Promise<void> {
+  for (const table of ['posts', 'terms']) await run(`UPDATE {${table}} SET language = ? WHERE language = ''`, mainLanguage());
+}
+
 /** All language versions of an entry or term, the given one included. */
 export const translations = async <T extends Post | Term>(item: T): Promise<T[]> => (item.translation ? all<T>(`SELECT * FROM {${'taxonomy' in item ? 'terms' : 'posts'}} WHERE translation = ?`, item.translation) : [item]);
 /** Version of an entry or term in a language; the main one stands for entries without a language. */
@@ -41,7 +46,7 @@ export async function translationOf(item: any, code: string): Promise<any> {
   return (source.language || mainLanguage()) === code ? source : (await translations<Post | Term>(source)).find((other) => other.id !== source.id && (other.language || mainLanguage()) === code);
 }
 /** Joins two rows as versions of the same content. Each language has at most one. */
-async function link(table: 'posts' | 'terms', sourceId: number, id: number, code: string): Promise<void> {
+export async function link(table: 'posts' | 'terms', sourceId: number, id: number, code: string): Promise<void> {
   const source = await get(`SELECT id, language, translation FROM {${table}} WHERE id = ?`, sourceId);
   if (!source) return;
   const group = source.translation ?? source.id;
@@ -65,7 +70,7 @@ export async function uniqueSlug(wanted: string, type: string, id = 0, parent: n
 }
 
 /** `translates` is the entry whose language version is being created. */
-export interface PostInput extends Partial<Omit<Post, 'id' | 'created_at' | 'updated_at' | 'translation'>> { translates?: number; meta?: Record<string, unknown>; terms?: Record<string, number[]> }
+export interface PostInput extends Partial<Omit<Post, 'id' | 'uuid' | 'created_at' | 'updated_at' | 'translation'>> { translates?: number; meta?: Record<string, unknown>; terms?: Record<string, number[]> }
 
 export async function savePost(data: PostInput, id?: number, actor?: number): Promise<Post> {
   const previous = id ? ((await findPost(id)) ?? null) : null;
@@ -87,7 +92,7 @@ export async function savePost(data: PostInput, id?: number, actor?: number): Pr
   const title = (input.title ?? previous?.title ?? '').trim().slice(0, 500);
   const values: Row = {
     type, status, title, slug: await uniqueSlug(input.slug !== undefined ? input.slug || title : (previous?.slug ?? title), type, id, parent, code), language: code,
-    parent_id: parent, published_at: published, content: cleanHtml(input.content ?? previous?.content ?? ''), excerpt: (input.excerpt ?? previous?.excerpt ?? '').trim(),
+    parent_id: parent, published_at: published, content: localLinks(cleanHtml(input.content ?? previous?.content ?? ''), siteAddress()), excerpt: (input.excerpt ?? previous?.excerpt ?? '').trim(),
     author_id: input.author_id ?? previous?.author_id ?? actor ?? null, position: input.position ?? previous?.position ?? 0,
     featured_id: input.featured_id === undefined ? (previous?.featured_id ?? null) : input.featured_id,
     comments_open: Number(input.comments_open ?? previous?.comments_open ?? 1), sticky: Number(input.sticky ?? previous?.sticky ?? 0),

@@ -3,15 +3,16 @@ import { renderBlocks } from './blocks.ts';
 import { applyFilters, type PageContext } from './hooks.ts';
 import { findMedia, mediaUrl } from './media.ts';
 import { localPath, own, part, t } from './i18n.ts';
-import { encryptionKey, option } from './options.ts';
+import { encryptionKey, isTest, option, siteAddress } from './options.ts';
 import { languageLinks, type LanguageLink } from './query.ts';
 import { permalink, type Post } from './posts.ts';
 import { doShortcodes } from './shortcodes.ts';
 import { escapeHtml } from './util.ts';
 import { requestBase } from './base.ts';
 
-/** SITE_URL wins over the address saved by the installer. */
-export const siteUrl = (path = ''): string => `${(process.env.SITE_URL || option('site_url') || 'http://localhost:4321').replace(/\/+$/, '')}${path}`;
+export const siteUrl = (path = ''): string => siteAddress() + path;
+/** Whether search engines are asked to stay away from the whole site. */
+export const isHidden = (): boolean => option('discourage_search') || isTest();
 
 /** Address under which the visitor opened the site. A trusted proxy names the protocol. */
 export function visitedUrl(request: Request): string {
@@ -44,7 +45,7 @@ export async function documentTitle(context: PageContext): Promise<string> {
 /** Everything a theme prints inside `<head>`: title, canonical address, feed and plugin output. */
 export async function headHtml(context: PageContext): Promise<string> {
   const { query } = context;
-  const hidden = option('discourage_search') || query.kind === 'search' || query.kind === '404' || query.post?.status === 'private' || !!query.post?.password;
+  const hidden = isHidden() || query.kind === 'search' || query.kind === '404' || query.post?.status === 'private' || !!query.post?.password;
   const canonical = query.kind === '404' || query.kind === 'search' ? '' : siteUrl(`${query.post && query.kind !== 'home' ? await permalink(query.post) : query.path}${query.page > 1 ? `${part('page')}/${query.page}/` : ''}`);
   const icon = await findMedia(option('site_icon'));
   const parts = [

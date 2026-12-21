@@ -16,6 +16,9 @@ A content management system built on [Astro](https://astro.build). It gives an e
 - **Two-factor sign-in**, device list, encrypted secrets, export and removal of personal data.
 - **Schedule** with every periodic task in one file.
 - **Backups, updates** and a command line tool.
+- **Test copies and settings as files**: clone a site, keep its setup in git, and bring entries back to the live site without touching comments, form entries or accounts.
+- **Mail log** with retries and a check of SPF, DKIM and DMARC.
+- **Folders** in the media library, a trash that empties itself, and protection against spam without outside services.
 - **SQLite, MariaDB, MySQL or PostgreSQL.**
 
 Plugins in the box: custom fields, SEO, SMTP, forms, redirects, webhooks, sign-in limits, code snippets, scheduled backups, post duplication and import from WordPress.

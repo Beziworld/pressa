@@ -1,5 +1,6 @@
 ---
 import { canEdit } from '@/core/access';
+import { judge } from '@/core/antispam';
 import { addComment } from '@/core/comments';
 import { errorResponse } from '@/core/error-page';
 import { applyFilters } from '@/core/hooks';
@@ -33,13 +34,18 @@ if (request.method === 'POST') {
       return Astro.redirect(query.path, 303);
     }
     notice = { ok: false, text: t('Hasło jest nieprawidłowe.') };
-  } else if (form.has('comment') && !read('website_confirm')) {
+  } else if (form.has('comment')) {
+    const verdict = judge('comment', read);
+    // A program is told the same as a person whose comment waits, so it learns nothing.
+    if (verdict === 'bot') return Astro.redirect(`${query.path}?komentarz=oczekuje#komentarze`, 303);
     try {
+      if (verdict === 'time') throw new Error('Nie udało się wysłać komentarza. Odczekaj chwilę i wyślij go ponownie.');
       if (!isUnlocked(query.post, cookies.get(unlockCookie(query.post))?.value)) throw new Error('Hasło jest nieprawidłowe.');
-      const comment = await addComment(query.post, { author: read('author'), email: read('email'), url: read('url'), content: read('comment'), parent_id: Number(read('parent')) || null }, locals.user);
+      const comment = await addComment(query.post, { author: read('author'), email: read('email'), url: read('url'), content: read('comment'), parent_id: Number(read('parent')) || null }, locals.user, locals.address);
       return Astro.redirect(`${query.path}?komentarz=${comment.status === 'approved' ? 'dodany' : 'oczekuje'}#komentarze`, 303);
     } catch (error) {
       notice = { ok: false, text: t((error as Error).message) };
+      locals.draft = read('comment');
     }
   }
 }

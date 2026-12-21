@@ -1,4 +1,5 @@
 import { all, get, insert, now, run } from './db.ts';
+import { mainLanguage, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
 import { escapeHtml } from './util.ts';
@@ -167,7 +168,7 @@ async function execute(task: Task, slot?: string): Promise<boolean> {
       return false;
     }
     const result = await task.work();
-    output = ['string', 'number'].includes(typeof result) ? String(result).slice(0, 2000) : '';
+    output = result && ['string', 'number'].includes(typeof result) ? String(result).slice(0, 2000) : '';
   } catch (error) {
     status = 'failed';
     output = String((error as Error)?.message ?? error).slice(0, 2000);
@@ -177,7 +178,9 @@ async function execute(task: Task, slot?: string): Promise<boolean> {
   // The lock is part of the condition, so a run that outlived its limit does not overwrite a newer one.
   await run('UPDATE {schedule} SET locked_until = NULL, status = ?, output = ?, duration = ?, runs = runs + 1, failures = ? WHERE name = ? AND locked_until = ?', status, output, Date.now() - started, failed ? (before?.failures ?? 0) + 1 : 0, task.name, lock);
   if (failed && !before?.failures && option('admin_email')) {
-    await sendMail({ to: option('admin_email'), subject: `Zadanie nie powiodło się: ${task.label}`, html: `<p>Zadanie „${escapeHtml(task.label)}” zakończyło się błędem:</p><p>${escapeHtml(output)}</p><p>O kolejnych błędach z rzędu nie napiszemy. Szczegóły są w panelu, na ekranie Zadania.</p>` }).catch((error) => console.error('[mail]', error.message));
+    const say = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
+    const label = say(task.label);
+    await sendMail({ to: option('admin_email'), subject: say('Zadanie nie powiodło się: {label}', { label }), html: `<p>${escapeHtml(say('Zadanie „{label}” zakończyło się błędem:', { label }))}</p><p>${escapeHtml(output)}</p><p>${escapeHtml(say('O kolejnych błędach z rzędu nie napiszemy. Szczegóły są w panelu, na ekranie Zadania.'))}</p>` }).catch((error) => console.error('[mail]', error.message));
   }
   return true;
 }

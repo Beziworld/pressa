@@ -66,14 +66,17 @@ function openPicker(source: 'media' | 'posts', kind: string, many: boolean): Pro
   const confirm = $<HTMLButtonElement>('[data-confirm]', picker)!;
   const upload = $('.upload', picker)!;
   const file = $<HTMLInputElement>('input[type=file]', picker)!;
+  const folder = $<HTMLSelectElement>('select', picker);
   const chosen = new Map<number, Choice>();
   let page = 1;
   let request = 0;
   let timer = 0;
-  $('#picker-title')!.textContent = source === 'media' ? t('Biblioteka mediów') : 'Wybierz treść';
+  $('#picker-title')!.textContent = source === 'media' ? t('Biblioteka mediów') : t('Wybierz treść');
   upload.hidden = source !== 'media';
   confirm.hidden = !many;
   search.value = '';
+  if (folder) { folder.hidden = source !== 'media'; folder.onchange = () => void load(true); }
+  let load: (reset: boolean) => Promise<void> = async () => undefined;
   list.className = `picker-list ${source}`;
 
   return new Promise((resolve) => {
@@ -91,10 +94,10 @@ function openPicker(source: 'media' | 'posts', kind: string, many: boolean): Pro
       };
       if (first) list.prepend(button); else list.append(button);
     };
-    const load = async (reset: boolean): Promise<void> => {
+    load = async (reset: boolean): Promise<void> => {
       const current = ++request;
       if (reset) page = 1;
-      const response = await fetch(at(`/admin/api/${source}?${new URLSearchParams({ q: search.value, kind, page: String(page) })}`));
+      const response = await fetch(at(`/admin/api/${source}?${new URLSearchParams({ q: search.value, kind, page: String(page), ...(source === 'media' && folder?.value ? { folder: folder.value } : {}) })}`));
       if (current !== request || !response.ok) return;
       const data = (await response.json()) as { items: Choice[]; pages: number };
       if (reset) list.replaceChildren();
@@ -109,6 +112,7 @@ function openPicker(source: 'media' | 'posts', kind: string, many: boolean): Pro
       for (const item of file.files ?? []) {
         const body = new FormData();
         body.append('file', item);
+        if (folder) body.append('folder', folder.value);
         const response = await fetch(at('/admin/api/media'), { method: 'POST', body });
         const data = await response.json();
         if (response.ok) { if (!list.querySelector('button')) list.textContent = ''; add(data, true); } else toast(data.error);
@@ -208,6 +212,41 @@ document.addEventListener('dragend', () => {
   dragged = null;
   if (pick) storePick(pick); else touch();
 });
+
+/** Files are dragged onto folders, together with the ticked ones; a folder dragged onto another becomes a part of it. */
+const library = $('[data-library]');
+const tree = $('.folders');
+if (tree) {
+  let moved: { action: string; fields: [string, string][] } | null = null;
+  document.addEventListener('dragstart', (event) => {
+    const item = (event.target as HTMLElement).closest?.<HTMLElement>('[data-media], [data-folder]');
+    moved = null;
+    if (!item) return;
+    event.dataTransfer!.effectAllowed = 'move';
+    if (item.dataset.folder) { moved = { action: 'folder-move', fields: [['folder', item.dataset.folder]] }; return; }
+    const ticked = library ? $$<HTMLInputElement>('input[name="ids[]"]:checked', library).map((box) => box.value) : [];
+    moved = { action: 'move', fields: (ticked.includes(item.dataset.media!) ? ticked : [item.dataset.media!]).map((id) => ['ids[]', id]) };
+  });
+  const target = (event: DragEvent): HTMLElement | null => { const item = (event.target as HTMLElement).closest<HTMLElement>('[data-drop]'); return moved && item && !(moved.action === 'folder-move' && moved.fields[0][1] === item.dataset.drop) ? item : null; };
+  const mark = (item: HTMLElement | null): void => $$('.over', tree).concat(item ?? []).forEach((node) => node.classList.toggle('over', node === item));
+  tree.addEventListener('dragover', (event) => { const item = target(event); mark(item); if (item) event.preventDefault(); });
+  tree.addEventListener('dragleave', () => mark(null));
+  tree.addEventListener('drop', async (event) => {
+    const item = target(event);
+    mark(null);
+    if (!item) return;
+    event.preventDefault();
+    const body = new FormData();
+    body.set('_action', moved!.action);
+    body.set('target', item.dataset.drop!);
+    for (const [name, value] of moved!.fields) body.append(name, value);
+    const response = await fetch(location.href, { method: 'POST', body, redirect: 'manual' });
+    // A refused move comes back as the screen with a message, a finished one as a redirect.
+    if (response.type === 'opaqueredirect') return location.reload();
+    const error = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('.notice')?.textContent;
+    toast(error || t('Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.'));
+  });
+}
 
 /** Live preview of the customizer: saves a private draft and refreshes the frame. */
 const frame = $<HTMLIFrameElement>('#customize-frame');

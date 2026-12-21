@@ -2,6 +2,7 @@ import { allows, canCreate, canDelete, canEdit } from './access.ts';
 import { record } from './activity.ts';
 import { all } from './db.ts';
 import { authorPath, isLanguage, isMultilingual, mainLanguage, siteLanguages, t } from './i18n.ts';
+import { folderExists, listFolders } from './folders.ts';
 import { findMedia, listMedia, mediaUrl, storeFile, type Media } from './media.ts';
 import { option } from './options.ts';
 import { excerpt, findPost, meta, permalink, postTerms, queryPosts, savePost, STATUS, termLink, terms, translations, trashPost, type Post, type PostInput, type Status, type Term } from './posts.ts';
@@ -44,7 +45,7 @@ export function explain(error: unknown): { status: number; message: string } {
 }
 export const note = (access: Access, text: string): Promise<void> => record(access.user!, `${access.via}: ${text}`, `/api/${access.via.toLowerCase()}`, access.address);
 
-export const mediaJson = (media: Media) => ({ id: media.id, url: siteUrl(mediaUrl(media)), title: media.title, alt: media.alt, type: media.mime, width: media.width, height: media.height });
+export const mediaJson = (media: Media) => ({ id: media.id, url: siteUrl(mediaUrl(media)), title: media.title, alt: media.alt, type: media.mime, width: media.width, height: media.height, folder: media.folder_id });
 export const termJson = (term: Term) => ({ id: term.id, name: term.name, slug: term.slug, description: term.description, parent: term.parent_id, taxonomy: term.taxonomy, language: term.language || mainLanguage(), url: siteUrl(termLink(term)), ...(term.posts === undefined ? {} : { entries: term.posts }) });
 export const authorJson = (user: User) => ({ id: user.id, name: user.name, slug: user.slug, bio: user.bio, url: siteUrl(authorPath(user.slug)) });
 export const typeOf = (name: string): ContentType => {
@@ -192,17 +193,23 @@ export async function listAuthors() {
   const rows = await all("SELECT DISTINCT author_id FROM {posts} WHERE status = 'publish' AND author_id IS NOT NULL");
   return (await Promise.all(rows.map((row) => findUser(row.author_id)))).filter((item) => !!item).map(authorJson);
 }
-export async function searchMedia(access: Access, input: { search?: string; page?: number; per_page?: number }) {
+export async function searchMedia(access: Access, input: { search?: string; folder?: number; page?: number; per_page?: number }) {
   if (!access.user) throw new Refusal(401, 'Ta operacja wymaga klucza API.');
   if (!can(access.user, 'upload')) throw new Refusal(403, FORBIDDEN);
   const page = Math.max(1, Math.floor(input.page ?? 1));
-  const result = await listMedia({ search: input.search ?? '', page, perPage: Math.min(100, Math.max(1, Math.floor(input.per_page ?? 10))) });
+  const result = await listMedia({ search: input.search ?? '', ...(input.folder === undefined || input.folder === null ? {} : { folder: input.folder || null }), page, perPage: Math.min(100, Math.max(1, Math.floor(input.per_page ?? 10))) });
   return { items: result.items.map(mediaJson), page, pages: result.pages, total: result.total };
 }
-export async function uploadMedia(access: Access, name: string, bytes: Buffer, extra: { alt?: string; title?: string }) {
+export async function mediaFolders(access: Access) {
+  if (!access.user) throw new Refusal(401, 'Ta operacja wymaga klucza API.');
+  if (!can(access.user, 'upload')) throw new Refusal(403, FORBIDDEN);
+  return (await listFolders()).map((folder) => ({ id: folder.id, name: folder.name, parent: folder.parent_id, files: folder.files }));
+}
+export async function uploadMedia(access: Access, name: string, bytes: Buffer, { folder, ...extra }: { alt?: string; title?: string; folder?: number }) {
   const user = writer(access);
   if (!can(user, 'upload')) throw new Refusal(403, FORBIDDEN);
-  const media = await storeFile(name, bytes, user.id, extra);
+  if (folder && !(await folderExists(folder))) throw new Refusal(422, 'Nie ma takiego folderu.');
+  const media = await storeFile(name, bytes, user.id, { ...extra, folder_id: folder || null });
   await note(access, t('dodano plik „{name}”', { name: media.name }));
   return mediaJson(media);
 }

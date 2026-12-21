@@ -27,7 +27,7 @@ export async function navigation(user: User): Promise<NavGroup[]> {
     { label: t('Wtyczki'), items: [...show('manage_plugins', { label: t('Zainstalowane'), url: '/admin/plugins', icon: 'plug' }), ...(isActive('fields') ? show('manage_types', { label: t('Pola własne'), url: '/admin/fields', icon: 'form' }) : []), ...own] },
     { label: t('System'), items: [
       ...show('manage_users', { label: t('Użytkownicy'), url: '/admin/users', icon: 'users' }), ...show('manage_roles', { label: t('Role i uprawnienia'), url: '/admin/roles', icon: 'key' }),
-      ...show('manage_types', { label: t('Typy treści'), url: '/admin/types', icon: 'shapes' }), ...show('manage_options', { label: t('Ustawienia'), url: '/admin/settings/general', icon: 'settings' }, { label: t('Zadania'), url: '/admin/schedule', icon: 'clock' }, { label: t('Narzędzia'), url: '/admin/tools', icon: 'wrench' }, { label: t('Aktualizacje'), url: '/admin/updates', icon: 'update', badge: availableUpdate() ? 1 : 0 }),
+      ...show('manage_types', { label: t('Typy treści'), url: '/admin/types', icon: 'shapes' }), ...show('manage_options', { label: t('Ustawienia'), url: '/admin/settings/general', icon: 'settings' }, { label: t('Zadania'), url: '/admin/schedule', icon: 'clock' }, { label: t('Poczta'), url: '/admin/mail', icon: 'mail' }, { label: t('Narzędzia'), url: '/admin/tools', icon: 'wrench' }, ...(can(user, '*') ? [{ label: t('Przenoszenie'), url: '/admin/transfer', icon: 'transfer' }] : []), { label: t('Aktualizacje'), url: '/admin/updates', icon: 'update', badge: availableUpdate() ? 1 : 0 }),
       ...show('view_activity', { label: t('Dziennik zdarzeń'), url: '/admin/activity', icon: 'activity' }),
     ] },
   ];

@@ -2,7 +2,8 @@
 import { t } from '@/core/i18n';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle, requireCap } from '@/admin/page';
-import { deleteMedia, findMedia, mediaUrl, updateMedia } from '@/core/media';
+import { folderTree, moveToFolder } from '@/core/folders';
+import { deleteMedia, findMedia, mediaUrl, restoreMedia, trashMedia, updateMedia } from '@/core/media';
 import { formatDate } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { can } from '@/core/users';
@@ -11,21 +12,25 @@ const user = Astro.locals.user!;
 if (!can(user, 'upload')) return denied();
 const media = await findMedia(Number(Astro.params.id));
 if (!media) return Astro.redirect('/admin/media');
-const allowed = can(user, 'edit_media') || (media as any).user_id === user.id;
+const allowed = can(user, 'edit_media') || media.user_id === user.id;
 const { response, notice } = await handle(Astro, {
   save: async (input) => {
     if (!allowed) requireCap(user, 'edit_media');
     await updateMedia(media.id, { alt: String(input.alt ?? '').slice(0, 500), title: String(input.title ?? '').slice(0, 500), caption: String(input.caption ?? '') });
+    if (input.folder !== undefined) await moveToFolder([media.id], Number(input.folder) || null);
     return { text: t('Zapisano.') };
   },
+  trash: async () => { if (!allowed) requireCap(user, 'edit_media'); await trashMedia(media.id); return { to: '/admin/media', text: t('Plik przeniesiony do kosza.') }; },
+  restore: async () => { if (!allowed) requireCap(user, 'edit_media'); await restoreMedia(media.id); return { text: t('Plik przywrócony.') }; },
   delete: async () => {
     if (!allowed) requireCap(user, 'edit_media');
-    await deleteMedia(media.id);
+    if (media.trashed_at) await deleteMedia(media.id);
     return { to: '/admin/media', text: t('Plik usunięty.') };
   },
 });
 if (response) return response;
 const url = siteUrl(mediaUrl(media));
+const folders = await folderTree();
 ---
 <Layout title={media.title || media.name} notice={notice}>
   <div class="two">
@@ -42,9 +47,10 @@ const url = siteUrl(mediaUrl(media));
         <div><label class="label" for="alt">{t('Opis alternatywny')}</label><input id="alt" name="alt" value={media.alt} aria-describedby="alt-help" /><small id="alt-help">{t('Co widać na obrazie. Zostaw puste tylko przy ozdobnikach.')}</small></div>
         <div><label class="label" for="title">{t('Tytuł')}</label><input id="title" name="title" value={media.title} /></div>
         <div><label class="label" for="caption">{t('Podpis')}</label><textarea id="caption" name="caption" rows="3">{media.caption}</textarea></div>
+        {folders.length > 0 && <div><label class="label" for="folder">{t('Folder')}</label><select id="folder" name="folder"><option value="">{t('Poza folderami')}</option>{folders.map((item) => <option value={item.id} selected={item.id === media.folder_id}>{'\u00a0\u00a0'.repeat(item.depth)}{item.name}</option>)}</select></div>}
         <div><label class="label" for="url">{t('Adres pliku')}</label><input id="url" value={url} readonly /></div>
       </div>
-      {allowed && <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz')}</button><button class="plain danger" name="_action" value="delete" data-confirm-text={t('Usunąć plik na stałe? Zniknie też z treści, w których jest użyty.')}>{t('Usuń plik')}</button></div>}
+      {allowed && <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz')}</button>{media.trashed_at ? <><button name="_action" value="restore">{t('Przywróć z kosza')}</button><button class="plain danger" name="_action" value="delete" data-confirm-text={t('Usunąć plik na stałe? Zniknie też z treści, w których jest użyty.')}>{t('Usuń na stałe')}</button></> : <button class="plain danger" name="_action" value="trash">{t('Do kosza')}</button>}</div>}
     </form>
   </div>
 </Layout>

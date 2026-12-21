@@ -2,7 +2,7 @@ import { doAction } from './hooks.ts';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { all, dataDir, json, upsert } from './db.ts';
+import { all, dataDir, json, now, run, upsert } from './db.ts';
 import type { Role } from './roles.ts';
 import type { ContentType, Taxonomy } from './types.ts';
 
@@ -13,9 +13,9 @@ export const DEFAULTS = {
   site_icon: null as number | null, front_page: null as number | null, posts_page: null as number | null,
   posts_per_page: 10, feed_items: 10, discourage_search: false,
   permalink: '/%slug%/', category_base: 'kategoria', tag_base: 'tag',
-  comments_enabled: true, comments_moderation: true, comments_notify: true, comments_close_days: 0,
+  comments_enabled: true, comments_moderation: true, comments_notify: true, comments_close_days: 0, comments_per_hour: 10, comments_blocked: '',
   image_sizes: { thumbnail: 320, medium: 768, large: 1280 } as Record<string, number>, upload_max_mb: 25,
-  activity_days: 90, site_url: '', api_rest: true, api_graphql: true, api_mcp: true, auto_update: false, maintenance: false, maintenance_text: '', schedule_off: [] as string[],
+  activity_days: 90, trash_days: 30, mail_log_days: 30, environment: 'production' as 'production' | 'test', site_url: '', api_rest: true, api_graphql: true, api_mcp: true, auto_update: false, maintenance: false, maintenance_text: '', schedule_off: [] as string[],
   roles: {} as Record<string, Role>,
   registration_open: false, default_role: 'subscriber', two_factor_roles: [] as string[],
   theme: 'one', active_plugins: ['fields', 'seo', 'smtp', 'forms', 'redirects', 'limit-login'] as string[],
@@ -38,11 +38,29 @@ export function option<T = any>(name: string, fallback: T): T;
 export function option(name: string, fallback?: unknown): unknown {
   return cache().has(name) ? cache().get(name) : (fallback ?? (DEFAULTS as Record<string, unknown>)[name]);
 }
+export const optionNames = (): string[] => [...cache().keys()];
 export async function setOption(name: string, value: unknown): Promise<void> {
   await upsert('options', ['name'], { name, value: JSON.stringify(value ?? null) });
   cache().set(name, value ?? null);
   await doAction('option.saved', name, value);
 }
+
+/** Whether this is a copy for trying things out, which hides from search engines and does not write to customers. */
+export const isTest = (): boolean => option('environment') === 'test';
+/**
+ * Turns this installation into a copy for tests: messages that waited for sending, keys of outside
+ * applications and calls to other systems stay with the original.
+ */
+export async function markAsTest(url = ''): Promise<void> {
+  await run('DELETE FROM {mail_log}');
+  await run('DELETE FROM {api_tokens}');
+  await setOption('environment', 'test');
+  await setOption('cloned_at', now());
+  await setOption('active_plugins', option('active_plugins').filter((slug) => slug !== 'webhooks'));
+  if (url) await setOption('site_url', url.replace(/\/+$/, ''));
+}
+/** Address of the site without a trailing slash. SITE_URL wins over the address saved by the installer. */
+export const siteAddress = (): string => (process.env.SITE_URL || option('site_url') || 'http://localhost:4321').replace(/\/+$/, '');
 
 export function encryptionKey(): Buffer {
   let secret = process.env.APP_KEY || '';

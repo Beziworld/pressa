@@ -4,6 +4,8 @@ declare namespace App {
     user: import('./core/users').User | null;
     query?: import('./core/query').SiteQuery;
     address: string;
+    /** Comment that was not accepted, shown again in the form. */
+    draft?: string;
     preview?: Record<string, any>;
   }
 }

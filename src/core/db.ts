@@ -1,10 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Pool, PoolConnection } from 'mysql2/promise';
 import type { Pool as PgPool, PoolClient } from 'pg';
-import { schema } from './schema.ts';
+import { PORTABLE, schema } from './schema.ts';
 
 export type Row = Record<string, any>;
 export type Param = string | number | bigint | null;
@@ -236,7 +237,15 @@ async function migrate(connection: Driver): Promise<void> {
     for (const statement of steps[step]) await connection.run(named(statement), []);
     await connection.run(`INSERT INTO ${versions} (version) VALUES (?)`, [step + 1]);
   }
+  if (Number(version) < steps.length) await identify(connection);
 }
+/** Gives an identity to rows made before they had one, for example by a restored older backup. */
+async function identify(connection: Driver): Promise<void> {
+  for (const table of PORTABLE) {
+    for (const row of await connection.query(named(`SELECT id FROM {${table}} WHERE uuid = ''`), [])) await connection.run(named(`UPDATE {${table}} SET uuid = ? WHERE id = ?`), [randomUUID(), row.id]);
+  }
+}
+export const identifyRows = async (): Promise<void> => identify(await driver());
 
 /** `{posts}` in a statement becomes the prefixed table name. */
 const named = (sql: string): string => sql.replace(/\{(\w+)\}/g, (_, table: string) => `${store.__pressaConfig?.prefix ?? ''}${table}`);
@@ -255,8 +264,9 @@ const marks = (list: unknown[]): string => list.map(() => '?').join(', ');
 
 /** Table and column names come from code, never from a request. */
 export async function insert(table: string, values: Row): Promise<number> {
-  const keys = Object.keys(values);
-  return (await run(`INSERT INTO {${table}} (${keys.join(', ')}) VALUES (${marks(keys)})`, ...keys.map((key) => bind(values[key])))).id;
+  const row: Row = (PORTABLE as readonly string[]).includes(table) && !values.uuid ? { ...values, uuid: randomUUID() } : values;
+  const keys = Object.keys(row);
+  return (await run(`INSERT INTO {${table}} (${keys.join(', ')}) VALUES (${marks(keys)})`, ...keys.map((key) => bind(row[key])))).id;
 }
 export async function update(table: string, id: number, values: Row): Promise<void> {
   const keys = Object.keys(values);

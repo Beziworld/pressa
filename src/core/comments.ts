@@ -1,4 +1,5 @@
-import { labels } from './i18n.ts';
+import { isBlocked, visitorKey } from './antispam.ts';
+import { labels, mainLanguage, t } from './i18n.ts';
 import { all, count, get, insert, now, run, update } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { sendMail } from './mail.ts';
@@ -27,21 +28,25 @@ export async function commentTree(postId: number): Promise<Comment[]> {
 export const commentCount = (postId: number): Promise<number> => count("SELECT COUNT(*) FROM {comments} WHERE post_id = ? AND status = 'approved'", postId);
 
 export interface CommentInput { author: string; email: string; url: string; content: string; parent_id: number | null }
-export async function addComment(post: Post, input: CommentInput, user: User | null): Promise<Comment> {
+export async function addComment(post: Post, input: CommentInput, user: User | null, address = ''): Promise<Comment> {
   if (!commentsOpen(post)) throw new Error('Komentarze są wyłączone.');
   const author = user?.name ?? input.author.trim().slice(0, 100);
   const email = user?.email ?? input.email.trim().slice(0, 190);
   const content = input.content.trim().slice(0, 5000);
   if (!author || !/^\S+@\S+\.\S+$/.test(email) || content.length < 2) throw new Error('Podaj imię, poprawny e-mail i treść komentarza.');
+  const moderator = can(user, 'moderate');
+  const visitor = address ? visitorKey('comment', address) : '';
+  const limit = option('comments_per_hour');
+  if (!moderator && limit > 0 && visitor && (await count('SELECT COUNT(*) FROM {comments} WHERE visitor = ? AND created_at >= ?', visitor, new Date(Date.now() - 36e5).toISOString())) >= limit) throw new Error('Za dużo komentarzy w krótkim czasie. Spróbuj ponownie za godzinę.');
   const links = (content.match(/https?:\/\//g) ?? []).length;
-  const initial: CommentStatus = can(user, 'moderate') ? 'approved' : links > 2 ? 'spam' : option('comments_moderation') ? 'pending' : 'approved';
+  const initial: CommentStatus = moderator ? 'approved' : links > 2 || isBlocked(option('comments_blocked'), [author, email, input.url, content], address) ? 'spam' : option('comments_moderation') ? 'pending' : 'approved';
   const status = await applyFilters('comment.status', initial, { author, email, content });
   const parent = input.parent_id && (await get('SELECT id FROM {comments} WHERE id = ? AND post_id = ?', input.parent_id, post.id)) ? input.parent_id : null;
-  const id = await insert('comments', { post_id: post.id, parent_id: parent, user_id: user?.id ?? null, author, email, url: safeUrl(input.url).slice(0, 400), content, status, created_at: now() });
+  const id = await insert('comments', { post_id: post.id, parent_id: parent, user_id: user?.id ?? null, author, email, url: safeUrl(input.url).slice(0, 400), content, status, visitor, trashed_at: status === 'trash' ? now() : null, created_at: now() });
   const comment = (await get<Comment>('SELECT * FROM {comments} WHERE id = ?', id))!;
   await doAction('comment.created', comment);
   if (option('comments_notify') && status !== 'spam' && option('admin_email')) {
-    sendMail({ to: option('admin_email'), subject: `Nowy komentarz: ${post.title}`, html: `<p><strong>${escapeHtml(author)}</strong> pisze:</p><p>${escapeHtml(content)}</p>` }).catch((error) => console.error('[mail]', error.message));
+    sendMail({ to: option('admin_email'), subject: t('Nowy komentarz: {title}', { title: post.title }, mainLanguage()), html: `<p>${escapeHtml(t('{author} pisze:', { author }, mainLanguage()))}</p><p>${escapeHtml(content)}</p>` }).catch((error) => console.error('[mail]', error.message));
   }
   return comment;
 }
@@ -49,7 +54,7 @@ const findComment = (id: number): Promise<Comment | undefined> => get<Comment>('
 export async function setCommentStatus(id: number, status: CommentStatus): Promise<void> {
   const comment = await findComment(id);
   if (!comment || comment.status === status) return;
-  await update('comments', id, { status });
+  await update('comments', id, { status, trashed_at: status === 'trash' ? now() : null });
   await doAction('comment.status', { ...comment, status }, comment.status);
 }
 export async function deleteComment(id: number): Promise<void> {

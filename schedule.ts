@@ -1,6 +1,8 @@
 import { pruneActivity } from '@/core/activity';
 import { publishDue } from '@/core/posts';
+import { pruneMail, retryMail } from '@/core/mail';
 import { schedule } from '@/core/schedule';
+import { pruneTrash } from '@/core/trash';
 import { dailyUpdate } from '@/core/updates';
 import { pruneAccess } from '@/core/users';
 
@@ -14,3 +16,6 @@ schedule.call('publish', 'Publikacja zaplanowanych treści', publishDue).everyMi
 schedule.call('activity', 'Porządkowanie dziennika zdarzeń', pruneActivity).dailyAt('03:10');
 schedule.call('updates', 'Sprawdzanie aktualizacji', dailyUpdate).dailyAt('04:20');
 schedule.call('access', 'Usuwanie wygasłych sesji i linków', pruneAccess).hourlyAt(20);
+schedule.call('mail', 'Ponawianie nieudanych wiadomości', retryMail).everyMinutes(5);
+schedule.call('mail-log', 'Porządkowanie dziennika poczty', pruneMail).dailyAt('03:25');
+schedule.call('trash', 'Opróżnianie kosza', pruneTrash).dailyAt('03:35');

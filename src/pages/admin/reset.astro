@@ -14,7 +14,7 @@ const { response, notice } = await handle(Astro, {
     const reset = await createReset(String(input.login ?? '').trim());
     if (reset) {
       const link = siteUrl(`/admin/reset?token=${reset.token}`);
-      sendMail({ to: reset.user.email, subject: t('Nowe hasło: {value}', { value: option('site_title') }), html: `<p>Cześć, ${escapeHtml(reset.user.name)}.</p><p>Aby ustawić nowe hasło, otwórz ten adres w ciągu godziny:</p><p><a href="${link}">${link}</a></p><p>Jeśli to nie Ty, zignoruj tę wiadomość.</p>` }).catch((error) => console.error('[mail]', error.message));
+      sendMail({ to: reset.user.email, subject: t('Nowe hasło: {value}', { value: option('site_title') }), html: `<p>${escapeHtml(t('Cześć, {name}', { name: reset.user.name }))}.</p><p>${t('Aby ustawić nowe hasło, otwórz ten adres w ciągu godziny:')}</p><p><a href="${link}">${link}</a></p><p>${t('Jeśli to nie Ty, zignoruj tę wiadomość.')}</p>`, private: true }).catch((error) => console.error('[mail]', error.message));
     }
     return { to: '/admin/login', text: t('Jeśli takie konto istnieje, wysłaliśmy na jego adres wiadomość z odnośnikiem.') };
   },

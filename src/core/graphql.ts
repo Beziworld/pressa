@@ -4,7 +4,7 @@ import {
 } from 'graphql';
 import { t } from './i18n.ts';
 import type { Post } from './posts.ts';
-import { about, createEntry, deleteEntry, entryBase, entryParts, explain, findEntry, listAuthors, listEntries, listTerms, Refusal, searchMedia, updateEntry, type Access, type ListInput } from './service.ts';
+import { about, createEntry, deleteEntry, entryBase, entryParts, explain, findEntry, listAuthors, listEntries, listTerms, mediaFolders, Refusal, searchMedia, updateEntry, type Access, type ListInput } from './service.ts';
 
 const MAX_LENGTH = 20_000;
 const MAX_DEPTH = 10;
@@ -31,7 +31,8 @@ const Taxonomy = new GraphQLObjectType({ name: 'Taxonomy', fields: { name, label
 const Site = new GraphQLObjectType({ name: 'Site', fields: { title: name, tagline: name, url: name, languages: { type: list(GraphQLString) }, types: { type: list(Type) }, taxonomies: { type: list(Taxonomy) } } });
 const Term = new GraphQLObjectType({ name: 'Term', fields: { id: count, name, slug: name, taxonomy: name, description: text, parent: integer, language: name, url: name, entries: { type: GraphQLInt, description: 'Number of published entries.' } } });
 const Author = new GraphQLObjectType({ name: 'Author', fields: { id: count, name, slug: text, bio: text, url: text } });
-const Media = new GraphQLObjectType({ name: 'Media', fields: { id: count, url: name, title: text, alt: text, type: name, width: integer, height: integer } });
+const Media = new GraphQLObjectType({ name: 'Media', fields: { id: count, url: name, title: text, alt: text, type: name, width: integer, height: integer, folder: integer } });
+const Folder = new GraphQLObjectType({ name: 'MediaFolder', fields: { id: count, name, parent: integer, files: count } });
 const MediaPage = new GraphQLObjectType({ name: 'MediaPage', fields: { items: { type: list(Media) }, page: count, pages: count, total: count } });
 const choice = (label: string, values: string[]) => new GraphQLEnumType({ name: label, values: Object.fromEntries(values.map((value) => [value, { value }])) });
 const Status = choice('Status', ['publish', 'draft', 'pending', 'private', 'future', 'trash']);
@@ -64,7 +65,8 @@ const query: GraphQLFieldConfigMap<unknown, Access> = {
   entry: { type: Entry, args: { type: { type: required(GraphQLString), defaultValue: 'post' }, id: { type: required(GraphQLID), description: 'Number or slug.' } }, resolve: (_, args, access) => { charge(access, 5); return findEntry(access, args.type, args.id); } },
   terms: { type: list(Term), args: { taxonomy: name }, resolve: (_, { taxonomy }, access) => { charge(access, 25); return listTerms(taxonomy); } },
   authors: { type: list(Author), resolve: (_, __, access) => { charge(access, 25); return listAuthors(); } },
-  media: { type: required(MediaPage), args: { search: text, page: integer, per_page: integer }, resolve: (_, args, access) => { charge(access, 25); return searchMedia(access, args); } },
+  media_folders: { type: list(Folder), resolve: (_, __, access) => { charge(access, 25); return mediaFolders(access); } },
+  media: { type: required(MediaPage), args: { search: text, folder: { type: GraphQLInt, description: 'Number of a folder; 0 means files outside of folders.' }, page: integer, per_page: integer }, resolve: (_, args, access) => { charge(access, 25); return searchMedia(access, args); } },
 };
 const EntryInput = new GraphQLInputObjectType({
   name: 'EntryInput',

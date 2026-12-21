@@ -1,0 +1,81 @@
+---
+import { t } from '@/core/i18n';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { checkDomain, type Check } from '@/core/deliverability';
+import { listMail, MAIL_STATUS, resendMail, senderAddress, sendMail } from '@/core/mail';
+import { isTest, option } from '@/core/options';
+import { isActive } from '@/core/plugins';
+import { formatDate } from '@/core/posts';
+import { checkEmail } from '@/core/privacy';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, 'manage_options')) return denied();
+const { searchParams } = Astro.url;
+const sender = await senderAddress();
+let checks: Check[] | null = null;
+let domain = sender.split('@')[1] ?? '';
+let selector = '';
+const { response, notice, values } = await handle(Astro, {
+  test: async (input) => {
+    const to = checkEmail(input.to);
+    try {
+      await sendMail({ to, subject: t('Wiadomość testowa'), html: `<p>${t('Poczta z Twojej witryny działa.')}</p>` });
+    } catch (error) {
+      throw new Error(t('Serwer nie przyjął wiadomości: {message}', { message: (error as Error).message }));
+    }
+    return { text: t('Wiadomość wysłana na {to}. Sprawdź też folder ze spamem.', { to }) };
+  },
+  resend: async (_, form) => {
+    try {
+      await resendMail(Number(form.get('id')));
+    } catch (error) {
+      throw new Error(t('Nie udało się wysłać ponownie: {message}', { message: t((error as Error).message) }));
+    }
+    return { text: t('Wiadomość wysłana ponownie.') };
+  },
+  check: async (input) => { domain = String(input.domain ?? '').trim().toLowerCase(); selector = String(input.selector ?? '').trim(); checks = await checkDomain(domain, selector); },
+});
+if (response && !checks) return response;
+const status = searchParams.get('status') ?? '';
+const search = (searchParams.get('q') ?? '').trim();
+const page = Math.max(1, Number(searchParams.get('page')) || 1);
+const { items, pages } = await listMail({ status, search, page });
+const link = (change: Record<string, string>) => `?${new URLSearchParams(Object.entries({ status, q: search, ...change }).filter(([, value]) => value))}`;
+const STATE = { sent: 'ok', retry: 'pending', failed: 'bad', held: '', sending: 'pending' };
+const VERDICT = { ok: t('W porządku'), pending: t('Do poprawy'), bad: t('Brakuje') };
+const results: Check[] = checks ?? [];
+---
+<Layout title={t('Poczta')} notice={notice}>
+  <Fragment slot="actions">{isActive('smtp') && can(user, 'manage_plugins') && <a class="button" href="/admin/plugins/smtp">{t('Serwer SMTP')}</a>}<a class="button" href="/admin/settings/mail">{t('Ustawienia')}</a></Fragment>
+  {isTest() && <p class="notice ok">{t('To środowisko testowe: wiadomości wychodzą tylko do osób, które mają tu konto. Pozostałe zatrzymujemy w dzienniku.')}</p>}
+  <div class="two" style="margin-bottom:16px">
+    <form method="post" class="panel"><h2>{t('Wiadomość testowa')}</h2><p class="muted" style="margin-bottom:12px">{t('Nadawca: {sender}', { sender: sender || t('brak adresu administracyjnego') })}</p><div class="inline"><label for="to">{t('Wyślij na')}</label><input id="to" type="email" name="to" value={values?.to ?? user.email} required /><button class="primary" name="_action" value="test">{t('Wyślij')}</button></div></form>
+    <form method="post" class="panel"><h2>{t('Czy poczta dochodzi')}</h2><p class="muted" style="margin-bottom:12px">{t('Sprawdzimy w DNS rekordy SPF, DKIM i DMARC domeny nadawcy.')}</p><div class="inline"><label for="domain">{t('Domena')}</label><input id="domain" name="domain" value={domain} required /><label for="selector">{t('Selektor DKIM')}</label><input id="selector" name="selector" value={selector} placeholder={t('nie wiem')} size="10" /><button name="_action" value="check">{t('Sprawdź')}</button></div></form>
+  </div>
+  {results.length > 0 && <section class="panel" style="margin-bottom:16px" id="dns"><h2>{t('Rekordy domeny {domain}', { domain })}</h2><ul class="plain-list">{results.map((item) => <li><div style="min-width:0"><strong>{item.name}</strong> <code>{item.host}</code><p>{item.text}</p>{item.record && <p class="record"><code>{item.record}</code></p>}{item.suggestion && <p>{t('Propozycja rekordu TXT:')} <code class="record">{item.suggestion}</code></p>}</div><span class={`status ${item.state}`}>{VERDICT[item.state]}</span></li>)}</ul></section>}
+  <div class="filters">
+    <nav class="tabs" aria-label={t('Stan')}>{[['', t('Wszystkie')], ...Object.entries(MAIL_STATUS).filter(([key]) => key !== 'sending')].map(([key, label]) => <a href={link({ status: key })} aria-current={status === key ? 'page' : undefined}>{label}</a>)}</nav>
+    <form class="inline"><input type="hidden" name="status" value={status} /><input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Odbiorca lub temat')} /><button>{t('Szukaj')}</button></form>
+  </div>
+  {items.length ? (
+    <div class="table-wrap"><table class="list"><thead><tr><th>{t('Temat')}</th><th>{t('Odbiorca')}</th><th>{t('Stan')}</th><th>{t('Data')}</th><th></th></tr></thead><tbody>
+      {items.map((item) => (
+        <tr>
+          <td>{item.body ? <a href={`/admin/mail/${item.id}`}>{item.subject}</a> : <strong>{item.subject}</strong>}{item.error && <><br /><small>{item.error}</small></>}</td>
+          <td>{item.recipient}</td>
+          <td><span class={`status ${STATE[item.status]}`}>{MAIL_STATUS[item.status]}</span>{item.next_at && <><br /><small>{t('Próba {number}: {time}', { number: item.attempts + 1, time: formatDate(item.next_at, { timeStyle: 'short' }) })}</small></>}</td>
+          <td class="num">{formatDate(item.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</td>
+          <td>{item.body && ['failed', 'retry'].includes(item.status) && <form method="post" class="actions"><input type="hidden" name="id" value={item.id} /><button name="_action" value="resend" aria-label={t('Wyślij ponownie: {subject}', { subject: item.subject })}>{t('Wyślij ponownie')}</button></form>}</td>
+        </tr>
+      ))}
+    </tbody></table></div>
+  ) : <div class="panel empty">{search || status ? t('Nic nie pasuje do tych filtrów.') : t('Tu pojawią się wysłane wiadomości i błędy serwera.')}</div>}
+  <p class="muted" style="margin-top:12px">{t('Wpisy znikają po {days} dniach. Nieudane wiadomości ponawiamy przez kilka godzin, gdy serwer poczty jest chwilowo niedostępny.', { days: option('mail_log_days') })}</p>
+  {pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link({ page: String(page - 1) })}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages })}</span>{page < pages && <a href={link({ page: String(page + 1) })}>{t('Następna')}</a>}</nav>}
+</Layout>
+<style>
+  .record { overflow-wrap: anywhere; }
+  li p { margin-top: 4px; }
+</style>
