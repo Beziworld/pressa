@@ -389,6 +389,8 @@ if (desk) {
 }
 
 enhance(document);
+const searchPanel = $('[data-seo-panel]');
+if (searchPanel && desk) void import('./seo').then(({ startSeo }) => startSeo(searchPanel, desk, { toast, touch }));
 const remarks = $('[data-notes]');
 if (remarks) void import('./notes').then(({ startNotes }) => startNotes(remarks, toast));
 addEventListener('pressa:leave', () => { dirty = false; });

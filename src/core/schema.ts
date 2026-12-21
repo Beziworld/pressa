@@ -4,10 +4,10 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
-export type Step = string | { run: 'identify' | 'mailLog' };
+export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
 
 /**
  * Schema steps for a dialect; every step is applied once. Append new steps at the end.
@@ -100,6 +100,15 @@ export function schema(dialect: Dialect): Step[][] {
       index('editorial_notes_post', 'editorial_notes', 'post_id'),
       table('vitals', [`id ${id}`, `path ${key} NOT NULL`, `metric ${mysql ? 'VARCHAR(10)' : 'TEXT'} NOT NULL`, `value ${ref} NOT NULL`, `created_at ${date} NOT NULL`]),
       index('vitals_time', 'vitals', 'created_at'),
+    ],
+    [
+      table('redirects', [`id ${id}`, `source ${key} NOT NULL UNIQUE`, `target ${short} NOT NULL`, `code ${ref} NOT NULL`, `auto ${ref} NOT NULL DEFAULT 0`, `hits ${ref} NOT NULL DEFAULT 0`, `used_at ${date} NULL`, `created_at ${date} NOT NULL`]),
+      table('not_found', [`path ${key} NOT NULL PRIMARY KEY`, `hits ${ref} NOT NULL`, `last_at ${date} NOT NULL`]),
+      table('links', [`post_id ${ref} NOT NULL`, `target_id ${ref} NULL`, `url ${short} NOT NULL`, `state ${mysql ? 'VARCHAR(10)' : 'TEXT'} NOT NULL`, foreign('post_id', 'posts', 'CASCADE'), foreign('target_id', 'posts', 'SET NULL')]),
+      index('links_post', 'links', 'post_id'),
+      index('links_target', 'links', 'target_id'),
+      `ALTER TABLE {terms} ADD COLUMN seo ${long} NULL`,
+      { run: 'seo' as const },
     ],
   ];
 }

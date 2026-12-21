@@ -1,6 +1,7 @@
 import { catalogue, fieldStrings, isMultilingual, mainLanguage, labels, ownStrings, providedStrings, SOURCE, t } from './i18n.ts';
 import { menus } from './menus.ts';
 import { option } from './options.ts';
+import { seoFieldList } from './seo/settings.ts';
 import { activeTheme, optionFields, themeOptions } from './themes.ts';
 import { contentTypes, taxonomies } from './types.ts';
 import { widgetType } from './widgets.ts';
@@ -18,7 +19,7 @@ async function entered(): Promise<string[]> {
   const theme = activeTheme();
   const instances = Object.values(option('widgets')).flat();
   return [
-    option('site_title'), option('tagline'), option('maintenance_text'),
+    option('site_title'), option('tagline'), option('maintenance_text'), ...fieldStrings(seoFieldList(), option('seo')),
     ...(await menus()).flatMap((menu) => menu.items.map((item) => item.label)),
     ...fieldStrings(optionFields(theme), themeOptions(undefined, theme)),
     ...instances.flatMap((instance) => fieldStrings(widgetType(instance.type)?.fields ?? [], instance.settings)),

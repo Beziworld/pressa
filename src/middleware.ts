@@ -6,9 +6,11 @@ import { errorResponse } from '@/core/error-page';
 import { applyFilters } from '@/core/hooks';
 import { isLanguage, own, SOURCE, splitPath, t, withLanguage } from '@/core/i18n';
 import { option } from '@/core/options';
+import { countRedirect, findRedirect } from '@/core/redirects';
+import { indexKey } from '@/core/seo';
 import { siteUrl } from '@/core/render';
 import { rebaseHtml, requestBase } from '@/core/base';
-import { cachedPage, keepPage, pageKey } from '@/core/page-cache';
+import { cachedPage, keepPage, pageKey, version } from '@/core/page-cache';
 import { measure } from '@/core/vitals';
 import { isRequired } from '@/core/two-factor';
 import { can, sessionUser } from '@/core/users';
@@ -89,6 +91,13 @@ async function serve(context: APIContext, next: MiddlewareNext, path: string, ad
     return secure(response, true);
   }
   if (!admin) {
+    if (indexKey() && path === `/${indexKey()}.txt`) return new Response(indexKey(), { headers: { 'Content-Type': 'text/plain' } });
+    const moved = SIGNED.includes(path) || path.startsWith('/uploads/') || path.startsWith('/api/') ? null : await findRedirect(url.pathname, url.search);
+    if (moved) {
+      void countRedirect(moved.rule.id).catch((error) => console.error('[redirect]', error));
+      if (moved.rule.code === 410) return errorResponse(410, { request: context.request });
+      return new Response(null, { status: moved.rule.code, headers: { Location: moved.location } });
+    }
     const response = await applyFilters('request', null, url);
     if (response) return response;
   }
@@ -100,7 +109,8 @@ async function serve(context: APIContext, next: MiddlewareNext, path: string, ad
   if (admin || locals.user) return secure(await (feed ? next('/feed') : next()), true);
   const started = performance.now();
   const key = await pageKey(context.request, url);
-  const response = cachedPage(key) ?? (await keepPage(key, await (feed ? next('/feed') : next()), [...context.cookies.headers()].length > 0));
+  const content = version();
+  const response = cachedPage(key) ?? (await keepPage(key, await (feed ? next('/feed') : next()), [...context.cookies.headers()].length > 0, content));
   if (key && response.status === 200 && response.headers.get('content-type')?.startsWith('text/html')) measure(url.pathname, 'server', performance.now() - started);
   return secure(response, false);
 }

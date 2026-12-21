@@ -7,12 +7,20 @@ import type { Text as InterfaceText } from './strings.ts';
 import { contentType } from './types.ts';
 import type { User } from './users.ts';
 
+const working = new Set<string>();
 /** Makes the version of an entry in another language as a draft, so a person always reads it before the visitors do. */
 export async function translateEntry(post: Post, code: string, user: User): Promise<{ post: Post; kept: number }> {
   const from = post.language || mainLanguage();
   if (!siteLanguages().includes(code) || code === from) throw new Error('Tego języka nie ma w ustawieniach witryny.');
   // The caller may hold an older copy that does not know about a version made a moment ago.
   if (await translationOf(post.id, code)) throw new Error('Ta treść ma już wersję w tym języku.');
+  // A second click must not pay for the same work again.
+  const claim = `${post.translation ?? post.id}:${code}`;
+  if (working.has(claim)) throw new Error('To tłumaczenie właśnie powstaje.');
+  working.add(claim);
+  try { return await makeVersion(post, from, code, user); } finally { working.delete(claim); }
+}
+async function makeVersion(post: Post, from: string, code: string, user: User): Promise<{ post: Post; kept: number }> {
   const list = new Collector();
   const title = list.plain(post.title);
   const content = list.html(post.content);
@@ -20,6 +28,8 @@ export async function translateEntry(post: Post, code: string, user: User): Prom
   const values = Object.fromEntries(Object.entries(await meta(post.id)).filter(([name]) => !name.startsWith('_')));
   const fields = list.fields(await entryFields(post.type, post.id, post.template ?? ''), values);
   const { texts, kept } = await translate(list.texts, from, code, user, post.title);
+  // The main category belongs to the language of the original.
+  delete values.seo_primary;
   const names = contentType(post.type)?.taxonomies ?? [];
   const terms = Object.fromEntries(await Promise.all(names.map(async (name) => [name, (await Promise.all((await postTerms(post.id, name)).map((term) => translationOf(term, code, 'terms')))).filter((term) => !!term).map((term) => term.id)] as const)));
   const saved = await savePost({

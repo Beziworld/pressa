@@ -3,7 +3,7 @@ import { t } from './i18n.ts';
 
 /** The setup of a site by the name of a file, without the ending. */
 export type ConfigFiles = Record<string, any>;
-export const CONFIG_FILES = ['settings', 'content', 'menus', 'widgets', 'roles', 'plugins', 'theme', 'texts'] as const;
+export const CONFIG_FILES = ['settings', 'content', 'menus', 'widgets', 'roles', 'plugins', 'theme', 'texts', 'seo', 'redirects'] as const;
 export interface Change { file: string; path: string; kind: 'added' | 'changed' | 'removed'; before: string; after: string }
 
 /** Orders names of properties, so an unchanged site always gives the same text. The order of choices in a list has a meaning and stays. */

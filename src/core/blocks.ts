@@ -6,7 +6,7 @@ import { imageTag } from './media.ts';
 import { asOwner } from './permissions.ts';
 import { excerpt, formatDate, permalink, queryPosts, termLink, terms, type Post } from './posts.ts';
 import { doShortcodes } from './shortcodes.ts';
-import { taxonomies } from './types.ts';
+import { contentType, taxonomies } from './types.ts';
 import { cleanHtml, escapeHtml } from './util.ts';
 
 /**
@@ -50,6 +50,15 @@ const BUILTIN: Block[] = [
   {
     name: 'search', label: 'Wyszukiwarka', icon: 'search', category: 'dynamic', description: 'Pole wyszukiwania w witrynie.', keywords: 'szukaj', fields: [{ name: 'button', label: 'Tekst przycisku', type: 'text', help: 'Puste: „Szukaj” w języku strony.' }],
     render: (attributes) => `<form action="${searchPath()}" role="search" class="search-form"><input type="search" name="q" aria-label="${escapeHtml(t('Szukaj'))}" required><button>${escapeHtml(attributes.button && attributes.button !== 'Szukaj' ? attributes.button : t('Szukaj'))}</button></form>`,
+  },
+  {
+    name: 'breadcrumbs', label: 'Okruszki', icon: 'route', category: 'dynamic', description: 'Droga od strony głównej do tej treści.', keywords: 'nawigacja ścieżka', fields: [],
+    render: async (_, post) => {
+      if (!post) return `<p>${escapeHtml(t('Strona główna'))} › …</p>`;
+      const { breadcrumbs } = await import('./seo/head.ts');
+      const trail = await breadcrumbs({ kind: post.type === 'page' ? 'page' : 'single', post, type: post.type === 'post' ? undefined : contentType(post.type), title: post.title, path: await permalink(post), root: false, page: 1, result: { posts: [], total: 0, pages: 0, page: 1 } });
+      return `<nav class="breadcrumbs" aria-label="${escapeHtml(t('Okruszki'))}"><ol>${trail.map((crumb, index) => `<li>${index === trail.length - 1 ? `<span aria-current="page">${escapeHtml(crumb.label)}</span>` : `<a href="${escapeHtml(crumb.url)}">${escapeHtml(crumb.label)}</a>`}</li>`).join('')}</ol></nav>`;
+    },
   },
   { name: 'shortcode', label: 'Shortcode', icon: 'braces', category: 'dynamic', description: 'Element dodawany przez wtyczkę.', fields: [{ name: 'code', label: 'Shortcode', type: 'text', placeholder: '[nazwa id="1"]' }], render: (attributes, post) => doShortcodes(escapeHtml(attributes.code ?? ''), post) },
   { name: 'html', label: 'Własny HTML', icon: 'html', category: 'dynamic', description: 'Fragment kodu HTML bez skryptów.', keywords: 'kod', fields: [{ name: 'code', label: 'Kod HTML', type: 'code' }], render: (attributes) => cleanHtml(attributes.code ?? '') },

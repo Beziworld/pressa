@@ -5,7 +5,7 @@ import path from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { tarEntries, tarFile } from './archive.ts';
 import { blockTypes, decode } from './blocks.ts';
-import { all, dataDir, get, insert, now, run, transaction, update } from './db.ts';
+import { all, dataDir, get, insert, json, now, run, transaction, update } from './db.ts';
 import { entryFields } from './entry-fields.ts';
 import type { Field } from './fields.ts';
 import { holdActions } from './hooks.ts';
@@ -25,7 +25,7 @@ import { escapeHtml } from './util.ts';
  */
 const FORMAT = 1;
 const LIMIT = 1024 * 1048576;
-interface TermData { uuid: string; taxonomy: string; name: string; slug: string; description: string; language: string; parent: string | null; versions: string[] }
+interface TermData { uuid: string; taxonomy: string; name: string; slug: string; description: string; language: string; parent: string | null; versions: string[]; seo?: object }
 interface MediaData { uuid: string; file: string; name: string; alt: string; title: string; caption: string }
 interface PostData {
   uuid: string; type: string; status: Status; title: string; slug: string; content: string; excerpt: string; author: Ref | null; parent: string | null; position: number; featured: Ref | null; comments_open: number; sticky: number;
@@ -82,7 +82,7 @@ export async function exportContent(ids: number[]): Promise<Buffer> {
     if (!term) return null;
     if (!terms.some((item) => item.uuid === term.uuid)) {
       const parent = await addTerm(term.parent_id);
-      terms.push({ uuid: term.uuid, taxonomy: term.taxonomy, name: term.name, slug: term.slug, description: term.description, language: term.language || mainLanguage(), parent, versions: await versionsOf('terms', term) });
+      terms.push({ uuid: term.uuid, taxonomy: term.taxonomy, name: term.name, slug: term.slug, description: term.description, language: term.language || mainLanguage(), parent, versions: await versionsOf('terms', term), seo: json(term.seo, undefined) });
     }
     return term.uuid;
   };
@@ -199,7 +199,7 @@ async function takeTerm(term: TermData, known: Map<string, number>): Promise<num
   // A term of the same address is the same term to the reader, even when both sites made it on their own.
   const twin = await get('SELECT id, language FROM {terms} WHERE taxonomy = ? AND slug = ?', term.taxonomy, term.slug);
   if (twin && (twin.language || mainLanguage()) === term.language) return twin.id;
-  const id = await saveTerm({ taxonomy: term.taxonomy, name: term.name, slug: term.slug, description: term.description, language: term.language, parent_id: term.parent ? known.get(`term:${term.parent}`) ?? null : null });
+  const id = await saveTerm({ taxonomy: term.taxonomy, name: term.name, slug: term.slug, description: term.description, language: term.language, seo: term.seo, parent_id: term.parent ? known.get(`term:${term.parent}`) ?? null : null });
   await update('terms', id, { uuid: term.uuid });
   await join('terms', id, term.versions, term.language);
   return id;

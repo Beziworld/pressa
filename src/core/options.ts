@@ -16,9 +16,9 @@ export const DEFAULTS = {
   comments_enabled: true, comments_moderation: true, comments_notify: true, comments_close_days: 0, comments_per_hour: 10, comments_blocked: '',
   image_sizes: { thumbnail: 320, medium: 768, large: 1280 } as Record<string, number>, upload_max_mb: 25,
   activity_days: 90, trash_days: 30, mail_log_days: 30, ai_provider: '', ai_key: '', ai_model: '', ai_url: '', ai_limit: 200_000, environment: 'production' as 'production' | 'test', site_url: '', api_rest: true, api_graphql: true, api_mcp: true, cache_pages: true, vitals: true, auto_update: false, maintenance: false, maintenance_text: '', schedule_off: [] as string[],
-  roles: {} as Record<string, Role>,
+  roles: {} as Record<string, Role>, seo: {} as Record<string, any>,
   registration_open: false, default_role: 'subscriber', two_factor_roles: [] as string[],
-  theme: 'one', active_plugins: ['fields', 'seo', 'smtp', 'forms', 'redirects', 'limit-login'] as string[],
+  theme: 'one', active_plugins: ['fields', 'smtp', 'forms', 'limit-login'] as string[],
   menu_locations: {} as Record<string, number>, widgets: {} as Record<string, WidgetInstance[]>,
   content_types: [] as ContentType[], taxonomies: [] as Taxonomy[],
 };

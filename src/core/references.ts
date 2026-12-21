@@ -40,15 +40,17 @@ const reveal = (value: any, previous: any): any => {
   if (isSecret(value)) return typeof previous === 'string' ? previous : '';
   // An empty value from a site that has no secret does not erase the one saved here.
   if (value === '' && typeof previous === 'string' && previous.startsWith('enc:')) return previous;
-  if (Array.isArray(value)) return value.map((item) => reveal(item, twin(item, previous)));
+  if (Array.isArray(value)) return value.map((item) => reveal(item, twin(item, value, previous)));
   return isObject(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, reveal(item, previous?.[key])])) : value;
 };
 /** The saved row that a row of a list stands for. Rows are matched by what they say and not by their place, so a secret never moves to another address. */
-function twin(row: any, saved: any): any {
+function twin(row: any, rows: any[], saved: any): any {
   if (!isObject(row) || !Array.isArray(saved)) return undefined;
   const plain = (item: any): string => JSON.stringify(Object.entries(item ?? {}).filter(([, value]) => ['string', 'number'].includes(typeof value) && value !== '' && !String(value).startsWith('enc:')).slice(0, 1));
   const mark = plain(row);
-  return mark === '[]' ? undefined : saved.find((item) => plain(item) === mark);
+  // Two rows that look alike could get the secret of each other, so such a row has to be filled in again.
+  const found = saved.filter((item) => plain(item) === mark);
+  return mark === '[]' || found.length !== 1 || rows.filter((item) => plain(item) === mark).length !== 1 ? undefined : found[0];
 }
 
 type Leaf = (field: Field, value: any, previous: any) => Promise<any>;
@@ -60,7 +62,7 @@ async function walk(fields: Field[], values: Record<string, any>, previous: any,
     const before = previous?.[name];
     if (!field) next[name] = other(value, before);
     else if (field.type === 'group' && isObject(value)) next[name] = await walk(field.fields ?? [], value, before, other, leaf);
-    else if ((field.type === 'repeater' || field.type === 'flexible') && Array.isArray(value)) next[name] = await Promise.all(value.map((row) => walk(field.type === 'repeater' ? field.fields ?? [] : field.layouts?.find((layout) => layout.name === row?._layout)?.fields ?? [], isObject(row) ? row : {}, twin(row, before), other, leaf)));
+    else if ((field.type === 'repeater' || field.type === 'flexible') && Array.isArray(value)) next[name] = await Promise.all(value.map((row) => walk(field.type === 'repeater' ? field.fields ?? [] : field.layouts?.find((layout) => layout.name === row?._layout)?.fields ?? [], isObject(row) ? row : {}, twin(row, value, before), other, leaf)));
     else next[name] = await leaf(field, value, before);
   }
   return next;

@@ -11,7 +11,9 @@ import { addNote, deleteNote, resolveNote, returnPost } from '@/core/notes';
 import { findPost, formatDate, permalink, queryPosts } from '@/core/posts';
 import { findTheme, activeTheme, optionFields } from '@/core/themes';
 import { contentType, contentTypes } from '@/core/types';
-import { allows, canEdit, isWriter } from '@/core/access';
+import { suggestMeta } from '@/core/ai';
+import { phraseUsers, suggestLinks } from '@/core/seo/links';
+import { allows, canCreate, canEdit, isWriter } from '@/core/access';
 import { can } from '@/core/users';
 import { parseForm } from '@/core/util';
 
@@ -50,6 +52,24 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     } catch (error) {
       return refuse(t((error as Error).message), 422);
     }
+  }
+  if (params.name === 'seo') {
+    const user = locals.user!;
+    const type = String(form.get('type') ?? '');
+    const id = Number(form.get('post')) || 0;
+    const post = id ? await findPost(id) : undefined;
+    if (post ? !canEdit(user, post) : !canCreate(user, type)) return refuse('Brak uprawnień.');
+    const language = String(form.get('language') ?? '');
+    const html = String(form.get('html') ?? '').slice(0, 500_000);
+    const phrase = String(form.get('phrase') ?? '').slice(0, 200);
+    try {
+      if (form.get('action') === 'used') return Response.json({ items: await phraseUsers(phrase, id) });
+      if (form.get('action') === 'links') return Response.json({ items: await suggestLinks({ id, language }, html) });
+      if (form.get('action') === 'suggest' && can(user, 'use_ai')) return Response.json({ ideas: await suggestMeta({ title: String(form.get('title') ?? '').slice(0, 300), html, phrase, language }, user) });
+    } catch (error) {
+      return refuse((error as Error).message, 422);
+    }
+    return refuse('Brak uprawnień.');
   }
   if (params.name === 'notes') {
     const user = locals.user!;

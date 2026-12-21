@@ -12,6 +12,7 @@ export default {
       { name: 'cta', label: 'Przycisk w menu', type: 'link' },
       { name: 'search', label: 'Wyszukiwarka w nagłówku', type: 'toggle', default: true },
       { name: 'languages', label: 'Przełącznik języków', type: 'toggle', default: true, help: 'Pojawi się, gdy witryna ma więcej niż jeden język.' },
+      { name: 'breadcrumbs', label: 'Okruszki nad tytułem', type: 'toggle', default: true },
       { name: 'sticky', label: 'Nagłówek przyklejony do góry', type: 'toggle', default: true },
     ] },
     { title: 'Kolory', fields: [

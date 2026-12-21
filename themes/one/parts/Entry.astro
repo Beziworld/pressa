@@ -1,9 +1,9 @@
 ---
-import { excerpt, findUser, formatDate, Image, permalink, postTerms, termLink, titleHtml, type Post } from '@/theme';
+import { excerpt, findUser, formatDate, Image, mainTerm, permalink, termLink, titleHtml, type Post } from '@/theme';
 interface Props { post: Post; look?: 'lead' | 'card' | 'row' | 'line'; author?: boolean; heading?: 'h2' | 'h3'; term?: boolean }
 const { post, look = 'card', author = false, heading: Heading = 'h3', term: showTerm = true } = Astro.props;
 const url = await permalink(post);
-const [term] = showTerm ? await postTerms(post.id, 'category') : [];
+const term = showTerm ? await mainTerm(post, 'category') : undefined;
 const writer = author ? await findUser(post.author_id) : undefined;
 const sizes = { lead: '(min-width: 1000px) 760px, 100vw', card: '(min-width: 1000px) 400px, (min-width: 640px) 50vw, 100vw', row: '(min-width: 700px) 280px, 120px', line: '(min-width: 1080px) 330px, 40vw' }[look];
 ---

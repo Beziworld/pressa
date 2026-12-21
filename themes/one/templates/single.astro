@@ -1,11 +1,11 @@
 ---
-import { authorPath, Comments, Content, excerpt, findUser, formatDate, Image, permalink, plain, postTerms, queryPosts, siteUrl, t, termLink, titleHtml, type TemplateProps } from '@/theme';
+import { authorPath, Breadcrumbs, Comments, Content, excerpt, findUser, formatDate, Image, mainTerm, permalink, plain, postTerms, queryPosts, siteUrl, t, termLink, titleHtml, type TemplateProps } from '@/theme';
 import Base from '../parts/Base.astro';
 import Entry from '../parts/Entry.astro';
 type Props = TemplateProps;
 const { query, context, options, notice } = Astro.props;
 const post = query.post!;
-const [category] = await postTerms(post.id, 'category');
+const category = await mainTerm(post, 'category');
 const tags = await postTerms(post.id, 'tag');
 const author = options.show_author ? await findUser(post.author_id) : undefined;
 const related = options.related && post.type === 'post' ? (await queryPosts({ term: category?.id, exclude: [post.id], perPage: 3 })).posts : [];
@@ -16,7 +16,8 @@ const toc = options.toc && !post.password && (post.content.match(/<h2/g) ?? []).
 <Base context={context} options={options}>
   <article class="article">
     <header class="wrap article-head">
-      {category && <p class="entry-term"><a href={termLink(category)}>{category.name}</a></p>}
+      {options.breadcrumbs && <Breadcrumbs context={context} />}
+      {category && !options.breadcrumbs && <p class="entry-term"><a href={termLink(category)}>{category.name}</a></p>}
       <h1 set:html={await titleHtml(post)} />
       {post.excerpt && <p class="standfirst">{await excerpt(post)}</p>}
       <p class="meta">{author && <a href={authorPath(author.slug)}>{author.name}</a>}<time datetime={post.published_at}>{formatDate(post.published_at ?? post.updated_at)}</time>{minutes > 0 && <span>{t('{count} min czytania', { count: minutes })}</span>}</p>

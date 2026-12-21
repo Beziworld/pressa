@@ -2,7 +2,10 @@ import { pruneActivity } from '@/core/activity';
 import { publishDue } from '@/core/posts';
 import { pruneUsage } from '@/core/ai';
 import { pruneMail, retryMail } from '@/core/mail';
+import { pruneMissing } from '@/core/redirects';
 import { schedule } from '@/core/schedule';
+import { rateMissing } from '@/core/seo';
+import { reindexLinks } from '@/core/seo/links';
 import { pruneTrash } from '@/core/trash';
 import { dailyUpdate } from '@/core/updates';
 import { pruneAccess } from '@/core/users';
@@ -23,3 +26,6 @@ schedule.call('mail-log', 'Porządkowanie dziennika poczty', pruneMail).dailyAt(
 schedule.call('trash', 'Opróżnianie kosza', pruneTrash).dailyAt('03:35');
 schedule.call('ai-usage', 'Porządkowanie dziennika tłumaczeń', pruneUsage).monthlyOn(1, '03:45');
 schedule.call('vitals', 'Usuwanie starych pomiarów szybkości', pruneVitals).dailyAt('03:15');
+schedule.call('missing', 'Usuwanie starych wpisów o brakujących stronach', pruneMissing).dailyAt('03:40');
+schedule.call('links', 'Sprawdzanie odnośników między treściami', reindexLinks).dailyAt('04:40');
+schedule.call('seo', 'Ocena treści bez wyniku SEO', rateMissing).hourlyAt(35);

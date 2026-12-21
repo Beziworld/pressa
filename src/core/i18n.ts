@@ -12,7 +12,7 @@ export const isLanguage = (code: unknown): code is string => typeof code === 'st
 /** Language in which texts are written in the code; it needs no catalogue. */
 export const SOURCE = 'pl';
 /** Languages in which the panel is available. */
-export const PANEL = ['pl', 'en'];
+export const PANEL = ['pl', 'en', 'de'];
 
 const store = globalThis as unknown as { __pressaLanguage?: AsyncLocalStorage<{ language: string; site: boolean }>; __pressaStrings?: Map<string, { source: () => string[]; owner: string }> };
 const scope = (store.__pressaLanguage ??= new AsyncLocalStorage());

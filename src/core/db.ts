@@ -234,10 +234,15 @@ async function migrate(connection: Driver): Promise<void> {
   const [{ version }] = await connection.query(`SELECT COALESCE(MAX(version), 0) AS version FROM ${versions}`, []);
   const steps = schema(connection.dialect);
   for (let step = Number(version); step < steps.length; step++) {
-    for (const item of steps[step]) await (typeof item === 'string' ? connection.run(named(item), []) : CHANGES[item.run](connection));
-    await connection.run(`INSERT INTO ${versions} (version) VALUES (?)`, [step + 1]);
+    const work = async (): Promise<void> => {
+      for (const item of steps[step]) await (typeof item === 'string' ? connection.run(named(item), []).catch((error) => { if (!DONE.includes(error?.code)) throw error; }) : CHANGES[item.run](connection));
+      await connection.run(`INSERT INTO ${versions} (version) VALUES (?)`, [step + 1]);
+    };
+    // MySQL commits every change of a table at once, so an interrupted step goes through what is already there.
+    await (connection.dialect === 'mysql' ? work() : connection.transaction(work));
   }
 }
+const DONE = ['ER_DUP_KEYNAME', 'ER_DUP_FIELDNAME', 'ER_TABLE_EXISTS_ERROR'];
 const CHANGES = {
   /** Gives an identity to rows made before they had one. An interrupted change continues where it stopped. */
   identify: async (connection: Driver): Promise<void> => {
@@ -253,6 +258,23 @@ const CHANGES = {
     const [settings] = await connection.query(named("SELECT value FROM {options} WHERE name = 'plugin_smtp'"), []);
     const days = json<{ keep_days?: number }>(settings?.value, {}).keep_days;
     if (Number.isInteger(days)) await connection.run(named("INSERT INTO {options} (name, value) VALUES ('mail_log_days', ?)"), [JSON.stringify(days)]);
+  },
+  /** Search settings and redirects used to belong to plugins; what an owner had switched off stays off. */
+  seo: async (connection: Driver): Promise<void> => {
+    const read = async (name: string): Promise<any> => json(((await connection.query(named('SELECT value FROM {options} WHERE name = ?'), [name]))[0] as Row | undefined)?.value, undefined);
+    const active: string[] | undefined = await read('active_plugins');
+    if (!active) return;
+    const { rules = [], log } = (await read('plugin_redirects')) ?? {};
+    if (active.includes('redirects')) for (const rule of rules as { from?: string; to?: string; code?: string }[]) {
+      const source = `/${String(rule.from ?? '').trim().replace(/^https?:\/\/[^/]+/i, '').replace(/[?#].*$/, '').replace(/^\/+|\/+$/g, '')}`.slice(0, 190);
+      if (source === '/' || !rule.to || (await connection.query(named('SELECT 1 AS found FROM {redirects} WHERE source = ?'), [source])).length) continue;
+      await connection.run(named('INSERT INTO {redirects} (source, target, code, created_at) VALUES (?, ?, ?, ?)'), [source, rule.to.slice(0, 480), rule.code === '302' ? 302 : 301, now()]);
+    }
+    const settings = { ...(await read('plugin_seo')), enabled: active.includes('seo'), log_missing: active.includes('redirects') && log !== false };
+    await connection.run(named("DELETE FROM {options} WHERE name IN ('seo', 'plugin_seo', 'plugin_redirects')"), []);
+    await connection.run(named("INSERT INTO {options} (name, value) VALUES ('seo', ?)"), [JSON.stringify(settings)]);
+    await connection.run(named("UPDATE {options} SET value = ? WHERE name = 'active_plugins'"), [JSON.stringify(active.filter((slug) => slug !== 'seo' && slug !== 'redirects'))]);
+    await connection.run(named("DELETE FROM {plugin_records} WHERE plugin = 'redirects'"), []);
   },
 };
 

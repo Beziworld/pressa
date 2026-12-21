@@ -6,6 +6,7 @@ import { localPath, own, part, t } from './i18n.ts';
 import { encryptionKey, isTest, option, siteAddress } from './options.ts';
 import { languageLinks, type LanguageLink } from './query.ts';
 import { permalink, type Post } from './posts.ts';
+import { seoHead } from './seo/head.ts';
 import { doShortcodes } from './shortcodes.ts';
 import { escapeHtml } from './util.ts';
 import { requestBase } from './base.ts';
@@ -35,27 +36,24 @@ async function expandEmbeds(html: string): Promise<string> {
   });
 }
 
-export async function documentTitle(context: PageContext): Promise<string> {
-  const { query } = context;
-  const site = own(option('site_title'));
-  const base = query.root && query.page === 1 ? [site, own(option('tagline'))].filter(Boolean).join(' - ') : `${query.title}${query.page > 1 ? `, ${t('strona {page}', { page: query.page })}` : ''} - ${site}`;
-  return applyFilters('document.title', base, context);
-}
-
-/** Everything a theme prints inside `<head>`: title, canonical address, feed and plugin output. */
+/** Everything a theme prints inside `<head>`: title, canonical address, feed, data for search engines and plugin output. */
 export async function headHtml(context: PageContext): Promise<string> {
   const { query } = context;
+  const site = own(option('site_title'));
   const hidden = isHidden() || query.kind === 'search' || query.kind === '404' || query.post?.status === 'private' || !!query.post?.password;
-  const canonical = query.kind === '404' || query.kind === 'search' ? '' : siteUrl(`${query.post && query.kind !== 'home' ? await permalink(query.post) : query.path}${query.page > 1 ? `${part('page')}/${query.page}/` : ''}`);
+  const address = query.kind === '404' || query.kind === 'search' ? '' : siteUrl(`${query.post && query.kind !== 'home' ? await permalink(query.post) : query.path}${query.page > 1 ? `${part('page')}/${query.page}/` : ''}`);
+  const simple = query.root && query.page === 1 ? [site, own(option('tagline'))].filter(Boolean).join(' - ') : `${query.title}${query.page > 1 ? `, ${t('strona {page}', { page: query.page })}` : ''} - ${site}`;
+  const seo = await seoHead(context, { title: simple, canonical: address, hidden });
+  const canonical = seo.canonical ?? address;
   const icon = await findMedia(option('site_icon'));
   const parts = [
-    `<title>${escapeHtml(await documentTitle(context))}</title>`,
+    `<title>${escapeHtml(await applyFilters('document.title', seo.title, context))}</title>`,
     canonical && `<link rel="canonical" href="${escapeHtml(canonical)}">`,
-    `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(own(option('site_title')))}" href="${localPath('/feed')}">`,
-    ...(hidden || !canonical ? [] : alternates(await languageLinks(query))),
-    hidden && '<meta name="robots" content="noindex">',
+    `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(site)}" href="${localPath('/feed')}">`,
+    ...(seo.robots.includes('noindex') || !canonical ? [] : alternates(await languageLinks(query))),
+    seo.robots.length > 0 && `<meta name="robots" content="${seo.robots.join(', ')}">`,
     `<link rel="icon" href="${escapeHtml(icon ? mediaUrl(icon, 'thumbnail') : '/favicon.svg')}">`,
-    '<meta name="generator" content="Pressa">',
+    '<meta name="generator" content="Pressa">', seo.html,
   ];
   return applyFilters('head', parts.filter(Boolean).join('\n'), context);
 }

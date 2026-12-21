@@ -45,6 +45,8 @@ export async function deleteNote(post: Post, id: number, user: User): Promise<No
   const note = await findNote(id);
   if (note?.post_id !== post.id) throw new Error('Nie ma już tej uwagi.');
   if (note.user_id !== user.id && !allows(user, 'others', post.type)) throw new Error('Możesz usunąć tylko własne uwagi.');
+  // A thread goes as a whole, so somebody without rights to the others may not take their answers along.
+  if (!allows(user, 'others', post.type) && (await get('SELECT 1 AS found FROM {editorial_notes} WHERE parent_id = ? AND (user_id IS NULL OR user_id != ?)', id, user.id))) throw new Error('Ta uwaga ma już odpowiedzi innych osób. Możesz ją oznaczyć jako załatwioną.');
   await run('DELETE FROM {editorial_notes} WHERE id = ?', id);
   return listNotes(post.id);
 }

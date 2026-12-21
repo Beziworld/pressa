@@ -70,6 +70,8 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     return previews.get(key)!;
   };
 
+  type Mode = 'visual' | 'html' | 'markdown';
+  let writing: Mode = 'visual';
   const highlight = Extension.create({
     name: 'currentBlock',
     addProseMirrorPlugins: () => [new Plugin({ props: { decorations: (state) => { const unit = current(state); return unit ? DecorationSet.create(state.doc, [Decoration.node(unit.pos, unit.pos + unit.node.nodeSize, { class: 'is-current' })]) : null; } } })],
@@ -101,7 +103,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
         return upload([...event.dataTransfer.files]);
       },
     },
-    onUpdate: () => { area.value = output(); tools.touch(); },
+    onUpdate: () => { if (writing !== 'visual') return; area.value = output(); tools.touch(); },
   });
 
   /** HTML to store: empty media and the trailing blank paragraph are left out. */
@@ -290,6 +292,8 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     if (name === 'button') { const link = tool('link', t('Adres przycisku'), () => linkMenu(link, node.attrs.href, (href) => set({ href })), !!node.attrs.href); parts.push(divider(), link); }
     if (name === 'buttons' || name === 'button') parts.push(h('button', { type: 'button', className: 'tool text', onclick: () => { const host = name === 'button' ? path.at(-2)! : unit; const at = host.pos + host.node.nodeSize - 1; const tr = editor.state.tr.insert(at, editor.schema.nodes.button.create()); editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1))); editor.view.focus(); } }, t('Dodaj przycisk')));
     if (name === 'columns' || name === 'column') parts.push(divider(), h('button', { type: 'button', className: 'tool text', onclick: () => { const host = name === 'column' ? path.at(-2)! : unit; if (host.node.childCount < 6) editor.view.dispatch(editor.state.tr.insert(host.pos + host.node.nodeSize - 1, editor.schema.nodes.column.createAndFill()!)); } }, t('Dodaj kolumnę')));
+    const host = path.find((item) => item.node.type.name === 'faq');
+    if (host) parts.push(divider(), h('button', { type: 'button', className: 'tool text', onclick: () => { const at = host.pos + host.node.nodeSize - 1; const tr = editor.state.tr.insert(at, editor.schema.nodes.details.createAndFill()!); editor.view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(at + 2)))); editor.view.focus(); } }, t('Dodaj pytanie')));
     if (name === 'table') {
       const cells = h('button', { type: 'button', className: 'tool text', onclick: () => openMenu(cells, [
         entry('plus', t('Wiersz poniżej'), () => editor.chain().focus().addRowAfter().run()), entry('plus', t('Kolumna po prawej'), () => editor.chain().focus().addColumnAfter().run()), entry('table', t('Wiersz nagłówka'), () => editor.chain().focus().toggleHeaderRow().run()),
@@ -299,7 +303,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     }
     const more = h('button', { type: 'button', className: 'tool', icon: 'more', 'aria-label': t('Więcej'), 'data-tip': t('Więcej'), onclick: () => openMenu(more, [
       entry('copy', t('Powiel'), duplicate), entry('up', t('Dodaj przed'), () => addNear(true)), entry('down', t('Dodaj po'), () => addNear(false)),
-      ...(['group', 'callout', 'cover'].includes(name) ? [entry('group', t('Rozgrupuj'), ungroup)] : name in PARTS ? [] : [entry('group', t('Zgrupuj'), group)]), entry('trash', t('Usuń'), remove, true),
+      ...(['group', 'callout', 'cover', 'howto'].includes(name) ? [entry('group', t('Rozgrupuj'), ungroup)] : name in PARTS ? [] : [entry('group', t('Zgrupuj'), group)]), entry('trash', t('Usuń'), remove, true),
     ]) });
     parts.push(divider(), more);
     bar.replaceChildren(...parts);
@@ -319,6 +323,8 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     const base = $('.ed-stage').getBoundingClientRect();
     const box = dom!.getBoundingClientRect();
     const view = scroller.getBoundingClientRect();
+    // A block that has been scrolled away takes its tools along.
+    if (box.bottom < view.top - 8 || box.top > view.bottom) { bar.hidden = adder.hidden = true; return; }
     bar.style.top = `${Math.min(Math.max(box.top - bar.offsetHeight - 10, view.top + 8), Math.max(box.bottom, view.top) + 8) - base.top}px`;
     bar.style.left = `${Math.max(8, Math.min(box.left - base.left, base.width - bar.offsetWidth - 8))}px`;
     adder.style.top = `${box.bottom - base.top + 6}px`;
@@ -403,6 +409,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
   /* Left panel: inserter and outline */
   let mode: 'add' | 'patterns' | 'outline' | null = null;
   function openLeft(next: typeof mode): void {
+    if (writing !== 'visual') return;
     mode = mode === next ? null : next;
     left.hidden = !mode;
     for (const button of document.querySelectorAll<HTMLElement>('[data-left]')) button.setAttribute('aria-pressed', String(button.dataset.left === mode || (button.dataset.left === 'add' && mode === 'patterns')));
@@ -492,8 +499,8 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       if (mode === 'outline') drawLeft();
       slash.refresh();
       $('.ed-path').replaceChildren(h('button', { type: 'button', onclick: () => $('#post-title').focus() }, t('Dokument')), ...(used ? path : []).map((item) => h('button', { type: 'button', onclick: () => select(item.pos) }, about(item.node).label)));
-      $<HTMLButtonElement>('[data-run=undo]').disabled = !editor.can().undo();
-      $<HTMLButtonElement>('[data-run=redo]').disabled = !editor.can().redo();
+      $<HTMLButtonElement>('[data-run=undo]').disabled = writing !== 'visual' || !editor.can().undo();
+      $<HTMLButtonElement>('[data-run=redo]').disabled = writing !== 'visual' || !editor.can().redo();
     });
   };
   editor.on('transaction', refresh);
@@ -503,11 +510,9 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
   editor.on('focus', () => { document.querySelector<HTMLButtonElement>('[data-tab=block]')?.click(); });
 
   /* Writing in plain text: HTML, or Markdown for those who do not want blocks */
-  type Mode = 'visual' | 'html' | 'markdown';
   const REMEMBERED = 'pressa:editor';
   const notes = h('textarea', { className: 'ed-markdown', hidden: true, spellcheck: true, 'aria-label': t('Treść w Markdown'), placeholder: t('Pisz zwykłym tekstem. ## nagłówek, - lista, **pogrubienie**, [odnośnik](adres).') });
   area.after(notes);
-  let writing: Mode = 'visual';
   let converter: typeof import('./markdown') | null = null;
   notes.addEventListener('input', () => { area.value = converter!.fromMarkdown(notes.value); tools.touch(); });
   const remember = (mode: Mode): void => { try { localStorage.setItem(REMEMBERED, mode); } catch { /* storage is disabled */ } };
@@ -516,6 +521,9 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     // Going through the editor brings the HTML of the other modes to one form.
     if (writing !== 'visual') { editor.commands.setContent(area.value); }
     writing = mode;
+    // The tools of blocks work on the visual editor, which rests while the text is written by hand.
+    if (mode !== 'visual' && !left.hidden) { left.hidden = true; }
+    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-left]')) { button.disabled = mode !== 'visual'; button.setAttribute('aria-pressed', 'false'); }
     mount.hidden = mode !== 'visual';
     area.hidden = mode !== 'html';
     notes.hidden = mode !== 'markdown';

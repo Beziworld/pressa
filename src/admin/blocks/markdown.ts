@@ -59,7 +59,7 @@ export function block(element: Element): string {
   const tag = element.localName;
   const plain = bare(element);
   if (tag === 'p' && plain) return element.childNodes.length ? paragraph(element) : raw(element);
-  if (/^h[1-6]$/.test(tag) && plain) return `${'#'.repeat(Number(tag[1]))} ${[...element.childNodes].map(inline).join('').replace(/\\\n/g, ' ').trim()}`;
+  if (/^h[1-6]$/.test(tag) && plain) return `${'#'.repeat(Number(tag[1]))} ${[...element.childNodes].map(inline).join('').replace(/\\\n/g, ' ').trim().replace(/(^|\s)(#+)$/, '$1\\$2')}`;
   if (tag === 'hr' && plain) return '---';
   if (tag === 'pre' && plain && element.children.length === 1 && element.firstElementChild!.localName === 'code' && !(element.textContent ?? '').includes('```')) return `\`\`\`${element.firstElementChild!.className.replace(/^language-/, '')}\n${(element.textContent ?? '').replace(/\n$/, '')}\n\`\`\``;
   if (tag === 'blockquote' && plain) return [...element.children].map(block).join('\n\n').split('\n').map((row) => (row ? `> ${row}` : '>')).join('\n');

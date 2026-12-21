@@ -40,11 +40,15 @@ export async function flushVitals(): Promise<void> {
 }
 export const pruneVitals = async (): Promise<number> => (await run('DELETE FROM {vitals} WHERE created_at < ?', new Date(Date.now() - DAYS * 864e5).toISOString())).changes;
 
-/** Script of a page. The address is signed, so nobody can fill the report with pages that do not exist. */
+/**
+ * Script of a page. Layout shifts are summed in windows of up to five seconds and the worst window
+ * counts; of the reactions to clicks the slowest one does, without one outlier for every fifty.
+ * The address is signed, so nobody can fill the report with pages that do not exist.
+ */
 export function vitalsScript(path: string): string {
   if (!option('vitals')) return '';
   const data = JSON.stringify({ path, check: sign(`vitals:${path}`) }).replace(/</g, '\\u003c');
-  return `<script>(()=>{const d=${data};if(!('PerformanceObserver'in self)||!navigator.sendBeacon)return;let l=0,c=0,i=0,s=0;const o=(type,run,more)=>{try{new PerformanceObserver((e)=>e.getEntries().forEach(run)).observe({type,buffered:true,...more})}catch{}};o('largest-contentful-paint',(e)=>{l=e.startTime});o('layout-shift',(e)=>{if(!e.hadRecentInput)c+=e.value});o('event',(e)=>{if(e.interactionId&&e.duration>i)i=e.duration},{durationThreshold:40});const f=()=>{if(s||document.visibilityState!=='hidden'||!l)return;s=1;navigator.sendBeacon((document.documentElement.dataset.base||'')+'/pressa/vitals',JSON.stringify({...d,lcp:l,cls:c*1000,inp:i}))};addEventListener('visibilitychange',f);addEventListener('pagehide',f)})()</script>`;
+  return `<script>(()=>{const d=${data};if(!('PerformanceObserver'in self)||!navigator.sendBeacon)return;let l=0,c=0,s=0,w=0,b=0,e0=0;const q=new Map();const o=(type,run,more)=>{try{new PerformanceObserver((e)=>e.getEntries().forEach(run)).observe({type,buffered:true,...more})}catch{}};o('largest-contentful-paint',(e)=>{l=e.startTime});o('layout-shift',(e)=>{if(e.hadRecentInput)return;if(w&&e.startTime-e0<1000&&e.startTime-b<5000)w+=e.value;else{w=e.value;b=e.startTime}e0=e.startTime;c=Math.max(c,w)});o('event',(e)=>{if(e.interactionId)q.set(e.interactionId,Math.max(q.get(e.interactionId)||0,e.duration))},{durationThreshold:40});const f=()=>{if(s||document.visibilityState!=='hidden'||!l)return;s=1;const n=[...q.values()].sort((x,y)=>y-x),i=n[Math.min(n.length-1,Math.floor((performance.interactionCount||n.length)/50))]||0;navigator.sendBeacon((document.documentElement.dataset.base||'')+'/pressa/vitals',JSON.stringify({...d,lcp:l,cls:c*1000,inp:i}))};addEventListener('visibilitychange',f);addEventListener('pagehide',f)})()</script>`;
 }
 /** Takes a report of a browser; false when it is not one of ours. */
 export function report(data: any): boolean {

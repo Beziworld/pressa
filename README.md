@@ -10,6 +10,7 @@ A content management system built on [Astro](https://astro.build). It gives an e
 - **Content types, taxonomies and custom fields** defined in the panel, with repeaters, flexible layouts and conditional fields.
 - **Themes** with a live customizer, child themes, page templates, menus and widget areas.
 - **Plugins** with typed actions and filters, blocks, shortcodes, widgets, screens, routes and tasks.
+- **SEO** in the core: live analysis of search phrases and readability in Polish, English and German, previews, related phrases, link suggestions, orphaned and broken links, automatic redirects, structured data, breadcrumbs, a bulk editor, IndexNow and llms.txt. See [SEO](docs/seo.md).
 - **Languages** for content, addresses, menus and interface texts, with a translation screen.
 - **Editorial work**: remarks with mentions, entries given back for changes, and a list of what waits for you.
 - **Speed**: cached pages and Core Web Vitals measured without cookies.
@@ -24,7 +25,7 @@ A content management system built on [Astro](https://astro.build). It gives an e
 - **Folders** in the media library, a trash that empties itself, and protection against spam without outside services.
 - **SQLite, MariaDB, MySQL or PostgreSQL.**
 
-Plugins in the box: custom fields, SEO, SMTP, forms, redirects, webhooks, sign-in limits, code snippets, scheduled backups, post duplication and import from WordPress.
+Plugins in the box: custom fields, SMTP, forms, webhooks, sign-in limits, code snippets, scheduled backups, post duplication and import from WordPress.
 
 ## Install on a hosting account
 
@@ -54,6 +55,7 @@ Open http://127.0.0.1:4321 and follow the installer. The panel is at `/admin`.
 - [Plugins, hooks, blocks and tasks](docs/plugins.md)
 - [REST, GraphQL and MCP](docs/api.md)
 - [Languages and translations](docs/languages.md)
+- [SEO](docs/seo.md)
 
 ## Development
 

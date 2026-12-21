@@ -4,6 +4,7 @@ import { loadOptions, option } from './options.ts';
 import { watchContent } from './page-cache.ts';
 import { syncPlugins } from './plugins.ts';
 import { runDue } from './schedule.ts';
+import { startSeo } from './seo/index.ts';
 import { startTheme } from './themes.ts';
 import { userCount } from './users.ts';
 
@@ -22,6 +23,7 @@ import.meta.glob('/schedule.ts', { eager: true });
 /** Prepares options, plugins and the theme for a request. */
 export async function prepare(): Promise<void> {
   await loadOptions();
+  startSeo();
   watchContent();
   syncPlugins();
   if (store.__pressaTheme !== option('theme')) {

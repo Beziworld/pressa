@@ -69,6 +69,14 @@ figcaption:empty { display: none; }
 .block-details summary::after { content: '+'; color: var(--accent); font-size: 1.4em; font-weight: 500; line-height: 1; }
 .block-details[open] summary::after { content: '\2212'; }
 .block-details-body { padding-bottom: 18px; color: var(--muted); }
+.block-howto > ol { display: grid; gap: 18px; padding: 0; list-style: none; counter-reset: step; }
+.block-howto > ol > li { position: relative; min-height: 38px; padding-left: 56px; counter-increment: step; }
+.block-howto > ol > li::before { content: counter(step); position: absolute; left: 0; top: -2px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font: 700 17px/1 var(--sans); }
+.breadcrumbs ol { display: flex; flex-wrap: wrap; gap: 4px 0; margin: 0; padding: 0; font: 400 15px/1.5 var(--sans); list-style: none; }
+.breadcrumbs li { display: inline; margin: 0; }
+.breadcrumbs li + li::before { content: '›'; margin: 0 9px; color: var(--muted); }
+.breadcrumbs a { color: var(--muted); }
+.breadcrumbs [aria-current] { color: var(--text); }
 .block-spacer { height: 48px; }
 .block-spacer.is-s { height: 24px; }
 .block-spacer.is-l { height: 96px; }

@@ -8,6 +8,9 @@ import { findMedia, mediaUrl } from '@/core/media';
 import { deletePost, findPost, formatDate, permalink, postTerms, queryPosts, restorePost, savePost, STATUS, translations, trashPost, type Post, type Status } from '@/core/posts';
 import { postActions } from '@/core/plugins';
 import { contentType } from '@/core/types';
+import '@/admin/seo.css';
+import { scoresOf } from '@/core/seo';
+import { gradeOf } from '@/core/seo/analysis';
 import { findUser } from '@/core/users';
 
 const user = Astro.locals.user!;
@@ -55,6 +58,8 @@ const tallies = await all(`SELECT status, COUNT(*) AS total FROM {posts} WHERE t
 const live = (Object.keys(STATUS) as Status[]).filter((item) => item !== 'trash');
 const result = await queryPosts({ type: type.name, status: status in STATUS ? (status as Status) : live, search, author: own, language: code || null, term, page, perPage: 25, order: type.hierarchical ? 'position' : 'date' });
 const rows = await Promise.all(result.posts.map(async (post) => ({ post, author: await findUser(post.author_id), url: await permalink(post), image: await findMedia(post.featured_id), versions: isMultilingual() ? await translations(post) : [], terms: (await Promise.all(type.taxonomies.map((name) => postTerms(post.id, name)))).flat() })));
+const scores = type.supports.includes('editor') ? await scoresOf(rows.map(({ post }) => post.id)) : null;
+const GRADE = { good: t('Dobrze'), ok: t('Do poprawy'), bad: t('Słabo'), info: t('Brak oceny') };
 const link = (values: Record<string, string | number>) => `?${new URLSearchParams(Object.entries({ status, q: search, language: code, ...values }).filter(([, value]) => value !== '').map(([key, value]) => [key, String(value)]))}`;
 ---
 <Layout title={type.label} notice={notice}>
@@ -70,7 +75,7 @@ const link = (values: Record<string, string | number>) => `?${new URLSearchParam
     <form method="post">
       <div class="table-wrap">
         <table class="list">
-          <thead><tr><th class="check"><input type="checkbox" data-check-all aria-label={t('Zaznacz wszystkie')} /></th><th>{t('Tytuł')}</th><th>{t('Status')}</th><th>{t('Autor')}</th>{type.taxonomies.length > 0 && <th>{t('Kategorie i tagi')}</th>}{isMultilingual() && <th>{t('Języki')}</th>}<th>{t('Data')}</th></tr></thead>
+          <thead><tr><th class="check"><input type="checkbox" data-check-all aria-label={t('Zaznacz wszystkie')} /></th><th>{t('Tytuł')}</th><th>{t('Status')}</th><th>{t('Autor')}</th>{type.taxonomies.length > 0 && <th>{t('Kategorie i tagi')}</th>}{isMultilingual() && <th>{t('Języki')}</th>}{scores && <th>SEO</th>}<th>{t('Data')}</th></tr></thead>
           <tbody>
             {rows.map(({ post, author, url, image, terms, versions }) => (
               <tr>
@@ -83,6 +88,7 @@ const link = (values: Record<string, string | number>) => `?${new URLSearchParam
                 <td>{author?.name}</td>
                 {type.taxonomies.length > 0 && <td>{terms.map((item) => item.name).join(', ')}</td>}
                 {isMultilingual() && <td><span class="versions">{siteLanguages().map((item) => { const version = (post.language || mainLanguage()) === item ? post : versions.find((other) => other.language === item); if (!canEdit(user, version ?? post)) return <span class:list={{ none: !version }}>{item.toUpperCase()}</span>; return version ? <a href={`/admin/content/${type.name}/${version.id}`} class:list={{ own: version.id === post.id }} aria-label={`${item.toUpperCase()}, ${LANGUAGES[item]}: ${version.title}`}>{item.toUpperCase()}</a> : <a class="none" href={`/admin/content/${type.name}/new?from=${post.id}&language=${item}`} aria-label={`${item.toUpperCase()}. ${t('Dodaj tłumaczenie: {value}, {title}', { value: LANGUAGES[item], title: post.title })}`}>{item.toUpperCase()}</a>; })}</span></td>}
+                {scores && <td>{(['seo', 'reading'] as const).map((name) => { const value = scores.get(post.id)![name]; const grade = value ? gradeOf(value) : 'info'; return <span class={`mini ${grade}`}><i class="dot" role="img" aria-label={`${name === 'seo' ? 'SEO' : t('Czytelność')}: ${GRADE[grade]}`} title={`${name === 'seo' ? 'SEO' : t('Czytelność')}: ${GRADE[grade]}`}></i></span>; })}</td>}
                 <td class="num">{formatDate(post.published_at ?? post.updated_at, { dateStyle: 'medium', timeStyle: 'short' })}</td>
               </tr>
             ))}

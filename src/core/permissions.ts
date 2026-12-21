@@ -45,11 +45,27 @@ export function guardNetwork(): void {
   const original = (store.__pressaFetch = globalThis.fetch);
   globalThis.fetch = async (input, init) => {
     const owner = scope.getStore();
-    if (owner) {
-      const host = new URL(input instanceof Request ? input.url : String(input)).hostname;
-      if (!allowsHost(declared().get(owner)?.network ?? [], host)) throw refuse(owner, t('połączenie z {host}', { host }));
+    const list = owner ? (declared().get(owner)?.network ?? []) : ['*'];
+    if (!owner || list.includes('*')) return original(input, init);
+    let request = new Request(input, init);
+    const follow = request.redirect === 'follow';
+    for (let hop = 0; hop < 6; hop++) {
+      const host = new URL(request.url).hostname;
+      if (!allowsHost(list, host)) throw refuse(owner, t('połączenie z {host}', { host }));
+      const next = request.clone();
+      const response = await original(request, { redirect: follow ? 'manual' : request.redirect });
+      const target = response.headers.get('location');
+      if (!follow || !target || ![301, 302, 303, 307, 308].includes(response.status)) return response;
+      // The next address is checked like the first one, so a listed server cannot hand the plugin over to another.
+      await response.body?.cancel();
+      const url = new URL(target, next.url);
+      const plain = response.status === 303 || (response.status < 303 && next.method === 'POST');
+      const headers = new Headers(next.headers);
+      if (url.origin !== new URL(next.url).origin) for (const name of ['authorization', 'cookie']) headers.delete(name);
+      if (plain) for (const name of ['content-type', 'content-length']) headers.delete(name);
+      request = new Request(url, { method: plain ? 'GET' : next.method, headers, signal: next.signal, body: plain || ['GET', 'HEAD'].includes(next.method) ? undefined : await next.arrayBuffer() });
     }
-    return original(input, init);
+    throw new TypeError('Too many redirects.');
   };
 }
 /** Needs in the words of the panel. */

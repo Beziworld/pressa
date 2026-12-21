@@ -24,7 +24,7 @@ const classed = (name: string, prefix: string, values: string[], fallback: strin
   [name]: { ...flag(prefix, values, fallback), renderHTML: (attributes: Record<string, any>) => (attributes[name] ? { class: `${prefix}-${attributes[name]}` } : {}) },
 });
 
-export const BLOCKS = ['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'codeBlock', 'table', 'image', 'gallery', 'video', 'file', 'embed', 'columns', 'column', 'group', 'cover', 'mediaText', 'buttons', 'button', 'callout', 'details', 'spacer', 'horizontalRule', 'dynamic'];
+export const BLOCKS = ['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'codeBlock', 'table', 'image', 'gallery', 'video', 'file', 'embed', 'columns', 'column', 'group', 'cover', 'mediaText', 'buttons', 'button', 'callout', 'faq', 'howto', 'details', 'spacer', 'horizontalRule', 'dynamic'];
 
 export const BlockStyles = Extension.create({
   name: 'blockStyles',
@@ -151,6 +151,8 @@ export function blockNodes(tools: Tools) {
     container('columns', 'block-columns', 'div', 'column+', { ...classed('ratio', 'ratio', ['left', 'right']), ...classed('middle', 'is', ['centered']) }),
     container('group', 'block-group', 'section'),
     container('callout', 'block-callout', 'div', 'block+', classed('tone', 'is', ['warning', 'success'])),
+    container('faq', 'block-faq', 'div', 'details+'),
+    container('howto', 'block-howto', 'section'),
     Node.create({
       name: 'cover', group: 'block', content: 'block+', defining: true, isolating: true,
       addAttributes: () => ({ ...picture, ...classed('dim', 'dim', ['30', '50', '70']), ...classed('height', 'is', ['tall']) }),

@@ -80,7 +80,7 @@ npm run pressa config:import          # shows the differences
 npm run pressa config:import -- --yes # applies them, all or none
 ```
 
-The files hold settings, menus, widgets, content types, fields, roles, redirects, plugins, the theme and changed texts. Property names are sorted, so git shows real changes only. Passwords and keys are replaced with `{"$secret": true}`, and an import keeps the ones the site already has. The address of the site, the administration email, the maintenance mode and the visibility in search engines belong to one installation and are not exported. Both commands need a running server and work with the same `DATA_DIR`; the **Transfer** screen does the same in a browser.
+The files hold settings, menus, widgets, content types, fields, roles, SEO, redirects made by people, plugins, the theme and changed texts. Property names are sorted, so git shows real changes only. Passwords and keys are replaced with `{"$secret": true}`, and an import keeps the ones the site already has. The address of the site, the administration email, the maintenance mode and the visibility in search engines belong to one installation and are not exported. Both commands need a running server and work with the same `DATA_DIR`; the **Transfer** screen does the same in a browser.
 
 ### Content
 

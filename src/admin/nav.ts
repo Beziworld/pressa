@@ -22,7 +22,7 @@ export async function navigation(user: User): Promise<NavGroup[]> {
   const own = screens().filter((screen) => can(user, screen.capability ?? 'manage_options')).map((screen) => ({ label: t(screen.label), url: `/admin/x/${screen.plugin}/${screen.slug}`, icon: screen.icon ?? 'plug' }));
   const groups: NavGroup[] = [
     { label: '', items: [{ label: t('Kokpit'), url: '/admin', icon: 'dashboard' }] },
-    { label: t('Treść'), items: [...content, ...(can(user, 'upload') ? [{ label: t('Media'), url: '/admin/media', icon: 'image' }] : []), ...(can(user, 'moderate') ? [{ label: t('Komentarze'), url: '/admin/comments', icon: 'comments', badge: pending }] : [])] },
+    { label: t('Treść'), items: [...content, ...(can(user, 'upload') ? [{ label: t('Media'), url: '/admin/media', icon: 'image' }] : []), ...(can(user, 'manage_seo') ? [{ label: 'SEO', url: '/admin/seo/overview', icon: 'seo' }] : []), ...(can(user, 'moderate') ? [{ label: t('Komentarze'), url: '/admin/comments', icon: 'comments', badge: pending }] : [])] },
     { label: t('Wygląd'), items: [...show('manage_themes', { label: t('Motywy'), url: '/admin/themes', icon: 'theme' }, { label: t('Dostosuj'), url: '/admin/customize', icon: 'sliders' }), ...show('edit_menus', { label: t('Menu'), url: '/admin/menus', icon: 'menu' }), ...show('manage_themes', { label: t('Widgety'), url: '/admin/widgets', icon: 'widgets' }), ...show('translate', { label: t('Tłumaczenia'), url: '/admin/translations', icon: 'languages' })] },
     { label: t('Wtyczki'), items: [...show('manage_plugins', { label: t('Zainstalowane'), url: '/admin/plugins', icon: 'plug' }), ...(isActive('fields') ? show('manage_types', { label: t('Pola własne'), url: '/admin/fields', icon: 'form' }) : []), ...own] },
     { label: t('System'), items: [
@@ -34,4 +34,4 @@ export async function navigation(user: User): Promise<NavGroup[]> {
   return (await applyFilters('admin.menu', groups, user)).filter((group) => group.items.length);
 }
 export const isCurrent = (item: NavItem, path: string): boolean =>
-  item.url === '/admin' ? path === '/admin' : item.url.startsWith('/admin/settings/') ? path.startsWith('/admin/settings/') : path === item.url || path.startsWith(`${item.url}/`);
+  item.url === '/admin' ? path === '/admin' : item.url.startsWith('/admin/seo/') ? path.startsWith('/admin/seo/') : item.url.startsWith('/admin/settings/') ? path.startsWith('/admin/settings/') : path === item.url || path.startsWith(`${item.url}/`);

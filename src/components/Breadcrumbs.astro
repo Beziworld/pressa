@@ -1,0 +1,9 @@
+---
+import type { PageContext } from '@/core/hooks';
+import { t } from '@/core/i18n';
+import { breadcrumbs } from '@/core/seo/head';
+interface Props { context: PageContext; class?: string }
+const { context, class: className = 'breadcrumbs' } = Astro.props;
+const trail = await breadcrumbs(context.query);
+---
+{trail.length > 1 && <nav class={className} aria-label={t('Okruszki')}><ol>{trail.map((crumb, index) => <li>{index === trail.length - 1 ? <span aria-current="page">{crumb.label}</span> : <a href={crumb.url}>{crumb.label}</a>}</li>)}</ol></nav>}

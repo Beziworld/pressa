@@ -75,7 +75,7 @@ export interface Filters {
   /** Whether a finished page may be kept for other visitors; return false when it differs from visit to visit. */
   'cache.page': [value: boolean, url: URL];
   'personal.export': [value: Record<string, unknown>, email: string];
-  sitemap: [value: { path: string; modified?: string }[]];
+  sitemap: [value: { path: string; modified?: string; images?: string[] }[]];
   [custom: `${string}:${string}`]: [value: any, ...rest: any[]];
 }
 type Rest<T> = T extends [any, ...infer R] ? R : never;

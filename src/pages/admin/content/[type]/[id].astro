@@ -3,6 +3,9 @@ import '@fontsource-variable/schibsted-grotesk';
 import '@/admin/admin.css';
 import '@/blocks.css';
 import '@/admin/blocks/editor.css';
+import '@/admin/seo.css';
+import SeoPanel from '@/admin/SeoPanel.astro';
+import { seoEntryFields } from '@/core/seo/settings';
 import FieldInput from '@/admin/FieldInput.astro';
 import Fields from '@/admin/Fields.astro';
 import Texts from '@/admin/Texts.astro';
@@ -45,7 +48,8 @@ const stored = post ? await meta(post.id) : source ? await meta(source.id) : {};
 delete stored._old_slugs;
 const groups = isActive('fields') ? await groupsFor({ type: type.name, page: String(post?.id ?? ''), template: post?.template ?? '' }) : [];
 const boxes = [...groups.map((group) => ({ title: group.title, fields: group.fields })), ...postBoxes(type.name, post?.template ?? '')];
-const extra: Field[] = boxes.flatMap((box) => box.fields);
+const searchFields = type.supports.includes('editor') ? seoEntryFields(type.name) : [];
+const extra: Field[] = [...boxes.flatMap((box) => box.fields), ...searchFields];
 const attached = taxonomies().filter((item) => type.taxonomies.includes(item.name));
 
 async function store(input: Values, status?: Status) {
@@ -79,7 +83,7 @@ const { response, notice, values } = await handle(Astro, {
     return { to: `/admin/content/${type.name}/${saved.id}`, text: saved.status === 'future' ? t('Zaplanowano na {date}.', { date: formatDate(saved.published_at, { dateStyle: 'long', timeStyle: 'short' }) }) : t('Zapisano.') };
   },
   publish: async (input) => { const saved = await store(input, 'publish'); return { to: `/admin/content/${type.name}/${saved.id}`, text: saved.status === 'publish' ? t('Opublikowano.') : saved.status === 'future' ? t('Zaplanowano publikację.') : t('Przekazano do przeglądu.') }; },
-  trash: async () => { if (!post || !canDelete(user, post)) throw new Error('Nie masz prawa usuwać tych treści.'); await trashPost(post.id); return { to: `/admin/content/${type.name}`, text: t('Przeniesiono do kosza.') }; },
+  trash: async () => { if (!post || !canDelete(user, post)) throw new Error('Nie masz prawa usuwać tych treści.'); const path = await permalink(post); await trashPost(post.id); return post.status === 'publish' && can(user, 'manage_seo') ? { to: `/admin/seo/redirects?from=${encodeURIComponent(path)}`, text: t('Przeniesiono do kosza. Wskaż, dokąd ma prowadzić dawny adres, albo pomiń ten krok.') } : { to: `/admin/content/${type.name}`, text: t('Przeniesiono do kosza.') }; },
   translate: async (input) => {
     if (!post || !can(user, 'use_ai')) throw new Error('Nie masz uprawnień do tej operacji.');
     const { post: version, kept } = await translateEntry(post, String(input.language ?? ''), user);
@@ -130,7 +134,7 @@ const visual = type.supports.includes('editor');
     <title>{shown.title || t('{singular}: nowa pozycja', { singular: type.singular })} - {option('site_title')}</title>
   </head>
   <body>
-    <form method="post" class="ed" data-guard data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} style={`--theme-accent:${accent}`}>
+    <form method="post" class="ed" data-guard data-type={type.name} data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} style={`--theme-accent:${accent}`}>
       <button name="_action" value="save" tabindex="-1" aria-hidden="true" hidden></button>
       <header class="ed-top">
         <a class="ed-home" href={`/admin/content/${type.name}`} aria-label={t('Wróć do listy: {label}', { label: type.label })} set:html={icon('back', 20)} />
@@ -160,7 +164,7 @@ const visual = type.supports.includes('editor');
             {visual && <><div id="blocks"></div><textarea name="content" id="content" aria-label={t('Treść w HTML')} spellcheck="false" hidden>{shown.content}</textarea></>}
           </div>
         </div>
-        {boxes.length > 0 && <div class="ed-boxes">{boxes.map((box) => <section class="panel"><h2>{t(box.title)}</h2><Fields fields={box.fields} values={shown.fields} prefix="fields" /></section>)}</div>}
+        {(boxes.length > 0 || searchFields.length > 0) && <div class="ed-boxes">{boxes.map((box) => <section class="panel"><h2>{t(box.title)}</h2><Fields fields={box.fields} values={shown.fields} prefix="fields" /></section>)}{searchFields.length > 0 && <SeoPanel post={post} type={type.name} code={code} values={shown.fields} />}</div>}
       </main>
       <aside class="ed-side" aria-label={t('Ustawienia')}>
         {visual && <div class="ed-tabs"><button type="button" data-tab="entry" aria-pressed="true">{type.singular}</button><button type="button" data-tab="block" aria-pressed="false">{t('Blok')}</button></div>}
@@ -185,6 +189,7 @@ const visual = type.supports.includes('editor');
             {type.supports.includes('comments') && <label class="toggle"><input type="checkbox" name="comments_open" value="1" checked={post ? !!post.comments_open : type.name === 'post'} />{t('Pozwól komentować')}</label>}
             {post && canDelete(user, post) && <button class="plain danger" name="_action" value="trash" data-confirm-text={t('Przenieść do kosza?')} style="justify-self:start">{t('Przenieś do kosza')}</button>}
           </div></details>
+          {searchFields.length > 0 && <div class="ed-section seo-side"><button type="button" class="plain" data-open-seo>SEO</button><span class="score info" data-score="seo"></span><button type="button" class="plain" data-open-seo tabindex="-1">{t('Czytelność')}</button><span class="score info" data-score="reading"></span></div>}
           {post && <details class="ed-section" data-notes={post.id} open={post.status === 'revise' || notes.some((note) => !note.resolved)}><summary><span>{t('Uwagi redakcji')} <b class="badge"></b></span></summary><div>
             <ul class="notes-list"></ul>
             <p class="notes-answer" hidden><small></small> <button type="button" class="plain" data-note="cancel">{t('Anuluj')}</button></p>

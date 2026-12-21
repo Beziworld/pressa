@@ -4,6 +4,7 @@ import { escapeHtml } from './util.ts';
 export const ERRORS: Record<number, { title: string; text: string }> = {
   403: { title: 'Nie masz tu dostępu', text: 'Twoje konto nie ma uprawnień do tego miejsca. Jeśli powinno je mieć, poproś administratora.' },
   404: { title: 'Nie ma takiej strony', text: 'Adres mógł się zmienić albo zawiera literówkę.' },
+  410: { title: 'Tej strony już nie ma', text: 'Usunęliśmy ją na stałe. Poszukaj podobnej treści na stronie głównej.' },
   500: { title: 'Coś się zepsuło po naszej stronie', text: 'Zapisaliśmy szczegóły błędu w dzienniku serwera. Odśwież stronę za chwilę.' },
   503: { title: 'Strona zaraz wróci', text: 'Nie możemy teraz połączyć się z bazą danych. Spróbuj ponownie za kilka minut.' },
 };

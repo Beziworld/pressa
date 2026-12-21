@@ -7,15 +7,17 @@ import { deleteMenu, menus, saveMenu, type MenuItem } from './menus.ts';
 import { DEFAULTS, loadOptions, option, optionNames, setOption, type WidgetInstance } from './options.ts';
 import { findPlugin, plugins, settingsFields, syncPlugins } from './plugins.ts';
 import { labelLanguage } from './posts.ts';
+import { replaceRedirects } from './redirects.ts';
+import { seoFieldList } from './seo/settings.ts';
 import { idOf, isUuid, pack, refOf, unpack, type Trail } from './references.ts';
 import { checkDefaultRole, checkSettings } from './settings.ts';
 import { activeTheme, findTheme, optionFields } from './themes.ts';
 import { widgetType } from './widgets.ts';
 
 /** These have files of their own. */
-const ELSEWHERE = ['roles', 'theme', 'active_plugins', 'menu_locations', 'widgets', 'content_types', 'taxonomies'];
-/** These describe one installation, not the site, so a test copy cannot pass them to the live one. */
-const LOCAL = ['site_url', 'admin_email', 'environment', 'discourage_search', 'maintenance', 'maintenance_text', 'ai_key'];
+const ELSEWHERE = ['seo', 'roles', 'theme', 'active_plugins', 'menu_locations', 'widgets', 'content_types', 'taxonomies'];
+/** These describe one installation, not the site, so a test copy cannot pass them to the live one. The service for translation goes with its key, which must not travel to another address. */
+const LOCAL = ['site_url', 'admin_email', 'environment', 'discourage_search', 'maintenance', 'maintenance_text', 'ai_key', 'ai_provider', 'ai_url', 'ai_model'];
 export const PORTABLE_OPTIONS = Object.keys(DEFAULTS).filter((name) => !ELSEWHERE.includes(name) && !LOCAL.includes(name)).sort();
 const REFS: Record<string, 'post' | 'media'> = { front_page: 'post', posts_page: 'post', site_icon: 'media' };
 
@@ -52,6 +54,9 @@ export async function exportConfig(): Promise<ConfigFiles> {
     theme: { theme: option('theme'), options: await byKey(saved('theme_'), (slug) => pack(themeFields(slug), option(`theme_${slug}`, {}))) },
     texts: Object.fromEntries(saved('strings_').map((code) => [code, option(`strings_${code}`, {})])),
   };
+  files.seo = await pack(seoFieldList(), option('seo'));
+  // Rules made by the site itself follow its own changes of addresses, so files carry those of people.
+  files.redirects = (await all('SELECT source, target, code FROM {redirects} WHERE auto = 0 ORDER BY source')).map((rule) => ({ ...rule, name: rule.source }));
   return Object.fromEntries(Object.entries(files).map(([name, value]) => [name, ordered(value)]));
 }
 
@@ -112,6 +117,8 @@ const SHAPES: Record<(typeof CONFIG_FILES)[number], (value: any) => boolean> = {
   plugins: (value) => isMap(value) && listOf(value.active, isText) && mapOf(value.settings, isMap),
   theme: (value) => isMap(value) && isText(value.theme) && mapOf(value.options, isMap),
   texts: (value) => mapOf(value, (texts) => mapOf(texts, isText)) && Object.keys(value).every(isLanguage),
+  seo: isMap,
+  redirects: (value) => listOf(value, (rule) => isMap(rule) && isText(rule.source) && isText(rule.target) && Number.isInteger(rule.code)),
 };
 /** Refuses files that would leave the site in a state the panel could not repair. */
 function checkConfig(files: ConfigFiles): ConfigFiles {
@@ -131,6 +138,8 @@ export async function importConfig(input: ConfigFiles): Promise<string[]> {
       if (files.content) await applyContent(files.content, trail);
       if (files.menus) await applyMenus(files.menus, trail);
       if (files.settings) await applySettings(files.settings, trail);
+      if (files.seo) await setOption('seo', await unpack(seoFieldList(), files.seo, option('seo'), trail));
+      if (files.redirects) await replaceRedirects(files.redirects);
       if (files.widgets) await setOption('widgets', await byKey(Object.keys(files.widgets), (area) => Promise.all(files.widgets[area].map(async ({ type, settings }: WidgetInstance) => ({ type, settings: { ...(await unpack(widgetType(type)?.fields ?? [], settings, {}, trail)), ...(type === 'menu' ? { menu: await idOf('menu', settings.menu, trail) } : {}) } })))));
       if (files.roles) await applyRoles(files.roles, remarks);
       if (files.plugins) {
