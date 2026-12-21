@@ -6,8 +6,9 @@ import { escapeHtml, safeUrl } from '@/core/util';
 const clean = (address: string): string => `/${address.trim().replace(/^https?:\/\/[^/]+/, '').replace(/[?#].*$/, '').replace(/^\/+|\/+$/g, '')}`;
 
 export default {
-  slug: 'redirects', name: 'Przekierowania', version: '1.0.0', author: 'Beziworld',
+  slug: 'redirects', name: 'Przekierowania', version: '1.0.0', author: 'Beziworld Custom Development',
   description: 'Przekierowania 301 i 302 oraz lista adresów, których odwiedzający nie znaleźli.',
+  needs: { schedule: true },
   settings: [{ title: 'Przekierowania', help: 'Gwiazdka na końcu starego adresu obejmuje wszystkie adresy pod nim, a gwiazdka w nowym wstawia dalszą część.', fields: [
     { name: 'rules', label: 'Reguły', type: 'repeater', button: 'Dodaj przekierowanie', fields: [
       { name: 'from', label: 'Stary adres', type: 'text', required: true, placeholder: '/stary-adres' }, { name: 'to', label: 'Nowy adres', type: 'text', required: true, placeholder: '/nowy-adres/' },

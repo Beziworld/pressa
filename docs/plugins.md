@@ -38,13 +38,39 @@ export default {
 
 Everything a plugin adds disappears when it is switched off.
 
+## Needs
+
+A plugin declares what it uses beyond the content of the site. The **Plugins** screen shows the list before anybody switches it on.
+
+```ts
+needs: { network: ['api.example.com', '*.cdn.example.com'], mail: true, files: true, schedule: true, accounts: true },
+```
+
+| Need | Opens |
+| --- | --- |
+| `network` | `fetch` to the listed hosts; `['*']` when the owner enters the address in the settings |
+| `mail` | `sendMail` |
+| `files` | `api.dataDir()`, an own folder in the data directory |
+| `schedule` | `api.schedule()` |
+| `accounts` | `api.users()` |
+
+Anything else throws an error that names the plugin, also when a core function such as `fetch` or `sendMail` is called from a listener, a block, a screen or a task. A plugin that asks for something undeclared while it starts does not start, and the screen says why. This is a declaration and a safety net, not a sandbox: a plugin is code that runs inside of the application, so install only those you trust.
+
 ## Hooks
 
 An action reacts to an event. A filter receives a value and returns it, changed or not. Both may be asynchronous. A listener that throws is logged and skipped, and the site keeps working. Names and arguments are typed in [`src/core/hooks.ts`](../src/core/hooks.ts).
 
 **Actions:** `site.ready`, `post.saved`, `post.published`, `post.trashed`, `post.deleted`, `term.saved`, `term.deleted`, `comment.created`, `comment.status`, `comment.deleted`, `media.added`, `media.deleted`, `menu.saved`, `user.created`, `user.updated`, `user.deleted`, `user.login`, `user.login_failed`, `option.saved`, `plugin.activated`, `plugin.deactivated`, `theme.switched`, `update.installed`, `personal.erase`.
 
-**Filters:** `post.data`, `query.args`, `permalink`, `menu.items`, `block.html`, `upload`, `content`, `title`, `excerpt`, `head`, `body.start`, `footer`, `document.title`, `request`, `template`, `robots`, `sitemap`, `mail`, `mail.transport`, `login.allowed`, `comment.status`, `personal.export`, `admin.menu`, `admin.head`, `admin.footer`.
+**Filters:** `post.data`, `query.args`, `permalink`, `menu.items`, `block.html`, `upload`, `content`, `title`, `excerpt`, `head`, `body.start`, `footer`, `document.title`, `request`, `template`, `robots`, `cache.page`, `sitemap`, `mail`, `mail.transport`, `login.allowed`, `comment.status`, `personal.export`, `admin.menu`, `admin.head`, `admin.footer`.
+
+## Cached pages
+
+Finished pages are kept for visitors who are not signed in until anything in the content or the settings changes, or for ten minutes. A plugin whose output differs from visit to visit switches this off for its pages:
+
+```ts
+api.addFilter('cache.page', (keep, url) => keep && !url.pathname.startsWith('/lottery/'));
+```
 
 ## Blocks
 

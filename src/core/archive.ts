@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { createGzip, gunzip } from 'node:zlib';
-import { all, bind, dataDir, identifyRows, insert, now, run, syncIds, transaction } from './db.ts';
+import { all, bind, dataDir, insert, now, run, syncIds, transaction } from './db.ts';
 import { isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
 import { TABLES } from './schema.ts';
 
@@ -58,12 +58,14 @@ const files = (dir: string, base = ''): string[] =>
 
 /** Writes the whole database and the uploads into one archive and returns its file name. */
 export async function createBackup(): Promise<string> {
+  // Taken before the data, because a copy compares later changes with this moment.
+  const created = now();
   const tables = await transaction(async () => {
     const data: Record<string, unknown[]> = {};
     for (const table of TABLES) if (!PRIVATE.includes(table)) data[table] = await all(`SELECT * FROM {${table}}`);
     return data;
   });
-  const content = Buffer.from(JSON.stringify({ format: FORMAT, created: now(), tables }));
+  const content = Buffer.from(JSON.stringify({ format: FORMAT, created, tables }));
   const uploads = dataDir('uploads');
   async function* parts(): AsyncGenerator<Buffer> {
     yield header('database.json', content.length);
@@ -90,8 +92,11 @@ export async function createBackup(): Promise<string> {
   return name;
 }
 
-/** Replaces the content of the site with an archive. The database changes as a whole or not at all. */
-export async function restoreBackup(archive: Buffer): Promise<void> {
+/**
+ * Replaces the content of the site with an archive. The database changes as a whole or not at all.
+ * A test copy stays one, whatever the archive says; `copy` makes this installation a new test copy.
+ */
+export async function restoreBackup(archive: Buffer, copy?: { url: string }): Promise<void> {
   let content: Buffer;
   try {
     content = await promisify(gunzip)(archive);
@@ -100,12 +105,11 @@ export async function restoreBackup(archive: Buffer): Promise<void> {
   }
   const entries = [...tarEntries(content)];
   const database = entries.find((entry) => entry.name === 'database.json');
-  const data = database ? (JSON.parse(database.data.toString()) as { format: number; tables: Record<string, Record<string, unknown>[]> }) : null;
+  const data = database ? (JSON.parse(database.data.toString()) as { format: number; created?: string; tables: Record<string, Record<string, unknown>[]> }) : null;
   if (data?.format !== FORMAT) throw new Error('Archiwum nie zawiera danych albo pochodzi z innej wersji.');
   if (!data.tables.users?.some((user) => user.role === 'administrator')) throw new Error('W kopii nie ma konta administratora.');
-  const test = isTest();
-  const address = option('site_url');
-  await transaction(async () => {
+  const place = copy ?? (isTest() ? { url: option('site_url') } : null);
+  const restore = (): Promise<void> => transaction(async () => {
     for (const table of [...TABLES].reverse()) await run(`DELETE FROM {${table}}`);
     for (const table of TABLES) {
       if (PRIVATE.includes(table)) continue;
@@ -118,8 +122,14 @@ export async function restoreBackup(archive: Buffer): Promise<void> {
       for (const row of rows) if (row.parent_id) await run(`UPDATE {${table}} SET parent_id = ? WHERE id = ?`, bind(row.parent_id), bind(row.id));
     }
     await syncIds(TABLES);
-    await identifyRows();
+    // Settled before anybody can see the restored data, so a copy never acts as the live site.
+    await loadOptions();
+    if (place) await markAsTest(place.url, data.created);
+    else if (isTest()) await setOption('environment', 'production');
+    // Pages kept in memory show the content from before.
+    await setOption('content_version', now());
   });
+  await restore().catch(async (error) => { await loadOptions(); throw error; });
   const uploads = dataDir('uploads');
   for (const entry of entries) {
     if (!entry.name.startsWith('uploads/')) continue;
@@ -133,9 +143,6 @@ export async function restoreBackup(archive: Buffer): Promise<void> {
   }
   rmSync(dataDir('cache'), { recursive: true, force: true });
   await loadOptions();
-  // A copy of the live site brought into the test one stays a test, and the other way round.
-  if (test) await markAsTest(address);
-  else if (isTest()) await setOption('environment', 'production');
 }
 
 export const listBackups = (): { name: string; size: number; created: string }[] =>

@@ -7,6 +7,7 @@ import { get, insert } from '@/core/db';
 import { mediaUrl, MIME, storeFile, type Media } from '@/core/media';
 import { savePost, saveTerm, type Status } from '@/core/posts';
 import { contentType, taxonomy } from '@/core/types';
+import { t } from '@/core/i18n';
 import { plain } from '@/core/util';
 
 export interface Report { posts: number; pages: number; terms: number; comments: number; files: number; skipped: number; problems: string[] }
@@ -46,7 +47,7 @@ async function download(source: string, limit: number): Promise<Buffer> {
       address = new URL(next, address);
       continue;
     }
-    if (status !== 200) { response.destroy(); throw new Error(`serwer odpowiedział ${status}`); }
+    if (status !== 200) { response.destroy(); throw new Error(t('serwer odpowiedział {status}', { status })); }
     const parts: Uint8Array[] = [];
     let size = 0;
     for await (const part of response) {

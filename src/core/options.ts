@@ -15,7 +15,7 @@ export const DEFAULTS = {
   permalink: '/%slug%/', category_base: 'kategoria', tag_base: 'tag',
   comments_enabled: true, comments_moderation: true, comments_notify: true, comments_close_days: 0, comments_per_hour: 10, comments_blocked: '',
   image_sizes: { thumbnail: 320, medium: 768, large: 1280 } as Record<string, number>, upload_max_mb: 25,
-  activity_days: 90, trash_days: 30, mail_log_days: 30, ai_provider: '', ai_key: '', ai_model: '', ai_url: '', ai_limit: 200_000, environment: 'production' as 'production' | 'test', site_url: '', api_rest: true, api_graphql: true, api_mcp: true, auto_update: false, maintenance: false, maintenance_text: '', schedule_off: [] as string[],
+  activity_days: 90, trash_days: 30, mail_log_days: 30, ai_provider: '', ai_key: '', ai_model: '', ai_url: '', ai_limit: 200_000, environment: 'production' as 'production' | 'test', site_url: '', api_rest: true, api_graphql: true, api_mcp: true, cache_pages: true, vitals: true, auto_update: false, maintenance: false, maintenance_text: '', schedule_off: [] as string[],
   roles: {} as Record<string, Role>,
   registration_open: false, default_role: 'subscriber', two_factor_roles: [] as string[],
   theme: 'one', active_plugins: ['fields', 'seo', 'smtp', 'forms', 'redirects', 'limit-login'] as string[],
@@ -49,14 +49,13 @@ export async function setOption(name: string, value: unknown): Promise<void> {
 export const isTest = (): boolean => option('environment') === 'test';
 /**
  * Turns this installation into a copy for tests: messages that waited for sending, keys of outside
- * applications and calls to other systems stay with the original.
+ * applications stay with the original. `since` is the moment the data was taken from it.
  */
-export async function markAsTest(url = ''): Promise<void> {
+export async function markAsTest(url = '', since = now()): Promise<void> {
   await run('DELETE FROM {mail_log}');
   await run('DELETE FROM {api_tokens}');
   await setOption('environment', 'test');
-  await setOption('cloned_at', now());
-  await setOption('active_plugins', option('active_plugins').filter((slug) => slug !== 'webhooks'));
+  await setOption('cloned_at', since);
   if (url) await setOption('site_url', url.replace(/\/+$/, ''));
 }
 /** Address of the site without a trailing slash. SITE_URL wins over the address saved by the installer. */
@@ -70,6 +69,16 @@ export function encryptionKey(): Buffer {
     secret = readFileSync(file, 'utf8').trim();
   }
   return createHash('sha256').update(secret).digest();
+}
+/**
+ * Key of this installation alone. It is not a part of backups and copies, so whoever has a test
+ * copy cannot sign commands for the live site.
+ */
+export function instanceKey(): Buffer {
+  const file = path.join(dataDir(), '.instance');
+  // The flag refuses an existing file, so two processes starting together settle on one key.
+  try { writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' }); } catch { /* it exists */ }
+  return createHash('sha256').update(readFileSync(file, 'utf8').trim()).digest();
 }
 export function encrypt(value: string): string {
   const iv = randomBytes(12);

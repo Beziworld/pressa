@@ -6,6 +6,7 @@ import { schedule } from '@/core/schedule';
 import { pruneTrash } from '@/core/trash';
 import { dailyUpdate } from '@/core/updates';
 import { pruneAccess } from '@/core/users';
+import { pruneVitals } from '@/core/vitals';
 
 /**
  * Every periodic task of the site. Plugins add theirs with `api.schedule()`.
@@ -21,3 +22,4 @@ schedule.call('mail', 'Ponawianie nieudanych wiadomości', retryMail).everyMinut
 schedule.call('mail-log', 'Porządkowanie dziennika poczty', pruneMail).dailyAt('03:25');
 schedule.call('trash', 'Opróżnianie kosza', pruneTrash).dailyAt('03:35');
 schedule.call('ai-usage', 'Porządkowanie dziennika tłumaczeń', pruneUsage).monthlyOn(1, '03:45');
+schedule.call('vitals', 'Usuwanie starych pomiarów szybkości', pruneVitals).dailyAt('03:15');

@@ -11,7 +11,7 @@ import { escapeHtml, plain } from '@/core/util';
 const absolute = (address: string): string => (address.startsWith('/') ? siteUrl(address) : address);
 
 export default {
-  slug: 'seo', name: 'SEO', version: '1.0.0', author: 'Beziworld',
+  slug: 'seo', name: 'SEO', version: '1.0.0', author: 'Beziworld Custom Development',
   description: 'Tytuły i opisy dla wyszukiwarek, podgląd w mediach społecznościowych, dane strukturalne i wykluczanie z indeksu.',
   settings: [
     { title: 'Wyszukiwarki', fields: [

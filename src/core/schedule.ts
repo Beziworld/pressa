@@ -2,6 +2,7 @@ import { all, get, insert, now, run } from './db.ts';
 import { mainLanguage, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
+import { asOwner } from './permissions.ts';
 import { escapeHtml } from './util.ts';
 
 type Work = () => unknown;
@@ -163,11 +164,11 @@ async function execute(task: Task, slot?: string): Promise<boolean> {
   let status = 'ok';
   let output = '';
   try {
-    if (!(await task.condition())) {
+    if (!(await asOwner(task.owner, task.condition))) {
       await run("UPDATE {schedule} SET locked_until = NULL, status = 'ok', output = '' WHERE name = ? AND locked_until = ?", task.name, lock);
       return false;
     }
-    const result = await task.work();
+    const result = await asOwner(task.owner, task.work);
     output = result && ['string', 'number'].includes(typeof result) ? String(result).slice(0, 2000) : '';
   } catch (error) {
     status = 'failed';

@@ -42,7 +42,7 @@ export const cleanHtml = (html: string): string =>
  */
 export function localLinks(html: string, address: string): string {
   const origin = address.replace(/^https?:/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return html.replace(new RegExp(`(\\s(?:href|src|srcset|poster)="|,\\s*)https?:${origin}(?=[/"?#\\s])/?`, 'gi'), (whole, before: string, at: number) => (before.startsWith(',') && !/srcset="[^"]*$/i.test(html.slice(0, at)) ? whole : `${before}/`));
+  return html.replace(new RegExp(`(\\s(?:href|src|srcset|poster)="|,\\s*)https?:${origin}(?=[/"?#\\s])/*`, 'gi'), (whole, before: string, at: number) => (before.startsWith(',') && !/srcset="[^"]*$/i.test(html.slice(0, at)) ? whole : `${before}/`));
 }
 
 export const safeUrl = (value: string): string => (/^(https?:|mailto:|tel:|\/(?!\/)|#|\?)/i.test(value.trim()) ? value.trim() : '');

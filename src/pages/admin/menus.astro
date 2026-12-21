@@ -14,7 +14,7 @@ if (!can(Astro.locals.user, 'edit_menus')) return denied();
 const id = Number(Astro.url.searchParams.get('id')) || undefined;
 const fields: Field[] = [{ name: 'items', label: t('Pozycje'), type: 'repeater', button: t('Dodaj pozycję'), help: t('Przeciągnij za uchwyt, aby zmienić kolejność. Poziom większy niż pozycja wyżej tworzy podmenu.'), fields: [
   { name: 'label', label: t('Tekst'), type: 'text', help: t('Puste: użyjemy tytułu treści lub nazwy kategorii.') },
-  { name: 'kind', label: t('Prowadzi do'), type: 'select', required: true, default: 'post', options: { post: t('Wpis lub strona'), term: t('Kategoria lub tag'), url: 'Własny adres' } },
+  { name: 'kind', label: t('Prowadzi do'), type: 'select', required: true, default: 'post', options: { post: t('Wpis lub strona'), term: t('Kategoria lub tag'), url: t('Własny adres') } },
   { name: 'post', label: t('Treść'), type: 'post', when: { field: 'kind', is: ['post'] } },
   { name: 'term', label: t('Kategoria lub tag'), type: 'term', when: { field: 'kind', is: ['term'] } },
   { name: 'url', label: t('Adres'), type: 'url', placeholder: 'https:// albo /strona/', when: { field: 'kind', is: ['url'] } },

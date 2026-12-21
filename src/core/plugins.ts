@@ -1,17 +1,18 @@
 import { registerBlock, removeBlocks, type Block } from './blocks.ts';
-import { all, count, insert, json, now, run } from './db.ts';
+import { all, count, dataDir, insert, json, now, run } from './db.ts';
 import { readFields, withDefaults, type Field } from './fields.ts';
 import { addAction, addFilter, applyFilters, doAction, removeAction, removeFilter, removeOwner, type Actions, type Filters } from './hooks.ts';
 import type { Post } from './posts.ts';
-import { addStrings, ownFields, removeStrings } from './i18n.ts';
+import { addStrings, ownFields, removeStrings, t } from './i18n.ts';
 import { setNotice, type PluginNotice } from './notices.ts';
-import { option, setOption } from './options.ts';
+import { isTest, option, setOption } from './options.ts';
 import { addTask, removeTasks, type Task } from './schedule.ts';
 import { registerTool, removeTools, type Tool } from './mcp.ts';
 import { addShortcode, removeShortcodes, type Shortcode } from './shortcodes.ts';
 import { registerTaxonomy, registerType, type ContentType, type Taxonomy } from './types.ts';
 import { registerCapability, removeCapabilities, type Capability, type CapabilityInfo } from './roles.ts';
-import type { User } from './users.ts';
+import { asOwner, declareNeeds, demand, forgetNeeds, guardNetwork, type Needs } from './permissions.ts';
+import { listUsers, type User } from './users.ts';
 import { registerWidget, removeWidgets, type Widget } from './widgets.ts';
 
 export interface RequestContext { request: Request; url: URL; user: User | null; address: string }
@@ -26,6 +27,10 @@ export interface Screen {
 export interface PostAction { name: string; label: string; run: (post: Post, user: User) => Promise<string> }
 export interface Plugin {
   slug: string; name: string; version: string; author: string; description: string;
+  /** What the plugin uses beyond the content of the site; anything else is refused. */
+  needs?: Needs;
+  /** Talks to other systems on behalf of the live site, so it rests in a test copy. */
+  liveOnly?: boolean;
   settings?: { title: string; help?: string; fields: Field[] }[];
   register: (api: PluginApi) => void;
 }
@@ -65,6 +70,10 @@ export interface PluginApi {
   notice: (notice: PluginNotice | null) => void;
   /** A periodic task; the frequency is set on the result, as in `api.schedule('prune', 'Porządki', run).dailyAt('03:00')`. */
   schedule: (name: string, label: string, run: () => unknown) => Task;
+  /** Own folder for files, outside of the web root. Needs `files`. */
+  dataDir: (...parts: string[]) => string;
+  /** Accounts of the site, without passwords. Needs `accounts`. */
+  users: () => Promise<User[]>;
   records: {
     add: (kind: string, data: unknown, ref?: string) => Promise<number>;
     list: <T = any>(kind: string, options?: { ref?: string; since?: string; page?: number; perPage?: number }) => Promise<PluginRecord<T>[]>;
@@ -76,15 +85,18 @@ export interface PluginApi {
 
 interface Registry {
   screens: Map<string, Screen & { plugin: string }>; routes: Map<string, (context: RequestContext) => Response | Promise<Response>>;
-  boxes: { title: string; fields: Field[]; where: { types?: string[]; template?: string }; owner: string }[]; postActions: Map<string, PostAction>; started: Set<string>;
+  boxes: { title: string; fields: Field[]; where: { types?: string[]; template?: string }; owner: string }[]; postActions: Map<string, PostAction>; started: Set<string>; problems: Map<string, string>;
 }
 const store = globalThis as unknown as { __pressaPlugins?: Registry };
-const registry = (): Registry => (store.__pressaPlugins ??= { screens: new Map(), routes: new Map(), boxes: [], postActions: new Map(), started: new Set() });
+const registry = (): Registry => (store.__pressaPlugins ??= { screens: new Map(), routes: new Map(), boxes: [], postActions: new Map(), started: new Set(), problems: new Map() });
 
 // Command line tools load the core without the bundler, where there are no plugins.
 const modules: Record<string, { default: Plugin }> = import.meta.env ? import.meta.glob<{ default: Plugin }>('/plugins/*/plugin.ts', { eager: true }) : {};
 export const plugins = (): Plugin[] => Object.values(modules).map((module) => module.default).sort((a, b) => a.name.localeCompare(b.name));
 export const findPlugin = (slug: string): Plugin | undefined => plugins().find((plugin) => plugin.slug === slug);
+const rests = (slug: string): boolean => isTest() && !!findPlugin(slug)?.liveOnly;
+/** Why an active plugin does not work, or an empty string. */
+export const pluginProblem = (slug: string): string => (isActive(slug) && rests(slug) ? t('odpoczywa w środowisku testowym') : registry().problems.get(slug) ?? '');
 export const isActive = (slug: string): boolean => option('active_plugins').includes(slug);
 export const settingsFields = (plugin: Plugin): Field[] => (plugin.settings ?? []).flatMap((section) => section.fields);
 export const pluginSettings = (slug: string): Record<string, any> => withDefaults(settingsFields(findPlugin(slug) ?? ({} as Plugin)), option(`plugin_${slug}`, {}));
@@ -112,21 +124,23 @@ export function apiFor(slug: string): PluginApi {
     addShortcode: (name, run) => addShortcode(name, run, slug),
     addWidget: (widget) => registerWidget({ ...widget, owner: slug }),
     addBlock: (block) => registerBlock({ ...block, owner: slug }),
-    addScreen: (screen) => void registry().screens.set(`${slug}/${screen.slug}`, { ...screen, plugin: slug }),
-    addTool: (tool) => registerTool(slug, tool),
+    addScreen: (screen) => void registry().screens.set(`${slug}/${screen.slug}`, { ...screen, plugin: slug, render: (context) => asOwner(slug, () => screen.render(context)), actions: screen.actions && Object.fromEntries(Object.entries(screen.actions).map(([name, run]) => [name, (form, context) => asOwner(slug, () => run(form, context))])) }),
+    addTool: (tool) => registerTool(slug, { ...tool, run: (args, access) => asOwner(slug, () => tool.run(args, access)) }),
     removeAction: (name, run) => removeAction(name, run),
     removeFilter: (name, run) => removeFilter(name, run),
     doAction,
     applyFilters,
-    addRoute: (path, run) => void registry().routes.set(`${slug}/${path}`, run),
+    addRoute: (path, run) => void registry().routes.set(`${slug}/${path}`, (context) => asOwner(slug, () => run(context))),
     addType: registerType,
     addTaxonomy: registerTaxonomy,
     addPostFields: (title, fields, where = {}) => void registry().boxes.push({ title, fields, where, owner: slug }),
-    addPostAction: (action) => void registry().postActions.set(`${slug}/${action.name}`, action),
+    addPostAction: (action) => void registry().postActions.set(`${slug}/${action.name}`, { ...action, run: (post, user) => asOwner(slug, () => action.run(post, user)) }),
     addStrings: (source) => addStrings(slug, source),
     addCapability: (item) => registerCapability(item, slug),
     notice: (notice) => setNotice(slug, notice),
-    schedule: (name, label, run) => addTask(name, label, run, slug),
+    schedule: (name, label, run) => { demand('schedule', slug); return addTask(name, label, run, slug); },
+    dataDir: (...parts) => { demand('files', slug); return dataDir('plugins', slug, ...parts); },
+    users: async () => { demand('accounts', slug); return listUsers(); },
     records: {
       add: (kind, data, ref = '') => insert('plugin_records', { plugin: slug, kind, ref: ref.slice(0, 190), data: JSON.stringify(data), created_at: now() }),
       list: async (kind, options = {}) => {
@@ -156,22 +170,27 @@ export function stopPlugin(slug: string): void {
   for (const map of [screenMap, routes, actions] as Map<string, unknown>[]) for (const key of map.keys()) if (key.startsWith(`${slug}/`)) map.delete(key);
   registry().boxes = registry().boxes.filter((box) => box.owner !== slug);
   started.delete(slug);
+  registry().problems.delete(slug);
+  forgetNeeds(slug);
 }
 /** Brings running plugins in line with the saved list; called on every request, so it must stay cheap. */
 export function syncPlugins(): void {
+  guardNetwork();
   const { started } = registry();
-  const wanted = option('active_plugins');
+  const wanted = option('active_plugins').filter((slug) => !rests(slug));
   for (const slug of started) if (!wanted.includes(slug)) stopPlugin(slug);
   for (const slug of wanted) {
     const plugin = started.has(slug) ? undefined : findPlugin(slug);
     if (!plugin) continue;
     started.add(slug);
     try {
-      plugin.register(apiFor(slug));
+      declareNeeds(slug, plugin.needs);
+      asOwner(slug, () => plugin.register(apiFor(slug)));
     } catch (error) {
       console.error(`[plugin] ${slug} failed to start`, error);
       stopPlugin(slug);
       started.add(slug);
+      registry().problems.set(slug, String((error as Error)?.message ?? error).slice(0, 300));
     }
   }
 }

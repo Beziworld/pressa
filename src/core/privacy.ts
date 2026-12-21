@@ -1,4 +1,4 @@
-import { all, run } from './db.ts';
+import { all, json, run } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { mainLanguage, t } from './i18n.ts';
 
@@ -15,6 +15,7 @@ export async function exportPerson(email: string): Promise<Record<string, unknow
   const data = {
     account: user ?? null,
     content: user ? await all('SELECT id, type, title, status, created_at FROM {posts} WHERE author_id = ?', user.id) : [],
+    notes: user ? await all('SELECT content, created_at FROM {editorial_notes} WHERE user_id = ?', user.id) : [],
     comments: await all('SELECT author, email, url, content, created_at FROM {comments} WHERE LOWER(email) = ?', email),
     mail: await all('SELECT subject, status, body, created_at FROM {mail_log} WHERE LOWER(recipient) = ?', email),
     sessions: user ? await all('SELECT agent, address, created_at FROM {sessions} WHERE user_id = ?', user.id) : [],
@@ -26,7 +27,19 @@ export async function exportPerson(email: string): Promise<Record<string, unknow
 /** Removes the traces of a visitor. Comments stay in the discussion without a signature; accounts are deleted on the user screen. */
 export async function erasePerson(email: string): Promise<number> {
   const { changes } = await run("UPDATE {comments} SET author = ?, email = '', url = '' WHERE LOWER(email) = ?", t('Anonim', undefined, mainLanguage()), email);
-  const removed: number[] = [changes, (await run("DELETE FROM {mail_log} WHERE LOWER(recipient) = ? OR LOWER(body) LIKE ? ESCAPE '!'", email, `%${email.replace(/[%_!]/g, '!$&')}%`)).changes];
+  const removed: number[] = [changes, await eraseMail(email)];
   await doAction('personal.erase', email, (count) => removed.push(count));
   return removed.reduce((sum, count) => sum + count, 0);
+}
+/** Messages to a person, from a person or about a person, such as a notice of a form they sent. */
+async function eraseMail(email: string): Promise<number> {
+  const whole = new RegExp(`(?<![\\w.+-])${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-]|\\.\\w)`, 'i');
+  let removed = 0;
+  for (const row of await all("SELECT id, recipient, body FROM {mail_log} WHERE LOWER(recipient) = ? OR LOWER(body) LIKE ? ESCAPE '!'", email, `%${email.replace(/[%_!]/g, '!$&')}%`)) {
+    const { to = '', replyTo = '', subject = '', html = '' } = json<Record<string, string>>(row.body, {});
+    // The sender is the site itself, so its address says nothing about the person.
+    if (row.recipient.toLowerCase() !== email && !whole.test([to, replyTo, subject, html].join('\n'))) continue;
+    removed += (await run('DELETE FROM {mail_log} WHERE id = ?', row.id)).changes;
+  }
+  return removed;
 }

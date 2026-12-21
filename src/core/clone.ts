@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createBackup, readBackup, removeBackup, restoreBackup } from './archive.ts';
 import { closeDb, configure, dataDir, dbConfig, type DbConfig } from './db.ts';
-import { markAsTest, resetOptions } from './options.ts';
+import { resetOptions } from './options.ts';
 import { userCount } from './users.ts';
 
 const place = (config: DbConfig, folder: string): string => (config.driver === 'sqlite' ? path.resolve(folder, config.file || 'pressa.db') : [config.driver, config.host, config.port, config.database, config.prefix].join('|'));
@@ -29,6 +29,5 @@ export async function cloneSite(folder: string, config: DbConfig, url: string): 
   if (secret) writeFileSync(path.join(dataDir(), '.key'), secret, { mode: 0o600 });
   await configure(config);
   if (await userCount()) throw new Error('W tej bazie jest już inna witryna.');
-  await restoreBackup(archive);
-  await markAsTest(url);
+  await restoreBackup(archive, { url });
 }

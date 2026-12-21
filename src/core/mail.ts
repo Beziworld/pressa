@@ -3,6 +3,7 @@ import { all, count, get, insert, json, now, run, update } from './db.ts';
 import { applyFilters } from './hooks.ts';
 import { labels, t } from './i18n.ts';
 import { isTest, option } from './options.ts';
+import { demand } from './permissions.ts';
 
 /** `private` marks a message that opens an account, such as a password link: its text is never stored. */
 export interface Message { to: string; subject: string; html: string; text?: string; from?: string; replyTo?: string; private?: boolean }
@@ -35,23 +36,29 @@ export const senderAddress = async (): Promise<string> => { const { from = '' } 
 /** A test copy writes only to people who have an account in it, so customers never hear from it. */
 const isHeld = async (to: string): Promise<boolean> => isTest() && !(await get('SELECT 1 AS found FROM {users} WHERE LOWER(email) = ?', to.toLowerCase()));
 
-/** Sends through the transport chosen by a plugin (SMTP), or the local sendmail when none is active. Every message leaves a trace in the log. */
-export async function sendMail(message: Message): Promise<void> {
+/**
+ * Sends through the transport chosen by a plugin (SMTP), or the local sendmail when none is active.
+ * Every message leaves a trace in the log. The answer is `held` when a test copy kept it back.
+ */
+export async function sendMail(message: Message): Promise<'sent' | 'held'> {
+  demand('mail');
   const { private: secret, ...prepared } = await prepare(message);
   const id = await insert('mail_log', { recipient: prepared.to.slice(0, 190), subject: prepared.subject.slice(0, 480), status: 'sending', error: '', body: secret ? '' : JSON.stringify(prepared), attempts: 0, created_at: now(), updated_at: now() });
-  await attempt(id, prepared, 1, !secret);
+  return attempt(id, prepared, 1, !secret);
 }
-async function attempt(id: number, message: Message, attempts: number, again: boolean): Promise<void> {
-  if (await isHeld(message.to)) return update('mail_log', id, { status: 'held', next_at: null, updated_at: now() });
+async function attempt(id: number, message: Message, attempts: number, again: boolean): Promise<'sent' | 'held'> {
+  if (await isHeld(message.to)) { await update('mail_log', id, { status: 'held', next_at: null, updated_at: now() }); return 'held'; }
   try {
     const transport = (await applyFilters('mail.transport', null)) ?? sendmail;
     await transport.send(message);
-    await update('mail_log', id, { status: 'sent', error: '', attempts, next_at: null, updated_at: now() });
   } catch (error) {
     const next = again && isPassing(error) ? nextAttempt(attempts) : null;
     await update('mail_log', id, { status: next ? 'retry' : 'failed', error: String((error as Error)?.message ?? error).slice(0, 1000), attempts, next_at: next, updated_at: now() });
     throw error;
   }
+  // The message is out. A failure to write that down must not send it for the second time.
+  await update('mail_log', id, { status: 'sent', error: '', attempts, next_at: null, updated_at: now() }).catch((error) => console.error('[mail]', error));
+  return 'sent';
 }
 
 export const findMail = (id: number): Promise<MailEntry | undefined> => get<MailEntry>('SELECT * FROM {mail_log} WHERE id = ?', id);
@@ -70,12 +77,12 @@ export async function listMail(filter: { status?: string; search?: string; page?
 /** Takes a message for sending; false when another process has just taken it. */
 const claim = async (entry: MailEntry): Promise<boolean> => (await run("UPDATE {mail_log} SET status = 'sending', updated_at = ? WHERE id = ? AND status = ? AND attempts = ?", now(), entry.id, entry.status, entry.attempts)).changes > 0;
 /** Sends a message from the log once more, at the request of a person. */
-export async function resendMail(id: number): Promise<void> {
+export async function resendMail(id: number): Promise<'sent' | 'held'> {
   const entry = await findMail(id);
   const message = entry && mailContent(entry);
   if (!entry || !message) throw new Error('Treści tej wiadomości nie przechowujemy, więc nie można jej wysłać ponownie.');
   if (entry.status === 'sending' || !(await claim(entry))) throw new Error('Ta wiadomość jest właśnie wysyłana.');
-  await attempt(id, message, 1, true);
+  return attempt(id, message, 1, true);
 }
 /** Task: repeats messages that waited for the server, and gives up those left behind by a stopped process. */
 export async function retryMail(): Promise<string> {
@@ -84,8 +91,9 @@ export async function retryMail(): Promise<string> {
   let sent = 0;
   for (const entry of due) {
     const message = mailContent(entry);
-    if (message && (await claim(entry))) await attempt(entry.id, message, entry.attempts + 1, true).then(() => { sent++; }, () => undefined);
+    if (message && (await claim(entry))) await attempt(entry.id, message, entry.attempts + 1, true).then((result) => { if (result === 'sent') sent++; }, () => undefined);
   }
   return due.length ? t('Wysłane: {sent} z {total}.', { sent, total: due.length }) : '';
 }
-export const pruneMail = async (): Promise<number> => (await run('DELETE FROM {mail_log} WHERE created_at < ?', new Date(Date.now() - option('mail_log_days') * 864e5).toISOString())).changes;
+/** Messages that still wait for sending stay, however old they are. */
+export const pruneMail = async (): Promise<number> => (await run("DELETE FROM {mail_log} WHERE status IN ('sent', 'failed', 'held') AND created_at < ?", new Date(Date.now() - option('mail_log_days') * 864e5).toISOString())).changes;

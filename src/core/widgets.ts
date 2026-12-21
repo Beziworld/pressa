@@ -4,6 +4,7 @@ import { all } from './db.ts';
 import { findMenu, buildTree, type MenuNode } from './menus.ts';
 import { archivePath, language, ownFields, searchPath, t } from './i18n.ts';
 import { option } from './options.ts';
+import { asOwner } from './permissions.ts';
 import { formatDate, inLanguage, permalink, queryPosts, termLink, terms } from './posts.ts';
 import { doShortcodes } from './shortcodes.ts';
 import { taxonomies } from './types.ts';
@@ -63,7 +64,7 @@ export async function renderArea(area: string, path = '/'): Promise<string> {
     const widget = widgetType(instance.type);
     if (!widget) return '';
     const settings = ownFields(widget.fields, withDefaults(widget.fields, instance.settings));
-    const body = await Promise.resolve(widget.render(settings, path)).catch((error) => { console.error(`[widget] ${instance.type}`, error); return ''; });
+    const body = await Promise.resolve(asOwner(widget.owner ?? 'core', () => widget.render(settings, path))).catch((error) => { console.error(`[widget] ${instance.type}`, error); return ''; });
     return body && `<section class="widget widget-${escapeHtml(instance.type)}">${settings.title ? `<h2 class="widget-title">${escapeHtml(settings.title)}</h2>` : ''}${body}</section>`;
   }));
   return parts.join('');

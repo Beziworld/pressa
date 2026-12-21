@@ -35,7 +35,7 @@ const Media = new GraphQLObjectType({ name: 'Media', fields: { id: count, url: n
 const Folder = new GraphQLObjectType({ name: 'MediaFolder', fields: { id: count, name, parent: integer, files: count } });
 const MediaPage = new GraphQLObjectType({ name: 'MediaPage', fields: { items: { type: list(Media) }, page: count, pages: count, total: count } });
 const choice = (label: string, values: string[]) => new GraphQLEnumType({ name: label, values: Object.fromEntries(values.map((value) => [value, { value }])) });
-const Status = choice('Status', ['publish', 'draft', 'pending', 'private', 'future', 'trash']);
+const Status = choice('Status', ['publish', 'draft', 'pending', 'revise', 'private', 'future', 'trash']);
 const Sort = choice('Sort', ['date', 'updated', 'title', 'position']);
 const Order = choice('Order', ['asc', 'desc']);
 

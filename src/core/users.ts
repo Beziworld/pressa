@@ -2,6 +2,7 @@ import { doAction } from './hooks.ts';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { all, count, get, insert, now, run, transaction, update } from './db.ts';
+import { t } from './i18n.ts';
 import { holds, roles, type Capability } from './roles.ts';
 import { slugify } from './util.ts';
 
@@ -28,7 +29,7 @@ export const userBySlug = (slug: string): Promise<User | undefined> => get<User>
 export const listUsers = (): Promise<User[]> => all<User>(`SELECT ${FIELDS} FROM {users} ORDER BY name`);
 export const userCount = (): Promise<number> => count('SELECT COUNT(*) FROM {users}');
 const lastAdmin = async (id: number): Promise<boolean> => (await findUser(id))?.role === 'administrator' && (await count("SELECT COUNT(*) FROM {users} WHERE role = 'administrator'")) === 1;
-export const passwordProblem = (password: string): string | null => (password.length < 10 ? 'Hasło musi mieć co najmniej 10 znaków.' : null);
+export const passwordProblem = (password: string): string | null => (password.length < 10 ? t('Hasło musi mieć co najmniej 10 znaków.') : null);
 
 export interface UserInput { login: string; email: string; name: string; role: string; bio?: string; password?: string; avatar_id?: number | null; language?: string }
 export async function saveUser(data: UserInput, id?: number): Promise<number> {

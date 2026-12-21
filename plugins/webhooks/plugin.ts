@@ -13,8 +13,10 @@ const EVENTS = labels({ 'post.published': 'Publikacja treści', 'post.updated': 
 const TIMEOUT = 8000;
 
 export default {
-  slug: 'webhooks', name: 'Webhooki', version: '1.0.0', author: 'Beziworld',
+  slug: 'webhooks', name: 'Webhooki', version: '1.0.0', author: 'Beziworld Custom Development',
   description: 'Powiadamia inne systemy o publikacji, zmianach i komentarzach podpisanym żądaniem POST.',
+  liveOnly: true,
+  needs: { network: ['*'], schedule: true },
   settings: [{
     title: 'Odbiorcy', help: 'Każde żądanie ma nagłówek X-Pressa-Signature: sha256 treści liczone wspólnym sekretem.',
     fields: [{ name: 'hooks', label: 'Webhooki', type: 'repeater', button: 'Dodaj odbiorcę', fields: [

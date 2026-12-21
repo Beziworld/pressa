@@ -1,3 +1,4 @@
+import { asOwner } from './permissions.ts';
 import type { Post } from './posts.ts';
 
 export type Shortcode = (attributes: Record<string, string>, content: string, post: Post | null) => string | Promise<string>;
@@ -32,7 +33,9 @@ export async function doShortcodes(source: string, post: Post | null = null): Pr
     position = match.index + whole.length;
     if (open && close) output += whole.slice(1, -1);
     else {
-      const rendered = await Promise.resolve(registry().get(name)!.run(parseAttributes(attributes.replace(/\/$/, '')), content && (await doShortcodes(content, post)), post)).catch((error) => {
+      const { run, owner } = registry().get(name)!;
+      const inner = content && (await doShortcodes(content, post));
+      const rendered = await Promise.resolve(asOwner(owner, () => run(parseAttributes(attributes.replace(/\/$/, '')), inner, post))).catch((error) => {
         console.error(`[shortcode] ${name}`, error);
         return '';
       });

@@ -17,22 +17,27 @@ const sender = await senderAddress();
 let checks: Check[] | null = null;
 let domain = sender.split('@')[1] ?? '';
 let selector = '';
+const HELD = t('Wiadomość została w dzienniku, bo w środowisku testowym piszemy tylko do osób z kontem.');
 const { response, notice, values } = await handle(Astro, {
   test: async (input) => {
     const to = checkEmail(input.to);
+    let result: string;
     try {
-      await sendMail({ to, subject: t('Wiadomość testowa'), html: `<p>${t('Poczta z Twojej witryny działa.')}</p>` });
+      result = await sendMail({ to, subject: t('Wiadomość testowa'), html: `<p>${t('Poczta z Twojej witryny działa.')}</p>` });
     } catch (error) {
       throw new Error(t('Serwer nie przyjął wiadomości: {message}', { message: (error as Error).message }));
     }
+    if (result === 'held') throw new Error(HELD);
     return { text: t('Wiadomość wysłana na {to}. Sprawdź też folder ze spamem.', { to }) };
   },
   resend: async (_, form) => {
+    let result: string;
     try {
-      await resendMail(Number(form.get('id')));
+      result = await resendMail(Number(form.get('id')));
     } catch (error) {
       throw new Error(t('Nie udało się wysłać ponownie: {message}', { message: t((error as Error).message) }));
     }
+    if (result === 'held') throw new Error(HELD);
     return { text: t('Wiadomość wysłana ponownie.') };
   },
   check: async (input) => { domain = String(input.domain ?? '').trim().toLowerCase(); selector = String(input.selector ?? '').trim(); checks = await checkDomain(domain, selector); },

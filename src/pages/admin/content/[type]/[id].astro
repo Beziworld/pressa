@@ -19,6 +19,8 @@ import { activeTheme, editorStyle, themeOptions } from '@/core/themes';
 import { contentType, taxonomies } from '@/core/types';
 import { can, listUsers } from '@/core/users';
 import { isReady } from '@/core/ai';
+import { noteItems } from '@/admin/note-items';
+import { listNotes, teamOf } from '@/core/notes';
 import { translateEntry } from '@/core/translate';
 import { icon } from '@/icons';
 
@@ -52,7 +54,9 @@ async function store(input: Values, status?: Status) {
     published_at: fromLocalDate(String(input.published_at ?? ''), zone), meta: readFields(extra, input.fields, stored), terms: {}, language: isNew ? code : String(input.language || code), translates: source?.id,
   };
   if (!data.status || !(data.status in STATUS) || data.status === 'trash') data.status = 'draft';
-  if (!publishes && data.status !== 'draft') data.status = 'pending';
+  // An entry given back stays marked while its author works on it.
+  if (!publishes && !status && post?.status === 'revise') data.status = 'revise';
+  else if (!publishes && data.status !== 'draft') data.status = 'pending';
   if (['publish', 'future'].includes(data.status)) {
     const empty = [...(data.title?.trim() ? [] : [t('Tytuł')]), ...missing(extra, data.meta!)];
     if (empty.length) throw new Error(t('Przed publikacją uzupełnij: {empty}.', { empty: empty.join(', ') }));
@@ -107,8 +111,10 @@ const look = themeOptions();
 const style = Object.entries(theme.editor?.(look) ?? {}).map(([name, value]) => `${name}:${value}`).join(';');
 const accent = String(look.accent ?? '#2145d6');
 const editorCss = editorStyle(theme);
-const blocks = await Promise.all(blockTypes().map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), fields: await Promise.all(block.fields.map((field) => ({ ...field, label: t(field.label), help: field.help && t(field.help), options: field.options && Object.fromEntries(Object.entries(field.options).map(([key, label]) => [key, t(label)])) })).map(async (field) => (field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
+const blocks = await Promise.all(blockTypes().map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), keywords: block.keywords && t(block.keywords), fields: await Promise.all(block.fields.map((field) => ({ ...field, label: t(field.label), help: field.help && t(field.help), options: field.options && Object.fromEntries(Object.entries(field.options).map(([key, label]) => [key, t(label)])) })).map(async (field) => (field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
 const said = notice ?? takeNotice(Astro);
+const notes = post ? noteItems(await listNotes(post.id), user) : [];
+const team = post ? (await teamOf(post)).filter((person) => person.id !== user.id) : [];
 const machine = isMultilingual() && isReady() && can(user, 'use_ai');
 const live = post?.status === 'publish' || post?.status === 'private' || post?.status === 'future';
 const visual = type.supports.includes('editor');
@@ -170,7 +176,7 @@ const visual = type.supports.includes('editor');
             {!isReady() && can(user, 'manage_options') && <small><a href="/admin/settings/ai">{t('Włącz automatyczne tłumaczenie')}</a></small>}
           </div></details>}
           <details class="ed-section" open><summary>{t('Publikacja')}</summary><div class="fields">
-            {publishes && <div><label class="label" for="status">{t('Status')}</label><select id="status" name="status">{(['draft', 'pending', 'publish', 'private'] as Status[]).map((status) => <option value={status} selected={shown.status === status || (status === 'publish' && shown.status === 'future')}>{STATUS[status]}</option>)}</select></div>}
+            {publishes && <div><label class="label" for="status">{t('Status')}</label><select id="status" name="status">{(['draft', 'pending', 'revise', 'publish', 'private'] as Status[]).map((status) => <option value={status} selected={shown.status === status || (status === 'publish' && shown.status === 'future')}>{STATUS[status]}</option>)}</select></div>}
             {publishes && <div><label class="label" for="published_at">{t('Data publikacji')}</label><input id="published_at" type="datetime-local" name="published_at" value={shown.published_at} aria-describedby="date-help" /><small id="date-help">{t('Data w przyszłości zaplanuje publikację.')}</small></div>}
             <div><label class="label" for="slug">{t('Adres')}</label><input id="slug" name="slug" value={shown.slug} placeholder={t('z tytułu')} />{url && <small>{url}</small>}</div>
             {authors.length > 1 && <div><label class="label" for="author">{t('Autor')}</label><select id="author" name="author_id">{authors.map((item) => <option value={item.id} selected={item.id === (post?.author_id ?? user.id)}>{item.name}</option>)}</select></div>}
@@ -179,6 +185,14 @@ const visual = type.supports.includes('editor');
             {type.supports.includes('comments') && <label class="toggle"><input type="checkbox" name="comments_open" value="1" checked={post ? !!post.comments_open : type.name === 'post'} />{t('Pozwól komentować')}</label>}
             {post && canDelete(user, post) && <button class="plain danger" name="_action" value="trash" data-confirm-text={t('Przenieść do kosza?')} style="justify-self:start">{t('Przenieś do kosza')}</button>}
           </div></details>
+          {post && <details class="ed-section" data-notes={post.id} open={post.status === 'revise' || notes.some((note) => !note.resolved)}><summary><span>{t('Uwagi redakcji')} <b class="badge"></b></span></summary><div>
+            <ul class="notes-list"></ul>
+            <p class="notes-answer" hidden><small></small> <button type="button" class="plain" data-note="cancel">{t('Anuluj')}</button></p>
+            <textarea rows="3" maxlength="4000" aria-label={t('Nowa uwaga')} placeholder={t('Uwaga dla zespołu. Odwiedzający jej nie zobaczą.')}></textarea>
+            {team.length > 0 && <p class="notes-team"><small>{t('Powiadom:')}</small> {team.slice(0, 12).map((person) => <button type="button" class="plain" data-mention={person.login} aria-label={t('Wspomnij: {name}', { name: person.name })}>@{person.login}</button>)}</p>}
+            <div class="inline"><button type="button" data-note="add">{t('Dodaj uwagę')}</button>{publishes && post.author_id !== user.id && ['pending', 'draft', 'revise'].includes(post.status) && <button type="button" data-note="return">{t('Oddaj do poprawy')}</button>}</div>
+            <script type="application/json" set:html={JSON.stringify(notes).replace(/</g, '\\u003c')} is:inline></script>
+          </div></details>}
           {type.supports.includes('thumbnail') && <details class="ed-section" open><summary>{t('Obraz wyróżniający')}</summary><div><FieldInput field={{ name: 'featured_id', label: t('Obraz'), type: 'image' }} value={shown.featured_id} name="featured_id" depth={0} /></div></details>}
           {lists.map(({ item, all, chosen }) => (
             <details class="ed-section" open><summary>{item.label}</summary><div>

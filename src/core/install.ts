@@ -1,4 +1,5 @@
 import { configure, count, dbConfig, type DbConfig } from './db.ts';
+import { labels, t } from './i18n.ts';
 import { DEFAULTS, loadOptions, setOption } from './options.ts';
 import { addSamples } from './samples.ts';
 import { saveUser, userCount } from './users.ts';
@@ -7,11 +8,11 @@ export interface InstallInput { site_title: string; login: string; email: string
 
 /** Explains the usual connection problems in the words of the installer form. */
 export function databaseProblem(error: any): string {
-  const messages: Record<string, string> = {
+  const messages: Record<string, string> = labels({
     ECONNREFUSED: 'Serwer bazy nie odpowiada pod tym adresem i portem.', ENOTFOUND: 'Nie znaleziono serwera bazy o tej nazwie.', ETIMEDOUT: 'Serwer bazy nie odpowiedział na czas.',
     ER_ACCESS_DENIED_ERROR: 'Baza odrzuciła użytkownika lub hasło.', '28P01': 'Baza odrzuciła użytkownika lub hasło.', '28000': 'Baza odrzuciła użytkownika lub hasło.', '3D000': 'Nie ma takiej bazy, a użytkownik nie może jej utworzyć.', '42501': 'Ten użytkownik nie ma uprawnień do podanej bazy.', ER_DBACCESS_DENIED_ERROR: 'Ten użytkownik nie ma uprawnień do podanej bazy.', ER_NOT_SUPPORTED_AUTH_MODE: 'Baza używa nieobsługiwanej metody logowania.',
-  };
-  return messages[error?.code] ?? `Nie udało się przygotować bazy: ${error?.message ?? 'nieznany błąd'}`;
+  });
+  return messages[error?.code] ?? t('Nie udało się przygotować bazy: {message}', { message: error?.message ?? '' });
 }
 export async function setupDatabase(config: DbConfig): Promise<void> {
   try {

@@ -1,11 +1,11 @@
 import { isBlocked, visitorKey } from './antispam.ts';
 import { labels, mainLanguage, t } from './i18n.ts';
-import { all, count, get, insert, now, run, update } from './db.ts';
+import { all, count, get, insert, now, run, transaction, update } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { sendMail } from './mail.ts';
 import { option } from './options.ts';
 import { findPost, type Post } from './posts.ts';
-import { can, type User } from './users.ts';
+import { can, inTurn, type User } from './users.ts';
 import { escapeHtml, safeUrl } from './util.ts';
 
 export type CommentStatus = 'approved' | 'pending' | 'spam' | 'trash';
@@ -36,13 +36,16 @@ export async function addComment(post: Post, input: CommentInput, user: User | n
   if (!author || !/^\S+@\S+\.\S+$/.test(email) || content.length < 2) throw new Error('Podaj imię, poprawny e-mail i treść komentarza.');
   const moderator = can(user, 'moderate');
   const visitor = address ? visitorKey('comment', address) : '';
-  const limit = option('comments_per_hour');
-  if (!moderator && limit > 0 && visitor && (await count('SELECT COUNT(*) FROM {comments} WHERE visitor = ? AND created_at >= ?', visitor, new Date(Date.now() - 36e5).toISOString())) >= limit) throw new Error('Za dużo komentarzy w krótkim czasie. Spróbuj ponownie za godzinę.');
   const links = (content.match(/https?:\/\//g) ?? []).length;
   const initial: CommentStatus = moderator ? 'approved' : links > 2 || isBlocked(option('comments_blocked'), [author, email, input.url, content], address) ? 'spam' : option('comments_moderation') ? 'pending' : 'approved';
   const status = await applyFilters('comment.status', initial, { author, email, content });
   const parent = input.parent_id && (await get('SELECT id FROM {comments} WHERE id = ? AND post_id = ?', input.parent_id, post.id)) ? input.parent_id : null;
-  const id = await insert('comments', { post_id: post.id, parent_id: parent, user_id: user?.id ?? null, author, email, url: safeUrl(input.url).slice(0, 400), content, status, visitor, trashed_at: status === 'trash' ? now() : null, created_at: now() });
+  const limit = moderator || !visitor ? 0 : option('comments_per_hour');
+  // Comments of one address are stored one after another, so a burst cannot get ahead of the limit.
+  const id = await inTurn(`comment:${visitor || Math.random()}`, async () => {
+    if (limit > 0 && (await count('SELECT COUNT(*) FROM {comments} WHERE visitor = ? AND created_at >= ?', visitor, new Date(Date.now() - 36e5).toISOString())) >= limit) throw new Error('Za dużo komentarzy w krótkim czasie. Spróbuj ponownie za godzinę.');
+    return insert('comments', { post_id: post.id, parent_id: parent, user_id: user?.id ?? null, author, email, url: safeUrl(input.url).slice(0, 400), content, status, visitor, trashed_at: status === 'trash' ? now() : null, created_at: now() });
+  });
   const comment = (await get<Comment>('SELECT * FROM {comments} WHERE id = ?', id))!;
   await doAction('comment.created', comment);
   if (option('comments_notify') && status !== 'spam' && option('admin_email')) {
@@ -57,11 +60,17 @@ export async function setCommentStatus(id: number, status: CommentStatus): Promi
   await update('comments', id, { status, trashed_at: status === 'trash' ? now() : null });
   await doAction('comment.status', { ...comment, status }, comment.status);
 }
-export async function deleteComment(id: number): Promise<void> {
+/** Answers to a deleted comment move to the one above it. With `trashedBefore` it goes only if it is still in the trash since then. */
+export async function deleteComment(id: number, trashedBefore?: string): Promise<boolean> {
   const comment = await findComment(id);
-  if (!comment) return;
-  await run('DELETE FROM {comments} WHERE id = ?', id);
-  await doAction('comment.deleted', comment);
+  if (!comment) return false;
+  const deleted = await transaction(async () => {
+    if (trashedBefore && !(await get("SELECT 1 AS found FROM {comments} WHERE id = ? AND status = 'trash' AND trashed_at <= ?", id, trashedBefore))) return false;
+    await run('UPDATE {comments} SET parent_id = ? WHERE parent_id = ?', comment.parent_id, id);
+    return (await run('DELETE FROM {comments} WHERE id = ?', id)).changes > 0;
+  });
+  if (deleted) await doAction('comment.deleted', comment);
+  return deleted;
 }
 export async function listComments(status: string, page = 1, perPage = 30): Promise<{ items: (Comment & { post?: Post })[]; pages: number }> {
   const filter = status in COMMENT_STATUS ? 'status = ?' : "status IN ('approved', 'pending')";

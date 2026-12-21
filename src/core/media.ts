@@ -62,14 +62,17 @@ export const updateMedia = (id: number, data: Pick<Media, 'alt' | 'title' | 'cap
 /** The file stays on the disk and in the content until the trash is emptied. */
 export const trashMedia = (id: number): Promise<void> => update('media', id, { trashed_at: now() });
 export const restoreMedia = (id: number): Promise<void> => update('media', id, { trashed_at: null });
-export async function deleteMedia(id: number): Promise<void> {
+/** With `trashedBefore` the file goes only if it is still in the trash since then. */
+export async function deleteMedia(id: number, trashedBefore?: string): Promise<boolean> {
   const media = await findMedia(id);
-  if (!media) return;
-  await run('DELETE FROM {media} WHERE id = ?', id);
+  if (!media) return false;
+  const { changes } = await (trashedBefore ? run('DELETE FROM {media} WHERE id = ? AND trashed_at <= ?', id, trashedBefore) : run('DELETE FROM {media} WHERE id = ?', id));
+  if (!changes) return false;
   await run('UPDATE {posts} SET featured_id = NULL WHERE featured_id = ?', id);
   rmSync(path.join(dataDir('uploads'), media.file), { force: true });
   for (const name of readdirSync(dataDir('cache'))) if (name.startsWith(`${id}-`)) rmSync(path.join(dataDir('cache'), name), { force: true });
   await doAction('media.deleted', media);
+  return true;
 }
 
 export const mediaUrl = (media: Media | null | undefined, size?: string): string => {

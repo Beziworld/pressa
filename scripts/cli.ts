@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createHmac, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -37,13 +37,12 @@ async function wake(url: string): Promise<void> {
 
 /** Calls the running server, because plugins and themes exist only there. */
 async function callServer(path: string, subject: string, flags: Flags, body = ''): Promise<any> {
-  const { encryptionKey } = await import('../src/core/options.ts');
+  const { signCall } = await import('../src/core/signed.ts');
   const stamp = String(Date.now());
-  const signature = createHmac('sha256', encryptionKey()).update(`${stamp}:${subject}`).digest('base64url');
-  const response = await fetch(`${address(flags)}/pressa/${path}`, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'X-Pressa-Time': stamp, 'X-Pressa-Signature': signature } })
+  const response = await fetch(`${address(flags)}/pressa/${path}`, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'X-Pressa-Time': stamp, 'X-Pressa-Signature': signCall(stamp, subject) } })
     .catch(() => { throw new Problem(`Serwer nie odpowiada pod adresem ${address(flags)}. Uruchom go: npm run pressa serve`); });
   const data = await response.json().catch(() => null);
-  if (!data) throw new Problem('Serwer odrzucił wywołanie. Polecenie i serwer muszą używać tego samego DATA_DIR albo APP_KEY.');
+  if (!data) throw new Problem('Serwer odrzucił wywołanie. Polecenie i serwer muszą używać tego samego DATA_DIR.');
   if (data.error) throw new Problem(data.error);
   return data;
 }
@@ -230,6 +229,8 @@ import { escapeHtml } from '@/core/util';
 export default {
   slug: '${slug}', name: '${titleOf(slug!)}', version: '1.0.0', author: '',
   description: 'Opis widoczny na liście wtyczek.',
+  // Also possible: network: ['api.example.com'], mail, files, accounts.
+  needs: { schedule: true },
   settings: [{ title: 'Ustawienia', fields: [{ name: 'greeting', label: 'Powitanie', type: 'text', default: 'Dzień dobry' }] }],
   register(api) {
     api.addBlock({

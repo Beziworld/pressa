@@ -4,10 +4,10 @@ import ts from 'typescript';
 
 type Area = 'site' | 'panel' | 'client';
 /** Property names whose values are shown to people in declarations of fields, screens, plugins and themes. */
-const SHOWN = new Set(['label', 'title', 'help', 'text', 'placeholder', 'singular', 'description', 'button', 'hint', 'notice']);
+const SHOWN = new Set(['label', 'title', 'help', 'text', 'placeholder', 'singular', 'description', 'button', 'hint', 'notice', 'keywords']);
 /** Properties that hold a map of values and their names. */
 const MAPS = new Set(['options', 'pageTemplates', 'menus', 'areas', 'palette']);
-const DECLARING = /^(themes|plugins)\/|^src\/core\/(options|roles|error-page|fields|field-builder|widgets|blocks|types|themes)\.ts$|^src\/admin\/|^src\/pages\/admin\/|^schedule\.ts$|^src\/middleware\.ts$/;
+const DECLARING = /^(themes|plugins)\/|^src\/core\/(options|roles|error-page|fields|field-builder|widgets|blocks|types|themes)\.ts$|^src\/admin\/|^src\/pages\/(admin|uploads|sitemap)|^schedule\.ts$|^src\/middleware\.ts$/;
 const PUBLIC = /^themes\/|^src\/components\/|^src\/pages\/(\[\.\.\.path\]|500|feed|pressa)|^src\/middleware\.ts$|^src\/core\/(antispam|blocks|comments|error-page|posts|query|render|widgets)\.ts$/;
 const isText = (value: string): boolean => /\p{L}{2}/u.test(value) && !/^[a-z0-9_./:#-]+$/.test(value) && !/^(https?:)?\/\/|[<>]/.test(value);
 
@@ -48,12 +48,17 @@ for (const path of globSync('{src,themes,plugins}/**/*.{ts,astro}').concat('sche
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
       const name = node.expression.getText(tree);
-      if (name === 't' && node.arguments[0]) add(node.arguments[0], area);
+      // `say` and `tell` are local helpers that pass the text on to `t` in the language of a visitor or of the site.
+      if (['t', 'say', 'tell'].includes(name) && node.arguments[0]) add(node.arguments[0], area);
+      if (name === 'refuse') node.arguments.forEach((argument) => add(argument, 'panel'));
       if (name === 'labels' && node.arguments[0]) add(node.arguments[0], 'panel');
       if (name.endsWith('.schedule') || name === 'schedule.call') { if (node.arguments[1]) add(node.arguments[1], 'panel'); }
     }
     if (ts.isNewExpression(node) && node.expression.getText(tree) === 'Error' && node.arguments?.[0]) add(node.arguments[0], area === 'client' ? 'client' : file.endsWith('comments.ts') ? 'site' : 'panel');
     if (ts.isNewExpression(node) && node.expression.getText(tree) === 'Refusal' && node.arguments?.[1]) add(node.arguments[1], 'panel');
+    // Messages that actions of screens return, and those kept under a name.
+    if (file.startsWith('plugins/') && ts.isReturnStatement(node) && node.expression && ts.isStringLiteral(node.expression) && /^\p{Lu}.*\.$/u.test(node.expression.text)) add(node.expression, 'panel');
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && /^[A-Z_]+$/.test(node.name.text) && node.initializer && ts.isStringLiteral(node.initializer) && node.initializer.text.endsWith('.')) add(node.initializer, 'panel');
     if (ts.isPropertyAssignment(node) && DECLARING.test(file)) {
       const name = ts.isIdentifier(node.name) || ts.isStringLiteral(node.name) ? node.name.text : '';
       if (SHOWN.has(name) || name === 'name' && /\/(plugin|theme)\.ts$/.test(file) && ts.isStringLiteral(node.initializer) && !/^[a-z_]+$/.test(node.initializer.text) || MAPS.has(name) && ts.isObjectLiteralExpression(node.initializer)) add(node.initializer, area === 'client' ? 'client' : /(error-page|middleware)\.ts$/.test(file) ? 'site' : 'panel');

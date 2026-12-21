@@ -11,8 +11,9 @@ import { escapeHtml } from '@/core/util';
 const size = (bytes: number): string => (bytes > 1e6 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
 
 export default {
-  slug: 'backup', name: 'Kopie zapasowe', version: '1.0.0', author: 'Beziworld',
+  slug: 'backup', name: 'Kopie zapasowe', version: '1.0.0', author: 'Beziworld Custom Development',
   description: 'Kopia bazy i plików w jednym archiwum: na żądanie albo codziennie. Pobieranie i przywracanie z panelu.',
+  needs: { files: true, schedule: true },
   settings: [{ title: 'Kopie automatyczne', fields: [
     { name: 'daily', label: 'Twórz kopię codziennie', type: 'toggle', default: true }, { name: 'keep', label: 'Ile kopii zachować', type: 'number', default: 7, min: 1, max: 60, help: 'Starsze znikną po utworzeniu nowej.' },
   ] }],
@@ -50,9 +51,9 @@ export default {
         const copies = listBackups();
         const rows = copies.map((copy) => `<tr><td><a href="/pressa/backup/download?file=${encodeURIComponent(copy.name)}">${escapeHtml(copy.name)}</a></td><td>${size(copy.size)}</td><td class="num">${formatDate(copy.created, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="actions"><input type="hidden" name="file" value="${escapeHtml(copy.name)}"><button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć tę kopię?')}">${t('Usuń')}</button></form></td></tr>`).join('');
         return `<div class="filters"><p class="muted">${t('Archiwum zawiera bazę i wgrane pliki. Są w nim skróty haseł i dane z formularzy, więc trzymaj je w bezpiecznym miejscu, także poza tym serwerem.')}</p><form method="post"><button class="primary" name="_action" value="create">${t('Utwórz kopię')}</button></form></div>
-          ${rows ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Plik')}</th><th>${t('Rozmiar')}</th><th>${t('Utworzono')}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="panel empty">Nie ma jeszcze żadnej kopii.</div>'}
+          ${rows ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Plik')}</th><th>${t('Rozmiar')}</th><th>${t('Utworzono')}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="panel empty">${t('Nie ma jeszcze żadnej kopii.')}</div>`}
           <form method="post" enctype="multipart/form-data" class="panel" style="margin-top:16px"><h2>${t('Przywróć kopię')}</h2><div class="fields rows">
-            <div><label class="label" for="file">${t('Kopia z serwera')}</label><select id="file" name="file">${copies.map((copy) => `<option>${escapeHtml(copy.name)}</option>`).join('') || '<option value="">Brak kopii</option>'}</select></div>
+            <div><label class="label" for="file">${t('Kopia z serwera')}</label><select id="file" name="file">${copies.map((copy) => `<option>${escapeHtml(copy.name)}</option>`).join('') || `<option value="">${t('Brak kopii')}</option>`}</select></div>
             <div><label class="label" for="archive">${t('Albo plik z dysku')}</label><input id="archive" type="file" name="archive" accept=".gz"></div>
             <div><label class="label" for="password">${t('Twoje hasło')}</label><input id="password" type="password" name="password" autocomplete="current-password" required></div></div>
             <div class="form-foot"><button class="danger" name="_action" value="restore" data-confirm-text="${t('Zastąpić całą zawartość witryny danymi z kopii? Obecne treści i ustawienia znikną.')}">${t('Przywróć kopię')}</button></div></form>`;

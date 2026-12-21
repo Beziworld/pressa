@@ -9,6 +9,6 @@ const links = await languageLinks(context.query);
 ---
 {links.length > 1 && (
   <nav class={className} aria-label={t('Wersje językowe')}><ul>{links.map((link) => (
-    <li><a href={link.url} hreflang={link.language} lang={link.language} aria-current={link.current ? 'true' : undefined} aria-label={short ? link.label : undefined}>{short ? link.language.toUpperCase() : link.label}</a></li>
+    <li><a href={link.url} hreflang={link.language} lang={link.language} aria-current={link.current ? 'true' : undefined} aria-label={short ? `${link.language.toUpperCase()}, ${link.label}` : undefined}>{short ? link.language.toUpperCase() : link.label}</a></li>
   ))}</ul></nav>
 )}

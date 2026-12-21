@@ -3,6 +3,7 @@ import type { Field } from './fields.ts';
 import { readFields, withDefaults } from './fields.ts';
 import { searchPath, t } from './i18n.ts';
 import { imageTag } from './media.ts';
+import { asOwner } from './permissions.ts';
 import { excerpt, formatDate, permalink, queryPosts, termLink, terms, type Post } from './posts.ts';
 import { doShortcodes } from './shortcodes.ts';
 import { taxonomies } from './types.ts';
@@ -33,7 +34,7 @@ const BUILTIN: Block[] = [
     ],
     render: async (attributes, post) => {
       const { posts } = await queryPosts({ perPage: attributes.count, term: attributes.category ?? undefined, exclude: post ? [post.id] : [] });
-      if (!posts.length) return '<p>Nie ma jeszcze wpisów.</p>';
+      if (!posts.length) return `<p>${escapeHtml(t('Nie ma jeszcze wpisów.'))}</p>`;
       const items = await Promise.all(posts.map(async (item) => {
         const url = escapeHtml(await permalink(item));
         return `<article>${attributes.image && item.featured_id ? `<a href="${url}" tabindex="-1" aria-hidden="true">${await imageTag(item.featured_id, { size: 'medium', sizes: '(min-width: 900px) 400px, 100vw', alt: '' })}</a>` : ''}<div><h3><a href="${url}">${escapeHtml(item.title)}</a></h3>${attributes.excerpt ? `<p>${escapeHtml(await excerpt(item, 22))}</p>` : ''}${attributes.date ? `<time datetime="${escapeHtml(item.published_at)}">${formatDate(item.published_at)}</time>` : ''}</div></article>`;
@@ -47,8 +48,8 @@ const BUILTIN: Block[] = [
     render: async (attributes) => taxonomies().some((item) => item.name === attributes.taxonomy) ? `<ul class="block-terms">${(await terms(attributes.taxonomy)).filter((term) => term.posts).map((term) => `<li><a href="${escapeHtml(termLink(term))}">${escapeHtml(term.name)}</a>${attributes.count ? ` (${term.posts})` : ''}</li>`).join('')}</ul>` : '',
   },
   {
-    name: 'search', label: 'Wyszukiwarka', icon: 'search', category: 'dynamic', description: 'Pole wyszukiwania w witrynie.', keywords: 'szukaj', fields: [{ name: 'button', label: 'Tekst przycisku', type: 'text', default: 'Szukaj' }],
-    render: (attributes) => `<form action="${searchPath()}" role="search" class="search-form"><input type="search" name="q" aria-label="${escapeHtml(t('Szukaj'))}" required><button>${escapeHtml(attributes.button || 'Szukaj')}</button></form>`,
+    name: 'search', label: 'Wyszukiwarka', icon: 'search', category: 'dynamic', description: 'Pole wyszukiwania w witrynie.', keywords: 'szukaj', fields: [{ name: 'button', label: 'Tekst przycisku', type: 'text', help: 'Puste: „Szukaj” w języku strony.' }],
+    render: (attributes) => `<form action="${searchPath()}" role="search" class="search-form"><input type="search" name="q" aria-label="${escapeHtml(t('Szukaj'))}" required><button>${escapeHtml(attributes.button && attributes.button !== 'Szukaj' ? attributes.button : t('Szukaj'))}</button></form>`,
   },
   { name: 'shortcode', label: 'Shortcode', icon: 'braces', category: 'dynamic', description: 'Element dodawany przez wtyczkę.', fields: [{ name: 'code', label: 'Shortcode', type: 'text', placeholder: '[nazwa id="1"]' }], render: (attributes, post) => doShortcodes(escapeHtml(attributes.code ?? ''), post) },
   { name: 'html', label: 'Własny HTML', icon: 'html', category: 'dynamic', description: 'Fragment kodu HTML bez skryptów.', keywords: 'kod', fields: [{ name: 'code', label: 'Kod HTML', type: 'code' }], render: (attributes) => cleanHtml(attributes.code ?? '') },
@@ -59,7 +60,7 @@ export async function renderBlock(name: string, attributes: Record<string, any>,
   const block = registry().get(name);
   if (!block) return '';
   try {
-    return await applyFilters('block.html', await block.render(withDefaults(block.fields, readFields(block.fields, attributes)), post), name, post);
+    return await applyFilters('block.html', await asOwner(block.owner ?? 'core', () => block.render(withDefaults(block.fields, readFields(block.fields, attributes)), post)), name, post);
   } catch (error) {
     console.error(`[block] ${name}`, error);
     return '';

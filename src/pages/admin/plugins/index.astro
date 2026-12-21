@@ -2,11 +2,13 @@
 import { t } from '@/core/i18n';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
-import { isActive, plugins, togglePlugin } from '@/core/plugins';
+import { describeNeeds } from '@/core/permissions';
+import { isActive, pluginProblem, plugins, togglePlugin } from '@/core/plugins';
+import { isTest } from '@/core/options';
 import { can } from '@/core/users';
 if (!can(Astro.locals.user, 'manage_plugins')) return denied();
 const { response, notice } = await handle(Astro, {
-  on: async (_, form) => { await togglePlugin(String(form.get('slug')), true); return { text: t('Wtyczka włączona.') }; },
+  on: async (_, form) => { const slug = String(form.get('slug')); await togglePlugin(slug, true); if (pluginProblem(slug) && !isTest()) throw new Error(t('Wtyczka nie wystartowała: {problem}', { problem: pluginProblem(slug) })); return { text: t('Wtyczka włączona.') }; },
   off: async (_, form) => { await togglePlugin(String(form.get('slug')), false); return { text: t('Wtyczka wyłączona. Jej dane i ustawienia zostają.') }; },
 });
 if (response) return response;
@@ -17,8 +19,8 @@ if (response) return response;
     <tbody>{plugins().map((plugin) => (
       <tr>
         <td><strong>{t(plugin.name)}</strong><br /><small>{plugin.version}, {plugin.author}</small></td>
-        <td>{t(plugin.description)}</td>
-        <td><span class:list={['status', { ok: isActive(plugin.slug) }]}>{isActive(plugin.slug) ? t('Włączona') : t('Wyłączona')}</span></td>
+        <td>{t(plugin.description)}{describeNeeds(plugin.needs).length > 0 && <><br /><small>{t('Potrzebuje: {list}.', { list: describeNeeds(plugin.needs).join(', ') })}</small></>}</td>
+        <td><span class:list={['status', { ok: isActive(plugin.slug) }]}>{isActive(plugin.slug) ? t('Włączona') : t('Wyłączona')}</span>{pluginProblem(plugin.slug) && <><br /><small class="danger">{t('Nie działa: {problem}', { problem: pluginProblem(plugin.slug) })}</small></>}</td>
         <td><form method="post" class="actions"><input type="hidden" name="slug" value={plugin.slug} />{isActive(plugin.slug) && plugin.settings && <a class="button" href={`/admin/plugins/${plugin.slug}`}>{t('Ustawienia')}</a>}<button name="_action" value={isActive(plugin.slug) ? 'off' : 'on'} aria-label={`${isActive(plugin.slug) ? t('Wyłącz') : t('Włącz')}: ${plugin.name}`}>{isActive(plugin.slug) ? t('Wyłącz') : t('Włącz')}</button></form></td>
       </tr>
     ))}</tbody>

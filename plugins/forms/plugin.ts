@@ -10,19 +10,22 @@ interface Input { label: string; type: string; required: boolean; options: strin
 interface Form { title: string; slug: string; recipient: string; button: string; thanks: string; inputs: Input[] }
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const lines = (value: string): string[] => String(value ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
-const CONTACT: Form = {
-  title: 'Kontakt', slug: 'kontakt', recipient: '', button: 'Wyślij wiadomość', thanks: 'Dziękujemy. Odpowiemy najszybciej, jak to możliwe.',
-  inputs: [{ label: 'Imię i nazwisko', type: 'text', required: true, options: '' }, { label: 'E-mail', type: 'email', required: true, options: '' }, { label: 'Wiadomość', type: 'textarea', required: true, options: '' }],
-};
+const THANKS = 'Dziękujemy. Odpowiemy najszybciej, jak to możliwe.';
+/** The form every site starts with, in the language of whoever looks at it. */
+const contact = (): Form => ({
+  title: t('Kontakt'), slug: 'kontakt', recipient: '', button: t('Wyślij wiadomość'), thanks: t(THANKS),
+  inputs: [{ label: t('Imię i nazwisko'), type: 'text', required: true, options: '' }, { label: t('E-mail'), type: 'email', required: true, options: '' }, { label: t('Wiadomość'), type: 'textarea', required: true, options: '' }],
+});
 
 export default {
-  slug: 'forms', name: 'Formularze', version: '1.0.0', author: 'Beziworld',
+  slug: 'forms', name: 'Formularze', version: '1.0.0', author: 'Beziworld Custom Development',
   description: 'Formularze składane z pól, zgłoszenia w panelu, powiadomienia e-mail i ochrona przed spamem.',
+  needs: { mail: true, schedule: true },
   settings: [{ title: 'Formularze', help: 'Formularz wstawisz blokiem „Formularz” albo kodem [formularz id="kontakt"].', fields: [
-    { name: 'forms', label: 'Formularze', type: 'repeater', button: 'Dodaj formularz', default: [CONTACT], fields: [
+    { name: 'forms', label: 'Formularze', type: 'repeater', button: 'Dodaj formularz', get default() { return [contact()]; }, fields: [
       { name: 'title', label: 'Nazwa', type: 'text', required: true }, { name: 'slug', label: 'Identyfikator', type: 'text', help: 'Puste: utworzymy z nazwy.' },
-      { name: 'recipient', label: 'Powiadomienia na adres', type: 'email', help: 'Puste: adres administracyjny.' }, { name: 'button', label: 'Tekst przycisku', type: 'text', default: 'Wyślij' },
-      { name: 'thanks', label: 'Komunikat po wysłaniu', type: 'textarea', default: CONTACT.thanks },
+      { name: 'recipient', label: 'Powiadomienia na adres', type: 'email', help: 'Puste: adres administracyjny.' }, { name: 'button', label: 'Tekst przycisku', type: 'text', get default() { return t('Wyślij'); } },
+      { name: 'thanks', label: 'Komunikat po wysłaniu', type: 'textarea', get default() { return t(THANKS); } },
       { name: 'inputs', label: 'Pola formularza', type: 'repeater', button: 'Dodaj pole', fields: [
         { name: 'label', label: 'Etykieta', type: 'text', required: true },
         { name: 'type', label: 'Rodzaj', type: 'select', required: true, default: 'text', options: { text: 'Krótki tekst', textarea: 'Dłuższy tekst', email: 'E-mail', tel: 'Telefon', number: 'Liczba', date: 'Data', select: 'Lista wyboru', checkbox: 'Zgoda (pole do zaznaczenia)' } },
@@ -51,7 +54,7 @@ export default {
             : `<input type="${escapeHtml(input.type)}" maxlength="500" ${attributes}${input.type === 'email' ? ' autocomplete="email"' : input.type === 'tel' ? ' autocomplete="tel"' : ''}>`;
         return `<div class="form-field"><label for="${id}-${index}">${label}</label>${control}</div>`;
       }).join('');
-      return `<form class="pressa-form" id="${id}" method="post" action="/pressa/forms/send"><p class="form-message is-ok" id="${id}-ok" role="status">${say(form.thanks || CONTACT.thanks)}</p><p class="form-message is-error" id="${id}-error" role="alert">${say('Nie udało się wysłać formularza. Sprawdź pola i spróbuj ponownie za chwilę.')}</p>${inputs}${trapHtml('form')}<input type="hidden" name="form" value="${form.slug}"><button>${say(form.button || 'Wyślij')}</button></form>`;
+      return `<form class="pressa-form" id="${id}" method="post" action="/pressa/forms/send"><p class="form-message is-ok" id="${id}-ok" role="status">${say(form.thanks || THANKS)}</p><p class="form-message is-error" id="${id}-error" role="alert">${say('Nie udało się wysłać formularza. Sprawdź pola i spróbuj ponownie za chwilę.')}</p>${inputs}${trapHtml('form')}<input type="hidden" name="form" value="${form.slug}"><button>${say(form.button || 'Wyślij')}</button></form>`;
     };
     api.addShortcode('formularz', ({ id = 'kontakt' }) => render(id));
     api.addBlock({ name: 'form', label: 'Formularz', icon: 'form', category: 'dynamic', description: 'Formularz utworzony w ustawieniach wtyczki.', keywords: 'kontakt zapytanie', fields: [{ name: 'form', label: 'Identyfikator formularza', type: 'text', default: 'kontakt' }], render: (attributes) => render(attributes.form) });

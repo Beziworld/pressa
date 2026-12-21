@@ -11,6 +11,8 @@ A content management system built on [Astro](https://astro.build). It gives an e
 - **Themes** with a live customizer, child themes, page templates, menus and widget areas.
 - **Plugins** with typed actions and filters, blocks, shortcodes, widgets, screens, routes and tasks.
 - **Languages** for content, addresses, menus and interface texts, with a translation screen.
+- **Editorial work**: remarks with mentions, entries given back for changes, and a list of what waits for you.
+- **Speed**: cached pages and Core Web Vitals measured without cookies.
 - **Roles** with permissions per content type, and an activity log.
 - **REST, GraphQL and MCP**, limited by the role of the account that owns the key.
 - **Two-factor sign-in**, device list, encrypted secrets, export and removal of personal data.

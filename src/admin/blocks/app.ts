@@ -284,7 +284,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       link.dataset.link = '';
       parts.push(divider(), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), mark('strike', t('Przekreślenie'), 'strike'), mark('code', t('Kod w tekście'), 'code'), link);
     }
-    const swap = (kindOf: string): HTMLButtonElement => h('button', { type: 'button', className: 'tool text', onclick: async () => { const [item] = await tools.pickMedia(kindOf); if (item?.url) set({ src: item.url, alt: item.label }); } }, node.attrs.src ? t('Zmień') : 'Wybierz obraz');
+    const swap = (kindOf: string): HTMLButtonElement => h('button', { type: 'button', className: 'tool text', onclick: async () => { const [item] = await tools.pickMedia(kindOf); if (item?.url) set({ src: item.url, alt: item.label }); } }, node.attrs.src ? t('Zmień') : t('Wybierz obraz'));
     if (['image', 'cover', 'mediaText'].includes(name)) parts.push(divider(), swap('image/'));
     if (name === 'gallery') parts.push(divider(), h('button', { type: 'button', className: 'tool text', onclick: async () => { const items = await tools.pickMedia('image/', true); if (items.length) set({ images: [...node.attrs.images, ...items.filter((item) => item.url).map((item) => ({ src: item.url, alt: item.label }))] }); } }, t('Dodaj obrazy')));
     if (name === 'button') { const link = tool('link', t('Adres przycisku'), () => linkMenu(link, node.attrs.href, (href) => set({ href })), !!node.attrs.href); parts.push(divider(), link); }
@@ -377,26 +377,26 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     const info = infos.find((item) => item.name === (name === 'dynamic' ? attrs.block : name));
     const own: HTMLElement[] = [];
     if (name === 'heading') own.push(choice(t('Poziom'), String(attrs.level), { 1: 'H1', 2: 'H2', 3: 'H3', 4: 'H4' }, (value) => set({ level: Number(value) })));
-    if (name === 'image') own.push(choice(t('Wielkość'), attrs.shape, { small: 'Mała', medium: 'Średnia', '': 'Pełna' }, (shape) => set({ shape })), text(t('Odnośnik obrazu'), attrs.href, (href) => set({ href: href || null }), { placeholder: 'https:// albo /strona/' }));
-    if (['image', 'cover', 'mediaText'].includes(name) && attrs.src) own.push(text(t('Opis alternatywny'), attrs.alt, (alt) => set({ alt }), { help: 'Co widać na obrazie. Puste, gdy to ozdobnik.' }));
-    if (name === 'cover') own.push(choice(t('Przyciemnienie obrazu'), attrs.dim, { '': 'Brak', 30: '30%', 50: '50%', 70: '70%' }, (dim) => set({ dim })), choice(t('Wysokość'), attrs.height, { '': 'Zwykła', tall: 'Wysoka' }, (height) => set({ height })), ...(attrs.src ? [h('button', { type: 'button', onclick: () => set({ src: null }) }, t('Usuń obraz'))] : []));
-    if (name === 'mediaText') own.push(choice(t('Obraz po stronie'), attrs.side, { '': 'Lewej', right: 'Prawej' }, (value) => set({ side: value })));
+    if (name === 'image') own.push(choice(t('Wielkość'), attrs.shape, { small: t('Mała'), medium: t('Średnia'), '': t('Pełna') }, (shape) => set({ shape })), text(t('Odnośnik obrazu'), attrs.href, (href) => set({ href: href || null }), { placeholder: t('https:// albo /strona/') }));
+    if (['image', 'cover', 'mediaText'].includes(name) && attrs.src) own.push(text(t('Opis alternatywny'), attrs.alt, (alt) => set({ alt }), { help: t('Co widać na obrazie. Puste, gdy to ozdobnik.') }));
+    if (name === 'cover') own.push(choice(t('Przyciemnienie obrazu'), attrs.dim, { '': t('Brak'), 30: '30%', 50: '50%', 70: '70%' }, (dim) => set({ dim })), choice(t('Wysokość'), attrs.height, { '': t('Zwykła'), tall: t('Wysoka') }, (height) => set({ height })), ...(attrs.src ? [h('button', { type: 'button', onclick: () => set({ src: null }) }, t('Usuń obraz'))] : []));
+    if (name === 'mediaText') own.push(choice(t('Obraz po stronie'), attrs.side, { '': t('Lewej'), right: t('Prawej') }, (value) => set({ side: value })));
     if (name === 'gallery') own.push(choice(t('Kolumny'), attrs.cols, { 2: '2', 3: '3', 4: '4' }, (cols) => set({ cols })), h('ul', { className: 'ed-thumbs' }, ...attrs.images.map((item: any, index: number) => h('li', {}, h('img', { src: item.src, alt: item.alt }), h('button', { type: 'button', className: 'plain', 'aria-label': t('Usuń obraz {value}', { value: index + 1 }), onclick: () => set({ images: attrs.images.filter((_: any, at: number) => at !== index) }) }, t('Usuń'))))));
-    if (name === 'columns') own.push(...(node.childCount === 2 ? [choice(t('Proporcje'), attrs.ratio, { '': 'Równe', left: '2 : 1', right: '1 : 2' }, (ratio) => set({ ratio }))] : []), choice('W pionie', attrs.middle, { '': t('Do góry'), centered: t('Do środka') }, (middle) => set({ middle })));
-    if (name === 'button') own.push(text(t('Adres'), attrs.href, (href) => set({ href }), { placeholder: 'https:// albo /strona/' }), choice(t('Wygląd'), attrs.look, { '': 'Pełny', outline: 'Obrys' }, (look) => set({ look })), switcher(t('Otwieraj w nowej karcie'), attrs.blank, (blank) => set({ blank })));
-    if (name === 'callout') own.push(choice(t('Rodzaj'), attrs.tone, { '': 'Informacja', warning: 'Uwaga', success: 'Sukces' }, (tone) => set({ tone })));
-    if (name === 'spacer') own.push(choice(t('Wysokość'), attrs.height, { s: 'Mała', '': 'Średnia', l: 'Duża' }, (height) => set({ height })));
+    if (name === 'columns') own.push(...(node.childCount === 2 ? [choice(t('Proporcje'), attrs.ratio, { '': t('Równe'), left: '2 : 1', right: '1 : 2' }, (ratio) => set({ ratio }))] : []), choice(t('W pionie'), attrs.middle, { '': t('Do góry'), centered: t('Do środka') }, (middle) => set({ middle })));
+    if (name === 'button') own.push(text(t('Adres'), attrs.href, (href) => set({ href }), { placeholder: t('https:// albo /strona/') }), choice(t('Wygląd'), attrs.look, { '': t('Pełny'), outline: t('Obrys') }, (look) => set({ look })), switcher(t('Otwieraj w nowej karcie'), attrs.blank, (blank) => set({ blank })));
+    if (name === 'callout') own.push(choice(t('Rodzaj'), attrs.tone, { '': t('Informacja'), warning: t('Uwaga'), success: t('Sukces') }, (tone) => set({ tone })));
+    if (name === 'spacer') own.push(choice(t('Wysokość'), attrs.height, { s: t('Mała'), '': t('Średnia'), l: t('Duża') }, (height) => set({ height })));
     if (name === 'dynamic') own.push(...(dynamic.find((item) => item.name === attrs.block)?.fields ?? []).map((field) => fieldControl(field, attrs.data[field.name], (value) => set({ data: { ...current(editor.state)!.node.attrs.data, [field.name]: value } }))));
     const boxed = ['group', 'cover', 'column', 'paragraph', 'heading'].includes(name);
     const look: HTMLElement[] = [];
-    if (['paragraph', 'heading'].includes(name)) look.push(choice(t('Wielkość tekstu'), attrs.size, { sm: 'S', '': 'M', lg: 'L', xl: 'XL' }, (size) => set({ size })), swatches(t('Kolor tekstu'), attrs.ink, { '': 'Domyślny', muted: 'Stonowany', accent: 'Główny', light: 'Biały', dark: 'Ciemny' }, (ink) => set({ ink })));
-    if (boxed) look.push(swatches(t('Tło'), attrs.bg, { '': 'Brak', band: 'Jasne', accent: 'Główne', dark: 'Ciemne', sun: 'Żółte', coral: 'Koralowe', mint: 'Miętowe' }, (bg) => set({ bg })));
-    if (['group', 'cover'].includes(name)) look.push(choice(t('Odstęp wewnątrz'), attrs.pad, { '': 'Brak', s: 'S', m: 'M', l: 'L' }, (pad) => set({ pad })));
-    if (!(name in PARTS) && !['spacer', 'paragraph'].includes(name)) look.push(choice(t('Szerokość'), attrs.width, { '': 'Tekst', wide: 'Szeroka', full: 'Pełna' }, (width) => set({ width })));
+    if (['paragraph', 'heading'].includes(name)) look.push(choice(t('Wielkość tekstu'), attrs.size, { sm: 'S', '': 'M', lg: 'L', xl: 'XL' }, (size) => set({ size })), swatches(t('Kolor tekstu'), attrs.ink, { '': t('Domyślny'), muted: t('Stonowany'), accent: t('Główny'), light: t('Biały'), dark: t('Ciemny') }, (ink) => set({ ink })));
+    if (boxed) look.push(swatches(t('Tło'), attrs.bg, { '': t('Brak'), band: t('Jasne'), accent: t('Główne'), dark: t('Ciemne'), sun: t('Żółte'), coral: t('Koralowe'), mint: t('Miętowe') }, (bg) => set({ bg })));
+    if (['group', 'cover'].includes(name)) look.push(choice(t('Odstęp wewnątrz'), attrs.pad, { '': t('Brak'), s: 'S', m: 'M', l: 'L' }, (pad) => set({ pad })));
+    if (!(name in PARTS) && !['spacer', 'paragraph'].includes(name)) look.push(choice(t('Szerokość'), attrs.width, { '': t('Tekst'), wide: t('Szeroka'), full: t('Pełna') }, (width) => set({ width })));
     side.replaceChildren(
       h('div', { className: 'ed-about' }, h('span', { icon: about(node).icon }), h('div', {}, h('strong', {}, about(node).label), ...(info?.description ? [h('p', {}, info.description)] : []))),
       ...(own.length ? [section(t('Ustawienia'), ...own)] : []), ...(look.length ? [section(t('Wygląd'), ...look)] : []),
-      section(t('Zaawansowane'), text('Kotwica', attrs.anchor, (anchorName) => set({ anchor: anchorName.replace(/\s+/g, '-').replace(/[^\w-]/g, '') || null }), { help: 'Nazwa, do której prowadzi odnośnik #nazwa.' }), text('Klasy CSS', attrs.extra, (extra) => set({ extra: extra || null }))),
+      section(t('Zaawansowane'), text(t('Kotwica'), attrs.anchor, (anchorName) => set({ anchor: anchorName.replace(/\s+/g, '-').replace(/[^\w-]/g, '') || null }), { help: t('Nazwa, do której prowadzi odnośnik #nazwa.') }), text(t('Klasy CSS'), attrs.extra, (extra) => set({ extra: extra || null }))),
     );
   }
 

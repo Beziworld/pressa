@@ -4,13 +4,16 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals'];
+
+/** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
+export type Step = string | { run: 'identify' | 'mailLog' };
 
 /**
  * Schema steps for a dialect; every step is applied once. Append new steps at the end.
  * Long text columns carry no defaults, because MySQL does not accept them.
  */
-export function schema(dialect: Dialect): string[][] {
+export function schema(dialect: Dialect): Step[][] {
   const mysql = dialect === 'mysql';
   const postgres = dialect === 'postgres';
   const id = mysql ? 'INT NOT NULL AUTO_INCREMENT PRIMARY KEY' : postgres ? 'SERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
@@ -73,7 +76,9 @@ export function schema(dialect: Dialect): string[][] {
       ]),
     ],
     [
-      ...PORTABLE.flatMap((name) => [`ALTER TABLE {${name}} ADD COLUMN uuid ${mysql ? 'VARCHAR(36)' : 'TEXT'} NOT NULL DEFAULT ''`, index(`${name}_uuid`, name, 'uuid')]),
+      ...PORTABLE.map((name) => `ALTER TABLE {${name}} ADD COLUMN uuid ${mysql ? 'VARCHAR(36)' : 'TEXT'} NOT NULL DEFAULT ''`),
+      { run: 'identify' as const },
+      ...PORTABLE.map((name) => `CREATE UNIQUE INDEX {${name}_uuid} ON {${name}} (uuid)`),
       table('media_folders', [`id ${id}`, `name ${short} NOT NULL`, `parent_id ${ref} NULL`, `created_at ${date} NOT NULL`, foreign('parent_id', 'media_folders', 'SET NULL')]),
       `ALTER TABLE {media} ADD COLUMN folder_id ${ref} NULL`,
       `ALTER TABLE {media} ADD COLUMN trashed_at ${date} NULL`,
@@ -82,14 +87,19 @@ export function schema(dialect: Dialect): string[][] {
       `ALTER TABLE {comments} ADD COLUMN visitor ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL DEFAULT ''`,
       table('mail_log', [`id ${id}`, `recipient ${key} NOT NULL`, `subject ${short} NOT NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `error ${long} NOT NULL`, `body ${long} NOT NULL`, `attempts ${ref} NOT NULL DEFAULT 0`, `next_at ${date} NULL`, `created_at ${date} NOT NULL`, `updated_at ${date} NOT NULL`]),
       index('mail_log_status', 'mail_log', 'status'),
-      // The log of the SMTP plugin gave way to the one of the core.
-      "DELETE FROM {plugin_records} WHERE plugin = 'smtp' AND kind = 'mail'",
+      { run: 'mailLog' as const },
       // The moment these comments went to the trash is unknown, so their time starts now.
       `UPDATE {comments} SET trashed_at = '${new Date().toISOString()}' WHERE status = 'trash'`,
     ],
     [
       table('ai_usage', [`id ${id}`, `user_id ${ref} NULL`, `name ${short} NOT NULL`, `subject ${short} NOT NULL`, `language ${mysql ? 'VARCHAR(12)' : 'TEXT'} NOT NULL`, `model ${short} NOT NULL`, `characters ${ref} NOT NULL`, `input_tokens ${ref} NOT NULL`, `output_tokens ${ref} NOT NULL`, `created_at ${date} NOT NULL`]),
       index('ai_usage_time', 'ai_usage', 'created_at'),
+    ],
+    [
+      table('editorial_notes', [`id ${id}`, `post_id ${ref} NOT NULL`, `parent_id ${ref} NULL`, `user_id ${ref} NULL`, `content ${long} NOT NULL`, `mentions ${short} NOT NULL`, `resolved_at ${date} NULL`, `created_at ${date} NOT NULL`, foreign('post_id', 'posts', 'CASCADE'), foreign('parent_id', 'editorial_notes', 'CASCADE'), foreign('user_id', 'users', 'SET NULL')]),
+      index('editorial_notes_post', 'editorial_notes', 'post_id'),
+      table('vitals', [`id ${id}`, `path ${key} NOT NULL`, `metric ${mysql ? 'VARCHAR(10)' : 'TEXT'} NOT NULL`, `value ${ref} NOT NULL`, `created_at ${date} NOT NULL`]),
+      index('vitals_time', 'vitals', 'created_at'),
     ],
   ];
 }

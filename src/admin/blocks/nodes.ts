@@ -1,6 +1,7 @@
 import { Extension, Mark, mergeAttributes, Node, type NodeViewRendererProps } from '@tiptap/core';
 import { icon } from '@/icons';
 import { at } from '../base';
+import { t } from '../t';
 
 export interface Media { id: number; label: string; url?: string; image?: string }
 export interface Tools {
@@ -69,7 +70,7 @@ const view = (build: (props: NodeViewRendererProps) => { dom: HTMLElement; conte
 };
 /** Shown in place of media that has not been chosen yet. */
 function chooser(props: NodeViewRendererProps, name: string, label: string, choose: () => Promise<Record<string, any> | null>): HTMLElement {
-  const button = el('button', { type: 'button', className: 'primary', textContent: 'Wybierz z biblioteki' });
+  const button = el('button', { type: 'button', className: 'primary', textContent: t('Wybierz z biblioteki') });
   button.onclick = async () => {
     const attributes = await choose();
     const position = props.getPos();
@@ -105,8 +106,8 @@ export function blockNodes(tools: Tools) {
       addNodeView: () => view((props) => {
         const dom = dress(el('figure'), mergeAttributes({ class: 'block-image' }, props.HTMLAttributes));
         const contentDOM = el('figcaption');
-        contentDOM.dataset.placeholder = 'Dodaj podpis';
-        dom.append(props.node.attrs.src ? el('img', { src: props.node.attrs.src, alt: props.node.attrs.alt, draggable: false }) : chooser(props, 'image', 'Obraz', () => one('image/')), contentDOM);
+        contentDOM.dataset.placeholder = t('Dodaj podpis');
+        dom.append(props.node.attrs.src ? el('img', { src: props.node.attrs.src, alt: props.node.attrs.alt, draggable: false }) : chooser(props, 'image', t('Obraz'), () => one('image/')), contentDOM);
         return { dom, contentDOM };
       }),
     }),
@@ -117,31 +118,31 @@ export function blockNodes(tools: Tools) {
       view: (props) => {
         const dom = dress(el('div'), mergeAttributes({ class: 'block-gallery' }, props.HTMLAttributes));
         dom.append(...props.node.attrs.images.map((item: any) => el('img', { src: item.src, alt: item.alt, draggable: false })));
-        if (!props.node.attrs.images.length) { dom.classList.add('is-empty'); dom.append(chooser(props, 'gallery', 'Galeria', async () => { const items = await tools.pickMedia('image/', true); return items.length ? { images: items.filter((item) => item.url).map((item) => ({ src: item.url, alt: item.label })) } : null; })); }
+        if (!props.node.attrs.images.length) { dom.classList.add('is-empty'); dom.append(chooser(props, 'gallery', t('Galeria'), async () => { const items = await tools.pickMedia('image/', true); return items.length ? { images: items.filter((item) => item.url).map((item) => ({ src: item.url, alt: item.label })) } : null; })); }
         return { dom };
       },
     }),
     atom('video', {
       attributes: { src: plain(null, (element) => element.querySelector('video')?.getAttribute('src') ?? null) }, parse: [{ tag: 'figure.block-video' }],
       html: (attributes, all) => ['figure', mergeAttributes({ class: 'block-video' }, all), ...(attributes.src ? [['video', { src: attributes.src, controls: '', preload: 'metadata' }]] : [])],
-      view: (props) => ({ dom: el('figure', { className: 'block-video' }, props.node.attrs.src ? el('video', { src: props.node.attrs.src, preload: 'metadata' }) : chooser(props, 'video', 'Film z biblioteki', () => one('video/'))) }),
+      view: (props) => ({ dom: el('figure', { className: 'block-video' }, props.node.attrs.src ? el('video', { src: props.node.attrs.src, preload: 'metadata' }) : chooser(props, 'video', t('Film z biblioteki'), () => one('video/'))) }),
     }),
     atom('file', {
       attributes: { src: plain(null, (element) => element.querySelector('a')?.getAttribute('href') ?? null), alt: plain('', (element) => element.textContent) }, parse: [{ tag: 'div.block-file' }],
-      html: (attributes, all) => ['div', mergeAttributes({ class: 'block-file' }, all), ...(attributes.src ? [['a', { href: attributes.src, download: '' }, attributes.alt || 'Pobierz plik']] : [])],
-      view: (props) => ({ dom: el('div', { className: 'block-file' }, props.node.attrs.src ? el('a', { textContent: props.node.attrs.alt || 'Pobierz plik' }) : chooser(props, 'file', 'Plik do pobrania', () => one(''))) }),
+      html: (attributes, all) => ['div', mergeAttributes({ class: 'block-file' }, all), ...(attributes.src ? [['a', { href: attributes.src, download: '' }, attributes.alt || t('Pobierz plik')]] : [])],
+      view: (props) => ({ dom: el('div', { className: 'block-file' }, props.node.attrs.src ? el('a', { textContent: props.node.attrs.alt || t('Pobierz plik') }) : chooser(props, 'file', t('Plik do pobrania'), () => one(''))) }),
     }),
     atom('embed', {
       attributes: { src: plain(null, (element) => element.querySelector('iframe')?.getAttribute('src') ?? null) }, parse: [{ tag: '.embed' }],
       html: (attributes, all) => ['figure', mergeAttributes({ class: 'embed' }, all), ...(attributes.src ? [['iframe', { src: attributes.src, title: 'Film', loading: 'lazy', allowfullscreen: '' }]] : [])],
       view: (props) => {
-        if (props.node.attrs.src) return { dom: el('figure', { className: 'embed' }, el('iframe', { src: props.node.attrs.src, title: 'Podgląd' })) };
+        if (props.node.attrs.src) return { dom: el('figure', { className: 'embed' }, el('iframe', { src: props.node.attrs.src, title: t('Podgląd') })) };
         const input = el('input', { type: 'url', placeholder: 'https://www.youtube.com/watch?v=' }) as HTMLInputElement;
-        input.setAttribute('aria-label', 'Adres filmu');
-        const box = chooser(props, 'video', 'Film z YouTube lub Vimeo', async () => { const src = embedSource(input.value); if (!src) input.setCustomValidity('Podaj adres filmu z YouTube albo Vimeo.'); input.reportValidity(); return src ? { src } : null; });
+        input.setAttribute('aria-label', t('Adres filmu'));
+        const box = chooser(props, 'video', t('Film z YouTube lub Vimeo'), async () => { const src = embedSource(input.value); if (!src) input.setCustomValidity(t('Podaj adres filmu z YouTube albo Vimeo.')); input.reportValidity(); return src ? { src } : null; });
         input.oninput = () => input.setCustomValidity('');
         input.onkeydown = (event) => { if (event.key === 'Enter') { event.preventDefault(); box.querySelector('button')!.click(); } };
-        box.querySelector('button')!.textContent = 'Osadź film';
+        box.querySelector('button')!.textContent = t('Osadź film');
         box.querySelector('button')!.before(input);
         return { dom: el('figure', { className: 'embed' }, box) };
       },
@@ -163,7 +164,7 @@ export function blockNodes(tools: Tools) {
       addNodeView: () => view((props) => {
         const contentDOM = el('div');
         const dom = dress(el('div'), mergeAttributes({ class: 'block-media' }, props.HTMLAttributes));
-        dom.append(props.node.attrs.src ? el('img', { src: props.node.attrs.src, alt: props.node.attrs.alt, draggable: false }) : chooser(props, 'image', 'Obraz obok tekstu', () => one('image/')), contentDOM);
+        dom.append(props.node.attrs.src ? el('img', { src: props.node.attrs.src, alt: props.node.attrs.alt, draggable: false }) : chooser(props, 'image', t('Obraz obok tekstu'), () => one('image/')), contentDOM);
         return { dom, contentDOM };
       }),
     }),

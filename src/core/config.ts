@@ -1,12 +1,14 @@
 import { CONFIG_FILES, ordered, type Change, type ConfigFiles } from './config-files.ts';
 import { all, count, insert, run, transaction, update } from './db.ts';
 import { fieldGroups, type FieldGroup } from './fields.ts';
+import { holdActions } from './hooks.ts';
 import { isLanguage, t } from './i18n.ts';
 import { deleteMenu, menus, saveMenu, type MenuItem } from './menus.ts';
 import { DEFAULTS, loadOptions, option, optionNames, setOption, type WidgetInstance } from './options.ts';
 import { findPlugin, plugins, settingsFields, syncPlugins } from './plugins.ts';
 import { labelLanguage } from './posts.ts';
-import { idOf, pack, refOf, unpack } from './references.ts';
+import { idOf, isUuid, pack, refOf, unpack, type Trail } from './references.ts';
+import { checkDefaultRole, checkSettings } from './settings.ts';
 import { activeTheme, findTheme, optionFields } from './themes.ts';
 import { widgetType } from './widgets.ts';
 
@@ -29,7 +31,7 @@ const packWidget = async ({ type, settings }: WidgetInstance) => ({ type, settin
  * The setup of a site as JSON files that can live in a repository: settings, menus, widgets,
  * content types, fields, roles, plugins, themes and changed texts. Secrets, accounts and content
  * are left out. A file describes its part as a whole: what it does not list is removed on import,
- * except for settings, where a missing name leaves the current value.
+ * except for settings of the site, plugins and themes, where a missing name leaves the current value.
  */
 export async function exportConfig(): Promise<ConfigFiles> {
   const list = await menus();
@@ -54,24 +56,38 @@ export async function exportConfig(): Promise<ConfigFiles> {
 }
 
 /** Lists items by a name instead of a position, so one menu more does not look like a change of all the others. */
-function leaves(value: any, path = '', found = new Map<string, string>()): Map<string, string> {
+function leaves(value: any, path = '', found = new Map<string, string>(), name = ''): Map<string, string> {
   if (Array.isArray(value) && value.length) {
-    const names = value.map((item) => (item && typeof item === 'object' ? item.uuid ?? item.name : undefined));
-    const named = names.every((name) => typeof name === 'string') && new Set(names).size === names.length;
-    value.forEach((item, index) => leaves(item, `${path}[${named ? item.name : index + 1}]`, found));
+    const marks = value.map((item) => (item && typeof item === 'object' ? item.uuid ?? item.name : undefined));
+    const named = marks.every((mark) => typeof mark === 'string') && new Set(marks).size === marks.length;
+    const twins = new Set(value.map((item) => item?.name)).size < value.length;
+    const label = (item: any): string => (twins && item.uuid ? `${item.name} ${item.uuid.slice(0, 8)}` : item.name ?? item.uuid);
+    value.forEach((item, index) => leaves(item, `${path}[${named ? label(item) : index + 1}]`, found));
+    // The order means something as well, for example for custom fields.
+    if (named) found.set(`${path}[]`, JSON.stringify(value.map(label)));
   } else if (value && typeof value === 'object' && Object.keys(value).length && !Object.keys(value).some((key) => key.startsWith('$'))) {
-    for (const [key, item] of Object.entries(value)) leaves(item, path ? `${path}.${key}` : key, found);
+    for (const [key, item] of Object.entries(value)) leaves(item, path ? `${path}.${key}` : key, found, key);
+    if (name === 'options') found.set(`${path}{}`, JSON.stringify(Object.keys(value)));
   } else found.set(path, JSON.stringify(value ?? null));
   return found;
+}
+const SECRET = JSON.stringify({ $secret: true });
+const only = (current: Record<string, any>, given: Record<string, any>) => Object.fromEntries(Object.entries(current).filter(([name]) => name in given));
+/** The part of the current setup that an import may touch: settings that a file does not name stay as they are. */
+function touched(file: string, current: any, given: any): any {
+  if (file === 'settings') return only(current, given);
+  if (file === 'plugins') return { ...current, settings: only(current.settings, given.settings) };
+  return file === 'theme' ? { ...current, options: only(current.options, given.options) } : current;
 }
 /** What an import would change, without changing it. */
 export async function compareConfig(input: ConfigFiles): Promise<Change[]> {
   const files = checkConfig(input);
   const current = await exportConfig();
   return Object.keys(files).flatMap((file) => {
-    const before = leaves(file === 'settings' ? Object.fromEntries(Object.entries(current.settings).filter(([name]) => name in files.settings)) : current[file]);
+    const before = leaves(touched(file, current[file], files[file]));
     const after = leaves(ordered(files[file]));
-    return [...new Set([...before.keys(), ...after.keys()])].filter((path) => before.get(path) !== after.get(path))
+    // A secret saved here is never erased by a file.
+    return [...new Set([...before.keys(), ...after.keys()])].filter((path) => before.get(path) !== after.get(path) && !(before.get(path) === SECRET && after.get(path) === '""'))
       .map((path): Change => ({ file, path, kind: !before.has(path) ? 'added' : !after.has(path) ? 'removed' : 'changed', before: before.get(path) ?? '', after: after.get(path) ?? '' }));
   });
 }
@@ -90,9 +106,9 @@ const SHAPES: Record<(typeof CONFIG_FILES)[number], (value: any) => boolean> = {
   }) && (value.language === undefined || isLanguage(value.language)),
   content: (value) => isMap(value) && listOf(value.content_types, (item) => isMap(item) && NAME.test(item.name) && isText(item.label) && isText(item.singular) && isText(item.slug) && listOf(item.supports, isText) && listOf(item.taxonomies, isText))
     && listOf(value.taxonomies, (item) => isMap(item) && NAME.test(item.name) && isText(item.label) && isText(item.slug)) && listOf(value.field_groups, (item) => isMap(item) && isText(item.name) && isText(item.title) && Array.isArray(item.fields) && listOf(item.location, Array.isArray)),
-  menus: (value) => isMap(value) && listOf(value.menus, (item) => isMap(item) && isText(item.uuid) && !!item.uuid && isText(item.name) && Array.isArray(item.items)) && mapOf(value.places, isText),
+  menus: (value) => isMap(value) && listOf(value.menus, (item) => isMap(item) && isUuid(item.uuid) && isText(item.name) && listOf(item.items, isMap)) && new Set(value.menus.map((menu: any) => menu.uuid)).size === value.menus.length && mapOf(value.places, isText),
   widgets: (value) => mapOf(value, (list) => listOf(list, (item) => isMap(item) && isText(item.type) && isMap(item.settings))),
-  roles: (value) => mapOf(value, (role) => isMap(role) && isText(role.label) && listOf(role.caps, isText)) && !('administrator' in value),
+  roles: (value) => mapOf(value, (role) => isMap(role) && isText(role.label) && !!role.label.trim() && listOf(role.caps, (cap) => isText(cap) && cap !== '*' && cap.length < 120)) && !('administrator' in value),
   plugins: (value) => isMap(value) && listOf(value.active, isText) && mapOf(value.settings, isMap),
   theme: (value) => isMap(value) && isText(value.theme) && mapOf(value.options, isMap),
   texts: (value) => mapOf(value, (texts) => mapOf(texts, isText)) && Object.keys(value).every(isLanguage),
@@ -108,52 +124,53 @@ function checkConfig(files: ConfigFiles): ConfigFiles {
 /** Applies the files as a whole or not at all. Returns remarks about what could not be matched. */
 export async function importConfig(input: ConfigFiles): Promise<string[]> {
   const files = checkConfig(input);
-  const lost: string[] = [];
+  const trail = { lost: new Set<string>() };
   const remarks: string[] = [];
   try {
-    await transaction(async () => {
-      if (files.content) await applyContent(files.content, lost);
-      if (files.menus) await applyMenus(files.menus, lost);
-      if (files.settings) await applySettings(files.settings, lost);
-      if (files.widgets) await setOption('widgets', await byKey(Object.keys(files.widgets), (area) => Promise.all(files.widgets[area].map(async ({ type, settings }: WidgetInstance) => ({ type, settings: { ...(await unpack(widgetType(type)?.fields ?? [], settings, {}, lost)), ...(type === 'menu' ? { menu: await idOf('menu', settings.menu, lost) } : {}) } })))));
+    await holdActions(() => transaction(async () => {
+      if (files.content) await applyContent(files.content, trail);
+      if (files.menus) await applyMenus(files.menus, trail);
+      if (files.settings) await applySettings(files.settings, trail);
+      if (files.widgets) await setOption('widgets', await byKey(Object.keys(files.widgets), (area) => Promise.all(files.widgets[area].map(async ({ type, settings }: WidgetInstance) => ({ type, settings: { ...(await unpack(widgetType(type)?.fields ?? [], settings, {}, trail)), ...(type === 'menu' ? { menu: await idOf('menu', settings.menu, trail) } : {}) } })))));
       if (files.roles) await applyRoles(files.roles, remarks);
       if (files.plugins) {
         const known = plugins().map((plugin) => plugin.slug);
         const absent = files.plugins.active.filter((slug: string) => !known.includes(slug));
         if (known.length && absent.length) remarks.push(t('Tych wtyczek nie ma w tej instalacji: {list}.', { list: absent.join(', ') }));
         await setOption('active_plugins', files.plugins.active);
-        await applyGroup('plugin_', files.plugins.settings, pluginFields, lost);
+        await applyGroup('plugin_', files.plugins.settings, pluginFields, trail);
       }
       if (files.theme) {
         if (!findTheme(files.theme.theme)) remarks.push(t('Motywu {name} nie ma w tej instalacji.', { name: files.theme.theme }));
         else await setOption('theme', files.theme.theme);
-        await applyGroup('theme_', files.theme.options, themeFields, lost);
+        await applyGroup('theme_', files.theme.options, themeFields, trail);
       }
       if (files.texts) for (const code of new Set([...saved('strings_'), ...Object.keys(files.texts)])) await setOption(`strings_${code}`, files.texts[code] ?? {});
-    });
+      if (files.settings || files.roles) checkDefaultRole();
+    }));
   } finally {
     // After a failure the memory still holds values that the database has taken back.
     await loadOptions();
   }
   syncPlugins();
-  if (lost.length) remarks.push(t('Nie ma tu treści, do których prowadzą ustawienia: {count}. Przenieś najpierw treści, a potem wczytaj ustawienia ponownie.', { count: new Set(lost).size }));
+  if (trail.lost.size) remarks.push(t('Nie ma tu treści, do których prowadzą ustawienia: {count}. Przenieś najpierw treści, a potem wczytaj ustawienia ponownie.', { count: trail.lost.size }));
   return remarks;
 }
 
-async function applyGroup(prefix: string, values: Record<string, any>, fieldsOf: (slug: string) => ReturnType<typeof pluginFields>, lost: string[]): Promise<void> {
-  for (const slug of saved(prefix)) if (!(slug in values)) await setOption(prefix + slug, {});
-  for (const [slug, settings] of Object.entries(values)) await setOption(prefix + slug, await unpack(fieldsOf(slug), settings, option(prefix + slug, {}), lost));
+async function applyGroup(prefix: string, values: Record<string, any>, fieldsOf: (slug: string) => ReturnType<typeof pluginFields>, trail: Trail): Promise<void> {
+  for (const [slug, settings] of Object.entries(values)) await setOption(prefix + slug, await unpack(fieldsOf(slug), settings, option(prefix + slug, {}), trail));
 }
-async function applySettings(values: Record<string, any>, lost: string[]): Promise<void> {
-  if (values.language && values.language !== option('language')) await labelLanguage();
-  for (const [name, value] of Object.entries(values)) await setOption(name, REFS[name] ? await idOf(REFS[name], value, lost) : value);
+async function applySettings(values: Record<string, any>, trail: Trail): Promise<void> {
+  const data = await checkSettings(Object.fromEntries(await Promise.all(Object.entries(values).map(async ([name, value]) => [name, REFS[name] ? await idOf(REFS[name], value, trail) : value] as const))));
+  if (data.language && data.language !== option('language')) await labelLanguage();
+  for (const [name, value] of Object.entries(data)) await setOption(name, value);
 }
-async function applyContent(content: any, lost: string[]): Promise<void> {
+async function applyContent(content: any, trail: Trail): Promise<void> {
   await setOption('content_types', content.content_types);
   await setOption('taxonomies', content.taxonomies);
   const present = new Map((await all('SELECT id, name FROM {field_groups}')).map((row) => [row.name as string, row.id as number]));
   for (const group of content.field_groups as (Omit<FieldGroup, 'id' | 'active'> & { active: boolean })[]) {
-    const location = await Promise.all(group.location.map((rules) => Promise.all(rules.map(async (rule) => (rule.param === 'page' ? { ...rule, value: String((await idOf('post', rule.value, lost)) ?? '') } : rule)))));
+    const location = await Promise.all(group.location.map((rules) => Promise.all(rules.map(async (rule) => (rule.param === 'page' ? { ...rule, value: String((await idOf('post', rule.value, trail)) ?? '') } : rule)))));
     const values = { name: group.name, title: group.title, active: group.active, position: Number(group.position) || 0, location, fields: JSON.stringify(group.fields) };
     const id = present.get(group.name);
     if (id) await update('field_groups', id, values); else await insert('field_groups', values);
@@ -161,11 +178,11 @@ async function applyContent(content: any, lost: string[]): Promise<void> {
   }
   for (const id of present.values()) await run('DELETE FROM {field_groups} WHERE id = ?', id);
 }
-async function applyMenus({ menus: list, places }: any, lost: string[]): Promise<void> {
+async function applyMenus({ menus: list, places }: any, trail: Trail): Promise<void> {
   const present = new Map((await menus()).map((menu) => [menu.uuid, menu.id]));
   const ids: Record<string, number> = {};
   for (const menu of list) {
-    const items = await Promise.all(menu.items.map(async (item: any) => ({ ...item, ref: item.kind === 'post' || item.kind === 'term' ? await idOf(item.kind, item.ref, lost) : null })));
+    const items = await Promise.all(menu.items.map(async (item: any) => ({ ...item, ref: item.kind === 'post' || item.kind === 'term' ? await idOf(item.kind, item.ref, trail) : null })));
     const id = present.get(menu.uuid) ?? (await insert('menus', { uuid: menu.uuid, name: menu.name, items: [] }));
     ids[menu.uuid] = await saveMenu(menu.name, items, id);
     present.delete(menu.uuid);

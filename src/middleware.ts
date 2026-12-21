@@ -8,6 +8,8 @@ import { isLanguage, own, SOURCE, splitPath, t, withLanguage } from '@/core/i18n
 import { option } from '@/core/options';
 import { siteUrl } from '@/core/render';
 import { rebaseHtml, requestBase } from '@/core/base';
+import { cachedPage, keepPage, pageKey } from '@/core/page-cache';
+import { measure } from '@/core/vitals';
 import { isRequired } from '@/core/two-factor';
 import { can, sessionUser } from '@/core/users';
 
@@ -95,7 +97,12 @@ async function serve(context: APIContext, next: MiddlewareNext, path: string, ad
   }
   // Languages other than the main one share the feed.
   const feed = inner !== url.pathname && inner.replace(/\/$/, '') === '/feed';
-  return secure(await (feed ? next('/feed') : next()), admin || !!locals.user);
+  if (admin || locals.user) return secure(await (feed ? next('/feed') : next()), true);
+  const started = performance.now();
+  const key = await pageKey(context.request, url);
+  const response = cachedPage(key) ?? (await keepPage(key, await (feed ? next('/feed') : next()), [...context.cookies.headers()].length > 0));
+  if (key && response.status === 200 && response.headers.get('content-type')?.startsWith('text/html')) measure(url.pathname, 'server', performance.now() - started);
+  return secure(response, false);
 }
 
 /** Scripts stay open, because the owner may add analytics and chat; the rest closes the usual ways of abusing injected markup. */

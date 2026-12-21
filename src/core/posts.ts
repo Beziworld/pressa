@@ -5,8 +5,8 @@ import { option, siteAddress } from './options.ts';
 import { contentType, contentTypes, taxonomies, taxonomy } from './types.ts';
 import { cleanHtml, localLinks, plain, slugify, trimWords } from './util.ts';
 
-export type Status = 'draft' | 'pending' | 'publish' | 'future' | 'private' | 'trash';
-export const STATUS: Record<Status, string> = labels({ publish: 'Opublikowany', future: 'Zaplanowany', draft: 'Szkic', pending: 'Do przeglądu', private: 'Prywatny', trash: 'W koszu' });
+export type Status = 'draft' | 'pending' | 'revise' | 'publish' | 'future' | 'private' | 'trash';
+export const STATUS: Record<Status, string> = labels({ publish: 'Opublikowany', future: 'Zaplanowany', draft: 'Szkic', pending: 'Do przeglądu', revise: 'Do poprawy', private: 'Prywatny', trash: 'W koszu' });
 export interface Post {
   id: number; type: string; status: Status; title: string; slug: string; content: string; excerpt: string; author_id: number | null; parent_id: number | null;
   position: number; featured_id: number | null; comments_open: number; sticky: number; password: string | null; template: string | null;
@@ -146,11 +146,13 @@ export async function restorePost(id: number): Promise<void> {
   const post = await findPost(id);
   if (post?.status === 'trash') await update('posts', id, { status: 'draft', slug: await uniqueSlug(post.slug, post.type, id, post.parent_id, post.language || undefined), updated_at: now() });
 }
-export async function deletePost(id: number): Promise<void> {
+/** With `trashedBefore` the entry goes only if it is still in the trash since then, so one restored a moment ago stays. */
+export async function deletePost(id: number, trashedBefore?: string): Promise<boolean> {
   const post = await findPost(id);
-  if (!post) return;
-  await run('DELETE FROM {posts} WHERE id = ?', id);
-  await doAction('post.deleted', post);
+  if (!post) return false;
+  const { changes } = await (trashedBefore ? run("DELETE FROM {posts} WHERE id = ? AND status = 'trash' AND updated_at <= ?", id, trashedBefore) : run('DELETE FROM {posts} WHERE id = ?', id));
+  if (changes) await doAction('post.deleted', post);
+  return changes > 0;
 }
 
 /** Publishes everything whose planned date has passed. */

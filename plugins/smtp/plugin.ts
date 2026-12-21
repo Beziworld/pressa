@@ -5,8 +5,9 @@ import type { Plugin } from '@/core/plugins';
 
 
 export default {
-  slug: 'smtp', name: 'Poczta SMTP', version: '1.0.0', author: 'Beziworld',
+  slug: 'smtp', name: 'Poczta SMTP', version: '1.0.0', author: 'Beziworld Custom Development',
   description: 'Wysyła wiadomości przez wskazany serwer SMTP. Dziennik i wiadomość testowa są na ekranie Poczta.',
+  needs: { network: ['*'], mail: true },
   settings: [
     { title: 'Serwer', help: 'Zmienne SMTP_HOST, SMTP_PORT, SMTP_USER i SMTP_PASS na serwerze mają pierwszeństwo przed tymi polami.', fields: [
       { name: 'host', label: 'Serwer SMTP', type: 'text', placeholder: 'smtp.example.com' },

@@ -1,5 +1,5 @@
 ---
-import { t } from '@/core/i18n';
+import { language, t } from '@/core/i18n';
 import Layout from '@/admin/Layout.astro';
 import { handle } from '@/admin/page';
 import { allows, canCreate } from '@/core/access';
@@ -10,7 +10,9 @@ import { formatDate, savePost, STATUS, type Post } from '@/core/posts';
 import { isActive, plugins, pluginSettings } from '@/core/plugins';
 import { activeTheme, themeOptions } from '@/core/themes';
 import { contentType } from '@/core/types';
+import { waitingFor } from '@/core/notes';
 import { can } from '@/core/users';
+import { gradeOf, speedReport, type Metric } from '@/core/vitals';
 import { icon } from '@/icons';
 
 const user = Astro.locals.user!;
@@ -44,6 +46,17 @@ const steps = admin ? [
   { label: t('Skonfiguruj pocztę'), done: !!process.env.SMTP_HOST || (isActive('smtp') && !!pluginSettings('smtp').host), url: '/admin/plugins/smtp' },
   { label: t('Pozwól wyszukiwarkom indeksować'), done: !option('discourage_search'), url: '/admin/settings/reading' },
 ] : [];
+const waiting = await waitingFor(user);
+const mineToDo = [
+  ...waiting.review.map((post) => ({ url: `/admin/content/${post.type}/${post.id}`, label: post.title || t('(bez tytułu)'), detail: t('Do przeglądu'), state: 'pending' })),
+  ...waiting.revise.map((post) => ({ url: `/admin/content/${post.type}/${post.id}`, label: post.title || t('(bez tytułu)'), detail: t('Do poprawy'), state: 'revise' })),
+  ...waiting.notes.map((note) => ({ url: `/admin/content/${note.post.type}/${note.post.id}`, label: `${note.author}: ${note.content.slice(0, 90)}`, detail: note.post.title, state: '' })),
+];
+const speed = admin && option('vitals') ? await speedReport() : [];
+const home = speed.find((page) => page.path === '/');
+const slow = speed.filter((page) => page.grade !== 'ok' && page.views >= 5).slice(0, 5);
+const METRICS = { lcp: t('Największy element'), inp: t('Reakcja na kliknięcie'), cls: t('Stabilność układu'), server: t('Praca serwera') };
+const written = (metric: Metric, value: number) => (metric === 'cls' ? (value / 1000).toLocaleString(language(), { maximumFractionDigits: 2 }) : value < 1000 ? `${value} ms` : `${(value / 1000).toLocaleString(language(), { maximumFractionDigits: 1 })} s`);
 const left = steps.filter((step) => !step.done).length;
 ---
 <Layout title={t('Cześć, {name}', { name: user.name })} notice={notice}>
@@ -52,6 +65,7 @@ const left = steps.filter((step) => !step.done).length;
   {writes && (
     <div class="main-side">
       <div class="stack">
+        {mineToDo.length > 0 && <section class="panel"><h2>{t('Czeka na Ciebie')}</h2><ul class="plain-list">{mineToDo.map((item) => <li><a href={item.url}>{item.label}</a>{item.state ? <span class={`status ${item.state}`}>{item.detail}</span> : <small>{item.detail}</small>}</li>)}</ul></section>}
         <section>
           {recent.length ? (
             <div class="table-wrap"><table class="list"><thead><tr><th>{t('Ostatnio edytowane')}</th><th>{t('Rodzaj')}</th><th>{t('Status')}</th><th>{t('Zmiana')}</th></tr></thead><tbody>
@@ -72,6 +86,10 @@ const left = steps.filter((step) => !step.done).length;
             <div><button name="_action" value="draft">{t('Zapisz szkic')}</button></div>
           </form>
         </section>
+        {speed.length > 0 && <section class="panel"><div class="panel-head"><h2>{t('Szybkość')}</h2><small>{t('ostatnie 28 dni')}</small></div>
+          {home && <ul class="plain-list">{(Object.entries(home.values) as [Metric, number][]).map(([metric, value]) => <li><span>{METRICS[metric]}</span><span class={`status ${gradeOf(metric, value)}`}>{written(metric, value)}</span></li>)}</ul>}
+          {slow.length > 0 ? <><h3 style="margin:14px 0 6px">{t('Wolne strony')}</h3><ul class="plain-list">{slow.map((page) => <li><a href={page.path}>{page.path}</a><span class={`status ${page.grade}`}>{written('lcp', page.values.lcp ?? page.values.server ?? 0)}</span></li>)}</ul></> : <p class="muted" style="margin-top:12px">{t('Żadna strona nie jest wolna. Wartości dotyczą strony głównej, u trzech na cztery osoby.')}</p>}
+        </section>}
         {admin && <section class="panel"><h2>{t('Witryna')}</h2><ul class="plain-list"><li><span>{t('Motyw')}</span><a href="/admin/themes">{activeTheme().name}</a></li><li><span>{t('Włączone wtyczki')}</span><a href="/admin/plugins">{plugins().filter((plugin) => isActive(plugin.slug)).length}</a></li><li><span>{t('Baza danych')}</span><span>{{ sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' }[dbConfig()?.driver ?? 'sqlite']}</span></li></ul></section>}
       </div>
     </div>

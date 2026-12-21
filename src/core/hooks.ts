@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Comment } from './comments.ts';
 import type { Message, Transport } from './mail.ts';
 import type { Post } from './posts.ts';
@@ -7,6 +8,7 @@ import type { PostInput, QueryArgs, Term } from './posts.ts';
 import type { NavGroup } from '../admin/nav.ts';
 import type { SiteQuery } from './query.ts';
 import type { User } from './users.ts';
+import { asOwner } from './permissions.ts';
 
 export interface PageContext { url: URL; query: SiteQuery }
 
@@ -70,6 +72,8 @@ export interface Filters {
   'login.allowed': [value: string | null, login: string, address: string];
   'comment.status': [value: Comment['status'], comment: { author: string; email: string; content: string }];
   robots: [value: string];
+  /** Whether a finished page may be kept for other visitors; return false when it differs from visit to visit. */
+  'cache.page': [value: boolean, url: URL];
   'personal.export': [value: Record<string, unknown>, email: string];
   sitemap: [value: { path: string; modified?: string }[]];
   [custom: `${string}:${string}`]: [value: any, ...rest: any[]];
@@ -89,11 +93,26 @@ function add(name: string, run: Listener['run'], priority: number, owner: string
 export const addAction = <K extends keyof Actions & string>(name: K, run: (...args: Actions[K]) => unknown, priority = 10, owner = 'core'): void => add(`a:${name}`, run as Listener['run'], priority, owner);
 export const addFilter = <K extends keyof Filters & string>(name: K, run: (...args: Filters[K]) => Filters[K][0] | Promise<Filters[K][0]>, priority = 10, owner = 'core'): void => add(`f:${name}`, run as Listener['run'], priority, owner);
 
+const held = ((globalThis as unknown as { __pressaHeld?: AsyncLocalStorage<(() => Promise<void>)[]> }).__pressaHeld ??= new AsyncLocalStorage());
+/**
+ * Holds events back until the work is done, so nobody hears about changes of a transaction that is
+ * taken back in the end. After a failure the events are forgotten.
+ */
+export async function holdActions<T>(work: () => Promise<T>): Promise<T> {
+  if (held.getStore()) return work();
+  const queue: (() => Promise<void>)[] = [];
+  const result = await held.run(queue, work);
+  for (const announce of queue) await announce();
+  return result;
+}
+
 /** A failing listener is logged and skipped, so one plugin cannot take the site down. */
 export async function doAction<K extends keyof Actions & string>(name: K, ...args: Actions[K]): Promise<void> {
+  const queue = held.getStore();
+  if (queue) { queue.push(() => held.exit(() => doAction(name, ...args))); return; }
   for (const listener of listeners().get(`a:${name}`) ?? []) {
     try {
-      await listener.run(...(args as any[]));
+      await asOwner(listener.owner, () => listener.run(...(args as any[])));
     } catch (error) {
       console.error(`[hook] ${listener.owner} failed on ${name}`, error);
     }
@@ -104,7 +123,8 @@ export async function applyFilters<K extends keyof Filters & string>(name: K, va
   let current = value;
   for (const listener of listeners().get(`f:${name}`) ?? []) {
     try {
-      current = await listener.run(current, ...(rest as any[]));
+      const value = current;
+      current = await asOwner(listener.owner, () => listener.run(value, ...(rest as any[])));
     } catch (error) {
       console.error(`[hook] ${listener.owner} failed on ${name}`, error);
     }

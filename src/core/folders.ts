@@ -9,14 +9,20 @@ export const listFolders = (): Promise<Folder[]> => all<Folder>('SELECT f.id, f.
 export async function folderTree(): Promise<FolderNode[]> {
   const list = await listFolders();
   const branch = (parent: number | null, depth: number): FolderNode[] => list.filter((folder) => folder.parent_id === parent).flatMap((folder) => [{ ...folder, depth }, ...branch(folder.id, depth + 1)]);
-  return branch(null, 0);
+  const tree = branch(null, 0);
+  // Two moves made at the same moment on a database server could close a circle; such folders stay visible at the top.
+  return [...tree, ...list.filter((folder) => !tree.some((item) => item.id === folder.id)).map((folder) => ({ ...folder, depth: 0 }))];
 }
 export const folderExists = async (id: number | null): Promise<boolean> => id === null || !!(await get('SELECT 1 AS found FROM {media_folders} WHERE id = ?', id));
 
 async function checkParent(id: number | null, parent: number | null): Promise<void> {
   if (!(await folderExists(parent))) throw new Error('Nie ma takiego folderu.');
   const list = await listFolders();
-  for (let node = parent; node && id; node = list.find((folder) => folder.id === node)?.parent_id ?? null) if (node === id) throw new Error('Folder nie może trafić do własnego podfolderu.');
+  const seen = new Set<number>();
+  for (let node = parent; node && id && !seen.has(node); node = list.find((folder) => folder.id === node)?.parent_id ?? null) {
+    if (node === id) throw new Error('Folder nie może trafić do własnego podfolderu.');
+    seen.add(node);
+  }
 }
 const cleanName = (value: string): string => {
   const name = value.trim().slice(0, 120);
@@ -29,8 +35,10 @@ export async function createFolder(name: string, parent: number | null = null): 
 }
 export async function changeFolder(id: number, change: { name?: string; parent_id?: number | null }): Promise<void> {
   if (!(await folderExists(id))) throw new Error('Nie ma takiego folderu.');
-  if (change.parent_id !== undefined) await checkParent(id, change.parent_id);
-  await update('media_folders', id, { ...(change.name === undefined ? {} : { name: cleanName(change.name) }), ...(change.parent_id === undefined ? {} : { parent_id: change.parent_id }) });
+  await transaction(async () => {
+    if (change.parent_id !== undefined) await checkParent(id, change.parent_id);
+    await update('media_folders', id, { ...(change.name === undefined ? {} : { name: cleanName(change.name) }), ...(change.parent_id === undefined ? {} : { parent_id: change.parent_id }) });
+  });
 }
 /** Removes a folder; what it held moves one level up. */
 export async function deleteFolder(id: number): Promise<void> {

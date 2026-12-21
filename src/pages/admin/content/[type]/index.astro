@@ -82,7 +82,7 @@ const link = (values: Record<string, string | number>) => `?${new URLSearchParam
                 <td><span class={`status ${post.status}`}>{STATUS[post.status]}</span></td>
                 <td>{author?.name}</td>
                 {type.taxonomies.length > 0 && <td>{terms.map((item) => item.name).join(', ')}</td>}
-                {isMultilingual() && <td><span class="versions">{siteLanguages().map((item) => { const version = (post.language || mainLanguage()) === item ? post : versions.find((other) => other.language === item); if (!canEdit(user, version ?? post)) return <span class:list={{ none: !version }}>{item.toUpperCase()}</span>; return version ? <a href={`/admin/content/${type.name}/${version.id}`} class:list={{ own: version.id === post.id }} aria-label={`${LANGUAGES[item]}: ${version.title}`}>{item.toUpperCase()}</a> : <a class="none" href={`/admin/content/${type.name}/new?from=${post.id}&language=${item}`} aria-label={t('Dodaj tłumaczenie: {value}, {title}', { value: LANGUAGES[item], title: post.title })}>{item.toUpperCase()}</a>; })}</span></td>}
+                {isMultilingual() && <td><span class="versions">{siteLanguages().map((item) => { const version = (post.language || mainLanguage()) === item ? post : versions.find((other) => other.language === item); if (!canEdit(user, version ?? post)) return <span class:list={{ none: !version }}>{item.toUpperCase()}</span>; return version ? <a href={`/admin/content/${type.name}/${version.id}`} class:list={{ own: version.id === post.id }} aria-label={`${item.toUpperCase()}, ${LANGUAGES[item]}: ${version.title}`}>{item.toUpperCase()}</a> : <a class="none" href={`/admin/content/${type.name}/new?from=${post.id}&language=${item}`} aria-label={`${item.toUpperCase()}. ${t('Dodaj tłumaczenie: {value}, {title}', { value: LANGUAGES[item], title: post.title })}`}>{item.toUpperCase()}</a>; })}</span></td>}
                 <td class="num">{formatDate(post.published_at ?? post.updated_at, { dateStyle: 'medium', timeStyle: 'short' })}</td>
               </tr>
             ))}
@@ -97,6 +97,6 @@ const link = (values: Record<string, string | number>) => `?${new URLSearchParam
         <button name="_action" value="bulk">{t('Wykonaj')}</button>
       </div>
     </form>
-  ) : <div class="panel empty">{search || status ? t('Nic nie pasuje do tych filtrów.') : `Nie ma tu jeszcze żadnych treści.`}<br />{!search && !status && <a class="button" href={`/admin/content/${type.name}/new`}>{t('Dodaj pierwszą')}</a>}</div>}
+  ) : <div class="panel empty">{search || status ? t('Nic nie pasuje do tych filtrów.') : t('Nie ma tu jeszcze żadnych treści.')}<br />{!search && !status && <a class="button" href={`/admin/content/${type.name}/new`}>{t('Dodaj pierwszą')}</a>}</div>}
   {result.pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link({ page: page - 1 })}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages: result.pages })}</span>{page < result.pages && <a href={link({ page: page + 1 })}>{t('Następna')}</a>}</nav>}
 </Layout>

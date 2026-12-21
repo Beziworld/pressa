@@ -6,15 +6,17 @@ import { dismissNotice } from '@/core/notices';
 import { listMedia, mediaUrl, storeFile, type Media } from '@/core/media';
 import { setOption } from '@/core/options';
 import { renderBlock } from '@/core/blocks';
-import { formatDate, permalink, queryPosts } from '@/core/posts';
+import { noteItems } from '@/admin/note-items';
+import { addNote, deleteNote, resolveNote, returnPost } from '@/core/notes';
+import { findPost, formatDate, permalink, queryPosts } from '@/core/posts';
 import { findTheme, activeTheme, optionFields } from '@/core/themes';
 import { contentType, contentTypes } from '@/core/types';
-import { allows, isWriter } from '@/core/access';
+import { allows, canEdit, isWriter } from '@/core/access';
 import { can } from '@/core/users';
 import { parseForm } from '@/core/util';
 
 const mediaItem = (media: Media) => ({ id: media.id, label: media.alt || media.title || media.name, url: mediaUrl(media, 'large'), image: media.mime.startsWith('image/') ? mediaUrl(media, 'thumbnail') : '' });
-const refuse = (error: string, status = 403): Response => Response.json({ error }, { status });
+const refuse = (error: string, status = 403): Response => Response.json({ error: t(error) }, { status });
 
 /** Lists for the picker dialog. */
 export const GET: APIRoute = async ({ params, url, locals }) => {
@@ -45,6 +47,24 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     if (!(file instanceof File)) return refuse('Nie wybrano pliku.', 422);
     try {
       return Response.json(mediaItem(await storeFile(file.name, Buffer.from(await file.arrayBuffer()), locals.user!.id, { folder_id: (await folderExists(folder)) ? folder : null })));
+    } catch (error) {
+      return refuse(t((error as Error).message), 422);
+    }
+  }
+  if (params.name === 'notes') {
+    const user = locals.user!;
+    const post = await findPost(Number(form.get('post')));
+    if (!post || !canEdit(user, post)) return refuse(t('Nie masz uprawnień do tej operacji.'));
+    const id = Number(form.get('id'));
+    const text = String(form.get('text') ?? '');
+    try {
+      switch (form.get('action')) {
+        case 'add': return Response.json({ notes: noteItems(await addNote(post, user, text, Number(form.get('parent')) || null), user) });
+        case 'return': await returnPost(post, user, text); return Response.json({ ok: true });
+        case 'resolve': case 'reopen': return Response.json({ notes: noteItems(await resolveNote(post, id, form.get('action') === 'resolve'), user) });
+        case 'delete': return Response.json({ notes: noteItems(await deleteNote(post, id, user), user) });
+        default: return refuse(t('Nieznana operacja.'), 422);
+      }
     } catch (error) {
       return refuse(t((error as Error).message), 422);
     }

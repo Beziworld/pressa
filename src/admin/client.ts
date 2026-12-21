@@ -91,7 +91,9 @@ function openPicker(source: 'media' | 'posts', kind: string, many: boolean): Pro
         if (!many) return finish([item]);
         if (chosen.has(item.id)) chosen.delete(item.id); else chosen.set(item.id, item);
         button.setAttribute('aria-pressed', String(chosen.has(item.id)));
+        confirm.textContent = chosen.size ? t('Wstaw wybrane ({count})', { count: chosen.size }) : t('Wstaw wybrane');
       };
+      if (many) button.setAttribute('aria-pressed', String(chosen.has(item.id)));
       if (first) list.prepend(button); else list.append(button);
     };
     load = async (reset: boolean): Promise<void> => {
@@ -174,7 +176,7 @@ document.addEventListener('click', (event) => {
 
 const onEdit = (event: Event): void => {
   const target = event.target as HTMLElement;
-  if (!target.closest('form') || target.closest('dialog')) return;
+  if (!target.closest('form') || target.closest('dialog, [data-notes]')) return;
   if (target.matches('[data-check-all]')) $$<HTMLInputElement>('input[name="ids[]"]', target.closest('form')!).forEach((box) => { box.checked = (target as HTMLInputElement).checked; });
   const set = target.closest<HTMLElement>('[data-fields]');
   if (set) applyConditions(set);
@@ -329,7 +331,7 @@ if (desk) {
   const key = `pressa:${location.pathname}`;
   let timer = 0;
   document.addEventListener('pressa:change', () => {
-    state.textContent = '- niezapisane zmiany';
+    state.textContent = `- ${t('niezapisane zmiany')}`;
     clearTimeout(timer);
     timer = window.setTimeout(() => { try { localStorage.setItem(key, JSON.stringify({ saved: desk.dataset.saved, title: title.value, content: area?.value })); } catch { /* storage is full or disabled */ } }, 1500);
   });
@@ -363,7 +365,7 @@ if (desk) {
       localStorage.removeItem(key);
       const changed = ['status', 'template'].some((name) => { const field = $<HTMLSelectElement>(`#${name}`, desk); return field && !field.selectedOptions[0]?.defaultSelected && !(field.selectedIndex === 0 && ![...field.options].some((option) => option.defaultSelected)); });
       if (action === 'publish' || changed || desk.dataset.entry === 'new') return location.assign(at(result.url!));
-      state.textContent = '- zapisano';
+      state.textContent = `- ${t('zapisano')}`;
       desk.dataset.saved = '';
       toast(result.text, true);
     } catch {
@@ -387,6 +389,9 @@ if (desk) {
 }
 
 enhance(document);
+const remarks = $('[data-notes]');
+if (remarks) void import('./notes').then(({ startNotes }) => startNotes(remarks, toast));
+addEventListener('pressa:leave', () => { dirty = false; });
 
 /** A permission for all content types covers the separate ones, so those are shown as granted and locked. */
 document.querySelectorAll<HTMLElement>('[data-matrix]').forEach((matrix) => {

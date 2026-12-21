@@ -207,7 +207,7 @@ table.list { width: 100%; border-collapse: collapse; }
 .status { display: inline-block; padding: 2px 8px; border-radius: 5px; background: var(--sunken); color: var(--muted); font-size: 13px; font-weight: 560; white-space: nowrap; }
 .status.publish, .status.approved, .status.ok { background: var(--good-soft); color: var(--good); }
 .status.future { background: var(--accent-soft); color: var(--accent); }
-.status.pending { background: var(--warn-soft); color: var(--warn); }
+.status.pending, .status.revise { background: var(--warn-soft); color: var(--warn); }
 .status.spam, .status.trash, .status.bad { background: var(--bad-soft); color: var(--bad); }
 .filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
 .tabs { display: flex; flex-wrap: wrap; gap: 2px; }

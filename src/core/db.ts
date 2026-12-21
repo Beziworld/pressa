@@ -234,18 +234,27 @@ async function migrate(connection: Driver): Promise<void> {
   const [{ version }] = await connection.query(`SELECT COALESCE(MAX(version), 0) AS version FROM ${versions}`, []);
   const steps = schema(connection.dialect);
   for (let step = Number(version); step < steps.length; step++) {
-    for (const statement of steps[step]) await connection.run(named(statement), []);
+    for (const item of steps[step]) await (typeof item === 'string' ? connection.run(named(item), []) : CHANGES[item.run](connection));
     await connection.run(`INSERT INTO ${versions} (version) VALUES (?)`, [step + 1]);
   }
-  if (Number(version) < steps.length) await identify(connection);
 }
-/** Gives an identity to rows made before they had one, for example by a restored older backup. */
-async function identify(connection: Driver): Promise<void> {
-  for (const table of PORTABLE) {
-    for (const row of await connection.query(named(`SELECT id FROM {${table}} WHERE uuid = ''`), [])) await connection.run(named(`UPDATE {${table}} SET uuid = ? WHERE id = ?`), [randomUUID(), row.id]);
-  }
-}
-export const identifyRows = async (): Promise<void> => identify(await driver());
+const CHANGES = {
+  /** Gives an identity to rows made before they had one. An interrupted change continues where it stopped. */
+  identify: async (connection: Driver): Promise<void> => {
+    for (const table of PORTABLE) for (const row of await connection.query(named(`SELECT id FROM {${table}} WHERE uuid = ''`), [])) await connection.run(named(`UPDATE {${table}} SET uuid = ? WHERE id = ? AND uuid = ''`), [randomUUID(), row.id]);
+  },
+  /** Takes over the log and its length from the SMTP plugin, which used to keep them. */
+  mailLog: async (connection: Driver): Promise<void> => {
+    for (const row of await connection.query(named("SELECT id, data, created_at FROM {plugin_records} WHERE plugin = 'smtp' AND kind = 'mail' ORDER BY id"), [])) {
+      const entry = json<{ to?: string; subject?: string; ok?: boolean; error?: string }>(row.data, {});
+      await connection.run(named("INSERT INTO {mail_log} (recipient, subject, status, error, body, attempts, created_at, updated_at) VALUES (?, ?, ?, ?, '', 1, ?, ?)"), [String(entry.to ?? '').slice(0, 190), String(entry.subject ?? '').slice(0, 480), entry.ok ? 'sent' : 'failed', entry.error ?? '', row.created_at, row.created_at]);
+      await connection.run(named('DELETE FROM {plugin_records} WHERE id = ?'), [row.id]);
+    }
+    const [settings] = await connection.query(named("SELECT value FROM {options} WHERE name = 'plugin_smtp'"), []);
+    const days = json<{ keep_days?: number }>(settings?.value, {}).keep_days;
+    if (Number.isInteger(days)) await connection.run(named("INSERT INTO {options} (name, value) VALUES ('mail_log_days', ?)"), [JSON.stringify(days)]);
+  },
+};
 
 /** `{posts}` in a statement becomes the prefixed table name. */
 const named = (sql: string): string => sql.replace(/\{(\w+)\}/g, (_, table: string) => `${store.__pressaConfig?.prefix ?? ''}${table}`);
