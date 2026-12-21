@@ -82,16 +82,57 @@ function save_config($config)
     }
 }
 
+/**
+ * The first function the hosting allows for starting programs. Shared hostings often block
+ * proc_open while leaving one of the others available; an empty string means none is left.
+ */
+function runner()
+{
+    foreach (array('proc_open', 'popen', 'exec', 'shell_exec', 'system', 'passthru') as $name) {
+        if (available($name)) {
+            return $name;
+        }
+    }
+    return '';
+}
+
 /** Runs a program and returns its exit code with everything it printed. */
 function execute($command)
 {
-    $process = @proc_open($command, array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
-    if (!is_resource($process)) {
-        return array(127, '');
+    $runner = runner();
+    if ($runner === 'proc_open') {
+        $process = @proc_open($command, array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
+        if (!is_resource($process)) {
+            return array(127, '');
+        }
+        $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+        array_map('fclose', $pipes);
+        return array(proc_close($process), trim($output));
     }
-    $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
-    array_map('fclose', $pipes);
-    return array(proc_close($process), trim($output));
+    $code = 127;
+    $output = '';
+    if ($runner === 'popen') {
+        $handle = @popen($command . ' 2>&1', 'r');
+        if ($handle) {
+            $output = (string) stream_get_contents($handle);
+            $code = pclose($handle);
+        }
+    } elseif ($runner === 'exec') {
+        $lines = array();
+        @exec($command . ' 2>&1', $lines, $code);
+        $output = implode("\n", $lines);
+    } elseif ($runner === 'shell_exec') {
+        $output = (string) @shell_exec($command . ' 2>&1; echo "~exit=$?"');
+        if (preg_match('/~exit=(\d+)\s*$/', $output, $match)) {
+            $code = (int) $match[1];
+            $output = substr($output, 0, -strlen($match[0]));
+        }
+    } elseif ($runner !== '') {
+        ob_start();
+        @$runner($command . ' 2>&1', $code);
+        $output = (string) ob_get_clean();
+    }
+    return array((int) $code, trim($output));
 }
 function node_works($file)
 {
@@ -177,10 +218,11 @@ function configuration()
 function start(&$config)
 {
     global $windows;
-    foreach (array('proc_open', 'curl_init') as $needed) {
-        if (!available($needed)) {
-            stop_with(say('Hosting blokuje potrzebną funkcję', 'The hosting blocks a required function'), say('Włącz funkcję PHP podaną niżej albo poproś o to dostawcę. Jeśli panel hostingu ma ekran „Node.js”, możesz też dodać aplikację z plikiem startowym pressa-app/server.mjs.', 'Enable the PHP function given below or ask the provider to do it. If the hosting has a “Node.js” screen, you can also add an application with the startup file pressa-app/server.mjs.'), $needed);
-        }
+    if (!available('curl_init')) {
+        stop_with(say('Hosting blokuje potrzebną funkcję', 'The hosting blocks a required function'), say('Włącz rozszerzenie PHP curl albo poproś o to dostawcę hostingu.', 'Enable the curl extension of PHP or ask the provider of the hosting to do it.'), 'curl_init');
+    }
+    if (runner() === '' || ($windows && runner() !== 'proc_open')) {
+        keep_alive_page();
     }
     $lock = fopen($config['data'] . '/start.lock', 'c');
     if (!$lock || !flock($lock, LOCK_EX)) {
@@ -231,7 +273,16 @@ function launch($config)
     $ended = $config['data'] . '/ended';
     @unlink($ended);
     $node = escapeshellarg($config['node']) . ' --max-old-space-size=' . (int) $config['memory'] . ' ' . escapeshellarg(HOME . '/server.mjs');
-    if ($windows) {
+    if (runner() !== 'proc_open') {
+        // Without proc_open the variables travel in the command itself.
+        $variables = '';
+        foreach ($env as $name => $value) {
+            $variables .= ' ' . $name . '=' . escapeshellarg((string) $value);
+        }
+        $setsid = execute('command -v setsid');
+        execute('cd ' . escapeshellarg(HOME) . ' && (env' . $variables . ' ' . ($setsid[0] === 0 ? 'setsid ' : 'nohup ') . $node . ' >> ' . escapeshellarg($log) . ' 2>&1; touch ' . escapeshellarg($ended) . ') < /dev/null > /dev/null 2>&1 &');
+        $process = null;
+    } elseif ($windows) {
         $process = proc_open('start "" /B ' . $node . ' >> ' . escapeshellarg($log) . ' 2>&1', array(array('file', 'NUL', 'r'), array('file', 'NUL', 'w'), array('file', 'NUL', 'w')), $pipes, HOME, $env);
     } else {
         $setsid = execute('command -v setsid');
@@ -251,6 +302,22 @@ function launch($config)
         }
     }
     return 'timeout';
+}
+
+/**
+ * Shown when PHP may not start programs at all. The task scheduler of the hosting panel then
+ * runs this file every minute from the command line, where such limits rarely apply, and the
+ * page opens by itself as soon as the application answers.
+ */
+function keep_alive_page()
+{
+    header('Refresh: 20');
+    $command = '/usr/local/bin/php -q ' . __FILE__ . ' keep-alive > /dev/null 2>&1';
+    stop_with(
+        say('Jeszcze jeden krok: zadanie cron', 'One more step: a cron job'),
+        say('Ten hosting nie pozwala stronom PHP uruchamiać programów. W panelu hostingu otwórz „Zadania cron” (Cron Jobs), dodaj zadanie wykonywane co minutę z poleceniem podanym niżej i wróć tutaj. Strona sama się odświeży. Jeśli polecenie php ma u Ciebie inną ścieżkę, panel zwykle ją podpowiada. Gdy panel ma ekran „Node.js”, możesz zamiast tego dodać tam aplikację z plikiem startowym pressa-app/server.mjs.', 'This hosting does not let PHP pages start programs. In the panel of the hosting open “Cron Jobs”, add a job that runs every minute with the command below and come back here. The page refreshes by itself. If php has a different path on your account, the panel usually shows it. If the panel has a “Node.js” screen, you can add an application with the startup file pressa-app/server.mjs there instead.'),
+        "* * * * * " . $command
+    );
 }
 
 /** The path of a socket has a limit of about a hundred characters. */
@@ -387,6 +454,18 @@ function forward($config)
     return true;
 }
 
+if (PHP_SAPI === 'cli') {
+    // Started by the task scheduler of the hosting: keeps the application running and ends.
+    if (($argv[1] ?? '') !== 'keep-alive' || !is_file(HOME . '/config.php')) {
+        fwrite(STDERR, "Open the site in a browser first, then run: php index.php keep-alive\n");
+        exit(1);
+    }
+    $config = include HOME . '/config.php';
+    if (!answers($config)) {
+        start($config);
+    }
+    exit(0);
+}
 while (ob_get_level()) {
     ob_end_clean();
 }

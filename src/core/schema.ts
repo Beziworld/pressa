@@ -9,9 +9,11 @@ export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts
  */
 export function schema(dialect: Dialect): string[][] {
   const mysql = dialect === 'mysql';
-  const id = mysql ? 'INT NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+  const postgres = dialect === 'postgres';
+  const id = mysql ? 'INT NOT NULL AUTO_INCREMENT PRIMARY KEY' : postgres ? 'SERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
   const ref = mysql ? 'INT' : 'INTEGER';
-  const key = mysql ? 'VARCHAR(191)' : 'TEXT COLLATE NOCASE';
+  // Logins, addresses and slugs compare without regard to letter case on every database.
+  const key = mysql ? 'VARCHAR(191)' : postgres ? 'CITEXT' : 'TEXT COLLATE NOCASE';
   const short = mysql ? 'VARCHAR(500)' : 'TEXT';
   const long = mysql ? 'LONGTEXT' : 'TEXT';
   const date = mysql ? 'VARCHAR(30)' : 'TEXT';
@@ -22,6 +24,7 @@ export function schema(dialect: Dialect): string[][] {
 
   return [
     [
+      ...(postgres ? ['CREATE EXTENSION IF NOT EXISTS citext'] : []),
       table('options', [`name ${key} NOT NULL PRIMARY KEY`, `value ${long} NOT NULL`]),
       table('users', [`id ${id}`, `login ${key} NOT NULL UNIQUE`, `email ${key} NOT NULL UNIQUE`, `name ${short} NOT NULL`, `slug ${key} NOT NULL UNIQUE`, `password ${short} NOT NULL`, `role ${key} NOT NULL`, `bio ${long} NOT NULL`, `avatar_id ${ref} NULL`, `created_at ${date} NOT NULL`]),
       table('sessions', [`token ${key} NOT NULL PRIMARY KEY`, `user_id ${ref} NOT NULL`, `expires_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
@@ -57,7 +60,7 @@ export function schema(dialect: Dialect): string[][] {
       table('api_tokens', [`id ${id}`, `user_id ${ref} NOT NULL`, `name ${short} NOT NULL`, `token ${key} NOT NULL UNIQUE`, `writes ${ref} NOT NULL DEFAULT 0`, `used_at ${date} NULL`, `expires_at ${date} NULL`, `created_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
       table('schedule', [`name ${key} NOT NULL PRIMARY KEY`, `slot ${date} NOT NULL`, `locked_until ${date} NULL`, `started_at ${date} NULL`, `duration ${ref} NOT NULL DEFAULT 0`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL DEFAULT ''`, `output ${long} NOT NULL`, `runs ${ref} NOT NULL DEFAULT 0`, `failures ${ref} NOT NULL DEFAULT 0`]),
       `ALTER TABLE {sessions} ADD COLUMN agent ${mysql ? short : 'TEXT'} NOT NULL DEFAULT ''`,
-      `ALTER TABLE {sessions} ADD COLUMN address ${mysql ? key : 'TEXT'} NOT NULL DEFAULT ''`,
+      `ALTER TABLE {sessions} ADD COLUMN address ${mysql || postgres ? key : 'TEXT'} NOT NULL DEFAULT ''`,
       `ALTER TABLE {sessions} ADD COLUMN created_at ${date} NOT NULL DEFAULT ''`,
       `ALTER TABLE {users} ADD COLUMN language ${mysql ? 'VARCHAR(12)' : 'TEXT'} NOT NULL DEFAULT ''`,
       ...['posts', 'terms'].flatMap((name) => [

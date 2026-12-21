@@ -3,11 +3,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Pool, PoolConnection } from 'mysql2/promise';
+import type { Pool as PgPool, PoolClient } from 'pg';
 import { schema } from './schema.ts';
 
 export type Row = Record<string, any>;
 export type Param = string | number | bigint | null;
-export type Dialect = 'sqlite' | 'mysql';
+export type Dialect = 'sqlite' | 'mysql' | 'postgres';
 export interface DbConfig { driver: Dialect; file?: string; host?: string; port?: number; user?: string; password?: string; database?: string; prefix: string }
 export interface Result { id: number; changes: number }
 interface Driver {
@@ -33,12 +34,15 @@ export function dbConfig(): DbConfig | null {
   const env = process.env;
   if (env.DB_DRIVER) {
     store.__pressaConfig = {
-      driver: env.DB_DRIVER === 'sqlite' ? 'sqlite' : 'mysql', file: env.DB_FILE, host: env.DB_HOST || '127.0.0.1', port: Number(env.DB_PORT || 3306),
+      driver: driverName(env.DB_DRIVER), file: env.DB_FILE, host: env.DB_HOST || '127.0.0.1', port: Number(env.DB_PORT || defaultPort(driverName(env.DB_DRIVER))),
       user: env.DB_USER, password: env.DB_PASSWORD, database: env.DB_NAME, prefix: checkPrefix(env.DB_PREFIX ?? 'pr_'),
     };
   } else if (existsSync(configFile())) store.__pressaConfig = JSON.parse(readFileSync(configFile(), 'utf8')).db as DbConfig;
   return store.__pressaConfig ?? null;
 }
+/** Accepts the names people use for each server: sqlite, mysql, mariadb, postgres, postgresql, pgsql. */
+export const driverName = (name = ''): Dialect => (name === 'sqlite' ? 'sqlite' : /^(postgres(ql)?|pg(sql)?)$/i.test(name) ? 'postgres' : 'mysql');
+export const defaultPort = (driver: Dialect): number => (driver === 'postgres' ? 5432 : 3306);
 export const checkPrefix = (prefix: string): string => {
   if (!/^[a-z0-9_]{0,20}$/i.test(prefix)) throw new Error('Prefiks tabel może zawierać tylko litery, cyfry i podkreślenie.');
   return prefix;
@@ -63,7 +67,8 @@ export async function configure(config: DbConfig): Promise<void> {
   renameSync(`${configFile()}.new`, configFile());
 }
 
-const connect = (config: DbConfig, create = false): Promise<Driver> => (config.driver === 'sqlite' ? openSqlite(config) : openMysql(config, create));
+const connect = (config: DbConfig, create = false): Promise<Driver> =>
+  config.driver === 'sqlite' ? openSqlite(config) : config.driver === 'postgres' ? openPostgres(config, create) : openMysql(config, create);
 
 function driver(): Promise<Driver> {
   return (store.__pressaDb ??= (async () => {
@@ -149,6 +154,77 @@ async function openMysql(config: DbConfig, create: boolean): Promise<Driver> {
     },
     close: () => pool.end(),
   };
+}
+
+/**
+ * Rewrites the shared SQL for PostgreSQL: `?` becomes `$1`, `$2`…, and LIKE becomes ILIKE,
+ * so searches ignore letter case as on the other databases. Quoted text is left alone.
+ */
+export function postgresSql(sql: string): string {
+  let index = 0;
+  return sql.replace(/'(?:[^']|'')*'|\?|\bLIKE\b/g, (part) => (part === '?' ? `$${++index}` : part === 'LIKE' ? 'ILIKE' : part));
+}
+
+async function openPostgres(config: DbConfig, create: boolean): Promise<Driver> {
+  const pg = (await import('pg')).default;
+  // Counts and sums come back as numbers, as on the other databases.
+  pg.types.setTypeParser(20, (value: string) => Number(value));
+  pg.types.setTypeParser(1700, (value: string) => Number(value));
+  const access = { host: config.host, port: config.port ?? 5432, user: config.user, password: config.password, connectionTimeoutMillis: 8000 };
+  if (create) {
+    if (!/^[\w-]{1,63}$/.test(config.database ?? '')) throw new Error('Nazwa bazy może zawierać tylko litery, cyfry, podkreślenie i myślnik.');
+    const client = new pg.Client({ ...access, database: 'postgres' });
+    try {
+      await client.connect();
+      const found = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [config.database]);
+      if (!found.rowCount) await client.query(`CREATE DATABASE "${config.database}" ENCODING 'UTF8' TEMPLATE template0`);
+    } catch (error: any) {
+      // A user without access to the maintenance database may still own the target one.
+      if (error?.code !== '3D000' && error?.code !== '42501') throw error;
+    } finally {
+      await client.end().catch(() => undefined);
+    }
+  }
+  const pool: PgPool = new pg.Pool({ ...access, database: config.database, max: 10 });
+  pool.on('error', () => undefined);
+  const active = new AsyncLocalStorage<PoolClient>();
+  const target = (): PgPool | PoolClient => active.getStore() ?? pool;
+  const send = (sql: string, params: Param[]) => target().query(postgresSql(sql), params.map((value) => (typeof value === 'bigint' ? value.toString() : value)));
+  return {
+    dialect: 'postgres',
+    query: async (sql, params) => (await send(sql, params)).rows as Row[],
+    run: async (sql, params) => {
+      const returning = /^\s*INSERT\b/i.test(sql) && !/\bRETURNING\b/i.test(sql);
+      const result = await send(returning ? `${sql} RETURNING *` : sql, params);
+      return { id: Number(returning ? (result.rows[0]?.id ?? 0) : 0), changes: Number(result.rowCount ?? 0) };
+    },
+    transaction: async (work) => {
+      if (active.getStore()) return work();
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const value = await active.run(client, work);
+        await client.query('COMMIT');
+        return value;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+    close: () => pool.end(),
+  };
+}
+
+/** After rows were written with their own ids, PostgreSQL has to continue numbering past the highest one. */
+export async function syncIds(tables: string[]): Promise<void> {
+  if ((await dialect()) !== 'postgres') return;
+  for (const table of tables) {
+    const name = named(`{${table}}`);
+    const has = await get('SELECT 1 AS found FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?', name, 'id');
+    if (has) await get(`SELECT setval(pg_get_serial_sequence('${name}', 'id'), COALESCE((SELECT MAX(id) FROM ${name}), 0) + 1, false) AS value`);
+  }
 }
 
 async function migrate(connection: Driver): Promise<void> {

@@ -16,7 +16,7 @@ A content management system built on [Astro](https://astro.build). It gives an e
 - **Two-factor sign-in**, device list, encrypted secrets, export and removal of personal data.
 - **Schedule** with every periodic task in one file.
 - **Backups, updates** and a command line tool.
-- **SQLite, MariaDB or MySQL.**
+- **SQLite, MariaDB, MySQL or PostgreSQL.**
 
 Plugins in the box: custom fields, SEO, SMTP, forms, redirects, webhooks, sign-in limits, code snippets, scheduled backups, post duplication and import from WordPress.
 

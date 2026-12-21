@@ -3,17 +3,17 @@ import { t } from '@/core/i18n';
 import Fields from '@/admin/Fields.astro';
 import Gate from '@/admin/Gate.astro';
 import { handle } from '@/admin/page';
-import { dbConfig, type DbConfig } from '@/core/db';
+import { dbConfig, defaultPort, driverName, type DbConfig } from '@/core/db';
 import type { Field } from '@/core/fields';
 import { install, setupDatabase } from '@/core/install';
 import { siteUrl, visitedUrl } from '@/core/render';
 import { startSession } from '@/core/users';
 
-const mysql = { field: 'driver', is: ['mysql'] };
+const mysql = { field: 'driver', is: ['mysql', 'postgres'] };
 const database: Field[] = [
-  { name: 'driver', label: t('Rodzaj bazy'), type: 'radio', default: 'sqlite', options: { sqlite: t('SQLite: plik w katalogu danych, bez osobnego serwera'), mysql: t('MariaDB lub MySQL: osobny serwer bazy, dla większych witryn') } },
+  { name: 'driver', label: t('Rodzaj bazy'), type: 'radio', default: 'sqlite', options: { sqlite: t('SQLite: plik w katalogu danych, bez osobnego serwera'), mysql: t('MariaDB lub MySQL: osobny serwer bazy, dla większych witryn'), postgres: t('PostgreSQL: osobny serwer bazy') } },
   { name: 'host', label: t('Serwer'), type: 'text', default: '127.0.0.1', when: mysql },
-  { name: 'port', label: t('Port'), type: 'number', default: 3306, min: 1, max: 65535, when: mysql },
+  { name: 'port', label: t('Port'), type: 'number', min: 1, max: 65535, help: t('Puste: 3306 dla MariaDB i MySQL, 5432 dla PostgreSQL.'), when: mysql },
   { name: 'database', label: t('Nazwa bazy'), type: 'text', default: 'pressa', help: t('Jeśli baza nie istnieje, a użytkownik ma do tego prawo, zostanie utworzona.'), when: mysql },
   { name: 'user', label: t('Użytkownik'), type: 'text', when: mysql },
   { name: 'password', label: t('Hasło'), type: 'secret', when: mysql },
@@ -32,10 +32,11 @@ const { response, notice, values } = await handle(Astro, {
   database: async (input) => {
     if (dbConfig()) return { to: '/admin/install' };
     const text = (name: string) => String(input[name] ?? '').trim();
-    const config: DbConfig = input.driver === 'mysql'
-      ? { driver: 'mysql', host: text('host') || '127.0.0.1', port: Number(input.port) || 3306, database: text('database'), user: text('user'), password: String(input.password ?? ''), prefix: text('prefix') }
+    const driver = driverName(text('driver'));
+    const config: DbConfig = driver !== 'sqlite'
+      ? { driver, host: text('host') || '127.0.0.1', port: Number(input.port) || defaultPort(driver), database: text('database'), user: text('user'), password: String(input.password ?? ''), prefix: text('prefix') }
       : { driver: 'sqlite', file: 'pressa.db', prefix: 'pr_' };
-    if (config.driver === 'mysql' && (!config.database || !config.user)) throw new Error('Podaj nazwę bazy i użytkownika.');
+    if (config.driver !== 'sqlite' && (!config.database || !config.user)) throw new Error('Podaj nazwę bazy i użytkownika.');
     await setupDatabase(config);
     return { to: '/admin/install' };
   },

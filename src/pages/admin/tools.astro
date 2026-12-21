@@ -24,8 +24,9 @@ const { response, notice, values } = await handle(Astro, {
 });
 if (person) return new Response(JSON.stringify(person, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="personal-data.json"' } });
 if (response) return response;
-const mysql = dbConfig()?.driver === 'mysql';
-const version = (await get(mysql ? 'SELECT VERSION() AS v' : 'SELECT sqlite_version() AS v'))?.v;
+const driver = dbConfig()?.driver ?? 'sqlite';
+const versionRow = await get(driver === 'sqlite' ? 'SELECT sqlite_version() AS v' : driver === 'postgres' ? 'SHOW server_version' : 'SELECT VERSION() AS v');
+const version = versionRow ? String(Object.values(versionRow)[0]) : '';
 const cache = readdirSync(dataDir('cache')).reduce((sum, name) => sum + statSync(path.join(dataDir('cache'), name)).size, 0);
 const admins = await count("SELECT COUNT(*) FROM {users} WHERE role = 'administrator'");
 const secured = await count("SELECT COUNT(*) FROM {users} u JOIN {two_factor} t ON t.user_id = u.id AND t.confirmed = 1 WHERE u.role = 'administrator'");
@@ -44,7 +45,7 @@ const jobs = [
 <Layout title={t('Narzędzia')} notice={notice}>
   <div class="two">
     <section class="panel"><h2>{t('Stan witryny')}</h2><ul class="plain-list">{checks.map((item) => <li><span>{item.label}{!item.good && <><br /><small>{item.hint}</small></>}</span><span class:list={['status', item.good ? 'ok' : 'pending']}>{item.value}</span></li>)}</ul></section>
-    <section class="panel"><h2>{t('Środowisko')}</h2><ul class="plain-list"><li><span>Node.js</span><span>{process.versions.node}</span></li><li><span>{t('Baza danych')}</span><span>{mysql ? 'MariaDB / MySQL' : 'SQLite'} {version}</span></li><li><span>{t('Katalog danych')}</span><code>{dataDir()}</code></li><li><span>{t('Włączone wtyczki')}</span><span>{plugins().filter((plugin) => isActive(plugin.slug)).length} z {plugins().length}</span></li></ul></section>
+    <section class="panel"><h2>{t('Środowisko')}</h2><ul class="plain-list"><li><span>Node.js</span><span>{process.versions.node}</span></li><li><span>{t('Baza danych')}</span><span>{({ sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' })[driver]} {version}</span></li><li><span>{t('Katalog danych')}</span><code>{dataDir()}</code></li><li><span>{t('Włączone wtyczki')}</span><span>{plugins().filter((plugin) => isActive(plugin.slug)).length} z {plugins().length}</span></li></ul></section>
   </div>
   <section class="panel" style="margin-top:16px"><h2>{t('Porządki')}</h2><ul class="plain-list">{jobs.map((job) => <li><span>{job.label}<br /><small>{job.text}</small></span><form method="post"><button name="_action" value={job.name} data-confirm-text={job.confirm} aria-label={`${job.button}: ${job.label}`}>{job.button}</button></form></li>)}</ul></section>
   <section class="panel" style="margin-top:16px"><h2>{t('Dane osobowe')}</h2><p class="muted" style="margin-bottom:14px">{t('Odpowiedz na prośbę o wgląd albo usunięcie danych. Szukamy w kontach, komentarzach i zgłoszeniach z formularzy. Konto z panelu usuniesz na ekranie Użytkownicy.')}</p>

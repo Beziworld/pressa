@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { createGzip, gunzip } from 'node:zlib';
-import { all, bind, dataDir, insert, now, run, transaction } from './db.ts';
+import { all, bind, dataDir, insert, now, run, syncIds, transaction } from './db.ts';
 import { loadOptions } from './options.ts';
 import { TABLES } from './schema.ts';
 
@@ -115,6 +115,7 @@ export async function restoreBackup(archive: Buffer): Promise<void> {
       }
       for (const row of rows) if (row.parent_id) await run(`UPDATE {${table}} SET parent_id = ? WHERE id = ?`, bind(row.parent_id), bind(row.id));
     }
+    await syncIds(TABLES);
   });
   const uploads = dataDir('uploads');
   for (const entry of entries) {

@@ -85,7 +85,7 @@ const commands: Record<string, Command> = {
     },
   },
   install: {
-    usage: 'install [--driver sqlite|mysql] [--title] [--login] [--email] [--password] [--empty]', about: 'Instaluje witrynę bez przeglądarki. O brakujące dane zapyta.',
+    usage: 'install [--driver sqlite|mysql|postgres] [--title] [--login] [--email] [--password] [--empty]', about: 'Instaluje witrynę bez przeglądarki. O brakujące dane zapyta.',
     run: async (_, flags) => {
       const { dbConfig } = await import('../src/core/db.ts');
       const { databaseProblem, install, setupDatabase } = await import('../src/core/install.ts');
@@ -93,10 +93,11 @@ const commands: Record<string, Command> = {
       const ask = async (name: string, question: string, fallback = ''): Promise<string> => text(flags, name) || (prompt ? (await prompt.question(`${question}${fallback ? ` [${fallback}]` : ''}: `)).trim() : '') || fallback;
       try {
         if (!dbConfig()) {
-          const driver = (await ask('driver', 'Baza: sqlite albo mysql (także MariaDB)', 'sqlite')) === 'sqlite' ? 'sqlite' as const : 'mysql' as const;
+          const { defaultPort, driverName } = await import('../src/core/db.ts');
+          const driver = driverName(await ask('driver', 'Baza: sqlite, mysql (także MariaDB) albo postgres', 'sqlite'));
           const prefix = text(flags, 'db-prefix', 'pr_');
           await setupDatabase(driver === 'sqlite' ? { driver, prefix } : {
-            driver, prefix, host: await ask('db-host', 'Serwer bazy', '127.0.0.1'), port: Number(await ask('db-port', 'Port', '3306')), database: await ask('db-name', 'Nazwa bazy', 'pressa'),
+            driver, prefix, host: await ask('db-host', 'Serwer bazy', '127.0.0.1'), port: Number(await ask('db-port', 'Port', String(defaultPort(driver)))), database: await ask('db-name', 'Nazwa bazy', 'pressa'),
             user: await ask('db-user', 'Użytkownik bazy'), password: process.env.DB_PASSWORD ?? await ask('db-password', 'Hasło bazy'),
           });
         }

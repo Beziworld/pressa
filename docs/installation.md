@@ -6,7 +6,8 @@ Unpack the zip into the web root and open the address. The first visit starts th
 
 Requirements:
 
-- PHP 7.4 or newer with `curl` and `proc_open`; many cheap plans block `proc_open`, and the first visit then says so,
+- PHP 7.4 or newer with `curl`,
+- a database: SQLite needs nothing more; MariaDB, MySQL or PostgreSQL need a database and a user from the hosting panel.
 - 64-bit Linux, about 250 MB of disk space,
 - the root of a domain or subdomain. A subfolder such as `example.com/blog` is not supported.
 
@@ -16,7 +17,17 @@ Files:
 | --- | --- |
 | `index.php`, `.htaccess`, `.user.ini` | start the application and pass requests to it |
 | `pressa-app/` | the application, closed to visitors |
-| `../pressa-data-…/` | database file, uploads, keys and backups, above the web root when it is writable |
+| `../pressa-data-…/` | database file, uploads, keys and backups, above the web root when it is writable, otherwise inside `pressa-app/` and closed to visitors |
+
+### Hostings that block starting programs
+
+Shared hostings often disable `proc_open`. The launcher then uses the first of `popen`, `exec`, `shell_exec`, `system` and `passthru` that is allowed. When all of them are blocked, the first visit shows a cron line to add in the panel of the hosting, such as:
+
+```
+* * * * * /usr/local/bin/php -q /home/account/public_html/index.php keep-alive > /dev/null 2>&1
+```
+
+The command line version of PHP rarely has these limits. The job starts the application when it is not running and does nothing otherwise. A hosting with a Node.js screen (cPanel "Setup Node.js App", Passenger) can run `pressa-app/server.mjs` directly instead.
 
 The data folder survives updates. Copy it together with the web root when you move the site.
 
@@ -35,7 +46,7 @@ Copy `env.example` to `.env` and set `SITE_URL`. Keep the process running with s
 Without a browser:
 
 ```bash
-npm run pressa install -- --driver mysql --title "My site" --login admin --email me@example.com
+npm run pressa install -- --driver postgres --db-host 127.0.0.1 --db-name pressa --db-user pressa --title "My site" --login admin --email me@example.com
 ```
 
 ## Docker
