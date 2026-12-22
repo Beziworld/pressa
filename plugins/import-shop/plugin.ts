@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { jobList } from '@/admin/jobs';
 import { secret } from '@/core/fields';
 import { t } from '@/core/i18n';
@@ -40,7 +41,7 @@ export default {
   register(api) {
     api.handleJob('move', async ({ data, state, until, report }) => {
       const task = data as Task;
-      const file = task.file ? api.dataDir(task.file) : '';
+      const file = task.file ? path.join(api.dataDir(), task.file) : '';
       if (file && !existsSync(file)) throw new JobStop('Plików eksportu już nie ma. Wgraj je jeszcze raz.');
       const source = sourceOf(task, () => JSON.parse(readFileSync(file, 'utf8')) as string[]);
       const tally = (state.tally ??= emptyTally()) as Tally;
@@ -81,7 +82,7 @@ export default {
             const texts = await Promise.all(files.map((item) => item.text()));
             await sourceOf(task, () => texts).products(1);
             task.file = `${randomUUID()}.json`;
-            writeFileSync(api.dataDir(task.file), JSON.stringify(texts), { mode: 0o600 });
+            writeFileSync(path.join(api.dataDir(), task.file), JSON.stringify(texts), { mode: 0o600 });
           } else {
             const address = read('address');
             if (!URL.canParse(address) || !address.startsWith('https://') || !read('key')) throw new Error('Podaj adres sklepu z https i klucz dostępu.');

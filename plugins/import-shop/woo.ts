@@ -1,10 +1,9 @@
 import type { NewOrder, NewProduct, NewVariant, Page, Source } from './model';
-import { rateOf } from './model';
+import { rateOf, words } from './model';
 import type { OrderStatus } from '../shop/orders';
 
 export type Ask = (path: string) => Promise<{ data: any; headers: Record<string, unknown> }>;
 const STATUS: Record<string, OrderStatus> = { pending: 'cancelled', processing: 'paid', 'on-hold': 'new', completed: 'done', cancelled: 'cancelled', refunded: 'refunded', failed: 'cancelled', 'checkout-draft': 'cancelled' };
-const words = (html: unknown): string => String(html ?? '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
 const day = (value: unknown): string => String(value ?? '').slice(0, 10);
 const PER = 50;
 

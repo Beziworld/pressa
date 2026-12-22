@@ -11,6 +11,7 @@ import { addFilter, removeOwner } from '../src/core/hooks.ts';
 import { setOption } from '../src/core/options.ts';
 import { stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
 import { meta } from '../src/core/posts.ts';
+import { findRedirect } from '../src/core/redirects.ts';
 import { authenticate, saveUser } from '../src/core/users.ts';
 import { freshSite } from './setup.ts';
 
@@ -60,6 +61,7 @@ it('moves a WooCommerce shop once, quietly, with stock, categories, history and 
   expect([order.number, order.status, order.total, order.shipping_total, order.created_at, JSON.parse(order.data).nip, !!order.user_id]).toEqual(['1077', 'done', 12300, 1230, '2024-05-06T07:08:09.000Z', '5260250274', true]);
   expect((await linesOf(order.id)).map((line) => [line.post_id, line.total, line.price, line.rate])).toEqual([[posts[0].id, 11070, 5535, '23']]);
   expect(mails).toBe(0);
+  expect((await findRedirect('/product/talerz/'))?.location).toBe('/produkt/talerz/');
   // Old sales are history: what is on the shelf now stays.
   expect((await itemsOf(posts[0].id))[0].stock).toBe(7);
   expect(await bring(woo(wooAsk, { gross: true }))).toMatchObject({ products: 0, customers: 0, orders: 0, skipped: 4 });

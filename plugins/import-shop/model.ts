@@ -3,7 +3,7 @@ import { get, insert, now, run } from '@/core/db';
 import { storeFile } from '@/core/media';
 import { download } from '@/core/outside';
 import { savePost, saveTerm } from '@/core/posts';
-import { cleanPath, saveRedirect } from '@/core/redirects';
+import { cleanPath, followMoves } from '@/core/redirects';
 import { adoptPassword, digest, saveUser } from '@/core/users';
 import { slugify } from '@/core/util';
 import { itemsOf, TYPE } from '../shop/catalog';
@@ -68,7 +68,7 @@ export async function bringProduct(product: NewProduct, userId: number, tally: T
   for (const [index, item] of items.entries()) { const stock = product.kind === 'variants' ? product.variants.find((row) => slugify(row.name).slice(0, 180) === item.code)?.stock : index ? undefined : product.stock; if (stock !== null && stock !== undefined) await run('UPDATE {shop_items} SET stock = ? WHERE id = ?', Math.max(0, Math.trunc(stock)), item.id); }
   if (product.path && product.live) {
     const target = `/produkt/${post.slug}/`;
-    if (cleanPath(product.path).toLowerCase() !== cleanPath(target).toLowerCase()) await saveRedirect({ source: product.path, target, code: 301, auto: true }, undefined, true).then(() => { tally.redirects++; }).catch(() => undefined);
+    if (cleanPath(product.path).toLowerCase() !== cleanPath(target).toLowerCase()) { await followMoves([[product.path, target]]); tally.redirects++; }
   }
   tally.products++;
 }
@@ -111,5 +111,7 @@ export async function bringPasswords(csv: string): Promise<{ done: number; unkno
   }
   return result;
 }
+/** Plain text out of HTML; other shops give names with entities in them. */
+export const words = (html: unknown): string => String(html ?? '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Math.min(0x10FFFF, Number(code)))).replace(/&(lt|gt|quot|apos);/g, (_, name: string) => ({ lt: '<', gt: '>', quot: '"', apos: "'" })[name]!).replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 export const hashKey = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 24);
 export const rateOf = (percent: number): string => (Math.abs(percent - 23) < 0.6 ? '23' : Math.abs(percent - 8) < 0.6 ? '8' : Math.abs(percent - 5) < 0.6 ? '5' : percent > 0.5 ? '23' : '0');

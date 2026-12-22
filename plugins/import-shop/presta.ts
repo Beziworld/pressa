@@ -1,13 +1,12 @@
 import type { OrderStatus } from '../shop/orders';
 import type { NewOrder, NewProduct, NewVariant, Page, Source } from './model';
-import { rateOf } from './model';
+import { rateOf, words } from './model';
 import type { Ask } from './woo';
 
 const PER = 50;
 const list = (data: any, name: string): any[] => { const rows = data?.[name] ?? []; return Array.isArray(rows) ? rows : Object.values(rows); };
 /** Texts come alone in a shop with one language and as a list in one with many. */
-const said = (value: any): string => (Array.isArray(value) ? String(value[0]?.value ?? '') : String(value ?? ''));
-const words = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+const said = (value: any): string => (Array.isArray(value) ? String(value[0]?.value ?? '') : value === false ? '' : String(value ?? ''));
 const inside = (row: any, name: string): any[] => { const rows = row?.associations?.[name] ?? []; return Array.isArray(rows) ? rows : Object.values(rows); };
 const when = (value: unknown): string => { const text = String(value ?? ''); return /^\d{4}-/.test(text) && !text.startsWith('0000') ? text.replace(' ', 'T') : ''; };
 
