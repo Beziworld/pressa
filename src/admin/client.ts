@@ -444,14 +444,14 @@ if (desk) {
     $('#tab-block')!.hidden = tab.dataset.tab !== 'block';
   }));
   const live = desk.dataset.live && desk.dataset.reopened === undefined ? { ...(JSON.parse(desk.dataset.live) as { build: string; user: { id: number; name: string } }), post: desk.dataset.entry! } : undefined;
-  if (area) writing = import('./blocks/app').then(({ start }) => start(area, { touch, live, toast, pickMedia: (kind, many = false) => openPicker('media', kind, many) }));
+  const remarks = $('[data-notes]');
+  const notes = remarks ? import('./notes').then(({ startNotes }) => startNotes(remarks, toast)) : undefined;
+  if (area) writing = Promise.all([import('./blocks/app'), notes]).then(([{ start }, list]) => start(area, { touch, live, notes: list, toast, pickMedia: (kind, many = false) => openPicker('media', kind, many) }));
 }
 
 enhance(document);
 const searchPanel = $('[data-seo-panel]');
 if (searchPanel && desk) void import('./seo').then(({ startSeo }) => startSeo(searchPanel, desk, { toast, touch }));
-const remarks = $('[data-notes]');
-if (remarks) void import('./notes').then(({ startNotes }) => startNotes(remarks, toast));
 addEventListener('pressa:leave', () => { dirty = false; });
 
 /** A permission for all content types covers the separate ones, so those are shown as granted and locked. */

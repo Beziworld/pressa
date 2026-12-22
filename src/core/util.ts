@@ -24,7 +24,7 @@ export const cleanHtml = (html: string): string =>
     allowedTags: [...sanitizeHtml.defaults.allowedTags, 'img', 'figure', 'figcaption', 'iframe', 'video', 'audio', 'source', 'h1', 'h2', 'del', 'ins', 'details', 'summary', 'picture'],
     allowedAttributes: {
       '*': ['class', 'id', 'title', 'lang', 'dir', 'aria-label'],
-      div: ['data-block', 'data-attrs'],
+      div: ['data-block', 'data-attrs'], span: ['data-note'],
       a: ['href', 'name', 'target', 'rel', 'download'],
       img: ['src', 'srcset', 'sizes', 'alt', 'width', 'height', 'loading', 'decoding'],
       iframe: ['src', 'title', 'width', 'height', 'allow', 'allowfullscreen', 'loading'],
@@ -84,4 +84,22 @@ function listify(node: any): any {
   // Plain numbers come from hostings whose PHP takes a form apart and numbers the values of `name[]` itself.
   if (keys.length && keys.every((part) => /^r?\d+$/.test(part))) return keys.map((part) => listify(node[part]));
   return Object.fromEntries(keys.map((part) => [part, listify(node[part])]));
+}
+
+/**
+ * Takes away the marks of remarks of the team, which stay in the stored text so that a remark
+ * follows its words. A mark is a `span` with nothing but the number of the remark.
+ */
+export function withoutNotes(html: string): string {
+  if (!html.includes('data-note')) return html;
+  const open: boolean[] = [];
+  // Values stand in quotes, so words that only look like the attribute are never taken for it.
+  return html.replace(/<span((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>|<\/span>/gi, (tag, list: string | undefined) => {
+    if (tag[1] === '/') return open.pop() ? '' : tag;
+    const attributes = list?.match(/[\w-]+(?:="[^"]*")?/g) ?? [];
+    const others = attributes.filter((item) => !/^data-note(=|$)/i.test(item));
+    const bare = attributes.length > 0 && !others.length;
+    open.push(bare);
+    return bare ? '' : others.length === attributes.length ? tag : `<span ${others.join(' ')}>`;
+  });
 }

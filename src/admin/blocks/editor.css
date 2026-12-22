@@ -153,3 +153,11 @@
 .live-caret { position: relative; margin-inline: -1px; border-inline: 1px solid var(--person); pointer-events: none; }
 .live-name { position: absolute; bottom: 100%; left: -1px; padding: 1px 6px; border-radius: 4px 4px 4px 0; background: var(--person); color: #fff; font: 600 11px/1.5 var(--font, sans-serif); white-space: nowrap; user-select: none; }
 .live-selection { background: color-mix(in srgb, var(--person) 24%, transparent); }
+
+/* A remark next to the words it is about */
+.ed-remark { position: absolute; z-index: 14; display: grid; gap: 10px; width: min(320px, calc(100% - 16px)); max-height: 60vh; padding: 14px; overflow-y: auto; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); box-shadow: var(--lift); font-size: 14px; }
+.ed-remark[hidden] { display: none; }
+.ed-remark blockquote { margin: 0; padding-left: 10px; border-left: 3px solid var(--warn); color: var(--muted); }
+.ed-remark textarea { width: 100%; }
+.ed-remark .note-quote { display: none; }
+.note-quote { display: block; width: 100%; min-height: 0; margin-bottom: 6px; padding: 2px 0 2px 10px; overflow: hidden; border: 0; border-left: 3px solid var(--warn); border-radius: 0; color: var(--muted); font-weight: 400; text-align: left; text-overflow: ellipsis; white-space: nowrap; }

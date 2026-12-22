@@ -72,7 +72,16 @@ export async function configure(config: DbConfig): Promise<void> {
 const connect = (config: DbConfig, create = false): Promise<Driver> =>
   config.driver === 'sqlite' ? openSqlite(config) : config.driver === 'postgres' ? openPostgres(config, create) : openMysql(config, create);
 
+/** Steps this copy of the code knows; a connection made by an older copy may still lack some of them. */
+let checked = false;
 function driver(): Promise<Driver> {
+  // During development the code changes under a running server, and the connection stays.
+  if (!checked && store.__pressaDb) {
+    checked = true;
+    const open = store.__pressaDb;
+    return (store.__pressaDb = open.then(async (connection) => { await migrate(connection); return connection; }).catch((error) => { store.__pressaDb = undefined; throw error; }));
+  }
+  checked = true;
   return (store.__pressaDb ??= (async () => {
     const config = dbConfig();
     if (!config) throw new Error('The database is not configured yet.');

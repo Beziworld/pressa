@@ -44,7 +44,7 @@ Three rules decide what goes in:
 - Block editor: columns, covers, galleries with captions, tables, buttons, questions and answers, step by step instructions, sound, films, text around pictures.
 - Several people in one entry at once, with coloured marks, on ordinary PHP hosting too.
 - Markdown mode, keyboard shortcuts, revisions, scheduled posts, password protection and preview.
-- Remarks with mentions, entries given back for changes, and a list of what waits for each person.
+- Remarks on selected words with answers and mentions, entries given back for changes, and a list of what waits for each person.
 - Media library with folders, smaller versions of images made on your own server, and a trash.
 
 ### Being found

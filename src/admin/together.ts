@@ -83,6 +83,7 @@ export function startTogether(desk: HTMLFormElement, toast: (text: string, ok?: 
       offline = false;
       if (result.saved && now !== kept) { kept = now; if (edits === now && !paused) state.textContent = `- ${t('kopia robocza zapisana')}`; }
       show(result);
+      if (result.notes) dispatchEvent(new CustomEvent('pressa:notes', { detail: result.notes }));
     } catch {
       offline = true;
       people.textContent = t('Brak połączenia. Pisz dalej, zapiszemy po powrocie.');

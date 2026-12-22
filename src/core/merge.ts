@@ -1,6 +1,6 @@
 import { parseDocument } from 'htmlparser2';
 import { t } from './i18n.ts';
-import { escapeHtml, plain } from './util.ts';
+import { escapeHtml, plain, withoutNotes } from './util.ts';
 
 /** Splits a text into its outermost blocks. Joined again they give exactly the same text. */
 export function blocksOf(html: string): string[] {
@@ -15,6 +15,12 @@ export function blocksOf(html: string): string[] {
   if (from < html.length) parts.push(html.slice(from));
   // Spaces between blocks belong to the block before them, so they never count as a change of their own.
   return parts.reduce<string[]>((list, part) => { if (!part.trim() && list.length) list[list.length - 1] += part; else list.push(part); return list; }, []);
+}
+/** Puts marks of remarks back on blocks that came from elsewhere without them and are otherwise the same. */
+export function keepNotes(incoming: string, stored: string): string {
+  if (!stored.includes('data-note')) return incoming;
+  const known = new Map(blocksOf(stored).filter((block) => block.includes('data-note')).map((block) => [withoutNotes(block).trim(), block.trim()]));
+  return blocksOf(incoming).map((block) => { const own = known.get(block.trim()); return own ? block.replace(block.trim(), () => own) : block; }).join('');
 }
 const same = (a: string, b: string): boolean => a.trim() === b.trim();
 
