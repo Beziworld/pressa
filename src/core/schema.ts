@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -217,6 +217,17 @@ export function schema(dialect: Dialect): Step[][] {
       index('shop_payments_status', 'shop_payments', 'status, created_at'),
       table('shop_refunds', [`id ${id}`, `payment_id ${ref} NOT NULL`, `amount ${ref} NOT NULL`, `reference ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL UNIQUE`, `outside_id ${key} NOT NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `note ${short} NOT NULL`, `user_id ${ref} NULL`, `created_at ${date} NOT NULL`, foreign('payment_id', 'shop_payments', 'CASCADE'), foreign('user_id', 'users', 'SET NULL')]),
       index('shop_refunds_payment', 'shop_refunds', 'payment_id'),
+    ],
+    [
+      // `total` of a line is what was paid for it, after `discount`.
+      `ALTER TABLE {shop_lines} ADD COLUMN discount ${ref} NOT NULL DEFAULT 0`,
+      `ALTER TABLE {shop_orders} ADD COLUMN discount_total ${ref} NOT NULL DEFAULT 0`,
+      `ALTER TABLE {shop_orders} ADD COLUMN code ${mysql ? 'VARCHAR(40)' : 'TEXT'} NULL`,
+      table('shop_codes', [`code ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL PRIMARY KEY`, `used ${ref} NOT NULL`]),
+      // Withdrawals from a contract, returns and complaints. `sent_at` is empty until the customer confirms.
+      table('shop_cases', [`id ${id}`, `order_id ${ref} NOT NULL`, `kind ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `data ${long} NOT NULL`, `stocked ${ref} NOT NULL`, `sent_at ${date} NULL`, `created_at ${date} NOT NULL`, `updated_at ${date} NOT NULL`, foreign('order_id', 'shop_orders', 'CASCADE')]),
+      index('shop_cases_order', 'shop_cases', 'order_id'),
+      index('shop_cases_status', 'shop_cases', 'status, sent_at'),
     ],
   ];
 }

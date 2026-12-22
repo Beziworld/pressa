@@ -93,7 +93,7 @@ export interface ScreenContext {
     params: URLSearchParams;
 }
 
-export type ScreenGroup = 'content' | 'look' | 'reach' | 'people' | 'extend' | 'system';
+export type ScreenGroup = 'content' | 'shop' | 'look' | 'reach' | 'people' | 'extend' | 'system';
 
 export interface RequestContext {
     request: Request;
@@ -424,6 +424,7 @@ export interface ContentType {
     supports: Feature[];
     taxonomies: string[];
     builtin?: boolean;
+    group?: 'content' | 'shop';
 }
 
 export interface Taxonomy {

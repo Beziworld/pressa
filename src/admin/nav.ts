@@ -26,9 +26,10 @@ export async function navigation(user: User): Promise<NavGroup[]> {
   const groups: NavGroup[] = [
     { label: '', items: [{ label: t('Kokpit'), url: '/admin', icon: 'dashboard' }] },
     { name: 'content', label: t('Treść'), items: [
-      ...types.filter((type) => type.name !== PATTERN).map(typeItem), ...(types.some((type) => type.name !== PATTERN) ? [{ label: t('Kalendarz'), url: '/admin/calendar', icon: 'clock' }] : []), ...show('upload', { label: t('Media'), url: '/admin/media', icon: 'image' }),
+      ...types.filter((type) => type.name !== PATTERN && type.group !== 'shop').map(typeItem), ...(types.some((type) => type.name !== PATTERN) ? [{ label: t('Kalendarz'), url: '/admin/calendar', icon: 'clock' }] : []), ...show('upload', { label: t('Media'), url: '/admin/media', icon: 'image' }),
       ...show('moderate', { label: t('Komentarze'), url: '/admin/comments', icon: 'comments', badge: pending }), ...own('content'),
     ] },
+    { name: 'shop', label: t('Sklep'), items: [...own('shop'), ...types.filter((type) => type.group === 'shop').map(typeItem)] },
     { name: 'look', label: t('Wygląd'), items: [
       ...show('manage_themes', { label: t('Motywy'), url: '/admin/themes', icon: 'theme' }, { label: t('Dostosuj'), url: '/admin/customize', icon: 'sliders' }), ...show('edit_menus', { label: t('Menu'), url: '/admin/menus', icon: 'menu' }),
       ...show('manage_themes', { label: t('Widgety'), url: '/admin/widgets', icon: 'widgets' }), ...types.filter((type) => type.name === PATTERN).map(typeItem), ...own('look'),
