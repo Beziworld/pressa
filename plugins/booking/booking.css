@@ -32,7 +32,7 @@
 .bk-list dt { color: var(--muted, inherit); }
 .bk-list dd { margin: 0; }
 .bk-wide { overflow-x: auto; }
-.bk-month { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.bk .bk-month { display: table; width: 100%; border-collapse: collapse; table-layout: fixed; }
 .bk-month caption { padding: 0 0 12px; font-size: 1.1em; font-weight: 700; }
 .bk-month caption a { margin: 0 14px; font-size: 15px; font-weight: 400; }
 .bk-month :is(td, th) { padding: 8px 6px; border: 1px solid var(--line, #ccc); text-align: center; vertical-align: top; overflow-wrap: anywhere; }

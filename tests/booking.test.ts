@@ -19,6 +19,8 @@ afterEach(async () => { await setOption('active_plugins', []); syncPlugins(); })
 const DAY = '2027-03-02';
 const entry = (type: string, fields: Record<string, unknown>): Promise<Post> => savePost({ type, status: 'publish', title: `X ${Math.random()}`, meta: fields });
 const source = (kind: string, services: number[], more = {}): Promise<number> => insert('bk_sources', { kind, name: kind, active: 1, data: JSON.stringify({ services, ...more }), created_at: iso(Date.now()) });
+/** Offers go out by themselves a moment after a place is given back. */
+const settled = async (): Promise<void> => { await new Promise((resolve) => { setTimeout(resolve, 50); }); await offerPlaces(); };
 let keys = 0;
 const wish = (post: Post, start: string, more: Partial<Wish> = {}): Wish => ({ key: `k${++keys}`, post, start: /T.*Z$|^\d{4}-\d\d-\d\d$/.test(start) ? start : iso(moment(start, 'Europe/Warsaw')), people: 1, name: 'Ola', email: 'ola@example.com', phone: '', data: { note: '', language: 'pl' }, by: 'shop', ...more });
 const times = async (post: Post, more = {}): Promise<string[]> => { const { fields } = await about(post); return (await freeTimes(post, { ...fields, bk_hours_read: await openHours() }, DAY, DAY, { by: 'shop', ...more })).map((one) => local(one.start, 'Europe/Warsaw').slice(11)); };
@@ -38,7 +40,7 @@ it('repeats by days, weeks, months and years, with days left out and added', () 
   expect(daysOf(rule({ repeat: 'day', until: '2026-02-03', skip: ['2026-02-01'], extra: ['2026-02-10'] }), '2027-01-01')).toEqual(['2026-01-31', '2026-02-02', '2026-02-03', '2026-02-10']);
 });
 it('reads hours and days off as people write them', () => {
-  expect(hoursText(readHours('pn-wt 9-13, 14:30-17\nSob: 10:00-12:00'))).toBe('pn 9:00-13:00, 14:30-17:00\nwt 9:00-13:00, 14:30-17:00\nso 10:00-12:00');
+  expect(hoursText(readHours('pn-wt 9-13, 14:30-17\nSob: 10:00-12:00'))).toBe('pn-wt 9:00-13:00, 14:30-17:00\nso 10:00-12:00');
   for (const wrong of ['xx 9-10', 'pn 10-9', 'pn', 'pt-pn 9-10', 'pn 9-25']) expect(() => readHours(wrong)).toThrow('Godziny');
   expect(readDays('2027-05-01\n2027-05-30 do 2027-06-01')).toEqual(['2027-05-01', '2027-05-30', '2027-05-31', '2027-06-01']);
   expect(() => readDays('jutro')).toThrow('Dni');
@@ -117,9 +119,12 @@ it('never sells more places than there are, for the whole and for each ticket', 
   // Two people wait for two places, and nobody jumps the line in the meantime.
   expect([await offerPlaces(), (await findBooking(later.id))!.status]).toEqual([0, 'queued']);
   await setStatus(normal[1], 'cancelled');
-  expect([await offerPlaces(), (await findBooking(waiting.id))!.status, (await findBooking(later.id))!.status]).toEqual([1, 'held', 'queued']);
+  await settled();
+  expect([(await findBooking(waiting.id))!.status, (await findBooking(later.id))!.status]).toEqual(['held', 'queued']);
   await run("UPDATE {bk_bookings} SET expires_at = '2020-01-01' WHERE id = ?", waiting.id);
-  expect([await expireBookings(), await offerPlaces(), (await findBooking(later.id))!.status]).toEqual([1, 1, 'held']);
+  expect(await expireBookings()).toBe(1);
+  await settled();
+  expect((await findBooking(later.id))!.status).toBe('held');
 });
 it('keeps bookings when the rhythm of an event changes', async () => {
   const post = await entry('event', { bk_day: DAY, bk_from: '18:00', bk_to: '20:00', bk_signup: true, bk_repeat: 'week', bk_count: 3 });

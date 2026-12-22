@@ -83,7 +83,16 @@ export function readHours(text: string): Hours {
   return hours;
 }
 const clock = (value: number): string => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
-export const hoursText = (hours: Hours): string => Object.entries(hours).filter(([, spans]) => spans.length).map(([day, spans]) => `${NAMES[Number(day) - 1]} ${spans.map(([from, to]) => `${clock(from)}-${clock(to)}`).join(', ')}`).join('\n');
+/** Hours as text, with days that are the same put together. */
+export function hoursText(hours: Hours): string {
+  const lines: { from: number; to: number; text: string }[] = [];
+  for (let day = 1; day <= 7; day++) {
+    const text = (hours[day] ?? []).map(([from, to]) => `${clock(from)}-${clock(to)}`).join(', ');
+    const last = lines.at(-1);
+    if (text && last?.text === text && last.to === day - 1) last.to = day; else if (text) lines.push({ from: day, to: day, text });
+  }
+  return lines.map(({ from, to, text }) => `${NAMES[from - 1]}${to > from ? `-${NAMES[to - 1]}` : ''} ${text}`).join('\n');
+}
 /** Reads days and ranges of days off, one in a line. */
 export function readDays(text: string): string[] {
   return [...new Set(text.split(/[\n,;]+/).map((one) => one.trim()).filter(Boolean).flatMap((one) => {
