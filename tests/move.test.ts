@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { convert, type Context } from '../plugins/import-wordpress/convert.ts';
-import { readContactForm, readWpForm } from '../plugins/import-wordpress/forms.ts';
+import { readContactForm, readWpForms } from '../plugins/import-wordpress/forms.ts';
 import { byOldNumber, importFile, oldPath, seoFields, variables } from '../plugins/import-wordpress/import.ts';
 import { flowAround, renderBlock } from '../src/core/blocks.ts';
 import { all, get, run as query } from '../src/core/db.ts';
@@ -13,7 +13,7 @@ import { field, findPost, permalink, savePost, saveTerm, setMeta, type Post } fr
 import { pluginSettings } from '../src/core/plugins.ts';
 import { findRedirect, saveRedirect } from '../src/core/redirects.ts';
 import type { User } from '../src/core/users.ts';
-import { cleanHtml } from '../src/core/util.ts';
+import { cleanHtml, slugify } from '../src/core/util.ts';
 import { account, freshSite } from './setup.ts';
 
 let admin: User;
@@ -180,26 +180,27 @@ describe('elements that used to be lost', () => {
       ['Text\n\n[contact-form-7 id="7" title="x"]', `<p>Text</p>${block('form', { form: 'ask' })}`],
       ['<!-- wp:contact-form-7/contact-form-selector {"id":9} --><div class="wp-block-contact-form-7-contact-form-selector">[contact-form-7 id="9" title="Ask"]</div>', block('form', { form: 'ask' })],
       ['<!-- wp:wpforms/form-selector {"formId":"7"} /-->', block('form', { form: 'ask' })],
+      ['Before <img src="/1.jpg" alt=""> middle <a href="/x/"><img src="/2.jpg" alt=""><img src="/3.jpg" alt=""></a> after', '<p>Before</p>' + ['1', '2', '3'].map((n) => { const picture = `<img src="/${n}.jpg" alt="" loading="lazy">`; return `${n === '2' ? '<p>middle</p>' : ''}<figure class="block-image">${n === '1' ? picture : `<a href="/x/">${picture}</a>`}<figcaption></figcaption></figure>`; }).join('') + '<p>after</p>'],
       ['<img class="alignright" src="/c.jpg" alt="C" width="300">Words <img class="wp-smiley" src="/s.png" alt=":)">', '<figure class="block-image is-medium wrap-right"><img src="/c.jpg" alt="C" loading="lazy"><figcaption></figcaption></figure><p>Words <img src="/s.png" alt=":)" loading="lazy"></p>'],
     ];
     for (const [source, result] of cases) expect(convert(source, context).replace(/\n/g, '')).toBe(result);
     expect(missing).not.toHaveBeenCalled();
   });
   it('reads forms of Contact Form 7 and WPForms', () => {
-    const form = readContactForm('Ask', '<label> Your name (required)\n [text* your-name autocomplete:name] </label>\n\n<label>E-mail: [email* your-email]</label>\n<p>Topic<br />\n[select topic include_blank "Sales|a@b.pl" "Help"]</p>\n[radio size default:1 "S" "M"]\n[checkbox extras "A" "B"]\n[textarea your-message placeholder "Tell us"]\n[acceptance terms] I agree to <a href="/p/">rules</a>. [/acceptance]\nYour CV [file cv limit:2mb]\n[quiz q "1+1|2"]\n[submit "Send it"]', 'a:2:{s:9:"recipient";s:13:"box@old.pl.eu";s:4:"body";s:1:"x";}');
+    const form = readContactForm('Ask', '<label> Your name (required)\n [text* your-name autocomplete:name] </label>\n\n<label>E-mail: [email* your-email]</label>\n<p>Topic<br />\n[select topic include_blank "Sales|a@b.pl" "Help"]</p>\n[radio size default:1 "S" "M"]\n[checkbox* extras "A" "B"]\n[textarea your-message placeholder "Tell us"]\n[acceptance terms] I agree to <a href="/p/">rules</a>. [/acceptance]\nYour CV [file cv limit:2mb]\n[quiz q "1+1|2"]\n[submit "Send it"]', 'a:2:{s:9:"recipient";s:13:"box@old.pl.eu";s:4:"body";s:1:"x";}');
     expect(form).toEqual({
       title: 'Ask', recipient: 'box@old.pl.eu', button: 'Send it', lost: ['Your CV [file]'],
       inputs: [
         { label: 'Your name', type: 'text', required: true, options: '' }, { label: 'E-mail', type: 'email', required: true, options: '' }, { label: 'Topic', type: 'select', required: false, options: 'Sales\nHelp' },
-        { label: 'Size', type: 'select', required: false, options: 'S\nM' }, { label: 'Extras: A', type: 'checkbox', required: false, options: '' }, { label: 'Extras: B', type: 'checkbox', required: false, options: '' },
+        { label: 'Size', type: 'select', required: false, options: 'S\nM' }, { label: 'Extras', type: 'checkboxes', required: true, options: 'A\nB' },
         { label: 'Tell us', type: 'textarea', required: false, options: '' }, { label: 'I agree to rules.', type: 'checkbox', required: true, options: '' },
       ],
     });
     expect(readContactForm('A', '[text x]', 's:9:"recipient";s:19:"[_site_admin_email]";').recipient).toBe('');
-    expect(readWpForm('W', JSON.stringify({ fields: { 0: { type: 'name', label: 'Name', required: '1' }, 1: { type: 'radio', label: 'Pick', choices: { 1: { label: 'a' }, 2: { label: 'b' } } }, 2: { type: 'file-upload', label: 'CV' } }, settings: { form_title: 'Quote', submit_text: 'Go', notifications: { 1: { email: '{admin_email}' } } } }))).toEqual({
+    expect(readWpForms(JSON.stringify([{ id: 5, fields: { 0: { type: 'name', label: 'Name', required: '1' }, 1: { type: 'radio', label: 'Pick', choices: { 1: { label: 'a' }, 2: { label: 'b' } } }, 2: { type: 'file-upload', label: 'CV' } }, settings: { form_title: 'Quote', submit_text: 'Go', notifications: { 1: { email: '{admin_email}' } } } }]))).toEqual([{ id: '5', form: {
       title: 'Quote', recipient: '', button: 'Go', lost: ['CV [file-upload]'], inputs: [{ label: 'Name', type: 'text', required: true, options: '' }, { label: 'Pick', type: 'select', required: false, options: 'a\nb' }],
-    });
-    expect(readWpForm('W', 'no')).toBeNull();
+    } }]);
+    for (const bad of ['no', '{}', '[1]']) expect(() => readWpForms(bad)).toThrow();
   });
   it('come with the entries that use them, once', async () => {
     const xml = file(item(7, 'wpcf7_contact_form', { title: 'Kontakt' }, meta({ _form: '<label>Name [text* n]</label>[submit "Go"]', _mail: '', _hash: 'abcdef1234567' })) + item(8, 'page', { 'content:encoded': '[contact-form-7 id="abcdef1" title="Kontakt"]' }) + item(9, 'page', { 'content:encoded': '[contact-form-7 id="7"]' }));
@@ -210,6 +211,19 @@ describe('elements that used to be lost', () => {
     expect(await run(xml)).toMatchObject({ forms: 0 });
     expect(pluginSettings('forms').forms).toHaveLength(2);
   });
+});
+
+it('takes WPForms from their own file, also after the pages', async () => {
+  const xml = file(item(1, 'page', { 'content:encoded': 'a\n\n[wpforms id="5"]' }) + item(2, 'page', { 'content:encoded': '<!-- wp:wpforms/form-selector {"formId":"5"} /-->' }));
+  expect((await run(xml)).review.join()).toContain('[wpforms]');
+  const title = 'x'.repeat(200);
+  const wpforms = JSON.stringify([5, 6].map((id) => ({ id, fields: { 1: { type: 'text', label: 'Name' } }, settings: { form_title: title } })));
+  expect(await run(xml, { wpforms })).toMatchObject({ forms: 2, pages: 0, problems: [] });
+  const slugs = (pluginSettings('forms').forms as { slug: string }[]).slice(1).map((form) => form.slug);
+  expect(new Set(slugs.map(slugify)).size).toBe(2);
+  for (const row of await all("SELECT content FROM {posts} WHERE type = 'page'")) expect(row.content).toContain(`data-block="form" data-attrs="{&quot;form&quot;:&quot;${slugs[0]}&quot;}"`);
+  expect(await run(xml, { wpforms })).toMatchObject({ forms: 0 });
+  expect(pluginSettings('forms').forms).toHaveLength(3);
 });
 
 describe('new blocks', () => {

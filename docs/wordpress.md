@@ -5,8 +5,9 @@ Pressa reads the export file of WordPress. The old site stays as it is, so you c
 1. On the old site choose **Tools, Export, All content** and download the file.
 2. In Pressa switch on the plugin **Import z WordPressa** and open the **Import** screen.
 3. Switch on the plugin **Formularze** when the old site had forms.
-4. Upload the file. Leave the download of files on while the old site still works.
-5. Read the report below the form, check who gets the forms, assign the menus to places in the theme and look through the pages.
+4. When the old site had WPForms, export its forms there with **WPForms, Tools, Export** and choose that file as well. WordPress leaves them out of its own export, unlike forms of Contact Form 7. You can also add them later with the same export file.
+5. Upload the file. Leave the download of files on while the old site still works.
+6. Read the report below the form, check who gets the forms, assign the menus to places in the theme and look through the pages.
 
 ## What is moved
 
@@ -14,7 +15,7 @@ Pressa reads the export file of WordPress. The old site stays as it is, so you c
 | --- | --- |
 | Posts and pages | the same, with dates, passwords, parents and order |
 | Block editor and classic editor | blocks you can edit: columns, galleries, covers, buttons, tables, films, sound, social profiles, captions, pictures with text around them |
-| Contact Form 7, WPForms | forms of the **Formularze** plugin, in the same places. Several answers to one question become separate boxes to tick; files to upload are listed in the report |
+| Contact Form 7, WPForms | forms of the **Formularze** plugin, in the same places. Files to upload have no counterpart and are listed in the report |
 | Categories, tags and custom taxonomies | the same, with their tree |
 | Menus | menus of the same names, with nesting |
 | Authors | accounts with the Author role when you ask for them, otherwise your account |

@@ -29,18 +29,22 @@ export function readContactForm(title: string, template: string, mail: string): 
     const type = TYPES[kind];
     if (!type) { form.lost.push(`${label} [${kind}]`); continue; }
     if (kind === 'acceptance') form.inputs.push({ label: tidy(body) || label, type, required: !/\boptional\b/.test(data), options: '' });
-    else if (kind === 'checkbox' && values.length > 1) for (const value of values.slice(0, 12)) form.inputs.push({ label: `${label}: ${value}`, type, required: false, options: '' });
+    else if (kind === 'checkbox' && values.length > 1) form.inputs.push({ label, type: 'checkboxes', required: !!star, options: values.join('\n') });
     else form.inputs.push({ label: kind === 'checkbox' && values[0] ? values[0] : label, type, required: !!star, options: type === 'select' ? values.join('\n') : '' });
   }
   return form;
 }
 
-/** Reads a form made with WPForms, which keeps it as JSON. */
-export function readWpForm(title: string, source: string): OldForm | null {
-  let data: any;
-  try { data = JSON.parse(source); } catch { return null; }
+/** Reads the file WPForms exports: a list of forms, each with the number short codes use. */
+export function readWpForms(source: string): { id: string; form: OldForm }[] {
+  let list: unknown;
+  try { list = JSON.parse(source.replace(/^\uFEFF/, '')); } catch { list = null; }
+  if (!Array.isArray(list) || !list.every((item) => item && typeof item === 'object' && 'fields' in item)) throw new Error('To nie jest plik eksportu WPForms.');
+  return list.map((item) => ({ id: String(item.id ?? ''), form: readWpForm(item) }));
+}
+export function readWpForm(data: any): OldForm {
   const types: Record<string, string> = { ...TYPES, name: 'text', phone: 'tel', 'date-time': 'date', 'number-slider': 'number', 'gdpr-checkbox': 'checkbox' };
-  const form: OldForm = { title: plain(String(data?.settings?.form_title ?? '')) || title, recipient: '', button: plain(String(data?.settings?.submit_text ?? '')), inputs: [], lost: [] };
+  const form: OldForm = { title: plain(String(data?.settings?.form_title ?? '')) || 'WPForms', recipient: '', button: plain(String(data?.settings?.submit_text ?? '')), inputs: [], lost: [] };
   const recipient = String((Object.values(data?.settings?.notifications ?? {})[0] as any)?.email ?? '').trim();
   if (/^[^\s@<>,;{}]+@[^\s@<>,;{}]+\.[^\s@<>,;{}]+$/.test(recipient)) form.recipient = recipient;
   for (const field of Object.values(data?.fields ?? {}) as any[]) {
@@ -50,7 +54,7 @@ export function readWpForm(title: string, source: string): OldForm | null {
     if (!type) { form.lost.push(`${label} [${field?.type}]`); continue; }
     const choices = Object.values(field.choices ?? {}).map((choice: any) => plain(String(choice?.label ?? ''))).filter(Boolean);
     const required = field.required === '1' || field.required === true;
-    if (type === 'checkbox' && choices.length > 1) for (const choice of choices.slice(0, 12)) form.inputs.push({ label: `${label}: ${choice}`, type, required: false, options: '' });
+    if (type === 'checkbox' && choices.length > 1) form.inputs.push({ label, type: 'checkboxes', required, options: choices.join('\n') });
     else form.inputs.push({ label: type === 'checkbox' && choices[0] ? choices[0] : label, type, required, options: type === 'select' ? choices.join('\n') : '' });
   }
   return form;

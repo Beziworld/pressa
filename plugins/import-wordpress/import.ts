@@ -12,13 +12,13 @@ import { field, findPost, findTerm, permalink, savePost, saveTerm, termLink, typ
 import { cleanPath, followMoves } from '@/core/redirects';
 import { contentType, taxonomy } from '@/core/types';
 import { splitPath, t, withLanguage } from '@/core/i18n';
-import { siteAddress } from '@/core/options';
+import { loadOptions, siteAddress } from '@/core/options';
 import { isActive, pluginSettings, savePluginSettings } from '@/core/plugins';
 import { resolve } from '@/core/query';
 import { saveUser } from '@/core/users';
 import { plain, slugify } from '@/core/util';
-import { convert, type Picture } from './convert';
-import { readContactForm, readWpForm, type OldForm } from './forms';
+import { convert, placeForms, type Picture } from './convert';
+import { readContactForm, readWpForms, type OldForm } from './forms';
 
 /** `waiting` counts files left for the next run, and `review` tells what a person should look at. */
 export interface Report { posts: number; pages: number; terms: number; comments: number; files: number; authors: number; forms: number; menus: number; redirects: number; skipped: number; waiting: number; problems: string[]; review: string[] }
@@ -72,7 +72,7 @@ async function download(source: string, limit: number, signal: AbortSignal): Pro
 }
 
 /** What an export file may carry besides the entries, and how far a move has got. */
-export interface Options { files: boolean; authors: boolean; /** Milliseconds for downloads in one go; a hosting cuts longer requests off. */ budget?: number }
+export interface Options { files: boolean; authors: boolean; /** Content of the file WPForms exports, because WordPress leaves its forms out. */ wpforms?: string; /** Milliseconds for downloads in one go; a hosting cuts longer requests off. */ budget?: number }
 const PATH = /^https?:\/\/[^/]+/i;
 /** Path of an address of the old site without its folder, or null for an address elsewhere. */
 export function oldPath(address: string, roots: string[]): string | null {
@@ -116,6 +116,7 @@ export async function importFile(xml: string, author: number, options: Options):
   if (/<!DOCTYPE|<!ENTITY/i.test(xml.slice(0, 2000))) throw new Error('Plik zawiera niedozwolone deklaracje.');
   const channel = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', parseTagValue: false }).parse(xml)?.rss?.channel;
   if (!channel?.item && !channel?.['wp:category']) throw new Error('To nie jest plik eksportu WordPressa.');
+  const wpforms = options.wpforms ? readWpForms(options.wpforms) : [];
   const report: Report = { posts: 0, pages: 0, terms: 0, comments: 0, files: 0, authors: 0, forms: 0, menus: 0, redirects: 0, skipped: 0, waiting: 0, problems: [], review: [] };
   const problem = (label: string, error: unknown): void => { if (report.problems.length < 30) report.problems.push(`${label}: ${t((error as Error).message)}`); };
   const roots = [...new Set([channel['wp:base_blog_url'], channel['wp:base_site_url'], channel.link].map((address) => text(address).replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '')).filter(Boolean))];
@@ -211,14 +212,20 @@ export async function importFile(xml: string, author: number, options: Options):
 
   const forms = new Map<string, string>();
   const rough: string[] = [];
-  for (const item of items.filter((entry) => ['wpcf7_contact_form', 'wpforms'].includes(kind(entry)) && text(entry['wp:status']) === 'publish')) {
-    const data = metaOf(item);
-    const label = plain(text(item.title)) || 'Formularz';
-    const old = kind(item) === 'wpforms' ? readWpForm(label, text(item['content:encoded'])) : readContactForm(label, data.get('_form') ?? '', data.get('_mail') ?? '');
-    if (!old?.inputs.length) { problem(label, new Error('formularz nie ma pól, które potrafimy odczytać')); continue; }
-    const { slug, made } = await keepForm(text(item.guid) || `${kind(item)}:${text(item['wp:post_id'])}`, old);
-    if (made) { report.forms++; rough.push(...old.lost.map((line) => `${label}: ${line}`)); }
-    for (const key of [text(item['wp:post_id']), (data.get('_hash') ?? '').slice(0, 7), `title:${label}`]) if (key) forms.set(key, slug);
+  const old: { source: string; keys: string[]; form: OldForm }[] = [
+    ...items.filter((entry) => kind(entry) === 'wpcf7_contact_form' && text(entry['wp:status']) === 'publish').map((item) => {
+      const data = metaOf(item);
+      const label = plain(text(item.title)) || 'Formularz';
+      const number = text(item['wp:post_id']);
+      return { source: text(item.guid) || `contact-form-7:${number}`, keys: [number, (data.get('_hash') ?? '').slice(0, 7), `title:${label}`], form: readContactForm(label, data.get('_form') ?? '', data.get('_mail') ?? '') };
+    }),
+    ...wpforms.map(({ id, form }) => ({ source: `wpforms:${roots[0] ?? ''}:${id}`, keys: [id], form })),
+  ];
+  for (const { source, keys, form } of old) {
+    if (!form.inputs.length) { problem(form.title, new Error('formularz nie ma pól, które potrafimy odczytać')); continue; }
+    const { slug, made } = await keepForm(source, form);
+    if (made) { report.forms++; rough.push(...form.lost.map((line) => `${form.title}: ${line}`)); }
+    for (const key of keys) if (key) forms.set(key, slug);
   }
   if (report.forms && !isActive('forms')) report.review.push(t('Włącz wtyczkę Formularze, aby przeniesione formularze pojawiły się na stronach.'));
   if (rough.length) report.review.push(t('Pola formularzy bez odpowiednika: {list}.', { list: rough.slice(0, 20).join(', ') }));
@@ -293,11 +300,12 @@ export async function importFile(xml: string, author: number, options: Options):
     const parent = imported.get(text(item['wp:post_parent']));
     if (parent) await savePost({ parent_id: parent }, id, author).catch((error) => problem(plain(text(item.title)), error));
   }
-  // Pictures that came only now are put into entries that were waiting for them.
-  if (media.size) for (const { item, id } of entries.filter((entry) => !pending.has(entry.id))) {
+  // Pictures and forms that came only now are put into entries that were waiting for them.
+  const formOf = (id: string): string | undefined => forms.get(id) ?? forms.get(id.slice(0, 7));
+  if (media.size || forms.size) for (const { item, id } of entries.filter((entry) => !pending.has(entry.id))) {
     const post = await findPost(id);
     const cover = media.get(metaOf(item).get('_thumbnail_id') ?? '')?.id;
-    const content = post ? withMedia(post.content) : '';
+    const content = post ? placeForms(withMedia(post.content), formOf) : '';
     if (post && (content !== post.content || (cover && !post.featured_id))) await savePost({ content, featured_id: post.featured_id ?? cover ?? null }, id, author).catch((error) => problem(post.title, error));
   }
 
@@ -356,14 +364,15 @@ export async function byOldNumber(number: string): Promise<string | null> {
   return post ? permalink(post) : null;
 }
 /** Adds a form to those of the forms plugin, once for every form of the old site. */
-async function keepForm(source: string, form: OldForm): Promise<{ slug: string; made: boolean }> {
+const keepForm = (source: string, form: OldForm): Promise<{ slug: string; made: boolean }> => transaction(async () => {
   const ref = source.slice(-190);
   const earlier = await get("SELECT data FROM {plugin_records} WHERE plugin = 'import-wordpress' AND kind = 'form' AND ref = ?", ref);
   const settings = pluginSettings('forms');
   const present = (settings.forms as { title: string; slug: string }[]).map((item) => slugify(item.slug || item.title));
   const known = json<string>(earlier?.data, '');
   if (known && present.includes(known)) return { slug: known, made: false };
-  const base = slugify(form.title) || 'formularz';
+  // Room is left for the number, because identifiers have a greatest length.
+  const base = slugify(form.title).slice(0, 160).replace(/-+$/, '') || 'formularz';
   let slug = base;
   for (let suffix = 2; present.includes(slug); suffix++) slug = `${base}-${suffix}`;
   const { lost: _, ...values } = form;
@@ -371,7 +380,7 @@ async function keepForm(source: string, form: OldForm): Promise<{ slug: string; 
   if (earlier) await run("DELETE FROM {plugin_records} WHERE plugin = 'import-wordpress' AND kind = 'form' AND ref = ?", ref);
   await insert('plugin_records', { plugin: 'import-wordpress', kind: 'form', ref, data: JSON.stringify(slug), created_at: now() });
   return { slug, made: true };
-}
+}).catch(async (error) => { await loadOptions(); throw error; });
 /** Records WordPress keeps for itself. */
 const INTERNAL = /^(revision|custom_css|customize_changeset|oembed_cache|user_request|wp_|acf-|elementor_|e-|jp_|amp_)/;
 

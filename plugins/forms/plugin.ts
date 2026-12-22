@@ -28,8 +28,8 @@ export default {
       { name: 'thanks', label: 'Komunikat po wysłaniu', type: 'textarea', get default() { return t(THANKS); } },
       { name: 'inputs', label: 'Pola formularza', type: 'repeater', button: 'Dodaj pole', fields: [
         { name: 'label', label: 'Etykieta', type: 'text', required: true },
-        { name: 'type', label: 'Rodzaj', type: 'select', required: true, default: 'text', options: { text: 'Krótki tekst', textarea: 'Dłuższy tekst', email: 'E-mail', tel: 'Telefon', number: 'Liczba', date: 'Data', select: 'Lista wyboru', checkbox: 'Zgoda (pole do zaznaczenia)' } },
-        { name: 'required', label: 'Wymagane', type: 'toggle' }, { name: 'options', label: 'Opcje', type: 'textarea', help: 'Jedna w wierszu.', when: { field: 'type', is: ['select'] } },
+        { name: 'type', label: 'Rodzaj', type: 'select', required: true, default: 'text', options: { text: 'Krótki tekst', textarea: 'Dłuższy tekst', email: 'E-mail', tel: 'Telefon', number: 'Liczba', date: 'Data', select: 'Lista wyboru', checkboxes: 'Wybór kilku opcji', checkbox: 'Zgoda (pole do zaznaczenia)' } },
+        { name: 'required', label: 'Wymagane', type: 'toggle' }, { name: 'options', label: 'Opcje', type: 'textarea', help: 'Jedna w wierszu.', when: { field: 'type', is: ['select', 'checkboxes'] } },
       ] },
     ] },
     { name: 'keep_days', label: 'Usuwaj zgłoszenia po (dni)', type: 'number', default: 365, min: 1, max: 3650 },
@@ -49,6 +49,7 @@ export default {
         const attributes = `id="${id}-${index}" name="f${index}"${input.required ? ' required' : ''}`;
         const label = `${say(input.label)}${input.required ? '' : ` <small>(${say('opcjonalnie')})</small>`}`;
         if (input.type === 'checkbox') return `<p class="form-check"><input type="checkbox" value="Tak" ${attributes}><label for="${id}-${index}">${label}</label></p>`;
+        if (input.type === 'checkboxes') return `<fieldset class="form-choices"><legend>${label}</legend>${lines(input.options).map((line, at) => `<p class="form-check"><input type="checkbox" id="${id}-${index}-${at}" name="f${index}" value="${escapeHtml(line)}"><label for="${id}-${index}-${at}">${say(line)}</label></p>`).join('')}</fieldset>`;
         const control = input.type === 'textarea' ? `<textarea rows="6" maxlength="10000" ${attributes}></textarea>`
           : input.type === 'select' ? `<select ${attributes}><option value="">${say('Wybierz')}</option>${lines(input.options).map((line) => `<option value="${escapeHtml(line)}">${say(line)}</option>`).join('')}</select>`
             : `<input type="${escapeHtml(input.type)}" maxlength="500" ${attributes}${input.type === 'email' ? ' autocomplete="email"' : input.type === 'tel' ? ' autocomplete="tel"' : ''}>`;
@@ -70,7 +71,7 @@ export default {
       if (!form) return finish('error');
       const verdict = judge('form', read);
       if (verdict !== 'human') return finish(verdict === 'bot' ? 'ok' : 'error');
-      const values = form.inputs.map((input, index) => ({ label: input.label, value: read(`f${index}`).slice(0, input.type === 'textarea' ? 10_000 : 500) }));
+      const values = form.inputs.map((input, index) => ({ label: input.label, value: input.type === 'checkboxes' ? lines(input.options).filter((line) => data.getAll(`f${index}`).includes(line)).join(', ') : read(`f${index}`).slice(0, input.type === 'textarea' ? 10_000 : 500) }));
       const invalid = form.inputs.some((input, index) => {
         const { value } = values[index];
         return value ? (input.type === 'email' && !EMAIL.test(value)) || (input.type === 'select' && !lines(input.options).includes(value)) : input.required;

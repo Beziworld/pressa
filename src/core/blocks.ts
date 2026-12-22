@@ -76,13 +76,26 @@ const BUILTIN: Block[] = [
     name: 'pages', label: 'Lista stron', icon: 'tree', category: 'dynamic', description: 'Odnośniki do stron, także podrzędnych.', keywords: 'mapa podstrony spis',
     fields: [{ name: 'scope', label: 'Zakres', type: 'select', required: true, default: 'all', options: { all: 'Wszystkie strony', children: 'Podstrony tej strony' } }],
     render: async ({ scope }, post) => {
-      const { posts } = await queryPosts({ type: 'page', perPage: 500, order: 'position' });
-      const known = new Set(posts.map((item) => item.id));
-      const branch = async (parent: number | null, depth = 0): Promise<string> => {
-        const items = posts.filter((item) => (parent === null ? !item.parent_id || !known.has(item.parent_id) : item.parent_id === parent));
+      const below = new Map<number, Post[]>();
+      const add = (parent: number, item: Post): void => void below.set(parent, [...(below.get(parent) ?? []), item]);
+      if (scope === 'children') {
+        // Level after level, so that a large site does not hide the pages below this one.
+        let level = post ? [post.id] : [];
+        for (let depth = 0; level.length && depth < 10; depth++) {
+          const next: number[] = [];
+          for (const parent of level.slice(0, 100)) for (const item of (await queryPosts({ type: 'page', parent, perPage: 200, order: 'position' })).posts) { add(parent, item); next.push(item.id); }
+          level = next;
+        }
+      } else {
+        const { posts } = await queryPosts({ type: 'page', perPage: 500, order: 'position' });
+        const known = new Set(posts.map((item) => item.id));
+        for (const item of posts) add(item.parent_id && known.has(item.parent_id) ? item.parent_id : 0, item);
+      }
+      const branch = async (parent: number, depth = 0): Promise<string> => {
+        const items = below.get(parent) ?? [];
         return items.length && depth < 10 ? `<ul>${(await Promise.all(items.map(async (item) => `<li><a href="${escapeHtml(await permalink(item))}"${item.id === post?.id ? ' aria-current="page"' : ''}>${escapeHtml(item.title)}</a>${await branch(item.id, depth + 1)}</li>`))).join('')}</ul>` : '';
       };
-      const html = await branch(scope === 'children' ? (post?.id ?? -1) : null);
+      const html = await branch(scope === 'children' ? (post?.id ?? -1) : 0);
       return html && `<div class="block-list">${html}</div>`;
     },
   },

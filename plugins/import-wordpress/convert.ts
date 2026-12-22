@@ -128,10 +128,23 @@ function convertTag(tag: Tag, context: Context): string {
   }
   if (tag.name === 'p' && every(tag, 'img').some((item) => !small(item))) {
     // A picture is a block of its own here, so it leaves the paragraph it was typed into.
-    const pictures = tag.children.filter(isTag).filter((item) => (item.name === 'img' && !small(item)) || (item.name === 'a' && every(item, 'img').some((inner) => !small(inner)) && !DomUtils.textContent(item).trim()));
-    if (pictures.length) {
-      const rest = convertAll(tag.children.filter((item) => !pictures.includes(item as Tag)), context).replace(/^(\s|<br>)+|(\s|<br>)+$/g, '');
-      return pictures.map((item) => { const picture = item.name === 'img' ? item : every(item, 'img')[0]; const inner = image(picture); return write('figure', { class: looks(picture, 'block-image') }, (item.name === 'a' && item.attribs.href ? write('a', { href: item.attribs.href }, inner) : inner) + write('figcaption', {})); }).join('') + (rest ? write('p', { class: looks(tag) }, rest) : '');
+    const loose = (item: Child): boolean => isTag(item) && ((item.name === 'img' && !small(item)) || (item.name === 'a' && every(item, 'img').some((inner) => !small(inner)) && !DomUtils.textContent(item).trim()));
+    if (tag.children.some(loose)) {
+      let html = '';
+      let run: Child[] = [];
+      const flush = (): void => {
+        const words = convertAll(run, context).replace(/^(\s|<br>)+|(\s|<br>)+$/g, '');
+        if (words) html += write('p', { class: looks(tag) }, words);
+        run = [];
+      };
+      for (const item of tag.children) {
+        if (!loose(item)) { run.push(item); continue; }
+        flush();
+        const link = (item as Tag).name === 'a' ? (item as Tag).attribs.href : undefined;
+        for (const picture of link !== undefined || (item as Tag).name === 'a' ? every(item as Tag, 'img') : [item as Tag]) html += write('figure', { class: looks(picture, 'block-image') }, (link ? write('a', { href: link }, image(picture)) : image(picture)) + write('figcaption', {}));
+      }
+      flush();
+      return html;
     }
   }
   if (/^wp-block-(contact-form-7|wpforms)/.test(tag.attribs.class ?? '')) return inside();
@@ -156,7 +169,7 @@ function instruction(name: string, data: Record<string, any>, context: Context):
   if (name === 'page-list') return dynamic('pages', { scope: 'all' });
   if (name === 'archives' || name === 'calendar') return dynamic('archives', {});
   if (name === 'latest-comments') return dynamic('comments', { count: Math.max(1, Math.min(20, Number(data.commentsToShow) || 5)) });
-  if (name.startsWith('wpforms/')) { const form = context.form?.(String(data.formId ?? ''), ''); if (form) return dynamic('form', { form }); }
+  if (name.startsWith('wpforms/')) { const form = context.form?.(String(data.formId ?? ''), ''); if (form) return dynamic('form', { form }); context.missing('[wpforms]'); return dynamic('shortcode', { code: `[wpforms id="${String(data.formId ?? '').replace(/\W/g, '')}"]` }); }
   if (!['more', 'nextpage', 'spacer', 'separator', 'site-title', 'page-break', 'group', 'column', 'columns'].includes(name)) context.missing(`wp:${name}`);
   return '';
 }
@@ -208,4 +221,10 @@ export function convert(source: string, context: Context = NOBODY): string {
   for (const [, name] of html.replace(/<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>/g, '').matchAll(/\[([a-z][\w-]{2,40})(?:\s[^\]]*=[^\]]*)?\]/gi)) context.missing(`[${name}]`);
   return html.trim();
 }
+/** Puts forms into a text brought before they were known. */
+export const placeForms = (html: string, form: (id: string) => string | undefined): string =>
+  html.replace(/<div class="block-dynamic" data-block="shortcode" data-attrs="\{&quot;code&quot;:&quot;\[(?:contact-form-7|wpforms)\b([^\]]*)\]&quot;\}"><\/div>|<p>\s*\[(?:contact-form-7|wpforms)\b([^\]]*)\]\s*<\/p>/g, (whole, first?: string, second?: string) => {
+    const slug = form(/\bid=(?:\\|&quot;|")*(\w+)/.exec(first ?? second ?? '')?.[1] ?? '');
+    return slug ? dynamic('form', { form: slug }) : whole;
+  });
 const parse = (data?: string): Record<string, any> => { try { return data ? JSON.parse(data) : {}; } catch { return {}; } };
