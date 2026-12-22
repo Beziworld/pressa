@@ -1,4 +1,5 @@
 ---
+import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { canEdit } from '@/core/access';
@@ -30,8 +31,7 @@ const fields: Field[] = [...groups.flatMap((group) => group.fields), ...postBoxe
 const result = list.length > 1 ? await compareVersions(post, from, to, fields) : null;
 const label = (item: (typeof list)[number]) => `${item.current ? `${t('Obecna')}: ` : ''}${formatDate(item.at, { dateStyle: 'medium', timeStyle: 'short' })}${item.author ? `, ${item.author}` : ''}`;
 ---
-<Layout title={t('Wersje: {title}', { title: post.title || t('(bez tytułu)') })} notice={notice}>
-  <p><a href={back}>{t('Wróć do edycji')}</a></p>
+<Layout title={t('Wersje: {title}', { title: post.title || t('(bez tytułu)') })} notice={notice} back={{ label: t('Wróć do edycji'), url: back }}>
   {result ? (
     <div class="versions">
       <form class="inline versions-pick">
@@ -43,5 +43,5 @@ const label = (item: (typeof list)[number]) => `${item.current ? `${t('Obecna')}
       <section class="panel"><h2>{t('Treść')}</h2>{result.changes ? <><p class="muted">{t('Dodany tekst jest podkreślony, a usunięty przekreślony.')}</p><div class="diff" set:html={result.html} /></> : <p>{t('Treść jest taka sama.')}</p>}</section>
       {from > 0 && <form method="post"><input type="hidden" name="revision" value={from} /><button name="_action" value="restore" data-confirm-text={t('Przywrócić tekst i pola z wersji „Od”? Obecna treść zostanie w historii.')}>{t('Przywróć wersję „Od”')}</button></form>}
     </div>
-  ) : <div class="panel empty">{t('Ta treść ma na razie jedną wersję.')}</div>}
+  ) : <Empty icon="clock" text={t('Ta treść ma na razie jedną wersję.')} />}
 </Layout>

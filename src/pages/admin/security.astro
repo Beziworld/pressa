@@ -54,7 +54,7 @@ const keys = !codes && mayConnect(user) && !isRequired(user) ? await listTokens(
 const day = (value: string) => formatDate(value, { dateStyle: 'medium' });
 const left = active ? await codesLeft(user.id) : 0;
 ---
-<Layout title={t('Bezpieczeństwo konta')} notice={notice}>
+<Layout title={t('Bezpieczeństwo konta')} notice={notice} back={{ label: t('Twój profil'), url: `/admin/users/${user.id}` }}>
   {isRequired(user) && !codes && <p class="notice error">{t('Twoja rola wymaga 2FA. Włącz je, aby przejść do panelu.')}</p>}
   {codes ? (
     <section class="panel">
@@ -77,7 +77,7 @@ const left = active ? await codesLeft(user.id) : 0;
   ) : (
     <form method="post" class="panel">
       <div class="panel-head"><h2>{t('Logowanie dwuskładnikowe (2FA)')}</h2><span class="status ok">{t('Włączone')}</span></div>
-      <p style="margin-bottom:18px">{t('Niewykorzystane kody zapasowe:')} <strong>{left}</strong> z 10.</p>
+      <p>{t('Niewykorzystane kody zapasowe:')} <strong>{left}</strong> z 10.</p>
       <div class="fields rows">
         <div><label class="label" for="password">{t('Hasło')}</label><input id="password" type="password" name="password" autocomplete="current-password" required /></div>
         <div><label class="label" for="code">{t('Kod z aplikacji lub zapasowy')}</label><input id="code" name="code" autocomplete="one-time-code" maxlength="20" required /></div>
@@ -86,17 +86,17 @@ const left = active ? await codesLeft(user.id) : 0;
     </form>
   )}
   {sessions.length > 0 && (
-    <section class="panel" style="margin-top:16px">
+    <section class="panel">
       <div class="panel-head"><h2>{t('Zalogowane urządzenia')}</h2>{sessions.length > 1 && <form method="post"><button name="_action" value="end-others" data-confirm-text={t('Wylogować wszystkie inne urządzenia?')}>{t('Wyloguj pozostałe')}</button></form>}</div>
       <ul class="plain-list">{sessions.map((item) => <li><span>{device(item.agent)}<br /><small>{t('{address}, od {date}', { address: item.address, date: formatDate(item.created_at, { dateStyle: 'medium', timeStyle: 'short' }) })}</small></span>{item.current ? <span class="status ok">{t('To urządzenie')}</span> : <form method="post"><input type="hidden" name="id" value={item.id} /><button class="plain" name="_action" value="end-session" aria-label={t('Wyloguj: {value}', { value: device(item.agent) })}>{t('Wyloguj')}</button></form>}</li>)}</ul>
     </section>
   )}
   {keys && (
-    <section class="panel" style="margin-top:16px" id="api">
+    <section class="panel" id="api">
       <h2>{t('Klucze API')}</h2>
-      <p class="muted" style="margin-bottom:14px">{t('Aplikacja z kluczem działa z uprawnieniami Twojego konta. Adresy: REST {rest}, GraphQL {graphql}, asystenci AI (MCP) {mcp}.', { rest: siteUrl('/api/v1'), graphql: siteUrl('/api/graphql'), mcp: siteUrl('/api/mcp') })}</p>
+      <p class="muted">{t('Aplikacja z kluczem działa z uprawnieniami Twojego konta. Adresy: REST {rest}, GraphQL {graphql}, asystenci AI (MCP) {mcp}.', { rest: siteUrl('/api/v1'), graphql: siteUrl('/api/graphql'), mcp: siteUrl('/api/mcp') })}</p>
       {created && <p class="notice ok">{t('Skopiuj klucz teraz, później go nie pokażemy:')} <code class="secret">{created}</code> <button type="button" data-copy={created}>{t('Kopiuj')}</button></p>}
-      {keys.length > 0 && <ul class="plain-list" style="margin-bottom:18px">{keys.map((item) => <li><span>{item.name} <span class="status">{item.writes ? t('Odczyt i zapis') : t('Tylko odczyt')}</span><br /><small>{item.used_at ? t('Ostatnio użyty: {date}', { date: day(item.used_at) }) : t('Jeszcze nieużyty')}{item.expires_at && `, ${t('ważny do {date}', { date: day(item.expires_at) })}`}</small></span><form method="post"><input type="hidden" name="id" value={item.id} /><button class="plain danger" name="_action" value="remove-token" data-confirm-text={t('Usunąć klucz „{name}”? Aplikacja, która go używa, straci dostęp.', { name: item.name })} aria-label={t('Usuń: {label}', { label: item.name })}>{t('Usuń')}</button></form></li>)}</ul>}
+      {keys.length > 0 && <ul class="plain-list">{keys.map((item) => <li><span>{item.name} <span class="status">{item.writes ? t('Odczyt i zapis') : t('Tylko odczyt')}</span><br /><small>{item.used_at ? t('Ostatnio użyty: {date}', { date: day(item.used_at) }) : t('Jeszcze nieużyty')}{item.expires_at && `, ${t('ważny do {date}', { date: day(item.expires_at) })}`}</small></span><form method="post"><input type="hidden" name="id" value={item.id} /><button class="plain danger" name="_action" value="remove-token" data-confirm-text={t('Usunąć klucz „{name}”? Aplikacja, która go używa, straci dostęp.', { name: item.name })} aria-label={t('Usuń: {label}', { label: item.name })}>{t('Usuń')}</button></form></li>)}</ul>}
       <form method="post" class="fields rows">
         <div><label class="label" for="token_name">{t('Nazwa')}</label><input id="token_name" name="token_name" maxlength="100" placeholder={t('Aplikacja mobilna')} required /></div>
         <div><label class="label" for="days">{t('Ważność')}</label><select id="days" name="days"><option value="90">{t('90 dni')}</option><option value="365">{t('Rok')}</option><option value="0">{t('Bez terminu')}</option></select></div>

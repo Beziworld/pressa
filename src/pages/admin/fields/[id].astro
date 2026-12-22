@@ -35,11 +35,11 @@ if (response) return response;
     <section class="panel fields">
       <div><label class="label" for="title">{t('Nazwa grupy')}</label><input id="title" name="title" value={group?.title} required /></div>
       <label class="toggle"><input type="checkbox" name="active" value="1" checked={group ? !!group.active : true} />{t('Grupa włączona')}</label>
-      <div><label class="label" for="position">{t('Kolejność')}</label><input id="position" type="number" name="position" value={group?.position ?? 0} style="max-width:120px" /></div>
+      <div><label class="label" for="position">{t('Kolejność')}</label><input id="position" type="number" name="position" value={group?.position ?? 0} class="tiny" /></div>
     </section>
     <section class="panel"><Fields fields={place} values={{ location: group ? describeLocation(group.location) : [{ type: 'post' }] }} /></section>
     <section class="panel"><Fields fields={fields} values={{ fields: describeFields(group?.fields ?? []) }} /></section>
     <div class="form-foot"><button class="primary">{t('Zapisz grupę')}</button></div>
   </form>
-  {group && group.fields.length > 0 && <section class="panel" style="margin-top:16px"><h2>{t('Użycie w szablonie')}</h2><pre style="overflow-x:auto;margin:0"><code>{`import { field } from '@/theme';\n\n${group.fields.filter((item) => item.type !== 'tab' && item.type !== 'message').map((item) => `const ${item.name} = await field('${item.name}', post);`).join('\n')}`}</code></pre></section>}
+  {group && group.fields.length > 0 && <section class="panel"><h2>{t('Użycie w szablonie')}</h2><pre class="notes"><code>{`import { field } from '@/theme';\n\n${group.fields.filter((item) => item.type !== 'tab' && item.type !== 'message').map((item) => `const ${item.name} = await field('${item.name}', post);`).join('\n')}`}</code></pre></section>}
 </Layout>

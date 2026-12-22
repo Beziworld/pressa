@@ -1,0 +1,6 @@
+---
+import { t } from '@/core/i18n';
+interface Props { page: number; pages: number; link: (page: number) => string }
+const { page, pages, link } = Astro.props;
+---
+{pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link(page - 1)}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages })}</span>{page < pages && <a href={link(page + 1)}>{t('Następna')}</a>}</nav>}

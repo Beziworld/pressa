@@ -48,17 +48,17 @@ const heirs = Object.entries(all).filter(([other]) => other !== key && outranks(
             <tr><td>{type.label}</td>{Object.entries(CONTENT_ACTIONS).map(([action, label]) => { const cap = `${action}.${type.name}`; return <td class="tick"><input type="checkbox" name="caps[]" value={cap} checked={has(cap)} disabled={!holds(me.role, cap)} aria-label={`${label}: ${type.label}`} /></td>; })}</tr>
           ))}</tbody>
         </table></div>
-        <p class="muted" style="margin-top:12px">{t('Bez prawa publikowania treść trafia do przeglądu, a po publikacji autor nie może jej już zmienić.')}</p>
+        <p class="muted">{t('Bez prawa publikowania treść trafia do przeglądu, a po publikacji autor nie może jej już zmienić.')}</p>
       </section>
       <div class="cap-groups">{capabilityGroups().map((group) => (
         <section class="panel"><h2>{group.title}</h2><ul class="caps">{group.items.map((item) => (
-          <li><label class="toggle"><input type="checkbox" name="caps[]" value={item.name} checked={has(item.name)} disabled={!holds(me.role, item.name)} /><span>{item.label}{item.powerful && <span class="status pending">{t('Pełna kontrola')}</span>}{item.help && <small>{item.help}</small>}</span></label></li>
+          <li><label class="toggle tick"><input type="checkbox" name="caps[]" value={item.name} checked={has(item.name)} disabled={!holds(me.role, item.name)} /><span>{item.label}{item.powerful && <span class="status pending">{t('Pełna kontrola')}</span>}{item.help && <small>{item.help}</small>}</span></label></li>
         ))}</ul></section>
       ))}</div>
     </fieldset>
     {!locked && <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz rolę')}</button>{key && isChanged(key) && <button class="plain" name="_action" value="reset" formnovalidate data-confirm-text={t('Przywrócić domyślną nazwę i uprawnienia tej roli?')}>{t('Przywróć domyślne')}</button>}</div>}
   </form>
   {role && !role.builtin && !locked && (
-    <form method="post" class="panel" style="margin-top:16px"><h2>{t('Usuń rolę')}</h2><div class="inline"><label for="heir">{users ? t('Konta z tą rolą ({users}) dostaną:', { users }) : t('Nie ma kont z tą rolą. W razie potrzeby dostaną:')}</label><select id="heir" name="heir">{heirs.map(([id, item]) => <option value={id} selected={id === 'subscriber'}>{item.label}</option>)}</select><button class="danger" name="_action" value="delete" data-confirm-text={t('Usunąć rolę „{label}”?', { label: role.label })}>{t('Usuń rolę')}</button></div></form>
+    <form method="post" class="panel"><h2>{t('Usuń rolę')}</h2><div class="inline"><label for="heir">{users ? t('Konta z tą rolą ({users}) dostaną:', { users }) : t('Nie ma kont z tą rolą. W razie potrzeby dostaną:')}</label><select id="heir" name="heir">{heirs.map(([id, item]) => <option value={id} selected={id === 'subscriber'}>{item.label}</option>)}</select><button class="danger" name="_action" value="delete" data-confirm-text={t('Usunąć rolę „{label}”?', { label: role.label })}>{t('Usuń rolę')}</button></div></form>
   )}
 </Layout>

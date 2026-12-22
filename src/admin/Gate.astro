@@ -2,12 +2,15 @@
 import { language } from '@/core/i18n';
 import '@fontsource-variable/schibsted-grotesk';
 import './admin.css';
+import { lookOf } from './look';
+import Modes from './Modes.astro';
+import Texts from './Texts.astro';
 import type { Notice } from './page';
 interface Props { title: string; notice?: Notice | null; intro?: string; wide?: boolean }
 const { title, notice, intro, wide } = Astro.props;
 ---
 <!doctype html>
-<html lang={language()} class="admin">
+<html lang={language()} class="admin" {...lookOf(Astro.cookies)}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -23,6 +26,8 @@ const { title, notice, intro, wide } = Astro.props;
       {notice && <p class:list={['notice', notice.ok ? 'ok' : 'error']} role="alert">{notice.text}</p>}
       <slot />
     </main>
+    <Modes />
+    <Texts />
     <script>import './client';</script>
   </body>
 </html>

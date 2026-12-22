@@ -1,0 +1,10 @@
+---
+import { t } from '@/core/i18n';
+import { icon } from '@/icons';
+import { lookOf } from './look';
+const chosen = lookOf(Astro.cookies)['data-mode'] ?? '';
+const modes = [['light', 'sun', t('Jasny')], ['dark', 'moon', t('Ciemny')], ['', 'monitor', t('Jak w systemie')]];
+---
+<div class="segments modes" role="group" aria-label={t('Wygląd panelu')}>
+  {modes.map(([mode, name, label]) => <button type="button" data-mode-set={mode} aria-pressed={mode === chosen}><Fragment set:html={icon(name, 16)} />{label}</button>)}
+</div>

@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { canCreate, canDelete, canEdit, isWriter } from '../src/core/access.ts';
-import { savePost } from '../src/core/posts.ts';
+import { canCreate, canDelete, canEdit, editable, isWriter } from '../src/core/access.ts';
+import { all } from '../src/core/db.ts';
+import { savePost, type Post } from '../src/core/posts.ts';
 import { covers, deleteRole, holds, outranks, resetRole, roles, saveRole } from '../src/core/roles.ts';
 import { findUser, type User } from '../src/core/users.ts';
 import { account, freshSite } from './setup.ts';
@@ -53,5 +54,20 @@ describe('role management', () => {
     await expect(resetRole(manager, 'editor')).rejects.toThrow();
     expect(outranks(manager, 'administrator')).toBe(false);
     expect(outranks('administrator', manager)).toBe(true);
+  });
+});
+
+describe('lists of what an account may open', () => {
+  it('follow the same rule as the editor, for every role and type', async () => {
+    const role = await saveRole('administrator', 'Mixed', ['edit.post', 'others.post', 'publish.post', 'edit.page']);
+    const mixed = await account('mixed', role);
+    for (const type of ['post', 'page']) for (const status of ['draft', 'publish', 'private'] as const) for (const owner of [admin, author, mixed]) await savePost({ type, status, title: `${type} ${status}`, author_id: owner.id }, undefined, owner.id);
+    const every = await all<Post>('SELECT * FROM {posts}');
+    for (const user of [admin, author, mixed, await account('reader', 'subscriber'), await account('helper', 'contributor')]) {
+      const { sql, values } = editable(user);
+      const listed = (await all<Post>(`SELECT * FROM {posts} WHERE ${sql}`, ...values)).map((post) => post.id).sort();
+      expect(listed, user.role).toEqual(every.filter((post) => canEdit(user, post)).map((post) => post.id).sort());
+    }
+    expect((await all('SELECT p.id FROM {posts} p WHERE ' + editable(mixed, 'p').sql, ...editable(mixed, 'p').values)).length).toBeGreaterThan(0);
   });
 });

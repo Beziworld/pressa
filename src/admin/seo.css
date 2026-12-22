@@ -1,6 +1,6 @@
 .seo-panel .panel-head { margin-bottom: 18px; }
 .seo-scores { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--muted); }
-.score { display: inline-block; padding: 2px 8px; border-radius: 5px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.score { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .score.good { background: var(--good-soft); color: var(--good); } .score.ok { background: var(--warn-soft); color: var(--warn); } .score.bad { background: var(--bad-soft); color: var(--bad); } .score.info { background: var(--sunken); color: var(--muted); }
 .seo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 28px 40px; }
 .seo-grid + .seo-grid { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--line); }
@@ -8,10 +8,11 @@
 .seo-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .seo-panel h3 { margin-bottom: 10px; }
 .seo-line h3 { margin: 0; }
+.checks + .seo-line { margin-top: 22px; }
 .seo-panel .segments button { padding: 0 12px; }
-.meter { height: 6px; margin-top: -10px; border-radius: 3px; background: var(--sunken); overflow: hidden; }
+.meter { height: 5px; margin-top: -10px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 3px; background: var(--muted); transition: width 0.15s; }
-.meter.good i { background: light-dark(#1b8a60, #72d8ab); } .meter.ok i { background: light-dark(#c98a12, #f2c46b); } .meter.bad i { background: light-dark(#c8372d, #ff9d94); }
+.meter.good i { background: var(--good-mark); } .meter.ok i { background: var(--warn-mark); } .meter.bad i { background: var(--bad-mark); }
 .snippet { max-width: 412px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: light-dark(#fff, #1f1f1f); font-family: Arial, sans-serif; }
 .snippet.is-desktop { max-width: 632px; }
 .snippet-site { display: flex; align-items: center; gap: 10px; color: light-dark(#202124, #dadce0); font-size: 14px; }
@@ -25,7 +26,7 @@
 .checks { display: grid; gap: 9px; padding: 0; list-style: none; }
 .checks li { display: flex; gap: 10px; }
 .dot { flex: none; width: 11px; height: 11px; margin-top: 5px; border-radius: 50%; background: var(--muted); }
-.good > .dot { background: light-dark(#1b8a60, #72d8ab); } .ok > .dot { border-radius: 2px; background: light-dark(#c98a12, #f2c46b); } .bad > .dot { clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0; background: light-dark(#c8372d, #ff9d94); }
+.good > .dot { background: var(--good-mark); } .ok > .dot { border-radius: 2px; background: var(--warn-mark); } .bad > .dot { clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0; background: var(--bad-mark); }
 .checks-related details { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); } .checks-related summary { cursor: pointer; font-weight: 600; } .checks-related .score { margin-left: 10px; } .checks-related .checks { margin-top: 10px; }
 .seo-panel > details { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); } .seo-panel > details > summary { font-weight: 640; cursor: pointer; } .seo-panel > details > .fields { padding-top: 16px; max-width: 680px; }
 .seo-ideas { display: grid; gap: 10px; padding: 0; list-style: none; } .seo-ideas:not(:empty) { margin-top: 12px; } .seo-ideas li { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); } .seo-ideas p { margin: 4px 0 10px; color: var(--muted); }

@@ -48,45 +48,45 @@ const early = VERSION.startsWith('0.');
 <Layout title={t('Aktualizacje')} notice={notice}>
   <section class="panel">
     <h2>{fix ? t('Poprawka {version} jest gotowa', { version: fix.version }) : t('Pressa {version}', { version: VERSION })}</h2>
-    <p class="muted" style="margin-bottom:16px">
+    <p class="muted">
       {fix ? t('Używasz wersji {version}. Poprawka usuwa błędy i nie zmienia sposobu pracy.', { version: VERSION }) : state.checked && !state.error ? t('Masz wszystkie poprawki tej wersji.') : t('Nie wiemy jeszcze, czy jest nowsza wersja.')}
       {isTestVersion(VERSION) && ` ${t('To wersja próbna.')}`}
       {state.checked && ` ${t('Sprawdzono: {date}.', { date: formatDate(state.checked, { dateStyle: 'medium', timeStyle: 'short' }) })}`}
     </p>
     {state.error && <p class="notice error">{state.error}</p>}
-    {fix && linesOf(fix).length > 0 && <><h3 style="margin:18px 0 8px">{t('Co poprawiono')}</h3><ul class="plain-list">{linesOf(fix).map((line) => <li>{line}</li>)}</ul></>}
+    {fix && linesOf(fix).length > 0 && <><h3>{t('Co poprawiono')}</h3><ul class="plain-list">{linesOf(fix).map((line) => <li>{line}</li>)}</ul></>}
     <form method="post" class="actions">
       {fix && direct && <button class="primary" name="_action" value="install" data-confirm-text={t('Zainstalować wersję {version}? Przed zmianą plików powstanie kopia zapasowa. Witryna uruchomi się ponownie.', { version: fix.version })}>{t('Zaktualizuj')}</button>}
       <button name="_action" value="check">{t('Sprawdź teraz')}</button>
       {fix && <a class="button plain" href={fix.url} rel="noopener" target="_blank">{t('Opis wydania na GitHubie')}</a>}
     </form>
-    {fix && !direct && isPackage() && <p style="margin:18px 0 0">{t('Na Windows zatrzymaj proces node.exe, a potem rozpakuj nową paczkę na obecne pliki. Ustawienia i treści zostaną. Wcześniej zrób kopię w Narzędziach.')}</p>}
-    {fix && !isPackage() && <><p style="margin:18px 0 8px">{t('Ta instalacja pochodzi z repozytorium. Zaktualizuj ją w terminalu:')}</p><pre class="notes">{commands(fix.version)}</pre></>}
+    {fix && !direct && isPackage() && <p>{t('Na Windows zatrzymaj proces node.exe, a potem rozpakuj nową paczkę na obecne pliki. Ustawienia i treści zostaną. Wcześniej zrób kopię w Narzędziach.')}</p>}
+    {fix && !isPackage() && <><p>{t('Ta instalacja pochodzi z repozytorium. Zaktualizuj ją w terminalu:')}</p><pre class="notes">{commands(fix.version)}</pre></>}
   </section>
-  {next && declined && <section class="panel" style="margin-top:16px"><form method="post" class="inline"><p class="muted" style="margin:0">{t('Dostępna jest wersja {version}. Zostajesz na {line}.', { version: next.version, line: lineOf(VERSION) })}</p><button class="plain" name="_action" value="reconsider">{t('Pokaż, co się zmieni')}</button></form></section>}
-  {next && !declined && <section class="panel" style="margin-top:16px" id="new-version">
+  {next && declined && <section class="panel"><form method="post" class="inline"><p class="muted">{t('Dostępna jest wersja {version}. Zostajesz na {line}.', { version: next.version, line: lineOf(VERSION) })}</p><button class="plain" name="_action" value="reconsider">{t('Pokaż, co się zmieni')}</button></form></section>}
+  {next && !declined && <section class="panel" id="new-version">
     <h2>{t('Dostępna nowa wersja {version}', { version: next.version })}</h2>
     <p class="muted">{t('To nie jest poprawka: dochodzą nowe funkcje, a część rzeczy może działać inaczej. Nic nie zmieni się bez Twojej decyzji.')} {isTestVersion(next.version) && t('To wersja próbna, użyj jej tylko na kopii witryny.')}</p>
-    {passed.map((release) => <><h3 style="margin:18px 0 8px">{passed.length > 1 ? t('Wersja {version}', { version: release.version }) : t('Co się zmieni')}</h3><ul class="plain-list">{linesOf(release).map((line) => <li>{line}</li>)}</ul></>)}
-    <ul class="plain-list" style="margin-top:18px">
+    {passed.map((release) => <><h3>{passed.length > 1 ? t('Wersja {version}', { version: release.version }) : t('Co się zmieni')}</h3><ul class="plain-list">{linesOf(release).map((line) => <li>{line}</li>)}</ul></>)}
+    <ul class="plain-list">
       <li>{t('Przed zmianą powstanie kopia zapasowa, a gdy nowa wersja się nie uruchomi, wróci obecna.')}</li>
       <li>{t('Gdy zostaniesz na {line}, dalej zobaczysz tu jej poprawki.', { line: lineOf(VERSION) })} {early && t('Przed wersją 1.0 poprawki dostaje jednak tylko najnowsza wersja.')}</li>
     </ul>
-    {fix ? <p class="notice warning" style="margin-top:16px">{t('Najpierw zainstaluj poprawkę {version}. Z niej przejście jest sprawdzone.', { version: fix.version })}</p>
-      : direct ? <form method="post" style="margin-top:18px">
+    {fix ? <p class="notice warning">{t('Najpierw zainstaluj poprawkę {version}. Z niej przejście jest sprawdzone.', { version: fix.version })}</p>
+      : direct ? <form method="post">
         <input type="hidden" name="version" value={next.version} />
         <div class="fields rows">
-          <div><label class="toggle"><input type="checkbox" name="understood" value="1" required />{t('Wiem, co się zmieni')}</label></div>
-          <div><label class="label" for="upgrade-password">{t('Twoje hasło')}</label><input id="upgrade-password" type="password" name="password" autocomplete="current-password" required style="max-width:320px" /></div>
+          <div><label class="toggle tick"><input type="checkbox" name="understood" value="1" required />{t('Wiem, co się zmieni')}</label></div>
+          <div><label class="label" for="upgrade-password">{t('Twoje hasło')}</label><input id="upgrade-password" type="password" name="password" autocomplete="current-password" required class="short" /></div>
         </div>
         <div class="form-foot"><button class="primary" name="_action" value="upgrade">{t('Przejdź na {version}', { version: next.version })}</button><button name="_action" value="stay" formnovalidate>{t('Zostań na {line}', { line: lineOf(VERSION) })}</button><a class="button plain" href={next.url} rel="noopener" target="_blank">{t('Opis wydania na GitHubie')}</a></div>
       </form>
       : <>
-        {isPackage() ? <p style="margin:18px 0 0">{t('Na Windows zatrzymaj proces node.exe, a potem rozpakuj nową paczkę na obecne pliki. Ustawienia i treści zostaną. Wcześniej zrób kopię w Narzędziach.')}</p>
-          : <><p style="margin:18px 0 8px">{t('Ta instalacja pochodzi z repozytorium. Zaktualizuj ją w terminalu:')}</p><pre class="notes">{commands(next.version)}</pre></>}
-        <form method="post" class="actions" style="margin-top:16px"><input type="hidden" name="version" value={next.version} /><button name="_action" value="stay">{t('Zostań na {line}', { line: lineOf(VERSION) })}</button><a class="button plain" href={next.url} rel="noopener" target="_blank">{t('Opis wydania na GitHubie')}</a></form>
+        {isPackage() ? <p>{t('Na Windows zatrzymaj proces node.exe, a potem rozpakuj nową paczkę na obecne pliki. Ustawienia i treści zostaną. Wcześniej zrób kopię w Narzędziach.')}</p>
+          : <><p>{t('Ta instalacja pochodzi z repozytorium. Zaktualizuj ją w terminalu:')}</p><pre class="notes">{commands(next.version)}</pre></>}
+        <form method="post" class="actions"><input type="hidden" name="version" value={next.version} /><button name="_action" value="stay">{t('Zostań na {line}', { line: lineOf(VERSION) })}</button><a class="button plain" href={next.url} rel="noopener" target="_blank">{t('Opis wydania na GitHubie')}</a></form>
       </>}
   </section>}
-  <form method="post" class="panel" style="margin-top:16px"><Fields fields={direct ? fields : fields.slice(1)} values={{ auto_update: option('auto_update'), update_tests: option('update_tests') }} rows /><div class="form-foot"><button name="_action" value="save">{t('Zapisz ustawienia')}</button></div></form>
-  <p class="muted" style="margin-top:16px">{t('Wydania pochodzą z repozytorium {name}. Paczka z nieprawidłowym podpisem nie zostanie zainstalowana, a gdy nowa wersja się nie uruchomi, wróci poprzednia.', { name: REPOSITORY })}</p>
+  <form method="post" class="panel"><Fields fields={direct ? fields : fields.slice(1)} values={{ auto_update: option('auto_update'), update_tests: option('update_tests') }} rows /><div class="form-foot"><button name="_action" value="save">{t('Zapisz ustawienia')}</button></div></form>
+  <p class="muted">{t('Wydania pochodzą z repozytorium {name}. Paczka z nieprawidłowym podpisem nie zostanie zainstalowana, a gdy nowa wersja się nie uruchomi, wróci poprzednia.', { name: REPOSITORY })}</p>
 </Layout>

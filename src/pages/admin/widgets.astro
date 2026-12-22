@@ -1,6 +1,7 @@
 ---
 import { t } from '@/core/i18n';
 import FieldInput from '@/admin/FieldInput.astro';
+import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { readFields, type Field } from '@/core/fields';
@@ -28,5 +29,5 @@ const stored = option('widgets');
       <div class="two">{areas.map((area) => <section class="panel" data-fields><FieldInput field={area} name={`areas[${area.name}]`} value={(stored[area.name] ?? []).map((item) => ({ _layout: item.type, ...item.settings }))} depth={0} /></section>)}</div>
       <div class="form-foot"><button class="primary">{t('Zapisz widgety')}</button></div>
     </form>
-  ) : <div class="panel empty">{t('Ten motyw nie ma miejsc na widgety.')}</div>}
+  ) : <Empty icon="widgets" text={t('Ten motyw nie ma miejsc na widgety.')} />}
 </Layout>

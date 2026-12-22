@@ -50,9 +50,9 @@ const { response, notice, values } = await handle(Astro, {
 if (response) return response;
 const shown = values ? readFields(fields, values) : { types: option('content_types'), taxonomies: option('taxonomies') };
 ---
-<Layout title={t('Typy treści')} notice={notice}>
+<Layout title={t('Typy treści')} notice={notice} intro={t('Wbudowane są wpisy i strony. Tu dodasz własne, na przykład realizacje, oferty albo wydarzenia. Usunięcie typu nie kasuje jego treści, tylko je ukrywa.')}>
   <form method="post" class="stack" data-guard>
-    <section class="panel"><p class="muted" style="margin-bottom:18px">{t('Wbudowane są wpisy i strony. Tu dodasz własne, na przykład realizacje, oferty albo wydarzenia. Usunięcie typu nie kasuje jego treści, tylko je ukrywa.')}</p><Fields fields={fields} values={shown} /></section>
+    <section class="panel"><Fields fields={fields} values={shown} /></section>
     <div class="form-foot"><button class="primary">{t('Zapisz')}</button></div>
   </form>
 </Layout>

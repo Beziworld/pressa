@@ -1,5 +1,6 @@
 ---
 import { t } from '@/core/i18n';
+import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { run } from '@/core/db';
@@ -17,5 +18,5 @@ const groups = await fieldGroups();
     <div class="table-wrap"><table class="list"><thead><tr><th>{t('Grupa')}</th><th>{t('Pola')}</th><th>{t('Gdzie')}</th><th>{t('Stan')}</th><th></th></tr></thead><tbody>
       {groups.map((group) => <tr><td><a href={`/admin/fields/${group.id}`}>{group.title}</a><br /><small>{group.name}</small></td><td>{group.fields.map((field) => field.label).join(', ')}</td><td>{group.location.map((rules) => rules.map((rule) => `${{ type: 'typ', template: 'szablon', page: 'strona nr', options: 'opcje' }[rule.param]} ${rule.operator === '==' ? '=' : '≠'} ${rule.value}`).join(' i ')).join(' lub ')}</td><td><span class:list={['status', { ok: group.active }]}>{group.active ? t('Włączona') : t('Wyłączona')}</span></td><td><form method="post"><input type="hidden" name="id" value={group.id} /><button class="plain danger" name="_action" value="delete" data-confirm-text={t('Usunąć grupę „{title}”?', { title: group.title })}>{t('Usuń')}</button></form></td></tr>)}
     </tbody></table></div>
-  ) : <div class="panel empty">{t('Grupa pól dodaje do edycji treści własne informacje, na przykład cenę, galerię albo listę cech.')}<br /><a class="button" href="/admin/fields/new">{t('Dodaj pierwszą grupę')}</a></div>}
+  ) : <Empty icon="form" text={t('Grupa pól dodaje do edycji treści własne informacje, na przykład cenę, galerię albo listę cech.')}><a class="button" href="/admin/fields/new">{t('Dodaj pierwszą grupę')}</a></Empty>}
 </Layout>

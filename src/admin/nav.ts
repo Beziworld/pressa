@@ -53,6 +53,16 @@ export async function navigation(user: User): Promise<NavGroup[]> {
 export const isCurrent = (item: NavItem, path: string): boolean =>
   item.url === '/admin' ? path === '/admin' : item.url.startsWith('/admin/seo/') ? path.startsWith('/admin/seo/') : item.url.startsWith('/admin/settings/') ? path.startsWith('/admin/settings/') : path === item.url || path.startsWith(`${item.url}/`);
 
+/** From a screen about one thing to the list it stands on; screens of the menu itself have no way back. */
+export function wayBack(groups: NavGroup[], path: string): { label: string; url: string } | undefined {
+  for (const item of groups.flatMap((group) => group.items)) {
+    if (item.children?.some((child) => isCurrent(child, path))) return { label: item.label, url: item.url };
+    // Settings and SEO have tabs for their parts.
+    if (isCurrent(item, path) && path !== item.url && !/^\/admin\/(settings|seo)\//.test(item.url)) return { label: item.label, url: item.url };
+  }
+  return undefined;
+}
+
 /** Groups folded or unfolded by the person, as `people:1,look:0`. The cookie never leaves the panel. */
 export const FOLDS = 'pressa_nav';
 /** The group with the current screen is always unfolded, so people see where they are. */

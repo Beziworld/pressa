@@ -1,6 +1,8 @@
 ---
 import '@/admin/seo.css';
 import Fields from '@/admin/Fields.astro';
+import Pager from '@/admin/Pager.astro';
+import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { canEdit } from '@/core/access';
@@ -120,7 +122,7 @@ const uncovered = gone.filter((item) => !covered.has(item.path)).slice(0, 10);
 const unrated = section === 'overview' ? rated.filter((row) => row.reading === null).length : 0;
 ---
 <Layout title="SEO" notice={notice}>
-  <nav class="tabs" aria-label={t('Sekcje SEO')} style="margin-bottom:16px">{Object.entries(TABS).map(([name, label]) => <a href={`/admin/seo/${name}`} aria-current={name === section ? 'page' : undefined}>{label}</a>)}</nav>
+  <nav class="tabs" aria-label={t('Sekcje SEO')}>{Object.entries(TABS).map(([name, label]) => <a href={`/admin/seo/${name}`} aria-current={name === section ? 'page' : undefined}>{label}</a>)}</nav>
 
   {section === 'overview' && <>
     <div class="two">
@@ -130,7 +132,7 @@ const unrated = section === 'overview' ? rated.filter((row) => row.reading === n
       </ul><div class="form-foot"><a class="button" href="/admin/seo/bulk">{t('Uzupełnij zbiorczo')}</a>{unrated > 0 && <form method="post"><button name="_action" value="rate">{t('Oceń wszystkie')}</button></form>}</div></section>
       <section class="panel"><h2>{t('Stan')}</h2><ul class="plain-list">{health.map((item) => <li><span>{item.label}{!item.good && <><br /><small>{item.hint}</small></>}</span><span class:list={['status', item.good ? 'ok' : 'pending']}>{item.value}</span></li>)}</ul></section>
     </div>
-    <section class="panel" style="margin-top:16px"><h2>{t('Treści kluczowe')}</h2>
+    <section class="panel"><h2>{t('Treści kluczowe')}</h2>
       {key.length ? <div class="table-wrap plain-table"><table class="list"><thead><tr><th>{t('Tytuł')}</th><th>{t('Prowadzi do niej')}</th><th>{t('Zmiana')}</th></tr></thead><tbody>{key.map((item) => <tr><td><a href={edit(item.post)}>{item.post.title}</a></td><td><span class:list={['status', item.links >= 3 ? 'ok' : 'pending']}>{t('odnośników: {count}', { count: item.links })}</span></td><td class="num">{formatDate(item.post.updated_at, { dateStyle: 'medium' })}{item.old && <><br /><small>{t('Odśwież: ponad pół roku bez zmian')}</small></>}</td></tr>)}</tbody></table></div>
         : <p class="muted">{t('Oznacz najważniejsze teksty jako kluczowe w panelu SEO edytora. Tu sprawdzisz, czy są aktualne i czy prowadzi do nich dość odnośników.')}</p>}
     </section>
@@ -147,37 +149,38 @@ const unrated = section === 'overview' ? rated.filter((row) => row.reading === n
           <td><textarea rows="3" name={`rows[p${post.id}][seo_title]`} aria-label={t('Tytuł w wynikach: {title}', { title: post.title })} class:list={{ proposed: idea && !fields.seo_title }}>{fields.seo_title || idea?.title}</textarea></td>
           <td><textarea rows="3" name={`rows[p${post.id}][seo_description]`} aria-label={t('Opis: {title}', { title: post.title })} class:list={{ proposed: idea && !fields.seo_description }}>{fields.seo_description || idea?.description}</textarea></td></tr>); })}</tbody></table></div>
       <div class="form-foot"><button class="primary" name="_action" value="bulk">{t('Zapisz wszystkie')}</button>{ai && missing.length > 0 && <button form="propose" name="_action" value="propose" data-busy>{t('Zaproponuj brakujące opisy ({count})', { count: missing.length })}</button>}</div>
-    </form> : <div class="panel empty">{t('Nic nie pasuje do tych filtrów.')}</div>}
-    {listed.pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link({ page: String(page - 1) })}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages: listed.pages })}</span>{page < listed.pages && <a href={link({ page: String(page + 1) })}>{t('Następna')}</a>}</nav>}
+    </form> : <Empty icon="search" text={t('Nic nie pasuje do tych filtrów.')} />}
+    <Pager page={page} pages={listed.pages} link={(to) => link({ page: String(to) })} />
   </>}
 
   {section === 'links' && <>
     <div class="filters"><p class="muted">{t('Odnośniki sprawdzamy przy każdym zapisie i raz dziennie.')}</p><form method="post"><button name="_action" value="reindex" data-busy>{t('Sprawdź teraz')}</button></form></div>
     <div class="two">
-      <section class="panel"><h2>{t('Treści osierocone: {count}', { count: lonely.length })}</h2><p class="muted" style="margin-bottom:12px">{t('Nie prowadzi do nich żadna inna treść ani menu, więc trudno je znaleźć.')}</p>{lonely.length ? <ul class="plain-list">{lonely.map((post) => <li><a href={edit(post)}>{post.title}</a><small>{formatDate(post.published_at, { dateStyle: 'medium' })}</small></li>)}</ul> : <p>{t('Do każdej treści prowadzi jakiś odnośnik.')}</p>}</section>
-      <section class="panel"><h2>{t('Zepsute odnośniki: {count}', { count: broken.length })}</h2><p class="muted" style="margin-bottom:12px">{t('Prowadzą do stron i plików, których nie ma w witrynie.')}</p>{broken.length ? <ul class="plain-list">{broken.map((item) => <li><span><code>{item.url}</code><br /><small>{t('w treści:')} <a href={edit(item.post)}>{item.post.title}</a></small></span><a href={`/admin/seo/redirects?from=${encodeURIComponent(item.url)}`}>{t('Przekieruj')}</a></li>)}</ul> : <p>{t('Wszystkie odnośniki działają.')}</p>}</section>
+      <section class="panel"><h2>{t('Treści osierocone: {count}', { count: lonely.length })}</h2><p class="muted">{t('Nie prowadzi do nich żadna inna treść ani menu, więc trudno je znaleźć.')}</p>{lonely.length ? <ul class="plain-list">{lonely.map((post) => <li><a href={edit(post)}>{post.title}</a><small>{formatDate(post.published_at, { dateStyle: 'medium' })}</small></li>)}</ul> : <p>{t('Do każdej treści prowadzi jakiś odnośnik.')}</p>}</section>
+      <section class="panel"><h2>{t('Zepsute odnośniki: {count}', { count: broken.length })}</h2><p class="muted">{t('Prowadzą do stron i plików, których nie ma w witrynie.')}</p>{broken.length ? <ul class="plain-list">{broken.map((item) => <li><span><code>{item.url}</code><br /><small>{t('w treści:')} <a href={edit(item.post)}>{item.post.title}</a></small></span><a href={`/admin/seo/redirects?from=${encodeURIComponent(item.url)}`}>{t('Przekieruj')}</a></li>)}</ul> : <p>{t('Wszystkie odnośniki działają.')}</p>}</section>
     </div>
   </>}
 
   {section === 'redirects' && <>
-    <form method="post" class="panel" style="margin-bottom:16px"><h2>{current ? t('Zmień przekierowanie') : t('Dodaj przekierowanie')}</h2><div class="redirect-form">
+    <form method="post" class="panel"><h2>{current ? t('Zmień przekierowanie') : t('Dodaj przekierowanie')}</h2><div class="redirect-form">
       <div><label class="label" for="source">{t('Stary adres')}</label><input id="source" name="source" value={form.source} placeholder="/stary-adres" required aria-describedby="redirect-help" /></div><div><label class="label" for="target">{t('Nowy adres')}</label><input id="target" name="target" value={form.target} placeholder="/nowy-adres/" /></div>
       <div><label class="label" for="code">{t('Rodzaj')}</label><select id="code" name="code">{Object.keys(CODES).map((code) => <option value={code} selected={code === form.code}>{KINDS[code]}</option>)}</select></div><button class="primary" name="_action" value="redirect-save">{t('Zapisz')}</button></div>
-      <p class="muted" id="redirect-help" style="margin-top:10px">{t('Gwiazdka na końcu starego adresu obejmuje wszystkie adresy pod nim, a gwiazdka w nowym wstawia dalszą część.')}</p></form>
-    {uncovered.length > 0 && <section class="panel" style="margin-bottom:16px"><h2>{t('Usunięte treści bez przekierowania')}</h2><ul class="plain-list">{uncovered.map((item) => <li><span>{item.post.title}<br /><small>{item.path}</small></span><a href={`/admin/seo/redirects?from=${encodeURIComponent(item.path)}`}>{t('Przekieruj')}</a></li>)}</ul></section>}
+      <p class="muted" id="redirect-help">{t('Gwiazdka na końcu starego adresu obejmuje wszystkie adresy pod nim, a gwiazdka w nowym wstawia dalszą część.')}</p></form>
+    {uncovered.length > 0 && <section class="panel"><h2>{t('Usunięte treści bez przekierowania')}</h2><ul class="plain-list">{uncovered.map((item) => <li><span>{item.post.title}<br /><small>{item.path}</small></span><a href={`/admin/seo/redirects?from=${encodeURIComponent(item.path)}`}>{t('Przekieruj')}</a></li>)}</ul></section>}
     <div class="filters"><h2>{t('Przekierowania: {total}', { total: redirects.total })}</h2><form class="inline"><input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Szukaj')}</button></form></div>
     {redirects.items.length ? <form method="post"><div class="table-wrap"><table class="list"><thead><tr><th class="check"><input type="checkbox" data-check-all aria-label={t('Zaznacz wszystkie')} /></th><th>{t('Stary adres')}</th><th>{t('Nowy adres')}</th><th>{t('Rodzaj')}</th><th>{t('Użycia')}</th></tr></thead><tbody>{redirects.items.map((item) => <tr><td class="check"><input type="checkbox" name="ids[]" value={item.id} aria-label={t('Zaznacz: {title}', { title: item.source })} /></td><td><a href={`?edit=${item.id}`}><code>{item.source}</code></a>{!!item.auto && <><br /><small>{t('dodane po zmianie adresu')}</small></>}</td><td><code>{item.target}</code></td><td>{item.code}</td><td class="num">{item.hits}{item.used_at && <><br /><small>{formatDate(item.used_at, { dateStyle: 'medium' })}</small></>}</td></tr>)}</tbody></table></div>
-      <div class="form-foot"><button class="danger" name="_action" value="redirect-delete" data-confirm-text={t('Usunąć zaznaczone przekierowania?')}>{t('Usuń zaznaczone')}</button></div></form> : <div class="panel empty">{t('Nie ma jeszcze przekierowań. Gdy zmienisz adres opublikowanej treści, dodamy je sami.')}</div>}
-    {redirects.pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link({ page: String(page - 1) })}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages: redirects.pages })}</span>{page < redirects.pages && <a href={link({ page: String(page + 1) })}>{t('Następna')}</a>}</nav>}
-    <div class="filters" style="margin-top:28px"><h2>{t('Nieznalezione adresy')}</h2>{lost.length > 0 && <form method="post"><button name="_action" value="forget" data-confirm-text={t('Wyczyścić listę?')}>{t('Wyczyść')}</button></form>}</div>
-    {lost.length ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Adres')}</th><th>{t('Wejścia')}</th><th>{t('Ostatnio')}</th><th></th></tr></thead><tbody>{lost.map((item) => <tr><td><code>{item.path}</code></td><td class="num">{item.hits}</td><td class="num">{formatDate(item.last_at, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="actions"><a class="button" href={`?from=${encodeURIComponent(item.path)}`}>{t('Przekieruj')}</a><input type="hidden" name="path" value={item.path} /><button class="plain" name="_action" value="forget">{t('Pomiń')}</button></form></td></tr>)}</tbody></table></div> : <div class="panel empty">{t('Nikt nie trafił ostatnio na brakującą stronę.')}</div>}
+      <div class="form-foot"><button class="danger" name="_action" value="redirect-delete" data-confirm-text={t('Usunąć zaznaczone przekierowania?')}>{t('Usuń zaznaczone')}</button></div></form> : <Empty icon="redirect" text={t('Nie ma jeszcze przekierowań. Gdy zmienisz adres opublikowanej treści, dodamy je sami.')} />}
+    <Pager page={page} pages={redirects.pages} link={(to) => link({ page: String(to) })} />
+    <div class="filters"><h2>{t('Nieznalezione adresy')}</h2>{lost.length > 0 && <form method="post"><button name="_action" value="forget" data-confirm-text={t('Wyczyścić listę?')}>{t('Wyczyść')}</button></form>}</div>
+    {lost.length ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Adres')}</th><th>{t('Wejścia')}</th><th>{t('Ostatnio')}</th><th></th></tr></thead><tbody>{lost.map((item) => <tr><td><code>{item.path}</code></td><td class="num">{item.hits}</td><td class="num">{formatDate(item.last_at, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="actions"><a class="button" href={`?from=${encodeURIComponent(item.path)}`}>{t('Przekieruj')}</a><input type="hidden" name="path" value={item.path} /><button class="plain" name="_action" value="forget">{t('Pomiń')}</button></form></td></tr>)}</tbody></table></div> : <Empty icon="check" text={t('Nikt nie trafił ostatnio na brakującą stronę.')} />}
   </>}
 
-  {section === 'settings' && <form method="post" class="stack" data-guard>{seoSections().map((part) => <section class="panel"><h2>{t(part.title)}</h2>{part.help && <p class="muted" style="margin-bottom:16px">{t(part.help)}</p>}<Fields fields={part.fields} values={option('seo')} rows /></section>)}<div class="form-foot"><button class="primary" name="_action" value="settings">{t('Zapisz ustawienia')}</button></div></form>}
+  {section === 'settings' && <form method="post" class="stack" data-guard>{seoSections().map((part) => <section class="panel"><h2>{t(part.title)}</h2>{part.help && <p class="muted">{t(part.help)}</p>}<Fields fields={part.fields} values={option('seo')} rows /></section>)}<div class="form-foot"><button class="primary" name="_action" value="settings">{t('Zapisz ustawienia')}</button></div></form>}
 </Layout>
 <style>
-  .grade-bar { display: flex; gap: 2px; height: 10px; margin-bottom: 14px; border-radius: 5px; overflow: hidden; background: var(--sunken); }
-  .grade-bar i { background: var(--edge); } .grade-bar .good { background: light-dark(#1b8a60, #72d8ab); } .grade-bar .ok { background: light-dark(#e0a526, #f2c46b); } .grade-bar .bad { background: light-dark(#c8372d, #ff9d94); }
+  .grade-bar { display: flex; gap: 2px; height: 8px; margin-bottom: 16px; border-radius: 4px; overflow: hidden; background: var(--line); }
+  .grade-bar i { background: var(--edge); } .grade-bar .good { background: var(--good-mark); } .grade-bar .ok { background: var(--warn-mark); } .grade-bar .bad { background: var(--bad-mark); }
   .bulk td { vertical-align: top; } .bulk td:first-child { min-width: 220px; } .bulk td:nth-child(n + 2) { min-width: 200px; } .bulk .proposed { border-color: var(--accent); background: var(--accent-soft); }
   .redirect-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end; }
+  .redirect-form > button { justify-self: start; }
 </style>
