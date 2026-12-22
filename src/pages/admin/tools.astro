@@ -4,7 +4,7 @@ import { readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
-import { emptyTrash } from '@/core/trash';
+import { emptyTrashNow } from '@/core/trash';
 import { count, dataDir, dbConfig, get, run } from '@/core/db';
 import { isActive, plugins } from '@/core/plugins';
 import { checkEmail, erasePerson, exportPerson } from '@/core/privacy';
@@ -21,7 +21,7 @@ const { response, notice, values } = await handle(Astro, {
     return { text: t('Mniejsze wersje obrazów utworzą się na nowo.') };
   },
   revisions: async () => ({ text: t('Usunięte wersje: {changes}.', { changes: (await run('DELETE FROM {revisions} WHERE created_at < ?', new Date(Date.now() - 90 * 864e5).toISOString())).changes }) }),
-  trash: async () => ({ text: t('Usunięte z kosza: {changes}.', { changes: await emptyTrash() }) }),
+  trash: async () => ({ text: t('Usunięte z kosza: {changes}.', { changes: await emptyTrashNow() }) }),
 });
 if (person) return new Response(JSON.stringify(person, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="personal-data.json"' } });
 if (response) return response;

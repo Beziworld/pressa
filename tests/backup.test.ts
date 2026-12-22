@@ -9,7 +9,8 @@ import { acceptServer, alarm, folderOf, knownPrint, make, metPrint, useCopy, reg
 import { checkBackup, createBackup, guard, isGuard, listBackups, openArchive, readBackup, removeBackup, restoreBackup, tarEntries, tarFile } from '../src/core/archive.ts';
 import { closeDb, run } from '../src/core/db.ts';
 import { encrypt, setOption } from '../src/core/options.ts';
-import { findPost, savePost } from '../src/core/posts.ts';
+import { emptyTrashNow } from '../src/core/trash.ts';
+import { findPost, savePost, trashPost } from '../src/core/posts.ts';
 import { addTask, removeTasks } from '../src/core/schedule.ts';
 import { deleteFile, getFile, listFiles, putFile, sign, type Bucket } from '../src/core/s3.ts';
 import { isSealed, seal, unseal, unsealStream } from '../src/core/vault.ts';
@@ -101,13 +102,17 @@ describe('which copies stay', () => {
     expect(gone(list, 1, { keep_weeks: 3 })).toEqual(['2026-12-21-14', '2026-12-21-02', '2026-11-30-02', '2026-11-02-02']);
     expect(gone(list, 1, { keep_months: 2 })).toEqual(['2026-12-21-14', '2026-12-21-02', '2026-12-20-02', '2026-12-10-02', '2026-11-02-02']);
     expect(gone(copies('2026-12-22-02-30-00', '2026-12-21-02-30-00-before'), 1)).toEqual([]);
+    expect(gone(copies('2026-12-22-02-30-00', '2026-12-22-02-30-00-2'), 1)).toEqual(['2026-12-22-02']);
+    expect(spare(copies('2026-12-22-02-30-00', '2026-12-22-02-30-00-2'), 1, {})[0].name).toBe('pressa-2026-12-22-02-30-00.tar.gz');
+    // Half past eleven on Sunday and half past midnight on Monday in Warsaw.
+    expect(gone(copies('2026-12-20-23-30-00', '2026-12-20-22-30-00'), 1, { keep_days: 2 })).toEqual([]);
   });
   it('follow the rhythm of the settings', () => {
     let rhythm = 'daily';
     const task = addTask('rhythm-test', 'x', () => undefined).follow(() => RHYTHMS[rhythm]);
     expect(task.expression).toBe('30 2 * * *');
     rhythm = 'hourly';
-    expect(task.expression).toBe('30 * * * *');
+    expect(task.expression).toBe('30 0-23 * * *');
     removeTasks('site');
   });
   it('makes a small copy before a big change, unless it is switched off', async () => {
@@ -122,8 +127,31 @@ describe('which copies stay', () => {
     const [made] = listBackups();
     expect(isGuard(made.name)).toBe(true);
     expect([...tarEntries(gunzipSync(await readBackup(made.name)))].map(({ name }) => name)).toEqual(['database.json']);
+    // Restoring over a changed file keeps that file as well, so the restore can be taken back.
+    const boss = await account('boss', 'administrator');
+    const post = await savePost({ type: 'post', title: 'Now' }, undefined, boss.id);
+    const whole = await createBackup();
+    const archive = await readBackup(whole);
+    await savePost({ title: 'Later' }, post.id, boss.id);
+    writeFileSync(`${process.env.DATA_DIR}/uploads/2026/01/a.txt`, 'changed');
+    for (const old of listBackups()) removeBackup(old.name);
+    await expect(restoreBackup(archive.subarray(0, -9))).rejects.toThrow('uszkodzone');
+    expect(listBackups()).toEqual([]);
+    await restoreBackup(archive);
+    const [undo] = listBackups();
+    expect([undo.name.includes('-before'), (await findPost(post.id))!.title, readFileSync(`${process.env.DATA_DIR}/uploads/2026/01/a.txt`, 'utf8')]).toEqual([true, 'Now', 'file']);
+    await restoreBackup(await readBackup(undo.name));
+    expect([(await findPost(post.id))!.title, readFileSync(`${process.env.DATA_DIR}/uploads/2026/01/a.txt`, 'utf8')]).toEqual(['Later', 'changed']);
+    for (const old of listBackups()) removeBackup(old.name);
+    await Promise.all([guard(), guard(), guard()]);
+    expect(listBackups()).toHaveLength(3);
+    for (const old of listBackups()) removeBackup(old.name);
+    await savePost({ title: 'Thrown' }, post.id, boss.id);
+    for (let count = 0; count < 5; count++) { const extra = await savePost({ type: 'post', title: `T${count}` }, undefined, boss.id); await trashPost(extra.id); }
+    await emptyTrashNow();
+    expect(listBackups()).toHaveLength(1);
     await setOption('plugin_backup', { guard: false });
-    removeBackup(made.name);
+    for (const old of listBackups()) removeBackup(old.name);
     await guard();
     expect(listBackups()).toEqual([]);
   });

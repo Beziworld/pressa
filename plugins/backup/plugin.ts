@@ -1,7 +1,7 @@
 import { t } from '@/core/i18n';
 import { createReadStream, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
-import { backupFile, guard, isGuard, listBackups, backupStream, openArchive, removeBackup, restoreBackup } from '@/core/archive';
+import { backupFile, isGuard, listBackups, backupStream, openArchive, removeBackup, restoreBackup } from '@/core/archive';
 import { errorResponse } from '@/core/error-page';
 import type { Plugin } from '@/core/plugins';
 import { formatDate } from '@/core/posts';
@@ -20,7 +20,7 @@ export default {
   settings: [{ title: 'Kopie automatyczne', fields: [
     { name: 'daily', label: 'Twórz kopie automatycznie', type: 'toggle', default: true },
     { name: 'rhythm', label: 'Jak często', type: 'select', required: true, default: 'daily', options: { hourly: 'Co godzinę', six: 'Co 6 godzin', daily: 'Codziennie w nocy', weekly: 'Co tydzień, w nocy z niedzieli na poniedziałek' }, help: 'Kopia ma też wszystkie pliki, więc przy dużej bibliotece rzadszy rytm oszczędza miejsce na dysku.', when: { field: 'daily', is: ['1'] } },
-    { name: 'guard', label: 'Twórz kopię przed importem i usuwaniem wielu treści', type: 'toggle', default: true, help: 'Obejmuje samą bazę, więc powstaje szybko. Zostaje pięć ostatnich.' },
+    { name: 'guard', label: 'Twórz kopię przed importem i usuwaniem wielu treści', type: 'toggle', default: true, help: 'Obejmuje bazę i tylko te pliki, które zmiana zastąpi albo usunie. Zostaje pięć ostatnich.' },
     { name: 'check', label: 'Co tydzień próbuj przywrócić najnowszą kopię', type: 'toggle', default: true, help: 'Próba odbywa się w osobnej bazie w pamięci i niczego nie zmienia w witrynie.' },
   ] }, { title: 'Jak długo zachować kopie', fields: [
     { name: 'keep', label: 'Ile najnowszych', type: 'number', default: 7, min: 1, max: 200, help: 'Starsze znikną po utworzeniu nowej, chyba że zatrzyma je jedno z pól poniżej.' },
@@ -80,7 +80,6 @@ export default {
           const upload = form.get('archive');
           const name = String(form.get('file') ?? '');
           const password = String(form.get('archive_password') ?? '') || decrypt(String(settings().password ?? ''));
-          await guard();
           if (upload instanceof File && upload.size) await restoreBackup(await openArchive(upload.stream() as unknown as AsyncIterable<Buffer>, password));
           else if (name.endsWith('.enc')) await useCopy(settings(), name, restoreBackup, password);
           else await restoreBackup(await openArchive(backupStream(name), password));
@@ -107,7 +106,7 @@ export default {
           </tbody></table></div><form method="post" class="inline form-foot"><button name="_action" value="check" data-busy>${t('Sprawdź teraz')}</button>${offsite ? `<button name="_action" value="connect" data-busy>${t('Sprawdź połączenie')}</button>${met ? `<input type="hidden" name="print" value="${escapeHtml(met)}"><button class="danger" name="_action" value="trust" data-confirm-text="${escapeHtml(t('Zaakceptować ten klucz serwera? {print}', { print: met }))}">${t('Zaakceptuj klucz serwera')}</button>` : ''}` : `<a class="button" href="/admin/plugins/backup">${t('Włącz kopie poza serwerem')}</a>`}</form></section>`;
         const away = remote.length ? `<section class="panel"><h2>${t('W magazynie')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Plik')}</th><th>${t('Rozmiar')}</th><th>${t('Utworzono')}</th><th></th></tr></thead><tbody>${remote.slice(0, 50).map((copy) => `<tr><td>${escapeHtml(copy.name)}</td><td>${size(copy.size)}</td><td class="num">${when(copy.at)}</td><td><a class="button plain" href="?file=${encodeURIComponent(copy.name)}">${t('Przywróć wybrane')}</a></td></tr>`).join('')}</tbody></table></div><p class="muted">${t('Tych kopii nie da się usunąć przyciskiem w panelu. Pełną ochronę daje klucz bez prawa do usuwania albo blokada plików w magazynie.')}</p></section>` : '';
         const names = new Set(remote.map((copy) => copy.name));
-        const rows = copies.map((copy) => `<tr><td><a href="/pressa/backup/download?file=${encodeURIComponent(copy.name)}">${escapeHtml(copy.name)}</a>${isGuard(copy.name) ? `<br><small class="muted">${t('Przed dużą zmianą, sama baza')}</small>` : ''}</td><td>${size(copy.size)}</td><td class="num">${formatDate(copy.created, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="actions"><a class="button plain" href="?file=${encodeURIComponent(copy.name)}">${t('Przywróć wybrane')}</a><input type="hidden" name="file" value="${escapeHtml(copy.name)}">${sends(settings()) && !isGuard(copy.name) && !names.has(`${copy.name}.enc`) ? `<button class="plain" name="_action" value="send" data-busy>${t('Wyślij poza serwer')}</button>` : ''}<button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć tę kopię?')}">${t('Usuń')}</button></form></td></tr>`).join('');
+        const rows = copies.map((copy) => `<tr><td><a href="/pressa/backup/download?file=${encodeURIComponent(copy.name)}">${escapeHtml(copy.name)}</a>${isGuard(copy.name) ? `<br><small class="muted">${t('Przed dużą zmianą, bez pozostałych plików')}</small>` : ''}</td><td>${size(copy.size)}</td><td class="num">${formatDate(copy.created, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="actions"><a class="button plain" href="?file=${encodeURIComponent(copy.name)}">${t('Przywróć wybrane')}</a><input type="hidden" name="file" value="${escapeHtml(copy.name)}">${sends(settings()) && !isGuard(copy.name) && !names.has(`${copy.name}.enc`) ? `<button class="plain" name="_action" value="send" data-busy>${t('Wyślij poza serwer')}</button>` : ''}<button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć tę kopię?')}">${t('Usuń')}</button></form></td></tr>`).join('');
         return `${status}<div class="filters"><p class="muted">${t('Archiwum zawiera bazę i wgrane pliki. Są w nim skróty haseł i dane z formularzy, więc trzymaj je w bezpiecznym miejscu, także poza tym serwerem.')}</p><form method="post"><button class="primary" name="_action" value="create">${t('Utwórz kopię')}</button></form></div>
           ${rows ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Plik')}</th><th>${t('Rozmiar')}</th><th>${t('Utworzono')}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="panel empty">${t('Nie ma jeszcze żadnej kopii.')}</div>`}
           ${away}

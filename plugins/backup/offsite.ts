@@ -83,10 +83,15 @@ export async function useCopy<T>(settings: Settings, name: string, use: (archive
   return placeOf(settings).use(`${await folderOf(settings)}/${name}`, (body) => use(unsealStream(body, password)));
 }
 
-/** When an automatic copy is made, as cron reads it. */
-export const RHYTHMS: Record<string, string> = { hourly: '30 * * * *', six: '30 */6 * * *', daily: '30 2 * * *', weekly: '30 2 * * 1' };
-/** The moment is a part of the name, so copies here and in the storage are counted alike. */
-const momentOf = (name: string): number => { const [, day, hour, minute] = /^pressa-(\d{4}-\d\d-\d\d)-(\d\d)-(\d\d)/.exec(name) ?? []; return day ? Date.parse(`${day}T${hour}:${minute}:00Z`) : NaN; };
+/** When an automatic copy is made, as cron reads it. Each names its hours, so all of them follow the clock of the site and one can take over from another. */
+export const RHYTHMS: Record<string, string> = { hourly: '30 0-23 * * *', six: '30 0,6,12,18 * * *', daily: '30 2 * * *', weekly: '30 2 * * 1' };
+/** The moment is a part of the name, so copies here and in the storage are counted alike. Days are those of the site: the result reads its clock as if it were UTC. */
+const momentOf = (name: string): number => {
+  const [, day, hour, minute] = /^pressa-(\d{4}-\d\d-\d\d)-(\d\d)-(\d\d)/.exec(name) ?? [];
+  return day ? Date.parse(`${new Date(`${day}T${hour}:${minute}:00Z`).toLocaleString('sv-SE', { timeZone: option('timezone') }).replace(' ', 'T')}Z`) : NaN;
+};
+/** A second copy of the same second carries a number and is the later one. */
+const orderOf = (name: string): string => { const [, moment = '', turn = '1'] = /^pressa-(\d{4}(?:-\d\d){5})(?:-(\d+))?/.exec(name) ?? []; return `${moment}-${turn.padStart(3, '0')}`; };
 const PERIODS: [setting: 'keep_days' | 'keep_weeks' | 'keep_months', of: (at: number) => number | string][] = [
   ['keep_days', (at) => Math.floor(at / 864e5)], ['keep_weeks', (at) => Math.floor((at / 864e5 + 3) / 7)], ['keep_months', (at) => new Date(at).toISOString().slice(0, 7)],
 ];
@@ -97,7 +102,7 @@ const PERIODS: [setting: 'keep_days' | 'keep_weeks' | 'keep_months', of: (at: nu
  */
 export function spare<T extends { name: string }>(all: T[], keep: number, settings: Partial<Settings>): T[] {
   if (state().made?.small) return [];
-  const copies = all.filter(({ name }) => !isGuard(name)).sort((a, b) => b.name.localeCompare(a.name));
+  const copies = all.filter(({ name }) => !isGuard(name)).sort((a, b) => orderOf(b.name).localeCompare(orderOf(a.name)));
   const stay = new Set(copies.slice(0, keep));
   for (const [setting, of] of PERIODS) {
     const seen = new Set<number | string>();
@@ -129,12 +134,12 @@ export async function send(settings: Settings, name: string): Promise<void> {
   }
 }
 
+/** Copies with the files, the newest first. */
+const whole = () => listBackups().filter(({ name }) => !isGuard(name));
 /**
  * Makes a copy, removes the oldest ones and sends the new one away when that is switched on.
  * A copy much smaller than usual means that something may be missing; one made by hand is taken as the new usual size.
  */
-/** Copies with the files, the newest first. */
-const whole = () => listBackups().filter(({ name }) => !isGuard(name));
 export async function make(settings: Settings, byHand = false): Promise<string> {
   const usual = state().made?.usual ?? whole()[0]?.size ?? 0;
   const name = await createBackup();
@@ -205,6 +210,7 @@ export function alarm(settings: Settings, at = Date.now()): string | null {
   const older = (moment: string | undefined, days: number): boolean => !!moment && at - Date.parse(moment) > days * 864e5;
   if (checked?.error) return 'Próbne przywrócenie kopii się nie udało. Sprawdź to, zanim kopia będzie potrzebna.';
   const weekly = settings.rhythm === 'weekly';
+  if (settings.daily && ['hourly', 'six'].includes(settings.rhythm ?? '') && older(made?.at ?? since, settings.rhythm === 'six' ? 0.75 : 0.25)) return 'Kopie nie powstają tak często, jak mówi plan.';
   if (settings.daily && older(made?.at ?? since, weekly ? 9 : 2)) { if (weekly) return 'Od ponad tygodnia nie powstała nowa kopia.'; return 'Od ponad dwóch dni nie powstała nowa kopia.'; }
   if (sends(settings) && (sent?.error || (settings.daily && older(sent?.at || since, weekly ? 9 : 2)))) return 'Ostatnia kopia nie trafiła poza serwer.';
   if (made?.small) return 'Ostatnia kopia jest dużo mniejsza niż zwykle. Starsze zostają. Jeśli to zamierzone, utwórz kopię ręcznie.';
