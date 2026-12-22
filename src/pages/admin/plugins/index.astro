@@ -1,18 +1,24 @@
 ---
 import { t } from '@/core/i18n';
 import Layout from '@/admin/Layout.astro';
-import { denied, handle } from '@/admin/page';
+import { cookieOptions, denied, handle } from '@/admin/page';
 import { language } from '@/core/i18n';
-import { describeNeeds, timeOf } from '@/core/permissions';
+import { describeNeeds, mutedPlugins, timeOf } from '@/core/permissions';
+import { idleDays, pluginClashes } from '@/core/plugin-use';
 import { pluginData, removePluginData } from '@/core/plugin-data';
 import { isActive, pluginProblem, plugins, screens, togglePlugin } from '@/core/plugins';
 import { isTest } from '@/core/options';
 import { can } from '@/core/users';
 import { sizeText } from '@/core/util';
 if (!can(Astro.locals.user, 'manage_plugins')) return denied();
+const mine = mutedPlugins();
+/** Remembers in this browser which plugins do not work for the person; they come back after a day by themselves. */
+const mute = (slugs: string[]): void => { if (slugs.length) Astro.cookies.set('pressa_without', slugs.join('.'), { ...cookieOptions(Astro), maxAge: 86400 }); else Astro.cookies.delete('pressa_without', { path: '/' }); };
 const { response, notice } = await handle(Astro, {
   on: async (_, form) => { const slug = String(form.get('slug')); await togglePlugin(slug, true); if (pluginProblem(slug) && !isTest()) throw new Error(t('Wtyczka nie wystartowała: {problem}', { problem: pluginProblem(slug) })); return { text: t('Wtyczka włączona.') }; },
   off: async (_, form) => { await togglePlugin(String(form.get('slug')), false); return { text: t('Wtyczka wyłączona. Jej dane i ustawienia zostają.') }; },
+  mute: async (_, form) => { const slug = String(form.get('slug')); if (!isActive(slug)) throw new Error('Nie ma takiej wtyczki.'); mute([...new Set([...mine, slug])]); return { text: t('Wtyczka nie działa tylko dla Ciebie, w tej przeglądarce. Odwiedzający widzą stronę bez zmian.') }; },
+  unmute: async (_, form) => { const slug = String(form.get('slug') ?? ''); mute(slug ? mine.filter((item) => item !== slug) : []); return { text: t('Wtyczki działają u Ciebie jak u wszystkich.') }; },
   purge: async (_, form) => { await removePluginData(String(form.get('slug'))); return { text: t('Dane wtyczki usunięte.') }; },
 });
 if (response) return response;
@@ -21,10 +27,12 @@ const data = new Map((await pluginData()).map((item) => [item.slug, item]));
 const orphans = [...data.values()].filter((item) => !plugins().some((plugin) => plugin.slug === item.slug));
 const kept = (slug: string): string => { const item = data.get(slug); return item ? item.records ? t('Dane: {size}, zapisów: {count}.', { size: sizeText(item.bytes), count: item.records }) : t('Dane: {size}.', { size: sizeText(item.bytes) }) : ''; };
 const pace = (slug: string): string => { const time = timeOf(slug); return time === null ? '' : t('Czas pracy: średnio {time} ms na żądanie.', { time: new Intl.NumberFormat(language(), { maximumFractionDigits: time < 1 ? 2 : 0 }).format(time) }); };
+const clashes = pluginClashes();
 const running = plugins().filter((plugin) => isActive(plugin.slug));
 const groups = [{ title: t('Włączone'), list: running }, { title: t('Dostępne'), list: plugins().filter((plugin) => !running.includes(plugin)) }].filter((group) => group.list.length);
 ---
 <Layout title={t('Wtyczki')} notice={notice} intro={t('Wtyczki dodają witrynie nowe możliwości. Wyłączona zachowuje swoje dane i ustawienia.')}>
+  {clashes.length > 0 && <div class="notice warning"><div><b>{t('Te wtyczki wchodzą sobie w drogę')}</b><ul class="plain-list">{clashes.map((clash) => <li>{clash.slugs.map((slug) => t(plugins().find((plugin) => plugin.slug === slug)?.name ?? slug)).join(', ')}: {clash.reason}. {t('Zostaw jedną.')}</li>)}</ul></div></div>}
   {groups.map(({ title, list }) => (
     <section>
       <div class="section-title"><h2>{title}</h2><small>{list.length}</small></div>
@@ -35,9 +43,11 @@ const groups = [{ title: t('Włączone'), list: running }, { title: t('Dostępne
             <p>{t(plugin.description)}</p>
             {describeNeeds(plugin.needs).length > 0 && <small>{t('Potrzebuje: {list}.', { list: describeNeeds(plugin.needs).join(', ') })}</small>}
             {(kept(plugin.slug) || on) && <small>{[kept(plugin.slug), on ? pace(plugin.slug) : ''].filter(Boolean).join(' ')}</small>}
+            {idleDays(plugin.slug) > 0 && <small class="hint">{t('Od {days} dni nic nie zrobiła. Jeśli jej nie potrzebujesz, wyłącz ją.', { days: idleDays(plugin.slug) })}</small>}
+            {on && mine.includes(plugin.slug) && <p><span class="status pending">{t('Wyłączona dla Ciebie')}</span></p>}
             {pluginProblem(plugin.slug) && <p><span class="status bad">{t('Błąd')}</span> <small class="danger">{t('Nie działa: {problem}', { problem: pluginProblem(plugin.slug) })}</small></p>}
           </div>
-          {(own.length > 0 || (on && plugin.settings)) && <footer class="card-foot">{on && plugin.settings && <a href={`/admin/plugins/${plugin.slug}`}>{t('Ustawienia')}</a>}{own.map((screen) => <a href={`/admin/x/${plugin.slug}/${screen.slug}`}>{t(screen.label)}</a>)}</footer>}
+          {on && <footer class="card-foot">{on && plugin.settings && <a href={`/admin/plugins/${plugin.slug}`}>{t('Ustawienia')}</a>}{own.map((screen) => <a href={`/admin/x/${plugin.slug}/${screen.slug}`}>{t(screen.label)}</a>)}<form method="post"><input type="hidden" name="slug" value={plugin.slug} /><button class="plain" name="_action" value={mine.includes(plugin.slug) ? 'unmute' : 'mute'} aria-label={`${mine.includes(plugin.slug) ? t('Włącz u mnie') : t('Wyłącz tylko dla mnie')}: ${t(plugin.name)}`}>{mine.includes(plugin.slug) ? t('Włącz u mnie') : t('Wyłącz tylko dla mnie')}</button></form></footer>}
           {!on && data.has(plugin.slug) && <footer class="card-foot"><form method="post"><input type="hidden" name="slug" value={plugin.slug} /><button class="plain danger" name="_action" value="purge" data-confirm-text={t('Usunąć na stałe ustawienia, zapisy i pliki wtyczki {name}?', { name: t(plugin.name) })}>{t('Usuń dane')}</button></form></footer>}
         </article>
       ); })}</div>

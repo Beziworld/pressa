@@ -12,7 +12,9 @@ import { registerTool, removeTools, type Tool } from './mcp.ts';
 import { addShortcode, removeShortcodes, type Shortcode } from './shortcodes.ts';
 import { registerTaxonomy, registerType, type ContentType, type Taxonomy } from './types.ts';
 import { registerCapability, removeCapabilities, type Capability, type CapabilityInfo } from './roles.ts';
-import { asOwner, declareNeeds, demand, forgetNeeds, guardNetwork, type Needs } from './permissions.ts';
+import { forgetOverrides } from './overrides.ts';
+import { asOwner, declareNeeds, demand, forgetNeeds, guardNetwork, isMuted, noteUse, type Needs } from './permissions.ts';
+export { overridden } from './overrides.ts';
 import { listUsers, type User } from './users.ts';
 import { registerWidget, removeWidgets, type Widget } from './widgets.ts';
 
@@ -39,6 +41,8 @@ export interface Plugin {
   needs?: Needs;
   /** Talks to other systems on behalf of the live site, so it rests in a test copy. */
   liveOnly?: boolean;
+  /** What the plugin takes care of: `backup`, `consent`, `mail`, `login`, `seo`, `cache`, `analytics` or a name of its own. Two active plugins with the same entry are pointed out to the owner. */
+  provides?: string[];
   settings?: { title: string; help?: string; fields: Field[] }[];
   /** Names of options the plugin keeps besides its settings, so that they can be removed with its data. */
   options?: string[];
@@ -115,10 +119,10 @@ export const settingsFields = (plugin: Plugin): Field[] => (plugin.settings ?? [
 export const pluginSettings = (slug: string): Record<string, any> => withDefaults(settingsFields(findPlugin(slug) ?? ({} as Plugin)), option(`plugin_${slug}`, {}));
 export const savePluginSettings = (slug: string, input: Record<string, any>): Promise<void> => setOption(`plugin_${slug}`, readFields(settingsFields(findPlugin(slug)!), input, option(`plugin_${slug}`, {})));
 
-export const screens = (): (Screen & { plugin: string })[] => [...registry().screens.values()];
-export const postActions = (): [string, PostAction][] => [...registry().postActions];
-export const pluginRoute = (key: string) => registry().routes.get(key);
-export const postBoxes = (type: string, template = '') => registry().boxes.filter(({ where }) => (!where.types || where.types.includes(type)) && (!where.template || where.template === template));
+export const screens = (): (Screen & { plugin: string })[] => [...registry().screens.values()].filter((screen) => !isMuted(screen.plugin));
+export const postActions = (): [string, PostAction][] => [...registry().postActions].filter(([key]) => !isMuted(key.split('/')[0]));
+export const pluginRoute = (key: string) => (isMuted(key.split('/')[0]) ? undefined : registry().routes.get(key));
+export const postBoxes = (type: string, template = '') => registry().boxes.filter(({ where, owner }) => !isMuted(owner) && (!where.types || where.types.includes(type)) && (!where.template || where.template === template));
 
 export function apiFor(slug: string): PluginApi {
   const filter = (kind: string, { ref, since }: { ref?: string; since?: string } = {}): [string, string[]] => {
@@ -137,17 +141,17 @@ export function apiFor(slug: string): PluginApi {
     addShortcode: (name, run) => addShortcode(name, run, slug),
     addWidget: (widget) => registerWidget({ ...widget, owner: slug }),
     addBlock: (block) => registerBlock({ ...block, owner: slug }),
-    addScreen: (screen) => void registry().screens.set(`${slug}/${screen.slug}`, { ...screen, plugin: slug, render: (context) => asOwner(slug, () => screen.render(context)), actions: screen.actions && Object.fromEntries(Object.entries(screen.actions).map(([name, run]) => [name, (form, context) => asOwner(slug, () => run(form, context))])) }),
+    addScreen: (screen) => void registry().screens.set(`${slug}/${screen.slug}`, { ...screen, plugin: slug, render: (context) => { noteUse(slug); return asOwner(slug, () => screen.render(context)); }, actions: screen.actions && Object.fromEntries(Object.entries(screen.actions).map(([name, run]) => [name, (form, context) => asOwner(slug, () => run(form, context))])) }),
     addTool: (tool) => registerTool(slug, { ...tool, run: (args, access) => asOwner(slug, () => tool.run(args, access)) }),
     removeAction: (name, run) => removeAction(name, run),
     removeFilter: (name, run) => removeFilter(name, run),
     doAction,
     applyFilters,
-    addRoute: (path, run) => void registry().routes.set(`${slug}/${path}`, (context) => asOwner(slug, () => run(context))),
+    addRoute: (path, run) => void registry().routes.set(`${slug}/${path}`, (context) => { noteUse(slug); return asOwner(slug, () => run(context)); }),
     addType: registerType,
     addTaxonomy: registerTaxonomy,
     addPostFields: (title, fields, where = {}) => void registry().boxes.push({ title, fields, where, owner: slug }),
-    addPostAction: (action) => void registry().postActions.set(`${slug}/${action.name}`, { ...action, run: (post, user) => asOwner(slug, () => action.run(post, user)) }),
+    addPostAction: (action) => void registry().postActions.set(`${slug}/${action.name}`, { ...action, run: (post, user) => { noteUse(slug); return asOwner(slug, () => action.run(post, user)); } }),
     addStrings: (source) => addStrings(slug, source),
     addCapability: (item) => registerCapability(item, slug),
     notice: (notice) => setNotice(slug, notice),
@@ -188,6 +192,7 @@ export function stopPlugin(slug: string): void {
   started.delete(slug);
   registry().problems.delete(slug);
   forgetNeeds(slug);
+  forgetOverrides(slug);
 }
 /** Brings running plugins in line with the saved list; called on every request, so it must stay cheap. */
 export function syncPlugins(): void {

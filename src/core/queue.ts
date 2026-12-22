@@ -1,6 +1,6 @@
 import { all, count, get, insert, json, now, run, update } from './db.ts';
 import { labels, t } from './i18n.ts';
-import { asOwner } from './permissions.ts';
+import { asOwner, noteUse } from './permissions.ts';
 
 /**
  * Work that takes longer than a page may: imports, copies, large mailings. A job is written down
@@ -80,6 +80,7 @@ async function work(row: any): Promise<boolean> {
   // Whoever stopped the job in the meantime has the last word, so every change asks for the state it expects.
   const close = async (values: Record<string, string | number | null>): Promise<boolean> => (await run(`UPDATE {jobs} SET ${Object.keys(values).map((name) => `${name} = ?`).join(', ')}, state = ?, locked_until = NULL, updated_at = ? WHERE id = ? AND status = 'running'`, ...Object.values(values), JSON.stringify(state), now(), row.id)).changes > 0;
   try {
+    noteUse(owner);
     const result = await asOwner(owner, () => handler({
       id: Number(row.id), data: json(row.data, {}), state, until: Date.now() + PART,
       report: async (done: number, total: number) => { if (!(await run("UPDATE {jobs} SET done = ?, total = ?, updated_at = ? WHERE id = ? AND status = 'running'", Math.round(done), Math.round(total), now(), row.id)).changes) throw new JobStop('Zatrzymane.'); },

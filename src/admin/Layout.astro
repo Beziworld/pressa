@@ -10,6 +10,8 @@ import { fileReport, isTampered } from '@/core/integrity';
 import { riskyActions } from '@/core/sure';
 import { knownFlaws, updateOffers } from '@/core/updates';
 import { mailTrouble } from '@/core/mail';
+import { listPasskeys } from '@/core/passkeys';
+import { mutedPlugins } from '@/core/permissions';
 import { lateTasks } from '@/core/schedule';
 import { noticesFor } from '@/core/notices';
 import { findPlugin } from '@/core/plugins';
@@ -47,7 +49,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
     <slot name="head" />
     <Fragment set:html={await applyFilters('admin.head', '', user)} />
   </head>
-  <body class="shell" data-sure={riskyActions(path).join(' ') || undefined} data-sure-left={sureLeft(Astro)}>
+  <body class="shell" data-sure={riskyActions(path).join(' ') || undefined} data-sure-left={sureLeft(Astro)} data-keys={riskyActions(path).length && (await listPasskeys(user.id)).length ? '1' : undefined}>
     <a class="skip" href="#main">{t('Przejdź do treści')}</a>
     <header class="topbar">
       <button class="nav-toggle icon-only" type="button" aria-expanded="false" aria-controls="nav" aria-label={t('Menu')} set:html={icon('menu', 20)} />
@@ -89,6 +91,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
       {isSafe() && <div class="notice warning" role="status"><span><b>{t('Tryb awaryjny.')}</b> {t('Wtyczki nie działają, a witryna używa prostego motywu. Wyłącz to, co ją zepsuło, i wróć do zwykłej pracy.')}</span>{can(user, 'manage_options') && <a class="button" href="/admin/tools#safe">{t('Ustawienia trybu')}</a>}</div>}
       {can(user, 'manage_options') && path !== '/admin/updates' && knownFlaws().length > 0 && <div class="notice error" role="status"><span><b>{t('Ta wersja Pressy ma znaną lukę.')}</b> {updateOffers().fix ? t('Poprawka już jest.') : t('Poprawki jeszcze nie ma, sprawdź zalecenia.')}</span><a class="button" href="/admin/updates">{t('Zobacz')}</a></div>}
       {can(user, 'manage_options') && isTampered(fileReport()) && <div class="notice error" role="status"><span><b>{t('Pliki aplikacji różnią się od wydania.')}</b> {t('Jeśli to nie Ty je zmieniasz, ktoś mógł włamać się na serwer.')}</span>{path !== '/admin/tools' && <a class="button" href="/admin/tools#files">{t('Zobacz')}</a>}</div>}
+      {mutedPlugins().length > 0 && <div class="notice warning" role="status"><span><b>{t('Tylko dla Ciebie nie działają:')}</b> {mutedPlugins().map((slug) => t(findPlugin(slug)?.name ?? slug)).join(', ')}</span><form method="post" action="/admin/plugins"><button name="_action" value="unmute">{t('Włącz u mnie')}</button></form></div>}
       {trouble && <div class="notice error" role="status"><span><b>{t('Wiadomości z witryny nie wychodzą.')}</b> {trouble.slice(0, 200)}</span><a class="button" href="/admin/mail">{t('Zobacz')}</a></div>}
       {late.length > 0 && <p class="notice error"><span><b>{t('Zadania witryny nie ruszyły o czasie.')}</b> {late.slice(0, 3).map((task) => t(task.label)).join(', ')}</span> <a class="button" href="/admin/schedule">{t('Zobacz')}</a></p>}
       {message && <p class:list={['notice', message.ok ? 'ok' : 'error']} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}

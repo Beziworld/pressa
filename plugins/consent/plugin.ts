@@ -39,6 +39,7 @@ export function readFindings(text: string): { found: Found[]; pages: number } {
 export default {
   slug: 'consent', name: 'Zgody odwiedzających', version: '1.1.0', author: 'Beziworld Custom Development',
   description: 'Skrypty z wtyczki „Własny kod” oraz filmy i mapy czekają na zgodę. Baner pokazuje się tylko tam, gdzie jest o co pytać.',
+  provides: ['consent'],
   needs: { schedule: true },
   settings: [{ title: 'Baner', help: 'Przy każdym kodzie we wtyczce „Własny kod” wybierz, czemu służy. „Odrzuć” zawsze wygląda tak samo jak „Zgadzam się”.', fields: [
     { name: 'title', label: 'Nagłówek', type: 'text', get default() { return t(TITLE); } }, { name: 'text', label: 'Treść', type: 'textarea', get default() { return t(TEXT); } },

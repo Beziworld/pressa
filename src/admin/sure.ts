@@ -1,4 +1,5 @@
 import { at } from './base';
+import { canUsePasskeys, usePasskey } from './passkey';
 import { t } from './t';
 
 /** Asks for the password before operations that the screen marks as risky, and then goes on with them. */
@@ -7,9 +8,9 @@ let until = Date.now() + Number(document.body.dataset.sureLeft ?? 0);
 /** Leaves time for the request itself. */
 const isSure = (): boolean => Date.now() < until - 5000;
 
-async function send(password: string): Promise<string> {
+async function send(values: Record<string, string>): Promise<string> {
   try {
-    const response = await fetch(at('/admin/sure'), { method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams({ _action: 'confirm', password }) });
+    const response = await fetch(at('/admin/sure'), { method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams(values) });
     if (!response.headers.get('content-type')?.includes('json')) return t('Sesja wygasła. Zaloguj się w nowej karcie, tekst zostaje tutaj.');
     const data = (await response.json()) as { error?: string; left?: number };
     if (data.left) until = Date.now() + data.left;
@@ -32,22 +33,35 @@ function ask(): Promise<boolean> {
   input.setAttribute('aria-describedby', 'sure-error');
   const error = Object.assign(document.createElement('p'), { id: 'sure-error', className: 'danger' });
   error.setAttribute('role', 'alert');
+  let done = false;
   const foot = Object.assign(document.createElement('div'), { className: 'form-foot' });
   const confirm = Object.assign(document.createElement('button'), { className: 'primary', textContent: t('Potwierdź') });
   const cancel = Object.assign(document.createElement('button'), { type: 'button', className: 'plain', textContent: t('Anuluj') });
   foot.append(confirm, cancel);
+  if (document.body.dataset.keys && canUsePasskeys()) {
+    const key = Object.assign(document.createElement('button'), { type: 'button', textContent: t('Użyj klucza dostępu') });
+    confirm.after(key);
+    key.onclick = async () => {
+      key.disabled = true;
+      const problem = await usePasskey().then((answer) => send({ _action: 'passkey', ...answer }), (reason: Error) => reason.message);
+      key.disabled = false;
+      if (!dialog.open) return;
+      if (problem) { error.textContent = problem; return; }
+      done = true;
+      dialog.close();
+    };
+  }
   form.append(title, about, label, input, error, foot);
   dialog.append(form);
   document.body.append(dialog);
   return new Promise((resolve) => {
-    let done = false;
     cancel.onclick = () => dialog.close();
     dialog.onclose = () => { dialog.remove(); resolve(done); };
     form.onsubmit = async (event) => {
       event.preventDefault();
       event.stopPropagation();
       confirm.disabled = true;
-      const problem = await send(input.value);
+      const problem = await send({ _action: 'confirm', password: input.value });
       confirm.disabled = false;
       if (!dialog.open) return;
       if (!problem) { done = true; dialog.close(); return; }

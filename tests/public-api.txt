@@ -8,6 +8,7 @@ export interface Plugin {
     description: string;
     needs?: Needs;
     liveOnly?: boolean;
+    provides?: string[];
     settings?: {
         title: string;
         help?: string;
