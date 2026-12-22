@@ -4,6 +4,7 @@ import { errorResponse } from '@/core/error-page';
 import { t } from '@/core/i18n';
 import { parseForm } from '@/core/util';
 import { siteUrl } from '@/core/render';
+import { riskyActions, SURE, SURE_LIFE, sureAddress, sureFor, sureMark } from '@/core/sure';
 import { can, startSession, type Capability } from '@/core/users';
 
 export interface Notice { ok: boolean; text: string }
@@ -37,6 +38,10 @@ export async function handle(page: Page, actions: Record<string, (values: Values
   const action = String(form.get('_action') ?? 'save');
   const values = parseForm(form);
   if (!Object.hasOwn(actions, action)) return { notice: { ok: false, text: t('Nieznana operacja.') }, values };
+  if (page.locals.user && riskyActions(page.url.pathname).includes(action) && !sureLeft(page)) {
+    leaveNotice(page, { ok: false, text: t('Podaj hasło, a potem powtórz operację.') });
+    return { response: page.redirect(sureAddress(page.url.pathname + page.url.search), 303) };
+  }
   try {
     const outcome = (await actions[action](values, form)) || {};
     if (page.locals.user && outcome.text && outcome.ok !== false) await record(page.locals.user, outcome.text, page.url.pathname, page.locals.address);
@@ -52,9 +57,15 @@ export function requireCap(user: App.Locals['user'], ...capabilities: Capability
   if (!capabilities.some((capability) => can(user, capability))) throw new Error('Nie masz uprawnień do tej operacji.');
 }
 export const cookieOptions = (page: Page) => ({ path: '/', httpOnly: true, sameSite: 'lax', secure: siteUrl().startsWith('https:') }) as const;
+/** Remembers for a while that the person has just given the password. */
+export const beSure = (page: Page, session = page.cookies.get('pressa_session')?.value ?? ''): void =>
+  page.cookies.set(SURE, sureMark(session), { ...cookieOptions(page), maxAge: SURE_LIFE / 1000 });
+export const sureLeft = (page: Pick<Page, 'cookies'>): number => sureFor(page.cookies.get('pressa_session')?.value, page.cookies.get(SURE)?.value);
 export async function signIn(page: Page, userId: number, remember: boolean): Promise<void> {
   const days = remember ? 30 : 1;
-  page.cookies.set('pressa_session', await startSession(userId, days, { agent: page.request.headers.get('user-agent') ?? '', address: page.locals.address }), { ...cookieOptions(page), ...(remember ? { maxAge: days * 86400 } : {}) });
+  const session = await startSession(userId, days, { agent: page.request.headers.get('user-agent') ?? '', address: page.locals.address });
+  beSure(page, session);
+  page.cookies.set('pressa_session', session, { ...cookieOptions(page), ...(remember ? { maxAge: days * 86400 } : {}) });
 }
 export const denied = (): Response => errorResponse(403, { home: '/admin' });
 export const localDate = (value: string | null, timeZone: string): string =>

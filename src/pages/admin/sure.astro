@@ -1,0 +1,36 @@
+---
+import { t } from '@/core/i18n';
+import Gate from '@/admin/Gate.astro';
+import { beSure, handle, takeNotice } from '@/admin/page';
+import { record } from '@/core/activity';
+import { applyFilters, doAction } from '@/core/hooks';
+import { safeNext, SURE_LIFE } from '@/core/sure';
+import { checkPassword, inTurn } from '@/core/users';
+
+const user = Astro.locals.user!;
+const next = safeNext(Astro.url.searchParams.get('next'));
+/** The dialog of a screen asks from a script and stays where it is. */
+const script = Astro.request.headers.get('accept') === 'application/json';
+const { response, notice } = await handle(Astro, {
+  confirm: (input) => inTurn(Astro.locals.address, async () => {
+    const blocked = await applyFilters('login.allowed', null, user.login, Astro.locals.address);
+    if (blocked) throw new Error(blocked);
+    if (!(await checkPassword(user.id, String(input.password ?? '')))) {
+      await record(user, t('Nieudane potwierdzenie hasłem.'), '/admin/sure', Astro.locals.address);
+      await doAction('user.login_failed', user.login, Astro.locals.address);
+      throw new Error('Hasło jest nieprawidłowe.');
+    }
+    beSure(Astro);
+    return { to: next };
+  }),
+});
+if (script && (response || notice)) return Response.json(notice ? { error: notice.text } : { left: SURE_LIFE }, { status: notice ? 422 : 200 });
+if (response) return response;
+---
+<Gate title={t('Potwierdź, że to Ty')} notice={notice ?? takeNotice(Astro)} intro={t('Ta operacja dużo zmienia. Po podaniu hasła nie zapytamy o nie przez 15 minut.')}>
+  <form method="post">
+    <input type="text" name="login" value={user.login} autocomplete="username" hidden />
+    <div class="field"><label class="label" for="password">{t('Twoje hasło')}</label><input id="password" type="password" name="password" autocomplete="current-password" required autofocus /></div>
+    <div class="form-foot"><button class="primary" name="_action" value="confirm">{t('Potwierdź')}</button><a href={next.startsWith('/admin') ? next : '/admin'}>{t('Anuluj')}</a></div>
+  </form>
+</Gate>

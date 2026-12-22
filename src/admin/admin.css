@@ -478,6 +478,10 @@ dialog::backdrop { background: light-dark(rgb(21 26 40 / 0.4), rgb(4 6 10 / 0.6)
 .picker-list button span { overflow: hidden; text-overflow: ellipsis; }
 .picker-list.posts button { display: flex; justify-content: space-between; width: 100%; border-color: transparent; background: none; box-shadow: none; }
 .picker-list.posts button:hover { background: var(--hover); }
+.sure { width: min(420px, calc(100vw - 32px)); padding: 24px; }
+.sure h2 { margin: 0 0 6px; }
+.sure .muted { margin-bottom: 16px; }
+.sure .danger:empty { display: none; }
 .palette { width: min(620px, calc(100vw - 32px)); margin-top: 12vh; padding: 0; overflow: hidden; }
 .palette input[type=search] { min-height: 54px; padding-left: 46px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background-color: transparent; background-position: 18px center; background-size: 17px; font-size: 16.5px; }
 .palette input[type=search]:focus { outline: none; }

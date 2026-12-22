@@ -6,6 +6,7 @@ import { canCreate } from '@/core/access';
 import { isSafe, isTest, option } from '@/core/options';
 import { contentTypes } from '@/core/types';
 import { applyFilters } from '@/core/hooks';
+import { riskyActions } from '@/core/sure';
 import { noticesFor } from '@/core/notices';
 import { findPlugin } from '@/core/plugins';
 import { roleLabel } from '@/core/roles';
@@ -13,7 +14,7 @@ import { can } from '@/core/users';
 import { icon } from '@/icons';
 import { lookOf } from './look';
 import { FOLDS, isCurrent, isUnfolded, navigation, wayBack } from './nav';
-import { takeNotice, type Notice } from './page';
+import { sureLeft, takeNotice, type Notice } from './page';
 import Modes from './Modes.astro';
 import Texts from './Texts.astro';
 import Picker from './Picker.astro';
@@ -40,7 +41,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
     <slot name="head" />
     <Fragment set:html={await applyFilters('admin.head', '', user)} />
   </head>
-  <body class="shell">
+  <body class="shell" data-sure={riskyActions(path).join(' ') || undefined} data-sure-left={sureLeft(Astro)}>
     <a class="skip" href="#main">{t('Przejdź do treści')}</a>
     <header class="topbar">
       <button class="nav-toggle icon-only" type="button" aria-expanded="false" aria-controls="nav" aria-label={t('Menu')} set:html={icon('menu', 20)} />

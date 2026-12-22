@@ -2286,5 +2286,11 @@
  "Zwykły tekst (Markdown)": "Reiner Text (Markdown)",
  "Żaden opis obrazu nie nawiązuje do frazy.": "Keine Bildbeschreibung greift die Keyphrase auf.",
  "Żaden śródtytuł nie nawiązuje do frazy.": "Keine Zwischenüberschrift greift die Keyphrase auf.",
- "Żółte": "Gelb"
+ "Żółte": "Gelb",
+ "Podaj hasło, a potem powtórz operację.": "Gib dein Passwort ein und wiederhole dann den Vorgang.",
+ "Nieudane potwierdzenie hasłem.": "Bestätigung mit Passwort fehlgeschlagen.",
+ "Potwierdź, że to Ty": "Bestätige, dass du es bist",
+ "Ta operacja dużo zmienia. Po podaniu hasła nie zapytamy o nie przez 15 minut.": "Dieser Vorgang ändert viel. Nach der Eingabe fragen wir 15 Minuten lang nicht erneut nach dem Passwort.",
+ "Potwierdź": "Bestätigen",
+ "Brak połączenia. Spróbuj ponownie.": "Keine Verbindung. Versuche es erneut."
 }

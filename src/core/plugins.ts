@@ -15,7 +15,9 @@ import { asOwner, declareNeeds, demand, forgetNeeds, guardNetwork, type Needs } 
 import { listUsers, type User } from './users.ts';
 import { registerWidget, removeWidgets, type Widget } from './widgets.ts';
 
-export interface RequestContext { request: Request; url: URL; user: User | null; address: string }
+export interface RequestContext { request: Request; url: URL; user: User | null; address: string;
+  /** Whether the person gave the password a moment ago; `sureAddress` leads to the screen that asks for it. */
+  sure: boolean }
 export interface ScreenContext { url: URL; user: User; params: URLSearchParams }
 export type ScreenGroup = 'content' | 'look' | 'reach' | 'people' | 'extend' | 'system';
 /** A panel screen of a plugin. `render` returns HTML and escapes what it prints. */
@@ -25,6 +27,8 @@ export interface Screen {
   group?: ScreenGroup;
   render: (context: ScreenContext) => string | Promise<string>;
   actions?: Record<string, (form: FormData, context: ScreenContext) => string | void | Promise<string | void>>;
+  /** Names of actions that ask for the password again. */
+  guarded?: string[];
 }
 /** An extra operation next to an entry on the content list; returns the message to show. */
 export interface PostAction { name: string; label: string; run: (post: Post, user: User) => Promise<string> }
