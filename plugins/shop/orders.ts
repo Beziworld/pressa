@@ -42,6 +42,8 @@ export interface OrderData {
   booking?: { id: number; url: string };
   /** What the order opens for the customer: the number of an access of the members plugin. */
   access?: number;
+  /** Later payments will come by themselves, so the operator is asked to keep the card. */
+  keep?: boolean;
   /** The subscription this order was made for. */
   subscription?: number;
   /** The marketplace the order comes from. It talks to the customer itself, so the shop sends no messages. */

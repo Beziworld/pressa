@@ -34,7 +34,7 @@ async function orderFor(access: Access, key: string, title: string, amount: numb
   const { address } = person;
   return placeOrder({
     key, email: person.user.email, userId: person.user.id, visitor: '', lines: [], loose: [{ name: title, sku: '', quantity: 1, total: amount, rate: String(option<Record<string, any>>('plugin_members', {}).rate || '23') }], shipping: null, payment: way, currency: 'PLN',
-    data: { address: { name: person.name || person.user.name, street: address?.street ?? '', postcode: address?.postcode ?? '', city: address?.city ?? '', country: 'PL' }, phone: '', company: address?.company ?? '', nip: address?.nip ?? '', note: '', language: language(), shippingName: '', paymentName: way.name, paymentText: way.text, extra: [], consents: [], access: access.id },
+    data: { address: { name: person.name || person.user.name, street: address?.street ?? '', postcode: address?.postcode ?? '', city: address?.city ?? '', country: 'PL' }, phone: '', company: address?.company ?? '', nip: address?.nip ?? '', note: '', language: language(), shippingName: '', paymentName: way.name, paymentText: way.text, extra: [], consents: [], access: access.id, ...(access.renew ? { keep: true } : {}) },
   });
 }
 const payUrl = async (order: Order, token: string): Promise<string> => {

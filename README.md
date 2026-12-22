@@ -169,6 +169,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 
 - [Installation and updates](docs/installation.md)
 - [Moving from WordPress](docs/wordpress.md)
+- [Memberships and courses](docs/members.md)
 - [Bookings and events](docs/booking.md)
 - [Shop: payments, accounting, Allegro and Amazon](docs/shop.md)
 - [Themes](docs/themes.md)
