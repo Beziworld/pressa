@@ -3,7 +3,7 @@ import { readFields } from '@/core/fields';
 import { folderExists } from '@/core/folders';
 import { t } from '@/core/i18n';
 import { dismissNotice } from '@/core/notices';
-import { listMedia, mediaUrl, storeFile, type Media } from '@/core/media';
+import { findTwin, listMedia, mediaUrl, storeFile, type Media } from '@/core/media';
 import { setOption } from '@/core/options';
 import { renderBlock } from '@/core/blocks';
 import { record } from '@/core/activity';
@@ -62,7 +62,9 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     const folder = Number(form.get('folder')) || null;
     if (!(file instanceof File)) return refuse('Nie wybrano pliku.', 422);
     try {
-      return Response.json(mediaItem(await storeFile(file.name, Buffer.from(await file.arrayBuffer()), locals.user!.id, { folder_id: (await folderExists(folder)) ? folder : null })));
+      const content = Buffer.from(await file.arrayBuffer());
+      // The same picture added again is the one that is already here.
+      return Response.json(mediaItem((await findTwin(file.name, content)) ?? await storeFile(file.name, content, locals.user!.id, { folder_id: (await folderExists(folder)) ? folder : null })));
     } catch (error) {
       return refuse(t((error as Error).message), 422);
     }

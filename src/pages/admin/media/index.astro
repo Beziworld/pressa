@@ -7,7 +7,8 @@ import Layout from '@/admin/Layout.astro';
 import { denied, handle, requireCap } from '@/admin/page';
 import { count } from '@/core/db';
 import { changeFolder, createFolder, deleteFolder, folderTree, moveToFolder } from '@/core/folders';
-import { deleteMedia, findMedia, listMedia, mediaUrl, restoreMedia, storeFile, trashMedia, type Media } from '@/core/media';
+import { mediaUses, unusedMedia } from '@/core/media-uses';
+import { deleteMedia, findMedia, findTwin, listMedia, mediaUrl, restoreMedia, storeFile, trashMedia, type Media } from '@/core/media';
 import { option } from '@/core/options';
 import { can } from '@/core/users';
 import { formFiles } from '@/core/util';
@@ -33,13 +34,20 @@ const { response, notice } = await handle(Astro, {
     const files = formFiles(form, 'files');
     if (!files.length) throw new Error('Wybierz pliki.');
     const failed: string[] = [];
-    for (const file of files) await storeFile(file.name, Buffer.from(await file.arrayBuffer()), user.id, { folder_id: folder?.id ?? null }).catch((error) => failed.push(`${file.name}: ${t(error.message)}`));
+    for (const file of files) {
+      try {
+        const content = Buffer.from(await file.arrayBuffer());
+        const twin = await findTwin(file.name, content);
+        if (twin) failed.push(t('{name}: ten plik już jest w bibliotece jako „{title}”.', { name: file.name, title: twin.title || twin.name }));
+        else await storeFile(file.name, content, user.id, { folder_id: folder?.id ?? null });
+      } catch (error) { failed.push(`${file.name}: ${t((error as Error).message)}`); }
+    }
     return { text: failed.length ? t('Dodano {value} z {length}. {failed}', { value: files.length - failed.length, length: files.length, failed: failed.join(' ') }) : t('Dodano pliki: {length}.', { length: files.length }), ok: !failed.length };
   },
   move: async (input) => { const files = await chosen(input); await moveToFolder(files.map((item) => item.id), number(input.target)); return { text: t('Przeniesione pliki: {length}.', { length: files.length }) }; },
   trash: async (input) => { const files = await chosen(input); for (const item of files) await trashMedia(item.id); return { text: t('Pliki przeniesione do kosza: {length}.', { length: files.length }) }; },
   restore: async (input) => { const files = await chosen(input); for (const item of files) await restoreMedia(item.id); return { text: t('Przywrócone pliki: {length}.', { length: files.length }) }; },
-  delete: async (input) => { const files = await chosen(input); const gone = files.filter((file) => file.trashed_at); if (gone.length >= MANY) await guard(gone.map((file) => file.file)); for (const item of gone) await deleteMedia(item.id); return { text: t('Pliki usunięte na stałe: {length}.', { length: files.length }) }; },
+  delete: async (input) => { const files = await chosen(input); const gone = files.filter((file) => file.trashed_at); const uses = await mediaUses(); const busy = gone.filter((file) => uses.has(file.id)); if (busy.length) throw new Error(t('Te pliki są jeszcze używane: {names}. Otwórz je, żeby zobaczyć gdzie, i usuń pojedynczo.', { names: busy.slice(0, 5).map((file) => file.title || file.name).join(', ') })); if (gone.length >= MANY) await guard(gone.map((file) => file.file)); for (const item of gone) await deleteMedia(item.id); return { text: t('Pliki usunięte na stałe: {length}.', { length: files.length }) }; },
   'folder-add': async (input) => { requireCap(user, 'manage_folders'); const id = await createFolder(String(input.name ?? ''), folder?.id ?? null); return { to: `/admin/media?folder=${id}`, text: t('Folder utworzony.') }; },
   'folder-save': async (input) => { requireCap(user, 'manage_folders'); if (!folder) throw new Error('Nie ma takiego folderu.'); await changeFolder(folder.id, { name: String(input.name ?? ''), parent_id: number(input.parent) }); return { text: t('Folder zapisany.') }; },
   'folder-move': async (input) => { requireCap(user, 'manage_folders'); await changeFolder(Number(input.folder), { parent_id: number(input.target) }); return { text: t('Folder przeniesiony.') }; },
@@ -50,26 +58,29 @@ const search = searchParams.get('q') ?? '';
 const kind = searchParams.get('kind') ?? '';
 const page = Math.max(1, Number(searchParams.get('page')) || 1);
 const trash = place === 'trash';
-const result = await listMedia({ search, kind, page, trashed: trash, ...(folder ? { folder: folder.id } : place === 'none' ? { folder: null } : {}) });
+const unused = place === 'unused';
+const result = unused ? await unusedMedia({ search, kind, page }) : await listMedia({ search, kind, page, trashed: trash, ...(folder ? { folder: folder.id } : place === 'none' ? { folder: null } : {}) });
 const [total, loose, trashed] = await Promise.all(['trashed_at IS NULL', 'trashed_at IS NULL AND folder_id IS NULL', 'trashed_at IS NOT NULL'].map((where) => count(`SELECT COUNT(*) FROM {media} WHERE ${where}`)));
 const kinds = [['', t('Wszystkie')], ['image/', t('Obrazy')], ['video/', t('Filmy')], ['audio/', t('Dźwięk')], ['application/', t('Dokumenty')]];
 const link = (values: Record<string, string>) => `?${new URLSearchParams(Object.entries({ folder: place, q: search, kind, ...values }).filter(([, value]) => value))}`;
 const places = [{ key: '', label: t('Wszystkie pliki'), files: total, icon: 'gallery' }, ...(folders.length ? [{ key: 'none', label: t('Poza folderami'), files: loose, icon: 'file' }] : [])];
 const indent = (depth: number, name: string) => `${'\u00a0\u00a0'.repeat(depth)}${name}`;
 ---
-<Layout title={trash ? t('Kosz') : folder?.name ?? t('Media')} notice={notice}>
+<Layout title={trash ? t('Kosz') : unused ? t('Nieużywane pliki') : folder?.name ?? t('Media')} notice={notice}>
   <div class="library">
     <aside>
       <nav aria-label={t('Foldery')}><ul class="folders" data-folders={manages || undefined}>
         {places.map((item) => <li><a href={link({ folder: item.key, page: '' })} aria-current={place === item.key ? 'page' : undefined} data-drop={item.key === 'none' ? '' : undefined}><Fragment set:html={icon(item.icon, 17)} /><span>{item.label}</span><small>{item.files}</small></a></li>)}
         {folders.map((item) => <li><a href={link({ folder: String(item.id), page: '' })} aria-current={folder?.id === item.id ? 'page' : undefined} style={`--depth:${item.depth}`} data-drop={item.id} data-folder={manages ? item.id : undefined} draggable={manages ? 'true' : undefined}><Fragment set:html={icon('folder', 17)} /><span>{item.name}</span><small>{item.files}</small></a></li>)}
+        {total > 0 && <li><a href={link({ folder: 'unused', page: '' })} aria-current={unused ? 'page' : undefined}><Fragment set:html={icon('search', 17)} /><span>{t('Nieużywane')}</span>{unused && <small>{result.total}</small>}</a></li>}
         {(trashed > 0 || trash) && <li><a href={link({ folder: 'trash', page: '' })} aria-current={trash ? 'page' : undefined}><Fragment set:html={icon('trash', 17)} /><span>{t('Kosz')}</span><small>{trashed}</small></a></li>}
       </ul></nav>
       {manages && !trash && <form method="post" class="inline folder-new"><input name="name" maxlength="120" required placeholder={folder ? t('Nowy podfolder') : t('Nowy folder')} aria-label={folder ? t('Nowy podfolder') : t('Nowy folder')} /><button class="icon-only" name="_action" value="folder-add" aria-label={t('Utwórz folder')} set:html={icon('folder-plus')} /></form>}
       {manages && folder && <details><summary>{t('Ustawienia folderu')}</summary><form method="post" class="fields"><div><label class="label" for="folder-name">{t('Nazwa')}</label><input id="folder-name" name="name" value={folder.name} maxlength="120" required /></div><div><label class="label" for="folder-parent">{t('W folderze')}</label><select id="folder-parent" name="parent"><option value="">{t('Na najwyższym poziomie')}</option>{folders.filter((item) => item.id !== folder.id).map((item) => <option value={item.id} selected={item.id === folder.parent_id}>{indent(item.depth, item.name)}</option>)}</select></div><div class="inline"><button name="_action" value="folder-save">{t('Zapisz')}</button><button class="plain danger" name="_action" value="folder-delete" data-confirm-text={t('Usunąć folder? Pliki zostaną, poziom wyżej.')}>{t('Usuń folder')}</button></div></form></details>}
     </aside>
     <div>
-      {!trash && <form method="post" enctype="multipart/form-data" class="uploader">
+      {unused && <p class="muted">{t('Tych plików nie ma w żadnej treści, polu, menu ani ustawieniu. Nie widzimy odnośników z innych witryn i z wysłanych wiadomości.')}</p>}
+      {!trash && !unused && <form method="post" enctype="multipart/form-data" class="uploader">
         <input type="file" name="files[]" multiple required aria-label={t('Pliki do dodania')} /><button class="primary" name="_action" value="upload">{t('Dodaj pliki')}</button>
       </form>}
       {trash && <p class="muted">{option('trash_days') > 0 ? t('Pliki znikają z kosza po {days} dniach. Do tego czasu działają w treściach, w których są użyte.', { days: option('trash_days') }) : t('Pliki w koszu działają w treściach, w których są użyte, dopóki nie usuniesz ich na stałe.')}</p>}
@@ -85,7 +96,7 @@ const indent = (depth: number, name: string) => `${'\u00a0\u00a0'.repeat(depth)}
               : <>{folders.length > 0 && <><select name="target" aria-label={t('Folder docelowy')}><option value="">{t('Poza folderami')}</option>{folders.map((item) => <option value={item.id}>{indent(item.depth, item.name)}</option>)}</select><button name="_action" value="move">{t('Przenieś zaznaczone')}</button></>}<button class="plain danger" name="_action" value="trash">{t('Do kosza')}</button></>}
           </div>
         </form>
-      ) : <Empty icon="gallery" text={search || kind ? t('Nic nie pasuje do filtrów.') : trash ? t('Kosz jest pusty.') : folder ? t('Folder jest pusty. Dodaj pliki albo przeciągnij je tu z biblioteki.') : t('Biblioteka jest pusta. Dodaj pierwszy plik.')} />}
+      ) : <Empty icon="gallery" text={search || kind ? t('Nic nie pasuje do filtrów.') : unused ? t('Każdy plik jest gdzieś używany.') : trash ? t('Kosz jest pusty.') : folder ? t('Folder jest pusty. Dodaj pliki albo przeciągnij je tu z biblioteki.') : t('Biblioteka jest pusta. Dodaj pierwszy plik.')} />}
       <Pager page={page} pages={result.pages} link={(to) => link({ page: String(to) })} />
     </div>
   </div>

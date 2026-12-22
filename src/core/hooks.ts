@@ -28,6 +28,8 @@ export interface Actions {
   'comment.status': [comment: Comment, previous: Comment['status']];
   'comment.deleted': [comment: Comment];
   'media.added': [media: Media];
+  /** The file has new content under the same address. */
+  'media.replaced': [media: Media];
   'media.deleted': [media: Media];
   'menu.saved': [id: number];
   'user.created': [user: User];

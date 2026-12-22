@@ -4,6 +4,7 @@ import { isWriter } from '@/core/access';
 import { isInstalled, prepare } from '@/core/boot';
 import { mayEnter } from '@/core/door';
 import { errorResponse } from '@/core/error-page';
+import { freshAddresses } from '@/core/media';
 import { applyFilters } from '@/core/hooks';
 import { isLanguage, own, SOURCE, splitPath, t, withLanguage } from '@/core/i18n';
 import { option } from '@/core/options';
@@ -70,13 +71,13 @@ const handle: MiddlewareHandler = async (context, next) => {
 
   const place = splitPath(url.pathname);
   const code = !admin ? place.language : isLanguage(locals.user?.language) ? locals.user.language : SOURCE;
-  return withLanguage(code, !admin, async () => complete(await serve(context, next, path, admin, place.path)));
+  return withLanguage(code, !admin, async () => complete(await serve(context, next, path, admin, place.path), admin));
 };
 
 /** Reads the whole page while its language is still set and before the headers are sent, so a failing template becomes an error page. */
-async function complete(response: Response): Promise<Response> {
+async function complete(response: Response, admin: boolean): Promise<Response> {
   if (!response.headers.get('content-type')?.startsWith('text/html') || !response.body) return response;
-  return new Response(await response.text(), response);
+  return new Response(admin ? await response.text() : freshAddresses(await response.text()), response);
 }
 
 async function serve(context: APIContext, next: MiddlewareNext, path: string, admin: boolean, inner: string): Promise<Response> {
