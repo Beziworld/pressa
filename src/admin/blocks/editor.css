@@ -198,3 +198,4 @@ div.ed-pattern .canvas-sample { width: 560px; padding: 20px; transform: scale(0.
 .is-calm .canvas { min-height: 100vh; }
 .ed-back { position: fixed; right: 18px; bottom: 18px; z-index: 30; opacity: 0.35; }
 .ed-back:is(:hover, :focus-visible) { opacity: 1; }
+.before-publishing { display: grid; gap: 8px; }

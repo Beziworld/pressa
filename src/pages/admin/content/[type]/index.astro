@@ -1,4 +1,5 @@
 ---
+import { demandChecklist } from '@/core/checklist';
 import { plansOf } from '@/core/planned';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
@@ -29,7 +30,7 @@ const trash = (post: Post): Promise<void> => (canDelete(user, post) ? trashPost(
 const { response, notice } = await handle(Astro, {
   bulk: async (input) => {
     const operations: Record<string, [string, (post: Post) => Promise<unknown>]> = {
-      publish: [t('Opublikowano'), (post) => (allows(user, 'publish', type.name) ? savePost({ status: 'publish' }, post.id, user.id) : Promise.reject(new Error('Nie masz prawa publikować.')))],
+      publish: [t('Opublikowano'), async (post) => (allows(user, 'publish', type.name) ? (await demandChecklist(type.name, post, 'publish'), savePost({ status: 'publish' }, post.id, user.id)) : Promise.reject(new Error('Nie masz prawa publikować.')))],
       draft: [t('Zmieniono w szkic'), (post) => savePost({ status: 'draft' }, post.id, user.id)], trash: [t('Przeniesiono do kosza'), trash],
       restore: [t('Przywrócono'), (post) => restorePost(post.id)], delete: [t('Usunięto na stałe'), (post) => (post.status === 'trash' && canDelete(user, post) ? deletePost(post.id) : Promise.resolve())],
     };

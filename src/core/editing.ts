@@ -17,6 +17,7 @@ const NAMES = (): Record<string, string> => ({
 /** Name of a changed part, as people see it in the editor. */
 function nameOf(key: string, fields: Field[]): string {
   if (key.startsWith('content:')) return t('Fragment treści');
+  if (key === 'fields._checklist') return t('Lista przed publikacją');
   if (key.startsWith('fields.')) { const field = fields.find((item) => item.name === key.slice(7)); return field ? t(field.label) : key.slice(7); }
   if (key.startsWith('terms.')) return taxonomy(key.slice(6))?.label ?? key.slice(6);
   return NAMES()[key] ?? key;
