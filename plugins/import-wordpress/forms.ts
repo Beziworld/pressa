@@ -3,7 +3,7 @@ import { plain } from '@/core/util';
 export interface Input { label: string; type: string; required: boolean; options: string }
 export interface OldForm { title: string; recipient: string; button: string; inputs: Input[]; lost: string[] }
 
-const TYPES: Record<string, string> = { text: 'text', url: 'text', email: 'email', tel: 'tel', number: 'number', range: 'number', date: 'date', textarea: 'textarea', select: 'select', radio: 'select', checkbox: 'checkbox', acceptance: 'checkbox' };
+const TYPES: Record<string, string> = { text: 'text', url: 'text', email: 'email', tel: 'tel', number: 'number', range: 'number', date: 'date', textarea: 'textarea', file: 'file', select: 'select', radio: 'select', checkbox: 'checkbox', acceptance: 'checkbox' };
 /** Parts that only guarded the old form; the forms here have their own protection. */
 const GUARDS = /^(submit|captcha[cr]|recaptcha|turnstile|quiz|hidden|honeypot|count|response|step|group)$/;
 const name = (value: string): string => { const words = value.replace(/^(your|field)-/, '').replace(/[-_]+/g, ' ').trim(); return words.charAt(0).toUpperCase() + words.slice(1); };
@@ -43,7 +43,7 @@ export function readWpForms(source: string): { id: string; form: OldForm }[] {
   return list.map((item) => ({ id: String(item.id ?? ''), form: readWpForm(item) }));
 }
 export function readWpForm(data: any): OldForm {
-  const types: Record<string, string> = { ...TYPES, name: 'text', phone: 'tel', 'date-time': 'date', 'number-slider': 'number', 'gdpr-checkbox': 'checkbox' };
+  const types: Record<string, string> = { ...TYPES, name: 'text', phone: 'tel', 'date-time': 'date', 'number-slider': 'number', 'file-upload': 'file', 'gdpr-checkbox': 'checkbox' };
   const form: OldForm = { title: plain(String(data?.settings?.form_title ?? '')) || 'WPForms', recipient: '', button: plain(String(data?.settings?.submit_text ?? '')), inputs: [], lost: [] };
   const recipient = String((Object.values(data?.settings?.notifications ?? {})[0] as any)?.email ?? '').trim();
   if (/^[^\s@<>,;{}]+@[^\s@<>,;{}]+\.[^\s@<>,;{}]+$/.test(recipient)) form.recipient = recipient;

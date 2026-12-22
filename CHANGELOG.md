@@ -43,6 +43,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A file in the library shows where it is used. It can be replaced under the same address, so the new one appears everywhere at once, and a list shows files nothing uses. Adding a file that is already there points to the existing one.
 - The search of the site puts the best answers first. It finds other forms of words and forgives a typing mistake in Polish, English and German, and can look into custom fields. A new screen shows what people looked for and did not find.
 - Results can be narrowed by kind, category, year and chosen custom fields, appear while somebody types, and an entry can be pinned first for a phrase. The search of the panel (Ctrl+K) uses the same rules and also finds settings, files and people.
+- Forms can show fields depending on answers, run in steps, count a price, take attachments and record a consent with its exact text and version. Messages can go to different people depending on an answer, and the sender can get a confirmation. Entries can be downloaded as a sheet.
+- The panel says when messages from the site do not get through, and why.
 - Safe mode runs the site without plugins and with the plain theme, so a broken site can be repaired. You reach it from Tools, from /admin/login?safe=1 or from the command line.
 - You can go back to the version from before an update with one button, and fixes install themselves only on the days and at the hour you choose.
 - The place where a photo was taken is removed from new files, without touching the picture.
@@ -87,6 +89,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Przy pliku w bibliotece widać, gdzie jest użyty. Można go podmienić pod tym samym adresem, więc nowy pojawia się od razu wszędzie, a osobna lista pokazuje pliki, których nic nie używa. Dodanie pliku, który już jest, wskazuje istniejący.
 - Wyszukiwarka w witrynie pokazuje najpierw najtrafniejsze wyniki. Rozumie odmianę słów i wybacza literówkę po polsku, angielsku i niemiecku, a może też szukać w polach własnych. Nowy ekran pokazuje, czego ludzie szukali i nie znaleźli.
 - Wyniki można zawęzić do rodzaju, kategorii, roku i wybranych pól własnych, pojawiają się już w trakcie pisania, a wybraną treść można przypiąć do frazy jako pierwszą. Wyszukiwarka panelu (Ctrl+K) działa według tych samych zasad i znajduje też ustawienia, pliki i osoby.
+- Formularze pokazują pola zależnie od odpowiedzi, działają w krokach, liczą wycenę, przyjmują załączniki i zapisują zgodę z jej dokładną treścią i wersją. Wiadomość może trafić do różnych osób zależnie od odpowiedzi, a wysyłający może dostać potwierdzenie. Zgłoszenia pobierzesz jako arkusz.
+- Panel mówi, kiedy wiadomości z witryny nie wychodzą i dlaczego.
 - Tryb awaryjny uruchamia witrynę bez wtyczek i z prostym motywem, żeby można było ją naprawić. Włączysz go w Narzędziach, pod adresem /admin/login?safe=1 albo z wiersza poleceń.
 - Jednym przyciskiem wrócisz do wersji sprzed aktualizacji, a poprawki instalują się same tylko w wybrane dni i o wybranej godzinie.
 - Z nowych zdjęć znika miejsce ich wykonania, a sam obraz pozostaje nietknięty.
@@ -131,6 +135,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Bei jeder Datei der Mediathek steht, wo sie verwendet wird. Sie lässt sich unter derselben Adresse ersetzen, sodass die neue sofort überall erscheint, und eine Liste zeigt ungenutzte Dateien. Wer eine vorhandene Datei erneut hinzufügt, wird auf sie hingewiesen.
 - Die Suche der Website zeigt die besten Treffer zuerst. Sie erkennt andere Wortformen, verzeiht Tippfehler auf Polnisch, Englisch und Deutsch und kann auch eigene Felder durchsuchen. Eine neue Seite zeigt, was gesucht und nicht gefunden wurde.
 - Ergebnisse lassen sich nach Art, Kategorie, Jahr und gewählten eigenen Feldern eingrenzen, erscheinen schon beim Tippen, und ein Inhalt kann für eine Phrase an die erste Stelle geheftet werden. Die Suche im Panel (Strg+K) folgt denselben Regeln und findet auch Einstellungen, Dateien und Personen.
+- Formulare zeigen Felder je nach Antwort, laufen in Schritten, berechnen einen Preis, nehmen Anhänge an und speichern eine Einwilligung mit genauem Text und Version. Nachrichten können je nach Antwort an verschiedene Personen gehen, und Absender können eine Bestätigung erhalten. Einträge lassen sich als Tabelle herunterladen.
+- Das Panel meldet, wenn Nachrichten der Website nicht ankommen, und warum.
 - Der abgesicherte Modus startet die Website ohne Plugins und mit dem einfachen Theme, damit sie repariert werden kann. Du erreichst ihn über Werkzeuge, unter /admin/login?safe=1 oder über die Befehlszeile.
 - Mit einem Knopf kehrst du zur Version vor dem Update zurück, und Korrekturen installieren sich nur an den Tagen und zu der Stunde, die du wählst.
 - Aus neuen Fotos verschwindet der Aufnahmeort, das Bild selbst bleibt unverändert.

@@ -38,6 +38,10 @@ export default {
 
 Everything a plugin adds disappears when it is switched off. Its settings, records and files stay until somebody presses **Remove data** on the Plugins screen. A plugin that saves other options lists their names in `options`, so that they go away too.
 
+## Scripts for visitors
+
+A file `client.ts` next to `plugin.ts` is a script for the site. A page downloads it only when it holds an element with `data-plugin="slug"`, so other pages stay light. Keep the page working without it.
+
 ## Needs
 
 A plugin declares what it uses beyond the content of the site. The **Plugins** screen shows the list before anybody switches it on.
