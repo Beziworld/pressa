@@ -21,7 +21,7 @@ import { startSuggesting } from './suggest-panel';
 import { DIRECT, suggestions } from './suggest';
 import { carry } from './carry';
 import { Flow } from './flow';
-import { startMentions } from './mention';
+import { announce, startMentions } from './mention';
 import { signs } from './signs';
 import { startRemarks } from './remarks';
 import type { Notes } from '../notes';
@@ -684,8 +684,9 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
       this.found = query === undefined || this.dismissed ? [] : infos.filter((info) => matches(info, query)).slice(0, 8);
       this.index = Math.min(this.index, Math.max(0, this.found.length - 1));
       slashBox.hidden = !this.found.length;
-      if (slashBox.hidden) { this.index = 0; return; }
-      slashBox.replaceChildren(...this.found.map((info, index) => h('button', { type: 'button', icon: info.icon, role: 'option', 'aria-selected': String(index === this.index), onmousedown: (event: Event) => { event.preventDefault(); this.pick(info); } }, info.label)));
+      if (slashBox.hidden) { if (this.index >= 0 && editor.view.dom.getAttribute('aria-activedescendant')?.startsWith('slash-')) announce(editor.view.dom, null); this.index = 0; return; }
+      slashBox.replaceChildren(...this.found.map((info, index) => h('button', { type: 'button', id: `slash-${index}`, tabIndex: -1, icon: info.icon, role: 'option', 'aria-selected': String(index === this.index), onmousedown: (event: Event) => event.preventDefault(), onclick: () => this.pick(info) }, info.label)));
+      announce(editor.view.dom, slashBox, `slash-${this.index}`);
       const box = editor.view.coordsAtPos($from.pos);
       slashBox.style.left = `${Math.min(box.left, innerWidth - 270)}px`;
       slashBox.style.top = `${box.bottom + slashBox.offsetHeight + 8 > innerHeight ? box.top - slashBox.offsetHeight - 8 : box.bottom + 8}px`;
