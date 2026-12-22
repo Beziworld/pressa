@@ -197,7 +197,12 @@ function move(from: string, to: string): void {
     try { return renameSync(from, to); } catch (error) {
       if (!['EPERM', 'EBUSY', 'EACCES'].includes((error as { code?: string }).code ?? '') || !existsSync(from) || existsSync(to)) throw error;
       // Held for longer, a folder can still be copied; what is left of it goes with the next change.
-      if (turn > 5) { cpSync(from, to, { recursive: true }); try { rmSync(from, { recursive: true, force: true }); } catch { /* still held */ } return; }
+      if (turn > 5) {
+        // Half of a copy must not stand in the way of the folder that comes back.
+        try { cpSync(from, to, { recursive: true }); } catch (fault) { rmSync(to, { recursive: true, force: true }); throw fault; }
+        try { rmSync(from, { recursive: true, force: true }); } catch { /* still held */ }
+        return;
+      }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * turn);
     }
   }
@@ -234,12 +239,19 @@ const restart = (): void => void setTimeout(() => process.kill(process.pid, 'SIG
 /** Days on which fixes may install themselves; Monday is 1 and Sunday 0. */
 export const isUpdateDay = (date = new Date()): boolean => option('update_days').includes(String(new Date(date.toLocaleString('en-US', { timeZone: option('timezone') })).getDay()));
 
+/** The version that did not start on this server, so the launcher brought back the one before it. */
+function refusedVersion(): string {
+  try { return String(JSON.parse(readFileSync(path.join(home(), 'refused.json'), 'utf8')).version); } catch { return ''; }
+}
+/** Whether a fix may install itself now: not one the owner has left, nor one that did not start here. */
+export const installsItself = (version: string, date = new Date()): boolean => version !== option('update_skipped') && version !== refusedVersion() && isUpdateDay(date);
+
 /** Daily task: checks for releases, installs fixes when the owner agreed to it, and announces everything else once. */
 export async function dailyUpdate(): Promise<string> {
   const state = await checkUpdates();
   if (state.error) throw new Error(state.error);
   const { fix, next } = updateOffers();
-  if (fix && option('auto_update') && !isTestVersion(fix.version) && canInstall() && fix.version !== option('update_skipped') && isUpdateDay()) return installUpdate(fix.version);
+  if (fix && option('auto_update') && !isTestVersion(fix.version) && canInstall() && installsItself(fix.version)) return installUpdate(fix.version);
   const release = availableUpdate();
   if (!release) return VERSION;
   if (option('update_announced', '') !== release.version && option('admin_email')) {

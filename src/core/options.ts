@@ -46,12 +46,12 @@ export async function setOption(name: string, value: unknown): Promise<void> {
   await doAction('option.saved', name, value);
 }
 
-/** Whether this is a copy for trying things out, which hides from search engines and does not write to customers. */
 /**
  * Without plugins and with the theme that comes with Pressa, so that the owner can get in and switch off what broke the site.
  * The variable of the server works also when nobody can reach the panel.
  */
 export const isSafe = (): boolean => process.env.PRESSA_SAFE === '1' || option('safe_mode');
+/** Whether this is a copy for trying things out, which hides from search engines and does not write to customers. */
 export const isTest = (): boolean => option('environment') === 'test';
 /**
  * Turns this installation into a copy for tests: messages that waited for sending, keys of outside

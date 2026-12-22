@@ -3,7 +3,7 @@ import path from 'node:path';
 import { beforeEach, expect, it } from 'vitest';
 import { schemaVersion } from '../src/core/db.ts';
 import { isSafe, setOption } from '../src/core/options.ts';
-import { exchange, goBack, isUpdateDay, previousVersion } from '../src/core/updates.ts';
+import { exchange, goBack, installsItself, isUpdateDay, previousVersion } from '../src/core/updates.ts';
 import { freshSite } from './setup.ts';
 
 let root = '';
@@ -67,6 +67,18 @@ it('installs fixes on chosen days of the site, not of the server', async () => {
   expect(isUpdateDay(night)).toBe(true);
   await setOption('update_days', []);
   expect(isUpdateDay(night)).toBe(false);
+});
+it('does not repeat a fix that the owner left or that did not start', async () => {
+  const home = process.env.PRESSA_HOME;
+  process.env.PRESSA_HOME = at();
+  try {
+    const day = new Date('2026-12-23T12:00:00Z');
+    expect(installsItself('1.0.1', day)).toBe(true);
+    await setOption('update_skipped', '1.0.1');
+    expect([installsItself('1.0.1', day), installsItself('1.0.2', day)]).toEqual([false, true]);
+    writeFileSync(at('refused.json'), JSON.stringify({ version: '1.0.2' }));
+    expect([installsItself('1.0.2', day), installsItself('1.0.3', day)]).toEqual([false, true]);
+  } finally { if (home === undefined) delete process.env.PRESSA_HOME; else process.env.PRESSA_HOME = home; }
 });
 it('has a mode for emergencies, also from the server', async () => {
   expect(isSafe()).toBe(false);

@@ -50,7 +50,7 @@ const { response, notice, values } = await handle(Astro, {
     await cancel(pending);
     return enter(found.user, found.remember);
   }),
-  back: async () => { await cancel(Astro.cookies.get(PENDING)?.value); return { to: '/admin/login' }; },
+  back: async () => { await cancel(Astro.cookies.get(PENDING)?.value); return { to: Astro.url.pathname + Astro.url.search }; },
 });
 async function cancel(token?: string): Promise<void> {
   await endChallenge(token);

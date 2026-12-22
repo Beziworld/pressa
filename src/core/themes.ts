@@ -44,9 +44,9 @@ function joinOptions(parent: Theme, child: Theme): Theme['options'] {
   ];
 }
 
-/** The chosen theme, or any installed one when the chosen theme was removed from disk. */
 /** The theme that comes with Pressa and is a part of its tests. */
 const PLAIN = 'one';
+/** The chosen theme, or any installed one when the chosen theme was removed from disk. */
 export function activeTheme(slug = isSafe() ? PLAIN : option('theme')): Theme {
   const theme = findTheme(slug) ?? themes()[0];
   if (!theme) throw new Error('No theme is installed in themes/.');
