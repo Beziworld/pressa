@@ -1,0 +1,26 @@
+{
+  "0.1.0": {
+    "steps": 3,
+    "seal": "ceb65333ebe5460905c8f73b3c6166c0d3964fa0d3c1a1bff1a510103fd23e18"
+  },
+  "0.1.1": {
+    "steps": 3,
+    "seal": "ceb65333ebe5460905c8f73b3c6166c0d3964fa0d3c1a1bff1a510103fd23e18"
+  },
+  "0.5.0": {
+    "steps": 7,
+    "seal": "21663ba024d59c82bdfa0f89d0d8b7575c9685d022f3c15a43c4a67892c216ca"
+  },
+  "0.5.1": {
+    "steps": 8,
+    "seal": "373954f01cc03c8dacb8bc48245e5e02278beaac35ef9a5a313a660c92a21573"
+  },
+  "0.6.0": {
+    "steps": 8,
+    "seal": "373954f01cc03c8dacb8bc48245e5e02278beaac35ef9a5a313a660c92a21573"
+  },
+  "0.7.0": {
+    "steps": 8,
+    "seal": "373954f01cc03c8dacb8bc48245e5e02278beaac35ef9a5a313a660c92a21573"
+  }
+}

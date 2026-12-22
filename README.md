@@ -175,6 +175,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [Languages and translations](docs/languages.md)
 - [SEO](docs/seo.md)
 - [Releases and branches](docs/releasing.md)
+- [Compatibility](docs/compatibility.md)
 
 ## Taking part
 
