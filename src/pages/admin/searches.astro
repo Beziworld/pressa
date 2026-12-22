@@ -1,15 +1,25 @@
 ---
 import { t } from '@/core/i18n';
 import Empty from '@/admin/Empty.astro';
+import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
 import Pager from '@/admin/Pager.astro';
 import { denied, handle } from '@/admin/page';
 import { formatDate } from '@/core/posts';
-import { clearSearches, listSearches } from '@/core/search';
+import { readFields, type Field } from '@/core/fields';
+import { option, setOption } from '@/core/options';
+import { clearSearches, listSearches, type Pin } from '@/core/search';
 import { can } from '@/core/users';
 
 if (!can(Astro.locals.user, 'manage_seo')) return denied();
-const { response, notice } = await handle(Astro, { clear: async () => { await clearSearches(); return { text: t('Lista wyczyszczona.') }; } });
+const FIELD: Field = { name: 'search_pins', label: t('Przypięte wyniki'), type: 'repeater', button: t('Przypnij wynik'), help: t('Wskazana treść będzie pierwsza, gdy ktoś zapyta o tę frazę, także w innej odmianie.'), fields: [
+  { name: 'query', label: t('Pytania'), type: 'text', required: true, placeholder: t('cennik, ile kosztuje'), help: t('Kilka pytań oddziel przecinkami.') }, { name: 'post', label: t('Treść'), type: 'post', required: true },
+] };
+const { response, notice } = await handle(Astro, { pins: async (input) => {
+  const { search_pins: pins = [] } = readFields([FIELD], input) as { search_pins?: Pin[] };
+  await setOption('search_pins', pins.filter((pin) => pin.query?.trim() && pin.post));
+  return { text: t('Zapisano.') };
+}, clear: async () => { await clearSearches(); return { text: t('Lista wyczyszczona.') }; } });
 if (response) return response;
 const { searchParams } = Astro.url;
 const all = searchParams.get('show') === 'all';
@@ -25,5 +35,6 @@ const { items, pages } = await listSearches(!all, page);
     </tbody></table></div>
   ) : <Empty icon="search" text={all ? t('Nikt jeszcze niczego nie szukał.') : t('Każde pytanie miało dotąd odpowiedź.')} />}
   <Pager page={page} pages={pages} link={(to) => `?${new URLSearchParams({ ...(all ? { show: 'all' } : {}), page: String(to) })}`} />
+  <form method="post" class="panel" data-guard><Fields fields={[FIELD]} values={{ search_pins: option('search_pins') }} /><div class="form-foot"><button name="_action" value="pins">{t('Zapisz')}</button></div></form>
   <p class="muted">{t('Nie zapisujemy, kto pytał. Adresy e-mail i długie numery pomijamy, a pytania znikają po 180 dniach.')}</p>
 </Layout>

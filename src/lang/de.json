@@ -2363,5 +2363,18 @@
  "Usuwanie starych wyszukiwań": "Alte Suchanfragen löschen",
  "Szukaj też w polach własnych": "Auch eigene Felder durchsuchen",
  "Nazwy techniczne pól, po przecinku. Ich treść pojawi się w wynikach wyszukiwania, więc nie podawaj pól z danymi poufnymi.": "Technische Namen der Felder, durch Kommas getrennt. Ihr Inhalt wird für alle auffindbar, also keine Felder mit vertraulichen Daten angeben.",
- "sku, producent": "sku, marke"
+ "sku, producent": "sku, marke",
+ "Zawęź wyniki": "Ergebnisse eingrenzen",
+ "Zawęź": "Eingrenzen",
+ "Pokaż wszystkie wyniki": "Alle Ergebnisse zeigen",
+ "Przypięte wyniki": "Angeheftete Ergebnisse",
+ "Przypnij wynik": "Ergebnis anheften",
+ "Wskazana treść będzie pierwsza, gdy ktoś zapyta o tę frazę, także w innej odmianie.": "Der gewählte Inhalt steht an erster Stelle, wenn jemand nach dieser Phrase fragt, auch in anderer Form.",
+ "Pytania": "Anfragen",
+ "cennik, ile kosztuje": "preise, was kostet",
+ "Kilka pytań oddziel przecinkami.": "Mehrere Anfragen durch Kommas trennen.",
+ "Filtruj wyniki po polach własnych": "Ergebnisse nach eigenen Feldern filtern",
+ "kolor, rozmiar": "farbe, groesse",
+ "Nazwy techniczne pól, najwyżej sześć. Wyniki zawsze można zawęzić do rodzaju treści, kategorii i roku.": "Technische Namen der Felder, höchstens sechs. Nach Inhaltsart, Kategorie und Jahr lässt sich immer eingrenzen.",
+ "Podpowiadaj wyniki w trakcie pisania": "Ergebnisse beim Tippen vorschlagen"
 }

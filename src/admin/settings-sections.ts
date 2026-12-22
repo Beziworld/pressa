@@ -1,0 +1,92 @@
+import { DEFAULT_MODEL, PROVIDERS } from '@/core/ai';
+import { bare } from '@/core/door';
+import type { Field } from '@/core/fields';
+import { LANGUAGES, t } from '@/core/i18n';
+import { option } from '@/core/options';
+import { siteUrl } from '@/core/render';
+import { isSensitive, outranks, roles as allRoles } from '@/core/roles';
+import { contentTypes, PATTERN } from '@/core/types';
+import type { User } from '@/core/users';
+
+/** Sections of the settings with their fields, for an account at an address. The screen shows them and the search of the panel looks through them. */
+export function settingsSections(user: User, address: string): Record<string, { title: string; fields: Field[] }> {
+  const roles = Object.fromEntries(Object.entries(allRoles()).filter(([key, role]) => outranks(user.role, key) && !role.caps.some(isSensitive)).map(([key, role]) => [key, role.label]));
+  const zones = Object.fromEntries(Intl.supportedValuesOf('timeZone').map((zone) => [zone, zone.replaceAll('_', ' ')]));
+  return {
+    general: { title: t('Ogólne'), fields: [
+      { name: 'site_title', label: t('Nazwa witryny'), type: 'text', required: true }, { name: 'tagline', label: t('Opis'), type: 'text', help: t('Jedno zdanie o witrynie.') },
+      ...(process.env.SITE_URL ? [] : [{ name: 'site_url', label: t('Adres witryny'), type: 'url', required: true, help: t('Z https, jeśli domena ma certyfikat SSL. Trafia do linków w wiadomościach, kanale i mapie witryny.') } satisfies Field]),
+      { name: 'site_icon', label: t('Ikona witryny'), type: 'image', help: t('Kwadrat, co najmniej 512 × 512 px.') },
+      { name: 'admin_email', label: t('E-mail administracyjny'), type: 'email', required: true, help: t('Nadawca wiadomości i odbiorca powiadomień.') },
+      { name: 'timezone', label: t('Strefa czasowa'), type: 'select', required: true, options: zones },
+      { name: 'date_format', label: t('Format daty'), type: 'select', required: true, options: { full: t('poniedziałek, 21 grudnia 2026'), long: '21 grudnia 2026', medium: '21 gru 2026', short: '21.12.2026' } },
+      { name: 'registration_open', label: t('Każdy może założyć konto'), type: 'toggle' }, { name: 'default_role', label: t('Rola nowych kont'), type: 'select', required: true, options: roles, when: { field: 'registration_open', is: ['1'] } },
+    ] },
+    maintenance: { title: t('Tryb serwisowy'), fields: [
+      { name: 'maintenance', label: t('Zamknij witrynę dla odwiedzających'), type: 'toggle', help: t('Zobaczą stronę o trwających pracach. Konta, które tworzą treści, po zalogowaniu widzą całą witrynę.') },
+      { name: 'maintenance_text', label: t('Komunikat'), type: 'textarea', placeholder: t('Zmieniamy coś na lepsze. Zajrzyj tu za chwilę.') },
+    ] },
+    languages: { title: t('Języki'), fields: [
+      { name: 'language', label: t('Główny język witryny'), type: 'select', required: true, options: LANGUAGES, help: t('Jego adresy nie mają przedrostka, na przykład /kontakt/.') },
+      { name: 'languages', label: t('Dodatkowe języki'), type: 'checkbox', options: LANGUAGES, help: t('Ich adresy dostaną przedrostek, na przykład /en/contact/. Tłumaczenia treści dodasz w edytorze, a teksty motywu na ekranie Tłumaczenia.') },
+    ] },
+    api: { title: 'API', fields: [
+      { name: 'api_rest', label: 'REST', type: 'toggle', help: t('Adres: {url}. Bez klucza oddaje tylko opublikowane treści.', { url: siteUrl('/api/v1') }) },
+      { name: 'api_graphql', label: 'GraphQL', type: 'toggle', help: t('Adres: {url}. Bez klucza oddaje tylko opublikowane treści.', { url: siteUrl('/api/graphql') }) },
+      { name: 'api_mcp', label: t('Asystenci AI (MCP)'), type: 'toggle', help: t('Adres: {url}. Działa tylko z kluczem API konta, którego rola na to pozwala.', { url: siteUrl('/api/mcp') }) },
+    ] },
+    security: { title: t('Bezpieczeństwo'), fields: [
+      { name: 'two_factor_roles', label: t('Wymagaj logowania dwuskładnikowego (2FA)'), type: 'checkbox', options: Object.fromEntries(Object.entries(allRoles()).map(([key, role]) => [key, role.label])), help: t('Konta z tych ról skonfigurują 2FA przy najbliższym wejściu do panelu.') },
+      { name: 'activity_days', label: t('Przechowuj dziennik zdarzeń (dni)'), type: 'number', min: 1, max: 3650, default: 90, help: t('Zapisujemy w nim, kto i skąd zmieniał coś w panelu.') },
+      { name: 'device_alerts', label: t('Powiadamiaj właściciela konta o logowaniu z nowego urządzenia'), type: 'toggle' },
+      { name: 'leak_check', label: t('Sprawdzaj nowe hasła w bazie wycieków'), type: 'toggle', help: t('Pytamy serwis Have I Been Pwned. Dostaje tylko pięć znaków skrótu hasła, wspólnych dla setek innych, więc nie pozna samego hasła.') },
+      { name: 'panel_addresses', label: t('Wpuszczaj do panelu tylko z tych adresów IP'), type: 'textarea', placeholder: '203.0.113.7\n198.51.100.0/24', help: t('Każdy w osobnym wierszu, także zakresy. Puste: z każdego. Twój obecny adres: {address}.', { address: bare(address) }) },
+    ] },
+    reading: { title: t('Czytanie'), fields: [
+      { name: 'front_page', label: t('Strona główna'), type: 'post', postType: 'page', help: t('Puste: na stronie głównej są najnowsze wpisy.') }, { name: 'posts_page', label: t('Strona z wpisami'), type: 'post', postType: 'page', help: t('Potrzebna, gdy strona główna jest stroną.') },
+      { name: 'posts_per_page', label: t('Wpisów na stronie'), type: 'number', min: 1, max: 100, default: 10 }, { name: 'feed_items', label: t('Wpisów w kanale RSS'), type: 'number', min: 1, max: 100, default: 10 },
+      { name: 'search_fields', label: t('Szukaj też w polach własnych'), type: 'text', placeholder: 'sku, producent', help: t('Nazwy techniczne pól, po przecinku. Ich treść pojawi się w wynikach wyszukiwania, więc nie podawaj pól z danymi poufnymi.') },
+      { name: 'search_filters', label: t('Filtruj wyniki po polach własnych'), type: 'text', placeholder: 'kolor, rozmiar', help: t('Nazwy techniczne pól, najwyżej sześć. Wyniki zawsze można zawęzić do rodzaju treści, kategorii i roku.') },
+      { name: 'search_suggest', label: t('Podpowiadaj wyniki w trakcie pisania'), type: 'toggle' },
+      { name: 'discourage_search', label: t('Proś wyszukiwarki, aby nie indeksowały witryny'), type: 'toggle' },
+    ] },
+    writing: { title: t('Pisanie'), fields: [
+      { name: 'starters', label: t('Nowe treści zaczynają się od wzoru'), type: 'group', help: t('Wzór trafia do nowej treści jako kopia. Puste: pusta kartka.'), fields: contentTypes().filter((type) => type.supports.includes('editor')).map((type) => ({ name: type.name, label: type.label, type: 'post', postType: PATTERN })) },
+      { name: 'checklist', label: t('Lista przed publikacją'), type: 'repeater', button: t('Dodaj punkt'), help: t('Pokażemy ją w edytorze. Bez odhaczenia wymaganych punktów treść się nie opublikuje.'), fields: [
+        { name: 'text', label: t('Co sprawdzić'), type: 'text', placeholder: t('Tekst przeczytała druga osoba') }, { name: 'type', label: t('Rodzaj treści'), type: 'select', options: { '': t('Wszystkie'), ...Object.fromEntries(contentTypes().map((type) => [type.name, type.label])) } }, { name: 'required', label: t('Wymagane'), type: 'toggle' },
+      ] },
+    ] },
+    discussion: { title: t('Dyskusja'), fields: [
+      { name: 'comments_enabled', label: t('Komentarze włączone'), type: 'toggle' }, { name: 'comments_moderation', label: t('Każdy komentarz wymaga zatwierdzenia'), type: 'toggle' },
+      { name: 'comments_notify', label: t('Powiadamiaj e-mailem o nowych komentarzach'), type: 'toggle' }, { name: 'comments_close_days', label: t('Zamykaj komentarze po tylu dniach'), type: 'number', min: 0, max: 3650, default: 0, help: t('0: nigdy.') },
+      { name: 'comments_per_hour', label: t('Komentarzy z jednego adresu na godzinę'), type: 'number', min: 0, max: 1000, default: 10, help: t('0: bez limitu.') },
+      { name: 'comments_blocked', label: t('Zablokowane słowa i adresy'), type: 'textarea', help: t('W każdym wierszu słowo, zwrot, e-mail, domena albo adres IP. Pasujący komentarz trafi do spamu.') },
+    ] },
+    trash: { title: t('Kosz'), fields: [
+      { name: 'trash_days', label: t('Usuwaj z kosza po tylu dniach'), type: 'number', min: 0, max: 3650, default: 30, help: t('Dotyczy treści, komentarzy i plików. 0: nigdy.') },
+    ] },
+    mail: { title: t('Poczta'), fields: [
+      { name: 'mail_log_days', label: t('Przechowuj dziennik poczty (dni)'), type: 'number', min: 1, max: 365, default: 30, help: t('Dziennik ma treść powiadomień, ale nigdy treści wiadomości z odnośnikami do logowania.') },
+    ] },
+    ai: { title: t('Tłumaczenie AI'), fields: [
+      { name: 'ai_provider', label: t('Usługa'), type: 'select', options: { '': t('Wyłączone'), ...PROVIDERS }, help: t('Teksty wysyłamy do wybranej usługi dopiero wtedy, gdy ktoś naciśnie przycisk tłumaczenia. Wynik jest zawsze szkicem.') },
+      { name: 'ai_key', label: t('Klucz API'), type: 'secret', help: t('Zapisane w postaci zaszyfrowanej. Puste: bez zmian.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
+      { name: 'ai_model', label: t('Model'), type: 'text', help: t('Puste przy Claude: {model}. Tańszy i szybszy jest claude-haiku-5-5. Przy OpenAI wpisz nazwę modelu.', { model: DEFAULT_MODEL }), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
+      { name: 'ai_url', label: t('Adres API'), type: 'url', help: t('Puste: adres wybranej usługi. Podaj własny dla serwera zgodnego z OpenAI, na przykład http://127.0.0.1:11434/v1.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
+      { name: 'ai_limit', label: t('Miesięczny limit znaków'), type: 'number', min: 0, max: 100_000_000, default: 200_000, help: t('Liczymy znaki tekstu źródłowego. Po przekroczeniu tłumaczenie czeka do następnego miesiąca. 0: bez limitu.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
+    ] },
+    speed: { title: t('Szybkość'), fields: [
+      { name: 'cache_pages', label: t('Pamiętaj gotowe strony dla odwiedzających'), type: 'toggle', help: t('Strona powstaje raz, a potem trafia do kolejnych osób od razu. Każda zmiana treści lub ustawień odświeża wszystkie strony.') },
+      { name: 'vitals', label: t('Mierz szybkość u odwiedzających'), type: 'toggle', help: t('Przeglądarka przysyła czas wczytania strony, bez ciasteczek i bez danych o osobie. Wynik jest w kokpicie.') },
+    ] },
+    media: { title: t('Media'), fields: [
+      { name: 'image_sizes', label: t('Szerokości obrazów w pikselach'), type: 'group', fields: [{ name: 'thumbnail', label: t('Miniatura'), type: 'number', min: 50, max: 4000, default: 320 }, { name: 'medium', label: t('Średni'), type: 'number', min: 50, max: 4000, default: 768 }, { name: 'large', label: t('Duży'), type: 'number', min: 50, max: 4000, default: 1280 }] },
+      { name: 'strip_place', label: t('Usuwaj ze zdjęć miejsce ich wykonania'), type: 'toggle', help: t('Telefony zapisują w zdjęciu współrzędne. Dotyczy nowych plików.') },
+      { name: 'upload_max_mb', label: t('Największy plik (MB)'), type: 'number', min: 1, max: 1024, default: 25 },
+    ] },
+    permalinks: { title: t('Adresy'), fields: [
+      { name: 'permalink', label: t('Adres wpisu'), type: 'text', required: true, help: t('Znaczniki: %slug%, %id%, %year%, %month%, %day%, %category%, %author%. Na końcu musi być %slug% albo %id%. Stare adresy wpisów przekierują na nowe.') },
+      { name: 'category_base', label: t('Adres kategorii'), type: 'text', required: true }, { name: 'tag_base', label: t('Adres tagów'), type: 'text', required: true },
+    ] },
+  };
+}
