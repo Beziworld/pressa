@@ -33,8 +33,8 @@ beforeEach(async () => {
 describe('preview links', () => {
   it('open one entry until they end or are switched off', async () => {
     const secret = await savePost({ type: 'post', title: 'Plan', content: '<p>x</p>', password: 'pass' }, undefined, boss.id);
-    const token = new URL(await shareEntry(boss, secret, 7)).searchParams.get('share')!;
-    expect(await sharedEntry(token)).toMatchObject({ id: secret.id, password: null });
+    const token = (await shareEntry(boss, secret, 7)).url.split('/').pop()!;
+    expect(await sharedEntry(token, true)).toMatchObject({ id: secret.id, password: null, comments_open: 0 });
     expect(await sharedEntry(`${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`)).toBeUndefined();
     expect(await sharedEntry(null)).toBeUndefined();
     const [link] = await shareLinks(secret.id);
@@ -44,9 +44,14 @@ describe('preview links', () => {
     expect(await sharedEntry(token)).toBeDefined();
     await stopSharing(secret.id, link.id);
     expect(await sharedEntry(token)).toBeUndefined();
-    const old = new URL(await shareEntry(boss, secret, 1)).searchParams.get('share');
+    const old = (await shareEntry(boss, secret, 1)).url.split('/').pop();
     await run('UPDATE {share_links} SET expires_at = ?', '2020-01-01T00:00:00.000Z');
     expect(await sharedEntry(old)).toBeUndefined();
+    const closed = (await shareEntry(boss, secret, 1)).url.split('/').pop();
+    await savePost({ title: 'Still open' }, secret.id, boss.id);
+    expect(await sharedEntry(closed)).toBeDefined();
+    await savePost({ status: 'private' }, secret.id, boss.id);
+    expect(await sharedEntry(closed)).toBeUndefined();
     await expect(shareEntry(boss, secret, 3650)).rejects.toThrow('jak długo');
   });
 });

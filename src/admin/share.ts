@@ -7,6 +7,7 @@ export function startSharing(box: HTMLElement, toast: (text: string, ok?: boolea
   const list = box.querySelector('ul')!;
   const fresh = box.querySelector<HTMLElement>('[data-fresh]')!;
   const field = fresh.querySelector('input')!;
+  let shown = 0;
   const counter = box.querySelector('.badge')!;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]>, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
   async function send(fields: Record<string, string>): Promise<void> {
@@ -16,8 +17,8 @@ export function startSharing(box: HTMLElement, toast: (text: string, ok?: boolea
     const response = await fetch(at('/admin/api/share'), { method: 'POST', body }).catch(() => null);
     const data = await response?.json().catch(() => null);
     if (!response?.ok) return toast(data?.error ?? t('Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.'));
-    if (data.url) { fresh.hidden = false; field.value = data.url; field.select(); }
-    else if (fields.action === 'stop') fresh.hidden = true;
+    if (data.fresh) { shown = data.fresh.id; fresh.hidden = false; field.value = data.fresh.url; field.select(); }
+    else if (!(data.links as Link[]).some((link) => link.id === shown)) fresh.hidden = true;
     draw(data.links);
   }
   const draw = (links: Link[]): void => {

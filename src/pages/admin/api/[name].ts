@@ -116,10 +116,16 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     const post = await findPost(Number(form.get('post')));
     if (!post || !canEdit(user, post)) return refuse('Nie masz uprawnień do tej operacji.');
     try {
-      const address = form.get('action') === 'create' ? await shareEntry(user, post, Number(form.get('days'))) : undefined;
-      if (form.get('action') === 'stop') await stopSharing(post.id, Number(form.get('id')));
-      await record(user, address ? t('Link do podglądu: {title}', { title: post.title }) : t('Wyłączony link do podglądu: {title}', { title: post.title }), `/admin/content/${post.type}/${post.id}`, locals.address);
-      return Response.json({ url: address, links: await shareItems(post.id) });
+      const id = Number(form.get('id'));
+      const note = (text: string): Promise<void> => record(user, text, `/admin/content/${post.type}/${post.id}`, locals.address);
+      if (form.get('action') === 'create') {
+        const fresh = await shareEntry(user, post, Number(form.get('days')));
+        await note(t('Link do podglądu: {title}', { title: post.title }));
+        return Response.json({ fresh, links: await shareItems(post.id) });
+      }
+      if (form.get('action') !== 'stop') return refuse('Nieznana operacja.', 422);
+      if (await stopSharing(post.id, id)) await note(t('Wyłączony link do podglądu: {title}', { title: post.title }));
+      return Response.json({ links: await shareItems(post.id) });
     } catch (error) {
       return refuse((error as Error).message, 422);
     }

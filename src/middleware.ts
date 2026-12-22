@@ -92,7 +92,7 @@ async function serve(context: APIContext, next: MiddlewareNext, path: string, ad
   }
   if (!admin) {
     if (indexKey() && path === `/${indexKey()}.txt`) return new Response(indexKey(), { headers: { 'Content-Type': 'text/plain' } });
-    const moved = SIGNED.includes(path) || path.startsWith('/uploads/') || path.startsWith('/api/') ? null : await findRedirect(url.pathname, url.search);
+    const moved = SIGNED.includes(path) || path.startsWith('/uploads/') || path.startsWith('/api/') || path.startsWith('/pressa/share/') || url.searchParams.has('shared') ? null : await findRedirect(url.pathname, url.search);
     if (moved) {
       void countRedirect(moved.rule.id).catch((error) => console.error('[redirect]', error));
       if (moved.rule.code === 410) return errorResponse(410, { request: context.request });

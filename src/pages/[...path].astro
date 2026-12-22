@@ -9,7 +9,7 @@ import { findPost, permalink } from '@/core/posts';
 import { noteMissing } from '@/core/redirects';
 import { seoSettings } from '@/core/seo/settings';
 import { resolve, type SiteQuery } from '@/core/query';
-import { sharedEntry } from '@/core/share';
+import { shareCookie, sharedEntry } from '@/core/share';
 import { isUnlocked, sign, unlockCookie, siteUrl } from '@/core/render';
 import { loadTemplate } from '@/core/templates';
 import { activeTheme, findTheme, hierarchy, themeOptions } from '@/core/themes';
@@ -17,7 +17,9 @@ import { contentType } from '@/core/types';
 import { can } from '@/core/users';
 
 const { url, locals, request, cookies } = Astro;
-const shared = await sharedEntry(url.searchParams.get('share'));
+const wanted = Number(url.searchParams.get('shared'));
+const entry = wanted ? await sharedEntry(cookies.get(shareCookie(wanted))?.value) : undefined;
+const shared = entry?.id === wanted ? entry : undefined;
 const draft = shared ?? await findPost(Number(url.searchParams.get('preview')) || null);
 let query: SiteQuery;
 if (draft && (shared || canEdit(locals.user, draft))) {
@@ -28,9 +30,9 @@ if (draft && (shared || canEdit(locals.user, draft))) {
 }
 
 if (shared) {
-  // The address is the key, so it may not travel to other sites, searches or stores of pages.
+  // Meant for one person, so it stays out of searches and stores of pages.
   for (const [name, value] of Object.entries({ 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'private, no-store' })) Astro.response.headers.set(name, value);
-} else if (url.searchParams.has('share')) return errorResponse(404, { request, title: t('Ten link już nie działa'), text: t('Mógł wygasnąć albo ktoś go wyłączył. Poproś o nowy.') });
+} else if (url.searchParams.has('shared')) return errorResponse(404, { request, title: t('Ten link już nie działa'), text: t('Mógł wygasnąć albo ktoś go wyłączył. Poproś o nowy.') });
 
 let notice: { ok: boolean; text: string } | null = null;
 if (request.method === 'POST') {
