@@ -1,4 +1,5 @@
 import { at, watchAddresses } from './base';
+import './shell';
 import { askAbout, startTogether, type Answers, type SaveResult } from './together';
 import type { Writing } from './blocks/app';
 import { t } from './t';
@@ -9,8 +10,14 @@ watchAddresses();
 
 let dirty = false;
 /** Changes of a text written together are kept on the server at once, so only the others make the form unsaved. */
-const touch = (live = false): void => { if (!live) dirty = true; document.dispatchEvent(new CustomEvent('pressa:change', { detail: { live } })); };
+const touch = (live = false): void => { if (!live) { dirty = true; remind(); } document.dispatchEvent(new CustomEvent('pressa:change', { detail: { live } })); };
 
+/** Says next to the button that something waits to be saved; the editor of entries has a place of its own for it. */
+function remind(): void {
+  const foot = $('form[data-guard]:not([data-block-editor]) > .form-foot');
+  if (!foot || $('.unsaved', foot)) return;
+  foot.append(Object.assign(document.createElement('small'), { className: 'unsaved', textContent: t('Niezapisane zmiany') }));
+}
 /** Prepares fields in a freshly added part of the page as well as on the first load. */
 function enhance(root: ParentNode): void {
   $$('[data-fields]', root).forEach(applyConditions);
@@ -167,7 +174,6 @@ document.addEventListener('click', (event) => {
   if (!button) return;
   if (button.dataset.confirmText && !window.confirm(button.dataset.confirmText)) return event.preventDefault();
   if ('close' in button.dataset) picker?.close();
-  if (button.classList.contains('nav-toggle')) button.setAttribute('aria-expanded', String(document.body.classList.toggle('nav-open')));
   if ('add' in button.dataset) addRow(button.closest<HTMLElement>('[data-repeater]')!, button.dataset.add!);
   if ('openPicker' in button.dataset) void pickInto(button.closest<HTMLElement>('[data-pick]')!);
   if ('unpick' in button.dataset) { const pick = button.closest<HTMLElement>('[data-pick]')!; button.closest('li')!.remove(); storePick(pick); }
@@ -179,8 +185,9 @@ document.addEventListener('click', (event) => {
 
 const onEdit = (event: Event): void => {
   const target = event.target as HTMLElement;
+  // The box may stand outside of its form and name it, as in a table whose rows have forms of their own.
+  if (target.matches('[data-check-all]')) $$<HTMLInputElement>('input[name="ids[]"]').filter((box) => box.form === (target as HTMLInputElement).form).forEach((box) => { box.checked = (target as HTMLInputElement).checked; });
   if (!target.closest('form') || target.closest('dialog, [data-notes]')) return;
-  if (target.matches('[data-check-all]')) $$<HTMLInputElement>('input[name="ids[]"]', target.closest('form')!).forEach((box) => { box.checked = (target as HTMLInputElement).checked; });
   const set = target.closest<HTMLElement>('[data-fields]');
   if (set) applyConditions(set);
   const row = target.closest<HTMLElement>('.row');
@@ -281,7 +288,7 @@ const palette = $<HTMLDialogElement>('#palette');
 if (palette) {
   const input = $<HTMLInputElement>('input', palette)!;
   const list = $('div', palette)!;
-  const screens = $$<HTMLAnchorElement>('.sidebar li a').map((link) => ({ label: [...link.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join('').trim(), url: link.getAttribute('href')!, icon: $('svg', link)?.outerHTML ?? '', detail: t('Ekran') }));
+  const screens = $$<HTMLAnchorElement>('.sidebar li a').map((link) => ({ label: ($('span', link) ?? link).textContent!.trim(), url: link.getAttribute('href')!, icon: $('svg', link)?.outerHTML ?? '', detail: t('Ekran') }));
   let timer = 0;
   let request = 0;
   const draw = (items: { label: string; url: string; icon?: string; detail: string }[]): void => {

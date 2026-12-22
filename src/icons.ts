@@ -1,12 +1,12 @@
 import {
-  Activity, ArrowLeftRight, CalendarClock, FolderPlus, CloudDownload, KeyRound, Languages, Webhook,
+  Activity, Archive, ArrowLeftRight, CalendarClock, FolderPlus, CloudDownload, KeyRound, Languages, Webhook,
   AlignCenter, AlignLeft, AlignRight, ArrowLeft, Blocks, Bold, Braces, Check, ChevronDown, ChevronRight, ChevronUp, CircleUser, Code, CodeXml, Columns2, Copy, EllipsisVertical, ExternalLink, Eye, FileText, Files, Folder, FormInput, Globe, GripVertical,
   Heading, Heading1, Heading2, Heading3, Heading4, Image, Images, Info, Italic, LayoutDashboard, Link, List, ListOrdered, ListTree, LogOut, Mail, Menu, MessageCircleQuestion, MessageSquare, MessageSquarePlus, PencilLine, Minus, MousePointerClick, MoveVertical, Newspaper, Palette, PanelRight, PanelTop, PanelsTopLeft,
-  Paperclip, Pilcrow, RemoveFormatting, TextInitial, Plug, Plus, Quote, RectangleHorizontal, Route, SearchCheck, Star, Redo2, Search, Settings, Shapes, ShieldCheck, Shuffle, SlidersHorizontal, Sparkles, Square, SquarePlay, Volume2, Calendar, Strikethrough, Table, Tag, Trash2, Underline, Undo2, Upload, Users, Wrench, X,
+  Paperclip, Pilcrow, RemoveFormatting, TextInitial, Plug, Plus, Quote, RectangleHorizontal, Route, SearchCheck, Star, Redo2, Search, Settings, Shapes, ShieldCheck, Shuffle, SlidersHorizontal, Sparkles, Square, SquarePlay, Volume2, Calendar, Strikethrough, Table, Tag, Trash2, Underline, Undo2, Upload, Users, Wrench, X, Bell, Construction, Gauge, Inbox, KeySquare, Monitor, Moon, PanelLeft, Sun,
 } from 'lucide';
 
 const ICONS = {
-  activity: Activity, audio: Volume2, calendar: Calendar, transfer: ArrowLeftRight, 'folder-plus': FolderPlus, update: CloudDownload, clock: CalendarClock, key: KeyRound, languages: Languages, webhook: Webhook,
+  activity: Activity, archive: Archive, bell: Bell, construction: Construction, gauge: Gauge, inbox: Inbox, api: KeySquare, monitor: Monitor, moon: Moon, sidebar: PanelLeft, sun: Sun, audio: Volume2, calendar: Calendar, transfer: ArrowLeftRight, 'folder-plus': FolderPlus, update: CloudDownload, clock: CalendarClock, key: KeyRound, languages: Languages, webhook: Webhook,
   'align-center': AlignCenter, 'align-left': AlignLeft, 'align-right': AlignRight, back: ArrowLeft, blocks: Blocks, bold: Bold, braces: Braces, check: Check, down: ChevronDown, right: ChevronRight, up: ChevronUp, user: CircleUser, code: Code, html: CodeXml, columns: Columns2, copy: Copy,
   more: EllipsisVertical, external: ExternalLink, eye: Eye, post: FileText, page: Files, folder: Folder, form: FormInput, globe: Globe, grip: GripVertical, heading: Heading, h1: Heading1, h2: Heading2, h3: Heading3, h4: Heading4, image: Image, gallery: Images, info: Info, italic: Italic, dashboard: LayoutDashboard,
   link: Link, list: List, ordered: ListOrdered, tree: ListTree, logout: LogOut, mail: Mail, menu: Menu, question: MessageCircleQuestion, comments: MessageSquare, note: MessageSquarePlus, suggest: PencilLine, line: Minus, button: MousePointerClick, spacer: MoveVertical, news: Newspaper, theme: Palette, panel: PanelRight, cover: PanelTop, widgets: PanelsTopLeft,

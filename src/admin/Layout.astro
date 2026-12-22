@@ -11,21 +11,26 @@ import { findPlugin } from '@/core/plugins';
 import { roleLabel } from '@/core/roles';
 import { can } from '@/core/users';
 import { icon } from '@/icons';
-import { FOLDS, isCurrent, isUnfolded, navigation } from './nav';
+import { lookOf } from './look';
+import { FOLDS, isCurrent, isUnfolded, navigation, wayBack } from './nav';
 import { takeNotice, type Notice } from './page';
+import Modes from './Modes.astro';
 import Texts from './Texts.astro';
 import Picker from './Picker.astro';
-interface Props { title: string; notice?: Notice | null; wide?: boolean }
-const { title, notice = null } = Astro.props;
+/** `intro` says in a sentence what the screen is for; `back` replaces the way back found in the menu. */
+interface Props { title: string; notice?: Notice | null; wide?: boolean; intro?: string; back?: { label: string; url: string } }
+const { title, notice = null, wide, intro } = Astro.props;
 const user = Astro.locals.user!;
 const path = Astro.url.pathname.replace(/\/$/, '');
 const groups = await navigation(user);
+const look = lookOf(Astro.cookies);
+const back = Astro.props.back ?? wayBack(groups, path);
 const message = notice ?? takeNotice(Astro);
 const folds = Astro.cookies.get(FOLDS, { decode: (value) => value })?.value ?? '';
 const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)).map((type) => ({ label: type.singular, url: `/admin/content/${type.name}/new`, icon: type.name === 'page' ? 'page' : 'post' })), ...(can(user, 'upload') ? [{ label: t('Plik'), url: '/admin/media', icon: 'image' }] : []), ...(can(user, 'manage_users') ? [{ label: t('Użytkownik'), url: '/admin/users/new', icon: 'user' }] : [])];
 ---
 <!doctype html>
-<html lang={language()} class="admin">
+<html lang={language()} class="admin" {...look}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -39,23 +44,25 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
     <a class="skip" href="#main">{t('Przejdź do treści')}</a>
     <header class="topbar">
       <button class="nav-toggle icon-only" type="button" aria-expanded="false" aria-controls="nav" aria-label={t('Menu')} set:html={icon('menu', 20)} />
+      <button class="side-toggle icon-only" type="button" aria-label={look['data-side'] ? t('Rozwiń menu') : t('Zwiń menu')} data-tip={look['data-side'] ? t('Rozwiń menu') : t('Zwiń menu')} set:html={icon('sidebar')} />
       <button class="finder" type="button" data-palette><Fragment set:html={icon('search', 16)} />{t('Szukaj treści i ekranów')}<kbd>Ctrl K</kbd></button>
       {isTest() && <span class="status pending">{t('Środowisko testowe')}</span>}
       <a class="button icon-only hide-small" href="/" target="_blank" aria-label={t('Otwórz stronę')} data-tip={t('Otwórz stronę')} set:html={icon('external')} />
-      {creatable.length > 0 && <details class="drop"><summary class="button primary"><Fragment set:html={icon('plus', 16)} />{t('Dodaj')}</summary><div>{creatable.map((item) => <a href={item.url}><Fragment set:html={icon(item.icon, 17)} />{item.label}</a>)}</div></details>}
+      <details class="drop"><summary class="icon-only modes-now" aria-label={t('Wygląd panelu')} data-tip={t('Wygląd panelu')}><Fragment set:html={icon('monitor') + icon('sun').replace('<svg', '<svg class="is-light"') + icon('moon').replace('<svg', '<svg class="is-dark"')} /></summary><Modes /></details>
+      {creatable.length > 0 && <details class="drop"><summary class="button"><Fragment set:html={icon('plus', 16)} />{t('Dodaj')}</summary><div>{creatable.map((item) => <a href={item.url}><Fragment set:html={icon(item.icon, 17)} />{item.label}</a>)}</div></details>}
       <details class="drop">
         <summary class="avatar" aria-label={t('Konto: {name}', { name: user.name })}>{user.name.slice(0, 1).toUpperCase()}</summary>
         <div><p><b>{user.name}</b>{roleLabel(user.role)}</p><a href={`/admin/users/${user.id}`}><Fragment set:html={icon('user', 17)} />{t('Twój profil')}</a><a href="/admin/security"><Fragment set:html={icon('shield', 17)} />{t('Bezpieczeństwo')}</a><form method="post" action="/admin/login"><button name="_action" value="logout"><Fragment set:html={icon('logout', 17)} />{t('Wyloguj')}</button></form></div>
       </details>
     </header>
     <nav class="sidebar" id="nav" aria-label={t('Panel')}>
-      <a class="brand" href="/admin"><img src="/favicon.svg" alt="" />{option('site_title')}</a>
+      <a class="brand" href="/admin"><img src="/favicon.svg" alt="" /><span>{option('site_title')}</span></a>
       {groups.map((group) => {
         const list = (
           <ul>
             {group.items.map((item) => (
               <li>
-                <a href={item.url} aria-current={isCurrent(item, path) ? 'page' : undefined}><Fragment set:html={icon(item.icon, 18)} />{item.label}{!!item.badge && <b class="badge">{item.badge}</b>}</a>
+                <a href={item.url} aria-current={isCurrent(item, path) ? 'page' : undefined}><Fragment set:html={icon(item.icon, 17)} /><span>{item.label}</span>{!!item.badge && <b class="badge">{item.badge}</b>}</a>
                 {!!item.children?.length && (isCurrent(item, path) || item.children.some((child) => isCurrent(child, path))) && (
                   <ul>{item.children.map((child) => <li><a href={child.url} aria-current={isCurrent(child, path) ? 'page' : undefined}>{child.label}</a></li>)}</ul>
                 )}
@@ -65,17 +72,24 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
         );
         const waiting = group.items.reduce((sum, item) => sum + (item.badge ?? 0), 0);
         return group.label
-          ? <details class="nav-group" data-nav={group.name ?? group.label} open={isUnfolded(group, path, folds)}><summary>{group.label}{waiting > 0 && <b class="badge">{waiting}</b>}</summary>{list}</details>
+          ? <details class="nav-group" data-nav={group.name ?? group.label} open={isUnfolded(group, path, folds)}><summary><span>{group.label}</span>{waiting > 0 && <b class="badge">{waiting}</b>}</summary>{list}</details>
           : <div class="nav-group">{list}</div>;
       })}
     </nav>
-    <main id="main">
-      <div class="page-head"><h1>{title}</h1><div class="page-actions"><slot name="actions" /></div></div>
+    <main id="main" class:list={{ 'is-wide': wide }}>
+      <div class="page-head"><div>{back && <a class="trail" href={back.url}><Fragment set:html={icon('back', 15)} />{back.label}</a>}<h1>{title}</h1>{intro && <p class="page-intro">{intro}</p>}</div><div class="page-actions"><slot name="actions" /></div></div>
       {message && <p class:list={['notice', message.ok ? 'ok' : 'error']} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
       {noticesFor(user).map((item) => <form method="post" action="/admin/api/notice" class={`notice from-plugin ${item.type}`} role="status"><input type="hidden" name="plugin" value={item.plugin} /><span><b>{t(findPlugin(item.plugin)?.name ?? item.plugin)}:</b> {item.text} {item.url && <a href={item.url}>{item.label}</a>}</span><button class="plain icon-only" aria-label={t('Zamknij komunikat: {name}', { name: t(findPlugin(item.plugin)?.name ?? item.plugin) })} set:html={icon('close', 16)} /></form>)}
       <slot />
     </main>
-    <dialog id="palette" class="palette" aria-label={t('Szukaj')}><input type="search" placeholder={t('Szukaj treści i ekranów')} aria-label={t('Szukaj treści i ekranów')} /><div></div></dialog>
+    <script is:inline>
+      /* On a phone every cell carries the name of its column, also in tables printed by plugins. */
+      for (const table of document.querySelectorAll('main table.list')) {
+        const names = [...table.querySelectorAll('thead th')].map((cell) => cell.textContent.trim());
+        for (const row of table.tBodies[0]?.rows ?? []) [...row.cells].forEach((cell, index) => { if (names[index]) cell.dataset.label = names[index]; });
+      }
+    </script>
+    <dialog id="palette" class="palette" aria-label={t('Szukaj')}><input type="search" placeholder={t('Szukaj treści i ekranów')} aria-label={t('Szukaj treści i ekranów')} /><div></div><footer aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd>{t('wybór')}</span><span><kbd>Enter</kbd>{t('otwórz')}</span><span><kbd>Esc</kbd>{t('zamknij')}</span></footer></dialog>
     <Texts />
     <Picker />
     <Fragment set:html={await applyFilters('admin.footer', '', user)} />
