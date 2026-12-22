@@ -1,3 +1,4 @@
+import { BESIDE } from './links.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { applyFilters } from './hooks.ts';
 import type { Field } from './fields.ts';
@@ -144,7 +145,7 @@ export const decode = (value: string): string => value.replace(/&quot;/g, '"').r
 export function flowAround(html: string): string {
   return html.replace(/(<figure class="[^"]*\bwrap-(?:left|right)\b[^"]*"[^>]*>(?:(?!<\/figure>)[\s\S])*<\/figure>)((?:\s*<p(?:\s[^>]*)?>(?:(?!<\/p>)[\s\S])*<\/p>)+)/g, (_, figure: string, text: string) => {
     let beside = '';
-    for (const [part] of text.matchAll(/\s*<p(?:\s[^>]*)?>[\s\S]*?<\/p>/g)) { if (beside.replace(/<[^>]*>/g, '').length > 700) break; beside += part; }
+    for (const [part] of text.matchAll(/\s*<p(?:\s[^>]*)?>[\s\S]*?<\/p>/g)) { if (decode(beside.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ')).length > BESIDE) break; beside += part; }
     return `<div class="block-flow">${figure}${beside}</div>${text.slice(beside.length)}`;
   });
 }

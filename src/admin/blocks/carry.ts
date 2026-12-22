@@ -10,6 +10,9 @@ export function carry(editor: Editor, grip: HTMLElement, pos: number, { scroller
     const node = editor.state.doc.nodeAt(pos);
     if (!node) return;
     const { doc } = editor.state;
+    const $from = doc.resolve(pos);
+    // A column or an answer always holds something, so its only block stays.
+    if ($from.parent.childCount === 1 && $from.depth && !$from.node(-1).canReplace($from.index(-1), $from.index(-1) + 1)) return;
     const line = stage.appendChild(Object.assign(document.createElement('i'), { className: 'ed-drop', hidden: true }));
     const dom = editor.view.nodeDOM(pos) as HTMLElement;
     let place: Place | null = null;
@@ -73,9 +76,17 @@ export function carry(editor: Editor, grip: HTMLElement, pos: number, { scroller
       dom.classList.remove('is-carried');
       line.remove();
       // Somebody else may have changed the text while the block was carried, and then the places are no longer true.
-      if (event.type !== 'pointerup' || !place || editor.state.doc !== doc) return;
-      const tr = editor.state.tr.delete(pos, pos + node.nodeSize);
+      if (event.type !== 'pointerup' || !moved || editor.state.doc !== doc) return;
+      [x, y] = [event.clientX, event.clientY];
+      const paper = scroller.getBoundingClientRect();
+      place = x < paper.left || x > paper.right || y < paper.top || y > paper.bottom ? null : find();
+      if (!place) return;
+      // A group left without its last block goes as well.
+      const whole = $from.depth && $from.parent.childCount === 1;
+      const tr = editor.state.tr.delete(whole ? $from.before() : pos, whole ? $from.after() : pos + node.nodeSize);
       const at = tr.mapping.map(place.at);
+      const $at = tr.doc.resolve(at);
+      if (!$at.parent.canReplaceWith($at.index(), $at.index(), node.type)) return;
       tr.insert(at, node);
       editor.view.dispatch(tr.setSelection(node.isTextblock ? TextSelection.near(tr.doc.resolve(at + 1)) : NodeSelection.create(tr.doc, at)).scrollIntoView());
     };

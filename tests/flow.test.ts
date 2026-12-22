@@ -10,13 +10,13 @@ const p = (length: number) => schema.node('paragraph', null, length ? [schema.te
 const image = (wrap: string | null = 'left') => schema.node('image', { wrap });
 const heading = () => schema.node('heading', null, [schema.text('h')]);
 /** The same content as the site draws it, reduced to the number of blocks inside of the flowing part. */
-const onSite = (kinds: ('i' | number | 'h')[]): number => {
-  const html = flowAround(kinds.map((kind) => (kind === 'i' ? '<figure class="block-image wrap-left"><img></figure>' : kind === 'h' ? '<h2>h</h2>' : `<p>${'a'.repeat(kind)}</p>`)).join(''));
+const onSite = (kinds: ('i' | number | 'h' | '&')[]): number => {
+  const html = flowAround(kinds.map((kind) => (kind === 'i' ? '<figure class="block-image wrap-left"><img></figure>' : kind === 'h' ? '<h2>h</h2>' : kind === '&' ? `<p>${'&amp;'.repeat(150)}</p>` : `<p>${'a'.repeat(kind)}</p>`)).join(''));
   return (/<div class="block-flow">([\s\S]*?)<\/div>/.exec(html)?.[1].match(/<(figure|p)\b/g) ?? []).length;
 };
 it('marks the same blocks in the editor as the site puts next to a picture', () => {
-  for (const kinds of [['i', 10, 10, 'h', 10], ['i', 'h', 10], [10, 'i', 300, 300, 300, 300], ['i', 700, 1, 1], ['i'], ['i', 0, 20]] as ('i' | number | 'h')[][]) {
-    const doc = schema.node('doc', null, kinds.map((kind) => (kind === 'i' ? image() : kind === 'h' ? heading() : p(kind))));
+  for (const kinds of [['i', 10, 10, 'h', 10], ['i', 'h', 10], [10, 'i', 300, 300, 300, 300], ['i', 700, 1, 1], ['i'], ['i', 0, 20], ['i', '&', 5, 5]] as ('i' | number | 'h' | '&')[][]) {
+    const doc = schema.node('doc', null, kinds.map((kind) => (kind === 'i' ? image() : kind === 'h' ? heading() : kind === '&' ? schema.node('paragraph', null, [schema.text('&'.repeat(150))]) : p(kind))));
     expect(flowing(doc).length, String(kinds)).toBe(onSite(kinds));
   }
 });
