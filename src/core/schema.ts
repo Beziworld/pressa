@@ -147,7 +147,7 @@ export function schema(dialect: Dialect): Step[][] {
       table('share_links', [`id ${id}`, `post_id ${ref} NOT NULL`, `user_id ${ref} NULL`, `token ${key} NOT NULL UNIQUE`, `created_at ${date} NOT NULL`, `expires_at ${date} NOT NULL`, `opened ${ref} NOT NULL DEFAULT 0`, `opened_at ${date} NULL`, foreign('post_id', 'posts', 'CASCADE'), foreign('user_id', 'users', 'SET NULL')]),
     ],
     [
-      table('planned_changes', [`post_id ${ref} NOT NULL PRIMARY KEY`, `user_id ${ref} NOT NULL`, `version ${ref} NOT NULL`, `data ${long} NOT NULL`, `form ${long} NOT NULL`, `due_at ${date} NOT NULL`, `error ${short} NOT NULL`, `created_at ${date} NOT NULL`, foreign('post_id', 'posts', 'CASCADE'), foreign('user_id', 'users', 'CASCADE')]),
+      table('planned_changes', [`post_id ${ref} NOT NULL PRIMARY KEY`, `user_id ${ref} NOT NULL`, `version ${ref} NOT NULL`, `revision ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL`, `data ${long} NOT NULL`, `due_at ${date} NOT NULL`, `error ${short} NOT NULL`, `created_at ${date} NOT NULL`, foreign('post_id', 'posts', 'CASCADE'), foreign('user_id', 'users', 'CASCADE')]),
     ],
   ];
 }

@@ -128,6 +128,14 @@ export async function savedLive(post: Post, source: Source, joined: boolean): Pr
     else await run('UPDATE {live_docs} SET version = ?, saved_seq = ? WHERE post_id = ?', post.version, Math.min(source.seq, doc.seq), post.id);
   });
 }
+/** Starts again from the saved text after the text of a browser was put aside. When others have written more since, the document stays. */
+export async function putAside(post: Post, source: Source): Promise<void> {
+  await transaction(async () => {
+    await run('UPDATE {live_docs} SET seq = seq WHERE post_id = ?', post.id);
+    const doc = await row(post);
+    if (doc && doc.epoch === source.epoch && doc.seq <= source.seq) await restart(post, doc.epoch + 1);
+  });
+}
 /** Gives up what was written together and not saved. */
 export async function dropLive(post: Post): Promise<void> {
   const doc = await row(post);

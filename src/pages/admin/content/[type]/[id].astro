@@ -24,8 +24,8 @@ import { can, listUsers } from '@/core/users';
 import { parseForm } from '@/core/util';
 import { isReady } from '@/core/ai';
 import { dropDraft, EditConflict, findDraft, isPlace, placeOf, reconcile, windowKey } from '@/core/editing';
-import { BUILD, dropLive, savedLive, sourceOf, textVersion } from '@/core/live';
-import { dropPlan, findPlan, planChanges } from '@/core/planned';
+import { BUILD, putAside, savedLive, sourceOf, textVersion } from '@/core/live';
+import { dropPlan, findPlan, planChanges, type Plan } from '@/core/planned';
 import { SHARE_DAYS, shareItems } from '@/core/share';
 import type { Choice } from '@/core/merge';
 import { noteItems } from '@/admin/note-items';
@@ -58,6 +58,15 @@ const searchFields = type.supports.includes('editor') ? seoEntryFields(type.name
 const extra: Field[] = [...boxes.flatMap((box) => box.fields), ...searchFields];
 const attached = taxonomies().filter((item) => type.taxonomies.includes(item.name));
 
+const planned = post ? await findPlan(post.id) : null;
+/** A plan in the shape of a filled-in form. */
+async function planValues({ data: { input, tags }, version, revision, due_at }: Plan): Promise<Values> {
+  return {
+    ...input, status: post!.status, published_at: localDate(post!.published_at, zone), version, planned: revision, plan_at: localDate(due_at, zone),
+    terms: { ...Object.fromEntries(Object.entries(input.terms ?? {}).map(([name, list]) => [name, list.map(String)])), ...tags },
+  };
+}
+
 const place = placeOf(type.name, post, source?.id ?? 0, code);
 let conflict: EditConflict | undefined;
 let stored_version = 0;
@@ -69,10 +78,13 @@ const choicesOf = (input: Values): Record<string, Choice> => {
   } catch { return {}; }
 };
 /** Saves the form, or with `plan` keeps it for the given moment. */
-async function store(input: Values, status?: Status, plan?: { due: string | null; form: FormData }) {
+async function store(input: Values, status?: Status, plan?: { due: string | null }) {
+  // Secrets left empty in an opened plan are those of the plan.
+  const previous = input.planned && planned ? { ...stored, ...planned.data.input.meta } : stored;
+  const tags: Record<string, string> = {};
   let data: PostInput = {
     type: type!.name, title: String(input.title ?? ''), slug: String(input.slug ?? ''), status: status ?? (input.status as Status),
-    published_at: fromLocalDate(String(input.published_at ?? ''), zone), meta: readFields(extra, input.fields, stored), terms: {}, language: isNew ? code : String(input.language || code), translates: source?.id,
+    published_at: fromLocalDate(String(input.published_at ?? ''), zone), meta: readFields(extra, input.fields, previous), terms: {}, language: isNew ? code : String(input.language || code), translates: source?.id,
   };
   if (!data.status || !(data.status in STATUS) || data.status === 'trash') data.status = 'draft';
   // An entry given back stays marked while its author works on it.
@@ -87,7 +99,7 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
   data.password = String(input.password ?? '').trim();
   if (type!.name === 'post' && allows(user, 'others', type!.name)) data.sticky = input.sticky ? 1 : 0;
   if (allows(user, 'others', type!.name) && Number(input.author_id)) data.author_id = Number(input.author_id);
-  for (const item of attached) data.terms![item.name] = item.hierarchical ? [input.terms?.[item.name] ?? []].flat().map(Number) : await termIds(item.name, String(input.terms?.[item.name] ?? '').split(','), data.language);
+  for (const item of attached) if (plan && !item.hierarchical) tags[item.name] = String(input.terms?.[item.name] ?? ''); else data.terms![item.name] = item.hierarchical ? [input.terms?.[item.name] ?? []].flat().map(Number) : await termIds(item.name, String(input.terms?.[item.name] ?? '').split(','), data.language);
   if (post?.status === 'trash') throw new Error('Ta treść jest w koszu. Najpierw ją przywróć.');
   const seen = Number(input.version) || post?.version || 0;
   // The text may come from a document written together, which can be newer than the other fields of the form.
@@ -105,16 +117,14 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
   }
   const drop = async (): Promise<void> => { const own = String(input.place ?? ''); if (isPlace(own) && own.startsWith(`${place}/`)) await dropDraft(user, own); };
   if (plan && post) {
-    if (!input.planned && (await findPlan(post.id))) throw new Error('Ta treść ma już zaplanowane zmiany. Otwórz je albo odwołaj.');
-    const secret = new Set(extra.filter((field) => field.type === 'secret').map((field) => `fields[${field.name}]`));
-    await planChanges(user, post, data, [...plan.form].filter((pair): pair is [string, string] => typeof pair[1] === 'string' && !secret.has(pair[0]) && !/^(_action|version|live|place|planned|plan_at|choices|against)$/.test(pair[0])), plan.due);
-    // The text people see in the editor goes back to the published one; the changes are kept in the plan.
-    if (origin) await dropLive(post);
+    await planChanges(user, post, { input: data, tags }, plan.due, String(input.planned ?? '') || undefined);
+    // The editor goes back to the published text; the changes are kept in the plan.
+    if (origin) await putAside(post, origin);
     await drop();
     return post;
   }
   const saved = await savePost(data, post?.id, user.id, post?.version);
-  if (post && input.planned) await dropPlan(post.id);
+  if (post && input.planned) await dropPlan(post.id, String(input.planned)).catch(() => undefined);
   if (origin) await savedLive(saved, origin, text !== post!.version);
   stored_version = saved.version;
   await drop();
@@ -126,12 +136,13 @@ const { response, notice, values: sent } = await handle(Astro, {
     return { to: `/admin/content/${type.name}/${saved.id}`, text: saved.status === 'future' ? t('Zaplanowano na {date}.', { date: formatDate(saved.published_at, { dateStyle: 'long', timeStyle: 'short' }) }) : t('Zapisano.') };
   },
   publish: async (input) => { const saved = await store(input, 'publish'); return { to: `/admin/content/${type.name}/${saved.id}`, text: saved.status === 'publish' ? t('Opublikowano.') : saved.status === 'future' ? t('Zaplanowano publikację.') : t('Przekazano do przeglądu.') }; },
-  plan: async (input, form) => {
+  plan: async (input) => {
     const due = fromLocalDate(String(input.plan_at ?? ''), zone);
-    await store(input, undefined, { due, form });
+    if (due && localDate(due, zone) !== String(input.plan_at).slice(0, 16)) throw new Error('Tej godziny nie będzie, bo zmienia się czas. Wybierz inną.');
+    await store(input, undefined, { due });
     return { to: `/admin/content/${type.name}/${post!.id}`, text: t('Zmiany wejdą {date}.', { date: formatDate(due, { dateStyle: 'long', timeStyle: 'short' }) }) };
   },
-  unplan: async () => { if (!post || !publishes) throw new Error('Nie masz uprawnień do tej operacji.'); await dropPlan(post.id); return { to: `/admin/content/${type.name}/${post.id}`, text: t('Zaplanowane zmiany są odwołane.') }; },
+  unplan: async (input) => { if (!post || !publishes) throw new Error('Nie masz uprawnień do tej operacji.'); await dropPlan(post.id, String(input.plan_revision ?? '')); return { to: `/admin/content/${type.name}/${post.id}`, text: t('Zaplanowane zmiany są odwołane.') }; },
   trash: async () => { if (!post || !canDelete(user, post)) throw new Error('Nie masz prawa usuwać tych treści.'); const path = await permalink(post); await trashPost(post.id); return post.status === 'publish' && can(user, 'manage_seo') ? { to: `/admin/seo/redirects?from=${encodeURIComponent(path)}`, text: t('Przeniesiono do kosza. Wskaż, dokąd ma prowadzić dawny adres, albo pomiń ten krok.') } : { to: `/admin/content/${type.name}`, text: t('Przeniesiono do kosza.') }; },
   translate: async (input) => {
     if (!post || !can(user, 'use_ai')) throw new Error('Nie masz uprawnień do tej operacji.');
@@ -149,17 +160,16 @@ if (response) return response;
 if (searchParams.get('draft') === 'drop') { const old = await findDraft(user, place); if (old) await dropDraft(user, old.place); searchParams.delete('draft'); return Astro.redirect(`${Astro.url.pathname}${Astro.url.search}`); }
 // Work that was not saved comes back as if the form had just been filled in, from the version it started with.
 const draft = sent ? null : await findDraft(user, place);
-const planned = post ? await findPlan(post.id) : null;
 const planOpen = !!planned && (searchParams.get('plan') === 'open' || !!sent?.planned);
-const reopened = draft && searchParams.get('draft') === 'open' ? draft : planned && planOpen && !sent ? { form: planned.form, version: planned.version, place: undefined } : null;
+const reopened = draft && searchParams.get('draft') === 'open' ? draft : null;
 const own = sent && isPlace(String(sent.place)) ? String(sent.place) : (reopened?.place ?? `${place}/${windowKey()}`);
 const form = new FormData();
 for (const [name, value] of reopened?.form ?? []) form.append(name, value);
-const values: Values | undefined = sent ?? (reopened ? { ...parseForm(form), version: reopened.version } : undefined);
+const values: Values | undefined = sent ?? (reopened ? { ...parseForm(form), version: reopened.version } : planned && planOpen ? await planValues(planned) : undefined);
 
 const shown = {
   title: values?.title ?? post?.title ?? source?.title ?? '', slug: values?.slug ?? post?.slug ?? '', content: values?.content ?? (post ? workingText(post) : source?.content ?? ''), excerpt: values?.excerpt ?? post?.excerpt ?? source?.excerpt ?? '',
-  featured_id: values ? Number(values.featured_id) || null : (post ?? source)?.featured_id, fields: values ? readFields(extra, values.fields, stored) : stored, status: (values?.status ?? post?.status ?? 'draft') as Status,
+  featured_id: values ? Number(values.featured_id) || null : (post ?? source)?.featured_id, fields: planned && planOpen && !sent ? { ...stored, ...planned.data.input.meta } : values ? readFields(extra, values.fields, stored) : stored, status: (values?.status ?? post?.status ?? 'draft') as Status,
   published_at: values?.published_at ?? localDate(post?.published_at ?? null, zone), password: values?.password ?? post?.password ?? '',
 };
 const history = post && type.supports.includes('revisions') ? await revisions(post.id) : [];
@@ -195,10 +205,10 @@ const visual = type.supports.includes('editor');
     <title>{shown.title || t('{singular}: nowa pozycja', { singular: type.singular })} - {option('site_title')}</title>
   </head>
   <body>
-    <form method="post" class="ed" data-guard data-type={type.name} data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} data-place={own} data-draft={draft && !reopened ? draft.updated_at : undefined} data-draft-date={draft && formatDate(draft.updated_at, { dateStyle: 'medium', timeStyle: 'short' })} data-reopened={reopened ? '' : undefined} data-live={post && post.status !== 'trash' && visual ? JSON.stringify({ build: BUILD, user: { id: user.id, name: user.name } }) : undefined} style={`--theme-accent:${accent}`}>
+    <form method="post" class="ed" data-guard data-type={type.name} data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} data-place={own} data-draft={draft && !reopened ? draft.updated_at : undefined} data-draft-date={draft && formatDate(draft.updated_at, { dateStyle: 'medium', timeStyle: 'short' })} data-reopened={reopened || planOpen ? '' : undefined} data-live={post && post.status !== 'trash' && visual ? JSON.stringify({ build: BUILD, user: { id: user.id, name: user.name } }) : undefined} style={`--theme-accent:${accent}`}>
       <button name="_action" value="save" tabindex="-1" aria-hidden="true" hidden></button>
       <input type="hidden" name="place" value={own} />
-      {planOpen && <input type="hidden" name="planned" value="1" />}
+      {planOpen && <input type="hidden" name="planned" value={values?.planned} />}
       <input type="hidden" name="version" value={values?.version ?? post?.version ?? 0} />
       <header class="ed-top">
         <a class="ed-home" href={`/admin/content/${type.name}`} aria-label={t('Wróć do listy: {label}', { label: type.label })} set:html={icon('back', 20)} />
@@ -248,9 +258,9 @@ const visual = type.supports.includes('editor');
           <details class="ed-section" open><summary>{t('Publikacja')}</summary><div class="fields">
             {publishes && <div><label class="label" for="status">{t('Status')}</label><select id="status" name="status">{(['draft', 'pending', 'revise', 'publish', 'private'] as Status[]).map((status) => <option value={status} selected={shown.status === status || (status === 'publish' && shown.status === 'future')}>{STATUS[status]}</option>)}</select></div>}
             {publishes && <div><label class="label" for="published_at">{t('Data publikacji')}</label><input id="published_at" type="datetime-local" name="published_at" value={shown.published_at} aria-describedby="date-help" /><small id="date-help">{t('Data w przyszłości zaplanuje publikację.')}</small></div>}
-            {publishes && post?.status === 'publish' && (planned && !planOpen
-              ? <div class="planned"><b>{t('Zaplanowane zmiany')}</b><p>{planned.error ? <span class="danger">{t('Nie weszły: {reason}', { reason: t(planned.error) })}</span> : t('Wejdą {date}, {name}.', { date: formatDate(planned.due_at, { dateStyle: 'medium', timeStyle: 'short' }), name: planned.author })}</p><div class="inline"><a class="button" href="?plan=open">{t('Otwórz zmiany')}</a><button class="plain danger" name="_action" value="unplan" data-confirm-text={t('Odwołać zaplanowane zmiany? Znikną na dobre.')}>{t('Odwołaj')}</button></div></div>
-              : <details class="planned" open={planOpen}><summary>{t('Wprowadź zmiany później')}</summary><p><small>{t('Do tej chwili odwiedzający widzą stronę bez zmian.')}</small></p><div class="inline"><input type="datetime-local" name="plan_at" aria-label={t('Kiedy wprowadzić zmiany')} value={values?.plan_at ?? (planOpen ? localDate(planned!.due_at, zone) : '')} /><button name="_action" value="plan">{planOpen ? t('Zaplanuj ponownie') : t('Zaplanuj')}</button></div></details>)}
+            {publishes && post && (planned || post.status === 'publish') && (planned && !planOpen
+              ? <div class="planned"><b>{t('Zaplanowane zmiany')}</b><p>{planned.error ? <span class="danger">{t('Nie weszły: {reason}', { reason: t(planned.error) })}</span> : t('Wejdą {date}, {name}.', { date: formatDate(planned.due_at, { dateStyle: 'medium', timeStyle: 'short' }), name: planned.author })}</p><div class="inline"><input type="hidden" name="plan_revision" value={planned.revision} /><a class="button" href="?plan=open">{t('Otwórz zmiany')}</a><button class="plain danger" name="_action" value="unplan" data-confirm-text={t('Odwołać zaplanowane zmiany? Znikną na dobre.')}>{t('Odwołaj')}</button></div></div>
+              : <details class="planned" open={planOpen}><summary>{t('Wprowadź zmiany później')}</summary><p><small>{t('Do tej chwili odwiedzający widzą stronę bez zmian. Czas: {zone}. Status i data publikacji zostają.', { zone })}</small></p><div class="inline"><input type="datetime-local" name="plan_at" aria-label={t('Kiedy wprowadzić zmiany')} value={values?.plan_at ?? (planOpen ? localDate(planned!.due_at, zone) : '')} /><button name="_action" value="plan">{planOpen ? t('Zaplanuj ponownie') : t('Zaplanuj')}</button></div></details>)}
             <div><label class="label" for="slug">{t('Adres')}</label><input id="slug" name="slug" value={shown.slug} placeholder={t('z tytułu')} />{url && isPublicType(type.name) && <small>{url}</small>}</div>
             {authors.length > 1 && <div><label class="label" for="author">{t('Autor')}</label><select id="author" name="author_id">{authors.map((item) => <option value={item.id} selected={item.id === (Number(values?.author_id) || (post?.author_id ?? user.id))}>{item.name}</option>)}</select></div>}
             <div><label class="label" for="password">{t('Hasło do treści')}</label><input id="password" name="password" value={shown.password} placeholder={t('bez hasła')} autocomplete="off" /></div>
