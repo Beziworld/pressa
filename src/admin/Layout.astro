@@ -21,7 +21,7 @@ const user = Astro.locals.user!;
 const path = Astro.url.pathname.replace(/\/$/, '');
 const groups = await navigation(user);
 const message = notice ?? takeNotice(Astro);
-const folds = Astro.cookies.get(FOLDS)?.value ?? '';
+const folds = Astro.cookies.get(FOLDS, { decode: (value) => value })?.value ?? '';
 const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)).map((type) => ({ label: type.singular, url: `/admin/content/${type.name}/new`, icon: type.name === 'page' ? 'page' : 'post' })), ...(can(user, 'upload') ? [{ label: t('Plik'), url: '/admin/media', icon: 'image' }] : []), ...(can(user, 'manage_users') ? [{ label: t('Użytkownik'), url: '/admin/users/new', icon: 'user' }] : [])];
 ---
 <!doctype html>
