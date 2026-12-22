@@ -104,6 +104,9 @@ export async function suggestLinks(post: { id: number; language: string }, html:
 export async function phraseUsers(phrase: string, id: number, user?: User): Promise<{ id: number; type: string; title: string }[]> {
   const wanted = fold(phrase.trim());
   if (!wanted) return [];
-  const rows = await all("SELECT p.*, m.value AS phrase FROM {post_meta} m JOIN {posts} p ON p.id = m.post_id AND p.status != 'trash' WHERE m.name = 'seo_focus' AND m.post_id != ?", id);
-  return rows.filter((row) => { try { return fold(String(JSON.parse(row.phrase)).trim()) === wanted; } catch { return false; } }).filter((row) => !user || (row.status === 'publish' && !row.password) || canEdit(user, row as Post)).map(({ id: other, type, title }) => ({ id: other, type, title }));
+  const phrases = await all("SELECT post_id, value FROM {post_meta} WHERE name = 'seo_focus' AND post_id != ?", id);
+  const same = phrases.filter((row) => { try { return fold(String(JSON.parse(row.value)).trim()) === wanted; } catch { return false; } }).map((row) => row.post_id as number).slice(0, 500);
+  if (!same.length) return [];
+  const rows = await all(`SELECT id, type, title, status, password, author_id FROM {posts} WHERE status != 'trash' AND id IN (${same.map(() => '?').join(', ')}) ORDER BY id`, ...same);
+  return rows.filter((row) => !user || (row.status === 'publish' && !row.password) || canEdit(user, row as Post)).map(({ id: other, type, title }) => ({ id: other, type, title }));
 }

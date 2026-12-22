@@ -179,6 +179,13 @@ export interface QueryArgs {
 }
 export interface QueryResult { posts: Post[]; total: number; pages: number; page: number }
 
+/** Entries with the given numbers, in the same order. */
+async function byIds(ids: number[]): Promise<Post[]> {
+  if (!ids.length) return [];
+  const found = new Map((await all<Post>(`SELECT * FROM {posts} WHERE id IN (${ids.map(() => '?').join(', ')})`, ...ids)).map((post) => [post.id, post]));
+  return ids.flatMap((id) => found.get(id) ?? []);
+}
+
 export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
   const args = await applyFilters('query.args', wanted);
   const where: string[] = [];
@@ -212,11 +219,15 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
   const page = Math.max(1, args.page ?? 1);
   const total = await count(`SELECT COUNT(*) ${filter}`, ...params);
   const direction = args.direction ? args.direction.toUpperCase() : args.order === 'title' || args.order === 'position' ? 'ASC' : 'DESC';
+  // Only entries that wait for publication may have no date.
+  const dated = [args.status ?? 'publish'].flat().every((status) => status === 'publish' || status === 'future');
   const order = {
-    date: `COALESCE(p.published_at, p.created_at) ${direction}`, title: `p.title ${direction}`, position: `p.position ${direction}, p.title`,
+    date: `${dated ? 'p.published_at' : 'COALESCE(p.published_at, p.created_at)'} ${direction}`, title: `p.title ${direction}`, position: `p.position ${direction}, p.title`,
     random: (await dialect()) === 'mysql' ? 'RAND()' : 'RANDOM()', updated: `p.updated_at ${direction}`,
   }[args.order ?? 'date'];
-  const posts = await all<Post>(`SELECT p.* ${filter} ORDER BY ${args.sticky ? 'p.sticky DESC, ' : ''}${order}, p.id DESC LIMIT ? OFFSET ?`, ...params, perPage, (page - 1) * perPage);
+  const list = (columns: string): Promise<Row[]> => all(`SELECT ${columns} ${filter} ORDER BY ${args.sticky ? 'p.sticky DESC, ' : ''}${order}, p.id DESC LIMIT ? OFFSET ?`, ...params, perPage, (page - 1) * perPage);
+  // Sorting numbers alone is much cheaper than sorting entries together with their texts.
+  const posts = (perPage > 500 ? await list('p.*') : await byIds((await list('p.id')).map((row) => row.id))) as Post[];
   return { posts: args.ids && !args.order ? args.ids.flatMap((id) => posts.filter((post) => post.id === id)) : posts, total, pages: Math.ceil(total / perPage), page };
 }
 

@@ -64,8 +64,9 @@ export async function configure(config: DbConfig): Promise<void> {
     store.__pressaConfig = previous;
     throw error;
   }
-  writeFileSync(`${configFile()}.new`, JSON.stringify({ db: config }, null, 2), { mode: 0o600 });
-  renameSync(`${configFile()}.new`, configFile());
+  const draft = `${configFile()}.${Math.random().toString(36).slice(2)}`;
+  writeFileSync(draft, JSON.stringify({ db: config }, null, 2), { mode: 0o600 });
+  renameSync(draft, configFile());
 }
 
 const connect = (config: DbConfig, create = false): Promise<Driver> =>
@@ -90,7 +91,7 @@ export async function closeDb(): Promise<void> {
 async function openSqlite(config: DbConfig): Promise<Driver> {
   const { DatabaseSync: Database } = await import('node:sqlite');
   const connection: DatabaseSync = new Database(config.file === ':memory:' ? ':memory:' : path.resolve(dataDir(), config.file || 'pressa.db'));
-  connection.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  connection.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   const inside = new AsyncLocalStorage<boolean>();
   // One connection serves the process, so queries from outside wait until a transaction ends.
   let tail: Promise<unknown> = Promise.resolve();
@@ -242,7 +243,7 @@ async function migrate(connection: Driver): Promise<void> {
     await (connection.dialect === 'mysql' ? work() : connection.transaction(work));
   }
 }
-const DONE = ['ER_DUP_KEYNAME', 'ER_DUP_FIELDNAME', 'ER_TABLE_EXISTS_ERROR'];
+const DONE = ['ER_CANT_DROP_FIELD_OR_KEY', 'ER_DUP_KEYNAME', 'ER_DUP_FIELDNAME', 'ER_TABLE_EXISTS_ERROR'];
 const CHANGES = {
   /** Gives an identity to rows made before they had one. An interrupted change continues where it stopped. */
   identify: async (connection: Driver): Promise<void> => {

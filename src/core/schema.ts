@@ -110,5 +110,15 @@ export function schema(dialect: Dialect): Step[][] {
       `ALTER TABLE {terms} ADD COLUMN seo ${long} NULL`,
       { run: 'seo' as const },
     ],
+    [
+      // Published entries always carry a date, so lists can be ordered by the column itself.
+      "UPDATE {posts} SET published_at = created_at WHERE published_at IS NULL AND status IN ('publish', 'future')",
+      // Holds everything lists choose and count by, so they do not read whole texts of entries.
+      index('posts_order', 'posts', 'type, status, published_at, language, sticky'),
+      `DROP INDEX {posts_listing}${mysql ? ' ON {posts}' : ''}`,
+      index('term_links_term', 'term_links', 'term_id, post_id'),
+      index('comments_post', 'comments', 'post_id, status'),
+      index('post_meta_name', 'post_meta', 'name'),
+    ],
   ];
 }

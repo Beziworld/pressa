@@ -4,7 +4,7 @@ import { createBackup, readBackup, removeBackup, restoreBackup, tarEntries } fro
 import { count, get, run } from '../src/core/db.ts';
 import { localPath, saveStrings, siteLanguages, splitPath, t, withLanguage } from '../src/core/i18n.ts';
 import { option, setOption } from '../src/core/options.ts';
-import { findPost, savePost } from '../src/core/posts.ts';
+import { findPost, queryPosts, savePost } from '../src/core/posts.ts';
 import { erasePerson, exportPerson } from '../src/core/privacy.ts';
 import type { User } from '../src/core/users.ts';
 import { account, freshSite } from './setup.ts';
@@ -35,6 +35,26 @@ describe('content', () => {
   it('removes scripts from entries', async () => {
     const post = await savePost({ type: 'post', status: 'publish', title: 'T', content: '<p onclick="x()">A</p><script>x()</script><a href="javascript:x()">b</a>', author_id: admin.id }, undefined, admin.id);
     expect(post.content).not.toMatch(/onclick|<script|javascript:/);
+  });
+});
+
+describe('lists', () => {
+  it('order, count and page entries, with and without a date', async () => {
+    const type = 'page';
+    const add = (title: string, extra = {}) => savePost({ type, title, status: 'publish', ...extra });
+    const old = await add('L old', { published_at: '2020-01-01T00:00:00.000Z' });
+    const recent = await add('L recent', { published_at: '2021-01-01T00:00:00.000Z' });
+    const pinned = await add('L pinned', { published_at: '2019-01-01T00:00:00.000Z', sticky: true });
+    const draft = await savePost({ type, title: 'L draft', status: 'draft' });
+    const ids = async (args: object) => (await queryPosts({ type, search: 'L ', language: null, ...args })).posts.map((post) => post.id);
+    expect(await ids({})).toEqual([recent.id, old.id, pinned.id]);
+    expect(await ids({ direction: 'asc' })).toEqual([pinned.id, old.id, recent.id]);
+    expect(await ids({ sticky: true })).toEqual([pinned.id, recent.id, old.id]);
+    expect(await ids({ status: ['publish', 'draft'] })).toEqual([draft.id, recent.id, old.id, pinned.id]);
+    expect(await ids({ perPage: 1000 })).toEqual([recent.id, old.id, pinned.id]);
+    expect(await queryPosts({ type, search: 'L ', language: null, perPage: 2, page: 2 })).toMatchObject({ total: 3, pages: 2, posts: [{ id: pinned.id, title: 'L pinned' }] });
+    expect(await ids({ ids: [pinned.id, recent.id] })).toEqual([pinned.id, recent.id]);
+    expect((await ids({ order: 'random' })).sort()).toEqual([old.id, recent.id, pinned.id].sort());
   });
 });
 

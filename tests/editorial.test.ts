@@ -109,6 +109,11 @@ describe('kept pages', () => {
     const key = await ask('/a/');
     await keepPage(key, page(), false);
     expect(await cachedPage(key)?.text()).toBe('<p>x</p>');
+    const map = `${key}sitemap.xml`;
+    await keepPage(map, new Response('<urlset/>', { headers: { 'content-type': 'application/xml; charset=utf-8' } }), false);
+    expect(cachedPage(map)?.headers.get('content-type')).toContain('xml');
+    await keepPage(`${key}data`, new Response('{}', { headers: { 'content-type': 'application/json' } }), false);
+    expect(cachedPage(`${key}data`)).toBeNull();
     await setOption('schedule_off', []);
     expect(cachedPage(key)).not.toBeNull();
     await savePost({ title: 'New' }, post.id, boss.id);

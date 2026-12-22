@@ -36,6 +36,7 @@ it('brings a site of the first release up to date', async () => {
   expect(await value('active_plugins')).toEqual(['fields', 'smtp']);
   expect(await value('plugin_redirects')).toBeUndefined();
   expect(await all('SELECT source, target, code FROM {redirects} ORDER BY id')).toEqual([{ source: '/old', target: '/new/', code: 301 }, { source: '/shop/*', target: '/offer/*', code: 302 }]);
+  expect(await all('SELECT published_at FROM {posts}')).toEqual([{ published_at: 'x' }, { published_at: 'x' }]);
   expect((await get('SELECT MAX(version) AS version FROM {schema_version}'))!.version).toBe(schema('sqlite').length);
   await closeDb();
   await configure({ driver: 'sqlite', file, prefix: 'm_' });

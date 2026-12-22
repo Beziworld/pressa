@@ -42,6 +42,8 @@ export function cachedPage(key: string): Response | null {
   if (page.version !== version() || page.until < Date.now()) { pages().delete(key); return null; }
   return new Response(page.body, { status: page.status, headers: [...page.headers, ['X-Pressa-Cache', 'hit']] });
 }
+/** Pages, and lists for machines, such as the site map and feeds. */
+const STORED = /^(text\/html|application\/(rss\+)?xml)\b/;
 /** Whether a response admits that it depends on who asks. */
 const varies = (response: Response): boolean => (response.headers.get('vary') ?? '').split(',').some((name) => name.trim() && !/^(accept-encoding|origin)$/i.test(name.trim()));
 /**
@@ -50,7 +52,7 @@ const varies = (response: Response): boolean => (response.headers.get('vary') ??
  * page built while something changed may show what is no longer public, so it is not kept.
  */
 export async function keepPage(key: string, response: Response, personal: boolean, started = version()): Promise<Response> {
-  if (!key || personal || response.status !== 200 || !response.headers.get('content-type')?.startsWith('text/html') || response.headers.has('set-cookie') || response.headers.has('cache-control') || varies(response)) return response;
+  if (!key || personal || response.status !== 200 || !STORED.test(response.headers.get('content-type') ?? '') || response.headers.has('set-cookie') || response.headers.has('cache-control') || varies(response)) return response;
   const body = await response.text();
   if (version() !== started) return new Response(body, { status: response.status, headers: response.headers });
   const map = pages();
