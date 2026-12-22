@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { all, count, get, insert, now, run, transaction, update } from './db.ts';
 import { t } from './i18n.ts';
 import { holds, roles, type Capability } from './roles.ts';
+import { passwordFault } from './passwords.ts';
 import { slugify } from './util.ts';
 
 export interface User { id: number; login: string; email: string; name: string; slug: string; role: string; bio: string; avatar_id: number | null; language: string; created_at: string; two_factor: number }
@@ -29,7 +30,6 @@ export const userBySlug = (slug: string): Promise<User | undefined> => get<User>
 export const listUsers = (): Promise<User[]> => all<User>(`SELECT ${FIELDS} FROM {users} ORDER BY name`);
 export const userCount = (): Promise<number> => count('SELECT COUNT(*) FROM {users}');
 const lastAdmin = async (id: number): Promise<boolean> => (await findUser(id))?.role === 'administrator' && (await count("SELECT COUNT(*) FROM {users} WHERE role = 'administrator'")) === 1;
-export const passwordProblem = (password: string): string | null => (password.length < 10 ? t('Hasło musi mieć co najmniej 10 znaków.') : null);
 
 export interface UserInput { login: string; email: string; name: string; role: string; bio?: string; password?: string; avatar_id?: number | null; language?: string }
 export async function saveUser(data: UserInput, id?: number): Promise<number> {
@@ -39,7 +39,7 @@ export async function saveUser(data: UserInput, id?: number): Promise<number> {
   if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error('Podaj poprawny adres e-mail.');
   if (!roles()[data.role]) throw new Error('Nieznana rola.');
   if (await get('SELECT 1 AS found FROM {users} WHERE (login = ? OR email = ?) AND id != ?', login, email, id ?? 0)) throw new Error('Taki login albo e-mail już istnieje.');
-  const problem = !id || data.password ? passwordProblem(data.password ?? '') : null;
+  const problem = !id || data.password ? await passwordFault(data.password ?? '', [login, email.split('@')[0], data.name]) : null;
   if (problem) throw new Error(problem);
   if (id && data.role !== 'administrator' && (await lastAdmin(id))) throw new Error('To ostatni administrator, nie można zmienić jego roli.');
   const values: Record<string, unknown> = { login, email, name: data.name.trim() || login, role: data.role, bio: data.bio ?? '', avatar_id: data.avatar_id ?? null, language: data.language ?? '' };
@@ -137,10 +137,14 @@ export async function createReset(login: string): Promise<{ user: User; token: s
   return { user: (await findUser(row.id))!, token };
 }
 export async function consumeReset(token: string, password: string): Promise<boolean> {
-  if (passwordProblem(password)) return false;
-  const hash = await hashPassword(password);
   const row = await get('SELECT user_id FROM {password_resets} WHERE token = ? AND expires_at > ?', digest(token), now());
   if (!row) return false;
+  const user = (await findUser(row.user_id))!;
+  const problem = await passwordFault(password, [user.login, user.email.split('@')[0], user.name]);
+  if (problem) throw new Error(problem);
+  const hash = await hashPassword(password);
+  // Two requests with the same link may come at once, and only one of them may use it.
+  if (!(await run('DELETE FROM {password_resets} WHERE token = ?', digest(token))).changes) return false;
   await update('users', row.user_id, { password: hash });
   await run('DELETE FROM {password_resets} WHERE user_id = ?', row.user_id);
   await endAccess(row.user_id);

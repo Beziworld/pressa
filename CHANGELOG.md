@@ -36,6 +36,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Backups can be made every hour, every 6 hours, daily or weekly, with separate limits for the newest ones and for one per day, week and month.
 - A quick backup of the database and the files at stake is made before an import, before restoring a whole backup and before deleting five or more things for good at once.
 - A single entry or file can be brought back from a backup, also from one kept outside of the server, while the rest of the site stays as it is.
+- A message about a sign-in from a device not seen before, a list of IP addresses allowed to open the panel, and refusal of passwords that are easy to guess. Checking new passwords against known leaks can be switched on.
+- The place where a photo was taken is removed from new files, without touching the picture.
 - The Backups plugin is on in new installations. The new command `backup:check` tests any copy.
 
 ### Polski
@@ -70,6 +72,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Kopie mogą powstawać co godzinę, co 6 godzin, codziennie albo co tydzień, z osobnymi limitami dla najnowszych oraz po jednej z dnia, tygodnia i miesiąca.
 - Przed importem, przywróceniem całej kopii i trwałym usunięciem co najmniej pięciu rzeczy naraz powstaje szybka kopia bazy i zagrożonych plików.
 - Z kopii, także tej poza serwerem, da się przywrócić jedną treść albo plik, a reszta witryny zostaje bez zmian.
+- Wiadomość o logowaniu z nieznanego urządzenia, lista adresów IP wpuszczanych do panelu i odrzucanie haseł łatwych do odgadnięcia. Sprawdzanie nowych haseł w bazie wycieków można włączyć.
+- Z nowych zdjęć znika miejsce ich wykonania, a sam obraz pozostaje nietknięty.
 - W nowych instalacjach wtyczka Kopie zapasowe działa od początku. Nowe polecenie `backup:check` sprawdza dowolną kopię.
 
 ### Deutsch
@@ -104,6 +108,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Sicherungen können stündlich, alle 6 Stunden, täglich oder wöchentlich entstehen, mit eigenen Grenzen für die neuesten und für je eine pro Tag, Woche und Monat.
 - Vor einem Import, vor dem Wiederherstellen einer ganzen Sicherung und vor dem endgültigen Löschen von fünf oder mehr Dingen auf einmal entsteht eine schnelle Sicherung der Datenbank und der betroffenen Dateien.
 - Aus einer Sicherung, auch außerhalb des Servers, lässt sich ein einzelner Inhalt oder eine Datei zurückholen, und der Rest der Website bleibt, wie er ist.
+- Eine Nachricht über die Anmeldung von einem unbekannten Gerät, eine Liste der IP-Adressen mit Zugang zum Panel und die Ablehnung leicht zu erratender Passwörter. Die Prüfung neuer Passwörter gegen bekannte Datenlecks lässt sich einschalten.
+- Aus neuen Fotos verschwindet der Aufnahmeort, das Bild selbst bleibt unverändert.
 - Das Plugin für Sicherungen ist in neuen Installationen eingeschaltet. Der neue Befehl `backup:check` prüft jede Kopie.
 
 ## 0.7.0 (2026-12-22)

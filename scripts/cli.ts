@@ -134,9 +134,10 @@ const commands: Record<string, Command> = {
     usage: 'user:password <login> [--password]', about: 'Ustawia nowe hasło i wylogowuje konto ze wszystkich urządzeń. Bez --password wylosuje hasło.',
     run: async ([login], flags) => {
       const { db, user } = await account(login);
-      const { hashPassword, passwordProblem } = await import('../src/core/users.ts');
+      const { hashPassword } = await import('../src/core/users.ts');
+      const { passwordFault } = await import('../src/core/passwords.ts');
       const password = newPassword(flags);
-      const problem = passwordProblem(password);
+      const problem = await passwordFault(password, []);
       if (problem) throw new Problem(problem);
       await db.run('UPDATE {users} SET password = ? WHERE id = ?', await hashPassword(password), user.id);
       await db.run('DELETE FROM {sessions} WHERE user_id = ?', user.id);

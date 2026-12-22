@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { all, count, dataDir, get, insert, now, run, update } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { t } from './i18n.ts';
+import { withoutPlace } from './place.ts';
 import { option } from './options.ts';
 import { escapeHtml, slugify } from './util.ts';
 
@@ -35,7 +36,8 @@ export async function listMedia({ search = '', kind = '', folder, trashed = fals
 }
 
 export async function storeFile(original: string, content: Buffer, userId: number | null, extra: { alt?: string; title?: string; caption?: string; source_url?: string; folder_id?: number | null } = {}): Promise<Media> {
-  const { name, bytes } = await applyFilters('upload', { name: original, bytes: content });
+  const { name, bytes: given } = await applyFilters('upload', { name: original, bytes: content });
+  const bytes = option('strip_place') && /\.(jpe?g|png|webp|avif)$/i.test(name) ? withoutPlace(given) : given;
   const extension = path.extname(name).slice(1).toLowerCase();
   const mime = MIME[extension];
   if (!mime) throw new Error(t('Pliki .{value} są niedozwolone.', { value: extension || '?' }));

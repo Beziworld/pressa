@@ -26,7 +26,7 @@ Three rules decide what goes in:
 
 1. **The words of the author come first.** No update, import or plugin may lose them.
 2. **Nothing changes behind your back.** Fixes can install themselves; a new version waits for your decision.
-3. **No advertising in the panel, no telemetry.** On its own, a running site contacts only GitHub, to look for updates.
+3. **No advertising in the panel, no telemetry.** On its own, a running site contacts only GitHub, to look for updates. Everything else, such as checking passwords against known leaks, is off until you switch it on.
 
 ## What it looks like
 
