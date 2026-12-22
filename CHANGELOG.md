@@ -2,6 +2,23 @@
 
 Every version is described in English, Polish and German. The panel shows the part in the language of the account before an update.
 
+## 1.0.0 (in preparation)
+
+### English
+
+- The Updates screen keeps fixes apart from new versions. Fixes of your version can install themselves, while a new version waits for your decision and says what it changes. You can also stay where you are.
+- Test versions can be shown on request, and they lead to the finished version.
+
+### Polski
+
+- Ekran Aktualizacje rozdziela poprawki od nowych wersji. Poprawki Twojej wersji mogą instalować się same, a nowa wersja czeka na decyzję i mówi, co zmieni. Możesz też zostać przy obecnej.
+- Wersje próbne można włączyć na życzenie, a potem przejść z nich na wersję końcową.
+
+### Deutsch
+
+- Der Bildschirm Updates trennt Korrekturen von neuen Versionen. Korrekturen deiner Version können sich selbst installieren, eine neue Version wartet auf deine Entscheidung und sagt, was sie ändert. Du kannst auch bei der jetzigen bleiben.
+- Testversionen lassen sich auf Wunsch anzeigen und führen zur fertigen Version.
+
 ## 0.7.0 (2026-12-22)
 
 ### English
