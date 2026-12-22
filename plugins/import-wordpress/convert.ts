@@ -37,8 +37,8 @@ function looks(tag: Tag, own = ''): string | undefined {
   return [...new Set([own, shape, ...names.map((name) => map[name]), aligned ? `align-${aligned}` : '', ...kept])].filter(Boolean).join(' ') || undefined;
 }
 
-const gallery = (pictures: { src: string; alt: string }[], columns: number, extra = ''): string =>
-  pictures.length ? write('div', { class: `block-gallery cols-${Math.max(2, Math.min(4, columns || 3))}${extra}` }, pictures.map((item) => write('img', { ...item, loading: 'lazy' })).join('')) : '';
+const gallery = (pictures: { src: string; alt: string; caption?: string }[], columns: number, extra = ''): string =>
+  pictures.length ? write('div', { class: `block-gallery cols-${Math.max(2, Math.min(4, columns || 3))}${extra}` }, pictures.map(({ src, alt, caption }) => { const picture = write('img', { src, alt, loading: 'lazy' }); return caption ? write('figure', {}, picture + write('figcaption', {}, escapeHtml(caption))) : picture; }).join('')) : '';
 
 function convertTag(tag: Tag, context: Context): string {
   const inside = (): string => convertAll(tag.children, context);
@@ -53,7 +53,7 @@ function convertTag(tag: Tag, context: Context): string {
       let holder: Tag | null = item;
       while (holder && holder.name !== 'figure') holder = holder.parent as Tag | null;
       const words = holder && holder !== tag ? find(holder, (part) => part.name === 'figcaption') : null;
-      return { src: item.attribs.src ?? '', alt: item.attribs.alt || (words ? DomUtils.textContent(words).trim() : '') };
+      return { src: item.attribs.src ?? '', alt: item.attribs.alt ?? '', caption: words ? DomUtils.textContent(words).trim() : '' };
     });
     const caption = tag.children.filter(isTag).find((item) => item.name === 'figcaption');
     return gallery(pictures, Number(/columns-(\d)/.exec(tag.attribs.class ?? '')?.[1]), has(tag, 'alignwide') ? ' is-wide' : has(tag, 'alignfull') ? ' is-full' : '') + (caption ? write('p', { class: 'ink-muted size-sm' }, convertAll(caption.children, context)) : '');
@@ -147,7 +147,7 @@ function shortcodes(source: string, context: Context): string {
     })
     .replace(/\[gallery([^\]]*)\]/gi, (_, text: string) => {
       const data = read(text);
-      return place(gallery(context.pictures((data.ids ?? data.include ?? '').split(',').map((id) => id.trim()).filter(Boolean)).map((item) => ({ src: item.url, alt: item.alt || item.caption })), Number(data.columns)));
+      return place(gallery(context.pictures((data.ids ?? data.include ?? '').split(',').map((id) => id.trim()).filter(Boolean)).map((item) => ({ src: item.url, alt: item.alt, caption: item.caption })), Number(data.columns)));
     })
     .replace(/\[embed[^\]]*\]([\s\S]*?)\[\/embed\]/gi, (_, address: string) => place(`<figure class="wp-block-embed">${escapeHtml(address.trim())}</figure>`))
     .replace(/\[(video|audio)([^\]]*)\](?:\s*\[\/\1\])?/gi, (_, kind: string, text: string) => { const data = read(text); const src = data.src ?? data.mp4 ?? data.webm ?? data.mp3 ?? data.ogg ?? data.wav; return safeUrl(src ?? '') ? place(`<${kind.toLowerCase()} src="${escapeHtml(src!)}"></${kind.toLowerCase()}>`) : ''; });
@@ -158,7 +158,7 @@ const BLOCK = 'address|article|aside|blockquote|details|div|dl|fieldset|figure|f
 function paragraphs(source: string): string {
   const kept: string[] = [];
   // Inside of these elements a line break is a line break.
-  const html = source.replace(/<(pre|table|figure|ul|ol|form|div class="block-gallery[^"]*")\b[\s\S]*?<\/(?:pre|table|figure|ul|ol|form|div)>/gi, (whole, name: string) => (/^(ul|ol|figure|table)$/i.test(name) && whole.slice(1).toLowerCase().includes(`<${name.toLowerCase()}`) ? whole : `\n\n\u0001${kept.push(whole) - 1}\u0001\n\n`));
+  const html = source.replace(/<(?:(pre|table|figure|ul|ol|form)\b|(div) class="block-gallery[^"]*")[\s\S]*?<\/\1\2>/gi, (whole, name = 'div') => (/^(ul|ol|figure|table)$/i.test(name) && whole.slice(1).toLowerCase().includes(`<${name.toLowerCase()}`) ? whole : `\n\n\u0001${kept.push(whole) - 1}\u0001\n\n`));
   const apart = html.replace(new RegExp(`\\s*(<(?:${BLOCK})\\b[^>]*>)`, 'gi'), '\n\n$1').replace(new RegExp(`(</(?:${BLOCK})>|<hr\\b[^>]*>)\\s*`, 'gi'), '$1\n\n');
   return apart.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean)
     .map((part) => (/^\u0001\d+\u0001$/.test(part) || new RegExp(`^</?(?:${BLOCK}|li|dt|dd|t[dhr]|tbody|thead|summary)\\b`, 'i').test(part) ? part : `<p>${part.replace(/\n/g, '<br>')}</p>`))

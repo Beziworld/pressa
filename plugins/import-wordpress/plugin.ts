@@ -2,13 +2,18 @@ import { t } from '@/core/i18n';
 import type { Plugin } from '@/core/plugins';
 import { can } from '@/core/users';
 import { escapeHtml } from '@/core/util';
-import { importFile, type Report } from './import';
+import { byOldNumber, importFile, type Report } from './import';
 
 export default {
   slug: 'import-wordpress', name: 'Import z WordPressa', version: '2.0.0', author: 'Beziworld Custom Development',
   description: 'Przenosi treści, kategorie, menu, autorów, komentarze, pliki i ustawienia SEO z pliku eksportu, a stare adresy przekierowuje.',
   needs: { network: ['*'], files: true, accounts: true },
   register(api) {
+    api.addFilter('request', async (response, url) => {
+      const number = url.pathname === '/' ? (url.searchParams.get('p') ?? url.searchParams.get('page_id')) : null;
+      const address = !response && number && /^\d{1,12}$/.test(number) ? await byOldNumber(number) : null;
+      return address ? new Response(null, { status: 301, headers: { Location: address } }) : response;
+    });
     api.addScreen({
       slug: 'import', label: 'Import', icon: 'upload',
       actions: {

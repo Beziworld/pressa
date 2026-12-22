@@ -20,7 +20,7 @@ Pressa reads the export file of WordPress. The old site stays as it is, so you c
 | Media library | files with titles, alternative texts and captions |
 | Custom fields | fields with plain values; values serialized by PHP are left out |
 | Yoast SEO, Rank Math | phrase, title, description, social texts, canonical address, noindex, main category |
-| Old addresses | redirects (301) to the new ones; links inside of texts lead straight to the new address |
+| Old addresses | redirects (301) to the new ones; links inside of texts lead straight to the new address. An address already used here is left alone and listed in the report. Links such as `/?p=42` work while the plugin is on |
 
 Custom content types and taxonomies have to exist in **Content types** before the import. The report names those it did not know, and importing the same file again brings them.
 
@@ -29,6 +29,8 @@ Custom content types and taxonomies have to exist in **Content types** before th
 - Themes, plugins and their data, such as forms or shop orders. Short codes of plugins stay in the text and the report lists them.
 - Passwords. An author sets a new one with "forgotten password".
 - Widgets and settings, because the export file does not hold them.
+
+If a file could not be downloaded, import the same export file again: the picture is put into the entries that wait for it.
 
 ## Large sites
 

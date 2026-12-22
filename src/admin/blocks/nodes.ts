@@ -113,12 +113,12 @@ export function blockNodes(tools: Tools) {
       }),
     }),
     atom('gallery', {
-      attributes: { images: plain([], (element) => [...element.querySelectorAll('img')].map((image) => ({ src: image.getAttribute('src'), alt: image.alt }))), ...classed('cols', 'cols', ['2', '3', '4'], '3') },
+      attributes: { images: plain([], (element) => [...element.querySelectorAll('img')].map((image) => ({ src: image.getAttribute('src'), alt: image.alt, caption: image.closest('figure')?.querySelector('figcaption')?.textContent ?? '' }))), ...classed('cols', 'cols', ['2', '3', '4'], '3') },
       parse: [{ tag: 'div.block-gallery' }],
-      html: (attributes, all) => ['div', mergeAttributes({ class: 'block-gallery' }, all), ...attributes.images.map(img)],
+      html: (attributes, all) => ['div', mergeAttributes({ class: 'block-gallery' }, all), ...attributes.images.map((item: any) => (item.caption ? ['figure', {}, img(item), ['figcaption', {}, item.caption]] : img(item)))],
       view: (props) => {
         const dom = dress(el('div'), mergeAttributes({ class: 'block-gallery' }, props.HTMLAttributes));
-        dom.append(...props.node.attrs.images.map((item: any) => el('img', { src: item.src, alt: item.alt, draggable: false })));
+        dom.append(...props.node.attrs.images.map((item: any) => { const picture = el('img', { src: item.src, alt: item.alt, draggable: false }); return item.caption ? el('figure', {}, picture, el('figcaption', { textContent: item.caption })) : picture; }));
         if (!props.node.attrs.images.length) { dom.classList.add('is-empty'); dom.append(chooser(props, 'gallery', t('Galeria'), async () => { const items = await tools.pickMedia('image/', true); return items.length ? { images: items.filter((item) => item.url).map((item) => ({ src: item.url, alt: item.label })) } : null; })); }
         return { dom };
       },

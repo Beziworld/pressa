@@ -37,6 +37,8 @@ figcaption:empty { display: none; }
 .block-gallery { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 12px; }
 .cols-2 { --cols: 2; } .cols-3 { --cols: 3; } .cols-4 { --cols: 4; }
 .block-gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); }
+.block-gallery figure { margin: 0; }
+.block-gallery figcaption { margin-top: 6px; font-size: .8em; line-height: 1.4; }
 .block-columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: clamp(20px, 3.4vw, 48px); }
 .block-columns.ratio-left { grid-template-columns: 2fr 1fr; }
 .block-columns.ratio-right { grid-template-columns: 1fr 2fr; }

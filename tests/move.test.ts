@@ -1,11 +1,14 @@
+import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { convert, type Context } from '../plugins/import-wordpress/convert.ts';
-import { importFile, oldPath, seoFields, variables } from '../plugins/import-wordpress/import.ts';
-import { all, get } from '../src/core/db.ts';
-import { menus } from '../src/core/menus.ts';
+import { byOldNumber, importFile, oldPath, seoFields, variables } from '../plugins/import-wordpress/import.ts';
+import { all, get, run as query } from '../src/core/db.ts';
+import { embedSource } from '../src/core/embed.ts';
+import { storeFile } from '../src/core/media.ts';
+import { menus, saveMenu } from '../src/core/menus.ts';
 import { setOption } from '../src/core/options.ts';
-import { field, findPost, permalink } from '../src/core/posts.ts';
-import { findRedirect } from '../src/core/redirects.ts';
+import { field, findPost, permalink, savePost, setMeta, type Post } from '../src/core/posts.ts';
+import { findRedirect, saveRedirect } from '../src/core/redirects.ts';
 import type { User } from '../src/core/users.ts';
 import { cleanHtml } from '../src/core/util.ts';
 import { account, freshSite } from './setup.ts';
@@ -40,7 +43,7 @@ describe('texts from WordPress', () => {
     const context: Context = { pictures: (ids) => ids.map((id) => ({ url: `/${id}.jpg`, alt: '', caption: `c${id}` })), missing };
     expect(convert('One\ntwo\n\n<h2>Head</h2>\nThree\n<pre>a\n\nb</pre>\nFour')).toBe('<p>One<br>two</p>\n<h2>Head</h2>\n<p>Three</p>\n<pre>a\n\nb</pre>\n<p>Four</p>'.replace('a\n\nb', 'a\nb'));
     expect(convert('[caption id="attachment_7" align="alignleft" width="150"]<a href="/x/"><img src="/a.jpg" alt="A" width="150" /></a> Words <b>bold</b>[/caption]')).toBe('<figure class="block-image is-small"><a href="/x/"><img src="/a.jpg" alt="A" loading="lazy"></a><figcaption>Words <b>bold</b></figcaption></figure>');
-    expect(convert('Before\n\n[gallery ids="3,4" columns="2"]\n\nAfter [contact-form-7 id="1"]', context)).toBe('<p>Before</p>\n<div class="block-gallery cols-2"><img src="/3.jpg" alt="c3" loading="lazy"><img src="/4.jpg" alt="c4" loading="lazy"></div>\n<p>After [contact-form-7 id="1"]</p>');
+    expect(convert('Before\n\n[gallery ids="3,4" columns="2"]\n\nAfter [contact-form-7 id="1"]', context)).toBe('<p>Before</p>\n<div class="block-gallery cols-2"><figure><img src="/3.jpg" alt loading="lazy"><figcaption>c3</figcaption></figure><figure><img src="/4.jpg" alt loading="lazy"><figcaption>c4</figcaption></figure></div>\n<p>After [contact-form-7 id="1"]</p>');
     expect(missing.mock.calls).toEqual([['[contact-form-7]']]);
   });
   it('cannot smuggle scripts through what is rebuilt', () => {
@@ -105,4 +108,65 @@ describe('a move', () => {
     expect(await run(xml, { files: true, budget: -1 })).toMatchObject({ waiting: 1, posts: 0 });
     expect(await all('SELECT id FROM {posts}')).toEqual([]);
   });
+  it('leaves pages and rules that are already here alone', async () => {
+    await setOption('permalink', '/%slug%/');
+    await savePost({ type: 'page', status: 'publish', title: 'About', author_id: admin.id });
+    await saveRedirect({ source: '/mine', target: '/about/' });
+    const report = await run(file(item(1, 'page', { link: 'https://old.example/about/', 'wp:post_name': 'company' }) + item(2, 'post', { link: 'https://old.example/mine/' }) + item(3, 'post', { link: 'https://old.example/x/t3/' })));
+    expect(report.redirects).toBe(1);
+    expect(report.review.join()).toContain('/about/, /mine/');
+    expect(await findRedirect('/about/')).toBeNull();
+    expect((await findRedirect('/mine/'))?.location).toBe('/about/');
+  });
+  it('finishes what an interrupted run has left', async () => {
+    await setOption('permalink', '/%slug%/');
+    const xml = file(item(1, 'page') + item(2, 'post', { link: 'https://old.example/a/t2/', 'wp:post_parent': '0', 'content:encoded': '<a href="https://old.example/b/t3/">x</a> <a href="https://old.example/?page_id=1">y</a>' }) + item(3, 'post', { link: 'https://old.example/b/t3/' }));
+    await run(xml);
+    const [second] = await all("SELECT id FROM {posts} WHERE slug = 't2'");
+    // As if the process had stopped right after the entries were saved.
+    await query('DELETE FROM {redirects}');
+    for (const row of await all('SELECT id FROM {posts}')) await setMeta(row.id, 'import_pending', true);
+    await savePost({ content: '<p><a href="/b/t3/">x</a> <a href="/?page_id=1">y</a></p>' }, second.id, admin.id);
+    expect(await run(xml)).toMatchObject({ posts: 0, pages: 0, redirects: 3 });
+    expect((await findPost(second.id))!.content).toBe('<p><a href="/t3/">x</a> <a href="/t1/">y</a></p>');
+    expect(await all("SELECT post_id FROM {post_meta} WHERE name = 'import_pending'")).toEqual([]);
+    expect(await byOldNumber('3')).toBe('/t3/');
+    expect(await byOldNumber('77')).toBeNull();
+  });
+  it('puts files that came later into entries brought earlier', async () => {
+    const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: 'red' } }).png().toBuffer();
+    const xml = file(item(1, 'attachment', { 'wp:attachment_url': 'https://old.example/up/a.png' }, meta({ _wp_attachment_image_alt: 'A' })) + item(2, 'post', { 'content:encoded': '<p><img src="https://old.example/up/a-300x200.png" alt=""></p>' }, meta({ _thumbnail_id: '1' })));
+    await run(xml);
+    // A file is known by the address it came from, so one put here by hand stands in for a download.
+    await storeFile('a.png', png, admin.id, { alt: 'A', source_url: 'https://old.example/up/a.png' });
+    await query("UPDATE {media} SET source_url = 'https://old.example/up/a.png'");
+    const downloads = await run(xml, { files: true });
+    expect(downloads.problems).toEqual([]);
+    const post = (await get("SELECT * FROM {posts} WHERE slug = 't2'"))!;
+    expect(post.content).toContain('src="/uploads/');
+    expect(post.featured_id).toBeTruthy();
+  });
+  it('completes a menu nobody has touched, and only such a menu', async () => {
+    const link = (id: number, target: string): string => item(id, 'nav_menu_item', { title: `L${id}`, 'wp:menu_order': String(id) }, `<category domain="nav_menu" nicename="m">Top</category>${meta({ _menu_item_type: 'post_type', _menu_item_object_id: target, _menu_item_menu_item_parent: '0' })}`);
+    const parts = item(1, 'page') + link(20, '1') + link(21, '2');
+    expect((await run(file(parts))).review.join()).toContain('L21');
+    expect(await run(file(parts + item(2, 'page')))).toMatchObject({ menus: 1 });
+    const [menu] = (await menus()).filter((entry) => entry.name === 'Top');
+    expect(menu.items.map((entry) => entry.label)).toEqual(['L20', 'L21']);
+    await saveMenu('Top', [{ ...menu.items[0], label: 'Own' }], menu.id);
+    expect(await run(file(parts + item(2, 'page')))).toMatchObject({ menus: 0 });
+  });
+  it('moves canonical addresses and keeps foreign ones', async () => {
+    await setOption('permalink', '/%slug%/');
+    await run(file([['1', 'https://old.example/z/t1/'], ['2', 'https://old.example/z/t1/'], ['3', 'https://else.example/a/']].map(([id, canonical]) => item(Number(id), 'post', { link: `https://old.example/z/t${id}/` }, meta({ _yoast_wpseo_canonical: canonical }))).join('')));
+    const read = async (slug: string) => field('seo_canonical', (await get('SELECT * FROM {posts} WHERE slug = ?', slug)) as Post, '');
+    expect([await read('t1'), await read('t2'), await read('t3')]).toEqual(['', '/t1/', 'https://else.example/a/']);
+  });
+});
+
+it('plays films only from the services themselves', () => {
+  expect(embedSource('https://youtu.be/abcdefghijk?t=3')).toBe('https://www.youtube-nocookie.com/embed/abcdefghijk');
+  expect(embedSource('https://www.youtube.com/watch?a=1&amp;v=abcdefghijk')).toBe('https://www.youtube-nocookie.com/embed/abcdefghijk');
+  expect(embedSource('player.vimeo.com/video/123')).toBe('https://player.vimeo.com/video/123');
+  for (const bad of ['https://else.example/?u=https://vimeo.com/123', 'https://youtube.com.evil.example/watch?v=abcdefghijk', 'text']) expect(embedSource(bad)).toBe('');
 });

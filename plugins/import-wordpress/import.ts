@@ -4,13 +4,16 @@ import { lookup } from 'node:dns/promises';
 import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
-import { get, insert } from '@/core/db';
+import { all, get, insert, run, transaction } from '@/core/db';
+import { holdActions } from '@/core/hooks';
 import { mediaUrl, MIME, storeFile, type Media } from '@/core/media';
 import { menus, saveMenu } from '@/core/menus';
-import { findPost, findTerm, permalink, savePost, saveTerm, termLink, type Status } from '@/core/posts';
+import { field, findPost, findTerm, permalink, savePost, saveTerm, termLink, type Status } from '@/core/posts';
 import { cleanPath, followMoves } from '@/core/redirects';
 import { contentType, taxonomy } from '@/core/types';
-import { t } from '@/core/i18n';
+import { splitPath, t, withLanguage } from '@/core/i18n';
+import { siteAddress } from '@/core/options';
+import { resolve } from '@/core/query';
 import { saveUser } from '@/core/users';
 import { plain, slugify } from '@/core/util';
 import { convert, type Picture } from './convert';
@@ -34,18 +37,18 @@ export async function publicAddress(address: URL): Promise<{ address: string; fa
   return found.every((item) => !/^::ffff:/i.test(item.address) && !LOCAL.check(item.address, item.family === 6 ? 'ipv6' : 'ipv4')) ? (found[0] ?? null) : null;
 }
 /** Connects to the checked address, because a second lookup of the name could give another one. */
-function open(address: URL, target: { address: string; family: number }): Promise<IncomingMessage> {
+function open(address: URL, target: { address: string; family: number }, signal: AbortSignal): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const lookup: LookupFunction = (_, options, done) => (options.all ? done(null, [target]) : done(null, target.address, target.family));
-    (address.protocol === 'https:' ? https : http).get(address, { lookup, agent: false, signal: AbortSignal.timeout(20_000), headers: { 'User-Agent': 'Pressa' } }, resolve).on('error', reject);
+    (address.protocol === 'https:' ? https : http).get(address, { lookup, agent: false, signal, headers: { 'User-Agent': 'Pressa' } }, resolve).on('error', reject);
   });
 }
-async function download(source: string, limit: number): Promise<Buffer> {
+async function download(source: string, limit: number, signal: AbortSignal): Promise<Buffer> {
   let address = new URL(source);
   for (let hop = 0; hop < 4; hop++) {
     const target = await publicAddress(address);
     if (!target) throw new Error('adres jest niedozwolony');
-    const response = await open(address, target);
+    const response = await open(address, target, signal);
     const status = response.statusCode ?? 0;
     const next = response.headers.location;
     if (status >= 300 && status < 400 && next) {
@@ -93,6 +96,10 @@ export function seoFields(read: (key: string) => string, term: (id: string) => n
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value));
 }
 
+/** Longest download of one file, and how long those under way may run past the budget. */
+const FILE_TIME = 90_000;
+const GRACE = 30_000;
+
 /** Runs work for a few items at a time. */
 async function each<T>(items: T[], width: number, work: (item: T) => Promise<void>): Promise<void> {
   const queue = [...items];
@@ -121,20 +128,23 @@ export async function importFile(xml: string, author: number, options: Options):
   for (const item of attachments) { const parent = text(item['wp:post_parent']); attached.set(parent, [...(attached.get(parent) ?? []), text(item['wp:post_id'])]); }
   const stem = (address: string): string => address.replace(/[?#].*$/, '').replace(/^https?:/, '').replace(/\.\w+$/, '');
   if (options.files) {
-    const until = Date.now() + (options.budget ?? 200_000);
+    const until = Date.now() + (options.budget ?? 180_000);
     await each(attachments, 4, async (item) => {
       const source = text(item['wp:attachment_url']);
+      const started = Date.now();
       try {
         const earlier = await get<Media>('SELECT * FROM {media} WHERE source_url = ?', source);
         if (!earlier && Date.now() > until) { report.waiting++; return; }
         const name = decodeURIComponent(new URL(source).pathname.split('/').pop() ?? '');
         if (!earlier && !MIME[name.split('.').pop()!.toLowerCase()]) throw new Error('rodzaj pliku jest niedozwolony');
-        const stored = earlier ?? (await storeFile(name, await download(source, 50 * 1048576), author, { title: plain(text(item.title)), alt: plain(metaOf(item).get('_wp_attachment_image_alt') ?? ''), caption: plain(text(item['excerpt:encoded'])), source_url: source }));
+        const stored = earlier ?? (await storeFile(name, await download(source, 50 * 1048576, AbortSignal.timeout(Math.min(FILE_TIME, Math.max(1, until + GRACE - started)))), author, { title: plain(text(item.title)), alt: plain(metaOf(item).get('_wp_attachment_image_alt') ?? ''), caption: plain(text(item['excerpt:encoded'])), source_url: source }));
         if (!earlier) report.files++;
         media.set(text(item['wp:post_id']), stored);
         addresses.set(stem(source), mediaUrl(stored));
       } catch (error) {
-        problem(source, error);
+        // One the budget has cut off gets a whole turn next time; one that is simply too slow does not.
+        if (Date.now() >= until + GRACE && Date.now() - started < FILE_TIME) report.waiting++;
+        else problem(source, error);
       }
     });
     // Entries come after their files, so that every picture in them already has its new address.
@@ -191,14 +201,13 @@ export async function importFile(xml: string, author: number, options: Options):
     moves.push([`/${item.name}/${trail.join('/')}/`, termLink(term)]);
   }
 
-  const localise = (html: string): string => html.replace(/(?:https?:)?\/\/[^\s"'<>)\\]+/g, (address) => {
+  const withMedia = (html: string): string => html.replace(/(?:https?:)?\/\/[^\s"'<>)\\]+/g, (address) => {
     const file = stem(address);
     return addresses.get(file) ?? addresses.get(file.replace(/(-\d+x\d+|-scaled)$/, '')) ?? address;
-  }).replace(/(\shref=")([^"]+)"/g, (whole, before: string, address: string) => { const path = PATH.test(address) ? oldPath(address, roots) : null; return path === null || /^\/wp-(content|admin|includes)\//.test(path) ? whole : `${before}${path}"`; });
+  });
+  const localise = (html: string): string => withMedia(html).replace(/(\shref=")([^"]+)"/g, (whole, before: string, address: string) => { const path = PATH.test(address) ? oldPath(address, roots) : null; return path === null || /^\/wp-(content|admin|includes)\//.test(path) ? whole : `${before}${path.replace(/&/g, '&amp;')}"`; });
 
   const imported = new Map<string, number>();
-  const fresh: number[] = [];
-  const parents: [number, string][] = [];
   const unknown = new Map<string, number>();
   const absent = new Map<string, number>();
   for (const item of items) {
@@ -230,16 +239,20 @@ export async function importFile(xml: string, author: number, options: Options):
       });
       const html = convert(text(item['content:encoded']), { pictures, missing: (name) => absent.set(name, (absent.get(name) ?? 0) + 1) });
       const date = text(item['wp:post_date_gmt']);
+      const search = seoFields((key) => data.get(key) ?? '', (id) => numbers.get(id));
+      const canonical = oldPath(String(search.seo_canonical ?? ''), roots);
+      // An entry that names itself needs no such address here, and one that names another moves with it.
+      if (canonical !== null) { if (canonical === oldPath(text(item.link), roots)) delete search.seo_canonical; else search.seo_canonical = canonical; }
+      // An entry and its comments come together or not at all, and are marked until the last phase is done.
+      await holdActions(() => transaction(async () => {
       const post = await savePost({
         type, status, title: plain(text(item.title)), slug: decodeURIComponent(text(item['wp:post_name'])), content: localise(html), excerpt: plain(text(item['excerpt:encoded'])),
         author_id: people.get(text(item['dc:creator'])) ?? author, featured_id: media.get(data.get('_thumbnail_id') ?? '')?.id ?? null, published_at: /^[1-9]/.test(date) ? new Date(`${date.replace(' ', 'T')}Z`).toISOString() : null,
         comments_open: Number(text(item['wp:comment_status']) === 'open'), sticky: Number(text(item['wp:is_sticky'])) || 0,
         password: text(item['wp:post_password']) || null, position: Number(text(item['wp:menu_order'])) || 0,
-        meta: { ...Object.fromEntries(own), ...seoFields((key) => data.get(key) ?? '', (id) => numbers.get(id)), import_source: link }, terms: chosen,
+        meta: { ...Object.fromEntries(own), ...search, import_source: link, import_id: old, import_pending: true }, terms: chosen,
       }, undefined, author);
       imported.set(old, post.id);
-      fresh.push(post.id);
-      if (Number(text(item['wp:post_parent']))) parents.push([post.id, text(item['wp:post_parent'])]);
       report[type === 'page' ? 'pages' : 'posts']++;
       const answers = new Map<string, number>();
       for (const comment of list(item['wp:comment'])) {
@@ -251,64 +264,115 @@ export async function importFile(xml: string, author: number, options: Options):
         }));
         report.comments++;
       }
+      }));
     } catch (error) {
       problem(plain(text(item.title)) || old, error);
     }
   }
-  for (const [id, parent] of parents) if (imported.has(parent)) await savePost({ parent_id: imported.get(parent) }, id, author).catch((error) => problem(`Strona ${id}`, error));
+  // Marked entries may also come from a run that was cut off, so this phase never depends on what happened just now.
+  const pending = new Set((await all("SELECT post_id FROM {post_meta} WHERE name = 'import_pending'")).map((row) => row.post_id as number));
+  const entries = items.flatMap((item) => { const id = imported.get(text(item['wp:post_id'])); return id && kind(item) !== 'attachment' ? [{ item, id }] : []; });
+  const fresh = entries.filter(({ id }) => pending.has(id));
+  for (const { item, id } of fresh) {
+    const parent = imported.get(text(item['wp:post_parent']));
+    if (parent) await savePost({ parent_id: parent }, id, author).catch((error) => problem(plain(text(item.title)), error));
+  }
+  // Pictures that came only now are put into entries that were waiting for them.
+  if (media.size) for (const { item, id } of entries.filter((entry) => !pending.has(entry.id))) {
+    const post = await findPost(id);
+    const cover = media.get(metaOf(item).get('_thumbnail_id') ?? '')?.id;
+    const content = post ? withMedia(post.content) : '';
+    if (post && (content !== post.content || (cover && !post.featured_id))) await savePost({ content, featured_id: post.featured_id ?? cover ?? null }, id, author).catch((error) => problem(post.title, error));
+  }
 
   // Addresses are known only now, when every entry has its parent and its categories.
-  for (const item of items) {
-    const id = imported.get(text(item['wp:post_id']));
-    const post = id && fresh.includes(id) ? await findPost(id) : undefined;
+  for (const { item, id } of fresh) {
+    const post = await findPost(id);
     const path = oldPath(text(item.link), roots);
     if (post?.status === 'publish' && path && !path.includes('?')) moves.push([path, await permalink(post)]);
   }
   const taken = new Set(moves.map(([, to]) => cleanPath(to)));
   const changed = moves.filter(([from, to]) => cleanPath(from) !== '/' && cleanPath(from) !== cleanPath(to) && !taken.has(cleanPath(from)));
+  const goals = new Map(changed.map(([from, to]) => [cleanPath(from), to]));
+  const goal = async (address: string): Promise<string | null> => {
+    const number = /^\/\?(?:[^#]*&(?:amp;)?)?(?:p|page_id)=(\d+)/.exec(address)?.[1];
+    if (number) { const post = await findPost(imported.get(number)); return post ? permalink(post) : null; }
+    const [, path, rest] = /^([^?#]*)(.*)$/s.exec(address)!;
+    return goals.has(cleanPath(path)) ? goals.get(cleanPath(path))! + rest : null;
+  };
   if (fresh.length || report.terms) {
-    await followMoves(changed);
-    report.redirects = changed.length;
+    const manual = new Set((await all('SELECT source FROM {redirects} WHERE auto = 0')).map((row) => cleanPath(row.source).toLowerCase()));
+    const busy: string[] = [];
+    const free: [string, string][] = [];
+    for (const move of changed) { if (manual.has(cleanPath(move[0]).toLowerCase()) || (await isLive(move[0]))) busy.push(move[0]); else free.push(move); }
+    await followMoves(free);
+    report.redirects = free.length;
+    if (busy.length) report.review.push(t('Adresy zajęte przez obecne treści albo przekierowania, więc zostały bez zmian: {list}.', { list: busy.slice(0, 20).join(', ') }));
     // Links inside of texts go straight to the new addresses instead of through a redirect.
-    const goals = new Map(changed.map(([from, to]) => [cleanPath(from), to]));
-    for (const id of fresh) {
+    for (const { id } of fresh) {
       const post = await findPost(id);
-      const content = post?.content.replace(/(\shref=")(\/(?!\/)[^"#?]*)/g, (whole, before: string, path: string) => (goals.has(cleanPath(path)) ? `${before}${goals.get(cleanPath(path))}` : whole));
-      if (post && content !== post.content) await savePost({ content }, id, author).catch((error) => problem(post.title, error));
+      if (!post) continue;
+      let content = post.content;
+      for (const [whole, before, address] of post.content.matchAll(/(\shref=")(\/(?!\/)[^"]*)"/g)) { const next = await goal(address); if (next) content = content.replace(whole, () => `${before}${next}"`); }
+      const canonical = String((await field('seo_canonical', post, '')) ?? '');
+      const proper = canonical.startsWith('/') ? await goal(canonical) : null;
+      if (content !== post.content || proper) await savePost({ content, ...(proper ? { meta: { seo_canonical: proper } } : {}) }, id, author).catch((error) => problem(post.title, error));
     }
   }
-  report.menus = await importMenus(items.filter((item) => kind(item) === 'nav_menu_item'), metaOf, (type, id) => (type === 'post_type' ? imported.get(id) : numbers.get(id)), (address) => { const path = oldPath(address, roots); return path === null ? address : (changed.find(([from]) => cleanPath(from) === cleanPath(path))?.[1] ?? path); });
+  const lost: string[] = [];
+  report.menus = await importMenus(items.filter((item) => kind(item) === 'nav_menu_item'), metaOf, (type, id) => (type === 'post_type' ? imported.get(id) : numbers.get(id)), async (address) => { const path = oldPath(address, roots); return path === null ? address : ((await goal(path)) ?? path); }, lost);
+  if (lost.length) report.review.push(t('Pozycje menu bez treści, do której prowadziły: {list}.', { list: lost.slice(0, 20).join(', ') }));
+  for (const { id } of fresh) await run("DELETE FROM {post_meta} WHERE name = 'import_pending' AND post_id = ?", id);
 
   for (const [type, count] of unknown) report.review.push(t('Nieznany typ treści {type}: {count}. Utwórz go w Typach treści i zaimportuj plik ponownie.', { type, count }));
   if (absent.size) report.review.push(t('Elementy bez odpowiednika w Pressie: {list}.', { list: [...absent].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([name, count]) => `${name} (${count})`).join(', ') }));
   return report;
 }
+/** Whether something of this site already answers at a path. */
+const isLive = (path: string): Promise<boolean> => withLanguage(splitPath(cleanPath(path)).language, true, async () => {
+  const query = await resolve(new URL(`${encodeURI(cleanPath(path))}/`, new URL(siteAddress()).origin));
+  return query.kind !== '404' && !query.redirect;
+});
+/** Address of an entry by the number it had in WordPress, for links such as `/?p=42`. */
+export async function byOldNumber(number: string): Promise<string | null> {
+  const row = await get("SELECT m.post_id FROM {post_meta} m JOIN {posts} p ON p.id = m.post_id AND p.status = 'publish' WHERE m.name = 'import_id' AND m.value = ?", JSON.stringify(number));
+  const post = row && (await findPost(row.post_id));
+  return post ? permalink(post) : null;
+}
 /** Records WordPress keeps for itself. */
 const INTERNAL = /^(revision|custom_css|customize_changeset|oembed_cache|user_request|wp_|acf-|elementor_|e-|jp_|amp_)/;
 
 /** Menus of the old site under their names; one that already exists here is left alone. */
-async function importMenus(items: any[], metaOf: (item: any) => Map<string, string>, find: (type: string, id: string) => number | undefined, local: (address: string) => string): Promise<number> {
+async function importMenus(items: any[], metaOf: (item: any) => Map<string, string>, find: (type: string, id: string) => number | undefined, local: (address: string) => Promise<string>, lost: string[]): Promise<number> {
   const groups = new Map<string, any[]>();
   for (const item of items) for (const term of list(item.category)) if (term['@domain'] === 'nav_menu') groups.set(text(term), [...(groups.get(text(term)) ?? []), item]);
-  const existing = new Set((await menus()).map((menu) => menu.name));
+  const existing = new Map((await menus()).map((menu) => [menu.name, menu]));
   let made = 0;
   for (const [name, members] of groups) {
-    if (existing.has(plain(name).trim())) continue;
     const rows = members.map((item) => ({ item, id: text(item['wp:post_id']), data: metaOf(item), order: Number(text(item['wp:menu_order'])) || 0 })).sort((a, b) => a.order - b.order);
-    const result: object[] = [];
-    const add = (parent: string, depth: number): void => {
+    const result: Record<string, unknown>[] = [];
+    const add = async (parent: string, depth: number): Promise<void> => {
       for (const { item, id, data } of rows.filter((row) => (rows.some((other) => other.id === row.data.get('_menu_item_menu_item_parent')) ? row.data.get('_menu_item_menu_item_parent') : '0') === parent)) {
         const type = data.get('_menu_item_type') ?? '';
         const ref = type === 'custom' ? undefined : find(type, data.get('_menu_item_object_id') ?? '');
         const label = plain(text(item.title));
         const known = type === 'custom' || ref !== undefined;
-        if (known) result.push({ kind: type === 'custom' ? 'url' : type === 'taxonomy' ? 'term' : 'post', ref: ref ?? null, url: type === 'custom' ? local(data.get('_menu_item_url') ?? '') : '', label, blank: data.get('_menu_item_target') === '_blank', depth });
-        if (depth < 20) add(id, known ? depth + 1 : depth);
+        if (known) result.push({ kind: type === 'custom' ? 'url' : type === 'taxonomy' ? 'term' : 'post', ref: ref ?? null, url: type === 'custom' ? await local(data.get('_menu_item_url') ?? '') : '', label, blank: data.get('_menu_item_target') === '_blank', depth });
+        else lost.push(label || `${plain(name)} (${id})`);
+        if (depth < 20) await add(id, known ? depth + 1 : depth);
       }
     };
-    add('0', 0);
+    await add('0', 0);
     if (!result.length) continue;
-    await saveMenu(plain(name), result);
+    const earlier = existing.get(plain(name).trim());
+    if (earlier) {
+      // A menu nobody has changed since gets the items that were missing; any other one is left alone.
+      const key = (item: any): string => JSON.stringify([item.kind, item.ref, item.url, item.label, item.blank]);
+      let at = 0;
+      for (const item of result) if (at < earlier.items.length && key(item) === key(earlier.items[at])) at++;
+      if (at < earlier.items.length || result.length === earlier.items.length) continue;
+    }
+    await saveMenu(plain(name), result, earlier?.id);
     made++;
   }
   return made;

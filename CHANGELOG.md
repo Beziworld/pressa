@@ -12,6 +12,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A large import can be continued: upload the same file again and it goes on from where it stopped.
 - The report after an import says what was moved and what needs your attention.
 - Before an update the panel shows what is new, in your language.
+- Pictures of a gallery can have captions.
 - Fixed: an entry with the Search block could not be saved.
 
 ### Polski
@@ -22,6 +23,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Duży import można dokończyć: wgraj ten sam plik ponownie, a ruszy od miejsca, w którym stanął.
 - Raport po imporcie mówi, co przeniesiono, a co wymaga Twojej uwagi.
 - Przed aktualizacją panel pokazuje, co nowego, w Twoim języku.
+- Obrazy w galerii mogą mieć podpisy.
 - Poprawka: wpisu z blokiem Wyszukiwarka nie dało się zapisać.
 
 ### Deutsch
@@ -32,6 +34,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Ein großer Import lässt sich fortsetzen: Lade dieselbe Datei erneut hoch, und er geht dort weiter, wo er stehen blieb.
 - Der Bericht nach dem Import zeigt, was übernommen wurde und was du prüfen solltest.
 - Vor einem Update zeigt das Panel die Neuigkeiten in deiner Sprache.
+- Bilder in einer Galerie können Bildunterschriften haben.
 - Behoben: Ein Beitrag mit dem Block Suche ließ sich nicht speichern.
 
 ## 0.5.1 (2026-12-22)
