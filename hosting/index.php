@@ -244,6 +244,12 @@ function start(&$config)
         if ($error !== null && is_file(HOME . '/updated') && is_dir(HOME . '/previous')) {
             @rename(HOME . '/app', HOME . '/failed-' . time());
             @rename(HOME . '/previous', HOME . '/app');
+            // The files that start the application have to match it.
+            foreach (['server.mjs', 'node.json', 'version.json'] as $name) {
+                if (is_file(HOME . '/app/launcher/' . $name)) {
+                    @copy(HOME . '/app/launcher/' . $name, HOME . '/' . $name);
+                }
+            }
             @unlink(HOME . '/updated');
             $error = launch($config);
         }

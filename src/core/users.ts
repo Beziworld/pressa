@@ -2,7 +2,6 @@ import { doAction } from './hooks.ts';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { all, count, get, insert, now, run, transaction, update } from './db.ts';
-import { t } from './i18n.ts';
 import { holds, roles, type Capability } from './roles.ts';
 import { knownOf, passwordFault } from './passwords.ts';
 import { slugify } from './util.ts';

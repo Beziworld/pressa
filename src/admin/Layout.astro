@@ -3,7 +3,7 @@ import { language, t } from '@/core/i18n';
 import '@fontsource-variable/schibsted-grotesk';
 import './admin.css';
 import { canCreate } from '@/core/access';
-import { isTest, option } from '@/core/options';
+import { isSafe, isTest, option } from '@/core/options';
 import { contentTypes } from '@/core/types';
 import { applyFilters } from '@/core/hooks';
 import { noticesFor } from '@/core/notices';
@@ -79,6 +79,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
     </nav>
     <main id="main">
       <div class="page-head"><div>{back && <a class="trail" href={back.url}><Fragment set:html={icon('back', 15)} />{back.label}</a>}<h1>{title}</h1>{intro && <p class="page-intro">{intro}</p>}</div><div class="page-actions"><slot name="actions" /></div></div>
+      {isSafe() && <div class="notice warning" role="status"><span><b>{t('Tryb awaryjny.')}</b> {t('Wtyczki nie działają, a witryna używa prostego motywu. Wyłącz to, co ją zepsuło, i wróć do zwykłej pracy.')}</span>{can(user, 'manage_options') && <a class="button" href="/admin/tools#safe">{t('Ustawienia trybu')}</a>}</div>}
       {message && <p class:list={['notice', message.ok ? 'ok' : 'error']} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
       {noticesFor(user).map((item) => <form method="post" action="/admin/api/notice" class={`notice from-plugin ${item.type}`} role="status"><input type="hidden" name="plugin" value={item.plugin} /><span><b>{t(findPlugin(item.plugin)?.name ?? item.plugin)}:</b> {item.text} {item.url && <a href={item.url}>{item.label}</a>}</span><button class="plain icon-only" aria-label={t('Zamknij komunikat: {name}', { name: t(findPlugin(item.plugin)?.name ?? item.plugin) })} set:html={icon('close', 16)} /></form>)}
       <slot />

@@ -5,13 +5,15 @@ import { cookieOptions, handle, signIn, takeNotice } from '@/admin/page';
 import { record } from '@/core/activity';
 import { applyFilters, doAction } from '@/core/hooks';
 import { bare, deviceCookie, deviceMark, isKnownDevice, tellOfDevice } from '@/core/door';
-import { option } from '@/core/options';
+import { option, setOption } from '@/core/options';
 import { checkCode, endChallenge, findChallenge, startChallenge } from '@/core/two-factor';
-import { authenticate, endSession, inTurn, type User } from '@/core/users';
+import { authenticate, can, endSession, inTurn, type User } from '@/core/users';
 
 const next = Astro.url.searchParams.get('next') ?? '';
 const target = /^\/admin(?:[/?]|$)/.test(next) ? next : '/admin';
 const PENDING = 'pressa_login';
+/** The way in when a plugin or the theme broke the panel: whoever may change settings signs in and everything else stops. */
+const rescue = Astro.url.searchParams.get('safe') === '1';
 const { response, notice, values } = await handle(Astro, {
   logout: async () => {
     await endSession(Astro.cookies.get('pressa_session')?.value);
@@ -57,6 +59,10 @@ async function cancel(token?: string): Promise<void> {
 async function enter(user: User, remember: boolean) {
   const known = isKnownDevice(user, Astro.cookies.get(deviceCookie(user))?.value) || !option('device_alerts');
   await signIn(Astro, user.id, remember);
+  if (rescue && can(user, 'manage_options')) {
+    await setOption('safe_mode', true);
+    await record(user, 'Włączono tryb awaryjny.', '/admin/login', Astro.locals.address);
+  }
   Astro.cookies.set(deviceCookie(user), deviceMark(user), { ...cookieOptions(Astro), path: '/admin', maxAge: 365 * 86400 });
   // The sign-in does not wait for the mail server.
   if (!known) void tellOfDevice(user, bare(Astro.locals.address), Astro.request.headers.get('user-agent') ?? '').catch((error) => console.error('[mail]', error));
@@ -65,7 +71,7 @@ async function enter(user: User, remember: boolean) {
   return { to: target };
 }
 if (response) return response;
-if (Astro.locals.user) return Astro.redirect(target);
+if (Astro.locals.user && !rescue) return Astro.redirect(target);
 const waiting = await findChallenge(Astro.cookies.get(PENDING)?.value);
 ---
 {waiting ? (
@@ -76,7 +82,7 @@ const waiting = await findChallenge(Astro.cookies.get(PENDING)?.value);
   </form>
 </Gate>
 ) : (
-<Gate title={t('Zaloguj się')} notice={notice ?? takeNotice(Astro)}>
+<Gate title={rescue ? t('Tryb awaryjny') : t('Zaloguj się')} notice={notice ?? takeNotice(Astro)} intro={rescue ? t('Po zalogowaniu administratora wtyczki i motyw przestaną działać, żeby można było naprawić witrynę.') : undefined}>
   <form method="post">
     <div class="fields">
       <div class="field"><label class="label" for="login">{t('Login lub e-mail')}</label><input id="login" name="login" autocomplete="username" value={values?.login} required autofocus /></div>

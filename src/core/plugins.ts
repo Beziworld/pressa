@@ -5,7 +5,7 @@ import { addAction, addFilter, applyFilters, doAction, removeAction, removeFilte
 import type { Post } from './posts.ts';
 import { addStrings, ownFields, removeStrings, t } from './i18n.ts';
 import { setNotice, type PluginNotice } from './notices.ts';
-import { isTest, option, setOption } from './options.ts';
+import { isSafe, isTest, option, setOption } from './options.ts';
 import { addTask, removeTasks, type Task } from './schedule.ts';
 import { registerTool, removeTools, type Tool } from './mcp.ts';
 import { addShortcode, removeShortcodes, type Shortcode } from './shortcodes.ts';
@@ -99,7 +99,7 @@ export const plugins = (): Plugin[] => Object.values(modules).map((module) => mo
 export const findPlugin = (slug: string): Plugin | undefined => plugins().find((plugin) => plugin.slug === slug);
 const rests = (slug: string): boolean => isTest() && !!findPlugin(slug)?.liveOnly;
 /** Why an active plugin does not work, or an empty string. */
-export const pluginProblem = (slug: string): string => (isActive(slug) && rests(slug) ? t('odpoczywa w środowisku testowym') : registry().problems.get(slug) ?? '');
+export const pluginProblem = (slug: string): string => (isActive(slug) && isSafe() ? t('wyłączona przez tryb awaryjny') : isActive(slug) && rests(slug) ? t('odpoczywa w środowisku testowym') : registry().problems.get(slug) ?? '');
 export const isActive = (slug: string): boolean => option('active_plugins').includes(slug);
 export const settingsFields = (plugin: Plugin): Field[] => (plugin.settings ?? []).flatMap((section) => section.fields);
 export const pluginSettings = (slug: string): Record<string, any> => withDefaults(settingsFields(findPlugin(slug) ?? ({} as Plugin)), option(`plugin_${slug}`, {}));
@@ -180,7 +180,7 @@ export function stopPlugin(slug: string): void {
 export function syncPlugins(): void {
   guardNetwork();
   const { started } = registry();
-  const wanted = option('active_plugins').filter((slug) => !rests(slug));
+  const wanted = isSafe() ? [] : option('active_plugins').filter((slug) => !rests(slug));
   for (const slug of started) if (!wanted.includes(slug)) stopPlugin(slug);
   for (const slug of wanted) {
     const plugin = started.has(slug) ? undefined : findPlugin(slug);

@@ -14,7 +14,7 @@ export const DEFAULTS = {
   posts_per_page: 10, feed_items: 10, discourage_search: false,
   permalink: '/%slug%/', category_base: 'kategoria', tag_base: 'tag',
   comments_enabled: true, comments_moderation: true, comments_notify: true, comments_close_days: 0, comments_per_hour: 10, comments_blocked: '',
-  image_sizes: { thumbnail: 320, medium: 768, large: 1280 } as Record<string, number>, upload_max_mb: 25, strip_place: true, panel_addresses: '', device_alerts: true, leak_check: false,
+  image_sizes: { thumbnail: 320, medium: 768, large: 1280 } as Record<string, number>, upload_max_mb: 25, strip_place: true, panel_addresses: '', safe_mode: false, update_days: ['1', '2', '3', '4', '5'], update_hour: 4, update_skipped: '', device_alerts: true, leak_check: false,
   activity_days: 90, trash_days: 30, mail_log_days: 30, ai_provider: '', ai_key: '', ai_model: '', ai_url: '', ai_limit: 200_000, environment: 'production' as 'production' | 'test', site_url: '', api_rest: true, api_graphql: true, api_mcp: true, cache_pages: true, vitals: true, auto_update: false, update_tests: false, update_declined: '', maintenance: false, maintenance_text: '', schedule_off: [] as string[],
   roles: {} as Record<string, Role>, seo: {} as Record<string, any>,
   registration_open: false, default_role: 'subscriber', two_factor_roles: [] as string[],
@@ -47,6 +47,11 @@ export async function setOption(name: string, value: unknown): Promise<void> {
 }
 
 /** Whether this is a copy for trying things out, which hides from search engines and does not write to customers. */
+/**
+ * Without plugins and with the theme that comes with Pressa, so that the owner can get in and switch off what broke the site.
+ * The variable of the server works also when nobody can reach the panel.
+ */
+export const isSafe = (): boolean => process.env.PRESSA_SAFE === '1' || option('safe_mode');
 export const isTest = (): boolean => option('environment') === 'test';
 /**
  * Turns this installation into a copy for tests: messages that waited for sending, keys of outside

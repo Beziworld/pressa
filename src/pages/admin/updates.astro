@@ -7,15 +7,18 @@ import { record } from '@/core/activity';
 import { readFields, type Field } from '@/core/fields';
 import { option, setOption } from '@/core/options';
 import { formatDate } from '@/core/posts';
-import { availableUpdate, canInstall, checkUpdates, installUpdate, isDeclined, isPackage, isTestVersion, lineOf, notesFor, REPOSITORY, updateOffers, updateState, VERSION, type Release } from '@/core/updates';
+import { availableUpdate, canInstall, checkUpdates, goBack, installUpdate, isDeclined, isPackage, isTestVersion, lineOf, notesFor, previousVersion, REPOSITORY, updateOffers, updateState, VERSION, type Release } from '@/core/updates';
 import { can, checkPassword } from '@/core/users';
 
 const user = Astro.locals.user!;
 if (!can(user, 'manage_options')) return denied();
 const fields: Field[] = [
   { name: 'auto_update', label: t('Instaluj poprawki automatycznie'), type: 'toggle', help: t('Tylko poprawki obecnej wersji, na przykład z 1.2.3 na 1.2.4. Na nową wersję, na przykład 1.3, Pressa nigdy nie przejdzie sama.') },
+  { name: 'update_days', label: t('W które dni'), type: 'checkbox', options: { 1: t('Poniedziałek'), 2: t('Wtorek'), 3: t('Środa'), 4: t('Czwartek'), 5: t('Piątek'), 6: t('Sobota'), 0: t('Niedziela') }, when: { field: 'auto_update', is: ['1'] } },
+  { name: 'update_hour', label: t('O której godzinie'), type: 'number', min: 0, max: 23, default: 4, help: t('Od 0 do 23, według strefy czasowej witryny. Wtedy też sprawdzamy, czy jest nowa wersja.') },
   { name: 'update_tests', label: t('Pokazuj wersje próbne'), type: 'toggle', help: t('Bety i kandydaci do wydania. Tylko na kopii witryny albo gdy masz pewną kopię zapasową.') },
 ];
+const shown = canInstall() ? fields : fields.filter((field) => !['auto_update', 'update_days'].includes(field.name));
 const finish = async (version: string): Promise<{ text: string }> => {
   await record(user, t('Zainstalowano wersję {version}.', { version }), Astro.url.pathname, Astro.locals.address);
   return { text: t('Zainstalowano wersję {version}.', { version }) };
@@ -26,6 +29,12 @@ const { response, notice } = await handle(Astro, {
     if (state.error) throw new Error(state.error);
     return { text: availableUpdate() ? t('Jest nowa wersja.') : t('Pressa jest aktualna.') };
   },
+  back: async (input) => {
+    if (!(await checkPassword(user.id, String(input.password ?? '')))) throw new Error('Hasło jest nieprawidłowe.');
+    const version = await goBack();
+    await record(user, t('Przywrócono wersję {version}.', { version }), Astro.url.pathname, Astro.locals.address);
+    return { text: t('Wróciła wersja {version}. Poprawka {current} nie zainstaluje się sama.', { version, current: VERSION }) };
+  },
   install: async () => finish(await installUpdate()),
   upgrade: async (input) => {
     if (input.understood !== '1') throw new Error('Zaznacz, że wiesz, co się zmieni.');
@@ -34,7 +43,7 @@ const { response, notice } = await handle(Astro, {
   },
   stay: async (input) => { await setOption('update_declined', lineOf(String(input.version ?? ''))); return { text: t('Zostajesz na wersji {line}. Zapytamy ponownie dopiero przy następnej nowej wersji.', { line: lineOf(VERSION) }) }; },
   reconsider: async () => { await setOption('update_declined', ''); return { text: '' }; },
-  save: async (input) => { for (const [name, value] of Object.entries(readFields(canInstall() ? fields : fields.slice(1), input))) await setOption(name as 'auto_update', value); return { text: t('Ustawienia zapisane.') }; },
+  save: async (input) => { for (const [name, value] of Object.entries(readFields(shown, input))) await setOption(name as 'auto_update', value); return { text: t('Ustawienia zapisane.') }; },
 });
 if (response) return response;
 const state = updateState();
@@ -43,6 +52,7 @@ const declined = isDeclined(next);
 const direct = canInstall();
 const linesOf = (release: Release): string[] => notesFor(release.notes, language()).split('\n').map((line) => line.replace(/^[-*]\s+/, '').replace(/\*\*|`/g, '').trim()).filter((line) => line && !line.startsWith('Full Changelog'));
 const commands = (version: string): string => `npm run pressa backup\ngit fetch --tags\ngit checkout v${version}\nnpm ci\nnpm run build`;
+const previous = await previousVersion();
 const early = VERSION.startsWith('0.');
 ---
 <Layout title={t('Aktualizacje')} notice={notice}>
@@ -87,6 +97,10 @@ const early = VERSION.startsWith('0.');
         <form method="post" class="actions"><input type="hidden" name="version" value={next.version} /><button name="_action" value="stay">{t('Zostań na {line}', { line: lineOf(VERSION) })}</button><a class="button plain" href={next.url} rel="noopener" target="_blank">{t('Opis wydania na GitHubie')}</a></form>
       </>}
   </section>}
-  <form method="post" class="panel"><Fields fields={direct ? fields : fields.slice(1)} values={{ auto_update: option('auto_update'), update_tests: option('update_tests') }} rows /><div class="form-foot"><button name="_action" value="save">{t('Zapisz ustawienia')}</button></div></form>
+  {previous && <section class="panel"><h2>{t('Poprzednia wersja {version}', { version: previous.version })}</h2>
+    <p class="muted">{previous.problem || t('Gdy po aktualizacji coś nie działa, możesz do niej wrócić. Treści i ustawienia zostają, a przed zmianą powstanie kopia zapasowa.')}</p>
+    {!previous.problem && <form method="post" class="inline"><label for="back-password">{t('Twoje hasło')}</label><input id="back-password" type="password" name="password" autocomplete="current-password" required class="short" /><button name="_action" value="back" data-confirm-text={t('Wrócić do wersji {version}? Witryna uruchomi się ponownie.', { version: previous.version })}>{t('Wróć do {version}', { version: previous.version })}</button></form>}
+  </section>}
+  <form method="post" class="panel"><Fields fields={shown} values={Object.fromEntries(shown.map((field) => [field.name, option(field.name as 'auto_update')]))} rows /><div class="form-foot"><button name="_action" value="save">{t('Zapisz ustawienia')}</button></div></form>
   <p class="muted">{t('Wydania pochodzą z repozytorium {name}. Paczka z nieprawidłowym podpisem nie zostanie zainstalowana, a gdy nowa wersja się nie uruchomi, wróci poprzednia.', { name: REPOSITORY })}</p>
 </Layout>

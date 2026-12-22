@@ -1,6 +1,6 @@
 {
   "extends": "astro/tsconfigs/strict",
-  "include": [".astro/types.d.ts", "src", "themes", "plugins", "tests", "scripts"],
+  "include": [".astro/types.d.ts", "src", "themes", "plugins", "tests", "scripts", "schedule.ts"],
   "exclude": ["dist", "data"],
   "compilerOptions": {
     "erasableSyntaxOnly": true,

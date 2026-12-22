@@ -1,6 +1,6 @@
 import { dbConfig } from './db.ts';
 import { doAction } from './hooks.ts';
-import { loadOptions, option } from './options.ts';
+import { isSafe, loadOptions, option } from './options.ts';
 import { watchContent } from './page-cache.ts';
 import { syncPlugins } from './plugins.ts';
 import { runDue } from './schedule.ts';
@@ -26,9 +26,10 @@ export async function prepare(): Promise<void> {
   startSeo();
   watchContent();
   syncPlugins();
-  if (store.__pressaTheme !== option('theme')) {
+  const theme = `${option('theme')}${isSafe() ? ':safe' : ''}`;
+  if (store.__pressaTheme !== theme) {
     startTheme();
-    store.__pressaTheme = option('theme');
+    store.__pressaTheme = theme;
     await doAction('site.ready');
   }
   // With SCHEDULER=cron the system calls `npm run pressa schedule:run` every minute instead.

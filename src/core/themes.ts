@@ -2,7 +2,7 @@ import type { Field } from './fields.ts';
 import { withDefaults } from './fields.ts';
 import { doAction } from './hooks.ts';
 import { ownFields } from './i18n.ts';
-import { option, setOption } from './options.ts';
+import { isSafe, option, setOption } from './options.ts';
 import type { SiteQuery } from './query.ts';
 import { apiFor, stopPlugin, type PluginApi } from './plugins.ts';
 
@@ -45,7 +45,9 @@ function joinOptions(parent: Theme, child: Theme): Theme['options'] {
 }
 
 /** The chosen theme, or any installed one when the chosen theme was removed from disk. */
-export function activeTheme(slug = option('theme')): Theme {
+/** The theme that comes with Pressa and is a part of its tests. */
+const PLAIN = 'one';
+export function activeTheme(slug = isSafe() ? PLAIN : option('theme')): Theme {
   const theme = findTheme(slug) ?? themes()[0];
   if (!theme) throw new Error('No theme is installed in themes/.');
   const parent = theme.parent ? findTheme(theme.parent) : undefined;
