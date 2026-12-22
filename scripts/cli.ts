@@ -152,13 +152,23 @@ const commands: Record<string, Command> = {
     run: async () => { const { dataDir } = await connected(); const { createBackup } = await import('../src/core/archive.ts'); console.log(path.join(dataDir('backups'), await createBackup())); },
   },
   restore: {
-    usage: 'restore <plik.tar.gz> --yes', about: 'Zastępuje całą witrynę danymi z archiwum. Potem uruchom serwer ponownie.',
+    usage: 'restore <plik.tar.gz|plik.tar.gz.enc> --yes', about: 'Zastępuje całą witrynę danymi z archiwum. Potem uruchom serwer ponownie. Hasło do zaszyfrowanej kopii podaj w zmiennej BACKUP_PASSWORD.',
     run: async ([file], flags) => {
       if (!file || !existsSync(file)) throw new Problem('Podaj ścieżkę do archiwum.');
       if (!flags.yes) throw new Problem('Obecne treści i ustawienia znikną. Dodaj --yes, aby potwierdzić.');
       await connected();
-      await (await import('../src/core/archive.ts')).restoreBackup(readFileSync(file));
+      const { openArchive, restoreBackup } = await import('../src/core/archive.ts');
+      await restoreBackup(await openArchive(readFileSync(file), process.env.BACKUP_PASSWORD ?? ''));
       console.log('Kopia przywrócona.');
+    },
+  },
+  'backup:check': {
+    usage: 'backup:check <plik>', about: 'Sprawdza, czy kopię da się przywrócić, bez zmian w witrynie. Hasło do zaszyfrowanej kopii podaj w zmiennej BACKUP_PASSWORD.',
+    run: async ([file]) => {
+      if (!file || !existsSync(file)) throw new Problem('Podaj ścieżkę do archiwum.');
+      const { checkBackup, openArchive } = await import('../src/core/archive.ts');
+      const found = await checkBackup(await openArchive(readFileSync(file), process.env.BACKUP_PASSWORD ?? ''));
+      console.log(`Kopia jest dobra. Treści: ${found.posts}, konta: ${found.users}, pliki: ${found.files}, brakujące pliki: ${found.missing}.`);
     },
   },
   'config:export': {

@@ -7,12 +7,13 @@ import { promisify } from 'node:util';
 import { createGzip, gunzip } from 'node:zlib';
 import { all, bind, dataDir, insert, moveOldData, now, run, syncIds, transaction } from './db.ts';
 import { isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
-import { TABLES } from './schema.ts';
+import { schema, TABLES } from './schema.ts';
+import { isSealed, unseal } from './vault.ts';
 
 const FORMAT = 1;
 /** Sessions and unfinished sign-ins never leave the site. */
 const PRIVATE = ['sessions', 'password_resets', 'login_challenges', 'presence'];
-const NAME = /^pressa-[\w-]+\.tar\.gz$/;
+export const NAME = /^pressa-[\w-]+\.tar\.gz$/;
 
 function header(name: string, size: number): Buffer {
   const block = Buffer.alloc(512);
@@ -147,6 +148,47 @@ export async function restoreBackup(archive: Buffer, copy?: { url: string }): Pr
   }
   rmSync(dataDir('cache'), { recursive: true, force: true });
   await loadOptions();
+}
+
+/** Opens a sealed archive with the password; others are returned as they are. */
+export const openArchive = (data: Buffer, password: string): Promise<Buffer> => (isSealed(data) ? unseal(data, password) : Promise.resolve(data));
+
+export interface Checked { created: string; posts: number; users: number; files: number; missing: number }
+/**
+ * Restores an archive for trial into an empty database in memory, away from the site, and counts
+ * what came back. Throws when the archive could not be restored.
+ */
+export async function checkBackup(archive: Buffer): Promise<Checked> {
+  let content: Buffer;
+  try { content = await promisify(gunzip)(archive); } catch { throw new Error('Archiwum jest uszkodzone.'); }
+  const entries = new Map([...tarEntries(content)].map((entry) => [entry.name, entry.data]));
+  let data: { format: number; created?: string; tables: Record<string, Record<string, unknown>[]> } | undefined;
+  try { data = JSON.parse(entries.get('database.json')?.toString() ?? ''); } catch { throw new Error('Archiwum jest uszkodzone.'); }
+  if (data?.format !== FORMAT) throw new Error('Archiwum nie zawiera danych albo pochodzi z innej wersji.');
+  const { DatabaseSync: Database } = await import('node:sqlite');
+  const trial = new Database(':memory:');
+  try {
+    const named = (sql: string): string => sql.replace(/\{(\w+)\}/g, '$1');
+    trial.exec('PRAGMA foreign_keys = OFF');
+    for (const step of schema('sqlite').flat()) if (typeof step === 'string') trial.exec(named(step));
+    trial.exec('BEGIN');
+    let written = 0;
+    for (const table of TABLES) for (const row of data.tables[table] ?? []) {
+      const keys = Object.keys(row);
+      if (!keys.every((key) => /^\w+$/.test(key))) throw new Error('Archiwum jest uszkodzone.');
+      trial.prepare(`INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...keys.map((key) => bind(row[key])));
+      // Visitors of the site do not have to wait until a large copy is read.
+      if (++written % 500 === 0) await new Promise((next) => setImmediate(next));
+    }
+    trial.exec('COMMIT');
+    if (trial.prepare('PRAGMA foreign_key_check').all().length) throw new Error('W kopii brakuje danych, do których odwołują się inne.');
+    const count = (sql: string): number => Number(Object.values(trial.prepare(sql).get() ?? { n: 0 })[0]);
+    if (!count("SELECT COUNT(*) FROM users WHERE role = 'administrator'")) throw new Error('W kopii nie ma konta administratora.');
+    const media = trial.prepare('SELECT file FROM media').all() as { file: string }[];
+    return { created: data.created ?? '', posts: count('SELECT COUNT(*) FROM posts'), users: count('SELECT COUNT(*) FROM users'), files: media.length, missing: media.filter(({ file }) => !entries.has(`uploads/${file}`)).length };
+  } finally {
+    trial.close();
+  }
 }
 
 export const listBackups = (): { name: string; size: number; created: string }[] =>
