@@ -1,5 +1,6 @@
 import { Extension, Mark, mergeAttributes, Node, type NodeViewRendererProps } from '@tiptap/core';
-import { embedSource } from '@/core/embed';
+import { embedSource, frameSource } from '@/core/embed';
+import { safeUrl } from '@/core/links';
 import { icon } from '@/icons';
 import { at } from '../base';
 import { t } from '../t';
@@ -54,7 +55,7 @@ const picture = {
   src: { default: null, parseHTML: (element: HTMLElement) => media(element)?.getAttribute('src') ?? null, renderHTML: () => ({}) },
   alt: { default: '', parseHTML: (element: HTMLElement) => media(element)?.getAttribute('alt') ?? '', renderHTML: () => ({}) },
 };
-const img = (attributes: Record<string, any>): [string, Record<string, any>] => ['img', { src: attributes.src, alt: attributes.alt ?? '', loading: 'lazy' }];
+const img = (attributes: Record<string, any>): [string, Record<string, any>] => ['img', { src: String(attributes.src ?? ''), alt: String(attributes.alt ?? ''), loading: 'lazy' }];
 const el = (tag: string, props: Record<string, any> = {}, ...children: (globalThis.Node | string)[]): HTMLElement => { const node = Object.assign(document.createElement(tag), typeof props.src === 'string' ? { ...props, src: at(props.src) } : typeof props.href === 'string' ? { ...props, href: at(props.href) } : props); node.append(...children); return node; };
 const dress = (node: HTMLElement, attributes: Record<string, any>): HTMLElement => { for (const [name, value] of Object.entries(attributes)) if (value !== null && value !== undefined) node.setAttribute(name, String(value)); return node; };
 
@@ -115,10 +116,10 @@ export function blockNodes(tools: Tools) {
     atom('gallery', {
       attributes: { images: plain([], (element) => [...element.querySelectorAll('img')].map((image) => ({ src: image.getAttribute('src'), alt: image.alt, caption: image.closest('figure')?.querySelector('figcaption')?.textContent ?? '' }))), ...classed('cols', 'cols', ['2', '3', '4'], '3') },
       parse: [{ tag: 'div.block-gallery' }],
-      html: (attributes, all) => ['div', mergeAttributes({ class: 'block-gallery' }, all), ...attributes.images.map((item: any) => (item.caption ? ['figure', {}, img(item), ['figcaption', {}, item.caption]] : img(item)))],
+      html: (attributes, all) => ['div', mergeAttributes({ class: 'block-gallery' }, all), ...attributes.images.map((item: any) => (item.caption ? ['figure', {}, img(item), ['figcaption', {}, String(item.caption)]] : img(item)))],
       view: (props) => {
         const dom = dress(el('div'), mergeAttributes({ class: 'block-gallery' }, props.HTMLAttributes));
-        dom.append(...props.node.attrs.images.map((item: any) => { const picture = el('img', { src: item.src, alt: item.alt, draggable: false }); return item.caption ? el('figure', {}, picture, el('figcaption', { textContent: item.caption })) : picture; }));
+        dom.append(...props.node.attrs.images.map((item: any) => { const picture = el('img', { src: item.src, alt: item.alt, draggable: false }); return item.caption ? el('figure', {}, picture, el('figcaption', { textContent: String(item.caption) })) : picture; }));
         if (!props.node.attrs.images.length) { dom.classList.add('is-empty'); dom.append(chooser(props, 'gallery', t('Galeria'), async () => { const items = await tools.pickMedia('image/', true); return items.length ? { images: items.filter((item) => item.url).map((item) => ({ src: item.url, alt: item.label })) } : null; })); }
         return { dom };
       },
@@ -130,14 +131,15 @@ export function blockNodes(tools: Tools) {
     }),
     atom('file', {
       attributes: { src: plain(null, (element) => element.querySelector('a')?.getAttribute('href') ?? null), alt: plain('', (element) => element.textContent) }, parse: [{ tag: 'div.block-file' }],
-      html: (attributes, all) => ['div', mergeAttributes({ class: 'block-file' }, all), ...(attributes.src ? [['a', { href: attributes.src, download: '' }, attributes.alt || t('Pobierz plik')]] : [])],
+      html: (attributes, all) => ['div', mergeAttributes({ class: 'block-file' }, all), ...(attributes.src ? [['a', { href: attributes.src, download: '' }, String(attributes.alt || t('Pobierz plik'))]] : [])],
       view: (props) => ({ dom: el('div', { className: 'block-file' }, props.node.attrs.src ? el('a', { textContent: props.node.attrs.alt || t('Pobierz plik') }) : chooser(props, 'file', t('Plik do pobrania'), () => one(''))) }),
     }),
     atom('embed', {
       attributes: { src: plain(null, (element) => element.querySelector('iframe')?.getAttribute('src') ?? null) }, parse: [{ tag: '.embed' }],
-      html: (attributes, all) => ['figure', mergeAttributes({ class: 'embed' }, all), ...(attributes.src ? [['iframe', { src: attributes.src, title: 'Film', loading: 'lazy', allowfullscreen: '' }]] : [])],
+      html: (attributes, all) => ['figure', mergeAttributes({ class: 'embed' }, all), ...(frameSource(attributes.src) ? [['iframe', { src: frameSource(attributes.src), title: 'Film', loading: 'lazy', allowfullscreen: '' }]] : [])],
       view: (props) => {
-        if (props.node.attrs.src) return { dom: el('figure', { className: 'embed' }, el('iframe', { src: props.node.attrs.src, title: t('Podgląd') })) };
+        // The address may come from the browser of another person, so it is checked before it becomes a frame.
+        if (frameSource(props.node.attrs.src)) return { dom: el('figure', { className: 'embed' }, el('iframe', { src: frameSource(props.node.attrs.src), title: t('Podgląd') })) };
         const input = el('input', { type: 'url', placeholder: 'https://www.youtube.com/watch?v=' }) as HTMLInputElement;
         input.setAttribute('aria-label', t('Adres filmu'));
         const box = chooser(props, 'video', t('Film z YouTube lub Vimeo'), async () => { const src = embedSource(input.value); if (!src) input.setCustomValidity(t('Podaj adres filmu z YouTube albo Vimeo.')); input.reportValidity(); return src ? { src } : null; });
@@ -175,7 +177,7 @@ export function blockNodes(tools: Tools) {
     Node.create({
       name: 'button', content: 'text*', marks: '', addAttributes: () => ({ href: plain('', (element) => element.getAttribute('href') ?? ''), blank: plain(false, (element) => element.getAttribute('target') === '_blank'), ...classed('look', 'is', ['outline']) }),
       parseHTML: () => [{ tag: 'a.block-button', priority: 100 }],
-      renderHTML: ({ node, HTMLAttributes }) => ['a', mergeAttributes({ class: 'block-button', href: node.attrs.href || '#', ...(node.attrs.blank ? { target: '_blank' } : {}) }, HTMLAttributes), 0],
+      renderHTML: ({ node, HTMLAttributes }) => ['a', mergeAttributes({ class: 'block-button', href: safeUrl(String(node.attrs.href ?? '')) || '#', ...(node.attrs.blank ? { target: '_blank' } : {}) }, HTMLAttributes), 0],
     }),
     Node.create({
       name: 'details', group: 'block', content: 'detailsSummary detailsBody', defining: true, isolating: true, parseHTML: () => [{ tag: 'details' }],

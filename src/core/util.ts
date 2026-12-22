@@ -1,3 +1,4 @@
+import { FRAME_HOSTS } from './embed.ts';
 import sanitizeHtml from 'sanitize-html';
 
 const LETTERS: Record<string, string> = { ł: 'l', ß: 'ss', æ: 'ae', ø: 'o', đ: 'd' };
@@ -31,7 +32,7 @@ export const cleanHtml = (html: string): string =>
       audio: ['src', 'controls', 'preload'], source: ['src', 'type', 'srcset', 'media'],
       td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan', 'scope'], ol: ['start', 'type'], details: ['open'],
     },
-    allowedIframeHostnames: ['www.youtube.com', 'www.youtube-nocookie.com', 'player.vimeo.com', 'open.spotify.com', 'www.google.com'],
+    allowedIframeHostnames: FRAME_HOSTS,
     allowedSchemes: ['http', 'https', 'mailto', 'tel'],
     transformTags: { a: (tagName, attribs) => ({ tagName, attribs: attribs.target === '_blank' ? { ...attribs, rel: 'noopener' } : attribs }) },
   });
@@ -45,7 +46,7 @@ export function localLinks(html: string, address: string): string {
   return html.replace(new RegExp(`(\\s(?:href|src|srcset|poster)="|,\\s*)https?:${origin}(?=[/"?#\\s])/*`, 'gi'), (whole, before: string, at: number) => (before.startsWith(',') && !/srcset="[^"]*$/i.test(html.slice(0, at)) ? whole : `${before}/`));
 }
 
-export const safeUrl = (value: string): string => (/^(https?:|mailto:|tel:|\/(?!\/)|#|\?)/i.test(value.trim()) ? value.trim() : '');
+export { safeUrl } from './links.ts';
 
 /** Files of a field that takes many of them, whichever way the hosting has passed them on. */
 export const formFiles = (form: FormData, name: string): File[] => [...form.entries()].filter(([key, value]) => key.replace(/\[\d*\]$/, '') === name && value instanceof File && value.size > 0).map(([, value]) => value as File);

@@ -67,11 +67,14 @@ const flat = (settings: Row): Row => { const { terms = {}, saved_at: _, ...rest 
 const sorted = (list: number[]): number[] => [...new Set(list.map(Number))].sort((a, b) => a - b);
 /**
  * Fits a change that started from version `seen` to what is stored now. Parts changed by one side
- * only are joined. For parts changed by both, `choices` decide, as long as they were made against the stored version.
+ * only are joined. `text` is the version the text started from when it differs from the other parts,
+ * as it does when people write together. For parts changed by both, `choices` decide, as long as they were made against the stored version.
  */
-export async function reconcile(data: PostInput, post: Post, seen: number, { choices = {}, against = 0, fields = [] }: { choices?: Record<string, Choice>; against?: number; fields?: Field[] } = {}): Promise<PostInput> {
-  if (seen === post.version) return data;
-  const row = await get('SELECT * FROM {revisions} WHERE post_id = ? AND version = ? ORDER BY id DESC LIMIT 1', post.id, seen);
+export async function reconcile(data: PostInput, post: Post, seen: number, { choices = {}, against = 0, fields = [], text: textSeen = seen, taken }: { choices?: Record<string, Choice>; against?: number; fields?: Field[]; text?: number; taken?: string[] } = {}): Promise<PostInput> {
+  if (seen === post.version && textSeen === post.version) return data;
+  const at = async (version: number): Promise<Row | undefined> => (version === post.version ? { ...post, settings: JSON.stringify(await settingsOf(post)), meta: JSON.stringify(await meta(post.id)) } : get('SELECT * FROM {revisions} WHERE post_id = ? AND version = ? ORDER BY id DESC LIMIT 1', post.id, version));
+  const row = await at(seen);
+  const begun = textSeen === seen ? row : await at(textSeen);
   // Without the common beginning every difference is left to the person, so nothing disappears unnoticed.
   const old = row ? { title: row.title, excerpt: row.excerpt, ...flat(json<Row>(row.settings, {})) } as Row : {};
   const stored: Row = { title: post.title, excerpt: post.excerpt, ...flat(await settingsOf(post)) };
@@ -84,9 +87,15 @@ export async function reconcile(data: PostInput, post: Post, seen: number, { cho
   if (own.published_at && stored.published_at && own.published_at.slice(0, 16) === stored.published_at.slice(0, 16)) own.published_at = stored.published_at;
   if (own.slug === '' && own.title === old.title) own.slug = old.slug;
   for (const side of [own, old, stored]) if (side.status === 'future') side.status = 'publish';
-  const settings = mergeFields(row ? old : null, own, stored, chosen);
+  // The title belongs to the text, so it is compared with the version the text began from.
+  const { title, ...others } = own;
+  const settings = mergeFields(row ? old : null, others, stored, chosen);
+  const heading = mergeFields(begun ? { title: begun.title } : null, title === undefined ? {} : { title }, stored, chosen);
+  Object.assign(settings.value, heading.value);
+  settings.clashes.unshift(...heading.clashes);
   const values = mergeFields(row ? json<Row>(row.meta, {}) : null, data.meta ?? {}, await meta(post.id), chosen, 'fields.');
-  const text = data.content === undefined ? null : mergeText(row ? row.content : null, localLinks(cleanHtml(data.content), siteAddress()), post.content, chosen);
+  const text = data.content === undefined ? null : mergeText(begun ? begun.content : null, localLinks(cleanHtml(data.content), siteAddress()), post.content, chosen);
+  taken?.push(...(settings.taken ?? []), ...(heading.taken ?? []), ...(values.taken ?? []));
   const clashes: Clash[] = [...settings.clashes, ...values.clashes, ...(text?.clashes ?? [])];
   if (clashes.length) {
     const raw = (side: 'own' | 'stored', key: string, value: string): unknown => (key.startsWith('fields.') ? (side === 'own' ? data.meta?.[key.slice(7)] : storedMeta[key.slice(7)]) : key.startsWith('content:') ? value : (side === 'own' ? own : stored)[key]);
@@ -156,6 +165,7 @@ export const dropDraft = async (user: User, place: string): Promise<void> => { a
 /** Removes drafts nobody came back to for 90 days and signs of presence that no longer mean anything. */
 export async function pruneEditing(): Promise<number> {
   await run('DELETE FROM {presence} WHERE seen_at < ?', new Date(Date.now() - 864e5).toISOString());
+  await run('DELETE FROM {live_people} WHERE seen_at < ?', new Date(Date.now() - 864e5).toISOString());
   return (await run('DELETE FROM {drafts} WHERE updated_at < ?', new Date(Date.now() - 90 * 864e5).toISOString())).changes;
 }
 

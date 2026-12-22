@@ -1,6 +1,8 @@
 import { at } from '../base';
 import { t } from '../t';
-import { Editor, Extension } from '@tiptap/core';
+import { createDocument, Editor, Extension, getHTMLFromFragment, getSchema, type AnyExtension } from '@tiptap/core';
+import { Collaboration } from '@tiptap/extension-collaboration';
+import { CollaborationCaret } from '@tiptap/extension-collaboration-caret';
 import { TableKit } from '@tiptap/extension-table';
 import { CharacterCount, Placeholder } from '@tiptap/extensions';
 import { DOMParser, Fragment, Slice, type Node as Block } from '@tiptap/pm/model';
@@ -11,10 +13,12 @@ import type { Field } from '@/core/fields';
 import { icon } from '@/icons';
 import { CATALOG, CATEGORIES, PARTS, PATTERNS, type BlockInfo } from './catalog';
 import { BlockStyles, blockNodes, TextColor, BLOCKS, type Tools as NodeTools } from './nodes';
+import { caret, FIELD, joinHtml, marked, openLive, shareText } from './live';
+import { lookAfter } from './words';
 import { embedSource } from '@/core/embed';
 
 interface DynamicBlock { name: string; label: string; icon: string; category: string; description?: string; keywords?: string; fields: Field[] }
-interface Tools extends Omit<NodeTools, 'preview' | 'describe'> { touch: () => void; toast: (text: string, ok?: boolean) => void }
+interface Tools extends Omit<NodeTools, 'preview' | 'describe'> { touch: (live?: boolean) => void; live?: { post: string; build: string; user: { id: number; name: string } }; toast: (text: string, ok?: boolean) => void }
 interface Unit { node: Block; pos: number }
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<Record<string, any>> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
@@ -48,7 +52,11 @@ const units = (state: EditorState): Unit[] => {
 };
 const current = (state: EditorState): Unit | undefined => units(state).at(-1);
 
-export function start(area: HTMLTextAreaElement, tools: Tools): void {
+export interface Writing {
+  /** Finishes what is on its way and tells where the text of the form comes from; null when others cannot be reached. */
+  settle(): Promise<string | null>;
+}
+export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Writing> {
   const $ = <T extends HTMLElement = HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
   const dynamic: DynamicBlock[] = JSON.parse($('#block-types').textContent!);
   const infos: BlockInfo[] = [...CATALOG, ...dynamic.map((block) => ({ ...block, category: block.category || 'dynamic', html: `<div class="block-dynamic" data-block="${block.name}" data-attrs="{}"></div>` }))];
@@ -79,17 +87,25 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
   });
   /** Text as it was last handed over, to tell real changes from the housekeeping of the editor. */
   let written = '';
-  const editor = new Editor({
-    element: mount,
-    extensions: [
-      StarterKit.configure({ link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, highlight, ...blockNodes({ ...tools, preview, describe }),
+  let ready = false;
+  /** Whether others changed the text while it was written here as plain HTML or Markdown, and what it looked like before. */
+  let passed = false;
+  let base = '';
+  const extensions = (together: boolean): AnyExtension[] => [
+      StarterKit.configure({ ...(together ? { undoRedo: false as const } : {}), link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, highlight, ...blockNodes({ ...tools, preview, describe }),
       Placeholder.configure({
         includeChildren: true, showOnlyCurrent: false,
         placeholder: ({ node, hasAnchor }) => (({ heading: t('Nagłówek'), detailsSummary: t('Pytanie'), button: t('Tekst przycisku'), codeBlock: t('Wklej kod') }) as Record<string, string>)[node.type.name]
           ?? (node.type.name === 'paragraph' && hasAnchor ? t('Pisz albo wpisz /, aby wybrać blok') : ''),
       }),
-    ],
-    content: area.value,
+  ];
+  const title = $<HTMLTextAreaElement>('#post-title');
+  const live = tools.live ? await openLive(tools.live.post, tools.live.build, tools.live.user, getSchema(extensions(true)), area.value, title.value) : null;
+  const stored = live ? tidy(getHTMLFromFragment(createDocument(area.value, getSchema(extensions(true))).content, getSchema(extensions(true)))) : '';
+  const editor = new Editor({
+    element: mount,
+    extensions: live ? [...extensions(true), Collaboration.configure({ document: live.doc, field: FIELD }), CollaborationCaret.configure({ provider: { awareness: live.awareness }, user: live.me, render: caret, selectionRender: marked })] : extensions(false),
+    ...(live ? {} : { content: area.value }),
     editorProps: {
       attributes: { 'aria-label': t('Treść'), class: 'entry-content' },
       handleKeyDown: (_, event) => slash.key(event),
@@ -107,26 +123,47 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       },
     },
     onUpdate: () => {
-      if (writing !== 'visual') return;
+      if (!ready || writing !== 'visual') return;
       // The editor keeps an empty paragraph at the end for the cursor, which is not a change of the text.
       const next = output();
       if (next === written) return;
       written = next;
       area.value = next;
-      tools.touch();
+      tools.touch(!!live);
     },
   });
 
   /** HTML to store: empty media and the trailing blank paragraph are left out. */
-  function output(): string {
+  function output(): string { return tidy(editor.getHTML()); }
+  function tidy(html: string): string {
     const holder = document.createElement('template');
-    holder.innerHTML = editor.getHTML();
+    holder.innerHTML = html;
     holder.content.querySelectorAll('.block-image:not(:has(img)), .block-gallery:empty, .block-video:empty, .block-file:empty, .embed:empty').forEach((node) => node.remove());
     holder.content.querySelectorAll('figcaption:empty').forEach((node) => node.remove());
     while (holder.content.lastElementChild?.matches('p:empty')) holder.content.lastElementChild.remove();
     return holder.innerHTML;
   }
   written = output();
+  ready = true;
+  if (live) {
+    const shown = title.value;
+    shareText(live.doc, 'title', title, () => tools.touch(true));
+    lookAfter(live.doc, live.doc.getXmlFragment(FIELD), (words, bringBack) => {
+      const box = h('div', { className: 'notice floating warning', role: 'alert' }, t('Ktoś usunął blok, w którym piszesz: „{words}”.', { words: words.length > 80 ? `${words.slice(0, 80)}…` : words }), h('button', { type: 'button', className: 'plain', onclick: () => { bringBack(); box.remove(); } }, t('Przywróć')), h('button', { type: 'button', className: 'plain', onclick: () => box.remove() }, t('Zamknij')));
+      document.body.append(box);
+    });
+    // Words written together and not saved yet are what everybody sees here, so the form has to carry them as well.
+    if (written !== stored || title.value !== shown) {
+      area.value = written;
+      tools.touch(true);
+      offerStored(live.unsaved);
+    }
+  }
+  function offerStored(last: { by: string; at: string } | null): void {
+    const box = h('div', { className: 'notice floating info', role: 'status' }, last?.by ? t('To wspólna kopia robocza, ostatnio zmieniona przez: {name}. Nikt jej jeszcze nie zapisał.', { name: last.by }) : t('To wspólna kopia robocza. Nikt jej jeszcze nie zapisał.'),
+      h('button', { type: 'button', className: 'plain', onclick: () => box.remove() }, t('Pisz dalej')), h('button', { type: 'button', className: 'plain danger', onclick: () => { box.replaceChildren(t('Odrzucić zmiany wszystkich od ostatniego zapisu?'), h('button', { type: 'button', className: 'plain danger', onclick: () => void live!.drop() }, t('Odrzuć')), h('button', { type: 'button', className: 'plain', onclick: () => box.remove() }, t('Anuluj'))); } }, t('Wróć do zapisanej wersji')));
+    document.body.append(box);
+  }
   function upload(files: File[]): boolean {
     const images = files.filter((file) => file.type.startsWith('image/'));
     if (!images.length) return false;
@@ -530,11 +567,20 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
   let converter: typeof import('./markdown') | null = null;
   notes.addEventListener('input', () => { area.value = converter!.fromMarkdown(notes.value); tools.touch(); });
   const remember = (mode: Mode): void => { try { localStorage.setItem(REMEMBERED, mode); } catch { /* storage is disabled */ } };
+  /** Brings text written by hand into the editor, together with what others changed there in the meantime. */
+  async function takeBack(): Promise<void> {
+    if (live && passed) await joinHtml(tools.live!.post, base, area.value, editor, output());
+    else editor.commands.setContent(area.value);
+    [base, passed] = [output(), false];
+    area.value = base;
+  }
+  live?.onChange(({ remote }) => { if (remote && writing !== 'visual') passed = true; });
   async function write(mode: Mode): Promise<void> {
     if (mode === 'markdown') converter ??= await import('./markdown');
     // Going through the editor brings the HTML of the other modes to one form.
-    if (writing !== 'visual') { editor.commands.setContent(area.value); }
+    if (writing !== 'visual') await takeBack();
     writing = mode;
+    [base, passed] = [output(), false];
     written = output();
     // The tools of blocks work on the visual editor, which rests while the text is written by hand.
     if (mode !== 'visual' && !left.hidden) { left.hidden = true; }
@@ -572,8 +618,27 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
   $<HTMLElement>('.canvas').addEventListener('click', (event) => { if (event.target === event.currentTarget) editor.commands.focus('end'); });
   $<HTMLTextAreaElement>('#post-title').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); editor.commands.setTextSelection(1); editor.view.focus(); } });
   area.addEventListener('pressa:load', () => { editor.commands.setContent(area.value); if (writing === 'markdown') notes.value = converter!.toMarkdown(output()); });
-  area.addEventListener('input', tools.touch);
+  area.addEventListener('input', () => tools.touch());
   area.hidden = true;
   refresh();
   if (localStorage.getItem(REMEMBERED) === 'markdown') void write('markdown');
+
+  if (!live) return { settle: async () => '' };
+  const state = $('[data-state]');
+  live.onChange(({ saved, waiting, offline }) => { state.textContent = `- ${offline ? t('brak połączenia, zmiany czekają w tej przeglądarce') : waiting ? t('zapisuję') : saved ? t('zapisano') : t('wspólna kopia zapisana')}`; });
+  live.onReset((own) => {
+    if (!own) { dispatchEvent(new CustomEvent('pressa:leave')); location.reload(); return; }
+    // The words here exist nowhere else, so this window goes on alone and joins them with the stored text on its next save.
+    tools.toast(t('Zapisana treść zmieniła się poza wspólnym dokumentem. Zapisz, a połączymy ją z tekstem z tego okna.'));
+    tools.touch();
+  });
+  return {
+    async settle() {
+      if (writing !== 'visual') {
+        await takeBack();
+        if (writing === 'markdown') notes.value = converter!.toMarkdown(area.value);
+      }
+      return (await live.flush()) || null;
+    },
+  };
 }

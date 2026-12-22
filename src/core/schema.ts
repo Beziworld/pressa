@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -128,6 +128,12 @@ export function schema(dialect: Dialect): Step[][] {
       `ALTER TABLE {revisions} ADD COLUMN settings ${long} NULL`,
       table('drafts', [`id ${id}`, `user_id ${ref} NOT NULL`, `place ${mysql ? 'VARCHAR(100)' : 'TEXT'} NOT NULL`, `post_id ${ref} NULL`, `version ${ref} NOT NULL DEFAULT 0`, `data ${long} NOT NULL`, `updated_at ${date} NOT NULL`, 'UNIQUE (user_id, place)', foreign('user_id', 'users', 'CASCADE'), foreign('post_id', 'posts', 'CASCADE')]),
       table('presence', [`post_id ${ref} NOT NULL`, `user_id ${ref} NOT NULL`, `seen_at ${date} NOT NULL`, `changed_at ${date} NULL`, 'PRIMARY KEY (post_id, user_id)', foreign('post_id', 'posts', 'CASCADE'), foreign('user_id', 'users', 'CASCADE')]),
+    ],
+    [
+      // One row for each entry written together: `epoch` changes whenever everybody has to start from the stored text again.
+      table('live_docs', [`post_id ${ref} NOT NULL PRIMARY KEY`, `epoch ${ref} NOT NULL`, `seq ${ref} NOT NULL DEFAULT 0`, `saved_seq ${ref} NOT NULL DEFAULT 0`, `version ${ref} NOT NULL`, `build ${mysql ? 'VARCHAR(60)' : 'TEXT'} NOT NULL`, foreign('post_id', 'posts', 'CASCADE')]),
+      table('live_updates', [`post_id ${ref} NOT NULL`, `seq ${ref} NOT NULL`, `data ${long} NOT NULL`, `user_id ${ref} NULL`, `created_at ${date} NOT NULL`, 'PRIMARY KEY (post_id, seq)', foreign('post_id', 'posts', 'CASCADE'), foreign('user_id', 'users', 'SET NULL')]),
+      table('live_people', [`post_id ${ref} NOT NULL`, `client ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `user_id ${ref} NOT NULL`, `state ${long} NOT NULL`, `seen_at ${date} NOT NULL`, 'PRIMARY KEY (post_id, client)', foreign('post_id', 'posts', 'CASCADE'), foreign('user_id', 'users', 'CASCADE')]),
     ],
   ];
 }

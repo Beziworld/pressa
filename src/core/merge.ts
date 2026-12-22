@@ -41,7 +41,8 @@ function pairs(a: string[], b: string[]): [number, number][] {
 
 export type Choice = 'mine' | 'theirs' | 'both';
 export interface Clash { key: string; mine: string; theirs: string }
-export interface Merged<T> { value: T; clashes: Clash[] }
+/** `taken` names the fields whose value came from the other side. */
+export interface Merged<T> { value: T; clashes: Clash[]; taken?: string[] }
 /** A change of the blocks from `from` up to `to`; equal numbers mean that blocks were added there. */
 interface Hunk { from: number; to: number; blocks: string[] }
 function hunks(o: string[], x: string[]): Hunk[] {
@@ -102,15 +103,16 @@ export function mergeFields(base: Record<string, unknown> | null, mine: Record<s
   const empty = (value: unknown): boolean => value === undefined || value === null || value === '' || value === false || (Array.isArray(value) && !value.length);
   const equal = (a: unknown, b: unknown): boolean => text(a) === text(b) || (empty(a) && empty(b));
   const value: Record<string, unknown> = {};
+  const taken: string[] = [];
   const clashes: Clash[] = [];
   for (const name of Object.keys(mine)) {
     const key = `${prefix}${name}`;
     if (equal(mine[name], theirs[name]) || (base && equal(theirs[name], base[name]))) value[name] = mine[name];
-    else if (base && equal(mine[name], base[name])) value[name] = theirs[name];
+    else if (base && equal(mine[name], base[name])) { value[name] = theirs[name]; taken.push(key); }
     else if (Object.hasOwn(choices, key)) value[name] = choices[key] === 'theirs' ? theirs[name] : mine[name];
     else { value[name] = mine[name]; const show = (item: unknown): string => (typeof item === 'string' ? item : Array.isArray(item) || (item && typeof item === 'object') ? JSON.stringify(item) : String(item ?? '')); clashes.push({ key, mine: show(mine[name]), theirs: show(theirs[name]) }); }
   }
-  return { value, clashes };
+  return { value, clashes, taken };
 }
 
 const wordsOf = (text: string): string[] => text.match(/\s+|[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu) ?? [];
