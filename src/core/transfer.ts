@@ -50,7 +50,7 @@ async function replaceAll(text: string, pattern: RegExp, work: (match: RegExpMat
   return output + text.slice(position);
 }
 /** Settings of server-rendered blocks may point at terms and files as well. */
-const blocks = (html: string, change: (fields: Field[], values: Record<string, any>) => Promise<Record<string, any>>): Promise<string> =>
+export const blocks = (html: string, change: (fields: Field[], values: Record<string, any>) => Promise<Record<string, any>>): Promise<string> =>
   replaceAll(html, /(data-block="([\w-]+)"[^>]*?\sdata-attrs=")([^"]*)"/g, async ([whole, before, name, data]) => {
     try {
       return `${before}${escapeHtml(JSON.stringify(await change(blockTypes().find((block) => block.name === name)?.fields ?? [], JSON.parse(decode(data)))))}"`;

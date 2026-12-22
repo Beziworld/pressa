@@ -8,7 +8,7 @@ import { escapeHtml } from '@/core/util';
 import { useCopy, type Settings } from './offsite.ts';
 
 const PER_PAGE = 50;
-const states = (): Record<State, [string, string]> => ({ gone: ['pending', t('Nie ma na stronie')], trashed: ['pending', t('W koszu')], differs: ['future', t('Inna niż teraz')], same: ['publish', t('Bez zmian')] });
+const states = (): Record<State, [string, string]> => ({ gone: ['pending', t('Nie ma na stronie')], trashed: ['pending', t('W koszu')], damaged: ['pending', t('Uszkodzony')], differs: ['future', t('Inna niż teraz')], same: ['publish', t('Bez zmian')] });
 const opened = <T>(settings: Settings, name: string, use: Parameters<typeof useCopy<T>>[2]): Promise<T> => (name.endsWith('.enc') ? useCopy(settings, name, use) : use(backupStream(name)));
 
 /** The content of one copy, from which single entries and files can be brought back. */
@@ -25,9 +25,9 @@ export async function browse(settings: Settings, name: string, params: URLSearch
   const when = (value: string): string => (value ? formatDate(value, { dateStyle: 'medium', timeStyle: 'short' }) : '');
   const rows = all.slice((page - 1) * PER_PAGE, page * PER_PAGE).map((piece) => {
     const [tone, label] = states()[piece.state];
-    const question = piece.state === 'differs' ? t('Przywrócić „{title}” z kopii? Obecny tekst zostanie w historii wersji.', { title: piece.title }) : '';
+    const question = piece.state === 'differs' ? t('Przywrócić „{title}” z kopii? Obecny tekst zostanie w historii wersji.', { title: piece.title }) : piece.state === 'damaged' ? t('Zastąpić plik „{title}” tym z kopii?', { title: piece.title }) : '';
     return `<tr><td>${escapeHtml(piece.title || t('(bez tytułu)'))}</td><td>${escapeHtml(kind === 'post' ? contentType(piece.type)?.singular ?? piece.type : piece.type)}</td><td class="num">${when(piece.at)}</td><td><span class="status ${tone}">${label}</span></td>
-      <td>${piece.state === 'same' ? '' : `<form method="post" class="actions"><input type="hidden" name="file" value="${escapeHtml(name)}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="id" value="${piece.id}"><button name="_action" value="piece" data-busy aria-label="${escapeHtml(t('Przywróć: {title}', { title: piece.title }))}"${question ? ` data-confirm-text="${escapeHtml(question)}"` : ''}>${t('Przywróć')}</button></form>`}</td></tr>`;
+      <td>${piece.state === 'same' ? '' : `<form method="post" class="actions"><input type="hidden" name="file" value="${escapeHtml(name)}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="id" value="${piece.id}"><input type="hidden" name="mark" value="${piece.mark}"><button name="_action" value="piece" data-busy aria-label="${escapeHtml(t('Przywróć: {title}', { title: piece.title }))}"${question ? ` data-confirm-text="${escapeHtml(question)}"` : ''}>${t('Przywróć')}</button></form>`}</td></tr>`;
   }).join('');
   const tab = (value: string, label: string): string => `<a href="${escapeHtml(`?${new URLSearchParams({ file: name, kind: value })}`)}"${value === kind ? ' aria-current="page"' : ''}>${label} <small>${found.pieces.filter((piece) => piece.kind === value).length}</small></a>`;
   return `${back}<p class="muted">${t('Kopia z {date}. Przywracasz tylko to, co wybierzesz, a reszta witryny zostaje bez zmian. Usunięta treść wraca jako szkic.', { date: when(found.created) })}</p>
@@ -38,5 +38,5 @@ export async function browse(settings: Settings, name: string, params: URLSearch
 }
 export async function bringBack(settings: Settings, form: FormData, user: User): Promise<string> {
   const kind = form.get('kind') === 'media' ? 'media' : 'post';
-  return toldOf(await opened(settings, String(form.get('file') ?? ''), (archive) => restorePiece(archive, kind, Number(form.get('id')), user.id)));
+  return toldOf(await opened(settings, String(form.get('file') ?? ''), (archive) => restorePiece(archive, kind, Number(form.get('id')), user.id, String(form.get('mark') ?? ''))));
 }

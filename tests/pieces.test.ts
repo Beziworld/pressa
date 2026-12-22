@@ -1,7 +1,9 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { beforeEach, expect, it } from 'vitest';
 import { createBackup, readBackup, removeBackup } from '../src/core/archive.ts';
 import { count, insert, now, run } from '../src/core/db.ts';
+import { addFilter, removeFilter } from '../src/core/hooks.ts';
+import { setOption } from '../src/core/options.ts';
 import { deleteMedia, findMedia } from '../src/core/media.ts';
 import { piecesOf, restorePiece } from '../src/core/pieces.ts';
 import { deletePost, field, findPost, postTerms, revisions, savePost, saveTerm, trashPost, type Post } from '../src/core/posts.ts';
@@ -67,4 +69,50 @@ it('takes entries and files out of the trash and changes nothing from a damaged 
   expect(existsSync(`${uploads}/2026/01/a.txt`)).toBe(true);
   await expect(restorePiece(data, 'post', 999, boss.id)).rejects.toThrow('nie ma tej treści');
   expect(await count('SELECT COUNT(*) FROM {posts}')).toBe(1);
+});
+const mark = async (data: Buffer, title: string) => (await piecesOf(data)).pieces.find((piece) => piece.title === title)!.mark;
+async function fields(): Promise<void> {
+  await setOption('active_plugins', ['fields']);
+  await insert('field_groups', { name: 'g', title: 'G', location: JSON.stringify([[{ param: 'type', operator: '==', value: 'post' }]]), fields: JSON.stringify([{ name: 'photo', label: 'P', type: 'image' }, { name: 'photos', label: 'Ps', type: 'gallery' }]), position: 0, active: 1 });
+}
+it('never leads a field to another file that took the number or the address of the lost one', async () => {
+  await fields();
+  const [one, two] = [await picture('2026/01/a.txt'), await picture('2026/01/b.txt')];
+  const post = await savePost({ type: 'post', title: 'Fields', content: '<p><a href="/uploads/2026/01/a.txt">a</a></p>', meta: { photo: one, photos: [one, two] } }, undefined, boss.id);
+  const data = await copy();
+  await deleteMedia(one);
+  expect(await state(data, 'Fields')).toBe('differs');
+  writeFileSync(`${uploads}/2026/01/a.txt`, 'somebody else');
+  await insert('media', { id: one, file: '2026/01/a.txt', name: 'x.txt', mime: 'text/plain', bytes: 13, alt: '', title: 'Newer', caption: '', user_id: boss.id, created_at: now(), uuid: crypto.randomUUID() });
+  const back = (await restorePiece(data, 'post', post.id, boss.id)).post!;
+  const photo = (await findMedia(await field('photo', post.id)))!;
+  expect(photo.id).not.toBe(one);
+  expect(await field('photos', post.id)).toEqual([photo.id, two]);
+  expect(back.content).toContain(`/uploads/${photo.file}`);
+  expect([readFileSync(`${uploads}/${photo.file}`, 'utf8'), readFileSync(`${uploads}/2026/01/a.txt`, 'utf8')]).toEqual(['picture', 'somebody else']);
+});
+it('changes everything or nothing', async () => {
+  const cover = await picture();
+  const post = await savePost({ type: 'post', title: 'Whole', featured_id: cover }, undefined, boss.id);
+  const data = await copy();
+  await trashPost(post.id); await deleteMedia(cover);
+  const seen = await mark(data, 'Whole');
+  await savePost({ title: 'Whole, later' }, post.id, boss.id);
+  await expect(restorePiece(data, 'post', post.id, boss.id, seen)).rejects.toThrow('coś się tu zmieniło');
+  const refuse = <T extends object>(value: T): T => ({ ...value, language: 'xx' });
+  addFilter('post.data', refuse);
+  await expect(restorePiece(data, 'post', post.id, boss.id)).rejects.toThrow('języka');
+  removeFilter('post.data', refuse);
+  expect([(await findPost(post.id))!.status, await count('SELECT COUNT(*) FROM {media}'), existsSync(`${uploads}/2026/01/a.txt`)]).toEqual(['trash', 0, false]);
+});
+it('notices a changed category and a damaged file', async () => {
+  const term = await saveTerm({ taxonomy: 'category', name: 'News' });
+  const [post, file] = [await savePost({ type: 'post', title: 'Sorted', terms: { category: [term] } }, undefined, boss.id), await picture()];
+  const data = await copy();
+  expect([await state(data, 'Sorted'), await state(data, 'Picture')]).toEqual(['same', 'same']);
+  await savePost({ terms: { category: [] } }, post.id, boss.id); writeFileSync(`${uploads}/2026/01/a.txt`, 'pic');
+  expect([await state(data, 'Sorted'), await state(data, 'Picture')]).toEqual(['differs', 'damaged']);
+  await restorePiece(data, 'post', post.id, boss.id); await restorePiece(data, 'media', file, boss.id, await mark(data, 'Picture'));
+  expect([(await postTerms(post.id, 'category')).length, readFileSync(`${uploads}/2026/01/a.txt`, 'utf8')]).toEqual([1, 'picture']);
+  expect([await state(data, 'Sorted'), await state(data, 'Picture')]).toEqual(['same', 'same']);
 });
