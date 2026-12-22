@@ -69,8 +69,8 @@ export async function followOrder(order: Order): Promise<void> {
       await run("UPDATE {shop_subscriptions} SET status = CASE WHEN status = 'waiting' THEN 'active' ELSE status END, tries = 0, updated_at = ? WHERE id = ?", now(), one.id);
     } else if (['cancelled', 'refunded'].includes(order.status)) {
       if (one.order_id === order.id) { await run("UPDATE {shop_subscriptions} SET status = 'ended', updated_at = ? WHERE id = ?", now(), one.id); continue; }
-      // Counted once for an order, however often its state is announced.
-      if (!(await run("UPDATE {shop_subscriptions} SET tries = tries + 1, last_order_id = order_id, status = CASE WHEN tries + 1 >= ? THEN 'paused' ELSE status END, updated_at = ? WHERE id = ? AND last_order_id = ?", UNPAID, now(), one.id, order.id)).changes) continue;
+      // Counted once for an order, however often its state is announced. The state comes first, because MariaDB counts what follows with values already changed.
+      if (!(await run("UPDATE {shop_subscriptions} SET status = CASE WHEN tries + 1 >= ? THEN 'paused' ELSE status END, tries = tries + 1, last_order_id = order_id, updated_at = ? WHERE id = ? AND last_order_id = ?", UNPAID, now(), one.id, order.id)).changes) continue;
       if ((await findSubscription(one.id))!.status === 'paused') await tell(one, 'Dostawy cykliczne wstrzymane', 'Dwie kolejne dostawy nie zostały opłacone, więc wstrzymaliśmy następne. Możesz je wznowić w każdej chwili.');
     }
   }
