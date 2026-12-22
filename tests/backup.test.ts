@@ -3,8 +3,9 @@ import { rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import ssh2 from 'ssh2';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { alarm, folderOf, make, readRemote, regionOf, remoteCopies, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
+import { alarm, folderOf, knownPrint, make, readRemote, regionOf, remoteCopies, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
 import { checkBackup, createBackup, listBackups, openArchive, readBackup, removeBackup, tarEntries, tarFile } from '../src/core/archive.ts';
 import { closeDb, run } from '../src/core/db.ts';
 import { encrypt, setOption } from '../src/core/options.ts';
@@ -124,7 +125,7 @@ describe('storage', () => {
   });
 
   describe('of a site', () => {
-    const settings = (): Settings => ({ daily: true, keep: 1, keep_offsite: 1, offsite: true, endpoint: place.endpoint, region: place.region, bucket: place.bucket, key: place.key, secret: encrypt(place.secret), password: encrypt(PASSWORD) });
+    const settings = (): Settings => ({ daily: true, keep: 1, keep_offsite: 1, offsite: 's3', endpoint: place.endpoint, region: place.region, bucket: place.bucket, key: place.key, secret: encrypt(place.secret), password: encrypt(PASSWORD) });
     const clean = (): void => { for (const { name } of listBackups()) removeBackup(name); };
     beforeEach(async () => { await freshSite(); clean(); await account('boss', 'administrator'); await setOption('site_url', 'https://example.com/blog'); });
     afterAll(clean);
@@ -145,19 +146,19 @@ describe('storage', () => {
       expect(alarm(settings())).toContain('nie udało');
     });
     it('stay when the new one looks wrong, and the last good one always', async () => {
-      const first = await make({ ...settings(), offsite: false });
+      const first = await make({ ...settings(), offsite: '' });
       await setOption('backup_state', { good: first, made: { name: first, size: 9_000_000, usual: 9_000_000, at: new Date().toISOString() } });
       await new Promise((next) => setTimeout(next, 1100));
-      const second = await make({ ...settings(), offsite: false });
+      const second = await make({ ...settings(), offsite: '' });
       expect(state().made).toMatchObject({ small: true, usual: 9_000_000 });
       expect(listBackups().map((copy) => copy.name).sort()).toEqual([first, second].sort());
       await new Promise((next) => setTimeout(next, 1100));
-      const third = await make({ ...settings(), offsite: false }, true);
+      const third = await make({ ...settings(), offsite: '' }, true);
       expect(state().made!.small).toBe(false);
       expect(listBackups().map((copy) => copy.name).sort()).toEqual([first, third].sort());
     });
     it('are never written by a test copy', async () => {
-      const name = await make({ ...settings(), offsite: false });
+      const name = await make({ ...settings(), offsite: '' });
       await setOption('environment', 'test');
       await expect(send(settings(), name)).rejects.toThrow('wyłączone');
       await tryConnection(settings());
@@ -168,4 +169,68 @@ describe('storage', () => {
       for (const [address, region] of Object.entries(names)) expect(regionOf(address), address).toBe(region);
     });
   });
+});
+
+/** The same path over SFTP, against a small server made here, or a real one from TEST_SFTP=sftp://user:pass@host:port/folder. */
+describe('another server', () => {
+  const real = process.env.TEST_SFTP ? new URL(process.env.TEST_SFTP) : null;
+  const files = new Map<string, Buffer>();
+  const { STATUS_CODE: { OK, NO_SUCH_FILE, EOF } } = ssh2.utils.sftp;
+  let server: InstanceType<typeof ssh2.Server> | null = null;
+  let port = 0;
+  const start = async (): Promise<void> => {
+    server = new ssh2.Server({ hostKeys: [ssh2.utils.generateKeyPairSync('ed25519').private] }, (client) => {
+      client.on('error', () => undefined).on('authentication', (context) => (context.method === 'password' && context.username === 'copies' && context.password === 'pass' ? context.accept() : context.reject(['password'])));
+      client.on('session', (accept) => accept().on('sftp', (open) => {
+        const sftp = open();
+        const handles: { name: string; list?: string[] }[] = [];
+        const at = (handle: Buffer) => handles[handle.readUInt32BE(0)];
+        const give = (id: number, item: { name: string; list?: string[] }): void => { const handle = Buffer.alloc(4); handle.writeUInt32BE(handles.push(item) - 1, 0); sftp.handle(id, handle); };
+        const attrs = (name: string) => ({ mode: 0o100600, uid: 0, gid: 0, size: files.get(name)!.length, atime: 0, mtime: 1_767_225_600 });
+        sftp.on('OPEN', (id, name, flags) => { if (flags & 2) files.set(name, Buffer.alloc(0)); if (!files.has(name)) return void sftp.status(id, NO_SUCH_FILE); give(id, { name }); })
+          .on('WRITE', (id, handle, offset, data) => { const { name } = at(handle); const old = files.get(name)!; const next = Buffer.alloc(Math.max(old.length, offset + data.length)); old.copy(next); data.copy(next, offset); files.set(name, next); sftp.status(id, OK); })
+          .on('READ', (id, handle, offset, length) => { const data = files.get(at(handle).name)!.subarray(offset, offset + length); if (data.length) sftp.data(id, data); else sftp.status(id, EOF); })
+          .on('CLOSE', (id) => void sftp.status(id, OK)).on('MKDIR', (id) => void sftp.status(id, OK)).on('FSETSTAT', (id) => void sftp.status(id, OK))
+          .on('FSTAT', (id, handle) => void sftp.attrs(id, attrs(at(handle).name)))
+          .on('STAT', (id, name) => void (files.has(name) ? sftp.attrs(id, attrs(name)) : sftp.status(id, NO_SUCH_FILE)))
+          .on('OPENDIR', (id, name) => { const list = [...files.keys()].filter((file) => file.startsWith(`${name}/`)); if (list.length) give(id, { name, list }); else sftp.status(id, NO_SUCH_FILE); })
+          .on('READDIR', (id, handle) => { const item = at(handle); const list = item.list!.splice(0); if (!list.length) return void sftp.status(id, EOF); sftp.name(id, list.map((name) => ({ filename: name.slice(item.name.length + 1), longname: name, attrs: attrs(name) }))); })
+          .on('REMOVE', (id, name) => void sftp.status(id, files.delete(name) ? OK : NO_SUCH_FILE))
+          .on('RENAME', (id, from, to) => { files.set(to, files.get(from)!); files.delete(from); sftp.status(id, OK); });
+      }));
+    });
+    await new Promise<void>((ready) => server!.listen(port, '127.0.0.1', ready));
+    port = (server.address() as AddressInfo).port;
+  };
+  const settings = (): Settings => (real
+    ? { keep: 1, keep_offsite: 1, offsite: 'sftp', host: real.hostname, port: Number(real.port), user: real.username, server_password: encrypt(decodeURIComponent(real.password)), directory: real.pathname.slice(1), password: encrypt(PASSWORD) }
+    : { keep: 1, keep_offsite: 1, offsite: 'sftp', host: '127.0.0.1', port, user: 'copies', server_password: encrypt('pass'), directory: 'deep/folder', password: encrypt(PASSWORD) });
+  beforeAll(async () => { if (!real) await start(); });
+  afterAll(() => void server?.close());
+  beforeEach(async () => { await freshSite(); await account('boss', 'administrator'); await setOption('site_url', 'https://example.com'); });
+
+  it('gets no password before its key is known, and none when the key has changed', async () => {
+    await expect(make(settings())).rejects.toThrow('Najpierw sprawdź połączenie');
+    await tryConnection(settings());
+    expect(knownPrint(settings())).toMatch(/^SHA256:[\w+/]{43}$/);
+    await expect(tryConnection({ ...settings(), server_password: encrypt('wrong') })).rejects.toThrow('nie przyjął');
+    expect(knownPrint({ ...settings(), host: 'localhost' })).toBe('');
+    if (real) return;
+    await new Promise<void>((done) => { server!.close(() => done()); });
+    await start();
+    await expect(tryConnection(settings())).rejects.toThrow('innym kluczem');
+    await tryConnection(settings(), true);
+  });
+  it('keeps sealed copies, gives them back and drops the oldest', async () => {
+    await tryConnection(settings());
+    const first = await make(settings());
+    expect((await tryOut(settings()))!.users).toBe(1);
+    await setOption('backup_state', { ...state(), good: undefined });
+    await new Promise((next) => setTimeout(next, 1100));
+    const second = await make(settings());
+    const left = (await remoteCopies(settings())).map((file) => file.name);
+    expect(left).toContain(`${second}.enc`);
+    if (real) expect(left).not.toContain(`${first}.enc`); else expect(left).toHaveLength(1);
+    expect([...files.keys()].some((name) => name.endsWith('.part'))).toBe(false);
+  }, 30_000);
 });
