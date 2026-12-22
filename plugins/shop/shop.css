@@ -34,3 +34,9 @@
 .shop-badge { position: fixed; right: 18px; bottom: 18px; z-index: 50; display: inline-flex; gap: 8px; align-items: center; min-height: 46px; padding: 8px 18px; border-radius: 999px; background: var(--accent, #1d2740); color: var(--on-accent, #fff); box-shadow: 0 6px 22px rgb(0 0 0 / 0.25); font: 600 16px/1.2 var(--sans, sans-serif); text-decoration: none; }
 .shop-badge[hidden], .shop-checkout [hidden] { display: none !important; }
 @media (max-width: 560px) { .shop-lines li { grid-template-columns: 56px minmax(0, 1fr) auto; } .shop-lines img { width: 56px; height: 56px; } .shop-lines form { grid-column: 2; } .shop-lines b { grid-column: 3; grid-row: 1; } }
+.shop-sum.is-discount { font-size: 1em; font-weight: 600; color: light-dark(#0b6644, #74d6ac); }
+.shop-code { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.shop-code label { display: grid; gap: 6px; font-weight: 600; }
+.shop-code p { flex-basis: 100%; }
+.shop-law { margin: 0; padding: 14px 20px; text-align: center; font: 500 16px/1.4 var(--sans, sans-serif); }
+.shop-checkout input[type=number] { width: 5.5em; }

@@ -12,26 +12,28 @@ import { contentHtml, siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import { addScreens } from './admin';
-import { changeCart, fullLines, MOST, openCart, pruneCarts, putInto } from './cart';
+import { changeCart, MOST, openCart, pruneCarts, putInto } from './cart';
 import { offerOf, syncProduct, trackPrices, TYPE, type Item } from './catalog';
 import { isNip, toCents } from './money';
-import { announceOrder, announceStatus, linesOf, orderByToken, orderUrl, paymentsFor, placeOrder, recentOrders, shipped, shippingsFor, SoldOut, type Address, type Order, type OrderData, type Payment } from './orders';
+import { CodeGone, announceOrder, announceStatus, findOrder, linesOf, orderByToken, orderUrl, paymentsFor, placeOrder, recentOrders, shipped, shippingsFor, SoldOut, type Address, type Order, type OrderData, type Payment } from './orders';
+import { draftCase, sendCase, WANTS, watchCases, type CaseKind } from './cases';
+import { cleanCode, quoteCart } from './discounts';
 import { gatewayOf } from './gateways';
 import { expireUnpaid, onlinePayments, refreshPayments, settle, startPayment } from './payments';
-import { cardHtml, cartHtml, checkoutHtml, countriesOf, extraFields, filesOf, listHtml, pageOf, productHtml } from './pages';
+import { cardHtml, cartHtml, checkoutHtml, countriesOf, extraFields, caseLink, caseOfLink, filesOf, granted, grantFor, listHtml, pageOf, productHtml, withdrawHtml } from './pages';
 import css from './shop.css?raw';
 
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const RATE = labels({ 23: '23%', 8: '8%', 5: '5%', 0: '0%', zw: 'Zwolniony z VAT' });
 
 export default {
-  slug: 'shop', name: 'Sklep', version: '1.1.0', author: 'Beziworld Custom Development',
+  slug: 'shop', name: 'Sklep', version: '1.2.0', author: 'Beziworld Custom Development',
   description: 'Produkty z wariantami i stanami, koszyk, kasa na jednej stronie i zamówienia. Ostatniej sztuki nikt nie kupi dwa razy.',
   needs: { mail: true, schedule: true, network: ['api.stripe.com', 'secure.payu.com', 'secure.snd.payu.com', 'secure.przelewy24.pl', 'sandbox.przelewy24.pl'] },
   settings: [
     { title: 'Strony', help: 'Koszyk i kasę utworzyliśmy przy włączeniu wtyczki. Możesz je przenieść i dopisać do nich własny tekst.', fields: [
       { name: 'cart_page', label: 'Koszyk', type: 'post', postType: 'page' }, { name: 'checkout_page', label: 'Zamówienie', type: 'post', postType: 'page' },
-      { name: 'terms_page', label: 'Regulamin', type: 'post', postType: 'page', help: 'Klient go akceptuje, a przy zamówieniu zostaje jego wersja. Treść wysyłamy razem z potwierdzeniem.' }, { name: 'privacy_page', label: 'Polityka prywatności', type: 'post', postType: 'page' },
+      { name: 'terms_page', label: 'Regulamin', type: 'post', postType: 'page', help: 'Klient go akceptuje, a przy zamówieniu zostaje jego wersja. Treść wysyłamy razem z potwierdzeniem.' }, { name: 'privacy_page', label: 'Polityka prywatności', type: 'post', postType: 'page' }, { name: 'withdraw_page', label: 'Odstąpienie i reklamacje', type: 'post', postType: 'page', help: 'Link do niej jest na dole każdej strony, bo prawo wymaga łatwego dostępu.' },
       { name: 'notify', label: 'Powiadomienia o zamówieniach', type: 'email', help: 'Puste: adres administracyjny.' },
     ] },
     { title: 'Dostawa', fields: [
@@ -56,6 +58,18 @@ export default {
       { name: 'stripe_key', label: 'Stripe: klucz tajny', type: 'secret', when: { field: 'stripe', is: ['1'] }, help: 'Zaczyna się od sk_live_ albo sk_test_.' }, { name: 'stripe_hook', label: 'Stripe: sekret webhooka', type: 'secret', when: { field: 'stripe', is: ['1'] }, help: 'W panelu Stripe dodaj webhook na adres swojej witryny z końcówką /pressa/shop/notify?by=stripe i zdarzenia checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired, refund.updated i refund.failed.' },
       { name: 'cod', label: 'Płatność przy odbiorze', type: 'toggle' }, { name: 'cod_fee', label: 'Dopłata za płatność przy odbiorze (zł)', type: 'text', when: { field: 'cod', is: ['1'] } },
     ] },
+    { title: 'Rabaty', help: 'Promocja bez kodu działa sama. Gdy pasuje kilka takich, liczy się najkorzystniejsza dla klienta, a kod obniża to, co zostało.', fields: [
+      { name: 'promos', label: 'Promocje', type: 'repeater', button: 'Dodaj promocję', fields: [
+        { name: 'name', label: 'Nazwa dla klienta', type: 'text', required: true, placeholder: 'Zimowa wyprzedaż' }, { name: 'code', label: 'Kod', type: 'text', placeholder: 'ZIMA10', help: 'Pusty: bez kodu.' },
+        { name: 'kind', label: 'Rodzaj', type: 'select', required: true, default: 'percent', options: { percent: 'Procent', amount: 'Kwota (zł)', shipping: 'Dostawa gratis', cheapest: 'Co któraś sztuka gratis' } },
+        { name: 'value', label: 'Wartość', type: 'text', placeholder: '10', help: 'Procent, kwota albo liczba sztuk: 3 znaczy „kup dwie, trzecia gratis”. Gratis jest najtańsza.', when: { field: 'kind', is: ['percent', 'amount', 'cheapest'] } },
+        { name: 'min', label: 'Od kwoty (zł)', type: 'text' }, { name: 'category', label: 'Tylko z kategorii', type: 'term', taxonomy: 'product_category' }, { name: 'from', label: 'Od dnia', type: 'date' }, { name: 'to', label: 'Do dnia', type: 'date' },
+        { name: 'limit', label: 'Ile razy można użyć kodu', type: 'number', min: 0, help: 'Puste lub 0: bez limitu.' },
+      ] },
+    ] },
+    { title: 'Zwroty i reklamacje', fields: [
+      { name: 'withdraw_days', label: 'Dni na odstąpienie od umowy', type: 'number', default: 14, min: 14, max: 365, help: 'Prawo daje klientowi 14. Późniejsze zgłoszenia też przyjmiemy, ale oznaczymy je.' }, { name: 'returns', label: 'Przyjmuję zwroty także po tym terminie', type: 'toggle' },
+    ] },
     { title: 'Kasa', fields: [
       { name: 'extra', label: 'Własne pola', type: 'repeater', button: 'Dodaj pole', fields: [
         { name: 'label', label: 'Etykieta', type: 'text', required: true }, { name: 'type', label: 'Rodzaj', type: 'select', required: true, default: 'text', options: { text: 'Krótki tekst', textarea: 'Dłuższy tekst', select: 'Lista wyboru', checkbox: 'Pole do zaznaczenia' } },
@@ -68,7 +82,7 @@ export default {
   ],
   register(api) {
     const settings = api.settings;
-    api.addType({ name: TYPE, label: t('Produkty'), singular: t('Produkt'), slug: 'produkt', archive: true, supports: ['editor', 'excerpt', 'thumbnail', 'revisions'], taxonomies: ['product_category'] });
+    api.addType({ name: TYPE, label: t('Produkty'), singular: t('Produkt'), slug: 'produkt', archive: true, supports: ['editor', 'excerpt', 'thumbnail', 'revisions'], taxonomies: ['product_category'], group: 'shop' });
     api.addTaxonomy({ name: 'product_category', label: t('Kategorie produktów'), singular: t('Kategoria produktów'), slug: 'kategoria-produktow', hierarchical: true });
     api.addCapability({ name: 'shop_orders', label: 'Zamówienia', help: 'Dane klientów i zmiana stanu zamówień.' });
     api.addCapability({ name: 'shop_stock', label: 'Magazyn', help: 'Liczba sztuk i jej historia.' });
@@ -87,26 +101,29 @@ export default {
       { name: 'shop_files', label: 'Pliki dla kupującego', type: 'repeater', button: 'Dodaj plik', when: { field: 'shop_kind', is: ['digital'] }, help: 'W bibliotece ustaw im dostęp tylko z linku, inaczej otworzy je każdy.', fields: [{ name: 'title', label: 'Nazwa', type: 'text' }, { name: 'file', label: 'Plik', type: 'file', required: true }] },
       { name: 'shop_gallery', label: 'Galeria', type: 'gallery' },
       { name: 'shop_features', label: 'Cechy', type: 'repeater', button: 'Dodaj cechę', fields: [{ name: 'name', label: 'Cecha', type: 'text', placeholder: 'Materiał' }, { name: 'value', label: 'Wartość', type: 'text', placeholder: 'Bawełna' }] },
-      { name: 'shop_release', label: 'Przedsprzedaż, wysyłka od', type: 'date' }, { name: 'shop_members', label: 'Cena tylko dla zalogowanych', type: 'toggle' }, { name: 'shop_adult', label: 'Tylko dla pełnoletnich', type: 'toggle' },
+      { name: 'shop_release', label: 'Przedsprzedaż, wysyłka od', type: 'date' }, { name: 'shop_members', label: 'Cena tylko dla zalogowanych', type: 'toggle' }, { name: 'shop_adult', label: 'Tylko dla pełnoletnich', type: 'toggle' }, { name: 'shop_final', label: 'Bez prawa odstąpienia', type: 'toggle', help: 'Na przykład rzeczy robione na zamówienie albo zapieczętowane ze względów higienicznych. Napisz o tym w opisie.' },
       { name: 'shop_producer', label: 'Producent (GPSR)', type: 'textarea', placeholder: 'Nazwa, adres pocztowy i e-mail producenta lub osoby odpowiedzialnej w UE' }, { name: 'shop_warnings', label: 'Ostrzeżenia i bezpieczeństwo', type: 'textarea' },
     ], { types: [TYPE] });
-    api.addStrings(() => { const own = settings(); return [...(own.shipping ?? []).flatMap((way: any) => [way.name, way.about]), ...extraFields(own).flatMap((field) => [field.label, ...field.options]), own.text_paid, own.text_sent, own.text_cancelled, own.text_refunded].filter(Boolean); });
+    api.addStrings(() => { const own = settings(); return [...(own.shipping ?? []).flatMap((way: any) => [way.name, way.about]), ...extraFields(own).flatMap((field) => [field.label, ...field.options]), ...(own.promos ?? []).map((promo: any) => promo.name), own.text_paid, own.text_sent, own.text_cancelled, own.text_refunded].filter(Boolean); });
     addScreens(api);
     api.addFilter('shop:payments' as `${string}:${string}`, (list: Payment[], own: Record<string, any>) => [...onlinePayments(own, async () => (await pageOf(own, 'checkout_page'))?.path ?? '/'), ...list]);
 
-    api.addAction('plugin.activated', async (slug) => {
-      if (slug !== 'shop') return;
-      const pages = { cart_page: ['Koszyk', 'shop-cart'], checkout_page: ['Zamówienie', 'shop-checkout'] } as const;
+    const makePages = async (missing: (name: string) => Promise<boolean>): Promise<void> => {
+      const pages = { cart_page: [t('Koszyk', {}, mainLanguage()), 'shop-cart'], checkout_page: [t('Zamówienie', {}, mainLanguage()), 'shop-checkout'], withdraw_page: [t('Odstąpienie od umowy i reklamacje', {}, mainLanguage()), 'shop-withdraw'] } as const;
       for (const [name, [title, block]] of Object.entries(pages)) {
-        if (await findPost(settings()[name])) continue;
-        const post = await savePost({ type: 'page', status: 'publish', title: t(title, {}, mainLanguage()), content: `<div class="block-dynamic" data-block="${block}" data-attrs="{}"></div>`, comments_open: 0, meta: { seo_noindex: true } });
+        if (!(await missing(name))) continue;
+        const post = await savePost({ type: 'page', status: 'publish', title, content: `<div class="block-dynamic" data-block="${block}" data-attrs="{}"></div>`, comments_open: 0, meta: { seo_noindex: true } });
         await api.saveSettings({ [name]: post.id });
       }
-    });
+    };
+    api.addAction('plugin.activated', async (slug) => { if (slug === 'shop') await makePages(async (name) => !(await findPost(settings()[name]))); });
+    // A shop from before one of these pages existed gets it as well; one the owner has taken away stays away.
+    api.addAction('site.ready', () => makePages(async (name) => option<Record<string, any>>('plugin_shop', {})[name] === undefined));
     api.addAction('post.saved', (post) => syncProduct(post));
 
     api.addBlock({ name: 'shop-cart', label: 'Koszyk sklepu', icon: 'inbox', category: 'dynamic', description: 'Zawartość koszyka kupującego.', keywords: 'sklep zakupy', fields: [], render: () => cartHtml(settings()) });
     api.addBlock({ name: 'shop-checkout', label: 'Kasa sklepu', icon: 'form', category: 'dynamic', description: 'Formularz zamówienia i strona po jego złożeniu.', keywords: 'sklep zamówienie', fields: [], render: () => checkoutHtml(settings()) });
+    api.addBlock({ name: 'shop-withdraw', label: 'Odstąpienie i reklamacje', icon: 'form', category: 'dynamic', description: 'Formularz odstąpienia od umowy, zwrotu i reklamacji.', keywords: 'sklep zwrot', fields: [], render: () => withdrawHtml(settings()) });
     api.addBlock({ name: 'shop-products', label: 'Produkty', icon: 'gallery', category: 'dynamic', description: 'Najnowsze produkty, także z jednej kategorii.', keywords: 'sklep oferta', fields: [{ name: 'count', label: 'Ile produktów', type: 'number', default: 8, min: 1, max: 48 }, { name: 'category', label: 'Kategoria', type: 'term', taxonomy: 'product_category' }], render: (attributes) => listHtml(attributes) });
     // The box belongs to the page of the product, not to feeds, the API and other places that print its text.
     api.addFilter('content', async (html, post) => {
@@ -115,10 +132,10 @@ export default {
       return `${await productHtml(post, (await pageOf(settings(), 'cart_page'))?.path ?? '/')}${html}`;
     }, 50);
     api.addFilter('entry.card', async (html, post) => (post.type === TYPE ? cardHtml(post) : html));
-    const isPersonal = async (url: URL): Promise<boolean> => { for (const name of ['cart_page', 'checkout_page'] as const) { const post = await findPost(settings()[name]); if (!post) continue; for (const one of [post, ...(post.translation ? await all<Post>('SELECT * FROM {posts} WHERE translation = ?', post.translation) : [])]) if (decodeURI(url.pathname) === decodeURI(await permalink(one))) return true; } return false; };
+    const isPersonal = async (url: URL): Promise<boolean> => { for (const name of ['cart_page', 'checkout_page', 'withdraw_page'] as const) { const post = await findPost(settings()[name]); if (!post) continue; for (const one of [post, ...(post.translation ? await all<Post>('SELECT * FROM {posts} WHERE translation = ?', post.translation) : [])]) if (decodeURI(url.pathname) === decodeURI(await permalink(one))) return true; } return false; };
     api.addFilter('cache.page', async (keep, url) => keep && !(await isPersonal(url)));
     api.addFilter('head', (html) => `${html}<style>${css}</style>`);
-    api.addFilter('footer', async (html) => { const cart = await pageOf(settings(), 'cart_page'); return cart ? `${html}<a class="shop-badge" data-plugin="shop" href="${escapeHtml(cart.path)}" hidden>${escapeHtml(t('Koszyk'))} <b>0</b></a>` : html; });
+    api.addFilter('footer', async (html) => { const [cart, away] = [await pageOf(settings(), 'cart_page'), await pageOf(settings(), 'withdraw_page')]; const law = away ? `<p class="shop-law"><a href="${escapeHtml(away.path)}">${escapeHtml(t('Odstąp od umowy tutaj'))}</a></p>` : ''; return cart ? `${html}${law}<a class="shop-badge" data-plugin="shop" href="${escapeHtml(cart.path)}" hidden>${escapeHtml(t('Koszyk'))} <b>0</b></a>` : html + law; });
 
     /** Answers with the cookies of the basket and leads back to where the person was. */
     const go = (to: string, cookies: string[] = []): Response => { const headers = new Headers({ Location: to, 'Cache-Control': 'no-store' }); for (const cookie of cookies) headers.append('Set-Cookie', cookie); return new Response(null, { status: 303, headers }); };
@@ -143,6 +160,49 @@ export default {
       return go(backTo(context), await changeCart(request, user, (data) => ({ ...data, lines: data.lines.map((line) => (line.item === item ? { ...line, quantity } : line)).filter((line) => line.quantity > 0) })));
     });
 
+    api.addRoute('code', async (context) => {
+      const { request, user } = context;
+      if (request.method !== 'POST') return go('/');
+      const code = cleanCode((await request.formData()).get('code'));
+      return go(backTo(context), await changeCart(request, user, (data) => ({ ...data, code })));
+    });
+    /** Leads to the page of withdrawals with something in the address. */
+    const casePage = async (code: string, values: Record<string, string>): Promise<Response> => go(`${(await pageOf(settings(), 'withdraw_page', code))?.path ?? '/'}?${new URLSearchParams(Object.entries(values).filter(([, value]) => value))}`);
+    api.addRoute('find', async (context) => {
+      const { request, address } = context;
+      if (request.method !== 'POST') return go('/');
+      const [form, code, ref] = [await request.formData(), codeOf(context), visitorKey('shop-find', address)];
+      if ((await api.records.count('find', { ref, since: new Date(Date.now() - 6e5).toISOString() })) >= 10) return casePage(code, { problem: 'many' });
+      await api.records.add('find', {}, ref);
+      const [order] = await all<{ id: number }>('SELECT id FROM {shop_orders} WHERE number = ? AND LOWER(email) = ?', String(form.get('number') ?? '').trim(), String(form.get('email') ?? '').trim().toLowerCase());
+      return casePage(code, order ? { case: grantFor(Number(order.id)) } : { problem: 'order' });
+    });
+    api.addRoute('case', async (context) => {
+      const { request } = context;
+      if (request.method !== 'POST') return go('/');
+      const form = await request.formData();
+      const read = (name: string, most = 200): string => String(form.get(name) ?? '').trim().slice(0, most);
+      const code = isLanguage(read('language')) ? read('language') : mainLanguage();
+      const from = { order: read('order'), case: read('case') };
+      const order = from.order ? await orderByToken(from.order) : await findOrder(granted(from.case));
+      if (!order || order.status === 'cancelled') return casePage(code, { problem: 'order' });
+      const kind = read('kind') as CaseKind;
+      if (!['withdrawal', 'complaint', ...(settings().returns ? ['return'] : [])].includes(kind) || !read('name') || !EMAIL.test(read('email')) || (kind === 'complaint' && !read('reason', 5000))) return casePage(code, { ...from, kind, problem: 'data' });
+      const pieces = new Map([...form.keys()].filter((name) => /^line_\d+$/.test(name)).map((name) => [Number(name.slice(5)), Number(read(name)) || 0]));
+      try {
+        const id = await draftCase(order, kind, { name: read('name'), email: read('email').toLowerCase(), reason: read('reason', 5000), wants: kind === 'complaint' && read('wants') in WANTS ? read('wants') : '', language: code, pieces }, Number(settings().withdraw_days) || 14);
+        return casePage(code, { confirm: caseLink(id) });
+      } catch { return casePage(code, { ...from, kind, problem: 'lines' }); }
+    });
+    api.addRoute('confirm', async (context) => {
+      const { request } = context;
+      if (request.method !== 'POST') return go('/');
+      const link = String((await request.formData()).get('confirm') ?? '');
+      const id = caseOfLink(link);
+      if (id) await sendCase(id, '');
+      return casePage(codeOf(context), { confirm: link });
+    });
+
     api.addRoute('order', async (context) => {
       const { request, user, address } = context;
       if (request.method !== 'POST') return go('/');
@@ -155,7 +215,8 @@ export default {
         const answers = Object.fromEntries([...form.keys()].filter((name) => !['check', 'stamp', 'work', 'key', 'website_confirm', 'terms', 'digital', 'adult', 'seen'].includes(name)).map((name) => [name, read(name, 2000)]));
         const fail = async (problem: string): Promise<Response> => go(`${page}?problem=1#problem`, await changeCart(request, user, (data) => ({ ...data, form: answers, problem })));
         if (!/^[\w-]{30,60}$/.test(read('key'))) return fail(t('Odśwież stronę i spróbuj ponownie.'));
-        const { lines } = await fullLines(cart?.data ?? { lines: [] });
+        const quote = await quoteCart(cart?.data ?? { lines: [] }, settings());
+        const { lines, total } = quote;
         // The order may be there already: the person pressed twice, or the answer got lost on the way.
         const token = createHash('sha256').update(`order:${read('key')}`).digest('base64url');
         if (await orderByToken(token)) return go(orderPath(page, token));
@@ -165,7 +226,6 @@ export default {
         const visitor = visitorKey('shop', address);
         if ((await recentOrders(visitor, 10)) >= 10) return fail(t('Za dużo zamówień naraz. Spróbuj ponownie za kilka minut.'));
         if (lines.some((line) => line.problem)) return go((await pageOf(settings(), 'cart_page', code))?.path ?? page);
-        const total = lines.reduce((sum, line) => sum + line.total, 0);
         if (Number(read('seen')) !== total) return fail(t('Ceny zmieniły się, gdy wypełniasz formularz. Sprawdź podsumowanie i wyślij jeszcze raz.'));
 
         const country = read('country').toUpperCase();
@@ -181,7 +241,7 @@ export default {
         if (company && (!read('company') || (country === 'PL' && !isNip(read('nip'))))) return fail(t('Podaj nazwę firmy i poprawny NIP.'));
 
         const weight = lines.reduce((sum, line) => sum + line.item.weight * line.quantity, 0);
-        const shipping = goods ? shippingsFor(settings().shipping ?? [], { total, weight }, country, toCents).find((way) => `${way.id}:${way.price}` === read('shipping')) ?? null : null;
+        const shipping = goods ? shippingsFor(settings().shipping ?? [], { total, weight, free: quote.freeShipping }, country, toCents).find((way) => `${way.id}:${way.price}` === read('shipping')) ?? null : null;
         if (goods && !shipping) return fail(t('Wybierz sposób dostawy jeszcze raz, bo jego cena mogła się zmienić.'));
         const payment = (await paymentsFor(settings(), shipping, toCents)).find((way) => way.id === read('payment'));
         if (!payment) return fail(t('Wybierz sposób płatności, który pasuje do dostawy.'));
@@ -202,15 +262,15 @@ export default {
 
         try {
           const { order, token: secret, fresh } = await placeOrder({
-            key: read('key'), email: read('email').toLowerCase(), userId: user?.id ?? null, visitor, lines, shipping, payment, currency: 'PLN',
-            data: { address: home, ...(other ? { delivery: other } : {}), phone: read('phone', 40), company: company ? read('company') : '', nip: company ? read('nip', 20).replace(/[\s-]/g, '') : '', note: read('note', 2000), language: code, shippingName: shipping ? t(shipping.name) : '', paymentName: payment.name, paymentText: payment.text, extra: own.filter((field) => field.value).map((field) => ({ label: field.label, value: field.value })), consents },
+            key: read('key'), email: read('email').toLowerCase(), userId: user?.id ?? null, visitor, lines, shipping, payment, currency: 'PLN', code: quote.code, limit: quote.limit,
+            data: { address: home, ...(other ? { delivery: other } : {}), phone: read('phone', 40), company: company ? read('company') : '', nip: company ? read('nip', 20).replace(/[\s-]/g, '') : '', note: read('note', 2000), language: code, shippingName: shipping ? t(shipping.name) : '', paymentName: payment.name, paymentText: total || shipping?.price ? payment.text : '', promos: quote.names.map((name) => t(name)), extra: own.filter((field) => field.value).map((field) => ({ label: field.label, value: field.value })), consents },
           });
           const cookies = await changeCart(request, user, () => ({ lines: [] }));
           const target = orderPath(page, secret);
           if (fresh) void tellAll(order, orderUrl(page, secret), terms?.post ?? null).catch((error) => console.error('[shop]', error));
-          return go(payment.start ? await payment.start(order, secret).catch((error) => { console.error('[shop]', error); return target; }) : target, cookies);
+          return go(payment.start && order.status === 'new' ? await payment.start(order, secret).catch((error) => { console.error('[shop]', error); return target; }) : target, cookies);
         } catch (error) {
-          if (error instanceof SoldOut) return fail(error.message);
+          if (error instanceof SoldOut || error instanceof CodeGone) return fail(error.message);
           throw error;
         }
       });
@@ -273,6 +333,7 @@ export default {
     api.schedule('expire', 'Anulowanie nieopłaconych zamówień', expireUnpaid).everyMinute();
     api.schedule('payments', 'Pytanie operatorów o niezakończone płatności', () => refreshPayments()).everyMinutes(10);
     api.schedule('prices', 'Zapis cen do informacji o najniższej cenie', () => trackPrices()).everyMinutes(5);
+    api.schedule('cases', 'Pilnowanie terminów zwrotów i reklamacji', async () => { await api.records.prune('find', new Date(Date.now() - 864e5).toISOString()); return watchCases(); }).dailyAt('07:30');
     api.schedule('carts', 'Usuwanie porzuconych koszyków', pruneCarts).dailyAt('04:30');
     // Orders are documents of the shop and have to stay, so they only leave the person's account and basket.
     api.addFilter('personal.export', async (data, email) => ({ ...data, orders: await all('SELECT number, status, total, currency, data, created_at FROM {shop_orders} WHERE LOWER(email) = ?', email) }));

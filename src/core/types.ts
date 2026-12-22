@@ -5,6 +5,8 @@ export type Feature = 'editor' | 'excerpt' | 'thumbnail' | 'comments' | 'revisio
 export interface ContentType {
   name: string; label: string; singular: string; slug: string; hierarchical?: boolean; archive?: boolean;
   supports: Feature[]; taxonomies: string[]; builtin?: boolean;
+  /** Part of the menu of the panel; with the other content when it is left out. */
+  group?: 'content' | 'shop';
 }
 export interface Taxonomy { name: string; label: string; singular: string; slug: string; hierarchical: boolean; builtin?: boolean }
 

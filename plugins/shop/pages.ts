@@ -4,15 +4,17 @@ import { language, mainLanguage, t } from '@/core/i18n';
 import { findMedia, imageTag, mediaUrl } from '@/core/media';
 import { option } from '@/core/options';
 import { findPost, meta, permalink, queryPosts, translationOf, type Post } from '@/core/posts';
-import { siteUrl } from '@/core/render';
+import { sign, signedEquals, siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
-import { fullLines, MOST, openCart, type FullLine } from './cart';
+import { MOST, openCart, type FullLine } from './cart';
 import { itemsOf, lowestPrice, needsShipping, originOf, priceOf, TYPE, type Item } from './catalog';
+import { CASE_KIND, CASE_STATUS, casesOf, findCase, returnable, WANTS, type CaseKind } from './cases';
+import { promosOf, quoteCart, type Quote } from './discounts';
 import { gatewayOf } from './gateways';
 import { money, toCents } from './money';
 import { refreshPayments } from './payments';
-import { linesOf, newKey, orderByToken, orderTable, ORDER_STATUS, paymentsFor, shippingsFor, type Order } from './orders';
+import { findOrder, linesOf, newKey, orderByToken, orderTable, ORDER_STATUS, paymentsFor, shippingsFor, type Order } from './orders';
 
 type Settings = Record<string, any>;
 const say = (text: string, values?: Record<string, string | number>): string => escapeHtml(t(text, values as Record<string, string>));
@@ -20,7 +22,7 @@ const attribute = (value: unknown): string => escapeHtml(JSON.stringify(value));
 export const sum = (cents: number): string => escapeHtml(money(cents, 'PLN', language()));
 
 /** Address of the basket or the checkout, in the language of the page. */
-export async function pageOf(settings: Settings, name: 'cart_page' | 'checkout_page' | 'terms_page' | 'privacy_page', code = language()): Promise<{ post: Post; path: string } | null> {
+export async function pageOf(settings: Settings, name: 'cart_page' | 'checkout_page' | 'withdraw_page' | 'terms_page' | 'privacy_page', code = language()): Promise<{ post: Post; path: string } | null> {
   const main = await findPost(settings[name]);
   if (!main) return null;
   const post = code === mainLanguage() ? main : (await translationOf(main, code)) ?? main;
@@ -87,13 +89,16 @@ export async function cartHtml(settings: Settings): Promise<string> {
   // The editor shows what the block looks like without anybody's basket.
   if (!visit) return `<div class="shop-cart"><p>${say('Tu pojawi się koszyk kupującego.')}</p></div>`;
   const cart = await openCart(visit.request, visit.user);
-  const { lines, lost } = await fullLines(cart?.data ?? { lines: [] });
+  const quote = await quoteCart(cart?.data ?? { lines: [] }, settings);
+  const { lines, lost } = quote;
   const checkout = await pageOf(settings, 'checkout_page');
   if (!lines.length) return `<div class="shop-cart"><p>${say('Koszyk jest pusty.')}</p>${lost ? `<p class="shop-note">${say('Produktów, których już nie sprzedajemy, nie pokazujemy.')}</p>` : ''}</div>`;
   const rows = await Promise.all(lines.map(async (line) => `<li>${(line.item.image_id ?? line.post.featured_id) ? await imageTag(line.item.image_id ?? line.post.featured_id, { size: 'thumbnail', sizes: '72px', alt: '' }) : '<span></span>'}<div>${await titleOf(line)}<br><small>${sum(line.price.now)}</small>${problemOf(line)}</div><form method="post" action="/pressa/shop/change"><input type="hidden" name="item" value="${line.item.id}"><input type="number" name="quantity" min="0" max="${MOST}" value="${line.quantity}" aria-label="${say('Liczba sztuk: {name}', { name: line.post.title })}"><button class="ghost">${say('Zmień')}</button><button class="ghost" name="remove" value="1" aria-label="${say('Usuń z koszyka: {name}', { name: line.post.title })}">${say('Usuń')}</button></form><b>${sum(line.total)}</b></li>`));
-  const total = lines.reduce((all, line) => all + line.total, 0);
-  return `<div class="shop-cart" data-plugin="shop">${lost ? `<p class="shop-message">${say('Usunęliśmy z koszyka produkty, których już nie sprzedajemy.')}</p>` : ''}<ul class="shop-lines">${rows.join('')}</ul><p class="shop-sum"><span>${say('Razem')}</span><span>${sum(total)}</span></p><p class="shop-note">${say('Ceny zawierają VAT. Koszt dostawy zobaczysz w następnym kroku.')}</p>${lines.some((line) => line.problem) || !checkout ? '' : `<p><a class="block-button" href="${escapeHtml(checkout.path)}">${say('Przejdź do zamówienia')}</a></p>`}</div>`;
+  return `<div class="shop-cart" data-plugin="shop">${lost ? `<p class="shop-message">${say('Usunęliśmy z koszyka produkty, których już nie sprzedajemy.')}</p>` : ''}<ul class="shop-lines">${rows.join('')}</ul>${discountRow(quote)}<p class="shop-sum"><span>${say('Razem')}</span><span>${sum(quote.total)}</span></p>${promosOf(settings).some((promo) => promo.code) ? codeForm(cart?.data.code ?? '', quote) : ''}<p class="shop-note">${say('Ceny zawierają VAT. Koszt dostawy zobaczysz w następnym kroku.')}</p>${lines.some((line) => line.problem) || !checkout ? '' : `<p><a class="block-button" href="${escapeHtml(checkout.path)}">${say('Przejdź do zamówienia')}</a></p>`}</div>`;
 }
+
+const discountRow = (quote: Quote): string => (quote.discount || quote.freeShipping ? `<p class="shop-sum is-discount"><span>${say('Rabat')}: ${escapeHtml(quote.names.map((name) => t(name)).join(', ') || t('dostawa gratis'))}</span><span>${quote.discount ? `-${sum(quote.discount)}` : ''}</span></p>` : '');
+const codeForm = (code: string, quote: Quote): string => `<form method="post" action="/pressa/shop/code" class="shop-code"><label>${say('Kod rabatowy')}<input name="code" value="${escapeHtml(code)}" maxlength="40" autocomplete="off"></label><button class="ghost">${say('Użyj')}</button>${quote.problem ? `<p class="shop-message" role="alert">${escapeHtml(quote.problem)}</p>` : quote.code ? `<p class="shop-note" role="status">${say('Kod działa.')}</p>` : ''}</form>`;
 
 /** Fields of the owner, with names the form uses for them. */
 export const extraFields = (settings: Settings): { name: string; label: string; type: string; required: boolean; options: string[] }[] => (Array.isArray(settings.extra) ? settings.extra : []).filter((row: any) => row?.label).map((row: any, index: number) => ({ name: `extra_${index}`, label: String(row.label), type: String(row.type || 'text'), required: !!row.required, options: String(row.options ?? '').split('\n').map((line) => line.trim()).filter(Boolean) }));
@@ -103,19 +108,19 @@ export async function checkoutHtml(settings: Settings): Promise<string> {
   const secret = visit.url.searchParams.get('order');
   if (secret) return orderHtml(await orderByToken(secret), secret);
   const cart = await openCart(visit.request, visit.user);
-  const { lines } = await fullLines(cart?.data ?? { lines: [] });
+  const quote = await quoteCart(cart?.data ?? { lines: [] }, settings);
+  const { lines, total } = quote;
   const back = await pageOf(settings, 'cart_page');
   if (!lines.length || lines.some((line) => line.problem)) return `<div class="shop-checkout"><p>${lines.length ? say('Najpierw popraw koszyk.') : say('Koszyk jest pusty.')}${back ? ` <a href="${escapeHtml(back.path)}">${say('Zobacz koszyk')}</a>` : ''}</p></div>`;
   const form = cart?.data.form ?? {};
   const failed = visit.url.searchParams.has('problem') ? cart?.data.problem ?? '' : '';
   const value = (name: string, fallback = ''): string => escapeHtml(form[name] ?? fallback);
   const input = (name: string, label: string, more: string, fallback = ''): string => `<label>${escapeHtml(label)}<input name="${name}" value="${value(name, fallback)}" maxlength="200" ${more}></label>`;
-  const total = lines.reduce((all, line) => all + line.total, 0);
   const goods = lines.some((line) => needsShipping(line.fields));
   const weight = lines.reduce((all, line) => all + line.item.weight * line.quantity, 0);
   const countries = countriesOf(settings);
   // Every country has its own list; the browser shows the one that fits and the server checks again.
-  const ways = goods ? countries.flatMap((country) => shippingsFor(settings.shipping ?? [], { total, weight }, country, toCents).map((way) => ({ ...way, country }))) : [];
+  const ways = goods ? countries.flatMap((country) => shippingsFor(settings.shipping ?? [], { total, weight, free: quote.freeShipping }, country, toCents).map((way) => ({ ...way, country }))) : [];
   const seen = new Map<string, { way: (typeof ways)[number]; countries: string[] }>();
   for (const way of ways) { const same = seen.get(way.id); if (same) same.countries.push(way.country); else seen.set(way.id, { way, countries: [way.country] }); }
   if (goods && !seen.size) return `<div class="shop-checkout"><p class="shop-message">${say('Tego zamówienia nie możemy dostarczyć żadnym sposobem. Napisz do nas.')}</p></div>`;
@@ -145,7 +150,7 @@ export async function checkoutHtml(settings: Settings): Promise<string> {
       ${goods ? `<label class="shop-agree"><input type="checkbox" name="other" value="1" data-shop-open="other"${form.other ? ' checked' : ''}><span>${say('Wyślij na inny adres')}</span></label><div id="other" class="shop-checkout">${input('to_name', t('Imię i nazwisko odbiorcy'), 'autocomplete="shipping name"')}${address('to_', false)}</div>` : ''}</fieldset>
     ${goods ? `<fieldset><legend>${say('Dostawa')}</legend>${shipping}</fieldset>` : ''}
     <fieldset><legend>${say('Płatność')}</legend>${payment}</fieldset>
-    <fieldset><legend>${say('Podsumowanie')}</legend><table class="shop-facts"><thead><tr><th scope="col">${say('Produkt')}</th><th scope="col">${say('Liczba')}</th><th scope="col">${say('Razem')}</th></tr></thead><tbody>${rows}</tbody></table>
+    <fieldset><legend>${say('Podsumowanie')}</legend><table class="shop-facts"><thead><tr><th scope="col">${say('Produkt')}</th><th scope="col">${say('Liczba')}</th><th scope="col">${say('Razem')}</th></tr></thead><tbody>${rows}</tbody></table>${discountRow(quote)}
       ${extra}<label>${say('Uwagi do zamówienia')}<textarea name="note" rows="3" maxlength="2000">${value('note')}</textarea></label>
       ${terms ? agree('terms', `${say('Akceptuję')} ${terms}.`) : ''}${digital ? agree('digital', say('Chcę dostać pliki od razu i wiem, że wtedy tracę prawo odstąpienia od umowy.')) : ''}${lines.some((line) => line.fields.shop_adult) ? agree('adult', say('Mam ukończone 18 lat.')) : ''}${privacy ? `<p class="shop-note">${say('Dane przetwarzamy, aby zrealizować zamówienie. Szczegóły:')} ${privacy}.</p>` : ''}
       <p class="shop-sum" aria-live="polite"><span>${say('Do zapłaty')}</span><span data-shop-total>${sum(total + (open?.way.price ?? 0) + (everyWay[0]?.fee ?? 0))}</span></p>
@@ -168,11 +173,59 @@ async function orderHtml(order: Order | null, secret: string): Promise<string> {
     ${order.status === 'new' && order.data.paymentText ? `<fieldset><legend>${say('Dane do płatności')}</legend><p>${escapeHtml(order.data.paymentText).replace(/\n/g, '<br>')}</p><p>${say('Tytuł: {number}', { number: order.number })}<br>${say('Kwota: {total}', { total: money(order.total, order.currency, language()) })}</p>${order.expires_at ? `<p class="shop-note">${say('Czekamy na wpłatę do {date}.', { date: new Date(order.expires_at).toLocaleDateString(language(), { dateStyle: 'long' }) })}</p>` : ''}</fieldset>` : ''}
     ${files.length ? `<fieldset><legend>${say('Twoje pliki')}</legend><ul>${files.map((file) => `<li><a href="/pressa/shop/file?order=${encodeURIComponent(secret)}&amp;file=${file.id}">${escapeHtml(file.title || file.name)}</a></li>`).join('')}</ul></fieldset>` : ''}
     ${order.data.tracking ? `<p>${say('Śledzenie przesyłki:')} ${/^https?:\/\//.test(order.data.tracking) ? `<a href="${escapeHtml(order.data.tracking)}" rel="noopener">${escapeHtml(order.data.tracking)}</a>` : escapeHtml(order.data.tracking)}</p>` : ''}
-    ${orderTable(order, lines, language())}<div class="shop-two"><p><strong>${say('Adres')}</strong><br>${place(address)}</p>${delivery ? `<p><strong>${say('Dostawa pod adres')}</strong><br>${place(delivery)}</p>` : ''}</div><p class="shop-note">${say('Zapisz ten adres strony. Wysłaliśmy go też na {email}.', { email: order.email })}</p></div>`;
+    ${orderTable(order, lines, language())}<div class="shop-two"><p><strong>${say('Adres')}</strong><br>${place(address)}</p>${delivery ? `<p><strong>${say('Dostawa pod adres')}</strong><br>${place(delivery)}</p>` : ''}</div>${await casesHtml(order, secret)}<p class="shop-note">${say('Zapisz ten adres strony. Wysłaliśmy go też na {email}.', { email: order.email })}</p></div>`;
 }
 /** Files people get with digital products. */
 export async function filesOf(posts: (number | null)[]): Promise<{ id: number; name: string; title: string }[]> {
   const found = [];
   for (const id of new Set(posts)) for (const row of id ? (await meta(id)).shop_files ?? [] : []) { const media = await findMedia(Number(row?.file)); if (media) found.push({ id: media.id, name: media.name, title: String(row.title ?? '') }); }
   return found;
+}
+
+/** Cases of an order, and the way to begin a new one. */
+async function casesHtml(order: Order, secret: string): Promise<string> {
+  const page = await pageOf(option('plugin_shop', {}), 'withdraw_page');
+  const cases = await casesOf(order.id);
+  const items = cases.map((item) => `<li>${escapeHtml(CASE_KIND[item.kind])}: <strong>${escapeHtml(CASE_STATUS[item.status])}</strong>${item.data.answer ? `<br>${escapeHtml(item.data.answer).replace(/\n/g, '<br>')}` : ''}</li>`).join('');
+  return `${items ? `<fieldset><legend>${say('Twoje zgłoszenia')}</legend><ul>${items}</ul></fieldset>` : ''}${page && order.status !== 'cancelled' ? `<p><a href="${escapeHtml(page.path)}?order=${encodeURIComponent(secret)}">${say('Odstąp od umowy, zwróć lub zareklamuj')}</a></p>` : ''}`;
+}
+/** Lets somebody who knows the number and the email of an order fill in the form for it, for an hour. */
+export const grantFor = (orderId: number): string => { const until = Date.now() + 36e5; return `${orderId}.${until}.${sign(`case:${orderId}:${until}`)}`; };
+export function granted(grant: string): number {
+  const [id, until, mark = ''] = grant.split('.');
+  return Number(until) > Date.now() && signedEquals(`case:${id}:${until}`, mark) ? Number(id) : 0;
+}
+export const caseLink = (id: number): string => `${id}.${sign(`case-draft:${id}`)}`;
+export const caseOfLink = (link: string): number => { const [id, mark = ''] = link.split('.'); return signedEquals(`case-draft:${id}`, mark) ? Number(id) : 0; };
+export const PROBLEMS = (): Record<string, string> => ({ order: t('Nie znaleźliśmy takiego zamówienia. Sprawdź numer i e-mail, na który przyszło potwierdzenie, albo napisz do nas.'), lines: t('Wybierz co najmniej jeden produkt.'), data: t('Uzupełnij imię i nazwisko oraz e-mail, a przy reklamacji także opis.'), many: t('Za dużo prób. Spróbuj ponownie za kilka minut.') });
+export async function withdrawHtml(settings: Settings): Promise<string> {
+  const visit = currentVisit();
+  if (!visit) return `<div class="shop-checkout"><p>${say('Tu pojawi się formularz odstąpienia od umowy i reklamacji.')}</p></div>`;
+  const read = (name: string): string => visit.url.searchParams.get(name) ?? '';
+  const problem = PROBLEMS()[read('problem')];
+  const alert = problem ? `<p class="shop-message" role="alert">${escapeHtml(problem)}</p>` : '';
+  if (read('confirm')) return confirmHtml(caseOfLink(read('confirm')), read('confirm'));
+  const order = read('order') ? await orderByToken(read('order')) : read('case') ? await findOrder(granted(read('case'))) : null;
+  if (!order) return `<form class="shop-checkout" method="post" action="/pressa/shop/find">${alert}<p>${say('Podaj numer zamówienia i e-mail, na który przyszło potwierdzenie.')}</p><div class="shop-two"><label>${say('Numer zamówienia')}<input name="number" required maxlength="40" placeholder="2026/00001"></label><label>${say('E-mail')}<input type="email" name="email" required maxlength="190" autocomplete="email"></label></div><p><button>${say('Dalej')}</button></p></form>`;
+  const lines = await returnable(order);
+  const chosen = (['withdrawal', 'return', 'complaint'] as CaseKind[]).includes(read('kind') as CaseKind) ? read('kind') : 'withdrawal';
+  const about: Record<CaseKind, string> = { withdrawal: t('Masz na to {days} dni od otrzymania towaru i nie musisz podawać powodu.', { days: Number(settings.withdraw_days) || 14 }), return: t('Gdy termin na odstąpienie minął, a sklep przyjmuje zwroty.'), complaint: t('Gdy towar ma wadę albo nie zgadza się z zamówieniem.') };
+  const kinds = (Object.keys(about) as CaseKind[]).filter((kind) => kind !== 'return' || settings.returns).map((kind) => `<label class="shop-agree"><input type="radio" name="kind" value="${kind}" required${kind === chosen ? ' checked' : ''}><span>${escapeHtml(CASE_KIND[kind])}<br><small>${escapeHtml(about[kind])}</small></span></label>`).join('');
+  const rows = lines.map((line) => `<label class="shop-choice"><span>${escapeHtml(line.name)}${line.final ? `<br><small>${say('Od umowy o ten produkt nie można odstąpić. Możesz go zareklamować.')}</small>` : line.left < line.quantity ? `<br><small>${say('Zgłoszone wcześniej: {count}', { count: line.quantity - line.left })}</small>` : ''}</span><input type="number" name="line_${line.id}" min="0" max="${line.quantity}" value="0" aria-label="${say('Liczba sztuk: {name}', { name: line.name })}"></label>`).join('');
+  return `<form class="shop-checkout" method="post" action="/pressa/shop/case">${alert}<p>${say('Zamówienie {number}', { number: order.number })}</p>
+    <fieldset><legend>${say('Co chcesz zrobić')}</legend>${kinds}</fieldset><fieldset><legend>${say('Produkty')}</legend><p class="shop-note">${say('Wpisz, ile sztuk obejmuje zgłoszenie.')}</p>${rows}</fieldset>
+    <fieldset><legend>${say('Twoje dane')}</legend><div class="shop-two"><label>${say('Imię i nazwisko')}<input name="name" required maxlength="200" autocomplete="name"></label><label>${say('E-mail do potwierdzenia')}<input type="email" name="email" required maxlength="190" autocomplete="email" value="${read('order') ? escapeHtml(order.email) : ''}"></label></div>
+      <label>${say('Opis (przy reklamacji wymagany)')}<textarea name="reason" rows="4" maxlength="5000"></textarea></label><label>${say('Czego oczekujesz przy reklamacji')}<select name="wants"><option value="">${say('Wybierz')}</option>${Object.entries(WANTS).map(([key, label]) => `<option value="${key}">${escapeHtml(label)}</option>`).join('')}</select></label></fieldset>
+    <input type="hidden" name="order" value="${escapeHtml(read('order'))}"><input type="hidden" name="case" value="${escapeHtml(read('case'))}"><input type="hidden" name="language" value="${language()}"><p><button>${say('Dalej: sprawdź i potwierdź')}</button></p></form>`;
+}
+/** The second step the law asks for: what will be sent, and a button that says exactly what it does. */
+async function confirmHtml(id: number, link: string): Promise<string> {
+  const item = id ? await findCase(id) : null;
+  const order = item && (await findOrder(item.order_id));
+  if (!item || !order) return `<div class="shop-checkout"><p class="shop-message">${say('To zgłoszenie wygasło. Zacznij jeszcze raz.')}</p></div>`;
+  const facts: [string, string][] = [[t('Zamówienie'), order.number], [t('Rodzaj'), CASE_KIND[item.kind]], [t('Imię i nazwisko'), item.data.name], [t('E-mail'), item.data.email], [t('Oczekiwanie'), item.data.wants ? WANTS[item.data.wants] ?? '' : ''], [t('Treść'), item.data.reason]];
+  const text = `<table class="shop-facts"><tbody>${facts.filter(([, value]) => value).map(([name, value]) => `<tr><th scope="row">${escapeHtml(name)}</th><td>${escapeHtml(value).replace(/\n/g, '<br>')}</td></tr>`).join('')}<tr><th scope="row">${say('Produkty')}</th><td>${item.data.lines.map((line) => `${escapeHtml(line.name)}, ${line.quantity}`).join('<br>')}</td></tr></tbody></table>`;
+  if (item.status !== 'draft') return `<div class="shop-checkout"><p class="shop-message is-ok" role="status">${say('Zgłoszenie jest wysłane. Potwierdzenie z datą i godziną wysłaliśmy na {email}.', { email: item.data.email })}</p>${text}</div>`;
+  const button = item.kind === 'withdrawal' ? say('Potwierdzam odstąpienie od umowy') : say('Wyślij zgłoszenie');
+  return `<form class="shop-checkout" method="post" action="/pressa/shop/confirm"><p>${say('Sprawdź, czy wszystko się zgadza.')}</p>${text}<input type="hidden" name="confirm" value="${escapeHtml(link)}"><p><button>${button}</button></p></form>`;
 }

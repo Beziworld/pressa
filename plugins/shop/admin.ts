@@ -4,6 +4,7 @@ import { formatDate } from '@/core/posts';
 import type { PluginApi } from '@/core/plugins';
 import { escapeHtml } from '@/core/util';
 import { REASONS, setStock, type Item, type Move } from './catalog';
+import { answerCase, CASE_KIND, CASE_STATUS, dueOf, findCase, NEXT_CASE, owed, restock, WANTS, type Case, type CaseKind, type CaseStatus } from './cases';
 import { gatewayOf } from './gateways';
 import { money, toCents } from './money';
 import { paymentsOf, REFUND_STATUS, refreshPayments, refundPayment, refundsOf, sendRefund } from './payments';
@@ -17,7 +18,7 @@ const pager = (page: number, pages: number, link: (to: number) => string): strin
 
 export function addScreens(api: PluginApi): void {
   api.addScreen({
-    slug: 'orders', label: 'Zamówienia', icon: 'inbox', capability: 'shop_orders', group: 'content', guarded: ['refund'],
+    slug: 'orders', label: 'Zamówienia', icon: 'inbox', capability: 'shop_orders', group: 'shop', guarded: ['refund'],
     actions: {
       move: async (form, { user }) => {
         const order = await findOrder(Number(form.get('id')));
@@ -51,7 +52,20 @@ export function addScreens(api: PluginApi): void {
     },
   });
   api.addScreen({
-    slug: 'stock', label: 'Magazyn', icon: 'archive', capability: 'shop_stock', group: 'content',
+    slug: 'cases', label: 'Zwroty i reklamacje', icon: 'undo', capability: 'shop_orders', group: 'shop',
+    actions: {
+      answer: async (form, { user }) => {
+        const item = await findCase(Number(form.get('id')));
+        if (!item) throw new Error('Nie ma takiego zgłoszenia.');
+        await answerCase({ ...item, status: String(form.get('seen')) as CaseStatus }, String(form.get('status')) as CaseStatus, String(form.get('answer') ?? ''), user.id);
+        return 'Zgłoszenie zapisane.';
+      },
+      restock: async (form, { user }) => { const item = await findCase(Number(form.get('id'))); if (!item) throw new Error('Nie ma takiego zgłoszenia.'); await restock(item, user.id); return 'Towar jest z powrotem na stanie.'; },
+    },
+    render: async ({ params }) => { const item = Number(params.get('id')) ? await findCase(Number(params.get('id'))) : null; return item ? caseScreen(item) : caseList(params); },
+  });
+  api.addScreen({
+    slug: 'stock', label: 'Magazyn', icon: 'archive', capability: 'shop_stock', group: 'shop',
     actions: {
       set: async (form, { user }) => {
         const text = String(form.get('stock') ?? '').trim();
@@ -96,10 +110,36 @@ async function orderScreen(order: Order): Promise<string> {
   const next = NEXT[order.status];
   const warn: Partial<Record<OrderStatus, string>> = { cancelled: t('Anulować zamówienie? Produkty wrócą na stan, a klient dostanie wiadomość.'), refunded: t('Oznaczyć jako zwrócone? Płatność online zwrócisz przyciskiem przy płatności, inne trzeba oddać osobno. Stan magazynu się nie zmieni.') };
   const change = next.length ? `<form method="post" class="panel"><h2>${t('Zmień stan')}</h2><input type="hidden" name="id" value="${order.id}"><input type="hidden" name="seen" value="${order.status}">${next.includes('sent') ? `<div class="fields"><div><label class="label" for="tracking">${t('Numer lub link do śledzenia')}</label><input id="tracking" name="tracking" value="${escapeHtml(data.tracking ?? '')}" maxlength="300"></div></div>` : ''}<input type="hidden" name="_action" value="move"><div class="form-foot">${next.map((value, index) => `<button name="status" value="${value}"${index ? '' : ' class="primary"'}${warn[value] ? ` data-confirm-text="${escapeHtml(warn[value]!)}"` : ''}>${escapeHtml(ORDER_STATUS[value])}</button>`).join('')}</div></form>` : '';
-  const said = (event: (typeof events)[number]): string => { const [code, ...rest] = event.text.split(': '); return event.kind === 'status' && isStatus(code) ? `<strong>${escapeHtml(ORDER_STATUS[code])}</strong>${rest.length ? `: ${rest[0] === 'late' ? t('brak płatności w terminie') : escapeHtml(rest.join(': '))}` : ''}` : escapeHtml(event.kind === 'note' ? event.text : t(event.text)).replace(/\n/g, '<br>'); };
+  const said = (event: (typeof events)[number]): string => { const [code, ...rest] = event.text.split(': '); return event.kind === 'case' && code.includes(':') ? (([kind, id, state]) => `<a href="/admin/x/shop/cases?id=${Number(id)}">${escapeHtml(CASE_KIND[kind as CaseKind] ?? kind)}</a>${state ? `: ${escapeHtml(CASE_STATUS[state as CaseStatus] ?? state)}` : ''}`)(code.split(':')) : event.kind === 'status' && isStatus(code) ? `<strong>${escapeHtml(ORDER_STATUS[code])}</strong>${rest.length ? `: ${rest[0] === 'late' ? t('brak płatności w terminie') : escapeHtml(rest.join(': '))}` : ''}` : escapeHtml(event.kind === 'note' ? event.text : t(event.text)).replace(/\n/g, '<br>'); };
   return `<p><a href="?">${t('Wszystkie zamówienia')}</a></p><div class="panel-head"><h2>${escapeHtml(order.number)}</h2>${status(order.status)}</div><div class="two"><div><section class="panel">${orderTable(order, lines, 'pl')}</section>
     <section class="panel"><h2>${t('Klient')}</h2><dl class="answers">${row(t('E-mail'), `<a href="mailto:${escapeHtml(order.email)}">${escapeHtml(order.email)}</a>`)}${row(t('Telefon'), escapeHtml(data.phone))}${row(t('Adres'), place(data.address))}${data.delivery ? row(t('Adres dostawy'), place(data.delivery)) : ''}${row(t('Firma'), escapeHtml([data.company, data.nip && `NIP ${data.nip}`].filter(Boolean).join(', ')))}${row(t('Uwagi'), escapeHtml(data.note).replace(/\n/g, '<br>'))}${data.extra.map((item) => row(escapeHtml(item.label), escapeHtml(item.value))).join('')}${data.consents.map((item) => row(t('Zgoda'), `${escapeHtml(item.text)}<br><small>${escapeHtml(item.version)}, ${when(item.at)}</small>`)).join('')}</dl></section></div>
     <div>${change}${paying}<section class="panel"><h2>${t('Historia')}</h2><form method="post" class="fields"><input type="hidden" name="id" value="${order.id}"><div><label class="label" for="text">${t('Notatka dla zespołu')}</label><textarea id="text" name="text" rows="2" required></textarea></div><div><button name="_action" value="note">${t('Dodaj notatkę')}</button></div></form><ul class="plain-list">${events.map((event) => `<li><span>${said(event)}<br><small>${when(event.created_at)}${event.author ? `, ${escapeHtml(event.author)}` : ''}</small></span></li>`).join('')}</ul></section></div></div>`;
+}
+
+async function caseList(params: URLSearchParams): Promise<string> {
+  const chosen = params.get('status') ?? 'open';
+  const page = Math.max(1, Number(params.get('page')) || 1);
+  const known = chosen !== 'all' && chosen !== 'draft' && chosen in CASE_STATUS;
+  const where = known ? 'c.status = ?' : "c.status != 'draft'";
+  const values = known ? [chosen] : [];
+  const total = await count(`SELECT COUNT(*) FROM {shop_cases} c WHERE ${where}`, ...values);
+  const rows = await all<Case & { number: string; email: string; data: string }>(`SELECT c.*, o.number, o.email FROM {shop_cases} c JOIN {shop_orders} o ON o.id = c.order_id WHERE ${where} ORDER BY c.sent_at ${known && chosen === 'open' ? '' : 'DESC'} LIMIT 30 OFFSET ?`, ...values, (page - 1) * 30);
+  const tabs = [...Object.entries(CASE_STATUS).filter(([key]) => key !== 'draft'), ['all', t('Wszystkie')]].map(([key, label]) => `<a href="?status=${key}"${key === chosen ? ' aria-current="page"' : ''}>${escapeHtml(label)}</a>`).join('');
+  const head = `<nav class="tabs" aria-label="${t('Stan')}">${tabs}</nav>`;
+  if (!rows.length) return `${head}<div class="panel empty">${t('Nic tu nie ma.')}</div>`;
+  return `${head}<div class="table-wrap"><table class="list"><thead><tr><th>${t('Zgłoszenie')}</th><th>${t('Zamówienie')}</th><th>${t('Stan')}</th><th>${t('Otrzymano')}</th><th>${t('Termin')}</th></tr></thead><tbody>${rows.map((item) => `<tr><td><a href="?id=${item.id}">${escapeHtml(CASE_KIND[item.kind])}</a></td><td><a href="/admin/x/shop/orders?id=${item.order_id}">${escapeHtml(item.number)}</a><br><small>${escapeHtml(item.email)}</small></td><td>${caseStatus(item.status)}</td><td class="num">${when(item.sent_at!)}</td><td class="num">${item.status === 'open' ? `<span class="${dueOf(item) < new Date(Date.now() + 3 * 864e5).toISOString() ? 'danger' : ''}">${formatDate(dueOf(item), { dateStyle: 'medium' })}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>${pager(page, Math.ceil(total / 30), (to) => `?status=${encodeURIComponent(chosen)}&amp;page=${to}`)}`;
+}
+const caseStatus = (value: CaseStatus): string => `<span class="status ${{ draft: '', open: 'pending', accepted: 'ok', rejected: 'trash', closed: 'ok' }[value]}">${escapeHtml(CASE_STATUS[value])}</span>`;
+async function caseScreen(item: Case): Promise<string> {
+  const order = (await findOrder(item.order_id))!;
+  const back = await owed(item, order);
+  const row = (label: string, value: string): string => (value ? `<div><dt>${label}</dt><dd>${value}</dd></div>` : '');
+  const next = NEXT_CASE[item.status];
+  const LABEL: Partial<Record<CaseStatus, string>> = { accepted: t('Uznaj'), rejected: t('Odrzuć'), closed: t('Zakończ') };
+  const deadline = item.status === 'open' ? `<p class="notice ${dueOf(item) < new Date(Date.now() + 3 * 864e5).toISOString() ? 'error' : 'warning'}">${item.kind === 'withdrawal' ? t('Pieniądze oddaj do {date}. Możesz poczekać na towar albo dowód nadania.', { date: formatDate(dueOf(item), { dateStyle: 'long' }) }) : t('Odpowiedz do {date}.', { date: formatDate(dueOf(item), { dateStyle: 'long' }) })}${item.kind === 'complaint' ? ` ${t('Brak odpowiedzi w terminie oznacza uznanie reklamacji.')}` : ''}</p>` : '';
+  const answer = next.length ? `<form method="post" class="panel"><h2>${t('Decyzja')}</h2><input type="hidden" name="id" value="${item.id}"><input type="hidden" name="seen" value="${item.status}"><input type="hidden" name="_action" value="answer">${next.includes('closed') ? '' : `<div class="fields"><div><label class="label" for="answer">${t('Wiadomość do klienta')}</label><textarea id="answer" name="answer" rows="4" maxlength="5000">${escapeHtml(item.data.answer ?? '')}</textarea></div></div>`}<div class="form-foot">${next.map((value, index) => `<button name="status" value="${value}"${index ? '' : ' class="primary"'}>${LABEL[value]}</button>`).join('')}</div></form>` : '';
+  const stock = item.kind !== 'complaint' && !item.stocked && item.status !== 'rejected' ? `<form method="post" class="panel"><h2>${t('Towar wrócił')}</h2><p class="muted">${t('Dodaj go do stanu, gdy nadaje się do sprzedaży.')}</p><input type="hidden" name="id" value="${item.id}"><button name="_action" value="restock">${t('Przyjmij na stan')}</button></form>` : '';
+  return `<p><a href="?">${t('Wszystkie zgłoszenia')}</a></p><div class="panel-head"><h2>${escapeHtml(CASE_KIND[item.kind])}</h2>${caseStatus(item.status)}</div>${deadline}${item.data.late ? `<p class="notice warning">${t('Termin na odstąpienie mógł już minąć. Sprawdź datę dostawy.')}</p>` : ''}<div class="two"><section class="panel"><dl class="answers">${row(t('Zamówienie'), `<a href="/admin/x/shop/orders?id=${order.id}">${escapeHtml(order.number)}</a>`)}${row(t('Otrzymano'), when(item.sent_at ?? item.created_at))}${row(t('Klient'), `${escapeHtml(item.data.name)}<br><a href="mailto:${escapeHtml(item.data.email)}">${escapeHtml(item.data.email)}</a>`)}${row(t('Produkty'), item.data.lines.map((line) => `${escapeHtml(line.name)}, ${line.quantity}, ${escapeHtml(money(line.amount, order.currency))}`).join('<br>'))}${row(t('Oczekiwanie'), escapeHtml(WANTS[item.data.wants] ?? ''))}${row(t('Treść'), escapeHtml(item.data.reason).replace(/\n/g, '<br>'))}${item.kind === 'complaint' ? '' : row(t('Do zwrotu'), `<strong>${escapeHtml(money(back.goods + back.shipping, order.currency))}</strong>${back.shipping ? `<br><small>${t('Razem z dostawą {price}. Jeśli klient wybrał droższą niż najtańsza zwykła, możesz oddać tylko tyle, ile kosztuje najtańsza.', { price: money(back.shipping, order.currency) })}</small>` : ''}<br><a href="/admin/x/shop/orders?id=${order.id}">${t('Zwróć pieniądze w zamówieniu')}</a>`)}</dl></section><div>${answer}${stock}</div></div>`;
 }
 
 type StockRow = Item & { title: string };

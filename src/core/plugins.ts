@@ -22,7 +22,7 @@ export interface RequestContext { request: Request; url: URL; user: User | null;
   /** Whether the person gave the password a moment ago; `sureAddress` leads to the screen that asks for it. */
   sure: boolean }
 export interface ScreenContext { url: URL; user: User; params: URLSearchParams }
-export type ScreenGroup = 'content' | 'look' | 'reach' | 'people' | 'extend' | 'system';
+export type ScreenGroup = 'content' | 'shop' | 'look' | 'reach' | 'people' | 'extend' | 'system';
 /** A panel screen of a plugin. `render` returns HTML and escapes what it prints. */
 export interface Screen {
   slug: string; label: string; icon?: string; capability?: Capability;
