@@ -52,7 +52,7 @@ export const TextColor = Mark.create({
 
 /** Words a remark of the team is about. The number leads to the remark; visitors never get this mark. */
 export const Remark = Mark.create({
-  name: 'remark', inclusive: false, excludes: '',
+  name: 'remark', inclusive: false, excludes: '', clearable: false,
   addAttributes: () => ({ note: { default: null, parseHTML: (element: HTMLElement) => Number(element.dataset.note) || null, renderHTML: (attributes) => ({ 'data-note': String(Number(attributes.note) || '') }) } }),
   parseHTML: () => [{ tag: 'span[data-note]', consuming: false }],
   renderHTML: ({ HTMLAttributes }) => ['span', HTMLAttributes, 0],

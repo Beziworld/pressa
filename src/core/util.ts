@@ -93,10 +93,13 @@ function listify(node: any): any {
 export function withoutNotes(html: string): string {
   if (!html.includes('data-note')) return html;
   const open: boolean[] = [];
-  return html.replace(/<span\b[^>]*>|<\/span>/gi, (tag) => {
+  // Values stand in quotes, so words that only look like the attribute are never taken for it.
+  return html.replace(/<span((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>|<\/span>/gi, (tag, list: string | undefined) => {
     if (tag[1] === '/') return open.pop() ? '' : tag;
-    const mark = /\sdata-note=/.test(tag);
-    open.push(mark);
-    return mark ? '' : tag;
+    const attributes = list?.match(/[\w-]+(?:="[^"]*")?/g) ?? [];
+    const others = attributes.filter((item) => !/^data-note(=|$)/i.test(item));
+    const bare = attributes.length > 0 && !others.length;
+    open.push(bare);
+    return bare ? '' : others.length === attributes.length ? tag : `<span ${others.join(' ')}>`;
   });
 }

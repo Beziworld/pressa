@@ -9,6 +9,8 @@ import { allowsHost, asOwner, declareNeeds, demand, describeNeeds, guardNetwork 
 import { apiFor, stopPlugin } from '../src/core/plugins.ts';
 import { findPost, savePost, type Post } from '../src/core/posts.ts';
 import { contentHtml } from '../src/core/render.ts';
+import { keepNotes } from '../src/core/merge.ts';
+import { withoutNotes } from '../src/core/util.ts';
 import type { User } from '../src/core/users.ts';
 import { flushVitals, measure, report, speedReport, vitalsScript } from '../src/core/vitals.ts';
 import { account, freshSite } from './setup.ts';
@@ -36,6 +38,9 @@ describe('remarks', () => {
     expect(saved.content).toContain(`<span data-note="${note.id}">two <strong>words</strong></span>`);
     expect(saved.content).not.toContain('onclick');
     expect(await contentHtml(saved)).toBe('<p>one two <strong>words</strong> <span class="ink-accent">red deep</span></p>');
+    expect(withoutNotes('<span class="ink-accent" title="About data-note=42">a</span>')).toBe('<span class="ink-accent" title="About data-note=42">a</span>');
+    expect(withoutNotes('<span class="ink-accent" data-note="4">a <span data-note="5">b</span></span>')).toBe('<span class="ink-accent">a b</span>');
+    expect(keepNotes('<p>new</p><p>one two</p>', '<p>one <span data-note="4">two</span></p>')).toBe('<p>new</p><p>one <span data-note="4">two</span></p>');
     const before = await notesMark(post.id);
     await resolveNote(post, note.id, true);
     expect(await notesMark(post.id)).not.toBe(before);

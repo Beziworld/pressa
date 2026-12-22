@@ -80,7 +80,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     const text = String(form.get('text') ?? '');
     try {
       switch (form.get('action')) {
-        case 'add': return Response.json({ notes: noteItems(await addNote(post, user, text, Number(form.get('parent')) || null, [], String(form.get('quote') ?? '')), user) });
+        case 'add': { const list = await addNote(post, user, text, Number(form.get('parent')) || null, [], String(form.get('quote') ?? '')); return Response.json({ notes: noteItems(list, user), added: list.added }); }
         case 'list': return Response.json({ notes: noteItems(await listNotes(post.id), user) });
         case 'return': await returnPost(post, user, text); return Response.json({ ok: true });
         case 'resolve': case 'reopen': return Response.json({ notes: noteItems(await resolveNote(post, id, form.get('action') === 'resolve'), user) });

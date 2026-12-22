@@ -17,7 +17,7 @@ const findNote = (id: number): Promise<Note | undefined> => get<Note>('SELECT * 
 export const teamOf = async (post: Post): Promise<User[]> => (await listUsers()).filter((user) => canEdit(user, post));
 
 /** Adds a remark and writes to those it concerns: people mentioned by login, and the author of the remark it answers. */
-export async function addNote(post: Post, user: User, text: string, parent: number | null = null, others: number[] = [], quote = ''): Promise<Note[]> {
+export async function addNote(post: Post, user: User, text: string, parent: number | null = null, others: number[] = [], quote = ''): Promise<Note[] & { added: number }> {
   const content = text.trim().slice(0, 4000);
   if (!content) throw new Error('Napisz treść uwagi.');
   const above = parent ? await findNote(parent) : undefined;
@@ -28,14 +28,15 @@ export async function addNote(post: Post, user: User, text: string, parent: numb
   const mentioned = team.filter((person) => logins.has(person.login.toLowerCase()));
   const everyone = new Set([...mentioned.map((person) => person.id), ...(above?.user_id ? [above.user_id] : []), ...others]);
   everyone.delete(user.id);
-  await insert('editorial_notes', { post_id: post.id, parent_id: root, user_id: user.id, content, mentions: `,${[...everyone].join(',')},`, quote: root ? null : quote.replace(/\s+/g, ' ').trim().slice(0, 500) || null, created_at: now() });
+  const added = await insert('editorial_notes', { post_id: post.id, parent_id: root, user_id: user.id, content, mentions: `,${[...everyone].join(',')},`, quote: root ? null : quote.replace(/\s+/g, ' ').trim().slice(0, 500) || null, created_at: now() });
   if (root) await update('editorial_notes', root, { resolved_at: null });
   const say = (source: string, values?: Record<string, string>, person?: User): string => t(source, values, person?.language || mainLanguage());
   for (const person of team.filter((item) => everyone.has(item.id))) {
     const url = siteUrl(`/admin/content/${post.type}/${post.id}`);
     sendMail({ to: person.email, subject: say('Uwaga do treści: {title}', { title: post.title }, person), html: `<p>${escapeHtml(say('{author} pisze:', { author: user.name }, person))}</p>${quote && !root ? `<blockquote>${escapeHtml(quote.slice(0, 500))}</blockquote>` : ''}<p>${escapeHtml(content).replace(/\n/g, '<br>')}</p><p><a href="${url}">${url}</a></p>` }).catch((error) => console.error('[mail]', error.message));
   }
-  return listNotes(post.id);
+  // The new one is named, because several windows of the same person may add at once.
+  return Object.assign(await listNotes(post.id), { added });
 }
 /** Changes whenever a remark comes, goes, or is settled, so that browsers know when to ask for the list. */
 export const notesMark = async (postId: number): Promise<string> => Object.values((await get("SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS last, COUNT(resolved_at) AS done FROM {editorial_notes} WHERE post_id = ?", postId))!).join('.');

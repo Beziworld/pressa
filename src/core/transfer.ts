@@ -1,3 +1,5 @@
+import { keepNotes } from './merge.ts';
+import { findPost } from './posts.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -172,7 +174,7 @@ export async function importContent(archive: Buffer, actor: number, replace = fa
         const names = contentType(post.type)!.taxonomies;
         const links = await Promise.all(post.terms.map((uuid) => trail.known.get(`term:${uuid}`)).filter((term) => term !== undefined).map((term) => get<Term>('SELECT * FROM {terms} WHERE id = ?', term)));
         await savePost({
-          status: post.status, language: post.language, author_id: (await idOf('user', post.author)) ?? undefined, title: post.title, slug: post.slug, content: relocate(await blocks(post.content, (fields, values) => unpack(fields, values, {}, trail))), excerpt: post.excerpt, parent_id: post.parent ? await idOf('post', { $post: post.parent }, trail) : null, position: post.position,
+          status: post.status, language: post.language, author_id: (await idOf('user', post.author)) ?? undefined, title: post.title, slug: post.slug, content: keepNotes(relocate(await blocks(post.content, (fields, values) => unpack(fields, values, {}, trail))), (await findPost(id))?.content ?? ''), excerpt: post.excerpt, parent_id: post.parent ? await idOf('post', { $post: post.parent }, trail) : null, position: post.position,
           featured_id: await idOf('media', post.featured, trail), comments_open: post.comments_open, sticky: post.sticky, password: post.password, template: post.template, published_at: post.published_at,
           meta: JSON.parse(relocate(JSON.stringify(await unpack(await entryFields(post.type, id, post.template ?? ''), post.meta, await meta(id), trail)))),
           terms: Object.fromEntries(names.map((name) => [name, links.filter((term) => term?.taxonomy === name).map((term) => term!.id)])),
