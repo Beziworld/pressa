@@ -261,33 +261,38 @@ const CHANGES = {
     if (Number.isInteger(days)) await connection.run(named("INSERT INTO {options} (name, value) VALUES ('mail_log_days', ?)"), [JSON.stringify(days)]);
   },
   /** Search settings and redirects used to belong to plugins; what an owner had switched off stays off. */
-  seo: async (connection: Driver): Promise<void> => {
-    const read = async (name: string): Promise<any> => json(((await connection.query(named('SELECT value FROM {options} WHERE name = ?'), [name]))[0] as Row | undefined)?.value, undefined);
-    const active: string[] | undefined = await read('active_plugins');
-    // The list of plugins is cleaned last, so a repeated run knows whether the work is done.
-    if (!active?.some((slug) => slug === 'seo' || slug === 'redirects') && !(await read('plugin_seo')) && !(await read('plugin_redirects'))) {
-      if (active && !(await read('seo'))) await connection.run(named("INSERT INTO {options} (name, value) VALUES ('seo', ?)"), [JSON.stringify({ enabled: false, log_missing: false })]);
+  seo: (connection: Driver): Promise<void> => connection.transaction(async () => {
+    const lock = connection.dialect === 'sqlite' ? '' : ' FOR UPDATE';
+    const read = async (name: string, suffix = ''): Promise<any> => json(((await connection.query(named(`SELECT value FROM {options} WHERE name = ?${suffix}`), [name]))[0] as Row | undefined)?.value, undefined);
+    // The first read takes the lock, so of two processes that start together the second one sees finished work.
+    const active: string[] | undefined = await read('active_plugins', lock);
+    if (!active) return;
+    const [redirects, seo] = [await read('plugin_redirects'), await read('plugin_seo')];
+    if (!active.some((slug) => slug === 'seo' || slug === 'redirects') && !seo && !redirects) {
+      if (!(await read('seo'))) await connection.run(named("INSERT INTO {options} (name, value) VALUES ('seo', ?)"), [JSON.stringify({ enabled: false, log_missing: false })]);
       return;
     }
-    if (!active) return;
-    const move = async (): Promise<void> => {
-      const { rules = [], log } = (await read('plugin_redirects')) ?? {};
-      if (active.includes('redirects')) for (const rule of rules as { from?: string; to?: string; code?: string }[]) {
-        const source = `/${String(rule.from ?? '').trim().replace(/^https?:\/\/[^/]+/i, '').replace(/[?#].*$/, '').replace(/^\/+|\/+$/g, '')}`.slice(0, 190);
-        // The first matching rule used to win, so one behind a wider rule never had any effect.
-        const shadowed = (rules as { from?: string }[]).slice(0, (rules as unknown[]).indexOf(rule)).some((other) => { const wide = String(other.from ?? '').trim(); const base = `/${wide.replace(/\*$/, '').replace(/^\/+|\/+$/g, '')}`; return wide.endsWith('*') && (base === '/' || source === base || source.startsWith(`${base}/`)); });
-        if (shadowed || !rule.to || (await connection.query(named('SELECT 1 AS found FROM {redirects} WHERE source = ?'), [source])).length) continue;
-        await connection.run(named('INSERT INTO {redirects} (source, target, code, created_at) VALUES (?, ?, ?, ?)'), [source, rule.to.slice(0, 480), rule.code === '302' ? 302 : 301, now()]);
-      }
-      const settings = { ...(await read('plugin_seo')), enabled: active.includes('seo'), log_missing: active.includes('redirects') && log !== false };
-      await connection.run(named("DELETE FROM {options} WHERE name IN ('seo', 'plugin_seo', 'plugin_redirects')"), []);
-      await connection.run(named("INSERT INTO {options} (name, value) VALUES ('seo', ?)"), [JSON.stringify(settings)]);
-      await connection.run(named("UPDATE {options} SET value = ? WHERE name = 'active_plugins'"), [JSON.stringify(active.filter((slug) => slug !== 'seo' && slug !== 'redirects'))]);
-      await connection.run(named("DELETE FROM {plugin_records} WHERE plugin = 'redirects'"), []);
-    };
-    // The definitions of tables are in place by now, so this part is atomic on MySQL as well.
-    await connection.transaction(move);
-  },
+    const { rules = [], log } = redirects ?? {};
+    const clean = (address: unknown): string => `/${String(address ?? '').trim().replace(/^https?:\/\/[^/]+/i, '').replace(/[?#].*$/, '').replace(/^\/+|\/+$/g, '')}`;
+    const list = (rules as { from?: string; to?: string; code?: string }[]).map((rule) => ({ source: clean(rule.from), to: rule.to ?? '', code: rule.code === '302' ? 302 : 301 }));
+    if (active.includes('redirects')) for (const [index, { source, to, code }] of list.entries()) {
+      // The first matching rule used to win, unless it led back to the same address, so a rule behind a wider one had no effect.
+      const shadowed = list.slice(0, index).some((other) => {
+        if (!other.source.endsWith('*')) return other.source === source;
+        const base = clean(other.source.slice(0, -1));
+        const path = clean(source.replace(/\*$/, ''));
+        return (base === '/' || path === base || path.startsWith(`${base}/`)) && !!other.to && clean(other.to.replace('*', path.slice(base.length).replace(/^\//, ''))) !== path;
+      });
+      const stored = source.slice(0, 190);
+      if (shadowed || !to || (await connection.query(named('SELECT 1 AS found FROM {redirects} WHERE source = ?'), [stored])).length) continue;
+      await connection.run(named('INSERT INTO {redirects} (source, target, code, created_at) VALUES (?, ?, ?, ?)'), [stored, to.slice(0, 480), code, now()]);
+    }
+    const settings = { ...seo, enabled: active.includes('seo'), log_missing: active.includes('redirects') && log !== false };
+    await connection.run(named("DELETE FROM {options} WHERE name IN ('seo', 'plugin_seo', 'plugin_redirects')"), []);
+    await connection.run(named("INSERT INTO {options} (name, value) VALUES ('seo', ?)"), [JSON.stringify(settings)]);
+    await connection.run(named("UPDATE {options} SET value = ? WHERE name = 'active_plugins'"), [JSON.stringify(active.filter((slug) => slug !== 'seo' && slug !== 'redirects'))]);
+    await connection.run(named("DELETE FROM {plugin_records} WHERE plugin = 'redirects'"), []);
+  }),
 };
 
 /** `{posts}` in a statement becomes the prefixed table name. */
@@ -332,3 +337,5 @@ export const json = <T>(value: unknown, fallback: T): T => {
   }
 };
 export const now = (): string => new Date().toISOString();
+/** Keeps a row for the current transaction, so that others wait before they read and change it. SQLite runs transactions one by one anyway. */
+export const lockRow = async (table: string, id: number): Promise<void> => { if ((await dialect()) !== 'sqlite') await get(`SELECT id FROM {${table}} WHERE id = ? FOR UPDATE`, id); };

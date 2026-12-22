@@ -1,10 +1,10 @@
 import { all, count, get, insert, run, transaction } from '../db.ts';
-import { mainLanguage, splitPath, withLanguage } from '../i18n.ts';
+import { mainLanguage, siteLanguages, splitPath, withLanguage } from '../i18n.ts';
 import { option, siteAddress } from '../options.ts';
 import { findPost, permalink, type Post } from '../posts.ts';
 import { resolve } from '../query.ts';
-import { findRedirect } from '../redirects.ts';
-import { contentTypes } from '../types.ts';
+import { findRedirect, ownPath } from '../redirects.ts';
+import { contentType, contentTypes } from '../types.ts';
 import { canEdit } from '../access.ts';
 import type { User } from '../users.ts';
 import { plain } from '../util.ts';
@@ -19,13 +19,18 @@ async function follow(address: string, hops = 0): Promise<{ id: number | null; b
   const url = new URL(address, siteAddress());
   // Rules come first, as they do for visitors.
   const rule = /^\/(uploads|admin|api|pressa)(\/|$)/.test(url.pathname) ? null : await findRedirect(url.pathname);
-  if (rule) return rule.rule.code === 410 || hops > 4 ? { id: null, broken: true } : rule.location.startsWith('/') ? follow(rule.location, hops + 1) : { id: null, broken: false };
+  if (rule) {
+    if (rule.rule.code === 410 || hops > 9) return { id: null, broken: true };
+    const inside = ownPath(rule.location, url.pathname);
+    return inside === null ? { id: null, broken: false } : follow(inside === '/' ? '/' : `${encodeURI(inside)}/`, hops + 1);
+  }
   if (/^\/(uploads|admin|api|pressa|feed|sitemap\.xml|robots\.txt|llms\.txt)(\/|$)/.test(url.pathname)) return { id: null, broken: url.pathname.startsWith('/uploads/') && !(await get('SELECT 1 AS found FROM {media} WHERE file = ?', decodeURIComponent(url.pathname.slice(9)))) };
   return withLanguage(splitPath(url.pathname).language, true, async () => {
     const query = await resolve(url);
+    // Visitors go to the proper address first, and a rule may wait for them there.
+    if (query.redirect && hops < 10) return follow(query.redirect, hops + 1);
     if (query.post) return { id: query.post.id, broken: false };
-    if (LISTS.includes(query.kind)) return { id: null, broken: false };
-    return query.redirect && hops < 5 ? follow(query.redirect, hops + 1) : { id: null, broken: true };
+    return { id: null, broken: !LISTS.includes(query.kind) };
   });
 }
 export async function indexLinks(post: Post): Promise<void> {
@@ -107,6 +112,6 @@ export async function phraseUsers(phrase: string, id: number, user?: User): Prom
   const phrases = await all("SELECT post_id, value FROM {post_meta} WHERE name = 'seo_focus' AND post_id != ?", id);
   const same = phrases.filter((row) => { try { return fold(String(JSON.parse(row.value)).trim()) === wanted; } catch { return false; } }).map((row) => row.post_id as number).slice(0, 500);
   if (!same.length) return [];
-  const rows = await all(`SELECT id, type, title, status, password, author_id FROM {posts} WHERE status != 'trash' AND id IN (${same.map(() => '?').join(', ')}) ORDER BY id`, ...same);
-  return rows.filter((row) => !user || (row.status === 'publish' && !row.password) || canEdit(user, row as Post)).map(({ id: other, type, title }) => ({ id: other, type, title }));
+  const rows = await all(`SELECT id, type, title, status, password, author_id, language FROM {posts} WHERE status != 'trash' AND id IN (${same.map(() => '?').join(', ')}) ORDER BY id`, ...same);
+  return rows.filter((row) => !user || (row.status === 'publish' && !row.password && !!contentType(row.type) && siteLanguages().includes(row.language || mainLanguage())) || canEdit(user, row as Post)).map(({ id: other, type, title }) => ({ id: other, type, title }));
 }

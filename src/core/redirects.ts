@@ -1,5 +1,5 @@
 import { all, count, get, insert, now, run, transaction, update } from './db.ts';
-import { option, setOption } from './options.ts';
+import { option, setOption, siteAddress } from './options.ts';
 import { safeUrl } from './util.ts';
 
 /** `auto` rules come from changed addresses of entries; people add the others. */
@@ -14,62 +14,105 @@ export const cleanPath = (address: string): string => {
   try { return `/${decodeURI(path)}`; } catch { return `/${path}`; }
 };
 
-const store = globalThis as unknown as { __pressaRedirects?: { version: string; exact: Map<string, Redirect>; wild: Redirect[] } };
+interface Rules { exact: Map<string, Redirect>; wild: Redirect[] }
+const arrange = (list: Redirect[]): Rules => ({
+  exact: new Map(list.filter((rule) => !rule.source.endsWith('*')).map((rule) => [rule.source.toLowerCase(), rule])),
+  wild: list.filter((rule) => rule.source.endsWith('*')).sort((a, b) => b.source.length - a.source.length),
+});
+const store = globalThis as unknown as { __pressaRedirects?: Rules & { version: string } };
 /** Rules are read again only after somebody has changed them, in this or in another process. */
-async function rules() {
+async function rules(): Promise<Rules> {
   const version = option('redirects_version', '');
   if (store.__pressaRedirects?.version === version) return store.__pressaRedirects;
-  const list = await all<Redirect>('SELECT * FROM {redirects}');
-  return (store.__pressaRedirects = { version, exact: new Map(list.filter((rule) => !rule.source.endsWith('*')).map((rule) => [rule.source.toLowerCase(), rule])), wild: list.filter((rule) => rule.source.endsWith('*')).sort((a, b) => b.source.length - a.source.length) });
+  const list = arrange(await all<Redirect>('SELECT * FROM {redirects}'));
+  store.__pressaRedirects = { version, ...list };
+  return list;
 }
 const changed = (): Promise<void> => setOption('redirects_version', `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);
 
+/** Address inside this site that a target seen from a path means, or null when it leads elsewhere. */
+export function ownPath(target: string, from = '/'): string | null {
+  const site = new URL(siteAddress());
+  const folder = site.pathname.replace(/\/$/, '');
+  if (target.startsWith('/') && !target.startsWith('//')) return cleanPath(target);
+  try {
+    const url = new URL(target, `${site.origin}${folder}${encodeURI(from)}`);
+    if (url.host !== site.host || (folder && url.pathname !== folder && !url.pathname.startsWith(`${folder}/`))) return null;
+    return cleanPath(url.pathname.slice(folder.length));
+  } catch { return null; }
+}
+
 export interface Answer { rule: Redirect; location: string }
-/** Where an address leads, or null. A rule that leads back to the same address is skipped, because it would never end. */
+/** The rule for a path: an exact one first, then the longest one with a star. A rule that leads back to the same path is passed over. */
+function match({ exact, wild }: Rules, path: string): Answer | null {
+  const low = path.toLowerCase();
+  const first = exact.get(low);
+  for (const rule of first ? [first, ...wild] : wild) {
+    const star = rule.source.endsWith('*');
+    const base = star ? cleanPath(rule.source.slice(0, -1)) : rule.source;
+    if (star && base !== '/' && low !== base.toLowerCase() && !low.startsWith(`${base.toLowerCase()}/`)) continue;
+    if (rule.code === 410) return { rule, location: '' };
+    const rest = star ? path.slice(base.length).replace(/^\//, '') : '';
+    const location = safeUrl(rule.target.replace('*', () => encodeURI(rest)));
+    if (location && ownPath(location, path)?.toLowerCase() !== low) return { rule, location };
+  }
+  return null;
+}
+/** Whether somebody who starts at a path would be sent around forever. */
+function endless(list: Rules, start: string): boolean {
+  const seen = new Set<string>();
+  for (let path: string | null = start; path !== null;) {
+    if (seen.has(path.toLowerCase()) || seen.size > 20) return true;
+    seen.add(path.toLowerCase());
+    const answer = match(list, path);
+    if (!answer?.location) return false;
+    path = ownPath(answer.location, path);
+  }
+  return false;
+}
+/** Where an address leads, or null. Rules that would never end do not work, however they came to be. */
 export async function findRedirect(pathname: string, search = ''): Promise<Answer | null> {
   const path = cleanPath(pathname);
-  const { exact, wild } = await rules();
-  if (!exact.size && !wild.length) return null;
-  const rule = exact.get(path.toLowerCase()) ?? wild.find((item) => { const base = cleanPath(item.source.slice(0, -1)); return base === '/' || path.toLowerCase() === base.toLowerCase() || path.toLowerCase().startsWith(`${base.toLowerCase()}/`); });
-  if (!rule) return null;
-  if (rule.code === 410) return { rule, location: '' };
-  const rest = rule.source.endsWith('*') ? path.slice(cleanPath(rule.source.slice(0, -1)).length).replace(/^\//, '') : '';
-  const target = safeUrl(rule.target.replace('*', () => encodeURI(rest)));
-  if (!target || (target.startsWith('/') && cleanPath(target).toLowerCase() === path.toLowerCase())) return null;
-  return { rule, location: target + (target.includes('?') ? '' : search) };
+  const list = await rules();
+  if (!list.exact.size && !list.wild.length) return null;
+  const answer = match(list, path);
+  if (!answer || !answer.location) return answer;
+  if (endless(list, path)) return null;
+  return { rule: answer.rule, location: answer.location + (answer.location.includes('?') ? '' : search) };
 }
 export const countRedirect = async (id: number): Promise<void> => { await run('UPDATE {redirects} SET hits = hits + 1, used_at = ? WHERE id = ?', now(), id); };
 
-/** Whether following the saved rules from a new target leads back to its source. */
-async function circles(source: string, target: string, id = 0): Promise<boolean> {
-  const list = (await all<Redirect>('SELECT * FROM {redirects} WHERE id != ?', id)).filter((rule) => rule.code !== 410);
-  const covers = (rule: string, path: string): boolean => { const base = cleanPath(rule.replace(/\*$/, '')).toLowerCase(); return rule.endsWith('*') ? base === '/' || path === base || path.startsWith(`${base}/`) : path === base; };
-  let address = target.replace('*', '');
-  for (let hop = 0; hop < 20 && address.startsWith('/'); hop++) {
-    const path = cleanPath(address).toLowerCase();
-    if (covers(source, path)) return true;
-    const next = list.find((rule) => !rule.source.endsWith('*') && covers(rule.source, path)) ?? list.filter((rule) => rule.source.endsWith('*')).sort((a, b) => b.source.length - a.source.length).find((rule) => covers(rule.source, path));
-    if (!next) return false;
-    address = next.target.replace('*', '');
-  }
-  return address.startsWith('/');
+/** Paths that show how a rule behaves. */
+const samples = (source: string): string[] => (source.endsWith('*') ? [cleanPath(source.slice(0, -1)), `${cleanPath(source.slice(0, -1)).replace(/\/$/, '')}/x`] : [source]);
+/** Refuses a set of rules in which something goes around that did not before. */
+function refuseCircles(before: Redirect[], after: Redirect[]): void {
+  const [old, next] = [arrange(before), arrange(after)];
+  if (after.some((rule) => samples(rule.source).some((path) => endless(next, path) && !endless(old, path)))) throw new Error('To przekierowanie zamknęłoby koło z innymi.');
 }
-export async function saveRedirect(input: { source: string; target: string; code?: number; auto?: boolean }, id?: number): Promise<number> {
+/** `loose` is for a whole set of rules, which is checked once at its end and may include the front page. */
+export async function saveRedirect(input: { source: string; target: string; code?: number; auto?: boolean }, id?: number, loose = false): Promise<number> {
   const code = Number(input.code ?? 301);
-  const wild = input.source.trim().endsWith('*');
-  const source = `${cleanPath(input.source.trim().replace(/\*$/, ''))}${wild ? (cleanPath(input.source.trim().replace(/\*$/, '')) === '/' ? '*' : '/*') : ''}`.slice(0, 190);
+  const given = input.source.trim();
+  const base = cleanPath(given.replace(/\*$/, ''));
+  const source = `${base}${given.endsWith('*') ? (base === '/' ? '*' : '/*') : ''}`.slice(0, 190);
   const target = code === 410 ? '' : safeUrl(input.target.trim());
   if (!(code in CODES)) throw new Error('Nieznany rodzaj przekierowania.');
-  if (source === '/*' || /^\/(admin|api|pressa|uploads)(\/|$)/.test(source)) throw new Error('Tego adresu nie można przekierować.');
-  if (code !== 410 && !target) throw new Error('Podaj nowy adres: /strona/ albo https://…');
-  if (code !== 410 && target.startsWith('/') && cleanPath(target) === source) throw new Error('Stary i nowy adres są takie same.');
-  if (await get('SELECT 1 AS found FROM {redirects} WHERE source = ? AND id != ?', source, id ?? 0)) throw new Error('Ten stary adres ma już przekierowanie.');
-  if (code !== 410 && (await circles(source, target, id))) throw new Error('To przekierowanie zamknęłoby koło z innymi.');
-  const values = { source, target: target.slice(0, 480), code, auto: input.auto ? 1 : 0 };
-  const saved = id ?? (await insert('redirects', { ...values, hits: 0, created_at: now() }));
-  if (id) await update('redirects', id, values);
-  await run('DELETE FROM {not_found} WHERE path = ?', source);
-  await changed();
+  const saved = await transaction(async () => {
+    const list = await all<Redirect>('SELECT * FROM {redirects}');
+    // The front page may be redirected only by a rule that has come from elsewhere.
+    const front = source === '/' && !!given && (loose || list.some((rule) => rule.id === id && rule.source === '/'));
+    if ((source === '/' && !front) || source === '/*' || /^\/(admin|api|pressa|uploads)(\/|$)/.test(source)) throw new Error('Tego adresu nie można przekierować.');
+    if (code !== 410 && !target) throw new Error('Podaj nowy adres: /strona/ albo https://…');
+    if (code !== 410 && ownPath(target, source)?.toLowerCase() === source.toLowerCase()) throw new Error('Stary i nowy adres są takie same.');
+    if (list.some((rule) => rule.id !== id && rule.source.toLowerCase() === source.toLowerCase())) throw new Error('Ten stary adres ma już przekierowanie.');
+    const values = { source, target: target.slice(0, 480), code, auto: input.auto ? 1 : 0 };
+    if (!loose) refuseCircles(list, [...list.filter((rule) => rule.id !== id), { ...values, id: 0, hits: 0, used_at: null, created_at: '' }]);
+    const number = id ?? (await insert('redirects', { ...values, hits: 0, created_at: now() }));
+    if (id) await update('redirects', id, values);
+    await run('DELETE FROM {not_found} WHERE path = ?', source);
+    return number;
+  });
+  if (!loose) await changed();
   return saved;
 }
 export async function deleteRedirects(ids: number[]): Promise<void> {
@@ -90,9 +133,10 @@ export async function replaceRedirects(list: { source: string; target: string; c
     for (const rule of list) {
       const old = before.get(rule.source);
       if (old?.auto) await run('DELETE FROM {redirects} WHERE id = ?', old.id);
-      const id = await saveRedirect(rule);
+      const id = await saveRedirect(rule, undefined, true);
       if (old) await update('redirects', id, { hits: old.hits, used_at: old.used_at });
     }
+    refuseCircles([...before.values()], await all<Redirect>('SELECT * FROM {redirects}'));
   });
   await changed();
 }

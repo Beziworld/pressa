@@ -20,7 +20,7 @@ it('brings a site of the first release up to date', async () => {
   option('active_plugins', ['fields', 'seo', 'smtp', 'redirects']);
   option('plugin_seo', { separator: '|', home_title: 'Home' });
   option('plugin_smtp', { host: 'mail', keep_days: 45 });
-  option('plugin_redirects', { rules: [{ from: '/old/', to: '/new/', code: '301' }, { from: '/shop/*', to: '/offer/*', code: '302' }, { from: '/shop/shoes', to: '/never/', code: '301' }, { from: '/old', to: '/second/', code: '301' }], log: false });
+  option('plugin_redirects', { rules: [{ from: '/old/', to: '/new/', code: '301' }, { from: '/shop/*', to: '/offer/*', code: '302' }, { from: '/shop/shoes', to: '/never/', code: '301' }, { from: '/old', to: '/second/', code: '301' }, { from: 'https://old.example/news/*', to: '/news/', code: '301' }, { from: '/news', to: '/landing/', code: '301' }], log: false });
   old.prepare("INSERT INTO m_posts (type, status, title, slug, content, excerpt, created_at, updated_at) VALUES ('post', 'publish', 'A', 'a', '', '', 'x', 'x'), ('post', 'publish', 'B', 'b', '', '', 'x', 'x')").run();
   const record = old.prepare("INSERT INTO m_plugin_records (plugin, kind, data, created_at) VALUES ('smtp', 'mail', ?, '2026-01-01')");
   record.run(JSON.stringify({ to: 'a@example.com', subject: 'Good', ok: true }));
@@ -35,10 +35,10 @@ it('brings a site of the first release up to date', async () => {
   expect(await value('seo')).toEqual({ separator: '|', home_title: 'Home', enabled: true, log_missing: false });
   expect(await value('active_plugins')).toEqual(['fields', 'smtp']);
   expect(await value('plugin_redirects')).toBeUndefined();
-  expect(await all('SELECT source, target, code FROM {redirects} ORDER BY id')).toEqual([{ source: '/old', target: '/new/', code: 301 }, { source: '/shop/*', target: '/offer/*', code: 302 }]);
+  expect(await all('SELECT source, target, code FROM {redirects} ORDER BY id')).toEqual([{ source: '/old', target: '/new/', code: 301 }, { source: '/shop/*', target: '/offer/*', code: 302 }, { source: '/news/*', target: '/news/', code: 301 }, { source: '/news', target: '/landing/', code: 301 }]);
   expect(await all('SELECT published_at FROM {posts}')).toEqual([{ published_at: 'x' }, { published_at: 'x' }]);
   expect((await get('SELECT MAX(version) AS version FROM {schema_version}'))!.version).toBe(schema('sqlite').length);
   await closeDb();
   await configure({ driver: 'sqlite', file, prefix: 'm_' });
-  expect(await all('SELECT id FROM {redirects}')).toHaveLength(2);
+  expect(await all('SELECT id FROM {redirects}')).toHaveLength(4);
 });

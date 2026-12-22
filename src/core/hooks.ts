@@ -16,7 +16,8 @@ export interface PageContext { url: URL; query: SiteQuery }
 export interface Actions {
   /** Plugins and the theme have started; runs once in a process and after a change of theme. */
   'site.ready': [];
-  'post.saved': [post: Post, previous: Post | null];
+  /** `address` is where a published entry was before this save. */
+  'post.saved': [post: Post, previous: Post | null, address?: string];
   'post.published': [post: Post];
   /** The entry as it was before it went to the trash. */
   'post.trashed': [post: Post];

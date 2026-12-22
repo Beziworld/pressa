@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { suggestMeta } from '../src/core/ai.ts';
 import { renderBlocks } from '../src/core/blocks.ts';
 import { compareConfig, exportConfig, importConfig } from '../src/core/config.ts';
-import { get, run } from '../src/core/db.ts';
+import { get, insert, run } from '../src/core/db.ts';
+import { holdActions } from '../src/core/hooks.ts';
 import { encrypt, setOption } from '../src/core/options.ts';
 import { guardNetwork } from '../src/core/permissions.ts';
 import { formFiles, parseForm } from '../src/core/util.ts';
 import { field, permalink, publishDue, savePost, saveTerm, trashPost, type Post } from '../src/core/posts.ts';
 import { resolve } from '../src/core/query.ts';
-import { cleanPath, findRedirect, listMissing, listRedirects, noteMissing, saveRedirect } from '../src/core/redirects.ts';
+import { cleanPath, findRedirect, listMissing, listRedirects, noteMissing, replaceRedirects, saveRedirect } from '../src/core/redirects.ts';
 import { headHtml } from '../src/core/render.ts';
 import { startSeo } from '../src/core/seo/index.ts';
 import { analyse, gradeOf, titleWidth, type Subject } from '../src/core/seo/analysis.ts';
@@ -125,7 +126,7 @@ describe('redirects', () => {
     expect(await target('/sklep/buty/zima')).toBe('/oferta/buty/zima');
     expect(await target('/sklepik/')).toBeUndefined();
     expect((await findRedirect('/znik%C5%82o/'))?.rule.code).toBe(410);
-    for (const bad of [{ source: '/*', target: '/a/' }, { source: '/admin/x', target: '/a/' }, { source: '/a', target: '/a/' }, { source: '/b', target: 'javascript:x()' }, { source: '/stary', target: '/c/' }, { source: '/d', target: '/e/', code: 200 }]) await expect(saveRedirect(bad), JSON.stringify(bad)).rejects.toThrow();
+    for (const bad of [{ source: '/*', target: '/a/' }, { source: '/', target: '/a/' }, { source: ' ', target: '', code: 410 }, { source: '/admin/x', target: '/a/' }, { source: '/a', target: '/a/' }, { source: '/b', target: 'javascript:x()' }, { source: '/stary', target: '/c/' }, { source: '/d', target: '/e/', code: 200 }]) await expect(saveRedirect(bad), JSON.stringify(bad)).rejects.toThrow();
   });
   it('come from changed addresses without chains and circles', async () => {
     const parent = await entry({ type: 'page', title: 'Jeden' });
@@ -225,21 +226,58 @@ describe('after the review', () => {
     expect(await incoming(goal.id)).toBe(1);
     expect((await brokenLinks()).map((item) => item.url)).toEqual(['/donikad/', '/koniec/']);
   });
+  it('finds circles through stars, the domain and queries, and never follows one', async () => {
+    await saveRedirect({ source: '/old/*', target: '/new/*' });
+    await expect(saveRedirect({ source: '/new/shoes', target: '/old/shoes' })).rejects.toThrow();
+    await expect(saveRedirect({ source: '/abs', target: 'https://example.com/abs' })).rejects.toThrow();
+    await expect(saveRedirect({ source: '/test', target: '?page=2' })).rejects.toThrow();
+    await saveRedirect({ source: '/new/gone', target: '', code: 410 });
+    await saveRedirect({ source: '/start', target: '/old/gone' });
+    expect((await findRedirect('/old/a/b'))?.location).toBe('/new/a/b');
+    // A set that reached the database another way must not send anybody around.
+    for (const [source, target] of [['/x', '/y/'], ['/y', 'https://example.com/x/'], ['/z', '/x/']]) await insert('redirects', { source, target, code: 301, auto: 0, hits: 0, created_at: '' });
+    await setOption('redirects_version', 'test');
+    for (const path of ['/x/', '/y/', '/z/']) expect(await findRedirect(path)).toBeNull();
+  });
+  it('keeps a rule for the front page that came with settings from files', async () => {
+    await replaceRedirects([{ source: '/', target: '/start/', code: 302 }, { source: '/c', target: '/d/', code: 301 }]);
+    expect((await findRedirect('/'))?.location).toBe('/start/');
+    await expect(replaceRedirects([{ source: '/c', target: '/d/', code: 301 }, { source: '/d', target: '/c/', code: 301 }])).rejects.toThrow();
+    expect(await listRedirects()).toMatchObject({ total: 2 });
+  });
+  it('tells links to this site by its full address from links elsewhere', async () => {
+    await saveRedirect({ source: '/r1', target: 'https://example.com/nothing/' });
+    await saveRedirect({ source: '/r2', target: 'https://other.example/' });
+    await entry({ title: 'Z linkami', content: '<p><a href="/r1/">a</a><a href="/r2/">b</a></p>' });
+    expect((await brokenLinks()).map((item) => item.url)).toEqual(['/r1/']);
+  });
+  it('gives every deferred save its own former address', async () => {
+    const post = await entry({ title: 'Raz' });
+    await holdActions(async () => { await entry({ slug: 'dwa' }, post.id); await entry({ slug: 'trzy' }, post.id); });
+    expect((await findRedirect('/raz/'))?.location).toBe('/trzy/');
+    expect((await findRedirect('/dwa/'))?.location).toBe('/trzy/');
+  });
   it('announces an entry published by the schedule, past the network guard', async () => {
-    guardNetwork();
     await setOption('seo', { indexnow: true });
     const sent = vi.fn(async (_: unknown, init?: RequestInit) => { bodies.push(JSON.parse(String(init?.body)).urlList); return new Response(); });
     const bodies: string[][] = [];
     const store = globalThis as any;
-    const original = store.__pressaFetch;
-    vi.stubGlobal('fetch', sent);
+    const before = [globalThis.fetch, store.__pressaFetch];
+    [globalThis.fetch, store.__pressaFetch] = [sent as unknown as typeof fetch, undefined];
+    // The guard wraps the stub, so a listener with a wrong owner would be stopped before it.
+    guardNetwork();
+    expect(globalThis.fetch).not.toBe(sent);
     const post = await entry({ title: 'Potem', published_at: '2099-01-01T00:00:00.000Z' });
     expect(post.status).toBe('future');
+    await saveRedirect({ source: '/potem', target: '', code: 410 });
     await run("UPDATE {posts} SET published_at = '2020-01-01T00:00:00.000Z'");
     await publishDue();
-    await vi.waitFor(() => expect(bodies).toEqual([['https://example.com/potem/']]));
-    vi.unstubAllGlobals();
-    store.__pressaFetch = original;
+    try {
+      await vi.waitFor(() => expect(bodies).toEqual([['https://example.com/potem/']]));
+    } finally {
+      [globalThis.fetch, store.__pressaFetch] = before;
+    }
+    expect(await findRedirect('/potem/')).toBeNull();
   });
   it('reads settings written by an earlier version', async () => { const { settings } = await exportConfig(); expect(await compareConfig({ settings: { ...settings, ai_provider: '', ai_url: '', ai_model: '' } })).toEqual([]); });
   it('takes numbered names from hostings that take forms apart', () => {

@@ -3,7 +3,7 @@ import { all, json, now, run } from '../db.ts';
 import { addAction } from '../hooks.ts';
 import { mainLanguage, withLanguage } from '../i18n.ts';
 import { isTest, option, setOption, siteAddress } from '../options.ts';
-import { addressBefore, field, meta, permalink, setMeta, type Post } from '../posts.ts';
+import { field, meta, permalink, setMeta, type Post } from '../posts.ts';
 import { followMoves, freeAddress } from '../redirects.ts';
 import { isHidden } from '../render.ts';
 import { contentType, contentTypes } from '../types.ts';
@@ -71,15 +71,14 @@ const store = globalThis as unknown as { __pressaSeo?: boolean };
 export function startSeo(): void {
   if (store.__pressaSeo) return;
   store.__pressaSeo = true;
-  addAction('post.saved', async (post, previous) => {
-    if (previous && seoSettings().auto_redirects) await moved(post, previous, addressBefore(post.id));
-    if (post.status === 'publish' && previous?.status !== 'publish') await freeAddress(await permalink(post));
+  addAction('post.saved', async (post, previous, address) => {
+    if (previous && seoSettings().auto_redirects) await moved(post, previous, address);
     await indexLinks(post);
     await rate(post);
     // A first publication is announced by its own event, which also comes from the schedule.
     if (previous?.status === 'publish') submit(isLive(post) ? post : previous);
   }, 5, 'core');
-  addAction('post.published', async (post) => { await indexLinks(post); submit(post); }, 5, 'core');
+  addAction('post.published', async (post) => { await freeAddress(await permalink(post)); await indexLinks(post); submit(post); }, 5, 'core');
   addAction('post.trashed', async (post) => { await run('DELETE FROM {links} WHERE post_id = ?', post.id); }, 5, 'core');
 }
 

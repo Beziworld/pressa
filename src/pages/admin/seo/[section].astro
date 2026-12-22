@@ -5,7 +5,7 @@ import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { canEdit } from '@/core/access';
 import { isReady, suggestMeta } from '@/core/ai';
-import { all } from '@/core/db';
+import { all, lockRow, transaction } from '@/core/db';
 import { readFields } from '@/core/fields';
 import { mainLanguage, t } from '@/core/i18n';
 import { isTest, option, setOption } from '@/core/options';
@@ -40,17 +40,20 @@ const { response, notice, values } = await handle(Astro, {
     for (const [id, row] of Object.entries((input.rows ?? {}) as Record<string, Record<string, string>>)) {
       const post = await findPost(Number(id.slice(1)));
       if (!post || !canEdit(user, post)) continue;
-      const before = await meta(post.id);
       const clean = (value: unknown): string => String(value ?? '').replace(/\r\n/g, '\n').trim().slice(0, 1000);
       // Only what was changed on this screen is saved, so work done meanwhile by somebody else stays.
       const changes = Object.fromEntries(['seo_focus', 'seo_title', 'seo_description'].filter((name) => clean(row[name]) !== clean(row[`${name}_before`])).map((name) => [name, clean(row[name])]));
       if (!Object.keys(changes).length) continue;
-      if (Object.keys(changes).some((name) => clean(before[name]) !== clean(row[`${name}_before`]))) { conflicts.push(post.title); continue; }
-      const next = { seo_focus: clean(before.seo_focus), ...changes };
-      for (const [name, value] of Object.entries(changes)) await setMeta(post.id, name, value);
-      const result = await analysePost(post);
-      await setMeta(post.id, '_seo_score', next.seo_focus ? result.seoScore : 0);
-      saved++;
+      const done = await transaction(async () => {
+        await lockRow('posts', post.id);
+        const before = await meta(post.id);
+        if (Object.keys(changes).some((name) => clean(before[name]) !== clean(row[`${name}_before`]))) return false;
+        for (const [name, value] of Object.entries(changes)) await setMeta(post.id, name, value);
+        const result = await analysePost(post);
+        await setMeta(post.id, '_seo_score', { seo_focus: clean(before.seo_focus), ...changes }.seo_focus ? result.seoScore : 0);
+        return true;
+      });
+      if (done) saved++; else conflicts.push(post.title);
     }
     if (saved) await setOption('seo_edited', new Date().toISOString());
     return { text: `${t('Zapisane treści: {saved}.', { saved })}${conflicts.length ? ` ${t('Pominięte, bo ktoś zmienił je w międzyczasie: {list}.', { list: conflicts.join(', ') })}` : ''}` };
@@ -116,7 +119,7 @@ const gone = section === 'redirects' ? (await Promise.all((await all<Post>("SELE
 const covered = new Set(section === 'redirects' && gone.length ? (await all(`SELECT source FROM {redirects} WHERE source IN (${gone.map(() => '?').join(', ')})`, ...gone.map((item) => item.path))).map((row) => String(row.source)) : []);
 const KINDS: Record<string, string> = { 301: t('Stałe (301)'), 302: t('Tymczasowe (302)'), 307: t('Tymczasowe z zachowaniem metody (307)'), 410: t('Treść usunięta na stałe (410)') };
 const uncovered = gone.filter((item) => !covered.has(item.path)).slice(0, 10);
-const unrated = section === 'overview' ? await rated.filter((row) => row.reading === null).length : 0;
+const unrated = section === 'overview' ? rated.filter((row) => row.reading === null).length : 0;
 ---
 <Layout title="SEO" notice={notice}>
   <nav class="tabs" aria-label={t('Sekcje SEO')} style="margin-bottom:16px">{Object.entries(TABS).map(([name, label]) => <a href={`/admin/seo/${name}`} aria-current={name === section ? 'page' : undefined}>{label}</a>)}</nav>
