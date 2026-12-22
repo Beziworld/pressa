@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -228,6 +228,14 @@ export function schema(dialect: Dialect): Step[][] {
       table('shop_cases', [`id ${id}`, `order_id ${ref} NOT NULL`, `kind ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `data ${long} NOT NULL`, `stocked ${ref} NOT NULL`, `sent_at ${date} NULL`, `created_at ${date} NOT NULL`, `updated_at ${date} NOT NULL`, foreign('order_id', 'shop_orders', 'CASCADE')]),
       index('shop_cases_order', 'shop_cases', 'order_id'),
       index('shop_cases_status', 'shop_cases', 'status, sent_at'),
+    ],
+    [
+      table('shop_series', [`name ${mysql ? 'VARCHAR(80)' : 'TEXT'} NOT NULL PRIMARY KEY`, `last ${ref} NOT NULL`]),
+      // The law keeps these longer than orders, so they stay when an order goes. `xml` is exactly what KSeF gets.
+      table('shop_invoices', [`id ${id}`, `order_id ${ref} NULL`, `parent_id ${ref} NULL`, `kind ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `number ${mysql ? 'VARCHAR(80)' : 'TEXT'} NOT NULL UNIQUE`, `make_key ${mysql ? 'VARCHAR(80)' : 'TEXT'} NOT NULL UNIQUE`, `issued_on ${date} NOT NULL`, `total ${ref} NOT NULL`, `data ${long} NOT NULL`, `xml ${long} NULL`, `hash ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL`, `ksef_env ${mysql ? 'VARCHAR(10)' : 'TEXT'} NOT NULL`, `ksef_status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `ksef_number ${mysql ? 'VARCHAR(60)' : 'TEXT'} NOT NULL`, `ksef_session ${mysql ? 'VARCHAR(60)' : 'TEXT'} NOT NULL`, `ksef_reference ${mysql ? 'VARCHAR(60)' : 'TEXT'} NOT NULL`, `ksef_error ${long} NOT NULL`, `ksef_tries ${ref} NOT NULL`, `ksef_next ${date} NULL`, `upo ${long} NULL`, `mailed_at ${date} NULL`, `user_id ${ref} NULL`, `created_at ${date} NOT NULL`, foreign('order_id', 'shop_orders', 'SET NULL'), foreign('user_id', 'users', 'SET NULL')]),
+      index('shop_invoices_order', 'shop_invoices', 'order_id'),
+      index('shop_invoices_day', 'shop_invoices', 'issued_on'),
+      index('shop_invoices_ksef', 'shop_invoices', 'ksef_status, ksef_next'),
     ],
   ];
 }

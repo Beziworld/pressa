@@ -9,9 +9,11 @@ import { option } from '@/core/options';
 import type { Plugin, RequestContext } from '@/core/plugins';
 import { findPost, permalink, savePost, type Post } from '@/core/posts';
 import { contentHtml, siteUrl } from '@/core/render';
+import { can } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import { addScreens } from './admin';
+import { addInvoiceScreen, invoiceSheet } from './admin-invoices';
 import { changeCart, MOST, openCart, pruneCarts, putInto } from './cart';
 import { offerOf, syncProduct, trackPrices, TYPE, type Item } from './catalog';
 import { isNip, toCents } from './money';
@@ -19,6 +21,8 @@ import { CodeGone, announceOrder, announceStatus, findOrder, linesOf, orderByTok
 import { draftCase, sendCase, WANTS, watchCases, type CaseKind } from './cases';
 import { cleanCode, quoteCart } from './discounts';
 import { gatewayOf } from './gateways';
+import { findInvoice, issueFor, mayOpen } from './invoices';
+import { receiptOf, signIn, workKsef } from './ksef';
 import { expireUnpaid, onlinePayments, refreshPayments, settle, startPayment } from './payments';
 import { cardHtml, cartHtml, checkoutHtml, countriesOf, extraFields, caseLink, caseOfLink, filesOf, granted, grantFor, listHtml, pageOf, productHtml, withdrawHtml } from './pages';
 import css from './shop.css?raw';
@@ -27,9 +31,9 @@ const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const RATE = labels({ 23: '23%', 8: '8%', 5: '5%', 0: '0%', zw: 'Zwolniony z VAT' });
 
 export default {
-  slug: 'shop', name: 'Sklep', version: '1.2.0', author: 'Beziworld Custom Development',
+  slug: 'shop', name: 'Sklep', version: '1.3.0', author: 'Beziworld Custom Development',
   description: 'Produkty z wariantami i stanami, koszyk, kasa na jednej stronie i zamówienia. Ostatniej sztuki nikt nie kupi dwa razy.',
-  needs: { mail: true, schedule: true, network: ['api.stripe.com', 'secure.payu.com', 'secure.snd.payu.com', 'secure.przelewy24.pl', 'sandbox.przelewy24.pl'] },
+  needs: { mail: true, schedule: true, network: ['api.stripe.com', 'secure.payu.com', 'secure.snd.payu.com', 'secure.przelewy24.pl', 'sandbox.przelewy24.pl', 'api.ksef.mf.gov.pl', 'api-demo.ksef.mf.gov.pl', 'api-test.ksef.mf.gov.pl'] },
   settings: [
     { title: 'Strony', help: 'Koszyk i kasę utworzyliśmy przy włączeniu wtyczki. Możesz je przenieść i dopisać do nich własny tekst.', fields: [
       { name: 'cart_page', label: 'Koszyk', type: 'post', postType: 'page' }, { name: 'checkout_page', label: 'Zamówienie', type: 'post', postType: 'page' },
@@ -70,6 +74,21 @@ export default {
     { title: 'Zwroty i reklamacje', fields: [
       { name: 'withdraw_days', label: 'Dni na odstąpienie od umowy', type: 'number', default: 14, min: 14, max: 365, help: 'Prawo daje klientowi 14. Późniejsze zgłoszenia też przyjmiemy, ale oznaczymy je.' }, { name: 'returns', label: 'Przyjmuję zwroty także po tym terminie', type: 'toggle' },
     ] },
+    { title: 'Faktury', help: 'Numery nadajemy po kolei, bez luk. Wystawionej faktury nie da się zmienić ani usunąć, można ją tylko skorygować.', fields: [
+      { name: 'invoices', label: 'Wystawiaj automatycznie', type: 'select', default: 'off', options: { off: 'Nie, wystawię ręcznie', companies: 'Faktury dla firm', receipts: 'Faktury dla firm, innym potwierdzenie sprzedaży', all: 'Faktury dla wszystkich' } },
+      { name: 'invoice_when', label: 'Kiedy', type: 'select', default: 'sent', options: { sent: 'Po wysłaniu zamówienia', paid: 'Po zapłacie' }, when: { field: 'invoices', is: ['companies', 'receipts', 'all'] } },
+      { name: 'seller_name', label: 'Nazwa sprzedawcy', type: 'text' }, { name: 'seller_nip', label: 'NIP sprzedawcy', type: 'text' }, { name: 'seller_street', label: 'Ulica i numer', type: 'text' }, { name: 'seller_city', label: 'Kod pocztowy i miejscowość', type: 'text', placeholder: '00-001 Warszawa' },
+      { name: 'seller_exempt', label: 'Sklep zwolniony z VAT', type: 'toggle', help: 'Wszystkie pozycje, także dostawa, będą bez VAT.' }, { name: 'exemption', label: 'Podstawa zwolnienia z VAT', type: 'text', placeholder: 'art. 113 ust. 1 i 9 ustawy o VAT', help: 'Potrzebna, gdy sprzedajesz coś ze stawką „zwolniony”.' },
+      { name: 'number_invoice', label: 'Wzór numeru faktury', type: 'text', placeholder: 'FV/{nr}/{rok}', help: 'Musi zawierać {nr} i {rok}. Z {miesiac} numery zaczynają się co miesiąc od nowa.' }, { name: 'number_correction', label: 'Wzór numeru korekty', type: 'text', placeholder: 'KOR/{nr}/{rok}' }, { name: 'number_receipt', label: 'Wzór numeru potwierdzenia', type: 'text', placeholder: 'PS/{nr}/{rok}' },
+      { name: 'invoice_note', label: 'Uwagi na dokumentach', type: 'textarea' },
+    ] },
+    { title: 'KSeF', help: 'Faktury dla firm trafiają do KSeF same, a klient dostaje je po nadaniu numeru. Zacznij od środowiska testowego i nie podawaj w nim prawdziwych danych.', fields: [
+      { name: 'ksef', label: 'Środowisko', type: 'select', default: 'off', options: { off: 'Wyłączone', test: 'Testowe', demo: 'Demo', prod: 'Produkcyjne' } },
+      { name: 'ksef_by', label: 'Logowanie', type: 'select', default: 'token', options: { token: 'Token KSeF', certificate: 'Certyfikat KSeF' }, when: { field: 'ksef', is: ['test', 'demo', 'prod'] } },
+      { name: 'ksef_token', label: 'Token KSeF', type: 'secret', help: 'Z prawem do wystawiania i przeglądania faktur.', when: { field: 'ksef_by', is: ['token'] } },
+      { name: 'ksef_cert', label: 'Certyfikat', type: 'textarea', placeholder: '-----BEGIN CERTIFICATE-----', when: { field: 'ksef_by', is: ['certificate'] } }, { name: 'ksef_key', label: 'Klucz prywatny certyfikatu', type: 'secret', help: 'Cała treść pliku, z wierszami BEGIN i END.', when: { field: 'ksef_by', is: ['certificate'] } }, { name: 'ksef_password', label: 'Hasło klucza', type: 'secret', when: { field: 'ksef_by', is: ['certificate'] } },
+      { name: 'ksef_people', label: 'Wysyłaj też faktury dla osób prywatnych', type: 'toggle', help: 'Prawo tego nie wymaga.', when: { field: 'ksef', is: ['test', 'demo', 'prod'] } },
+    ] },
     { title: 'Kasa', fields: [
       { name: 'extra', label: 'Własne pola', type: 'repeater', button: 'Dodaj pole', fields: [
         { name: 'label', label: 'Etykieta', type: 'text', required: true }, { name: 'type', label: 'Rodzaj', type: 'select', required: true, default: 'text', options: { text: 'Krótki tekst', textarea: 'Dłuższy tekst', select: 'Lista wyboru', checkbox: 'Pole do zaznaczenia' } },
@@ -85,6 +104,7 @@ export default {
     api.addType({ name: TYPE, label: t('Produkty'), singular: t('Produkt'), slug: 'produkt', archive: true, supports: ['editor', 'excerpt', 'thumbnail', 'revisions'], taxonomies: ['product_category'], group: 'shop' });
     api.addTaxonomy({ name: 'product_category', label: t('Kategorie produktów'), singular: t('Kategoria produktów'), slug: 'kategoria-produktow', hierarchical: true });
     api.addCapability({ name: 'shop_orders', label: 'Zamówienia', help: 'Dane klientów i zmiana stanu zamówień.' });
+    api.addCapability({ name: 'shop_invoices', label: 'Faktury', help: 'Wystawianie, korekty i pobieranie dokumentów sprzedaży.' });
     api.addCapability({ name: 'shop_stock', label: 'Magazyn', help: 'Liczba sztuk i jej historia.' });
     api.addPostFields('Sprzedaż', [
       { name: 'shop_kind', label: 'Rodzaj', type: 'select', required: true, default: 'simple', options: { simple: 'Zwykły produkt', variants: 'Z wariantami', digital: 'Pliki do pobrania', service: 'Usługa' } },
@@ -104,8 +124,9 @@ export default {
       { name: 'shop_release', label: 'Przedsprzedaż, wysyłka od', type: 'date' }, { name: 'shop_members', label: 'Cena tylko dla zalogowanych', type: 'toggle' }, { name: 'shop_adult', label: 'Tylko dla pełnoletnich', type: 'toggle' }, { name: 'shop_final', label: 'Bez prawa odstąpienia', type: 'toggle', help: 'Na przykład rzeczy robione na zamówienie albo zapieczętowane ze względów higienicznych. Napisz o tym w opisie.' },
       { name: 'shop_producer', label: 'Producent (GPSR)', type: 'textarea', placeholder: 'Nazwa, adres pocztowy i e-mail producenta lub osoby odpowiedzialnej w UE' }, { name: 'shop_warnings', label: 'Ostrzeżenia i bezpieczeństwo', type: 'textarea' },
     ], { types: [TYPE] });
-    api.addStrings(() => { const own = settings(); return [...(own.shipping ?? []).flatMap((way: any) => [way.name, way.about]), ...extraFields(own).flatMap((field) => [field.label, ...field.options]), ...(own.promos ?? []).map((promo: any) => promo.name), own.text_paid, own.text_sent, own.text_cancelled, own.text_refunded].filter(Boolean); });
+    api.addStrings(() => { const own = settings(); return [...(own.shipping ?? []).flatMap((way: any) => [way.name, way.about]), ...extraFields(own).flatMap((field) => [field.label, ...field.options]), ...(own.promos ?? []).map((promo: any) => promo.name), own.invoice_note, own.text_paid, own.text_sent, own.text_cancelled, own.text_refunded].filter(Boolean); });
     addScreens(api);
+    addInvoiceScreen(api);
     api.addFilter('shop:payments' as `${string}:${string}`, (list: Payment[], own: Record<string, any>) => [...onlinePayments(own, async () => (await pageOf(own, 'checkout_page'))?.path ?? '/'), ...list]);
 
     const makePages = async (missing: (name: string) => Promise<boolean>): Promise<void> => {
@@ -330,13 +351,37 @@ export default {
       return media ? go(timedUrl(media, new Date(Date.now() + 36e5))) : errorResponse(404, { request });
     });
 
+    api.addAction('shop:status' as `${string}:${string}`, async (order: Order) => { if (await issueFor(order)) void workKsef().catch((error) => console.error('[shop]', error)); });
+    api.addAction('shop:order' as `${string}:${string}`, async (order: Order) => { if (order.status === 'paid' && order.paid_at && (await issueFor(order))) void workKsef().catch((error) => console.error('[shop]', error)); });
+    api.addRoute('invoice', async ({ request, url, user }) => {
+      const id = Number(url.searchParams.get('id')) || 0;
+      const invoice = mayOpen(id, url.searchParams.get('mark') ?? '') || can(user, 'shop_invoices') ? await findInvoice(id) : null;
+      if (!invoice) return errorResponse(404, { request });
+      const as = url.searchParams.get('as');
+      const give = (body: string | Uint8Array<ArrayBuffer>, type: string, end: string): Response => new Response(body, { headers: { 'content-type': type, 'content-disposition': `${end === 'pdf' ? 'inline' : 'attachment'}; filename="${invoice.number.replace(/[^\w-]+/g, '-')}${end === 'upo' ? '-UPO.xml' : `.${end}`}"`, 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex', 'x-content-type-options': 'nosniff' } });
+      if (as === 'xml' && invoice.xml) return give(invoice.xml, 'application/xml; charset=utf-8', 'xml');
+      if (as === 'upo' && invoice.ksef_number) {
+        const upo = invoice.upo ?? await signIn(settings()).then((token) => receiptOf(invoice, token)).catch(() => null);
+        if (upo && !invoice.upo) await run('UPDATE {shop_invoices} SET upo = ? WHERE id = ?', upo, id);
+        return upo ? give(upo, 'application/xml; charset=utf-8', 'upo') : errorResponse(404, { request });
+      }
+      const { invoicePdf } = await import('./invoice-pdf');
+      return give(new Uint8Array(await invoicePdf(invoice, invoice.parent_id ? await findInvoice(invoice.parent_id) : null)), 'application/pdf', 'pdf');
+    });
+    api.addRoute('invoices', async ({ request, url, user }) => {
+      const month = url.searchParams.get('month') ?? '';
+      if (!can(user, 'shop_invoices') || !/^\d{4}-\d{2}$/.test(month)) return errorResponse(404, { request });
+      const rows = await all<{ id: number }>('SELECT id FROM {shop_invoices} WHERE issued_on >= ? AND issued_on <= ? ORDER BY issued_on, id', `${month}-01`, `${month}-31`);
+      return new Response(await invoiceSheet(rows.map((row) => Number(row.id))), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="faktury-${month}.csv"`, 'cache-control': 'private, no-store' } });
+    });
+    api.schedule('ksef', 'Wysyłanie faktur do KSeF', () => workKsef(3)).everyMinute();
     api.schedule('expire', 'Anulowanie nieopłaconych zamówień', expireUnpaid).everyMinute();
     api.schedule('payments', 'Pytanie operatorów o niezakończone płatności', () => refreshPayments()).everyMinutes(10);
     api.schedule('prices', 'Zapis cen do informacji o najniższej cenie', () => trackPrices()).everyMinutes(5);
     api.schedule('cases', 'Pilnowanie terminów zwrotów i reklamacji', async () => { await api.records.prune('find', new Date(Date.now() - 864e5).toISOString()); return watchCases(); }).dailyAt('07:30');
     api.schedule('carts', 'Usuwanie porzuconych koszyków', pruneCarts).dailyAt('04:30');
     // Orders are documents of the shop and have to stay, so they only leave the person's account and basket.
-    api.addFilter('personal.export', async (data, email) => ({ ...data, orders: await all('SELECT number, status, total, currency, data, created_at FROM {shop_orders} WHERE LOWER(email) = ?', email) }));
+    api.addFilter('personal.export', async (data, email) => ({ ...data, orders: await all('SELECT number, status, total, currency, data, created_at FROM {shop_orders} WHERE LOWER(email) = ?', email), invoices: await all('SELECT i.number, i.issued_on, i.total, i.data FROM {shop_invoices} i JOIN {shop_orders} o ON o.id = i.order_id WHERE LOWER(o.email) = ?', email) }));
     api.addAction('personal.erase', async (email, removed) => { removed((await run('DELETE FROM {shop_carts} WHERE user_id IN (SELECT id FROM {users} WHERE LOWER(email) = ?)', email)).changes); });
   },
 } satisfies Plugin;
