@@ -32,7 +32,11 @@ export async function prepare(): Promise<void> {
     await doAction('site.ready');
   }
   // With SCHEDULER=cron the system calls `npm run pressa schedule:run` every minute instead.
-  if (process.env.SCHEDULER !== 'cron') store.__pressaTimer ??= setInterval(() => void tick(), 60_000).unref();
+  // The first look makes tasks known, so those due in the very next minute are not missed. Later ones come right after each minute begins.
+  if (process.env.SCHEDULER !== 'cron' && !store.__pressaTimer) {
+    void tick();
+    store.__pressaTimer = setTimeout(() => { void tick(); store.__pressaTimer = setInterval(() => void tick(), 60_000).unref(); }, 60_500 - (Date.now() % 60_000)).unref();
+  }
 }
 async function tick(): Promise<void> {
   try {
