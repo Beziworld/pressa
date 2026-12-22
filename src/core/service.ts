@@ -78,7 +78,7 @@ export const entryParts = (access: Access, post: Post) => {
 };
 export const entryBase = (post: Post) => ({
   id: post.id, type: post.type, status: post.status, title: post.title, slug: post.slug, language: post.language || mainLanguage(), protected: !!post.password,
-  published_at: post.published_at, updated_at: post.updated_at, parent: post.parent_id, version: post.version,
+  published_at: post.published_at, expires_at: post.expires_at, updated_at: post.updated_at, parent: post.parent_id, version: post.version,
 });
 export async function entryJson(access: Access, post: Post, full: boolean): Promise<Record<string, unknown>> {
   const { content, source, fields, ...rest } = entryParts(access, post);
@@ -130,6 +130,10 @@ function entryInput(body: Record<string, unknown>, type: ContentType, user: User
   if (given('published_at')) {
     if (typeof body.published_at !== 'string' || !Number.isFinite(Date.parse(body.published_at))) throw wrong('published_at');
     data.published_at = new Date(body.published_at).toISOString();
+  }
+  if (given('expires_at')) {
+    if (body.expires_at !== null && (typeof body.expires_at !== 'string' || !Number.isFinite(Date.parse(body.expires_at)))) throw wrong('expires_at');
+    data.expires_at = body.expires_at === null ? null : new Date(body.expires_at as string).toISOString();
   }
   if (given('author') && allows(user, 'others', type.name)) data.author_id = id('author');
   if (given('language') && !previous) {

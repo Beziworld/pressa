@@ -123,7 +123,10 @@ export const tasks = (): Task[] => [...registry().values()].sort((a, b) => a.lab
 export const isPaused = (name: string): boolean => option('schedule_off').includes(name);
 export const taskStates = async (): Promise<Map<string, TaskState>> => new Map((await all<TaskState>('SELECT * FROM {schedule}')).map((row) => [row.name, row]));
 export async function pauseTask(name: string, paused: boolean): Promise<void> {
-  if (!registry().has(name)) throw new Error('Nie ma takiego zadania.');
+  const task = registry().get(name);
+  if (!task) throw new Error('Nie ma takiego zadania.');
+  // What was left out on purpose is not late, so a task that comes back waits for its next time.
+  if (!paused) await run('UPDATE {schedule} SET slot = ? WHERE name = ? AND slot < ?', task.previous(), name, task.previous());
   await setOption('schedule_off', [...option('schedule_off').filter((item) => item !== name), ...(paused ? [name] : [])]);
 }
 
@@ -134,6 +137,8 @@ export async function pauseTask(name: string, paused: boolean): Promise<void> {
  */
 export async function runDue(date = new Date()): Promise<string[]> {
   const states = await taskStates();
+  const missed: string[] = [];
+  let since = '';
   const done = await Promise.all(tasks().map(async (task) => {
     const slot = task.previous(date);
     const state = states.get(task.name);
@@ -142,9 +147,37 @@ export async function runDue(date = new Date()): Promise<string[]> {
       return '';
     }
     if (isPaused(task.name) || slot <= state.slot) return '';
-    return (await execute(task, slot)) ? task.name : '';
+    const gone = (task.time(date).getTime() - Date.parse(`${state.slot}Z`)) / 6e4 - gapOf(task, state.slot);
+    if (!(await execute(task, slot))) return '';
+    if (gone >= MISSED) { missed.push(t(task.label, {}, mainLanguage())); if (state.started_at && state.started_at > since) since = state.started_at; }
+    return task.name;
   }));
+  // The newest run before the break says when the clock stopped.
+  if (missed.length && since) await tellLate(missed, since);
   return done.filter(Boolean);
+}
+/** After this many minutes people hear about a task that has not started. */
+const LATE = 15;
+/** After this many minutes a run that finally happened is worth a message, because something came out late. */
+const MISSED = 60;
+const lateBy = (task: Task, date: Date): number => (task.time(date).getTime() - Date.parse(`${task.previous(date)}Z`)) / 6e4;
+/** Tasks that should have run a while ago and did not. */
+export async function lateTasks(date = new Date()): Promise<Task[]> {
+  const states = await taskStates();
+  return tasks().filter((task) => {
+    const state = states.get(task.name);
+    if (!state || isPaused(task.name) || task.previous(date) <= state.slot || (state.locked_until && state.locked_until > date.toISOString())) return false;
+    // Tasks of every minute are late as soon as the clock has stood still, whatever minute it is now.
+    return Math.max(lateBy(task, date), (task.time(date).getTime() - Date.parse(`${state.slot}Z`)) / 6e4 - gapOf(task, state.slot)) >= LATE;
+  });
+}
+/** Minutes between a run and the one after it. */
+const gapOf = (task: Task, slot: string): number => (Date.parse(`${nearest(task.expression, new Date(`${slot}Z`), 1) ?? slot}Z`) - Date.parse(`${slot}Z`)) / 6e4;
+async function tellLate(names: string[], since: string): Promise<void> {
+  if (!option('admin_email')) return;
+  const say = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
+  const at = (value: string): string => new Date(value).toLocaleString(mainLanguage(), { timeZone: option('timezone'), dateStyle: 'medium', timeStyle: 'short' });
+  await sendMail({ to: option('admin_email'), subject: say('Zadania witryny ruszyły z opóźnieniem'), html: `<p>${escapeHtml(say('Od {from} do {to} serwer nie wykonywał zadań. Zaległe wykonaliśmy teraz:', { from: at(since), to: at(new Date().toISOString()) }))}</p><ul>${names.map((name) => `<li>${escapeHtml(name)}</li>`).join('')}</ul><p>${escapeHtml(say('Zaplanowane treści mogły wyjść później, niż chcesz. Jeśli to się powtarza, sprawdź, czy serwer nie usypia aplikacji.'))}</p>` }).catch((error) => console.error('[mail]', error.message));
 }
 /** Runs a task at once, outside its schedule. */
 export async function runNow(name: string): Promise<TaskState> {

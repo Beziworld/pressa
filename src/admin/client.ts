@@ -487,3 +487,17 @@ document.querySelectorAll<HTMLElement>('[data-matrix]').forEach((matrix) => {
   matrix.addEventListener('change', (event) => { const box = event.target as HTMLInputElement; chosen.set(box, box.checked); refresh(); });
   refresh();
 });
+
+/** Long jobs move on without the person: their list is read again until everything is done. */
+const jobs = document.querySelector<HTMLElement>('[data-jobs=busy]');
+if (jobs) {
+  const look = async (): Promise<void> => {
+    const page = await fetch(location.href, { headers: { Accept: 'text/html' } }).then((response) => (response.ok ? response.text() : '')).catch(() => '');
+    const fresh = page ? new DOMParser().parseFromString(page, 'text/html').querySelector<HTMLElement>('[data-jobs]') : null;
+    // A finished job may leave the list, so its absence also means the end.
+    if (page && fresh?.dataset.jobs !== 'busy') { location.replace(location.href); return; }
+    if (fresh && !jobs.contains(document.activeElement)) jobs.innerHTML = fresh.innerHTML;
+    setTimeout(() => void look(), document.hidden ? 15_000 : 2500);
+  };
+  setTimeout(() => void look(), 1500);
+}

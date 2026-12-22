@@ -52,6 +52,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A scan opens the pages of your site and lists outside servers, cookies and what works before a consent. The draft of the privacy policy uses what it found.
 - One screen sets how long each kind of data stays, such as logs, lists of searches and contact details from old comments.
 - The search finds an entry also by the words of the PDF files it links to.
+- A calendar shows what is planned, published and withdrawn. Entries can be dragged to another day, also from a phone with a button.
+- An entry can go off the site on a chosen date and becomes a draft again. The author gets a message when a scheduled entry comes out, and Slack or a similar chat can hear about every publication.
+- Imports and backups run in the background with visible progress, go on after a restart of the server and are tried again after an error. The panel warns when tasks of the site do not start on time.
 - Safe mode runs the site without plugins and with the plain theme, so a broken site can be repaired. You reach it from Tools, from /admin/login?safe=1 or from the command line.
 - You can go back to the version from before an update with one button, and fixes install themselves only on the days and at the hour you choose.
 - The place where a photo was taken is removed from new files, without touching the picture.
@@ -105,6 +108,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Skaner otwiera strony witryny i pokazuje obce serwery, ciasteczka i to, co działa przed zgodą. Szkic polityki prywatności korzysta z tego wyniku.
 - Na jednym ekranie ustawisz, jak długo zostają dane każdego rodzaju, na przykład dzienniki, lista wyszukiwań i adresy z dawnych komentarzy.
 - Wyszukiwarka znajduje treść także po słowach z plików PDF, do których prowadzi.
+- Kalendarz pokazuje, co jest zaplanowane, opublikowane i wycofywane. Treść przeciągniesz na inny dzień, a na telefonie przeniesiesz przyciskiem.
+- Treść może zniknąć ze strony w wybranym dniu i wrócić do szkiców. Autor dostaje wiadomość, gdy zaplanowana treść wyjdzie, a Slack lub podobny komunikator może wiedzieć o każdej publikacji.
+- Importy i kopie działają w tle z widocznym postępem, ruszają dalej po restarcie serwera i ponawiają się po błędzie. Panel ostrzega, gdy zadania witryny nie ruszą o czasie.
 - Tryb awaryjny uruchamia witrynę bez wtyczek i z prostym motywem, żeby można było ją naprawić. Włączysz go w Narzędziach, pod adresem /admin/login?safe=1 albo z wiersza poleceń.
 - Jednym przyciskiem wrócisz do wersji sprzed aktualizacji, a poprawki instalują się same tylko w wybrane dni i o wybranej godzinie.
 - Z nowych zdjęć znika miejsce ich wykonania, a sam obraz pozostaje nietknięty.
@@ -158,6 +164,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Eine Prüfung öffnet die Seiten der Website und zeigt fremde Server, Cookies und alles, was vor einer Einwilligung läuft. Der Entwurf der Datenschutzerklärung nutzt das Ergebnis.
 - Auf einem Bildschirm legst du fest, wie lange jede Art von Daten bleibt, etwa Protokolle, Suchanfragen und Kontaktdaten aus alten Kommentaren.
 - Die Suche findet Inhalte auch über die Wörter der PDF-Dateien, auf die sie verweisen.
+- Ein Kalender zeigt Geplantes, Veröffentlichtes und Zurückgenommenes. Inhalte lassen sich auf einen anderen Tag ziehen, auf dem Telefon mit einer Schaltfläche.
+- Ein Inhalt kann an einem gewählten Tag von der Website verschwinden und wieder Entwurf werden. Autoren bekommen eine Nachricht, wenn ein geplanter Inhalt erscheint, und Slack oder ein ähnlicher Chat erfährt von jeder Veröffentlichung.
+- Importe und Sicherungen laufen im Hintergrund mit sichtbarem Fortschritt, gehen nach einem Neustart des Servers weiter und werden nach Fehlern wiederholt. Die Verwaltung warnt, wenn Aufgaben nicht pünktlich starten.
 - Der abgesicherte Modus startet die Website ohne Plugins und mit dem einfachen Theme, damit sie repariert werden kann. Du erreichst ihn über Werkzeuge, unter /admin/login?safe=1 oder über die Befehlszeile.
 - Mit einem Knopf kehrst du zur Version vor dem Update zurück, und Korrekturen installieren sich nur an den Tagen und zu der Stunde, die du wählst.
 - Aus neuen Fotos verschwindet der Aufnahmeort, das Bild selbst bleibt unverändert.

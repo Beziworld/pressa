@@ -35,7 +35,7 @@ const type = string('Content type, for example post or page. site_info lists the
 const ENTRY = {
   title: string('Title'), content: string('Body as HTML: paragraphs, headings from h2, lists, tables, images.'), excerpt: string('Short summary'), slug: string('Last part of the address'),
   status: { type: 'string', enum: ['draft', 'pending', 'revise', 'publish', 'private'], description: 'Without the right to publish, the entry waits for approval. revise gives it back to its author.' },
-  published_at: string('ISO 8601 date; a future one schedules the entry'), image: number('Number of the featured image from search_media'), parent: number('Number of the parent page'),
+  published_at: string('ISO 8601 date; a future one schedules the entry'), expires_at: string('ISO 8601 date when a published entry goes back to a draft'), image: number('Number of the featured image from search_media'), parent: number('Number of the parent page'),
   terms: { type: 'object', description: 'Numbers of terms by taxonomy, for example {"category": [1]}', additionalProperties: { type: 'array', items: { type: 'integer' } } },
   fields: { type: 'object', description: 'Custom fields by name' },
 };

@@ -55,7 +55,7 @@ needs: { network: ['api.example.com', '*.cdn.example.com'], mail: true, files: t
 | `network` | `fetch` to the listed hosts; `['*']` when the owner enters the address in the settings |
 | `mail` | `sendMail` |
 | `files` | `api.dataDir()`, an own folder in the data directory |
-| `schedule` | `api.schedule()` |
+| `schedule` | `api.schedule()`, `api.handleJob()`, `api.addJob()` |
 | `accounts` | `api.users()` |
 
 Anything else throws an error that names the plugin, also when a core function such as `fetch` or `sendMail` is called from a listener, a block, a screen or a task. A plugin that asks for something undeclared while it starts does not start, and the screen says why. This is a declaration and a safety net, not a sandbox: a plugin is code that runs inside of the application, so install only those you trust.
@@ -105,5 +105,24 @@ The tasks of the site are listed in [`schedule.ts`](../schedule.ts). A plugin ad
 ```ts
 api.schedule('report', 'Weekly report', sendReport).weeklyOn(1, '08:00');
 ```
+
+Work that takes longer than a page may, such as an import, goes to the queue. It survives a restart of the server, is tried again after an error, and people see its progress in **Zadania**:
+
+```ts
+import { MORE } from '@/core/queue';
+
+api.handleJob('sync', async ({ data, state, until, report }) => {
+  state.page ??= 1;
+  while (Date.now() < until) {
+    const { total, last } = await fetchPage(data.source, state.page);
+    await report(state.page++, total);
+    if (last) return 'All products are up to date.';
+  }
+  return MORE;
+});
+await api.addJob('sync', 'Product synchronisation', { source: 'erp' });
+```
+
+`state` is kept between parts. Throw `JobStop` instead of a plain error when another attempt makes no sense.
 
 One controller starts them, prevents a task from running twice at a time and records the result. **System → Schedule** shows the last and next run and can start a task by hand.

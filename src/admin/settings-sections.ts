@@ -51,6 +51,8 @@ export function settingsSections(user: User, address: string): Record<string, { 
     ] },
     writing: { title: t('Pisanie'), fields: [
       { name: 'starters', label: t('Nowe treści zaczynają się od wzoru'), type: 'group', help: t('Wzór trafia do nowej treści jako kopia. Puste: pusta kartka.'), fields: contentTypes().filter((type) => type.supports.includes('editor')).map((type) => ({ name: type.name, label: type.label, type: 'post', postType: PATTERN })) },
+      { name: 'publish_mail', label: t('Potwierdzaj e-mailem, że zaplanowana treść wyszła'), type: 'toggle', help: t('Wiadomość dostanie osoba, która zapisała ją jako ostatnia. Napiszemy też po dacie wycofania.') },
+      { name: 'publish_chat', label: t('Adres powiadomień Slacka'), type: 'secret', help: t('Incoming webhook ze Slacka albo zgodnego programu, na przykład Mattermost. Napiszemy tam o każdej publikacji. Puste: bez zmian.') },
       { name: 'checklist', label: t('Lista przed publikacją'), type: 'repeater', button: t('Dodaj punkt'), help: t('Pokażemy ją w edytorze. Bez odhaczenia wymaganych punktów treść się nie opublikuje.'), fields: [
         { name: 'text', label: t('Co sprawdzić'), type: 'text', placeholder: t('Tekst przeczytała druga osoba') }, { name: 'type', label: t('Rodzaj treści'), type: 'select', options: { '': t('Wszystkie'), ...Object.fromEntries(contentTypes().map((type) => [type.name, type.label])) } }, { name: 'required', label: t('Wymagane'), type: 'toggle' },
       ] },

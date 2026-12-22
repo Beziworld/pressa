@@ -4,7 +4,9 @@ import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { findPlugin } from '@/core/plugins';
 import { formatDate } from '@/core/posts';
-import { isPaused, pauseTask, runNow, tasks, taskStates } from '@/core/schedule';
+import { jobList } from '@/admin/jobs';
+import { listJobs, repeatJob, stopJob } from '@/core/queue';
+import { isPaused, lateTasks, pauseTask, runNow, tasks, taskStates } from '@/core/schedule';
 import { can } from '@/core/users';
 
 if (!can(Astro.locals.user, 'manage_options')) return denied();
@@ -15,15 +17,22 @@ const { response, notice } = await handle(Astro, {
     return { text: state.output ? t('Zadanie wykonane. Wynik: {output}', { output: state.output }) : t('Zadanie wykonane.') };
   },
   pause: async (_, form) => { await pauseTask(String(form.get('name')), true); return { text: t('Zadanie wstrzymane.') }; },
+  stop: async (_, form) => { await stopJob(Number(form.get('job'))); return { text: t('Praca zatrzymana.') }; },
+  repeat: async (_, form) => { await repeatJob(Number(form.get('job'))); return { text: t('Praca ruszy za chwilę.') }; },
   resume: async (_, form) => { await pauseTask(String(form.get('name')), false); return { text: t('Zadanie wznowione.') }; },
 });
 if (response) return response;
+const jobs = await listJobs();
+const late = await lateTasks();
 const states = await taskStates();
 const time = (value: string | null) => formatDate(value, { dateStyle: 'medium', timeStyle: 'short' });
 const LABEL = { '': t('Jeszcze nie było'), running: t('Trwa'), ok: t('Wykonane'), failed: t('Błąd') };
 const rows = tasks().map((task) => ({ task, state: states.get(task.name), paused: isPaused(task.name) }));
 ---
 <Layout title={t('Zadania')} notice={notice} intro={t('Zadania witryny opisuje plik {file}, a zadania wtyczek dochodzą same. Uruchomienie pominięte, gdy serwer nie działał, wykona się raz po jego starcie.', { file: 'schedule.ts' })}>
+  {late.length > 0 && <p class="notice warning">{t('Nie ruszyły o czasie: {names}. Zegar witryny działa razem z aplikacją, więc sprawdź, czy serwer jej nie usypia. Przy SCHEDULER=cron sprawdź wpis w cronie.', { names: late.map((task) => t(task.label)).join(', ') })}</p>}
+  {jobs.length > 0 && <section><h2>{t('Długie prace')}</h2><Fragment set:html={jobList(jobs)} /></section>}
+  <h2>{t('Zadania okresowe')}</h2>
   <div class="table-wrap"><table class="list"><thead><tr><th>{t('Zadanie')}</th><th>{t('Harmonogram')}</th><th>{t('Ostatnio')}</th><th>{t('Wynik')}</th><th>{t('Następne')}</th><th></th></tr></thead><tbody>
     {rows.map(({ task, state, paused }) => (
       <tr>

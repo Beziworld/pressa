@@ -45,6 +45,11 @@ export async function planChanges(user: User, post: Post, { input, tags }: PlanD
   await insert('planned_changes', { post_id: post.id, ...values }).catch(async (error) => { throw (await findPlan(post.id)) ? new Error(taken) : error; });
 }
 
+export async function movePlan(postId: number, revision: string, due: string): Promise<void> {
+  if (due <= now()) throw new Error('Podaj datę w przyszłości.');
+  if (!(await run("UPDATE {planned_changes} SET due_at = ?, revision = ?, error = '' WHERE post_id = ? AND revision = ?", due, randomUUID(), postId, revision)).changes) throw new Error(CHANGED);
+}
+
 /** Brings in everything whose time has come. What cannot be brought in stays, and its author learns why. */
 export async function applyPlans(): Promise<number> {
   let done = 0;

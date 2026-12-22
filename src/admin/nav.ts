@@ -26,7 +26,7 @@ export async function navigation(user: User): Promise<NavGroup[]> {
   const groups: NavGroup[] = [
     { label: '', items: [{ label: t('Kokpit'), url: '/admin', icon: 'dashboard' }] },
     { name: 'content', label: t('Treść'), items: [
-      ...types.filter((type) => type.name !== PATTERN).map(typeItem), ...show('upload', { label: t('Media'), url: '/admin/media', icon: 'image' }),
+      ...types.filter((type) => type.name !== PATTERN).map(typeItem), ...(types.some((type) => type.name !== PATTERN) ? [{ label: t('Kalendarz'), url: '/admin/calendar', icon: 'clock' }] : []), ...show('upload', { label: t('Media'), url: '/admin/media', icon: 'image' }),
       ...show('moderate', { label: t('Komentarze'), url: '/admin/comments', icon: 'comments', badge: pending }), ...own('content'),
     ] },
     { name: 'look', label: t('Wygląd'), items: [

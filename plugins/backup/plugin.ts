@@ -1,3 +1,5 @@
+import { jobList } from '@/admin/jobs';
+import { isBusy, listJobs } from '@/core/queue';
 import { t } from '@/core/i18n';
 import { createReadStream, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
@@ -52,6 +54,7 @@ export default {
     const warn = (): void => { const text = alarm(settings()); api.notice(text ? { type: 'warning', text, link: { screen: 'list', label: 'Kopie zapasowe' } } : null); };
     const create = (byHand: boolean): Promise<string> => told(() => make(settings(), byHand));
     warn();
+    api.handleJob('create', async () => t('Kopia {value} jest gotowa.', { value: await create(true) }));
     api.addCapability({ name: 'manage_backups', label: 'Kopie zapasowe', help: 'Kopia zawiera wszystkie dane, a jej przywrócenie zastępuje całą witrynę.', powerful: true });
     api.schedule('daily', 'Kopia zapasowa', () => create(false)).follow(() => RHYTHMS[String(settings().rhythm)] ?? RHYTHMS.daily).when(() => !!settings().daily).timeout(180);
     api.schedule('check', 'Próbne przywracanie kopii', () => told(() => tryOut(settings()))).weeklyOn(0, '03:30').when(() => settings().check !== false).timeout(120);
@@ -70,7 +73,11 @@ export default {
     api.addScreen({
       slug: 'list', label: 'Kopie zapasowe', icon: 'folder', capability: 'manage_backups', group: 'system', guarded: ['remove', 'piece', 'trust'],
       actions: {
-        create: async () => t('Kopia {value} jest gotowa.', { value: await create(true) }),
+        create: async (_, { user }) => {
+          if (await isBusy('backup/create')) throw new Error('Kopia właśnie powstaje.');
+          await api.addJob('create', 'Kopia zapasowa', {}, user.id);
+          return 'Kopia powstaje. Możesz zamknąć tę stronę.';
+        },
         check: async () => {
           const found = await told(() => tryOut(settings())); return found ? found.missing ? t('Bazę da się przywrócić, ale brakuje plików z biblioteki: {count}.', { count: found.missing }) : t('Kopię da się przywrócić. Treści: {posts}, konta: {users}, pliki: {files}.', { posts: found.posts, users: found.users, files: found.files }) : 'Nie ma jeszcze żadnej kopii.'; },
         connect: async () => { await tryConnection(settings()); return 'Połączenie z magazynem działa.'; },
@@ -110,7 +117,8 @@ export default {
         const away = remote.length ? `<section class="panel"><h2>${t('W magazynie')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Plik')}</th><th>${t('Rozmiar')}</th><th>${t('Utworzono')}</th><th></th></tr></thead><tbody>${remote.slice(0, 50).map((copy) => `<tr><td>${escapeHtml(copy.name)}</td><td>${size(copy.size)}</td><td class="num">${when(copy.at)}</td><td><a class="button plain" href="?file=${encodeURIComponent(copy.name)}">${t('Przywróć wybrane')}</a></td></tr>`).join('')}</tbody></table></div><p class="muted">${t('Tych kopii nie da się usunąć przyciskiem w panelu. Pełną ochronę daje klucz bez prawa do usuwania albo blokada plików w magazynie.')}</p></section>` : '';
         const names = new Set(remote.map((copy) => copy.name));
         const rows = copies.map((copy) => `<tr><td><a data-sure href="/pressa/backup/download?file=${encodeURIComponent(copy.name)}">${escapeHtml(copy.name)}</a>${isGuard(copy.name) ? `<br><small class="muted">${t('Przed dużą zmianą, bez pozostałych plików')}</small>` : ''}</td><td>${size(copy.size)}</td><td class="num">${formatDate(copy.created, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="actions"><a class="button plain" href="?file=${encodeURIComponent(copy.name)}">${t('Przywróć wybrane')}</a><input type="hidden" name="file" value="${escapeHtml(copy.name)}">${sends(settings()) && !isGuard(copy.name) && !names.has(`${copy.name}.enc`) ? `<button class="plain" name="_action" value="send" data-busy>${t('Wyślij poza serwer')}</button>` : ''}<button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć tę kopię?')}">${t('Usuń')}</button></form></td></tr>`).join('');
-        return `${status}<div class="filters"><p class="muted">${t('Archiwum zawiera bazę i wgrane pliki. Są w nim skróty haseł i dane z formularzy, więc trzymaj je w bezpiecznym miejscu, także poza tym serwerem.')}</p><form method="post"><button class="primary" name="_action" value="create">${t('Utwórz kopię')}</button></form></div>
+        const jobs = jobList((await listJobs('backup', 1)).filter((job) => job.status !== 'done'));
+        return `${jobs}${status}<div class="filters"><p class="muted">${t('Archiwum zawiera bazę i wgrane pliki. Są w nim skróty haseł i dane z formularzy, więc trzymaj je w bezpiecznym miejscu, także poza tym serwerem.')}</p><form method="post"><button class="primary" name="_action" value="create">${t('Utwórz kopię')}</button></form></div>
           ${rows ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Plik')}</th><th>${t('Rozmiar')}</th><th>${t('Utworzono')}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="panel empty">${t('Nie ma jeszcze żadnej kopii.')}</div>`}
           ${away}
           <form method="post" enctype="multipart/form-data" class="panel"><h2>${t('Przywróć kopię')}</h2><div class="fields rows">
