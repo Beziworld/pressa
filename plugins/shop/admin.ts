@@ -1,0 +1,113 @@
+import { all, count } from '@/core/db';
+import { t } from '@/core/i18n';
+import { formatDate } from '@/core/posts';
+import type { PluginApi } from '@/core/plugins';
+import { escapeHtml } from '@/core/util';
+import { REASONS, setStock, type Item, type Move } from './catalog';
+import { money } from './money';
+import { addNote, eventsOf, findOrder, linesOf, moveOrder, NEXT, ORDER_STATUS, orderTable, setTracking, type Order, type OrderStatus } from './orders';
+
+const LOOK: Record<OrderStatus, string> = { new: 'pending', paid: 'pending', packing: 'pending', sent: 'ok', done: 'ok', cancelled: 'trash', refunded: 'trash' };
+const status = (value: OrderStatus): string => `<span class="status ${LOOK[value]}">${escapeHtml(ORDER_STATUS[value])}</span>`;
+const when = (value: string): string => formatDate(value, { dateStyle: 'medium', timeStyle: 'short' });
+const isStatus = (value: string): value is OrderStatus => Object.hasOwn(ORDER_STATUS, value);
+const pager = (page: number, pages: number, link: (to: number) => string): string => (pages > 1 ? `<nav class="pager" aria-label="${t('Strony')}">${page > 1 ? `<a href="${link(page - 1)}">${t('Poprzednia')}</a>` : ''}<span>${t('Strona {page} z {pages}', { page, pages })}</span>${page < pages ? `<a href="${link(page + 1)}">${t('Następna')}</a>` : ''}</nav>` : '');
+
+export function addScreens(api: PluginApi): void {
+  api.addScreen({
+    slug: 'orders', label: 'Zamówienia', icon: 'inbox', capability: 'shop_orders', group: 'content',
+    actions: {
+      move: async (form, { user }) => {
+        const order = await findOrder(Number(form.get('id')));
+        const next = String(form.get('status'));
+        if (!order || !isStatus(next)) throw new Error('Nie ma takiego zamówienia.');
+        // Written down first, because the message about sending carries it.
+        if (form.has('tracking')) await setTracking(order, String(form.get('tracking') ?? ''));
+        const fresh = (await findOrder(order.id))!;
+        if (!(await moveOrder({ ...fresh, status: String(form.get('seen')) as OrderStatus }, next, user.id))) throw new Error('Ktoś zmienił ten stan przed chwilą. Sprawdź zamówienie jeszcze raz.');
+        return 'Stan zamówienia zmieniony.';
+      },
+      note: async (form, { user }) => {
+        const text = String(form.get('text') ?? '').trim();
+        const order = await findOrder(Number(form.get('id')));
+        if (!order || !text) throw new Error('Wpisz treść notatki.');
+        await addNote(order.id, text, user.id);
+        return 'Notatka dodana.';
+      },
+    },
+    render: async ({ params }) => {
+      const id = Number(params.get('id')) || 0;
+      const order = id ? await findOrder(id) : null;
+      return order ? orderScreen(order) : orderList(params);
+    },
+  });
+  api.addScreen({
+    slug: 'stock', label: 'Magazyn', icon: 'archive', capability: 'shop_stock', group: 'content',
+    actions: {
+      set: async (form, { user }) => {
+        const text = String(form.get('stock') ?? '').trim();
+        if (text && !/^\d{1,7}$/.test(text)) throw new Error('Podaj liczbę sztuk albo zostaw puste pole.');
+        const seen = String(form.get('seen') ?? '');
+        const [item] = await all<Item>('SELECT * FROM {shop_items} WHERE id = ?', Number(form.get('id')));
+        if (!item) throw new Error('Nie ma takiego produktu.');
+        if (String(item.stock ?? '') !== seen) throw new Error('Stan zmienił się w międzyczasie. Otwórz ekran ponownie.');
+        await setStock(item.id, text ? Number(text) : null, String(form.get('reason') ?? '').trim() || 'hand', user.id);
+        return 'Stan zapisany.';
+      },
+    },
+    render: async ({ params }) => (Number(params.get('item')) ? historyScreen(Number(params.get('item'))) : stockScreen(params)),
+  });
+}
+
+async function orderList(params: URLSearchParams): Promise<string> {
+  const chosen = params.get('status') ?? '';
+  const search = (params.get('q') ?? '').trim();
+  const page = Math.max(1, Number(params.get('page')) || 1);
+  const like = `%${search.replace(/[%_!]/g, '!$&')}%`;
+  const where = `(number LIKE ? ESCAPE '!' OR email LIKE ? ESCAPE '!')${isStatus(chosen) ? ' AND status = ?' : ''}`;
+  const values = [like, like, ...(isStatus(chosen) ? [chosen] : [])];
+  const total = await count(`SELECT COUNT(*) FROM {shop_orders} WHERE ${where}`, ...values);
+  const rows = await all<Order>(`SELECT id, number, status, email, total, currency, created_at FROM {shop_orders} WHERE ${where} ORDER BY id DESC LIMIT 30 OFFSET ?`, ...values, (page - 1) * 30);
+  const tallies = new Map((await all<{ status: OrderStatus; n: number }>('SELECT status, COUNT(*) AS n FROM {shop_orders} GROUP BY status')).map((row) => [row.status, Number(row.n)]));
+  const link = (more: Record<string, string>): string => `?${new URLSearchParams(Object.entries({ status: chosen, q: search, ...more }).filter(([, value]) => value))}`;
+  const tabs = [['', t('Wszystkie')], ...Object.entries(ORDER_STATUS).filter(([key]) => tallies.has(key as OrderStatus))].map(([key, label]) => `<a href="${escapeHtml(link({ status: key, page: '' }))}"${key === chosen ? ' aria-current="page"' : ''}>${escapeHtml(label)}${key ? `<span class="count">${tallies.get(key as OrderStatus)}</span>` : ''}</a>`).join('');
+  const head = `<div class="filters"><nav class="tabs" aria-label="${t('Stan')}">${tabs}</nav><form class="inline"><input type="hidden" name="status" value="${escapeHtml(chosen)}"><input type="search" name="q" value="${escapeHtml(search)}" aria-label="${t('Szukaj')}" placeholder="${t('Numer lub e-mail')}"><button>${t('Szukaj')}</button></form></div>`;
+  if (!rows.length) return `${head}<div class="panel empty">${search || chosen ? t('Nic nie pasuje do tych filtrów.') : t('Nie ma jeszcze zamówień.')}</div>`;
+  return `${head}<div class="table-wrap"><table class="list"><thead><tr><th>${t('Numer')}</th><th>${t('Klient')}</th><th>${t('Stan')}</th><th>${t('Kwota')}</th><th>${t('Data')}</th></tr></thead><tbody>${rows.map((order) => `<tr><td><a href="?id=${order.id}">${escapeHtml(order.number)}</a></td><td>${escapeHtml(order.email)}</td><td>${status(order.status)}</td><td class="num">${escapeHtml(money(order.total, order.currency))}</td><td class="num">${when(order.created_at)}</td></tr>`).join('')}</tbody></table></div>${pager(page, Math.ceil(total / 30), (to) => escapeHtml(link({ page: String(to) })))}`;
+}
+
+async function orderScreen(order: Order): Promise<string> {
+  const [lines, events] = [await linesOf(order.id), await eventsOf(order.id)];
+  const { data } = order;
+  const place = (one: typeof data.address): string => [one.name, one.street, `${one.postcode} ${one.city}`, one.country].filter(Boolean).map(escapeHtml).join('<br>');
+  const row = (label: string, value: string): string => (value ? `<div><dt>${label}</dt><dd>${value}</dd></div>` : '');
+  const next = NEXT[order.status];
+  const warn: Partial<Record<OrderStatus, string>> = { cancelled: t('Anulować zamówienie? Produkty wrócą na stan, a klient dostanie wiadomość.'), refunded: t('Oznaczyć jako zwrócone? Pieniądze trzeba oddać osobno, a stan magazynu się nie zmieni.') };
+  const change = next.length ? `<form method="post" class="panel"><h2>${t('Zmień stan')}</h2><input type="hidden" name="id" value="${order.id}"><input type="hidden" name="seen" value="${order.status}">${next.includes('sent') ? `<div class="fields"><div><label class="label" for="tracking">${t('Numer lub link do śledzenia')}</label><input id="tracking" name="tracking" value="${escapeHtml(data.tracking ?? '')}" maxlength="300"></div></div>` : ''}<input type="hidden" name="_action" value="move"><div class="form-foot">${next.map((value, index) => `<button name="status" value="${value}"${index ? '' : ' class="primary"'}${warn[value] ? ` data-confirm-text="${escapeHtml(warn[value]!)}"` : ''}>${escapeHtml(ORDER_STATUS[value])}</button>`).join('')}</div></form>` : '';
+  const said = (event: (typeof events)[number]): string => { const [code, ...rest] = event.text.split(': '); return event.kind === 'status' && isStatus(code) ? `<strong>${escapeHtml(ORDER_STATUS[code])}</strong>${rest.length ? `: ${rest[0] === 'late' ? t('brak płatności w terminie') : escapeHtml(rest.join(': '))}` : ''}` : escapeHtml(event.kind === 'note' ? event.text : t(event.text)).replace(/\n/g, '<br>'); };
+  return `<p><a href="?">${t('Wszystkie zamówienia')}</a></p><div class="panel-head"><h2>${escapeHtml(order.number)}</h2>${status(order.status)}</div><div class="two"><div><section class="panel">${orderTable(order, lines, 'pl')}</section>
+    <section class="panel"><h2>${t('Klient')}</h2><dl class="answers">${row(t('E-mail'), `<a href="mailto:${escapeHtml(order.email)}">${escapeHtml(order.email)}</a>`)}${row(t('Telefon'), escapeHtml(data.phone))}${row(t('Adres'), place(data.address))}${data.delivery ? row(t('Adres dostawy'), place(data.delivery)) : ''}${row(t('Firma'), escapeHtml([data.company, data.nip && `NIP ${data.nip}`].filter(Boolean).join(', ')))}${row(t('Uwagi'), escapeHtml(data.note).replace(/\n/g, '<br>'))}${data.extra.map((item) => row(escapeHtml(item.label), escapeHtml(item.value))).join('')}${data.consents.map((item) => row(t('Zgoda'), `${escapeHtml(item.text)}<br><small>${escapeHtml(item.version)}, ${when(item.at)}</small>`)).join('')}</dl></section></div>
+    <div>${change}<section class="panel"><h2>${t('Historia')}</h2><form method="post" class="fields"><input type="hidden" name="id" value="${order.id}"><div><label class="label" for="text">${t('Notatka dla zespołu')}</label><textarea id="text" name="text" rows="2" required></textarea></div><div><button name="_action" value="note">${t('Dodaj notatkę')}</button></div></form><ul class="plain-list">${events.map((event) => `<li><span>${said(event)}<br><small>${when(event.created_at)}${event.author ? `, ${escapeHtml(event.author)}` : ''}</small></span></li>`).join('')}</ul></section></div></div>`;
+}
+
+type StockRow = Item & { title: string };
+async function stockScreen(params: URLSearchParams): Promise<string> {
+  const search = (params.get('q') ?? '').trim();
+  const low = params.get('low') === '1';
+  const page = Math.max(1, Number(params.get('page')) || 1);
+  const like = `%${search.replace(/[%_!]/g, '!$&')}%`;
+  const where = `i.active = 1 AND p.status != 'trash' AND (p.title LIKE ? ESCAPE '!' OR i.name LIKE ? ESCAPE '!' OR i.sku LIKE ? ESCAPE '!' OR i.ean LIKE ? ESCAPE '!')${low ? ' AND i.stock IS NOT NULL AND i.stock <= i.low_stock' : ''}`;
+  const from = `FROM {shop_items} i JOIN {posts} p ON p.id = i.post_id WHERE ${where}`;
+  const total = await count(`SELECT COUNT(*) ${from}`, like, like, like, like);
+  const rows = await all<StockRow>(`SELECT i.*, p.title ${from} ORDER BY p.title, i.position LIMIT 50 OFFSET ?`, like, like, like, like, (page - 1) * 50);
+  const link = (more: Record<string, string>): string => `?${new URLSearchParams(Object.entries({ q: search, low: low ? '1' : '', ...more }).filter(([, value]) => value))}`;
+  const head = `<div class="filters"><nav class="tabs" aria-label="${t('Stan')}"><a href="${escapeHtml(link({ low: '', page: '' }))}"${low ? '' : ' aria-current="page"'}>${t('Wszystkie')}</a><a href="${escapeHtml(link({ low: '1', page: '' }))}"${low ? ' aria-current="page"' : ''}>${t('Kończą się')}</a></nav><form class="inline">${low ? '<input type="hidden" name="low" value="1">' : ''}<input type="search" name="q" value="${escapeHtml(search)}" aria-label="${t('Szukaj')}" placeholder="${t('Nazwa, kod lub EAN')}"><button>${t('Szukaj')}</button></form></div><p class="muted">${t('Puste pole oznacza, że sztuk nikt nie liczy i produkt jest zawsze dostępny.')}</p>`;
+  if (!rows.length) return `${head}<div class="panel empty">${t('Nic tu nie ma.')}</div>`;
+  return `${head}<div class="table-wrap"><table class="list"><thead><tr><th>${t('Produkt')}</th><th>${t('Kod')}</th><th>${t('Cena')}</th><th>${t('Sztuk')}</th><th></th></tr></thead><tbody>${rows.map((item) => { const name = [item.title, item.name].filter(Boolean).join(', '); return `<tr><td><a href="/admin/content/product/${item.post_id}">${escapeHtml(name)}</a></td><td>${escapeHtml(item.sku)}</td><td class="num">${escapeHtml(money(item.price))}</td><td><form method="post" class="inline"><input type="hidden" name="id" value="${item.id}"><input type="hidden" name="seen" value="${item.stock ?? ''}"><input name="stock" value="${item.stock ?? ''}" inputmode="numeric" size="6" aria-label="${escapeHtml(t('Liczba sztuk: {name}', { name }))}"><button name="_action" value="set">${t('Zapisz')}</button></form></td><td><a href="?item=${item.id}">${t('Historia')}</a></td></tr>`; }).join('')}</tbody></table></div>${pager(page, Math.ceil(total / 50), (to) => escapeHtml(link({ page: String(to) })))}`;
+}
+async function historyScreen(id: number): Promise<string> {
+  const [item] = await all<StockRow>('SELECT i.*, p.title FROM {shop_items} i JOIN {posts} p ON p.id = i.post_id WHERE i.id = ?', id);
+  if (!item) return `<div class="panel empty">${t('Nic tu nie ma.')}</div>`;
+  const moves = await all<Move & { author: string | null; number: string | null }>('SELECT m.*, u.name AS author, o.number FROM {shop_moves} m LEFT JOIN {users} u ON u.id = m.user_id LEFT JOIN {shop_orders} o ON o.id = m.order_id WHERE m.item_id = ? ORDER BY m.id DESC LIMIT 200', id);
+  return `<p><a href="?">${t('Magazyn')}</a></p><h2>${escapeHtml([item.title, item.name].filter(Boolean).join(', '))}</h2>${moves.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Data')}</th><th>${t('Zmiana')}</th><th>${t('Stan')}</th><th>${t('Powód')}</th><th>${t('Kto')}</th></tr></thead><tbody>${moves.map((move) => `<tr><td class="num">${when(move.created_at)}</td><td class="num">${move.change_by > 0 ? '+' : ''}${move.change_by}</td><td class="num">${move.after_stock ?? '-'}</td><td>${escapeHtml(REASONS[move.reason] ?? move.reason)}${move.number ? ` <a href="/admin/x/shop/orders?id=${move.order_id}">${escapeHtml(move.number)}</a>` : ''}</td><td>${escapeHtml(move.author ?? '')}</td></tr>`).join('')}</tbody></table></div>` : `<div class="panel empty">${t('Stan nie zmienił się jeszcze ani razu.')}</div>`}`;
+}

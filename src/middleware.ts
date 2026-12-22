@@ -1,3 +1,4 @@
+import { duringVisit } from '@/core/visit';
 import { withoutPlugins } from '@/core/permissions';
 import type { APIContext, MiddlewareHandler, MiddlewareNext } from 'astro';
 import { defineMiddleware } from 'astro:middleware';
@@ -74,7 +75,7 @@ const handle: MiddlewareHandler = async (context, next) => {
   const code = !admin ? place.language : isLanguage(locals.user?.language) ? locals.user.language : SOURCE;
   // Only somebody who manages plugins can switch them off for themselves; the cookie alone means nothing.
   const off = can(locals.user, 'manage_plugins') ? (cookies.get('pressa_without')?.value ?? '').split('.').filter((slug) => /^[\w-]{1,60}$/.test(slug)).slice(0, 50) : [];
-  return withoutPlugins(off, () => withLanguage(code, !admin, async () => complete(await serve(context, next, path, admin, place.path), admin)));
+  return withoutPlugins(off, () => duringVisit({ request, url, user: locals.user, address: locals.address }, () => withLanguage(code, !admin, async () => complete(await serve(context, next, path, admin, place.path), admin))));
 };
 
 /** Reads the whole page while its language is still set and before the headers are sent, so a failing template becomes an error page. */

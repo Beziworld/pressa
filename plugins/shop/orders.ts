@@ -1,0 +1,194 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { all, count, get, insert, json, now, run, transaction } from '@/core/db';
+import { applyFilters, doAction } from '@/core/hooks';
+import { labels, mainLanguage, t, withLanguage } from '@/core/i18n';
+import { sendMail } from '@/core/mail';
+import { option } from '@/core/options';
+import { touchContent } from '@/core/page-cache';
+import { siteUrl } from '@/core/render';
+import { digest } from '@/core/users';
+import { escapeHtml } from '@/core/util';
+import { needsShipping } from './catalog';
+import type { FullLine } from './cart';
+import { money, taxes, type Line } from './money';
+
+export type OrderStatus = 'new' | 'paid' | 'packing' | 'sent' | 'done' | 'cancelled' | 'refunded';
+export const ORDER_STATUS: Record<OrderStatus, string> = labels({ new: 'Czeka na płatność', paid: 'Do realizacji', packing: 'Pakowane', sent: 'Wysłane', done: 'Zakończone', cancelled: 'Anulowane', refunded: 'Zwrócone' });
+/** What may follow each state. Goods come back to stock only on the way to `cancelled`. */
+export const NEXT: Record<OrderStatus, OrderStatus[]> = { new: ['paid', 'cancelled'], paid: ['packing', 'sent', 'done', 'cancelled', 'refunded'], packing: ['paid', 'sent', 'done', 'cancelled', 'refunded'], sent: ['done', 'refunded'], done: ['refunded'], cancelled: [], refunded: [] };
+export interface Address { name: string; street: string; postcode: string; city: string; country: string }
+export interface OrderData {
+  address: Address; delivery?: Address; phone: string; company: string; nip: string; note: string; language: string;
+  /** Names as the customer saw them, because settings may change later. */
+  shippingName: string; paymentName: string; paymentText: string;
+  /** Answers to the questions of the owner. */
+  extra: { label: string; value: string }[];
+  /** Documents the customer agreed to, with the exact version. */
+  consents: { text: string; version: string; at: string }[];
+  tracking?: string;
+}
+export interface Order {
+  id: number; number: string; status: OrderStatus; email: string; user_id: number | null; currency: string; items_total: number; shipping_total: number; total: number;
+  payment: string; shipping: string; data: OrderData; paid_at: string | null; expires_at: string | null; created_at: string; updated_at: string;
+}
+export interface OrderLine { id: number; order_id: number; item_id: number | null; post_id: number | null; name: string; sku: string; quantity: number; price: number; total: number; rate: string; counted: number }
+const hydrate = (row: any): Order => ({ ...row, data: json(row.data, {}) });
+export const findOrder = async (id: number): Promise<Order | null> => { const row = await get('SELECT * FROM {shop_orders} WHERE id = ?', id); return row ? hydrate(row) : null; };
+/** An order opened by its customer; the link holds a secret, of which only the hash is kept. */
+export const orderByToken = async (token: string): Promise<Order | null> => { const row = /^[\w-]{30,60}$/.test(token) ? await get('SELECT * FROM {shop_orders} WHERE token = ?', digest(token)) : undefined; return row ? hydrate(row) : null; };
+export const linesOf = (orderId: number): Promise<OrderLine[]> => all<OrderLine>('SELECT * FROM {shop_lines} WHERE order_id = ? ORDER BY id', orderId);
+
+export interface Shipping { id: string; name: string; price: number; /** Tax rate of the delivery. */ rate: string; about: string; cod: boolean; pickup: boolean }
+const lineRows = (text: unknown): string[] => String(text ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
+/** Price of a parcel by weight, from lines such as `2000 = 15,99`; null when it is too heavy. */
+export function rateFor(table: { upTo: number; price: number }[], weight: number): number | null { return [...table].sort((a, b) => a.upTo - b.upTo).find((row) => weight <= row.upTo)?.price ?? null; }
+/** Ways of delivery for a basket, with what each costs in this case. */
+export function shippingsFor(methods: Record<string, any>[], cart: { total: number; weight: number }, country: string, cents: (value: unknown) => number | null): Shipping[] {
+  return methods.flatMap((method, index) => {
+    const countries: string[] = String(method.countries ?? '').toUpperCase().match(/[A-Z]{2}/g) ?? [];
+    if (!String(method.name ?? '').trim() || (countries.length && !countries.includes(country))) return [];
+    const table = lineRows(method.weights).flatMap((line) => { const [upTo, price] = line.split('='); const cost = cents(price); return Number(upTo) > 0 && cost !== null ? [{ upTo: Number(upTo), price: cost }] : []; });
+    const base = table.length ? rateFor(table, cart.weight) : cents(method.price) ?? 0;
+    if (base === null) return [];
+    const free = cents(method.free_from);
+    // The place in the list and the name together, so an old form does not choose another method after a change of settings.
+    return [{ id: `${index}-${createHash('sha256').update(String(method.name)).digest('hex').slice(0, 8)}`, name: String(method.name), price: free !== null && cart.total >= free ? 0 : base, rate: String(method.rate || '23'), about: String(method.about ?? ''), cod: !!method.cod, pickup: method.kind === 'pickup' }];
+  });
+}
+/** A way of paying. `start` leads to a page of the operator; without it the order only waits. */
+export interface Payment { id: string; name: string; about: string; /** Shown after the order, such as the number of the account. */ text: string; fee: number; /** The goods leave before the money comes. */ later: boolean; /** Minutes the pieces are kept for. */ hold: number; start?: (order: Order, token: string) => Promise<string> }
+export async function paymentsFor(settings: Record<string, any>, shipping: Shipping | null, cents: (value: unknown) => number | null): Promise<Payment[]> {
+  const list: Payment[] = [];
+  if (settings.transfer !== false && settings.account) list.push({ id: 'transfer', name: t('Przelew tradycyjny'), about: t('Wyślemy zamówienie, gdy wpłata dotrze na konto.'), text: String(settings.account), fee: 0, later: false, hold: Math.max(1, Number(settings.transfer_days) || 7) * 1440 });
+  if (settings.cod && shipping?.cod) list.push({ id: 'cod', name: shipping.pickup ? t('Płatność przy odbiorze w punkcie') : t('Płatność przy odbiorze'), about: '', text: '', fee: cents(settings.cod_fee) ?? 0, later: true, hold: 0 });
+  return applyFilters('shop:payments', list, settings) as Promise<Payment[]>;
+}
+
+export interface Placing { key: string; email: string; userId: number | null; visitor: string; lines: FullLine[]; shipping: Shipping | null; payment: Payment; data: OrderData; currency: string }
+/** Another attempt may succeed: the database could not put two sales at once in order. */
+const CROSSED = ['ER_LOCK_DEADLOCK', 'ER_CHECKREAD', 'ER_LOCK_WAIT_TIMEOUT', '40P01', '40001'];
+async function patiently<T>(work: () => Promise<T>): Promise<T> {
+  for (let turn = 0; ; turn++) {
+    try { return await work(); } catch (error) {
+      if (turn >= 8 || !CROSSED.includes((error as { code?: string }).code ?? '')) throw error;
+      await new Promise((resolve) => { setTimeout(resolve, 15 * 2 ** Math.min(turn, 5) * Math.random() + 5); });
+    }
+  }
+}
+export class SoldOut extends Error { readonly items: number[]; constructor(names: string[], items: number[]) { super(t('Ktoś był szybszy i zabrakło: {names}. Zmień liczbę sztuk w koszyku.', { names: names.join(', ') })); this.items = items; } }
+
+/**
+ * Makes an order and takes its pieces out of stock in one step: either both happen or neither.
+ * The number of pieces is checked by the same command that lowers it, so two people never buy the
+ * last one. The same form sent twice gives the same order.
+ */
+export async function placeOrder(input: Placing): Promise<{ order: Order; token: string; fresh: boolean }> {
+  // The secret comes from the form, so a repeated sending can lead to the same page.
+  const token = createHash('sha256').update(`order:${input.key}`).digest('base64url');
+  const key = digest(input.key);
+  const done = await get('SELECT * FROM {shop_orders} WHERE place_key = ?', key);
+  if (done) return { order: hydrate(done), token, fresh: false };
+  const wanted = new Map<number, { quantity: number; name: string }>();
+  for (const line of input.lines) if (line.item.stock !== null) wanted.set(line.item.id, { quantity: (wanted.get(line.item.id)?.quantity ?? 0) + line.quantity, name: nameOf(line) });
+  const items = input.lines.reduce((sum, line) => sum + line.total, 0);
+  const shipping = (input.shipping?.price ?? 0) + input.payment.fee;
+  const at = now();
+  try {
+    const id = await patiently(() => transaction(async () => {
+      const short: number[] = [];
+      // Always in the same order, so two orders never wait for each other.
+      const counted = [...wanted].sort(([a], [b]) => a - b);
+      for (const [item, { quantity }] of counted) if (!(await run('UPDATE {shop_items} SET stock = stock - ? WHERE id = ? AND active = 1 AND stock >= ?', quantity, item, quantity)).changes) short.push(item);
+      if (short.length) throw new SoldOut(short.map((item) => wanted.get(item)!.name), short);
+      const made = await insert('shop_orders', {
+        number: '', token: digest(token), place_key: key, status: input.payment.later ? 'paid' : 'new', email: input.email, user_id: input.userId, currency: input.currency, items_total: items, shipping_total: shipping, total: items + shipping,
+        payment: input.payment.id, shipping: input.shipping?.id ?? '', data: JSON.stringify(input.data), visitor: input.visitor, paid_at: null, expires_at: input.payment.hold ? new Date(Date.now() + input.payment.hold * 6e4).toISOString() : null, created_at: at, updated_at: at,
+      });
+      await run('UPDATE {shop_orders} SET number = ? WHERE id = ?', `${at.slice(0, 4)}/${String(made).padStart(5, '0')}`, made);
+      for (const line of input.lines) await insert('shop_lines', { order_id: made, item_id: line.item.id, post_id: line.post.id, name: nameOf(line).slice(0, 480), sku: line.item.sku, quantity: line.quantity, price: line.price.now, total: line.total, rate: line.item.rate, counted: Number(line.item.stock !== null) });
+      for (const [item, { quantity }] of counted) await insert('shop_moves', { item_id: item, change_by: -quantity, after_stock: Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock), reason: 'sale', order_id: made, user_id: null, created_at: at });
+      await insert('shop_events', { order_id: made, kind: 'status', text: 'Zamówienie złożone.', user_id: null, created_at: at });
+      return made;
+    }));
+    const order = (await findOrder(id))!;
+    if (await runsLow(id)) await touchContent();
+    await doAction('shop:order', order);
+    return { order, token, fresh: true };
+  } catch (error) {
+    // The same form was sent twice at one moment and the other one was first.
+    const other = await get('SELECT * FROM {shop_orders} WHERE place_key = ?', key);
+    if (other) return { order: hydrate(other), token, fresh: false };
+    throw error;
+  }
+}
+export const nameOf = (line: Pick<FullLine, 'post' | 'item'>): string => (line.item.name ? `${line.post.title}, ${line.item.name}` : line.post.title);
+
+export interface Event { id: number; kind: string; text: string; user_id: number | null; created_at: string; author: string | null }
+export const eventsOf = (orderId: number): Promise<Event[]> => all<Event>('SELECT e.*, u.name AS author FROM {shop_events} e LEFT JOIN {users} u ON u.id = e.user_id WHERE e.order_id = ? ORDER BY e.id DESC', orderId);
+export const addNote = (orderId: number, text: string, userId: number | null): Promise<number> => insert('shop_events', { order_id: orderId, kind: 'note', text: text.slice(0, 5000), user_id: userId, created_at: now() });
+
+/** Moves an order to another state. False when somebody has just moved it elsewhere, so nothing happens twice. */
+export async function moveOrder(order: Order, status: OrderStatus, userId: number | null, reason = ''): Promise<boolean> {
+  if (!NEXT[order.status].includes(status)) throw new Error('Tego stanu nie można teraz ustawić.');
+  const at = now();
+  const moved = await patiently(() => transaction(async () => {
+    const { changes } = await run('UPDATE {shop_orders} SET status = ?, updated_at = ?, expires_at = NULL, paid_at = COALESCE(paid_at, ?) WHERE id = ? AND status = ?', status, at, status === 'paid' || (status === 'done' && order.payment === 'cod') ? at : null, order.id, order.status);
+    if (!changes) return false;
+    if (status === 'cancelled') await giveBack(order.id, userId, at);
+    await insert('shop_events', { order_id: order.id, kind: 'status', text: reason ? `${status}: ${reason}` : status, user_id: userId, created_at: at });
+    return true;
+  }));
+  if (moved && status === 'cancelled') await touchContent();
+  if (moved) await doAction('shop:status', (await findOrder(order.id))!, order.status);
+  return moved;
+}
+async function giveBack(orderId: number, userId: number | null, at: string): Promise<void> {
+  const sums = await all<{ item_id: number; pieces: number }>('SELECT item_id, SUM(quantity) AS pieces FROM {shop_lines} WHERE order_id = ? AND counted = 1 AND item_id IS NOT NULL GROUP BY item_id ORDER BY item_id', orderId);
+  for (const { item_id: item, pieces } of sums) {
+    // Pieces nobody counts any more have nowhere to come back to.
+    if (!(await run('UPDATE {shop_items} SET stock = stock + ? WHERE id = ? AND stock IS NOT NULL', Number(pieces), item)).changes) continue;
+    await insert('shop_moves', { item_id: item, change_by: Number(pieces), after_stock: Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock), reason: 'back', order_id: orderId, user_id: userId, created_at: at });
+  }
+}
+/** Lets go of pieces kept for orders nobody paid for in time. */
+export async function expireOrders(): Promise<number> {
+  let done = 0;
+  for (const row of await all("SELECT * FROM {shop_orders} WHERE status = 'new' AND expires_at IS NOT NULL AND expires_at <= ? ORDER BY id LIMIT 200", now())) if (await moveOrder(hydrate(row), 'cancelled', null, 'late')) done++;
+  return done;
+}
+export const recentOrders = (visitor: string, minutes: number): Promise<number> => count('SELECT COUNT(*) FROM {shop_orders} WHERE visitor = ? AND created_at >= ?', visitor, new Date(Date.now() - minutes * 6e4).toISOString());
+
+export const taxLines = (order: Order, lines: OrderLine[]): Line[] => [...lines.map(({ total, rate }) => ({ total, rate })), ...(order.shipping_total ? [{ total: order.shipping_total, rate: '23' }] : [])];
+/** The order as a table, for messages, the page of the customer and the panel. */
+export function orderTable(order: Order, lines: OrderLine[], language: string): string {
+  const say = (text: string, values?: Record<string, string>): string => escapeHtml(t(text, values, language));
+  const sum = (cents: number): string => escapeHtml(money(cents, order.currency, language));
+  const cell = 'style="padding:8px 0;border-bottom:1px solid #d9dde5;text-align:left;vertical-align:top"';
+  const right = 'style="padding:8px 0 8px 12px;border-bottom:1px solid #d9dde5;text-align:right;white-space:nowrap"';
+  const row = (label: string, value: string, bold = false): string => `<tr><th scope="row" colspan="2" ${cell}>${label}</th><td ${right}>${bold ? `<strong>${value}</strong>` : value}</td></tr>`;
+  return `<table class="shop-table" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><thead><tr><th scope="col" ${cell}>${say('Produkt')}</th><th scope="col" ${right}>${say('Liczba')}</th><th scope="col" ${right}>${say('Razem')}</th></tr></thead><tbody>${lines.map((line) => `<tr><td ${cell}>${escapeHtml(line.name)}${line.sku ? `<br><small>${escapeHtml(line.sku)}</small>` : ''}</td><td ${right}>${line.quantity} × ${sum(line.price)}</td><td ${right}>${sum(line.total)}</td></tr>`).join('')}${row(`${say('Dostawa i płatność')}<br><small>${escapeHtml([order.data.shippingName, order.data.paymentName].filter(Boolean).join(', '))}</small>`, sum(order.shipping_total))}${row(say('Do zapłaty'), sum(order.total), true)}${taxes(taxLines(order, lines)).filter((part) => part.tax).map((part) => row(`<small>${say('w tym VAT {rate}%', { rate: part.rate })}</small>`, `<small>${sum(part.tax)}</small>`)).join('')}</tbody></table>`;
+}
+export const orderUrl = (path: string, token: string): string => siteUrl(`${path}${path.includes('?') ? '&' : '?'}order=${token}`);
+/** Tells the customer and the shop. The customer gets the terms agreed to as well, as the law wants. */
+export async function announceOrder(order: Order, link: string, documents: string): Promise<void> {
+  const lines = await linesOf(order.id);
+  const code = order.data.language || mainLanguage();
+  const say = (text: string, values?: Record<string, string>, language = code): string => t(text, values, language);
+  const site = option('site_title');
+  await sendMail({ to: order.email, subject: say('Zamówienie {number}: {site}', { number: order.number, site }), html: `<p>${escapeHtml(say('Dziękujemy za zamówienie {number}.', { number: order.number }))}</p>${orderTable(order, lines, code)}${order.data.paymentText ? `<p><strong>${escapeHtml(say('Dane do płatności'))}</strong><br>${escapeHtml(order.data.paymentText).replace(/\n/g, '<br>')}<br>${escapeHtml(say('Tytuł: {number}', { number: order.number }))}</p>` : ''}<p><a href="${escapeHtml(link)}">${escapeHtml(say('Zobacz zamówienie'))}</a></p>${documents}` }).catch((error) => console.error('[shop]', error.message));
+  const to = option<Record<string, any>>('plugin_shop', {}).notify || option('admin_email');
+  if (to) await sendMail({ to, replyTo: order.email, subject: say('Nowe zamówienie {number}, {total}', { number: order.number, total: money(order.total, order.currency, mainLanguage()) }, mainLanguage()), html: `${orderTable(order, lines, mainLanguage())}<p><a href="${siteUrl(`/admin/x/shop/orders?id=${order.id}`)}">${escapeHtml(say('Otwórz w panelu', {}, mainLanguage()))}</a></p>` }).catch((error) => console.error('[shop]', error.message));
+}
+const NEWS: Partial<Record<OrderStatus, string>> = labels({ paid: 'Mamy Twoją płatność. Przygotowujemy zamówienie.', sent: 'Zamówienie jest w drodze.', cancelled: 'Zamówienie zostało anulowane.', refunded: 'Zwróciliśmy pieniądze za zamówienie.' });
+export async function announceStatus(order: Order): Promise<void> {
+  if (!(order.status in NEWS)) return;
+  const code = order.data.language || mainLanguage();
+  const own = String(option<Record<string, any>>('plugin_shop', {})[`text_${order.status}`] ?? '').trim();
+  // Names of states come in the language of the place, which here is the one of the customer and not of the panel.
+  await withLanguage(code, true, async () => sendMail({ to: order.email, subject: t('Zamówienie {number}: {status}', { number: order.number, status: ORDER_STATUS[order.status] }, code), html: `<p>${escapeHtml(own ? t(own, {}, code) : NEWS[order.status]!).replace(/\n/g, '<br>')}</p>${order.status === 'sent' && order.data.tracking ? `<p>${escapeHtml(t('Śledzenie przesyłki:', {}, code))} ${/^https?:\/\//.test(order.data.tracking) ? `<a href="${escapeHtml(order.data.tracking)}">${escapeHtml(order.data.tracking)}</a>` : escapeHtml(order.data.tracking)}</p>` : ''}` })).catch((error) => console.error('[shop]', error.message));
+}
+export const setTracking = async (order: Order, tracking: string): Promise<void> => { await run('UPDATE {shop_orders} SET data = ?, updated_at = ? WHERE id = ?', JSON.stringify({ ...order.data, tracking: tracking.trim().slice(0, 300) }), now(), order.id); };
+/** Whether a sale has left so few pieces that finished pages would say something untrue. */
+export const runsLow = async (orderId: number): Promise<boolean> => (await count('SELECT COUNT(*) FROM {shop_items} WHERE stock IS NOT NULL AND (stock <= 3 OR stock <= low_stock) AND id IN (SELECT item_id FROM {shop_lines} WHERE order_id = ?)', orderId)) > 0;
+export const newKey = (): string => randomBytes(24).toString('base64url');
+export const shipped = (lines: FullLine[]): boolean => lines.some((line) => needsShipping(line.fields));

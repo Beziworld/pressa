@@ -6,6 +6,7 @@ import { sendMail } from './mail.ts';
 import { option } from './options.ts';
 import { learn, listed, noteHeld, type Reason } from './spam.ts';
 import { findPost, type Post } from './posts.ts';
+import { contentType } from './types.ts';
 import { can, inTurn, type User } from './users.ts';
 import { escapeHtml, safeUrl } from './util.ts';
 
@@ -15,7 +16,7 @@ export interface Comment { id: number; post_id: number; parent_id: number | null
 
 export function commentsOpen(post: Post): boolean {
   const days = option('comments_close_days');
-  return option('comments_enabled') && !!post.comments_open && post.status === 'publish' && !(days > 0 && Date.now() - Date.parse(post.published_at ?? post.created_at) > days * 864e5);
+  return option('comments_enabled') && !!contentType(post.type)?.supports.includes('comments') && !!post.comments_open && post.status === 'publish' && !(days > 0 && Date.now() - Date.parse(post.published_at ?? post.created_at) > days * 864e5);
 }
 export async function commentTree(postId: number): Promise<Comment[]> {
   const list = (await all<Comment>("SELECT * FROM {comments} WHERE post_id = ? AND status = 'approved' ORDER BY id", postId)).map((comment) => ({ ...comment, replies: [] as Comment[] }));

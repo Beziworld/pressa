@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -192,6 +192,23 @@ export function schema(dialect: Dialect): Step[][] {
     [
       // When the file reached the outside storage; empty when it lies only on this server.
       `ALTER TABLE {media} ADD COLUMN stored_at ${date} NULL`,
+    ],
+    [
+      // Money is kept in the smallest unit of the currency, as whole numbers. An empty `stock` means that nobody counts the pieces.
+      table('shop_items', [`id ${id}`, `post_id ${ref} NOT NULL`, `code ${key} NOT NULL`, `name ${short} NOT NULL`, `sku ${key} NOT NULL`, `ean ${key} NOT NULL`, `price ${ref} NOT NULL`, `sale_price ${ref} NULL`, `sale_from ${date} NOT NULL`, `sale_to ${date} NOT NULL`, `rate ${mysql ? 'VARCHAR(10)' : 'TEXT'} NOT NULL`, `stock ${ref} NULL`, `low_stock ${ref} NOT NULL`, `weight ${ref} NOT NULL`, `image_id ${ref} NULL`, `active ${ref} NOT NULL`, `position ${ref} NOT NULL`, 'UNIQUE (post_id, code)', foreign('post_id', 'posts', 'CASCADE')]),
+      table('shop_prices', [`id ${id}`, `item_id ${ref} NOT NULL`, `price ${ref} NOT NULL`, `since ${date} NOT NULL`, foreign('item_id', 'shop_items', 'CASCADE')]),
+      index('shop_prices_item', 'shop_prices', 'item_id'),
+      table('shop_carts', [`id ${id}`, `token ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL UNIQUE`, `user_id ${ref} NULL`, `data ${long} NOT NULL`, `updated_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
+      // `place_key` comes with the form of the checkout, so one form never makes two orders.
+      table('shop_orders', [`id ${id}`, `number ${key} NOT NULL`, `token ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL UNIQUE`, `place_key ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL UNIQUE`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `email ${key} NOT NULL`, `user_id ${ref} NULL`, `currency ${mysql ? 'VARCHAR(3)' : 'TEXT'} NOT NULL`, `items_total ${ref} NOT NULL`, `shipping_total ${ref} NOT NULL`, `total ${ref} NOT NULL`, `payment ${key} NOT NULL`, `shipping ${key} NOT NULL`, `data ${long} NOT NULL`, `visitor ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL`, `paid_at ${date} NULL`, `expires_at ${date} NULL`, `created_at ${date} NOT NULL`, `updated_at ${date} NOT NULL`, foreign('user_id', 'users', 'SET NULL')]),
+      index('shop_orders_status', 'shop_orders', 'status, expires_at'),
+      index('shop_orders_email', 'shop_orders', 'email'),
+      table('shop_lines', [`id ${id}`, `order_id ${ref} NOT NULL`, `item_id ${ref} NULL`, `post_id ${ref} NULL`, `name ${short} NOT NULL`, `sku ${key} NOT NULL`, `quantity ${ref} NOT NULL`, `price ${ref} NOT NULL`, `total ${ref} NOT NULL`, `rate ${mysql ? 'VARCHAR(10)' : 'TEXT'} NOT NULL`, `counted ${ref} NOT NULL`, foreign('order_id', 'shop_orders', 'CASCADE'), foreign('item_id', 'shop_items', 'SET NULL'), foreign('post_id', 'posts', 'SET NULL')]),
+      index('shop_lines_order', 'shop_lines', 'order_id'),
+      table('shop_moves', [`id ${id}`, `item_id ${ref} NOT NULL`, `change_by ${ref} NOT NULL`, `after_stock ${ref} NULL`, `reason ${short} NOT NULL`, `order_id ${ref} NULL`, `user_id ${ref} NULL`, `created_at ${date} NOT NULL`, foreign('item_id', 'shop_items', 'CASCADE'), foreign('order_id', 'shop_orders', 'SET NULL'), foreign('user_id', 'users', 'SET NULL')]),
+      index('shop_moves_item', 'shop_moves', 'item_id'),
+      table('shop_events', [`id ${id}`, `order_id ${ref} NOT NULL`, `kind ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `text ${long} NOT NULL`, `user_id ${ref} NULL`, `created_at ${date} NOT NULL`, foreign('order_id', 'shop_orders', 'CASCADE'), foreign('user_id', 'users', 'SET NULL')]),
+      index('shop_events_order', 'shop_events', 'order_id'),
     ],
   ];
 }

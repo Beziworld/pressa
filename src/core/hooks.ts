@@ -63,6 +63,8 @@ export interface Filters {
   'admin.head': [value: string, user: User];
   'admin.footer': [value: string, user: User];
   content: [value: string, post: Post | null];
+  /** HTML of an entry on lists; empty means the card of the theme. */
+  'entry.card': [value: string, post: Post];
   title: [value: string, post: Post];
   excerpt: [value: string, post: Post];
   head: [value: string, context: PageContext];

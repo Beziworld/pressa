@@ -20,7 +20,7 @@ const toc = options.toc && !post.password && (post.content.match(/<h2/g) ?? []).
       {category && !options.breadcrumbs && <p class="entry-term"><a href={termLink(category)}>{category.name}</a></p>}
       <h1 set:html={await titleHtml(post)} />
       {post.excerpt && <p class="standfirst">{await excerpt(post)}</p>}
-      <p class="meta">{author && <a href={authorPath(author.slug)}>{author.name}</a>}<time datetime={post.published_at}>{formatDate(post.published_at ?? post.updated_at)}</time>{minutes > 0 && <span>{t('{count} min czytania', { count: minutes })}</span>}</p>
+      {post.type === 'post' && <p class="meta">{author && <a href={authorPath(author.slug)}>{author.name}</a>}<time datetime={post.published_at}>{formatDate(post.published_at ?? post.updated_at)}</time>{minutes > 0 && <span>{t('{count} min czytania', { count: minutes })}</span>}</p>}
     </header>
     {post.featured_id && <figure class="wrap article-image"><Image id={post.featured_id} sizes="(min-width: 1240px) 1180px, 100vw" eager alt="" /></figure>}
     <div class:list={['wrap', 'article-grid', { plain: !toc }]}>
@@ -31,7 +31,7 @@ const toc = options.toc && !post.password && (post.content.match(/<h2/g) ?? []).
         {options.share && post.status === 'publish' && (
           <div class="share"><span>{t('Udostępnij')}</span><button type="button" class="ghost" data-copy={t('Skopiowano')} hidden>{t('Kopiuj adres')}</button><a class="ghost" href={`https://www.linkedin.com/sharing/share-offsite/?url=${link}`} rel="noopener" target="_blank">LinkedIn</a><a class="ghost" href={`https://www.facebook.com/sharer/sharer.php?u=${link}`} rel="noopener" target="_blank">Facebook</a><a class="ghost" href={`mailto:?subject=${encodeURIComponent(post.title)}&body=${link}`}>E-mail</a></div>
         )}
-        {author?.bio && <aside class="author-box"><Image id={author.avatar_id} size="thumbnail" alt="" /><div><h2><a href={authorPath(author.slug)}>{author.name}</a></h2><p>{author.bio}</p></div></aside>}
+        {post.type === 'post' && author?.bio && <aside class="author-box"><Image id={author.avatar_id} size="thumbnail" alt="" /><div><h2><a href={authorPath(author.slug)}>{author.name}</a></h2><p>{author.bio}</p></div></aside>}
         <Comments post={post} notice={notice} />
       </div>
     </div>
