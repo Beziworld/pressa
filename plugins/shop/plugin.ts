@@ -15,7 +15,9 @@ import { addScreens } from './admin';
 import { changeCart, fullLines, MOST, openCart, pruneCarts, putInto } from './cart';
 import { offerOf, syncProduct, trackPrices, TYPE, type Item } from './catalog';
 import { isNip, toCents } from './money';
-import { announceOrder, announceStatus, expireOrders, linesOf, orderByToken, orderUrl, paymentsFor, placeOrder, recentOrders, shipped, shippingsFor, SoldOut, type Address, type Order, type OrderData } from './orders';
+import { announceOrder, announceStatus, linesOf, orderByToken, orderUrl, paymentsFor, placeOrder, recentOrders, shipped, shippingsFor, SoldOut, type Address, type Order, type OrderData, type Payment } from './orders';
+import { gatewayOf } from './gateways';
+import { expireUnpaid, onlinePayments, refreshPayments, settle, startPayment } from './payments';
 import { cardHtml, cartHtml, checkoutHtml, countriesOf, extraFields, filesOf, listHtml, pageOf, productHtml } from './pages';
 import css from './shop.css?raw';
 
@@ -23,9 +25,9 @@ const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const RATE = labels({ 23: '23%', 8: '8%', 5: '5%', 0: '0%', zw: 'Zwolniony z VAT' });
 
 export default {
-  slug: 'shop', name: 'Sklep', version: '1.0.0', author: 'Beziworld Custom Development',
+  slug: 'shop', name: 'Sklep', version: '1.1.0', author: 'Beziworld Custom Development',
   description: 'Produkty z wariantami i stanami, koszyk, kasa na jednej stronie i zamówienia. Ostatniej sztuki nikt nie kupi dwa razy.',
-  needs: { mail: true, schedule: true },
+  needs: { mail: true, schedule: true, network: ['api.stripe.com', 'secure.payu.com', 'secure.snd.payu.com', 'secure.przelewy24.pl', 'sandbox.przelewy24.pl'] },
   settings: [
     { title: 'Strony', help: 'Koszyk i kasę utworzyliśmy przy włączeniu wtyczki. Możesz je przenieść i dopisać do nich własny tekst.', fields: [
       { name: 'cart_page', label: 'Koszyk', type: 'post', postType: 'page' }, { name: 'checkout_page', label: 'Zamówienie', type: 'post', postType: 'page' },
@@ -44,6 +46,14 @@ export default {
     { title: 'Płatności', fields: [
       { name: 'transfer', label: 'Przelew tradycyjny', type: 'toggle', default: true }, { name: 'account', label: 'Dane do przelewu', type: 'textarea', placeholder: 'Nazwa firmy\nPL00 0000 0000 0000 0000 0000 0000', when: { field: 'transfer', is: ['1'] }, help: 'Bez nich przelew się nie pokaże.' },
       { name: 'transfer_days', label: 'Na wpłatę czekamy (dni)', type: 'number', default: 7, min: 1, max: 60, when: { field: 'transfer', is: ['1'] }, help: 'Po tym czasie zamówienie się anuluje, a produkty wrócą na stan.' },
+      { name: 'p24', label: 'Przelewy24', type: 'toggle', help: 'BLIK, szybkie przelewy i karty.' },
+      { name: 'p24_merchant', label: 'Przelewy24: ID sprzedawcy', type: 'text', when: { field: 'p24', is: ['1'] } }, { name: 'p24_pos', label: 'Przelewy24: ID sklepu', type: 'text', when: { field: 'p24', is: ['1'] }, help: 'Puste: takie samo jak ID sprzedawcy.' },
+      { name: 'p24_crc', label: 'Przelewy24: klucz CRC', type: 'secret', when: { field: 'p24', is: ['1'] } }, { name: 'p24_reports', label: 'Przelewy24: klucz do raportów', type: 'secret', when: { field: 'p24', is: ['1'] }, help: 'Klucze są w panelu Przelewy24, w danych API sklepu. Dodaj tam też adres IP swojego serwera.' }, { name: 'p24_sandbox', label: 'Przelewy24: środowisko testowe', type: 'toggle', when: { field: 'p24', is: ['1'] } },
+      { name: 'payu', label: 'PayU', type: 'toggle', help: 'BLIK, szybkie przelewy i karty.' },
+      { name: 'payu_pos', label: 'PayU: ID punktu płatności (pos_id)', type: 'text', when: { field: 'payu', is: ['1'] } }, { name: 'payu_second', label: 'PayU: drugi klucz (MD5)', type: 'secret', when: { field: 'payu', is: ['1'] } },
+      { name: 'payu_client', label: 'PayU: client_id', type: 'text', when: { field: 'payu', is: ['1'] } }, { name: 'payu_secret', label: 'PayU: client_secret', type: 'secret', when: { field: 'payu', is: ['1'] } }, { name: 'payu_sandbox', label: 'PayU: środowisko testowe', type: 'toggle', when: { field: 'payu', is: ['1'] } },
+      { name: 'stripe', label: 'Stripe', type: 'toggle', help: 'Karty, BLIK, Apple Pay i Google Pay. Metody włączysz w panelu Stripe.' },
+      { name: 'stripe_key', label: 'Stripe: klucz tajny', type: 'secret', when: { field: 'stripe', is: ['1'] }, help: 'Zaczyna się od sk_live_ albo sk_test_.' }, { name: 'stripe_hook', label: 'Stripe: sekret webhooka', type: 'secret', when: { field: 'stripe', is: ['1'] }, help: 'W panelu Stripe dodaj webhook na adres swojej witryny z końcówką /pressa/shop/notify?by=stripe i zdarzenia checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired, refund.updated i refund.failed.' },
       { name: 'cod', label: 'Płatność przy odbiorze', type: 'toggle' }, { name: 'cod_fee', label: 'Dopłata za płatność przy odbiorze (zł)', type: 'text', when: { field: 'cod', is: ['1'] } },
     ] },
     { title: 'Kasa', fields: [
@@ -82,6 +92,7 @@ export default {
     ], { types: [TYPE] });
     api.addStrings(() => { const own = settings(); return [...(own.shipping ?? []).flatMap((way: any) => [way.name, way.about]), ...extraFields(own).flatMap((field) => [field.label, ...field.options]), own.text_paid, own.text_sent, own.text_cancelled, own.text_refunded].filter(Boolean); });
     addScreens(api);
+    api.addFilter('shop:payments' as `${string}:${string}`, (list: Payment[], own: Record<string, any>) => [...onlinePayments(own, async () => (await pageOf(own, 'checkout_page'))?.path ?? '/'), ...list]);
 
     api.addAction('plugin.activated', async (slug) => {
       if (slug !== 'shop') return;
@@ -204,6 +215,36 @@ export default {
         }
       });
     });
+    // Operators report here. A forged report gets an answer that says nothing, and one we could not deal with is sent again by them.
+    api.addRoute('notify', async ({ request, url }) => {
+      const gateway = gatewayOf(url.searchParams.get('by') ?? '');
+      const refuse = new Response('refused', { status: 400 });
+      if (request.method !== 'POST' || !gateway?.ready(option('plugin_shop', {})) || Number(request.headers.get('content-length') ?? 0) > 262_144) return refuse;
+      const body = await request.text();
+      try {
+        const said = await gateway.read(option('plugin_shop', {}), body, request.headers);
+        if (!said) return refuse;
+        await settle(gateway.id, said);
+        return new Response('OK');
+      } catch (error) {
+        console.error('[shop]', (error as Error).message);
+        return new Response('later', { status: 503 });
+      }
+    }, { foreign: true });
+    api.addRoute('pay', async (context) => {
+      const { request } = context;
+      if (request.method !== 'POST') return go('/');
+      const token = String((await request.formData()).get('order') ?? '');
+      const order = await orderByToken(token);
+      if (!order) return errorResponse(404, { request });
+      return withLanguage(order.data.language || mainLanguage(), true, async () => {
+        const back = orderPath((await pageOf(settings(), 'checkout_page', order.data.language || mainLanguage()))?.path ?? '/', token);
+        // The money may have come a moment ago, and nobody should pay twice.
+        await refreshPayments(order.id);
+        if ((await orderByToken(token))!.status !== 'new') return go(back);
+        try { return go(await startPayment(order, siteUrl(back))); } catch (error) { console.error('[shop]', (error as Error).message); return go(`${back}&failed=1`); }
+      });
+    });
     const orderPath = (page: string, token: string): string => `${page}?order=${token}`;
     async function tellAll(order: Order, link: string, terms: Post | null): Promise<void> {
       // The customer has to get the terms on something lasting, and a message is that.
@@ -229,7 +270,8 @@ export default {
       return media ? go(timedUrl(media, new Date(Date.now() + 36e5))) : errorResponse(404, { request });
     });
 
-    api.schedule('expire', 'Anulowanie nieopłaconych zamówień', expireOrders).everyMinute();
+    api.schedule('expire', 'Anulowanie nieopłaconych zamówień', expireUnpaid).everyMinute();
+    api.schedule('payments', 'Pytanie operatorów o niezakończone płatności', () => refreshPayments()).everyMinutes(10);
     api.schedule('prices', 'Zapis cen do informacji o najniższej cenie', () => trackPrices()).everyMinutes(5);
     api.schedule('carts', 'Usuwanie porzuconych koszyków', pruneCarts).dailyAt('04:30');
     // Orders are documents of the shop and have to stay, so they only leave the person's account and basket.

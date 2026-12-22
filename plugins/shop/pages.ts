@@ -2,13 +2,16 @@ import { trapHtml } from '@/core/antispam';
 import { json } from '@/core/db';
 import { language, mainLanguage, t } from '@/core/i18n';
 import { findMedia, imageTag, mediaUrl } from '@/core/media';
+import { option } from '@/core/options';
 import { findPost, meta, permalink, queryPosts, translationOf, type Post } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import { fullLines, MOST, openCart, type FullLine } from './cart';
 import { itemsOf, lowestPrice, needsShipping, originOf, priceOf, TYPE, type Item } from './catalog';
+import { gatewayOf } from './gateways';
 import { money, toCents } from './money';
+import { refreshPayments } from './payments';
 import { linesOf, newKey, orderByToken, orderTable, ORDER_STATUS, paymentsFor, shippingsFor, type Order } from './orders';
 
 type Settings = Record<string, any>;
@@ -152,11 +155,16 @@ export async function checkoutHtml(settings: Settings): Promise<string> {
 /** Page of an order for its customer. */
 async function orderHtml(order: Order | null, secret: string): Promise<string> {
   if (!order) return `<div class="shop-checkout"><p class="shop-message">${say('Nie ma takiego zamówienia. Sprawdź, czy link jest cały.')}</p></div>`;
+  // People come back from the operator before its report does, so it is asked here once.
+  if (order.status === 'new' && gatewayOf(order.payment)) { await refreshPayments(order.id); order = (await orderByToken(secret))!; }
+  const online = order.status === 'new' && !!gatewayOf(order.payment)?.ready(option('plugin_shop', {}));
+  const failed = currentVisit()?.url.searchParams.has('failed');
   const lines = await linesOf(order.id);
   const files = order.paid_at && !['cancelled', 'refunded'].includes(order.status) ? await filesOf(lines.map((line) => line.post_id)) : [];
   const { address, delivery } = order.data;
   const place = (one: typeof address): string => [one.name, one.street, `${one.postcode} ${one.city}`, one.country === 'PL' ? '' : countryName(one.country)].filter(Boolean).map(escapeHtml).join('<br>');
   return `<div class="shop-checkout" data-plugin="shop" data-shop-order><p class="shop-message is-ok">${say('Dziękujemy. Zamówienie {number} jest przyjęte.', { number: order.number })}</p><p>${say('Stan')}: <strong>${escapeHtml(ORDER_STATUS[order.status])}</strong></p>
+    ${online ? `<form method="post" action="/pressa/shop/pay"><fieldset><legend>${say('Płatność')}</legend>${failed ? `<p class="shop-message" role="alert">${say('Nie udało się otworzyć strony płatności. Spróbuj ponownie za chwilę.')}</p>` : `<p role="status">${say('Jeszcze nie mamy potwierdzenia płatności. Jeśli właśnie płacisz, odśwież stronę za chwilę.')}</p>`}<input type="hidden" name="order" value="${escapeHtml(secret)}"><p><button>${say('Zapłać {total}', { total: money(order.total, order.currency, language()) })}</button></p><p class="shop-note">${say('Dane karty podajesz na stronie operatora. Sklep ich nie widzi.')}</p></fieldset></form>` : ''}
     ${order.status === 'new' && order.data.paymentText ? `<fieldset><legend>${say('Dane do płatności')}</legend><p>${escapeHtml(order.data.paymentText).replace(/\n/g, '<br>')}</p><p>${say('Tytuł: {number}', { number: order.number })}<br>${say('Kwota: {total}', { total: money(order.total, order.currency, language()) })}</p>${order.expires_at ? `<p class="shop-note">${say('Czekamy na wpłatę do {date}.', { date: new Date(order.expires_at).toLocaleDateString(language(), { dateStyle: 'long' }) })}</p>` : ''}</fieldset>` : ''}
     ${files.length ? `<fieldset><legend>${say('Twoje pliki')}</legend><ul>${files.map((file) => `<li><a href="/pressa/shop/file?order=${encodeURIComponent(secret)}&amp;file=${file.id}">${escapeHtml(file.title || file.name)}</a></li>`).join('')}</ul></fieldset>` : ''}
     ${order.data.tracking ? `<p>${say('Śledzenie przesyłki:')} ${/^https?:\/\//.test(order.data.tracking) ? `<a href="${escapeHtml(order.data.tracking)}" rel="noopener">${escapeHtml(order.data.tracking)}</a>` : escapeHtml(order.data.tracking)}</p>` : ''}

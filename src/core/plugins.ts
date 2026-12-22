@@ -70,7 +70,7 @@ export interface PluginApi {
   doAction: typeof doAction;
   applyFilters: typeof applyFilters;
   /** Handles `/pressa/<plugin>/<path>` on the public site. */
-  addRoute: (path: string, run: (context: RequestContext) => Response | Promise<Response>) => void;
+  addRoute: (path: string, run: (context: RequestContext) => Response | Promise<Response>, options?: { /** Other servers may send data here, such as reports of a payment operator. The route has to check their signature itself, and it never learns who is signed in. */ foreign?: boolean }) => void;
   addType: (type: ContentType) => void;
   addTaxonomy: (item: Taxonomy) => void;
   /** Extra fields in the entry editor, stored as custom fields. */
@@ -102,10 +102,10 @@ export interface PluginApi {
 
 interface Registry {
   screens: Map<string, Screen & { plugin: string }>; routes: Map<string, (context: RequestContext) => Response | Promise<Response>>;
-  boxes: { title: string; fields: Field[]; where: { types?: string[]; template?: string }; owner: string }[]; postActions: Map<string, PostAction>; started: Set<string>; problems: Map<string, string>;
+  boxes: { title: string; fields: Field[]; where: { types?: string[]; template?: string }; owner: string }[]; postActions: Map<string, PostAction>; started: Set<string>; problems: Map<string, string>; foreign: Set<string>;
 }
 const store = globalThis as unknown as { __pressaPlugins?: Registry };
-const registry = (): Registry => (store.__pressaPlugins ??= { screens: new Map(), routes: new Map(), boxes: [], postActions: new Map(), started: new Set(), problems: new Map() });
+const registry = (): Registry => (store.__pressaPlugins ??= { screens: new Map(), routes: new Map(), boxes: [], postActions: new Map(), started: new Set(), problems: new Map(), foreign: new Set() });
 
 // Command line tools load the core without the bundler, where there are no plugins.
 const modules: Record<string, { default: Plugin }> = import.meta.env ? import.meta.glob<{ default: Plugin }>('/plugins/*/plugin.ts', { eager: true }) : {};
@@ -121,6 +121,8 @@ export const savePluginSettings = (slug: string, input: Record<string, any>): Pr
 
 export const screens = (): (Screen & { plugin: string })[] => [...registry().screens.values()].filter((screen) => !isMuted(screen.plugin));
 export const postActions = (): [string, PostAction][] => [...registry().postActions].filter(([key]) => !isMuted(key.split('/')[0]));
+/** Whether a plugin takes data from other servers at an address. */
+export const isForeignRoute = (path: string): boolean => path.startsWith('/pressa/') && registry().foreign.has(path.slice(8));
 export const pluginRoute = (key: string) => (isMuted(key.split('/')[0]) ? undefined : registry().routes.get(key));
 export const postBoxes = (type: string, template = '') => registry().boxes.filter(({ where, owner }) => !isMuted(owner) && (!where.types || where.types.includes(type)) && (!where.template || where.template === template));
 
@@ -147,7 +149,11 @@ export function apiFor(slug: string): PluginApi {
     removeFilter: (name, run) => removeFilter(name, run),
     doAction,
     applyFilters,
-    addRoute: (path, run) => void registry().routes.set(`${slug}/${path}`, (context) => { noteUse(slug); return asOwner(slug, () => run(context)); }),
+    addRoute: (path, run, { foreign = false } = {}) => {
+      const name = `${slug}/${path}`;
+      if (foreign) registry().foreign.add(name); else registry().foreign.delete(name);
+      registry().routes.set(name, (context) => { noteUse(slug); return asOwner(slug, () => run(foreign ? { ...context, user: null, sure: false } : context)); });
+    },
     addType: registerType,
     addTaxonomy: registerTaxonomy,
     addPostFields: (title, fields, where = {}) => void registry().boxes.push({ title, fields, where, owner: slug }),
@@ -189,6 +195,7 @@ export function stopPlugin(slug: string): void {
   const { screens: screenMap, routes, postActions: actions, started } = registry();
   for (const map of [screenMap, routes, actions] as Map<string, unknown>[]) for (const key of map.keys()) if (key.startsWith(`${slug}/`)) map.delete(key);
   registry().boxes = registry().boxes.filter((box) => box.owner !== slug);
+  for (const name of registry().foreign) if (name.startsWith(`${slug}/`)) registry().foreign.delete(name);
   started.delete(slug);
   registry().problems.delete(slug);
   forgetNeeds(slug);

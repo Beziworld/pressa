@@ -63,6 +63,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A new version can be tried on a copy of the site first: the panel opens the main pages in both versions and says what has changed. Visitors notice nothing.
 - Files of the library can be kept in a storage compatible with S3, under the same addresses, and free the disk of the server after a chosen time.
 - The new plugin Shop sells products with variants, files to download and services. It has a basket that follows an account from device to device, a checkout on one page that works without an account and without scripts, delivery priced by weight, amount and country, bank transfer and payment on delivery. The last piece is never sold twice, unpaid orders let go of their pieces by themselves, and the lowest price of 30 days stands next to every reduction.
+- The shop takes online payments through Przelewy24, PayU and Stripe: BLIK, fast transfers, cards, Apple Pay and Google Pay. Card data never reaches the site, a failed payment can be tried again, and a whole payment or a part of it can be refunded from the panel.
+- The side menu of the panel stays where it was when you go to another screen.
 - Safe mode runs the site without plugins and with the plain theme, so a broken site can be repaired. You reach it from Tools, from /admin/login?safe=1 or from the command line.
 - You can go back to the version from before an update with one button, and fixes install themselves only on the days and at the hour you choose.
 - The place where a photo was taken is removed from new files, without touching the picture.
@@ -127,6 +129,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Nową wersję sprawdzisz najpierw na kopii witryny: panel otworzy najważniejsze strony w obu wersjach i powie, co się zmieniło. Odwiedzający nic nie zauważą.
 - Pliki z biblioteki można trzymać w magazynie zgodnym z S3, pod tymi samymi adresami, i po wybranym czasie zwalniać miejsce na serwerze.
 - Nowa wtyczka Sklep sprzedaje produkty z wariantami, pliki do pobrania i usługi. Ma koszyk, który idzie za kontem na każde urządzenie, kasę na jednej stronie, także bez konta i bez skryptów, dostawę liczoną z wagi, kwoty i kraju, przelew oraz płatność przy odbiorze. Ostatniej sztuki nikt nie kupi dwa razy, nieopłacone zamówienia same oddają towar, a przy każdej obniżce widać najniższą cenę z 30 dni.
+- Sklep przyjmuje płatności online przez Przelewy24, PayU i Stripe: BLIK, szybkie przelewy, karty, Apple Pay i Google Pay. Dane karty nigdy nie trafiają na witrynę, nieudaną płatność można powtórzyć, a całość lub część zwrócić z panelu.
+- Menu boczne panelu zostaje w tym samym miejscu, gdy przechodzisz na inny ekran.
 - Tryb awaryjny uruchamia witrynę bez wtyczek i z prostym motywem, żeby można było ją naprawić. Włączysz go w Narzędziach, pod adresem /admin/login?safe=1 albo z wiersza poleceń.
 - Jednym przyciskiem wrócisz do wersji sprzed aktualizacji, a poprawki instalują się same tylko w wybrane dni i o wybranej godzinie.
 - Z nowych zdjęć znika miejsce ich wykonania, a sam obraz pozostaje nietknięty.
@@ -191,6 +195,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Eine neue Version lässt sich zuerst auf einer Kopie der Website prüfen: Die Verwaltung öffnet die wichtigsten Seiten in beiden Versionen und sagt, was sich geändert hat. Besucher merken nichts.
 - Dateien der Mediathek können in einem S3-kompatiblen Speicher liegen, unter denselben Adressen, und nach einer gewählten Zeit den Platz auf dem Server freigeben.
 - Das neue Plugin Shop verkauft Produkte mit Varianten, Dateien zum Herunterladen und Dienstleistungen. Der Warenkorb folgt dem Konto auf jedes Gerät, die Kasse steht auf einer Seite und geht auch ohne Konto und ohne Skripte, der Versand richtet sich nach Gewicht, Betrag und Land, bezahlt wird per Überweisung oder Nachnahme. Das letzte Stück wird nie doppelt verkauft, unbezahlte Bestellungen geben ihre Ware von selbst frei, und neben jeder Ermäßigung steht der niedrigste Preis der 30 Tage.
+- Der Shop nimmt Online-Zahlungen über Przelewy24, PayU und Stripe an: BLIK, Sofortüberweisungen, Karten, Apple Pay und Google Pay. Kartendaten erreichen die Website nie, eine fehlgeschlagene Zahlung lässt sich wiederholen, und ganze oder teilweise Erstattungen gehen aus der Verwaltung.
+- Das Seitenmenü der Verwaltung bleibt an seiner Stelle, wenn du die Seite wechselst.
 - Der abgesicherte Modus startet die Website ohne Plugins und mit dem einfachen Theme, damit sie repariert werden kann. Du erreichst ihn über Werkzeuge, unter /admin/login?safe=1 oder über die Befehlszeile.
 - Mit einem Knopf kehrst du zur Version vor dem Update zurück, und Korrekturen installieren sich nur an den Tagen und zu der Stunde, die du wählst.
 - Aus neuen Fotos verschwindet der Aufnahmeort, das Bild selbst bleibt unverändert.

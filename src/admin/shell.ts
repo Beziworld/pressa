@@ -70,6 +70,3 @@ document.addEventListener('keydown', (event) => {
 
 // The current one of many tabs is in sight on a narrow screen.
 all('.tabs [aria-current], .sections > nav [aria-current]').forEach((item) => { const bar = item.closest<HTMLElement>('nav')!; if (bar.scrollWidth > bar.clientWidth) bar.scrollLeft = item.offsetLeft - bar.offsetLeft - 40; });
-// So is the current screen in a menu longer than the window.
-const here = menu?.querySelector<HTMLElement>('[aria-current]');
-if (menu && here && here.getBoundingClientRect().bottom > innerHeight - 24) menu.scrollTop = here.getBoundingClientRect().bottom - innerHeight + 80;
