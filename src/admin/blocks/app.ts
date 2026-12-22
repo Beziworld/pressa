@@ -477,7 +477,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   /* Left panel: inserter and outline */
   let mode: 'add' | 'patterns' | 'outline' | 'bin' | null = null;
   const finding = startFinding(editor, $('.ed-stage'));
-  const bin = startBin(editor, location.pathname, () => { if (mode === 'bin') drawLeft(); });
+  const bin = startBin(editor, $('.ed').dataset.user ?? '', location.pathname, () => { if (mode === 'bin') drawLeft(); });
   function openLeft(next: typeof mode): void {
     if (writing !== 'visual') return;
     mode = mode === next ? null : next;

@@ -193,7 +193,8 @@ div.ed-pattern .canvas-sample { width: 560px; padding: 20px; transform: scale(0.
 .found { border-radius: 2px; background: light-dark(#ffe58a, #6b5310); }
 .found.is-current { background: light-dark(#ffb84d, #a5670a); outline: 2px solid light-dark(#a5670a, #ffb84d); }
 .is-calm { grid-template: 'canvas' minmax(0, 1fr) / minmax(0, 1fr); }
-.is-calm :is(.ed-top, .ed-left, .ed-side, .ed-path, .ed-boxes, .ed-add), .is-calm .ed-bar:not(.ed-bubble) { display: none; }
+.is-calm :is(.ed-top, .ed-left, .ed-side, .ed-path, .ed-boxes, .ed-add), .is-calm .ed-bar { display: none; }
+.is-calm #blocks :is(img, video, iframe, .chooser, .block-gallery, .block-dynamic) { display: none; }
 .is-calm .canvas { min-height: 100vh; }
 .ed-back { position: fixed; right: 18px; bottom: 18px; z-index: 30; opacity: 0.35; }
 .ed-back:is(:hover, :focus-visible) { opacity: 1; }

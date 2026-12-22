@@ -27,6 +27,13 @@ it('tells removed blocks from moved, joined and changed ones', () => {
   expect(gone((tr) => tr.join(5))).toEqual([]);
   expect(gone((tr) => tr.insertText('x', 2))).toEqual([]);
   expect(gone((tr) => tr.delete(0, 5).insert(5, p('one')))).toEqual([]);
+  expect(gone((tr) => tr.delete(0, before.content.size))).toEqual(['one', 'two', 'three']);
+  const only = doc(p('only one'));
+  expect(removedBlocks(only, doc(p())).map((node) => node.textContent)).toEqual(['only one']);
+  expect(removedBlocks(doc(p('x')), doc(p()))).toEqual([]);
+  const quote = (...blocks: Block[]): Block => schema.node('blockquote', null, blocks);
+  expect(removedBlocks(doc(quote(p('a b'), p('c d'))), doc(quote(p('c d')))).map((node) => node.textContent)).toEqual(['a b']);
+  expect(removedBlocks(doc(quote(p('a b'))), doc(quote(p()))).map((node) => node.textContent)).toEqual(['a b']);
   expect(removedBlocks(doc(p('a'), schema.node('horizontalRule')), doc(p('a')))).toHaveLength(1);
   expect(removedBlocks(doc(p('a'), p()), doc(p('a')))).toEqual([]);
 });

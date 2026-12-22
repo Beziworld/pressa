@@ -12,6 +12,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 export function startFinding(editor: Editor, stage: HTMLElement): { open(): void } {
   let list: Found[] = [];
   let at = 0;
+  let waiting = 0;
   const words = el('input', { type: 'text', placeholder: t('Znajdź') });
   const other = el('input', { type: 'text', placeholder: t('Zamień na') });
   for (const [field, name] of [[words, t('Znajdź')], [other, t('Zamień na')]] as const) field.setAttribute('aria-label', name);
@@ -35,7 +36,7 @@ export function startFinding(editor: Editor, stage: HTMLElement): { open(): void
   function look(): void {
     const { doc, schema } = editor.state;
     // Words suggested for removal are on their way out and are left alone.
-    list = findAll(doc, words.value, exact.checked).filter(({ from, to }) => !doc.rangeHasMark(from, to, schema.marks.suggestRemoved));
+    list = findAll(doc, words.value, exact.checked).filter(({ from, to }) => { const place = doc.resolve(from); return !doc.rangeHasMark(from, to, schema.marks.suggestRemoved) && !Array.from({ length: place.depth }, (_, index) => place.node(index + 1)).some((node) => String(node.attrs.suggest ?? '').startsWith('["removed"')); });
     at = Math.min(at, Math.max(0, list.length - 1));
     count.textContent = !words.value ? '' : list.length ? t('{number} z {count}', { number: at + 1, count: list.length }) : t('Nic nie znaleziono.');
     mark();
@@ -67,13 +68,27 @@ export function startFinding(editor: Editor, stage: HTMLElement): { open(): void
     look();
     const total = list.length;
     // One change is one step back; as suggestions each place is its own decision.
-    if (suggesting.getState(editor.state)) for (const found of [...list].reverse()) editor.view.dispatch(put(editor.state.tr, found));
+    if (suggesting.getState(editor.state)) {
+      const { doc, schema } = editor.state;
+      const groups = new Map<number, Found[]>();
+      for (const found of list) {
+        const place = doc.resolve(found.from);
+        // Code is suggested as a whole block, so all its places go into one change.
+        const whole = !place.parent.type.allowsMarkType(schema.marks.suggestAdded) || doc.rangeHasMark(place.start(), place.end(), schema.marks.code);
+        const name = whole ? -place.start() : found.from;
+        groups.set(name, [...(groups.get(name) ?? []), found]);
+      }
+      for (const group of [...groups.values()].sort((a, b) => b[0].from - a[0].from)) { const { tr } = editor.state; for (const found of [...group].reverse()) put(tr, found); editor.view.dispatch(tr); }
+    }
     else if (total) { const { tr } = editor.state; for (const found of [...list].reverse()) put(tr, found); editor.view.dispatch(tr); }
     at = 0;
     look();
     count.textContent = t('Zamieniono: {count}', { count: total });
   }
   function close(): void {
+    clearTimeout(waiting);
+    // Others may have changed the text since the last look.
+    look();
     bar.hidden = true;
     const found = list[at];
     list = [];
@@ -88,7 +103,6 @@ export function startFinding(editor: Editor, stage: HTMLElement): { open(): void
     if (event.key === 'Escape') { event.preventDefault(); close(); }
     if (event.key === 'Enter' && event.target instanceof HTMLInputElement) { event.preventDefault(); if (event.target === other) replace(); else go(event.shiftKey ? -1 : 1); }
   });
-  let waiting = 0;
   editor.on('transaction', ({ transaction }) => { if (bar.hidden || !transaction.docChanged) return; clearTimeout(waiting); waiting = window.setTimeout(look, 200); });
   return {
     open() {

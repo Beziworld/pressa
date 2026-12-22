@@ -205,7 +205,7 @@ const visual = type.supports.includes('editor');
     <title>{shown.title || t('{singular}: nowa pozycja', { singular: type.singular })} - {option('site_title')}</title>
   </head>
   <body>
-    <form method="post" class="ed" data-guard data-type={type.name} data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} data-place={own} data-draft={draft && !reopened ? draft.updated_at : undefined} data-draft-date={draft && formatDate(draft.updated_at, { dateStyle: 'medium', timeStyle: 'short' })} data-reopened={reopened || planOpen ? '' : undefined} data-live={post && post.status !== 'trash' && visual ? JSON.stringify({ build: BUILD, user: { id: user.id, name: user.name } }) : undefined} style={`--theme-accent:${accent}`}>
+    <form method="post" class="ed" data-guard data-type={type.name} data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} data-place={own} data-user={user.id} data-draft={draft && !reopened ? draft.updated_at : undefined} data-draft-date={draft && formatDate(draft.updated_at, { dateStyle: 'medium', timeStyle: 'short' })} data-reopened={reopened || planOpen ? '' : undefined} data-live={post && post.status !== 'trash' && visual ? JSON.stringify({ build: BUILD, user: { id: user.id, name: user.name } }) : undefined} style={`--theme-accent:${accent}`}>
       <button name="_action" value="save" tabindex="-1" aria-hidden="true" hidden></button>
       <input type="hidden" name="place" value={own} />
       {planOpen && <input type="hidden" name="planned" value={values?.planned} />}
