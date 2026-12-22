@@ -18,6 +18,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A remark can belong to selected words. It stands next to them, moves with them, can be answered on the spot, and visitors never see it.
 - New posts and pages can start from a pattern of your choice, and a list of things to check before publishing can be set by the team. Required points hold also for the API.
 - Text pasted from Word, Google Docs and LibreOffice keeps headings, lists, tables, links and emphasis, and loses the rest. Pictures go to your library. Blocks copied from the WordPress editor become blocks here.
+- The editor shows how text flows around a picture, moves blocks with a finger on a phone, offers special characters and emoji, and links to an entry when you type @ and its title.
 - The editor finds and replaces words (Ctrl+F), keeps blocks you removed for a week so you can put them back, and can hide everything but the text.
 - Changes of a published page can go live at a chosen time. They can be opened, corrected or cancelled before that, and are joined with whatever others change in the meantime.
 - Tasks planned for a time start right at the beginning of the minute.
@@ -51,6 +52,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Uwaga może dotyczyć zaznaczonych słów. Stoi obok nich, wędruje razem z nimi, można na nią odpowiedzieć na miejscu, a odwiedzający nigdy jej nie widzą.
 - Nowe wpisy i strony mogą zaczynać się od wybranego wzoru, a redakcja może ustalić listę rzeczy do sprawdzenia przed publikacją. Wymagane punkty obowiązują także w API.
 - Tekst wklejony z Worda, Dokumentów Google i LibreOffice zachowuje nagłówki, listy, tabele, odnośniki i wyróżnienia, a gubi resztę. Obrazy trafiają do Twojej biblioteki. Bloki skopiowane z edytora WordPressa stają się blokami tutaj.
+- Edytor pokazuje, jak tekst opływa obraz, pozwala przesuwać bloki palcem na telefonie, podpowiada znaki specjalne i emoji oraz wstawia odnośnik do treści po wpisaniu @ i jej tytułu.
 - Edytor wyszukuje i zamienia słowa (Ctrl+F), przez tydzień pamięta usunięte przez Ciebie bloki, aby dało się je wstawić z powrotem, i potrafi ukryć wszystko poza tekstem.
 - Zmiany opublikowanej strony mogą wejść o wybranej godzinie. Do tego czasu możesz je otworzyć, poprawić albo odwołać, a z późniejszymi zmianami innych osób połączą się same.
 - Zadania zaplanowane na godzinę ruszają od razu na początku minuty.
@@ -84,6 +86,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Eine Anmerkung kann zu markierten Wörtern gehören. Sie steht neben ihnen, wandert mit, lässt sich an Ort und Stelle beantworten, und Besucher sehen sie nie.
 - Neue Beiträge und Seiten können mit einer gewählten Vorlage beginnen, und das Team kann eine Liste festlegen, was vor der Veröffentlichung zu prüfen ist. Pflichtpunkte gelten auch für die API.
 - Aus Word, Google Docs und LibreOffice eingefügter Text behält Überschriften, Listen, Tabellen, Links und Hervorhebungen und verliert den Rest. Bilder kommen in deine Mediathek. Aus dem WordPress-Editor kopierte Blöcke werden hier zu Blöcken.
+- Der Editor zeigt, wie Text ein Bild umfließt, verschiebt Blöcke auf dem Telefon mit dem Finger, bietet Sonderzeichen und Emojis an und verlinkt einen Inhalt, wenn du @ und seinen Titel tippst.
 - Der Editor sucht und ersetzt Wörter (Strg+F), merkt sich entfernte Blöcke eine Woche lang zum Wiedereinfügen und kann alles außer dem Text ausblenden.
 - Änderungen einer veröffentlichten Seite können zu einer gewählten Zeit übernommen werden. Bis dahin lassen sie sich öffnen, korrigieren oder verwerfen, und mit späteren Änderungen anderer werden sie zusammengeführt.
 - Für eine Uhrzeit geplante Aufgaben starten gleich zu Beginn der Minute.

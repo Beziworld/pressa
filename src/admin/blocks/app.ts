@@ -19,6 +19,10 @@ import { escapeHtml } from '@/core/links';
 import { startFinding } from './find-panel';
 import { startSuggesting } from './suggest-panel';
 import { DIRECT, suggestions } from './suggest';
+import { carry } from './carry';
+import { Flow } from './flow';
+import { startMentions } from './mention';
+import { signs } from './signs';
 import { startRemarks } from './remarks';
 import type { Notes } from '../notes';
 import { BlockStyles, blockNodes, Remark, TextColor, BLOCKS, type Tools as NodeTools } from './nodes';
@@ -104,7 +108,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   let passed = false;
   let base = '';
   const extensions = (together: boolean): AnyExtension[] => [
-      StarterKit.configure({ ...(together ? { undoRedo: false as const } : {}), link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, Remark, ...suggestions(BLOCKS), highlight, ...blockNodes({ ...tools, preview, describe }),
+      Flow, StarterKit.configure({ ...(together ? { undoRedo: false as const } : {}), link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, Remark, ...suggestions(BLOCKS), highlight, ...blockNodes({ ...tools, preview, describe }),
       Placeholder.configure({
         includeChildren: true, showOnlyCurrent: false,
         placeholder: ({ node, hasAnchor }) => (({ heading: t('Nagłówek'), detailsSummary: t('Pytanie'), button: t('Tekst przycisku'), codeBlock: t('Wklej kod') }) as Record<string, string>)[node.type.name]
@@ -120,7 +124,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     ...(live ? {} : { content: area.value }),
     editorProps: {
       attributes: { 'aria-label': t('Treść'), class: 'entry-content' },
-      handleKeyDown: (_, event) => slash.key(event),
+      handleKeyDown: (_, event) => slash.key(event) || mentions.key(event),
       handlePaste: (view, event) => {
         const text = event.clipboardData?.getData('text/plain').trim() ?? '';
         const embed = /^https?:\/\/\S+$/.test(text) && view.state.selection.$from.parent.type.name === 'paragraph' && !view.state.selection.$from.parent.childCount ? embedSource(text) : '';
@@ -384,6 +388,11 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   const divider = (): HTMLElement => h('i', { className: 'ed-divider' });
   const mark = (name: string, label: string, type: string): HTMLButtonElement => tool(name, label, () => editor.chain().focus().toggleMark(type).run(), editor.isActive(type));
 
+  /** Special characters and emoji, put where the caret is. */
+  function sign(): HTMLButtonElement {
+    const button: HTMLButtonElement = tool('sign', t('Znaki specjalne i emoji'), () => openMenu(button, signs((text) => { closeMenu(); editor.chain().focus().insertContent({ type: 'text', text }).run(); })));
+    return button;
+  }
   function drawBar(unit: Unit): void {
     const { node, pos } = unit;
     const name = node.type.name;
@@ -403,6 +412,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
       event.dataTransfer!.setDragImage(dom, 0, 0);
       editor.view.dragging = { slice: new Slice(Fragment.from(node), 0, 0), move: true };
     });
+    carry(editor, grip, pos, { scroller, stage: $('.ed-stage') });
     grip.addEventListener('dragend', () => { editor.view.dragging = null; });
     parts.push(kind, grip, tool('up', t('Przesuń w górę'), () => move(-1)), tool('down', t('Przesuń w dół'), () => move(1)));
     if (['paragraph', 'heading', 'image', 'cover', 'buttons', 'group'].includes(name)) {
@@ -412,7 +422,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     if (['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'table', 'image'].includes(name) && !(editor.state.selection instanceof NodeSelection)) {
       const link = tool('link', t('Odnośnik (Ctrl+K)'), () => editLink(link), editor.isActive('link'));
       link.dataset.link = '';
-      parts.push(divider(), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), mark('strike', t('Przekreślenie'), 'strike'), mark('code', t('Kod w tekście'), 'code'), link);
+      parts.push(divider(), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), mark('strike', t('Przekreślenie'), 'strike'), mark('code', t('Kod w tekście'), 'code'), link, sign());
     }
     const swap = (kindOf: string): HTMLButtonElement => h('button', { type: 'button', className: 'tool text', onclick: async () => { const [item] = await tools.pickMedia(kindOf); if (item?.url) set({ src: item.url, alt: item.label }); } }, node.attrs.src ? t('Zmień') : t('Wybierz obraz'));
     if (['image', 'cover', 'mediaText'].includes(name)) parts.push(divider(), swap('image/'));
@@ -690,6 +700,8 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     },
   };
 
+  const mentions = startMentions(() => editor);
+
   /* Keeping the interface in step with the document */
   let frame = 0;
   editor.on('focus', () => { used = true; });
@@ -704,6 +716,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
       drawSide(unit);
       if (mode === 'outline') drawLeft();
       slash.refresh();
+      mentions.refresh();
       $('.ed-path').replaceChildren(h('button', { type: 'button', onclick: () => $('#post-title').focus() }, t('Dokument')), ...(used ? path : []).map((item) => h('button', { type: 'button', onclick: () => select(item.pos) }, about(item.node).label)));
       $<HTMLButtonElement>('[data-run=undo]').disabled = writing !== 'visual' || !editor.can().undo();
       $<HTMLButtonElement>('[data-run=redo]').disabled = writing !== 'visual' || !editor.can().redo();
@@ -757,7 +770,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     refresh();
   }
   const KEYS: [string, string][] = [
-    ['/', t('lista bloków')], ['## ', t('nagłówek, tyle znaków #, jaki poziom')], ['- ', t('lista punktowana')], ['1. ', t('lista numerowana')], ['> ', t('cytat')], ['``` ', t('blok kodu')], ['--- ', t('linia')], ['**x**', t('pogrubienie')], ['*x*', t('kursywa')], ['~~x~~', t('przekreślenie')], ['`x`', t('kod w tekście')],
+    ['/', t('lista bloków')], [`@${t('tytuł')}`, t('odnośnik do treści witryny')], ['## ', t('nagłówek, tyle znaków #, jaki poziom')], ['- ', t('lista punktowana')], ['1. ', t('lista numerowana')], ['> ', t('cytat')], ['``` ', t('blok kodu')], ['--- ', t('linia')], ['**x**', t('pogrubienie')], ['*x*', t('kursywa')], ['~~x~~', t('przekreślenie')], ['`x`', t('kod w tekście')],
     ['Ctrl+B', t('pogrubienie')], ['Ctrl+I', t('kursywa')], ['Ctrl+U', t('podkreślenie')], ['Ctrl+K', t('odnośnik')], ['Ctrl+Alt+M', t('uwaga do zaznaczonego fragmentu')], ['Ctrl+F', t('znajdź i zamień')], ['Alt+Shift+F', t('tylko tekst')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Alt+Shift+↑ ↓', t('przesunięcie bloku')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
   ];
   const help = h('dialog', { className: 'ed-help', 'aria-label': t('Skróty i znaki') }, h('h2', {}, t('Skróty i znaki')), h('dl', {}, ...KEYS.map(([keys, label]) => h('div', {}, h('dt', {}, h('kbd', {}, keys)), h('dd', {}, label)))), h('button', { type: 'button', className: 'primary', onclick: () => help.close() }, t('Zamknij')));
