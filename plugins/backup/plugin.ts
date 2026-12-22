@@ -8,7 +8,7 @@ import { formatDate } from '@/core/posts';
 import { can, checkPassword } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { decrypt } from '@/core/options';
-import { alarm, folderOf, make, readRemote, remember, remoteCopies, send, sends, state, tryConnection, tryOut, type Settings } from './offsite';
+import { acceptServer, alarm, folderOf, knownPrint, make, metPrint, readRemote, remember, remoteCopies, send, sends, state, tryConnection, tryOut, type Settings } from './offsite';
 
 const size = (bytes: number): string => (bytes > 1e6 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
 
@@ -20,15 +20,20 @@ export default {
     { name: 'daily', label: 'Twórz kopię codziennie', type: 'toggle', default: true }, { name: 'keep', label: 'Ile kopii zachować', type: 'number', default: 7, min: 1, max: 60, help: 'Starsze znikną po utworzeniu nowej.' },
     { name: 'check', label: 'Co tydzień próbuj przywrócić najnowszą kopię', type: 'toggle', default: true, help: 'Próba odbywa się w osobnej bazie w pamięci i niczego nie zmienia w witrynie.' },
   ] }, { title: 'Kopie poza serwerem', fields: [
-    { name: 'offsite', label: 'Wysyłaj kopie do magazynu zgodnego z S3', type: 'toggle', default: false, help: 'Kopia na tym samym serwerze przepada razem z nim. Pasują między innymi Amazon S3, Cloudflare R2, Backblaze B2, OVH, Hetzner i MinIO.' },
-    { name: 'endpoint', label: 'Adres magazynu', type: 'url', placeholder: 'https://s3.eu-central-1.amazonaws.com', when: { field: 'offsite', is: ['1'] } },
-    { name: 'region', label: 'Region', type: 'text', placeholder: 'us-east-1', help: 'Puste pole oznacza region z adresu.', when: { field: 'offsite', is: ['1'] } },
-    { name: 'bucket', label: 'Nazwa magazynu (bucket)', type: 'text', when: { field: 'offsite', is: ['1'] } },
-    { name: 'folder', label: 'Folder', type: 'text', help: 'Puste pole oznacza nazwę utworzoną z domeny. Każda witryna potrzebuje własnego folderu.', when: { field: 'offsite', is: ['1'] } },
-    { name: 'key', label: 'Identyfikator klucza', type: 'text', when: { field: 'offsite', is: ['1'] } },
-    { name: 'secret', label: 'Klucz', type: 'secret', when: { field: 'offsite', is: ['1'] } },
-    { name: 'password', label: 'Hasło do kopii', type: 'secret', help: 'Co najmniej 12 znaków. Kopie są szyfrowane, zanim opuszczą serwer. Zapisz to hasło w innym miejscu: bez niego nikt nie otworzy kopii, my też nie.', when: { field: 'offsite', is: ['1'] } },
-    { name: 'keep_offsite', label: 'Ile kopii zachować w magazynie', type: 'number', default: 30, min: 1, max: 1000, when: { field: 'offsite', is: ['1'] } },
+    { name: 'offsite', label: 'Dokąd wysyłać kopie', type: 'select', default: '', options: { '': 'Nigdzie', s3: 'Magazyn zgodny z S3', sftp: 'Inny serwer przez SFTP' }, help: 'Kopia na tym samym serwerze przepada razem z nim. Do S3 pasują między innymi Amazon S3, Cloudflare R2, Backblaze B2, OVH, Hetzner i MinIO.' },
+    { name: 'endpoint', label: 'Adres magazynu', type: 'url', placeholder: 'https://s3.eu-central-1.amazonaws.com', when: { field: 'offsite', is: ['s3'] } },
+    { name: 'region', label: 'Region', type: 'text', placeholder: 'us-east-1', help: 'Puste pole oznacza region z adresu.', when: { field: 'offsite', is: ['s3'] } },
+    { name: 'bucket', label: 'Nazwa magazynu (bucket)', type: 'text', when: { field: 'offsite', is: ['s3'] } },
+    { name: 'host', label: 'Adres serwera', type: 'text', placeholder: 'kopie.example.com', when: { field: 'offsite', is: ['sftp'] } },
+    { name: 'port', label: 'Port', type: 'number', default: 22, min: 1, max: 65535, when: { field: 'offsite', is: ['sftp'] } },
+    { name: 'user', label: 'Użytkownik', type: 'text', when: { field: 'offsite', is: ['sftp'] } },
+    { name: 'server_password', label: 'Hasło użytkownika', type: 'secret', when: { field: 'offsite', is: ['sftp'] } },
+    { name: 'directory', label: 'Katalog na serwerze', type: 'text', placeholder: 'kopie', help: 'Puste pole oznacza katalog domowy tego konta.', when: { field: 'offsite', is: ['sftp'] } },
+    { name: 'folder', label: 'Folder', type: 'text', help: 'Puste pole oznacza nazwę utworzoną z domeny. Każda witryna potrzebuje własnego folderu.', when: { field: 'offsite', is: ['s3', 'sftp'] } },
+    { name: 'key', label: 'Identyfikator klucza', type: 'text', when: { field: 'offsite', is: ['s3'] } },
+    { name: 'secret', label: 'Klucz', type: 'secret', when: { field: 'offsite', is: ['s3'] } },
+    { name: 'password', label: 'Hasło do kopii', type: 'secret', help: 'Co najmniej 12 znaków. Kopie są szyfrowane, zanim opuszczą serwer. Zapisz to hasło w innym miejscu: bez niego nikt nie otworzy kopii, my też nie.', when: { field: 'offsite', is: ['s3', 'sftp'] } },
+    { name: 'keep_offsite', label: 'Ile kopii zachować w magazynie', type: 'number', default: 30, min: 1, max: 1000, when: { field: 'offsite', is: ['s3', 'sftp'] } },
   ] }],
   register(api) {
     const settings = (): Settings => api.settings() as Settings;
@@ -58,6 +63,7 @@ export default {
         check: async () => {
           const found = await told(() => tryOut(settings())); if (!found && state().checked?.skipped) return 'Kopia jest za duża na próbę w działającej witrynie. Sprawdź ją poleceniem backup:check.'; return found ? found.missing ? t('Bazę da się przywrócić, ale brakuje plików z biblioteki: {count}.', { count: found.missing }) : t('Kopię da się przywrócić. Treści: {posts}, konta: {users}, pliki: {files}.', { posts: found.posts, users: found.users, files: found.files }) : 'Nie ma jeszcze żadnej kopii.'; },
         connect: async () => { await tryConnection(settings()); return 'Połączenie z magazynem działa.'; },
+        trust: async (form) => { await acceptServer(settings(), String(form.get('print') ?? '')); await tryConnection(settings()); return 'Klucz serwera jest zapamiętany, a połączenie działa.'; },
         send: async (form) => { await told(() => send(settings(), String(form.get('file')))); return 'Kopia jest poza serwerem.'; },
         remove: (form) => { removeBackup(String(form.get('file'))); return 'Kopia usunięta.'; },
         restore: async (form, { user }) => {
@@ -76,15 +82,17 @@ export default {
         const { made, sent, checked } = state();
         let remote: Awaited<ReturnType<typeof remoteCopies>> = [];
         let trouble = '';
+        const met = offsite === 'sftp' ? metPrint(settings()) : '';
         const folder = offsite ? await folderOf(settings()) : '';
         if (offsite) await remoteCopies(settings()).then((list) => { remote = list; }, (error) => { trouble = t(error.message); });
         const when = (value?: string): string => (value ? formatDate(value, { dateStyle: 'medium', timeStyle: 'short' }) : t('jeszcze nie'));
         const line = (label: string, value: string, error?: string): string => `<tr><th scope="row">${label}</th><td>${escapeHtml(value)}${error ? `<br><b class="danger">${escapeHtml(error)}</b>` : ''}</td></tr>`;
         const status = `<section class="panel" style="margin-bottom:16px"><h2>${t('Stan kopii')}</h2><div class="table-wrap"><table class="list"><tbody>
           ${line(t('Ostatnia kopia'), made ? `${when(made.at)}, ${size(made.size)}` : when(copies[0]?.created), made?.small ? t('Jest dużo mniejsza niż zwykle.') : '')}
-          ${line(t('Poza serwerem'), offsite ? `${when(sent?.at)}, ${t('folder {name}', { name: folder })}` : t('wyłączone, kopie zginą razem z serwerem'), trouble || sent?.error)}
+          ${line(t('Poza serwerem'), offsite ? `${when(sent?.at)}, ${t('folder {name}', { name: folder })}${offsite === 'sftp' && knownPrint(settings()) ? `, ${t('klucz serwera')} ${knownPrint(settings())}` : ''}` : t('wyłączone, kopie zginą razem z serwerem'), trouble || sent?.error)}
+          ${met ? line(t('Klucz serwera'), met, t('Porównaj go z odciskiem podanym przez hosting. Hasło nie zostanie wysłane, dopóki go nie zaakceptujesz.')) : ''}
           ${line(t('Próbne przywrócenie'), checked && !checked.error ? `${when(checked.at)}. ${t('Treści: {posts}, konta: {users}, pliki: {files}.', { posts: checked.found!.posts, users: checked.found!.users, files: checked.found!.files })}` : when(checked?.at), checked?.error || (checked?.skipped ? t('Kopia jest za duża na próbę w działającej witrynie. Sprawdź ją poleceniem backup:check.') : checked?.found?.missing ? t('Brakuje plików z biblioteki: {count}.', { count: checked.found.missing }) : ''))}
-          </tbody></table></div><form method="post" class="inline form-foot"><button name="_action" value="check" data-busy>${t('Sprawdź teraz')}</button>${offsite ? `<button name="_action" value="connect" data-busy>${t('Sprawdź połączenie')}</button>` : `<a class="button" href="/admin/plugins/backup">${t('Włącz kopie poza serwerem')}</a>`}</form></section>`;
+          </tbody></table></div><form method="post" class="inline form-foot"><button name="_action" value="check" data-busy>${t('Sprawdź teraz')}</button>${offsite ? `<button name="_action" value="connect" data-busy>${t('Sprawdź połączenie')}</button>${met ? `<input type="hidden" name="print" value="${escapeHtml(met)}"><button class="danger" name="_action" value="trust" data-confirm-text="${escapeHtml(t('Zaakceptować ten klucz serwera? {print}', { print: met }))}">${t('Zaakceptuj klucz serwera')}</button>` : ''}` : `<a class="button" href="/admin/plugins/backup">${t('Włącz kopie poza serwerem')}</a>`}</form></section>`;
         const away = remote.length ? `<section class="panel" style="margin-top:16px"><h2>${t('W magazynie')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Plik')}</th><th>${t('Rozmiar')}</th><th>${t('Utworzono')}</th></tr></thead><tbody>${remote.slice(0, 50).map((copy) => `<tr><td>${escapeHtml(copy.name)}</td><td>${size(copy.size)}</td><td class="num">${when(copy.at)}</td></tr>`).join('')}</tbody></table></div><p class="muted">${t('Tych kopii nie da się usunąć przyciskiem w panelu. Pełną ochronę daje klucz bez prawa do usuwania albo blokada plików w magazynie.')}</p></section>` : '';
         const names = new Set(remote.map((copy) => copy.name));
         const rows = copies.map((copy) => `<tr><td><a href="/pressa/backup/download?file=${encodeURIComponent(copy.name)}">${escapeHtml(copy.name)}</a></td><td>${size(copy.size)}</td><td class="num">${formatDate(copy.created, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="actions"><input type="hidden" name="file" value="${escapeHtml(copy.name)}">${sends(settings()) && !names.has(`${copy.name}.enc`) ? `<button class="plain" name="_action" value="send" data-busy>${t('Wyślij poza serwer')}</button>` : ''}<button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć tę kopię?')}">${t('Usuń')}</button></form></td></tr>`).join('');

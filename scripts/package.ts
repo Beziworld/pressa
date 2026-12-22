@@ -23,7 +23,7 @@ execFileSync(process.execPath, ['node_modules/astro/bin/astro.mjs', 'build', '--
 
 // Libraries that stay outside of the bundle, in the exact versions of the lock file.
 const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages;
-const outside = ['sharp', 'mysql2', 'pg', 'nodemailer', 'sanitize-html'].filter((name) => dependencies[name]);
+const outside = ['sharp', 'mysql2', 'pg', 'nodemailer', 'sanitize-html', 'ssh2'].filter((name) => dependencies[name]);
 writeFileSync(`${app}/package.json`, JSON.stringify({ name: 'pressa-app', private: true, type: 'module', dependencies: Object.fromEntries(outside.map((name) => [name, lock[`node_modules/${name}`].version])) }, null, 2));
 npm(['install', '--omit=dev', '--omit=optional', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock'], app);
 const natives = JSON.parse(readFileSync(`${app}/node_modules/sharp/package.json`, 'utf8')).optionalDependencies as Record<string, string>;

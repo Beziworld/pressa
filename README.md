@@ -76,7 +76,7 @@ Three rules decide what goes in:
 - Two-factor sign-in, a list of devices, limits of sign-in attempts, encrypted secrets.
 - Plugins say what they need, and the core refuses mail and network connections nobody declared. This is an agreement kept by the core, not a sandbox.
 - Signed updates: the signature is checked before any file changes, a backup comes first, and the previous version returns when the new one does not start.
-- Daily backups, encrypted copies in a storage compatible with S3 and a weekly trial restore; export and removal of personal data.
+- Daily backups, encrypted copies in a storage compatible with S3 or on another server over SFTP, and a weekly trial restore; export and removal of personal data.
 
 ### Building and running
 
