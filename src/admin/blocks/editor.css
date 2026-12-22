@@ -17,6 +17,9 @@
 .ed-grid button:hover { background: var(--accent-soft); color: var(--accent); }
 .ed-pattern { display: grid; gap: 8px; width: 100%; padding: 8px; font-size: 13px; }
 .ed-pattern + .ed-pattern { margin-top: 10px; }
+div.ed-pattern { border: 1px solid var(--line); border-radius: var(--radius); }
+div.ed-pattern .ed-pattern-view { height: 110px; }
+div.ed-pattern .canvas-sample { width: 560px; padding: 20px; transform: scale(0.47); }
 .ed-pattern-view { display: block; height: 150px; overflow: hidden; border-radius: 5px; background: #fff; text-align: left; white-space: normal; }
 .canvas-sample { width: 1000px; padding: 40px; transform: scale(0.268); transform-origin: 0 0; }
 .ed-tree { margin-top: 14px; padding: 0; list-style: none; }

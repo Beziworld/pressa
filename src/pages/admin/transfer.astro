@@ -11,7 +11,7 @@ import { all } from '@/core/db';
 import type { Field } from '@/core/fields';
 import { isTest, markAsTest, setOption } from '@/core/options';
 import { exportContent, importContent, keepUpload, planImport, takeUpload, type PlanItem } from '@/core/transfer';
-import { contentTypes } from '@/core/types';
+import { allTypes } from '@/core/types';
 import { can } from '@/core/users';
 import { formFiles } from '@/core/util';
 
@@ -45,7 +45,7 @@ const { response, notice } = await handle(Astro, {
   'config-import': async (input) => ({ text: [t('Ustawienia wczytane.'), ...(await importConfig(JSON.parse(takeUpload(String(input.token)).toString())))].join(' ') }),
   'content-export': async (input) => {
     const ids = String(input.entries ?? '').split(',').map(Number).filter(Boolean);
-    const types = [input.types ?? []].flat().filter((name: string) => contentTypes().some((type) => type.name === name));
+    const types = [input.types ?? []].flat().filter((name: string) => allTypes().some((type) => type.name === name));
     const since = /^\d{4}-\d\d-\d\d$/.test(input.since ?? '') ? input.since : '';
     const rows = types.length ? await all(`SELECT id FROM {posts} WHERE type IN (${types.map(() => '?').join(', ')}) AND status != 'trash' AND updated_at >= ?`, ...types, since) : [];
     file = download(await exportContent([...ids, ...rows.map((row) => row.id as number)]), `pressa-content-${new Date().toISOString().slice(0, 10)}.tar.gz`);
@@ -91,7 +91,7 @@ const short = (value: string) => (value.length > 140 ? `${value.slice(0, 140)}�
   <div class="two">
     <form method="post" class="panel"><h2>{t('Pobierz treści')}</h2><p class="muted" style="margin-bottom:14px">{t('Paczka zawiera wybrane treści razem z kategoriami, polami i plikami. Komentarzy, zgłoszeń i kont w niej nie ma.')}</p>
       <div class="fields">
-        <div><span class="label" id="types">{t('Wszystkie treści typu')}</span><div class="choices" role="group" aria-labelledby="types">{contentTypes().map((type) => <label><input type="checkbox" name="types[]" value={type.name} />{type.label}</label>)}</div></div>
+        <div><span class="label" id="types">{t('Wszystkie treści typu')}</span><div class="choices" role="group" aria-labelledby="types">{allTypes().map((type) => <label><input type="checkbox" name="types[]" value={type.name} />{type.label}</label>)}</div></div>
         <div><label class="label" for="since">{t('Zmienione od dnia')}</label><input id="since" type="date" name="since" /></div>
         <Fields fields={picker} />
       </div><div class="form-foot"><button class="primary" name="_action" value="content-export">{t('Pobierz paczkę')}</button></div></form>

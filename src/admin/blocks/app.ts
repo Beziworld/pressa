@@ -457,16 +457,18 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     if (name === 'callout') own.push(choice(t('Rodzaj'), attrs.tone, { '': t('Informacja'), warning: t('Uwaga'), success: t('Sukces') }, (tone) => set({ tone })));
     if (name === 'spacer') own.push(choice(t('Wysokość'), attrs.height, { s: t('Mała'), '': t('Średnia'), l: t('Duża') }, (height) => set({ height })));
     if (name === 'dynamic') own.push(...(dynamic.find((item) => item.name === attrs.block)?.fields ?? []).map((field) => fieldControl(field, attrs.data[field.name], (value) => set({ data: { ...current(editor.state)!.node.attrs.data, [field.name]: value } }))));
+    const placed = attrs.block === 'pattern';
     const boxed = ['group', 'cover', 'column', 'paragraph', 'heading'].includes(name);
     const look: HTMLElement[] = [];
     if (['paragraph', 'heading'].includes(name)) look.push(choice(t('Wielkość tekstu'), attrs.size, { sm: 'S', '': 'M', lg: 'L', xl: 'XL' }, (size) => set({ size })), swatches(t('Kolor tekstu'), attrs.ink, { '': t('Domyślny'), muted: t('Stonowany'), accent: t('Główny'), light: t('Biały'), dark: t('Ciemny') }, (ink) => set({ ink })));
     if (boxed) look.push(swatches(t('Tło'), attrs.bg, { '': t('Brak'), band: t('Jasne'), accent: t('Główne'), dark: t('Ciemne'), sun: t('Żółte'), coral: t('Koralowe'), mint: t('Miętowe') }, (bg) => set({ bg })));
     if (['group', 'cover'].includes(name)) look.push(choice(t('Odstęp wewnątrz'), attrs.pad, { '': t('Brak'), s: 'S', m: 'M', l: 'L' }, (pad) => set({ pad })));
-    if (!(name in PARTS) && !['spacer', 'paragraph'].includes(name)) look.push(choice(t('Szerokość'), attrs.width, { '': t('Tekst'), wide: t('Szeroka'), full: t('Pełna') }, (width) => set({ width })));
+    // A place of a pattern takes its look from the pattern.
+    if (!placed && !(name in PARTS) && !['spacer', 'paragraph'].includes(name)) look.push(choice(t('Szerokość'), attrs.width, { '': t('Tekst'), wide: t('Szeroka'), full: t('Pełna') }, (width) => set({ width })));
     side.replaceChildren(
       h('div', { className: 'ed-about' }, h('span', { icon: about(node).icon }), h('div', {}, h('strong', {}, about(node).label), ...(info?.description ? [h('p', {}, info.description)] : []))),
       ...(own.length ? [section(t('Ustawienia'), ...own)] : []), ...(look.length ? [section(t('Wygląd'), ...look)] : []),
-      section(t('Zaawansowane'), text(t('Kotwica'), attrs.anchor, (anchorName) => set({ anchor: anchorName.replace(/\s+/g, '-').replace(/[^\w-]/g, '') || null }), { help: t('Nazwa, do której prowadzi odnośnik #nazwa.') }), text(t('Klasy CSS'), attrs.extra, (extra) => set({ extra: extra || null }))),
+      ...(placed ? [] : [section(t('Zaawansowane'), text(t('Kotwica'), attrs.anchor, (anchorName) => set({ anchor: anchorName.replace(/\s+/g, '-').replace(/[^\w-]/g, '') || null }), { help: t('Nazwa, do której prowadzi odnośnik #nazwa.') }), text(t('Klasy CSS'), attrs.extra, (extra) => set({ extra: extra || null })))]),
     );
   }
 
@@ -482,7 +484,32 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   }
   interface Pattern { id: number; label: string; html: string }
   const shared = (id: number): string => `<div class="block-dynamic" data-block="pattern" data-attrs="{&quot;id&quot;:${id}}"></div>`;
-  const loadPatterns = async (): Promise<Pattern[]> => { try { const response = await fetch(at('/admin/api/patterns')); return response.ok ? (await response.json()).items : []; } catch { return []; } };
+  /** Null when the list could not be read, which is not the same as an empty library. */
+  const loadPatterns = async (query: Record<string, string> = {}): Promise<{ items: Pattern[]; pages: number } | null> => {
+    const code = document.querySelector<HTMLSelectElement>('#language')?.value ?? '';
+    try { const response = await fetch(at(`/admin/api/patterns?${new URLSearchParams({ ...query, ...(code ? { language: code } : {}) })}`)); return response.ok ? await response.json() : null; } catch { return null; }
+  };
+  function ownPatterns(): HTMLElement {
+    const list = h('div', {});
+    const input = h('input', { type: 'search', placeholder: t('Szukaj wzoru'), 'aria-label': t('Szukaj wzoru'), hidden: true });
+    const box = h('div', {}, h('h3', {}, t('Własne')), input, list);
+    let turn = 0;
+    const load = async (page = 1): Promise<void> => {
+      const now = ++turn;
+      const found = await loadPatterns({ q: input.value, page: String(page) });
+      if (now !== turn) return;
+      if (!found) return list.replaceChildren(h('p', { className: 'muted' }, t('Nie udało się wczytać wzorów.')));
+      if (page === 1) list.replaceChildren();
+      list.querySelector('[data-next]')?.remove();
+      list.append(...found.items.map(ownPattern), ...(page < found.pages ? [h('button', { type: 'button', 'data-next': '', onclick: () => void load(page + 1) }, t('Pokaż więcej'))] : []));
+      if (!list.children.length) list.append(h('p', { className: 'muted' }, input.value ? t('Nic nie znaleziono.') : t('Własny wzór zapiszesz z menu bloku: „Zapisz jako wzór”.')));
+      input.hidden = !input.value && found.pages < 2;
+    };
+    let timer = 0;
+    input.oninput = () => { clearTimeout(timer); timer = window.setTimeout(() => void load(), 250); };
+    void load();
+    return box;
+  }
   function sampleOf(html: string): HTMLElement {
     const sample = h('div', { className: 'canvas-sample entry-content', inert: true });
     sample.style.cssText = $('.canvas').style.cssText;
@@ -515,7 +542,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   }
   /** Turns a place that shows a pattern into ordinary blocks. */
   async function detachPattern(unit: Unit): Promise<void> {
-    const found = (await loadPatterns()).find((item) => item.id === Number(unit.node.attrs.data?.id));
+    const found = (await loadPatterns({ id: String(Number(unit.node.attrs.data?.id) || 0) }))?.items[0];
     if (!found) return tools.toast(t('Tego wzoru nie ma w bibliotece.'));
     const now = editor.state.doc.nodeAt(unit.pos);
     if (now?.eq(unit.node)) editor.chain().focus().insertContentAt({ from: unit.pos, to: unit.pos + now.nodeSize }, found.html).run();
@@ -540,9 +567,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     }
     const tabs = h('div', { className: 'ed-tabs', role: 'group', 'aria-label': t('Biblioteka') }, h('button', { type: 'button', 'aria-pressed': String(mode === 'add'), onclick: () => { mode = 'add'; drawLeft(); } }, t('Bloki')), h('button', { type: 'button', 'aria-pressed': String(mode === 'patterns'), onclick: () => { mode = 'patterns'; drawLeft(); } }, t('Wzory')));
     if (mode === 'patterns') {
-      const own = h('div', {});
-      void loadPatterns().then((items) => own.replaceChildren(...(items.length ? [h('h3', {}, t('Własne')), ...items.map(ownPattern)] : [h('p', { className: 'muted' }, t('Własny wzór zapiszesz z menu bloku: „Zapisz jako wzór”.'))])));
-      left.replaceChildren(tabs, own, ...[...new Set(PATTERNS.map((item) => item.category))].flatMap((category) => [h('h3', {}, category), ...PATTERNS.filter((item) => item.category === category).map((item) => {
+      left.replaceChildren(tabs, ownPatterns(), ...[...new Set(PATTERNS.map((item) => item.category))].flatMap((category) => [h('h3', {}, category), ...PATTERNS.filter((item) => item.category === category).map((item) => {
         return h('button', { type: 'button', className: 'ed-pattern', onclick: () => insert(item.html) }, sampleOf(item.html), item.label);
       })]));
       return;

@@ -1,3 +1,4 @@
+import { withPatterns } from './patterns.ts';
 import { keepNotes } from './merge.ts';
 import { findPost, workingText } from './posts.ts';
 import { randomUUID } from 'node:crypto';
@@ -62,7 +63,8 @@ const UPLOAD = /\/uploads\/(\d{4}\/\d{2}\/[\w.-]+)/g;
 /** Makes a package from entries; those in the trash are left out. */
 export async function exportContent(ids: number[]): Promise<Buffer> {
   const posts: PostData[] = [];
-  for (const id of new Set(ids)) {
+  // Shared patterns go along, because without them their places would stay empty.
+  for (const id of await withPatterns(ids)) {
     const post = await get<Post>("SELECT * FROM {posts} WHERE id = ? AND status != 'trash'", id);
     if (!post) continue;
     const links = await all<Term>('SELECT t.* FROM {terms} t JOIN {term_links} l ON l.term_id = t.id WHERE l.post_id = ?', id);

@@ -5,9 +5,10 @@ import { readFields, withDefaults } from './fields.ts';
 import { language, searchPath, t } from './i18n.ts';
 import { imageTag } from './media.ts';
 import { asOwner } from './permissions.ts';
-import { busyTerms, excerpt, findPost, formatDate, permalink, queryPosts, termLink, translationOf, type Post } from './posts.ts';
+import { busyTerms, excerpt, formatDate, permalink, queryPosts, termLink, type Post } from './posts.ts';
 import { doShortcodes } from './shortcodes.ts';
-import { contentType, taxonomies } from './types.ts';
+import { visiblePattern } from './patterns.ts';
+import { contentType, taxonomies, PATTERN } from './types.ts';
 import { cleanHtml, escapeHtml, safeUrl } from './util.ts';
 
 /**
@@ -37,9 +38,8 @@ function serviceOf(address: string): string {
 const nesting = new AsyncLocalStorage<number[]>();
 async function renderPattern(id: number, page: Post | null): Promise<string> {
   const open = nesting.getStore() ?? [];
-  const found = await findPost(id);
-  const post = found && ((await translationOf(found, page?.language || language())) ?? found);
-  if (post?.type !== 'pattern' || post.status !== 'publish' || post.password || open.includes(post.id) || open.length > 5) return '';
+  const post = await visiblePattern(id, page?.language || language());
+  if (!post || open.includes(post.id) || open.length > 5) return '';
   const { prepareText } = await import('./render.ts');
   return nesting.run([...open, post.id], async () => renderBlocks(await prepareText(post.content), page));
 }
@@ -47,7 +47,7 @@ async function renderPattern(id: number, page: Post | null): Promise<string> {
 const BUILTIN: Block[] = [
   {
     name: 'pattern', label: 'Wspólny wzór', icon: 'blocks', category: 'layout', description: 'Fragment używany w wielu miejscach. Zmiana wzoru zmienia je wszystkie.', keywords: 'szablon wielokrotny',
-    fields: [{ name: 'id', label: 'Wzór', type: 'post', postType: 'pattern' }], render: (attributes, post) => renderPattern(Number(attributes.id) || 0, post),
+    fields: [{ name: 'id', label: 'Wzór', type: 'post', postType: PATTERN }], render: (attributes, post) => renderPattern(Number(attributes.id) || 0, post),
   },
   {
     name: 'posts', label: 'Najnowsze wpisy', icon: 'news', category: 'dynamic', description: 'Lista wpisów, która sama się aktualizuje.', keywords: 'lista artykuły blog',
