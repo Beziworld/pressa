@@ -106,6 +106,7 @@ const SHAPES: Record<(typeof CONFIG_FILES)[number], (value: any) => boolean> = {
   settings: (value) => isMap(value) && Object.entries(value).every(([name, item]) => {
     if (!PORTABLE_OPTIONS.includes(name)) return false;
     if (REFS[name]) return item === null || isMap(item);
+    if (name === 'checklist') return listOf(item, (point) => isMap(point) && isText(point.text) && isText(point.type) && typeof point.required === 'boolean');
     const sample = DEFAULTS[name as 'site_title'] as unknown;
     return Array.isArray(sample) ? listOf(item, isText) : isMap(sample) ? isMap(item) : typeof item === typeof sample;
   }) && (value.language === undefined || isLanguage(value.language)),

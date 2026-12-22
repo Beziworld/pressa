@@ -53,7 +53,7 @@ const { response, notice } = await handle(Astro, {
   'content-plan': async (_, form) => { const data = Buffer.from(await (await uploaded(form))[0].arrayBuffer()); plan = await planImport(data); token = keepUpload(data); },
   'content-import': async (input) => {
     const report = await importContent(takeUpload(String(input.token)), user.id, input.replace === '1');
-    return { text: [t('Dodane: {added}, zmienione: {changed}, pominięte: {skipped}, pliki: {files}.', { added: report.added, changed: report.changed, skipped: report.skipped, files: report.files }), report.lost ? t('Odnośniki do treści spoza paczki, których tu nie ma: {lost}.', { lost: report.lost }) : ''].filter(Boolean).join(' ') };
+    return { text: [t('Dodane: {added}, zmienione: {changed}, pominięte: {skipped}, pliki: {files}.', { added: report.added, changed: report.changed, skipped: report.skipped, files: report.files }), report.held ? t('Czekają na sprawdzenie z listy: {count}.', { count: report.held }) : '', report.lost ? t('Odnośniki do treści spoza paczki, których tu nie ma: {lost}.', { lost: report.lost }) : ''].filter(Boolean).join(' ') };
   },
   test: async () => { await markAsTest(); return { text: t('To jest teraz środowisko testowe.') }; },
   live: async () => { await setOption('environment', 'production'); return { text: t('To jest teraz witryna dla odwiedzających.') }; },
