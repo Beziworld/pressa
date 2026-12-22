@@ -39,6 +39,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A message about a sign-in from a device not seen before, a list of IP addresses allowed to open the panel, and refusal of passwords that are easy to guess. Checking new passwords against known leaks can be switched on.
 - Deleting an account, changing roles, plugins, the theme or security settings, importing, exporting personal data and downloading a backup ask for your password again. Once given, it holds for 15 minutes.
 - When your version has a known flaw, the panel says so on every screen and sends a message, apart from news about versions. Every day the site also compares its files with the signed list of the release and warns about a replaced, missing or added file.
+- The Plugins screen shows how much each plugin keeps and how much time it takes. Data of a plugin that is switched off, or no longer installed, can be removed for good; a backup is made first.
 - Safe mode runs the site without plugins and with the plain theme, so a broken site can be repaired. You reach it from Tools, from /admin/login?safe=1 or from the command line.
 - You can go back to the version from before an update with one button, and fixes install themselves only on the days and at the hour you choose.
 - The place where a photo was taken is removed from new files, without touching the picture.
@@ -79,6 +80,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Wiadomość o logowaniu z nieznanego urządzenia, lista adresów IP wpuszczanych do panelu i odrzucanie haseł łatwych do odgadnięcia. Sprawdzanie nowych haseł w bazie wycieków można włączyć.
 - Usunięcie konta, zmiana ról, wtyczek, motywu i ustawień bezpieczeństwa, import, eksport danych osobowych i pobranie kopii wymagają ponownego podania hasła. Podane raz działa przez 15 minut.
 - Gdy Twoja wersja ma znaną lukę, panel mówi o tym na każdym ekranie i wysyła wiadomość, osobno od nowości o wersjach. Witryna codziennie porównuje też swoje pliki z podpisaną listą wydania i ostrzega o pliku podmienionym, brakującym lub dodanym.
+- Ekran Wtyczki pokazuje, ile danych trzyma każda wtyczka i ile czasu zajmuje jej praca. Dane wtyczki wyłączonej albo już niezainstalowanej można usunąć na stałe, a wcześniej powstaje kopia.
 - Tryb awaryjny uruchamia witrynę bez wtyczek i z prostym motywem, żeby można było ją naprawić. Włączysz go w Narzędziach, pod adresem /admin/login?safe=1 albo z wiersza poleceń.
 - Jednym przyciskiem wrócisz do wersji sprzed aktualizacji, a poprawki instalują się same tylko w wybrane dni i o wybranej godzinie.
 - Z nowych zdjęć znika miejsce ich wykonania, a sam obraz pozostaje nietknięty.
@@ -119,6 +121,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Eine Nachricht über die Anmeldung von einem unbekannten Gerät, eine Liste der IP-Adressen mit Zugang zum Panel und die Ablehnung leicht zu erratender Passwörter. Die Prüfung neuer Passwörter gegen bekannte Datenlecks lässt sich einschalten.
 - Das Löschen eines Kontos, Änderungen an Rollen, Plugins, Theme und Sicherheitseinstellungen, Importe, der Export personenbezogener Daten und das Herunterladen einer Sicherung fragen erneut nach deinem Passwort. Einmal eingegeben, gilt es 15 Minuten.
 - Hat deine Version eine bekannte Sicherheitslücke, zeigt das Panel dies auf jeder Seite an und schickt eine Nachricht, getrennt von Neuigkeiten über Versionen. Täglich vergleicht die Website außerdem ihre Dateien mit der signierten Liste der Veröffentlichung und warnt vor ersetzten, fehlenden oder hinzugefügten Dateien.
+- Die Seite Plugins zeigt, wie viele Daten jedes Plugin speichert und wie viel Zeit es braucht. Daten eines ausgeschalteten oder nicht mehr vorhandenen Plugins lassen sich endgültig löschen; vorher entsteht eine Sicherung.
 - Der abgesicherte Modus startet die Website ohne Plugins und mit dem einfachen Theme, damit sie repariert werden kann. Du erreichst ihn über Werkzeuge, unter /admin/login?safe=1 oder über die Befehlszeile.
 - Mit einem Knopf kehrst du zur Version vor dem Update zurück, und Korrekturen installieren sich nur an den Tagen und zu der Stunde, die du wählst.
 - Aus neuen Fotos verschwindet der Aufnahmeort, das Bild selbst bleibt unverändert.

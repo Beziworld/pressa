@@ -45,6 +45,8 @@ export function localLinks(html: string, address: string): string {
   return html.replace(new RegExp(`(\\s(?:href|src|srcset|poster)="|,\\s*)https?:${origin}(?=[/"?#\\s])/*`, 'gi'), (whole, before: string, at: number) => (before.startsWith(',') && !/srcset="[^"]*$/i.test(html.slice(0, at)) ? whole : `${before}/`));
 }
 
+/** Size of a file or of data in words, such as 12 KB. */
+export const sizeText = (bytes: number): string => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
 export { escapeHtml, safeUrl } from './links.ts';
 
 /** Files of a field that takes many of them, whichever way the hosting has passed them on. */

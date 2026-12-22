@@ -2321,5 +2321,14 @@
  "Brakujący": "Missing",
  "Dodany": "Added",
  "Zmień hasła do hostingu, zrób kopię i wgraj czystą paczkę tej samej wersji. Treści i ustawienia zostaną.": "Change the passwords of the hosting, make a backup and upload a clean package of the same version. Content and settings stay.",
- "Sprawdź pliki": "Check the files"
+ "Sprawdź pliki": "Check the files",
+ "Ta wtyczka nie ma żadnych danych.": "This plugin has no data.",
+ "Najpierw wyłącz wtyczkę.": "Switch the plugin off first.",
+ "Dane wtyczki usunięte.": "Data of the plugin removed.",
+ "Dane: {size}, zapisów: {count}.": "Data: {size}, records: {count}.",
+ "Dane: {size}.": "Data: {size}.",
+ "Czas pracy: średnio {time} ms na żądanie.": "Working time: {time} ms per request on average.",
+ "Usunąć na stałe ustawienia, zapisy i pliki wtyczki {name}?": "Remove the settings, records and files of {name} for good?",
+ "Dane po usuniętych wtyczkach": "Data of removed plugins",
+ "Kodu tych wtyczek już nie ma. Zostały po nich ustawienia, zapisy albo pliki.": "The code of these plugins is gone. Their settings, records or files are left."
 }

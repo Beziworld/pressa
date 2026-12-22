@@ -13,6 +13,7 @@ export interface Plugin {
         help?: string;
         fields: Field[];
     }[];
+    options?: string[];
     register: (api: PluginApi) => void;
 }
 

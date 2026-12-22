@@ -8,7 +8,7 @@ import type { PostInput, QueryArgs, Term } from './posts.ts';
 import type { NavGroup } from '../admin/nav.ts';
 import type { SiteQuery } from './query.ts';
 import type { User } from './users.ts';
-import { asOwner } from './permissions.ts';
+import { timed } from './permissions.ts';
 
 export interface PageContext { url: URL; query: SiteQuery }
 
@@ -113,7 +113,7 @@ export async function doAction<K extends keyof Actions & string>(name: K, ...arg
   if (queue) { queue.push(() => held.exit(() => doAction(name, ...args))); return; }
   for (const listener of listeners().get(`a:${name}`) ?? []) {
     try {
-      await asOwner(listener.owner, () => listener.run(...(args as any[])));
+      await timed(listener.owner, () => listener.run(...(args as any[])));
     } catch (error) {
       console.error(`[hook] ${listener.owner} failed on ${name}`, error);
     }
@@ -125,7 +125,7 @@ export async function applyFilters<K extends keyof Filters & string>(name: K, va
   for (const listener of listeners().get(`f:${name}`) ?? []) {
     try {
       const value = current;
-      current = await asOwner(listener.owner, () => listener.run(value, ...(rest as any[])));
+      current = await timed(listener.owner, () => listener.run(value, ...(rest as any[])));
     } catch (error) {
       console.error(`[hook] ${listener.owner} failed on ${name}`, error);
     }

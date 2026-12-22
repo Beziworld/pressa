@@ -36,7 +36,7 @@ export default {
 | `notice` | a short message in the panel |
 | `addStrings` | texts for the translation screen |
 
-Everything a plugin adds disappears when it is switched off.
+Everything a plugin adds disappears when it is switched off. Its settings, records and files stay until somebody presses **Remove data** on the Plugins screen. A plugin that saves other options lists their names in `options`, so that they go away too.
 
 ## Needs
 

@@ -2321,5 +2321,14 @@
  "Brakujący": "Fehlend",
  "Dodany": "Hinzugefügt",
  "Zmień hasła do hostingu, zrób kopię i wgraj czystą paczkę tej samej wersji. Treści i ustawienia zostaną.": "Ändere die Passwörter des Hostings, erstelle eine Sicherung und lade ein sauberes Paket derselben Version hoch. Inhalte und Einstellungen bleiben.",
- "Sprawdź pliki": "Dateien prüfen"
+ "Sprawdź pliki": "Dateien prüfen",
+ "Ta wtyczka nie ma żadnych danych.": "Dieses Plugin hat keine Daten.",
+ "Najpierw wyłącz wtyczkę.": "Schalte das Plugin zuerst aus.",
+ "Dane wtyczki usunięte.": "Daten des Plugins gelöscht.",
+ "Dane: {size}, zapisów: {count}.": "Daten: {size}, Einträge: {count}.",
+ "Dane: {size}.": "Daten: {size}.",
+ "Czas pracy: średnio {time} ms na żądanie.": "Arbeitszeit: durchschnittlich {time} ms pro Anfrage.",
+ "Usunąć na stałe ustawienia, zapisy i pliki wtyczki {name}?": "Einstellungen, Einträge und Dateien von {name} endgültig löschen?",
+ "Dane po usuniętych wtyczkach": "Daten entfernter Plugins",
+ "Kodu tych wtyczek już nie ma. Zostały po nich ustawienia, zapisy albo pliki.": "Der Code dieser Plugins ist nicht mehr da. Einstellungen, Einträge oder Dateien sind geblieben."
 }
