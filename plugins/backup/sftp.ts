@@ -18,15 +18,18 @@ export class UnknownServer extends Error {
 const STALLED = 90_000;
 const printOf = (key: Buffer): string => `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
 
+/** `quiet` ends the watch for silence; `onSilence` lets the work itself stop first, instead of being left behind. */
+interface Watch { quiet(): void; onSilence?: (error: Error) => void }
 /** Connects, does the work and always hangs up. The server has to show the known key before the password is sent. */
-async function visit<T>(server: Server, work: (sftp: SFTPWrapper, alive: () => void) => Promise<T>): Promise<T> {
+async function visit<T>(server: Server, work: (sftp: SFTPWrapper, alive: () => void, watch: Watch) => Promise<T>): Promise<T> {
   const client = new ssh2.Client();
   // A server may keep the connection and still stop answering, so silence that lasts ends the visit.
   let silence: NodeJS.Timeout | undefined;
   let stalled: (error: Error) => void = () => undefined;
   const silent = new Promise<never>((_, fail) => { stalled = fail; });
   silent.catch(() => undefined);
-  const alive = (): void => { clearTimeout(silence); silence = setTimeout(() => stalled(new Error(t('Serwer przestał odpowiadać.'))), STALLED); };
+  const alive = (): void => { clearTimeout(silence); silence = setTimeout(() => (watch.onSilence ?? stalled)(new Error(t('Serwer przestał odpowiadać.'))), STALLED); };
+  const watch: Watch = { quiet: () => clearTimeout(silence) };
   let seen = '';
   // Late words of a connection that is already over have nobody to go to.
   client.on('error', () => undefined);
@@ -40,7 +43,7 @@ async function visit<T>(server: Server, work: (sftp: SFTPWrapper, alive: () => v
       client.connect({ host: server.host, port: server.port, username: server.user, password: server.password, readyTimeout: 15_000, keepaliveInterval: 20_000, hostVerifier: (key: Buffer) => { seen = printOf(key); return seen === server.print; } });
     });
     alive();
-    return await Promise.race([work(sftp, alive), silent]);
+    return await Promise.race([work(sftp, alive, watch), silent]);
   } catch (error) {
     if (error instanceof UnknownServer) throw error;
     const { level, code, message } = error as { level?: string; code?: unknown; message: string };
@@ -97,13 +100,22 @@ export const putRemote = (server: Server, name: string, source: AsyncIterable<Bu
   }
   return size;
 });
-export const getRemote = (server: Server, name: string): Promise<Buffer> => visit(server, async (sftp, alive) => {
+/** Hands a file over as it arrives. What happens after its last byte may take any time, so only the transfer is watched. */
+export const useRemote = <T>(server: Server, name: string, use: (body: AsyncIterable<Buffer>) => Promise<T>): Promise<T> => visit(server, async (sftp, alive, watch) => {
   const file = sftp.createReadStream(name);
   const closed = shut(file);
-  const parts: Buffer[] = [];
-  for await (const part of file) { alive(); parts.push(part as Buffer); }
-  await closed;
-  return Buffer.concat(parts);
+  const silent = new Promise<never>((_, fail) => { watch.onSilence = fail; });
+  silent.catch(() => undefined);
+  const source = file[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
+  async function* parts(): AsyncGenerator<Buffer> {
+    try { for (let part = await Promise.race([source.next(), silent]); !part.done; part = await Promise.race([source.next(), silent])) { alive(); yield part.value; } } finally { watch.quiet(); file.destroy(); }
+  }
+  try { return await use(parts()); } finally {
+    watch.quiet();
+    file.destroy();
+    // A connection that is gone never confirms that the file is closed.
+    await Promise.race([closed.catch(() => undefined), new Promise((done) => { setTimeout(done, 2000).unref(); })]);
+  }
 });
 export const deleteRemote = (server: Server, name: string): Promise<void> => visit(server, (sftp) => ask<void>((done) => sftp.unlink(name, done)));
 /** Files of a folder, the newest first. A folder that is not there yet is empty. */

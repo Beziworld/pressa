@@ -1,17 +1,17 @@
 import { randomBytes } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import ssh2 from 'ssh2';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { acceptServer, alarm, folderOf, knownPrint, make, metPrint, readRemote, regionOf, remoteCopies, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
-import { checkBackup, createBackup, listBackups, openArchive, readBackup, removeBackup, tarEntries, tarFile } from '../src/core/archive.ts';
+import { acceptServer, alarm, folderOf, knownPrint, make, metPrint, useCopy, regionOf, remoteCopies, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
+import { checkBackup, createBackup, listBackups, openArchive, readBackup, removeBackup, restoreBackup, tarEntries, tarFile } from '../src/core/archive.ts';
 import { closeDb, run } from '../src/core/db.ts';
 import { encrypt, setOption } from '../src/core/options.ts';
-import { savePost } from '../src/core/posts.ts';
+import { findPost, savePost } from '../src/core/posts.ts';
 import { deleteFile, getFile, listFiles, putFile, sign, type Bucket } from '../src/core/s3.ts';
-import { isSealed, seal, unseal } from '../src/core/vault.ts';
+import { isSealed, seal, unseal, unsealStream } from '../src/core/vault.ts';
 import { account, freshSite } from './setup.ts';
 
 // Other test files make copies at the same time, and these tests clear their folder.
@@ -32,6 +32,12 @@ describe('sealed files', () => {
       expect((await unseal(sealed, PASSWORD)).equals(data), String(length)).toBe(true);
     }
   });
+  it('open piece by piece the same as whole, whatever portions they come in', async () => {
+    const data = randomBytes(2.2 * 1024 * 1024);
+    const sealed = await collect(seal(stream(data), PASSWORD));
+    for (const step of [1000, 65_536, 1024 * 1024 + 16, 5_000_000]) expect((await collect(unsealStream(stream(sealed, step), PASSWORD))).equals(data)).toBe(true);
+    await expect(collect(unsealStream(stream(sealed.subarray(0, -1)), PASSWORD))).rejects.toThrow('Nie udało się otworzyć');
+  });
   it('refuse a wrong password and any change, also a cut and a swap of pieces', async () => {
     const piece = 1024 * 1024 + 16;
     const head = 31;
@@ -44,6 +50,44 @@ describe('sealed files', () => {
   });
 });
 
+describe('restoring', () => {
+  beforeEach(freshSite);
+  it('changes nothing until the whole copy proved to be sound, and leaves no files behind', async () => {
+    const admin = await account('boss', 'administrator');
+    const uploads = `${process.env.DATA_DIR}/uploads`;
+    mkdirSync(`${uploads}/2026/01`, { recursive: true });
+    writeFileSync(`${uploads}/2026/01/a.txt`, 'first');
+    writeFileSync(`${uploads}/2026/01/b.txt`, 'same');
+    const post = await savePost({ type: 'post', title: 'Kept' }, undefined, admin.id);
+    const name = await createBackup();
+    const archive = await readBackup(name);
+    removeBackup(name);
+    writeFileSync(`${uploads}/2026/01/a.txt`, 'second');
+    await savePost({ title: 'Later' }, post.id, admin.id);
+    const sealed = await collect(seal(stream(archive), PASSWORD));
+    const broken = Buffer.from(sealed); broken[broken.length - 20] ^= 1;
+    for (const wrong of [archive.subarray(0, -10), Buffer.concat([archive.subarray(0, -8), Buffer.alloc(8)])]) await expect(restoreBackup(stream(wrong))).rejects.toThrow('uszkodzone');
+    await expect(restoreBackup(await openArchive(broken, PASSWORD))).rejects.toThrow('Nie udało się otworzyć');
+    expect((await findPost(post.id))!.title).toBe('Later');
+    expect(readFileSync(`${uploads}/2026/01/a.txt`, 'utf8')).toBe('second');
+    await restoreBackup(await openArchive(stream(sealed), PASSWORD));
+    expect((await findPost(post.id))!.title).toBe('Kept');
+    expect(readFileSync(`${uploads}/2026/01/a.txt`, 'utf8')).toBe('first');
+    expect(readFileSync(`${uploads}/2026/01/b.txt`, 'utf8')).toBe('same');
+    // The same file twice, followed by another one: the later counts and nothing gets mixed up.
+    const list = [...tarEntries(gunzipSync(archive))].filter((entry) => !entry.name.startsWith('uploads/'));
+    const upload = (file: string, text: string) => ({ name: `uploads/2026/01/${file}`, data: Buffer.from(text) });
+    await restoreBackup(gzipSync(tarFile([...list, upload('a.txt', 'old'), upload('a.txt', 'new'), upload('b.txt', 'other'), upload('../../../outside.txt', 'no')])));
+    expect(['a', 'b'].map((file) => readFileSync(`${uploads}/2026/01/${file}.txt`, 'utf8'))).toEqual(['new', 'other']);
+    expect(readdirSync(process.env.DATA_DIR!).filter((item) => item.startsWith('restore-') || item === 'outside.txt')).toEqual([]);
+  });
+  it('gives up on a broken archive without waiting for a silent source', async () => {
+    let closed = false;
+    async function* silent(): AsyncGenerator<Buffer> { try { yield gzipSync(tarFile([{ name: 'database.json', data: Buffer.from('{broken') }]), { finishFlush: 2 }).subarray(0, -1); await new Promise((done) => { setTimeout(done, 20_000).unref(); }); } finally { closed = true; } }
+    await expect(restoreBackup(silent())).rejects.toThrow('uszkodzone');
+    expect(closed).toBe(false);
+  });
+});
 describe('trial of a copy', () => {
   beforeEach(freshSite);
   it('reads everything apart from the site', async () => {
@@ -59,6 +103,8 @@ describe('trial of a copy', () => {
     const data = JSON.parse([...tarEntries(gunzipSync(archive))][0].data.toString());
     const pack = (change: (tables: Record<string, any[]>) => void): Buffer => { const copy = structuredClone(data); change(copy.tables); return gzipSync(tarFile([{ name: 'database.json', data: Buffer.from(JSON.stringify(copy)) }])); };
     await expect(checkBackup(archive.subarray(0, archive.length - 60))).rejects.toThrow('uszkodzone');
+    await expect(checkBackup(Buffer.concat([archive.subarray(0, -8), Buffer.alloc(8)]))).rejects.toThrow('uszkodzone');
+    await expect(checkBackup(Buffer.from('nothing'))).rejects.toThrow('uszkodzone');
     await expect(checkBackup(pack((tables) => { tables.posts = []; }))).rejects.toThrow('brakuje danych');
     await expect(checkBackup(pack((tables) => { tables.users[0].role = 'editor'; }))).rejects.toThrow('administratora');
     expect(await checkBackup(pack((tables) => { delete tables.drafts; for (const post of tables.posts) { delete post.version; delete post.editor_id; delete post.uuid; } tables.posts.push({ ...tables.posts[0], id: 2, slug: 'two' }); }))).toMatchObject({ posts: 2 });
@@ -140,7 +186,7 @@ describe('storage', () => {
       expect(alarm(settings(), Date.now() + 3 * 864e5)).toContain('dwóch dni');
       // A file that anybody could have put there is not a copy, although it can be restored.
       await putFile(place, `${folder}/${name}.enc`, stream(await readBackup(name)));
-      await expect(readRemote(settings(), `${name}.enc`)).rejects.toThrow('zaszyfrowana');
+      await expect(useCopy(settings(), `${name}.enc`, checkBackup)).rejects.toThrow('zaszyfrowana');
       await deleteFile(place, `${folder}/${name}.enc`);
       await expect(tryOut(settings())).rejects.toThrow('W magazynie nie ma');
       expect(alarm(settings())).toContain('nie udało');

@@ -113,7 +113,7 @@ A copy on the same disk is lost together with the server. In the settings of the
 - Every site needs a folder of its own. Without one in the settings, Pressa makes a name from the domain and a random ending and shows it on the screen; write it down with the password.
 - A test copy of the site never writes to the storage.
 - While a new copy is much smaller than usual, no older one is removed, and the last copy that passed the trial always stays.
-- The trial in the panel covers copies up to 150 MB, because a copy is read into memory. Check larger ones with `backup:check` on a computer with enough memory; restoring them needs it too.
+- Copies are read piece by piece, so their size is limited by the disk, not by memory. A restore needs free space for the files of the copy, because nothing on the site changes until the whole copy has been read and proved. Two things are still held in memory: the data of the database, and a file sent through the form in the panel. Restore a large file from your disk with the command line, or, when it is not encrypted, put it into `data/backups` under its original name and choose it from the list.
 
 ### After a failure
 
