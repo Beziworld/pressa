@@ -46,11 +46,13 @@ interface Place { put(name: string, source: AsyncIterable<Buffer>): Promise<unkn
 function placeOf(settings: Settings): Place {
   if (settings.offsite === 'sftp') {
     const server = serverOf(settings);
-    const root = String(settings.directory ?? '').trim().replace(/\/+$/, '');
-    const full = (name: string): string => (root ? `${root}/${name}` : name);
+    const wanted = String(settings.directory ?? '').trim();
+    // A single slash is the root of the server, and an empty field the home folder of the account.
+    const root = wanted ? `${wanted.replace(/\/+$/, '')}/` : '';
+    const full = (name: string): string => `${root}${name}`;
     return {
       put: (name, source) => putRemote(server, full(name), source), get: (name) => getRemote(server, full(name)), remove: (name) => deleteRemote(server, full(name)),
-      list: async (folder) => (await listRemote(server, full(folder))).map((file) => ({ ...file, name: root ? file.name.slice(root.length + 1) : file.name })),
+      list: async (folder) => (await listRemote(server, full(folder))).map((file) => ({ ...file, name: file.name.slice(root.length) })),
     };
   }
   const bucket = bucketOf(settings);
@@ -141,11 +143,20 @@ export async function tryOut(settings: Settings): Promise<Checked | null> {
 
 /**
  * Writes a small file and looks for it, which is all that sending needs. A test copy only looks.
- * A server met for the first time is remembered by its key; `trust` accepts a changed one.
+ * A server gets the password only after somebody has accepted the fingerprint of its key.
  */
-export async function tryConnection(settings: Settings, trust = false): Promise<void> {
+export async function tryConnection(settings: Settings): Promise<void> {
   passwordOf(settings);
-  if (settings.offsite === 'sftp' && (trust || !knownPrint(settings))) await setOption('backup_server', { at: address(settings), print: await meetServer(serverOf(settings)) });
+  if (settings.offsite === 'sftp') {
+    const server = serverOf(settings);
+    const print = await meetServer(server);
+    if (print !== server.print) {
+      await setOption('backup_met', { at: address(settings), print });
+      throw new Error(server.print
+        ? t('Serwer przedstawia się innym kluczem niż wcześniej. Ktoś mógł się pod niego podszyć albo serwer został wymieniony. Nowy odcisk: {print}', { print })
+        : t('Porównaj odcisk klucza serwera z podanym przez hosting i go zaakceptuj: {print}', { print }));
+    }
+  }
   const place = placeOf(settings);
   const folder = await folderOf(settings);
   if (isTest()) return void (await place.list(folder));
@@ -154,6 +165,15 @@ export async function tryConnection(settings: Settings, trust = false): Promise<
   const found = (await place.list(folder)).some((file) => file.name === name);
   await place.remove(name).catch(() => undefined);
   if (!found) throw new Error('Magazyn przyjął plik, ale go nie pokazuje. Sprawdź uprawnienia klucza do listowania.');
+}
+
+/** The key shown at the last check of the connection, when it still waits to be accepted. */
+export const metPrint = (settings: Settings): string => { const met = option<{ at?: string; print?: string }>('backup_met', {}); return met.at === address(settings) && met.print !== knownPrint(settings) ? met.print ?? '' : ''; };
+/** Accepts exactly the key a person has seen; one shown by the server later does not count. */
+export async function acceptServer(settings: Settings, print: string): Promise<void> {
+  if (!print || print !== metPrint(settings)) throw new Error('Ten odcisk nie czeka już na decyzję. Sprawdź połączenie jeszcze raz.');
+  await setOption('backup_server', { at: address(settings), print });
+  await setOption('backup_met', {});
 }
 
 /** The most important thing to say about copies, or null when all is well. */

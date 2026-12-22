@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import ssh2 from 'ssh2';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { alarm, folderOf, knownPrint, make, readRemote, regionOf, remoteCopies, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
+import { acceptServer, alarm, folderOf, knownPrint, make, metPrint, readRemote, regionOf, remoteCopies, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
 import { checkBackup, createBackup, listBackups, openArchive, readBackup, removeBackup, tarEntries, tarFile } from '../src/core/archive.ts';
 import { closeDb, run } from '../src/core/db.ts';
 import { encrypt, setOption } from '../src/core/options.ts';
@@ -202,6 +202,8 @@ describe('another server', () => {
     await new Promise<void>((ready) => server!.listen(port, '127.0.0.1', ready));
     port = (server.address() as AddressInfo).port;
   };
+  /** What a person does on the screen: looks at the fingerprint and accepts it. */
+  const meet = async (): Promise<void> => { await tryConnection(settings()).catch(() => undefined); await acceptServer(settings(), metPrint(settings())); };
   const settings = (): Settings => (real
     ? { keep: 1, keep_offsite: 1, offsite: 'sftp', host: real.hostname, port: Number(real.port), user: real.username, server_password: encrypt(decodeURIComponent(real.password)), directory: real.pathname.slice(1), password: encrypt(PASSWORD) }
     : { keep: 1, keep_offsite: 1, offsite: 'sftp', host: '127.0.0.1', port, user: 'copies', server_password: encrypt('pass'), directory: 'deep/folder', password: encrypt(PASSWORD) });
@@ -211,6 +213,10 @@ describe('another server', () => {
 
   it('gets no password before its key is known, and none when the key has changed', async () => {
     await expect(make(settings())).rejects.toThrow('Najpierw sprawdź połączenie');
+    await expect(tryConnection(settings())).rejects.toThrow('Porównaj odcisk');
+    expect(knownPrint(settings())).toBe('');
+    await expect(acceptServer(settings(), 'SHA256:other')).rejects.toThrow('nie czeka');
+    await meet();
     await tryConnection(settings());
     expect(knownPrint(settings())).toMatch(/^SHA256:[\w+/]{43}$/);
     await expect(tryConnection({ ...settings(), server_password: encrypt('wrong') })).rejects.toThrow('nie przyjął');
@@ -219,10 +225,12 @@ describe('another server', () => {
     await new Promise<void>((done) => { server!.close(() => done()); });
     await start();
     await expect(tryConnection(settings())).rejects.toThrow('innym kluczem');
-    await tryConnection(settings(), true);
+    await expect(make(settings())).rejects.toThrow('innym kluczem');
+    await meet();
+    await tryConnection(settings());
   });
   it('keeps sealed copies, gives them back and drops the oldest', async () => {
-    await tryConnection(settings());
+    await meet();
     const first = await make(settings());
     expect((await tryOut(settings()))!.users).toBe(1);
     await setOption('backup_state', { ...state(), good: undefined });

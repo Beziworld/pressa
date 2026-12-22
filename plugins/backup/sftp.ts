@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -15,11 +15,18 @@ export class UnknownServer extends Error {
     this.print = print;
   }
 }
+const STALLED = 90_000;
 const printOf = (key: Buffer): string => `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
 
 /** Connects, does the work and always hangs up. The server has to show the known key before the password is sent. */
-async function visit<T>(server: Server, work: (sftp: SFTPWrapper) => Promise<T>): Promise<T> {
+async function visit<T>(server: Server, work: (sftp: SFTPWrapper, alive: () => void) => Promise<T>): Promise<T> {
   const client = new ssh2.Client();
+  // A server may keep the connection and still stop answering, so silence that lasts ends the visit.
+  let silence: NodeJS.Timeout | undefined;
+  let stalled: (error: Error) => void = () => undefined;
+  const silent = new Promise<never>((_, fail) => { stalled = fail; });
+  silent.catch(() => undefined);
+  const alive = (): void => { clearTimeout(silence); silence = setTimeout(() => stalled(new Error(t('Serwer przestał odpowiadać.'))), STALLED); };
   let seen = '';
   // Late words of a connection that is already over have nobody to go to.
   client.on('error', () => undefined);
@@ -30,7 +37,8 @@ async function visit<T>(server: Server, work: (sftp: SFTPWrapper) => Promise<T>)
       client.on('close', () => fail(new Error(t('Serwer przerwał połączenie.'))));
       client.connect({ host: server.host, port: server.port, username: server.user, password: server.password, readyTimeout: 15_000, keepaliveInterval: 20_000, hostVerifier: (key: Buffer) => { seen = printOf(key); return seen === server.print; } });
     });
-    return await work(sftp);
+    alive();
+    return await Promise.race([work(sftp, alive), silent]);
   } catch (error) {
     if (error instanceof UnknownServer) throw error;
     const { level, code, message } = error as { level?: string; code?: unknown; message: string };
@@ -39,45 +47,59 @@ async function visit<T>(server: Server, work: (sftp: SFTPWrapper) => Promise<T>)
     if (code === 3) throw new Error(t('To konto nie ma na serwerze prawa do tej operacji.'));
     throw new Error(t('Nie udało się połączyć z magazynem: {reason}', { reason: message }));
   } finally {
+    clearTimeout(silence);
     client.end();
+    // A server that does not say goodbye would otherwise hold the connection open.
+    setTimeout(() => client.destroy(), 500).unref();
   }
 }
 /** The file is closed on the server a moment after its last byte, and hanging up before that is an error nobody would catch. */
-const shut = (file: NodeJS.EventEmitter): Promise<void> => new Promise((done) => { file.once('close', () => done()); file.once('error', () => done()); });
+const shut = (file: NodeJS.EventEmitter): Promise<void> => {
+  const closed = new Promise<void>((done, fail) => { file.once('close', () => done()); file.once('error', fail); });
+  // Whoever reads or writes hears of the error first.
+  closed.catch(() => undefined);
+  return closed;
+};
 const ask = <T>(run: (done: (error: Error | null | undefined, value?: T) => void) => void): Promise<T> => new Promise((done, fail) => run((error, value) => (error ? fail(error) : done(value as T))));
 
 /** Fingerprint a server shows now, without sending the password to it. */
 export async function meetServer(server: Omit<Server, 'print'>): Promise<string> {
-  try { await visit({ ...server, print: '' }, async () => undefined); } catch (error) { if (error instanceof UnknownServer) return error.print; throw error; }
+  try { await visit({ ...server, password: '', print: '' }, async () => undefined); } catch (error) { if (error instanceof UnknownServer) return error.print; throw error; }
   throw new Error(t('Serwer przerwał połączenie.'));
 }
-export const putRemote = (server: Server, name: string, source: AsyncIterable<Buffer>): Promise<number> => visit(server, async (sftp) => {
+export const putRemote = (server: Server, name: string, source: AsyncIterable<Buffer>): Promise<number> => visit(server, async (sftp, alive) => {
   let folder = '';
   for (const part of path.posix.dirname(name).split('/').filter(Boolean)) { folder = folder ? `${folder}/${part}` : `${name.startsWith('/') ? '/' : ''}${part}`; await ask<void>((done) => sftp.mkdir(folder, done)).catch(() => undefined); }
   let size = 0;
-  async function* counted(): AsyncGenerator<Buffer> { for await (const part of source) { size += part.length; yield part; } }
+  async function* counted(): AsyncGenerator<Buffer> { for await (const part of source) { alive(); size += part.length; yield part; } }
   // The name appears only when the whole file is there, so a broken transfer never looks like a copy.
-  const draft = `${name}.part`;
+  const draft = `${name}.${randomBytes(4).toString('hex')}.part`;
   try {
     const target = sftp.createWriteStream(draft, { mode: 0o600 });
     const closed = shut(target);
     await pipeline(Readable.from(counted()), target);
     await closed;
+    alive();
     const stored = await ask<{ size: number }>((done) => sftp.stat(draft, done));
     if (stored.size !== size) throw new Error(t('Plik w magazynie ma inny rozmiar niż wysłany.'));
-    await ask<void>((done) => sftp.unlink(name, done)).catch(() => undefined);
-    await ask<void>((done) => sftp.rename(draft, name, done));
+    // OpenSSH replaces a file in one step. Elsewhere the old one steps aside first, so there is always a whole copy.
+    await ask<void>((done) => sftp.ext_openssh_rename(draft, name, done)).catch(async () => {
+      const old = `${draft}.old`;
+      const aside = await ask<void>((done) => sftp.rename(name, old, done)).then(() => true, () => false);
+      try { await ask<void>((done) => sftp.rename(draft, name, done)); } catch (error) { if (aside) await ask<void>((done) => sftp.rename(old, name, done)).catch(() => undefined); throw error; }
+      if (aside) await ask<void>((done) => sftp.unlink(old, done)).catch(() => undefined);
+    });
   } catch (error) {
     await ask<void>((done) => sftp.unlink(draft, done)).catch(() => undefined);
     throw error;
   }
   return size;
 });
-export const getRemote = (server: Server, name: string): Promise<Buffer> => visit(server, async (sftp) => {
+export const getRemote = (server: Server, name: string): Promise<Buffer> => visit(server, async (sftp, alive) => {
   const file = sftp.createReadStream(name);
   const closed = shut(file);
   const parts: Buffer[] = [];
-  for await (const part of file) parts.push(part as Buffer);
+  for await (const part of file) { alive(); parts.push(part as Buffer); }
   await closed;
   return Buffer.concat(parts);
 });

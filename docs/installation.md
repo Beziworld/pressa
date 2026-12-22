@@ -109,7 +109,7 @@ A copy on the same disk is lost together with the server. In the settings of the
 
 - Copies are encrypted before they leave the server (AES-256-GCM, key from scrypt). **Write the password down somewhere else.** Nobody can open a copy without it.
 - Give the key rights only to this bucket. For protection against somebody who takes over the site, leave out the right to delete, or switch on versioning or object lock in the storage. Old copies are then removed by a rule of the storage, not by Pressa.
-- Over SFTP the server is recognised by its key. **Check the connection** on the Backups screen first: it remembers the key and shows its fingerprint, which you can compare with the one from the hosting. When the key changes, nothing is sent, not even the password, until you accept the new one. Signing in works with a password; keys of users are not supported yet.
+- Over SFTP the server is recognised by its key. **Check the connection** on the Backups screen first: it shows the fingerprint of that key without sending the password. Compare it with the one from the hosting and accept it. When the key changes, nothing is sent until you accept the new one. Signing in works with a password; keys of users are not supported yet.
 - Every site needs a folder of its own. Without one in the settings, Pressa makes a name from the domain and a random ending and shows it on the screen; write it down with the password.
 - A test copy of the site never writes to the storage.
 - While a new copy is much smaller than usual, no older one is removed, and the last copy that passed the trial always stays.
