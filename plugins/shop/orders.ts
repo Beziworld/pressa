@@ -85,7 +85,9 @@ export function shippingsFor(methods: Record<string, any>[], cart: { total: numb
   });
 }
 /** A way of paying. `start` leads to a page of the operator; without it the order only waits. */
-export interface Payment { id: string; name: string; about: string; /** Shown after the order, such as the number of the account. */ text: string; fee: number; /** The goods leave before the money comes. */ later: boolean; /** Minutes the pieces are kept for. */ hold: number; start?: (order: Order, token: string) => Promise<string> }
+export interface Payment { id: string; name: string; about: string; /** Shown after the order, such as the number of the account. */ text: string; fee: number; /** The goods leave before the money comes. */ later: boolean; /** Minutes the pieces are kept for. */ hold: number; /** Smallest and largest amount the operator takes. */ range?: [number, number]; start?: (order: Order, token: string) => Promise<string> }
+/** Whether an operator takes this amount. */
+export const fits = (payment: Payment, amount: number): boolean => !payment.range || (amount >= payment.range[0] && amount <= payment.range[1]);
 export async function paymentsFor(settings: Record<string, any>, shipping: Shipping | null, cents: (value: unknown) => number | null): Promise<Payment[]> {
   const list: Payment[] = [];
   if (settings.transfer !== false && settings.account) list.push({ id: 'transfer', name: t('Przelew tradycyjny'), about: t('Wyślemy zamówienie, gdy wpłata dotrze na konto.'), text: String(settings.account), fee: 0, later: false, hold: Math.max(1, Number(settings.transfer_days) || 7) * 1440 });

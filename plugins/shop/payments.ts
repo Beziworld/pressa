@@ -2,16 +2,16 @@ import { randomBytes } from 'node:crypto';
 import { all, count, get, insert, now, run, transaction } from '@/core/db';
 import { labels, mainLanguage, t } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
-import { option } from '@/core/options';
+import { option, setOption } from '@/core/options';
 import { siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
-import { gatewayOf, GATEWAYS, Refused, type Said } from './gateways';
+import { gatewayOf, GATEWAYS, Refused, type Said, type Way } from './gateways';
 import { money } from './money';
 import { addNote, dueOf, expireOrders, findOrder, moveOrder, NEXT, type Order, type Payment } from './orders';
 
 type Settings = Record<string, any>;
-export interface PaymentRow { id: number; order_id: number; operator: string; reference: string; outside_id: string; status: 'started' | 'paid' | 'failed'; amount: number; currency: string; refunded: number; checked_at: string | null; created_at: string }
+export interface PaymentRow { id: number; order_id: number; operator: string; reference: string; outside_id: string; status: 'started' | 'paid' | 'failed'; amount: number; currency: string; refunded: number; checked_at: string | null; /** The payout this money came with. */ payout_id: number | null; created_at: string }
 export interface RefundRow { id: number; payment_id: number; amount: number; reference: string; status: 'waiting' | 'done' | 'failed'; note: string; created_at: string }
 export const REFUND_STATUS: Record<RefundRow['status'], string> = labels({ waiting: 'Zlecony', done: 'Zwrócony', failed: 'Odrzucony' });
 /** Time for paying at the operator, and a little more for its report to arrive before the pieces are let go. */
@@ -22,7 +22,25 @@ const ATTEMPTS = 8;
 const settingsOf = (): Settings => option<Settings>('plugin_shop', {});
 export const notifyUrl = (id: string): string => siteUrl(`/pressa/shop/notify?by=${id}`);
 
-export const onlinePayments = (settings: Settings, page: () => Promise<string>): Payment[] => GATEWAYS.filter((gateway) => gateway.ready(settings)).map((gateway) => ({ id: gateway.id, name: gateway.name(), about: gateway.about(), text: '', fee: 0, later: false, hold: HOLD, start: async (order, token) => startPayment(order, `${siteUrl(await page())}?order=${token}`) }));
+export function onlinePayments(settings: Settings, page: () => Promise<string>): Payment[] {
+  const start: Payment['start'] = async (order, token) => startPayment(order, `${siteUrl(await page())}?order=${token}`);
+  const known = settings.pay_later ? option<Record<string, Way[]>>('shop_ways', {}) : {};
+  return GATEWAYS.filter((gateway) => gateway.ready(settings)).flatMap((gateway) => [
+    { id: gateway.id, name: gateway.name(), about: gateway.about(), text: '', fee: 0, later: false, hold: HOLD, start },
+    ...(known[gateway.id] ?? []).map((way): Payment => ({ id: `${gateway.id}.${way.id}`, name: way.name, about: way.kind === 'parts' ? t('Zapłacisz w ratach. O kredycie decyduje firma, która go udziela.') : t('Kupujesz teraz, płacisz później firmie, która udziela odroczenia.'), text: '', fee: 0, later: false, hold: HOLD, range: way.range, start })),
+  ]);
+}
+/** Asks operators which ways of paying later this shop has. A silent operator keeps its last answer. */
+export async function refreshWays(): Promise<number> {
+  const settings = settingsOf();
+  const known = { ...option<Record<string, Way[]>>('shop_ways', {}) };
+  for (const gateway of GATEWAYS) {
+    if (!gateway.ways || !gateway.ready(settings)) { delete known[gateway.id]; continue; }
+    try { known[gateway.id] = await gateway.ways(settings); } catch (error) { console.error('[shop]', (error as Error).message); }
+  }
+  if (JSON.stringify(known) !== JSON.stringify(option('shop_ways', {}))) await setOption('shop_ways', known);
+  return Object.values(known).flat().length;
+}
 /** Begins an attempt to pay and gives the address of the operator. Earlier attempts stay, in case one of them succeeds after all. */
 export async function startPayment(order: Order, back: string): Promise<string> {
   const settings = settingsOf();
@@ -34,7 +52,7 @@ export async function startPayment(order: Order, back: string): Promise<string> 
   const attempt = { reference: `${order.id}-${randomBytes(12).toString('hex')}`, outside_id: '', amount: dueOf(order), currency: order.currency };
   const id = await insert('shop_payments', { ...attempt, order_id: order.id, operator: gateway.id, status: 'started', refunded: 0, checked_at: null, created_at: now() });
   try {
-    const { url, outside } = await gateway.start(settings, { ...attempt, number: order.number, email: order.email, name: order.data.address.name, language: order.data.language, back, notify: notifyUrl(gateway.id), address: currentVisit()?.address ?? '', minutes: MINUTES });
+    const { url, outside } = await gateway.start(settings, { ...attempt, number: order.number, email: order.email, name: order.data.address.name, language: order.data.language, back, notify: notifyUrl(gateway.id), address: currentVisit()?.address ?? '', minutes: MINUTES, way: order.payment.split('.')[1] });
     // The report may be quicker than this answer, and what it said must stay.
     if (outside) await run("UPDATE {shop_payments} SET outside_id = ? WHERE id = ? AND outside_id = ''", outside, id);
     return url;

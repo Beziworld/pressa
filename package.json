@@ -18,6 +18,7 @@
     "start": "node --env-file-if-exists=.env ./dist/server/entry.mjs",
     "check": "astro check",
     "test": "vitest run",
+    "test:checkout": "vitest run --config vitest.live.config.ts",
     "package": "node --no-warnings scripts/package.ts",
     "pressa": "node scripts/cli.ts"
   },

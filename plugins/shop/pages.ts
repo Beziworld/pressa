@@ -25,7 +25,7 @@ import { money, taxIn, toCents } from './money';
 import { refreshPayments } from './payments';
 import { ratingOf, reviewsHtml, reviewsOf, reviewsOn, stars } from './reviews';
 import { boughtTogether, relatedTo, shownProduct } from './wishes';
-import { dueOf, findOrder, linesOf, newKey, orderByToken, boxOf, orderTable, ORDER_STATUS, trackingHtml, paymentsFor, shippingsFor, type Order, type Shipping } from './orders';
+import { dueOf, findOrder, fits, linesOf, newKey, orderByToken, boxOf, orderTable, ORDER_STATUS, trackingHtml, paymentsFor, shippingsFor, type Order, type Shipping } from './orders';
 
 type Settings = Record<string, any>;
 const say = (text: string, values?: Record<string, string | number>): string => escapeHtml(t(text, values as Record<string, string>));
@@ -154,7 +154,7 @@ export async function checkoutHtml(settings: Settings): Promise<string> {
   for (const way of ways) { const same = seen.get(way.id); if (same) same.countries.push(way.country); else seen.set(way.id, { way, countries: [way.country] }); }
   if (goods && !seen.size) return `<div class="shop-checkout"><p class="shop-message">${say('Tego zamówienia nie możemy dostarczyć żadnym sposobem. Napisz do nas.')}</p></div>`;
   const [open] = seen.values();
-  const everyWay = await paymentsFor(settings, open ? { ...open.way, cod: [...seen.values()].some(({ way }) => way.cod), pickup: false } : null, toCents);
+  const everyWay = (await paymentsFor(settings, open ? { ...open.way, cod: [...seen.values()].some(({ way }) => way.cod), pickup: false } : null, toCents)).filter((way) => fits(way, total + (open?.way.price ?? 0)));
   if (!everyWay.length) return `<div class="shop-checkout"><p class="shop-message">${say('Sklep nie ma jeszcze ustawionych płatności.')}</p></div>`;
   const address = (prefix: string, required: boolean): string => `${input(`${prefix}street`, t('Ulica i numer'), `autocomplete="${prefix ? 'shipping' : 'billing'} street-address"${required ? ' required' : ''}`)}<div class="shop-two">${input(`${prefix}postcode`, t('Kod pocztowy'), `autocomplete="${prefix ? 'shipping' : 'billing'} postal-code"${required ? ' required' : ''}`)}${input(`${prefix}city`, t('Miejscowość'), `autocomplete="${prefix ? 'shipping' : 'billing'} address-level2"${required ? ' required' : ''}`)}</div>`;
   const country = countries.length > 1 ? `<label>${say('Kraj')}<select name="country" autocomplete="country" data-shop-country>${countries.map((code) => `<option value="${code}"${(form.country ?? countries[0]) === code ? ' selected' : ''}>${escapeHtml(countryName(code))}</option>`).join('')}</select></label>` : `<input type="hidden" name="country" value="${countries[0]}">`;

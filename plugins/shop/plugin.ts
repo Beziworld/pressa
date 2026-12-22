@@ -25,7 +25,7 @@ import { addParcelScreen } from './admin-parcels';
 import { changeCart, MOST, openCart, pruneCarts, putInto } from './cart';
 import { offerOf, originOf, syncProduct, trackPrices, TYPE, type Item } from './catalog';
 import { isNip, toCents } from './money';
-import { CodeGone, announceOrder, announceStatus, boxOf, findOrder, linesOf, orderByToken, orderUrl, paymentsFor, placeOrder, recentOrders, shipped, shippingsFor, shippingRate, SoldOut, type Address, type Order, type OrderData, type Payment } from './orders';
+import { CodeGone, announceOrder, announceStatus, boxOf, findOrder, fits, linesOf, orderByToken, orderUrl, paymentsFor, placeOrder, recentOrders, shipped, shippingsFor, shippingRate, SoldOut, type Address, type Order, type OrderData, type Payment } from './orders';
 import { draftCase, sendCase, WANTS, watchCases, type CaseKind } from './cases';
 import { cleanCode, quoteCart } from './discounts';
 import { gatewayOf } from './gateways';
@@ -42,7 +42,8 @@ import { tellWatchers, watchItem } from './wishes';
 import { findParcel, followParcels, labelOf, pruneLabels } from './parcels';
 import { findPoint, refreshPoints, searchPoints } from './points';
 import { receiptOf, signIn, workKsef } from './ksef';
-import { expireUnpaid, onlinePayments, refreshPayments, settle, startPayment } from './payments';
+import { expireUnpaid, onlinePayments, refreshPayments, refreshWays, settle, startPayment } from './payments';
+import { addPayoutScreen, bringPayouts } from './payouts';
 import { cardHtml, cartHtml, checkoutHtml, countriesOf, extraFields, caseLink, caseOfLink, filesOf, granted, grantFor, listHtml, pageOf, afterProduct, compareHtml, productHtml, promised, wishesHtml, withdrawHtml } from './pages';
 import css from './shop.css?raw';
 
@@ -100,6 +101,7 @@ export default {
       { name: 'stripe_key', label: 'Stripe: klucz tajny', type: 'secret', when: { field: 'stripe', is: ['1'] }, help: 'Zaczyna się od sk_live_ albo sk_test_.' }, { name: 'stripe_hook', label: 'Stripe: sekret webhooka', type: 'secret', when: { field: 'stripe', is: ['1'] }, help: 'W panelu Stripe dodaj webhook na adres swojej witryny z końcówką /pressa/shop/notify?by=stripe i zdarzenia checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired, refund.updated i refund.failed.' },
       { name: 'cod', label: 'Płatność przy odbiorze', type: 'toggle' }, { name: 'cod_fee', label: 'Dopłata za płatność przy odbiorze (zł)', type: 'text', when: { field: 'cod', is: ['1'] } },
     ] },
+    { title: 'Raty i płatność odroczona', fields: [{ name: 'pay_later', label: 'Pokazuj raty i płatność odroczoną', type: 'toggle', help: 'Pokażemy to, co masz włączone w PayU lub Przelewy24, gdy kwota zamówienia się w tym mieści. Metody ze Stripe klient zobaczy na jego stronie. Lista odświeża się co godzinę i po zapisaniu ustawień.' }] },
     { title: 'Rabaty', help: 'Promocja bez kodu działa sama. Gdy pasuje kilka takich, liczy się najkorzystniejsza dla klienta, a kod obniża to, co zostało.', fields: [
       { name: 'promos', label: 'Promocje', type: 'repeater', button: 'Dodaj promocję', fields: [
         { name: 'name', label: 'Nazwa dla klienta', type: 'text', required: true, placeholder: 'Zimowa wyprzedaż' }, { name: 'code', label: 'Kod', type: 'text', placeholder: 'ZIMA10', help: 'Pusty: bez kodu.' },
@@ -194,6 +196,7 @@ export default {
     addInvoiceScreen(api);
     addWorkScreens(api);
     addFirmScreens(api);
+    addPayoutScreen(api);
     api.addFilter('shop:payments' as `${string}:${string}`, (list: Payment[], own: Record<string, any>) => [...onlinePayments(own, async () => (await pageOf(own, 'checkout_page'))?.path ?? '/'), ...list, ...(currentClient()?.firm.credit ? [{ id: 'credit', name: t('Przelew z terminem {days} dni', { days: currentClient()!.firm.days }), about: t('Najpierw towar, potem płatność, w ramach limitu firmy.'), text: String(own.account ?? ''), fee: 0, later: true, hold: 0 } satisfies Payment] : [])]);
 
     const makePages = async (missing: (name: string) => Promise<boolean>): Promise<void> => {
@@ -391,6 +394,7 @@ export default {
         if (!payment) return fail(t('Wybierz sposób płatności, który pasuje do dostawy.'));
         const client = currentClient();
         const worth = Math.max(0, total + (shipping?.price ?? 0) + payment.fee - (quote.voucher?.balance ?? 0));
+        if (worth && !fits(payment, worth)) return fail(t('Ten sposób płatności nie obejmuje takiej kwoty. Wybierz inny.'));
         if (payment.id === 'credit' && (!client || (await creditLeft(client.firm)) < worth)) return fail(t('To zamówienie przekracza limit kupiecki firmy. Wybierz inną płatność.'));
         const held = await needsConsent(client, total + (shipping?.price ?? 0) + payment.fee);
         const own = extraFields(settings()).map((field) => ({ ...field, value: field.type === 'checkbox' ? (read(field.name) ? t('tak') : '') : read(field.name, 2000) }));
@@ -623,6 +627,9 @@ export default {
     api.schedule('ksef', 'Wysyłanie faktur do KSeF', () => workKsef(3)).everyMinute();
     api.schedule('expire', 'Anulowanie nieopłaconych zamówień', expireUnpaid).everyMinute();
     api.schedule('payments', 'Pytanie operatorów o niezakończone płatności', () => refreshPayments()).everyMinutes(10);
+    api.schedule('ways', 'Pobieranie listy rat i płatności odroczonych', refreshWays).hourlyAt(10).when(() => !!settings().pay_later);
+    api.addAction('option.saved', (name) => { if (name === 'plugin_shop' && settings().pay_later) void refreshWays().catch((error) => console.error('[shop]', error)); });
+    api.schedule('payouts', 'Porównanie wypłat od operatorów', bringPayouts).dailyAt('06:30');
     api.schedule('prices', 'Zapis cen do informacji o najniższej cenie', () => trackPrices()).everyMinutes(5);
     api.schedule('cases', 'Pilnowanie terminów zwrotów i reklamacji', async () => { await api.records.prune('find', new Date(Date.now() - 864e5).toISOString()); return watchCases(); }).dailyAt('07:30');
     api.schedule('carts', 'Usuwanie porzuconych koszyków', pruneCarts).dailyAt('04:30');
