@@ -48,6 +48,7 @@ export const seoSettings = (): Record<string, any> => { const fields = seoFieldL
 /** Fields of an entry. They are declared like any others, so they are translated, exported and moved with it. */
 export const seoEntryFields = (type: string): Field[] => {
   const definition = contentTypes().find((item) => item.name === type);
+  if (!definition) return [];
   const main = taxonomies().find((item) => item.hierarchical && definition?.taxonomies.includes(item.name));
   return [
     { name: 'seo_focus', label: 'Fraza główna', type: 'text', placeholder: 'pielęgnacja ogrodu zimą', help: 'To, co ktoś wpisze w wyszukiwarkę, aby trafić na tę stronę. Odmianę rozpoznamy. Cudzysłów wymaga dokładnego brzmienia.' },

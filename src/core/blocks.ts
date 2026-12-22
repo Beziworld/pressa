@@ -1,12 +1,14 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { applyFilters } from './hooks.ts';
 import type { Field } from './fields.ts';
 import { readFields, withDefaults } from './fields.ts';
-import { searchPath, t } from './i18n.ts';
+import { language, searchPath, t } from './i18n.ts';
 import { imageTag } from './media.ts';
 import { asOwner } from './permissions.ts';
 import { busyTerms, excerpt, formatDate, permalink, queryPosts, termLink, type Post } from './posts.ts';
 import { doShortcodes } from './shortcodes.ts';
-import { contentType, taxonomies } from './types.ts';
+import { visiblePattern } from './patterns.ts';
+import { contentType, taxonomies, PATTERN } from './types.ts';
 import { cleanHtml, escapeHtml, safeUrl } from './util.ts';
 
 /**
@@ -32,7 +34,21 @@ function serviceOf(address: string): string {
   return Object.entries(SERVICES).find(([domain]) => host === domain || host.endsWith(`.${domain}`))?.[1] ?? host;
 }
 
+/** Patterns being rendered now, so one that contains itself ends instead of going round for ever. */
+const nesting = new AsyncLocalStorage<number[]>();
+async function renderPattern(id: number, page: Post | null): Promise<string> {
+  const open = nesting.getStore() ?? [];
+  const post = await visiblePattern(id, page?.language || language());
+  if (!post || open.includes(post.id) || open.length > 5) return '';
+  const { prepareText } = await import('./render.ts');
+  return nesting.run([...open, post.id], async () => renderBlocks(await prepareText(post.content), page));
+}
+
 const BUILTIN: Block[] = [
+  {
+    name: 'pattern', label: 'Wspólny wzór', icon: 'blocks', category: 'layout', description: 'Fragment używany w wielu miejscach. Zmiana wzoru zmienia je wszystkie.', keywords: 'szablon wielokrotny',
+    fields: [{ name: 'id', label: 'Wzór', type: 'post', postType: PATTERN }], render: (attributes, post) => renderPattern(Number(attributes.id) || 0, post),
+  },
   {
     name: 'posts', label: 'Najnowsze wpisy', icon: 'news', category: 'dynamic', description: 'Lista wpisów, która sama się aktualizuje.', keywords: 'lista artykuły blog',
     fields: [
@@ -155,7 +171,8 @@ export async function renderBlocks(html: string, post: Post | null): Promise<str
     const body = await renderBlock(match[2], attributes, post);
     const className = match[1].match(/class="([^"]*)"/)?.[1] ?? '';
     const anchor = match[1].match(/\sid="([^"]*)"/)?.[1];
-    output += html.slice(position, match.index) + (body && `<div class="${className}"${anchor ? ` id="${anchor}"` : ''}>${body}</div>`);
+    // A pattern stands in the text as if it had been written there, so widths and backgrounds of its blocks work.
+    output += html.slice(position, match.index) + (match[2] === 'pattern' ? body : body && `<div class="${className}"${anchor ? ` id="${anchor}"` : ''}>${body}</div>`);
     position = match.index + match[0].length;
   }
   return output + html.slice(position);

@@ -1,3 +1,4 @@
+import { isPublicType } from '@/core/types';
 import { createHmac } from 'node:crypto';
 import type { Comment } from '@/core/comments';
 import { secret } from '@/core/fields';
@@ -50,12 +51,13 @@ export default {
     }
     const describe = async (post: Post) => ({ id: post.id, type: post.type, title: post.title, slug: post.slug, status: post.status, language: post.language, url: siteUrl(await permalink(post)), published_at: post.published_at, updated_at: post.updated_at });
 
-    api.addAction('post.published', async (post) => announce('post.published', await describe(post)));
+    // Patterns have no address of their own, so there is nothing to tell about them.
+    api.addAction('post.published', async (post) => { if (isPublicType(post.type)) announce('post.published', await describe(post)); });
     api.addAction('post.saved', async (post, previous) => {
-      if (previous?.status !== 'publish') return;
+      if (previous?.status !== 'publish' || !isPublicType(post.type)) return;
       announce(post.status === 'publish' ? 'post.updated' : 'post.removed', await describe(post));
     });
-    api.addAction('post.trashed', async (post) => { if (post.status === 'publish') announce('post.removed', await describe(post)); });
+    api.addAction('post.trashed', async (post) => { if (post.status === 'publish' && isPublicType(post.type)) announce('post.removed', await describe(post)); });
     api.addAction('comment.created', (comment: Comment) => announce('comment.created', { id: comment.id, post_id: comment.post_id, author: comment.author, status: comment.status, content: comment.content }));
     api.schedule('prune', 'Usuwanie starych wysyłek webhooków', () => api.records.prune('delivery', new Date(Date.now() - 30 * 864e5).toISOString())).dailyAt('03:55');
     api.addScreen({

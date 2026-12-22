@@ -7,11 +7,15 @@ import { loadOptions, option, setOption } from '../src/core/options.ts';
 import { cachedPage, keepPage, pageKey, watchContent } from '../src/core/page-cache.ts';
 import { allowsHost, asOwner, declareNeeds, demand, describeNeeds, guardNetwork } from '../src/core/permissions.ts';
 import { apiFor, stopPlugin } from '../src/core/plugins.ts';
-import { findPost, savePost, workingText, type Post } from '../src/core/posts.ts';
+import { findPost, permalink, savePost, workingText, type Post } from '../src/core/posts.ts';
 import { contentHtml } from '../src/core/render.ts';
 import { keepNotes } from '../src/core/merge.ts';
 import { withoutNotes } from '../src/core/util.ts';
 import { shareEntry, shareLinks, sharedEntry, stopSharing } from '../src/core/share.ts';
+import { resolve } from '../src/core/query.ts';
+import { findEntry } from '../src/core/service.ts';
+import { visiblePattern, plainPattern, withPatterns } from '../src/core/patterns.ts';
+import { contentTypes, PATTERN } from '../src/core/types.ts';
 import type { User } from '../src/core/users.ts';
 import { flushVitals, measure, report, speedReport, vitalsScript } from '../src/core/vitals.ts';
 import { account, freshSite } from './setup.ts';
@@ -30,6 +34,45 @@ beforeEach(async () => {
   addFilter('mail.transport', () => ({ name: 't', send: sent as never }), 10, 'test');
 });
 
+describe('patterns', () => {
+  const use = (id: number): string => `<div class="block-dynamic" data-block="pattern" data-attrs="{&quot;id&quot;:${id}}"></div>`;
+  it('show the same words everywhere and change everywhere at once', async () => {
+    const pattern = await savePost({ type: PATTERN, status: 'publish', title: 'Footer', content: '<p class="is-wide">Call <strong>us</strong></p>' }, undefined, boss.id);
+    const page = await savePost({ type: 'page', status: 'publish', title: 'P', content: `<p>a</p>${use(pattern.id)}<p>b</p>` }, undefined, boss.id);
+    expect(await contentHtml(page)).toBe('<p>a</p><p class="is-wide">Call <strong>us</strong></p><p>b</p>');
+    await savePost({ content: '<p>Write<ins data-suggest="added:a" data-by="x"> secretly</ins></p>' }, pattern.id, boss.id);
+    expect(await contentHtml(page)).toBe('<p>a</p><p>Write</p><p>b</p>');
+    await savePost({ status: 'draft' }, pattern.id, boss.id);
+    expect(await contentHtml(page)).toBe('<p>a</p><p>b</p>');
+  });
+  it('end when they contain themselves, and show nothing but patterns', async () => {
+    const one = await savePost({ type: PATTERN, status: 'publish', title: 'One', content: '<p>1</p>' }, undefined, boss.id);
+    const two = await savePost({ type: PATTERN, status: 'publish', title: 'Two', content: `<p>2</p>${use(one.id)}` }, undefined, boss.id);
+    await savePost({ content: `<p>1</p>${use(two.id)}${use(post.id)}` }, one.id, boss.id);
+    const page = await savePost({ type: 'page', status: 'publish', title: 'P', content: use(one.id) }, undefined, boss.id);
+    expect(await contentHtml(page)).toBe('<p>1</p><p>2</p>');
+  });
+  it('are written out whole for a copy, go along in a package, and keep the original while a translation is a draft', async () => {
+    await setOption('languages', ['de']);
+    const inner = await savePost({ type: PATTERN, status: 'publish', title: 'Inner', content: '<p>in</p>' }, undefined, boss.id);
+    const outer = await savePost({ type: PATTERN, status: 'publish', title: 'Outer', content: `<p>out</p>${use(inner.id)}` }, undefined, boss.id);
+    expect(await plainPattern(outer)).toBe('<p>out</p><p>in</p>');
+    const page = await savePost({ type: 'page', status: 'publish', title: 'P', content: use(outer.id) }, undefined, boss.id);
+    expect((await withPatterns([page.id])).sort()).toEqual([inner.id, outer.id, page.id].sort());
+    const german = await savePost({ type: PATTERN, status: 'draft', title: 'Innen', content: '<p>drin</p>', language: 'de', translates: inner.id }, undefined, boss.id);
+    expect((await visiblePattern(inner.id, 'de'))!.id).toBe(inner.id);
+    await savePost({ status: 'publish' }, german.id, boss.id);
+    expect((await visiblePattern(inner.id, 'de'))!.id).toBe(german.id);
+    expect(await withPatterns([page.id])).toContain(german.id);
+  });
+  it('have no page, no search result and no place in the interfaces', async () => {
+    const pattern = await savePost({ type: PATTERN, status: 'publish', title: 'Unique words', content: '<p>Unique words</p>' }, undefined, boss.id);
+    expect((await resolve(new URL(`http://x${await permalink(pattern)}`))).kind).toBe('404');
+    expect((await resolve(new URL('http://x/szukaj/?q=Unique'))).result.total).toBe(0);
+    expect(contentTypes().map((type) => type.name)).not.toContain(PATTERN);
+    await expect(findEntry({ user: null, writes: false, via: 'API', address: '' }, PATTERN, pattern.id)).rejects.toMatchObject({ status: 404 });
+  });
+});
 describe('preview links', () => {
   it('open one entry until they end or are switched off', async () => {
     const secret = await savePost({ type: 'post', title: 'Plan', content: '<p>x</p>', password: 'pass' }, undefined, boss.id);

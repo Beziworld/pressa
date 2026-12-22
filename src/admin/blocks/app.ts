@@ -361,7 +361,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
       parts.push(cells);
     }
     const more = h('button', { type: 'button', className: 'tool', icon: 'more', 'aria-label': t('Więcej'), 'data-tip': t('Więcej'), onclick: () => openMenu(more, [
-      entry('copy', t('Powiel'), duplicate), entry('up', t('Dodaj przed'), () => addNear(true)), entry('down', t('Dodaj po'), () => addNear(false)),
+      entry('copy', t('Powiel'), duplicate), entry('up', t('Dodaj przed'), () => addNear(true)), entry('down', t('Dodaj po'), () => addNear(false)), ...(name in PARTS ? [] : unit.node.attrs.block === 'pattern' ? [entry('blocks', t('Zamień na zwykłe bloki'), () => void detachPattern(unit))] : [entry('blocks', t('Zapisz jako wzór'), () => savePattern(more))]),
       ...(['group', 'callout', 'cover', 'howto'].includes(name) ? [entry('group', t('Rozgrupuj'), ungroup)] : name in PARTS ? [] : [entry('group', t('Zgrupuj'), group)]), entry('trash', t('Usuń'), remove, true),
     ]) });
     parts.push(divider(), more);
@@ -457,16 +457,18 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     if (name === 'callout') own.push(choice(t('Rodzaj'), attrs.tone, { '': t('Informacja'), warning: t('Uwaga'), success: t('Sukces') }, (tone) => set({ tone })));
     if (name === 'spacer') own.push(choice(t('Wysokość'), attrs.height, { s: t('Mała'), '': t('Średnia'), l: t('Duża') }, (height) => set({ height })));
     if (name === 'dynamic') own.push(...(dynamic.find((item) => item.name === attrs.block)?.fields ?? []).map((field) => fieldControl(field, attrs.data[field.name], (value) => set({ data: { ...current(editor.state)!.node.attrs.data, [field.name]: value } }))));
+    const placed = attrs.block === 'pattern';
     const boxed = ['group', 'cover', 'column', 'paragraph', 'heading'].includes(name);
     const look: HTMLElement[] = [];
     if (['paragraph', 'heading'].includes(name)) look.push(choice(t('Wielkość tekstu'), attrs.size, { sm: 'S', '': 'M', lg: 'L', xl: 'XL' }, (size) => set({ size })), swatches(t('Kolor tekstu'), attrs.ink, { '': t('Domyślny'), muted: t('Stonowany'), accent: t('Główny'), light: t('Biały'), dark: t('Ciemny') }, (ink) => set({ ink })));
     if (boxed) look.push(swatches(t('Tło'), attrs.bg, { '': t('Brak'), band: t('Jasne'), accent: t('Główne'), dark: t('Ciemne'), sun: t('Żółte'), coral: t('Koralowe'), mint: t('Miętowe') }, (bg) => set({ bg })));
     if (['group', 'cover'].includes(name)) look.push(choice(t('Odstęp wewnątrz'), attrs.pad, { '': t('Brak'), s: 'S', m: 'M', l: 'L' }, (pad) => set({ pad })));
-    if (!(name in PARTS) && !['spacer', 'paragraph'].includes(name)) look.push(choice(t('Szerokość'), attrs.width, { '': t('Tekst'), wide: t('Szeroka'), full: t('Pełna') }, (width) => set({ width })));
+    // A place of a pattern takes its look from the pattern.
+    if (!placed && !(name in PARTS) && !['spacer', 'paragraph'].includes(name)) look.push(choice(t('Szerokość'), attrs.width, { '': t('Tekst'), wide: t('Szeroka'), full: t('Pełna') }, (width) => set({ width })));
     side.replaceChildren(
       h('div', { className: 'ed-about' }, h('span', { icon: about(node).icon }), h('div', {}, h('strong', {}, about(node).label), ...(info?.description ? [h('p', {}, info.description)] : []))),
       ...(own.length ? [section(t('Ustawienia'), ...own)] : []), ...(look.length ? [section(t('Wygląd'), ...look)] : []),
-      section(t('Zaawansowane'), text(t('Kotwica'), attrs.anchor, (anchorName) => set({ anchor: anchorName.replace(/\s+/g, '-').replace(/[^\w-]/g, '') || null }), { help: t('Nazwa, do której prowadzi odnośnik #nazwa.') }), text(t('Klasy CSS'), attrs.extra, (extra) => set({ extra: extra || null }))),
+      ...(placed ? [] : [section(t('Zaawansowane'), text(t('Kotwica'), attrs.anchor, (anchorName) => set({ anchor: anchorName.replace(/\s+/g, '-').replace(/[^\w-]/g, '') || null }), { help: t('Nazwa, do której prowadzi odnośnik #nazwa.') }), text(t('Klasy CSS'), attrs.extra, (extra) => set({ extra: extra || null })))]),
     );
   }
 
@@ -479,6 +481,71 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     for (const button of document.querySelectorAll<HTMLElement>('[data-left]')) button.setAttribute('aria-pressed', String(button.dataset.left === mode || (button.dataset.left === 'add' && mode === 'patterns')));
     drawLeft();
     if (mode === 'add') left.querySelector('input')?.focus();
+  }
+  interface Pattern { id: number; label: string; html: string }
+  const shared = (id: number): string => `<div class="block-dynamic" data-block="pattern" data-attrs="{&quot;id&quot;:${id}}"></div>`;
+  /** Null when the list could not be read, which is not the same as an empty library. */
+  const loadPatterns = async (query: Record<string, string> = {}): Promise<{ items: Pattern[]; pages: number } | null> => {
+    const code = document.querySelector<HTMLSelectElement>('#language')?.value ?? '';
+    try { const response = await fetch(at(`/admin/api/patterns?${new URLSearchParams({ ...query, ...(code ? { language: code } : {}) })}`)); return response.ok ? await response.json() : null; } catch { return null; }
+  };
+  function ownPatterns(): HTMLElement {
+    const list = h('div', {});
+    const input = h('input', { type: 'search', placeholder: t('Szukaj wzoru'), 'aria-label': t('Szukaj wzoru'), hidden: true });
+    const box = h('div', {}, h('h3', {}, t('Własne')), input, list);
+    let turn = 0;
+    const load = async (page = 1): Promise<void> => {
+      const now = ++turn;
+      const found = await loadPatterns({ q: input.value, page: String(page) });
+      if (now !== turn) return;
+      if (!found) return list.replaceChildren(h('p', { className: 'muted' }, t('Nie udało się wczytać wzorów.')));
+      if (page === 1) list.replaceChildren();
+      list.querySelector('[data-next]')?.remove();
+      list.append(...found.items.map(ownPattern), ...(page < found.pages ? [h('button', { type: 'button', 'data-next': '', onclick: () => void load(page + 1) }, t('Pokaż więcej'))] : []));
+      if (!list.children.length) list.append(h('p', { className: 'muted' }, input.value ? t('Nic nie znaleziono.') : t('Własny wzór zapiszesz z menu bloku: „Zapisz jako wzór”.')));
+      input.hidden = !input.value && found.pages < 2;
+    };
+    let timer = 0;
+    input.oninput = () => { clearTimeout(timer); timer = window.setTimeout(() => void load(), 250); };
+    void load();
+    return box;
+  }
+  function sampleOf(html: string): HTMLElement {
+    const sample = h('div', { className: 'canvas-sample entry-content', inert: true });
+    sample.style.cssText = $('.canvas').style.cssText;
+    sample.innerHTML = html.replace(/<div class="block-dynamic[^>]*><\/div>/g, '<div class="block-spacer"></div>');
+    return h('span', { className: 'ed-pattern-view' }, sample);
+  }
+  /** A saved pattern goes in as a copy with a life of its own, or as a place that always shows the pattern. */
+  const ownPattern = ({ id, label, html }: Pattern): HTMLElement => h('div', { className: 'ed-pattern' }, sampleOf(html), label,
+    h('span', { className: 'inline' }, h('button', { type: 'button', onclick: () => insert(html) }, t('Wstaw kopię')), h('button', { type: 'button', 'data-tip': t('Zmiana wzoru zmieni też to miejsce'), onclick: () => insert(shared(id)) }, t('Wstaw wspólny'))));
+  /** Asks for a name and saves the chosen block. The block itself stays as it is. */
+  function savePattern(button: Element): void {
+    const unit = current(editor.state);
+    if (!unit) return;
+    const input = h('input', { type: 'text', maxlength: 200, placeholder: t('Nazwa wzoru'), 'aria-label': t('Nazwa wzoru') });
+    const save = async (): Promise<void> => {
+      if (!input.value.trim()) return input.focus();
+      const body = new FormData();
+      body.set('title', input.value);
+      body.set('html', tidy(getHTMLFromFragment(Fragment.from(unit.node), editor.schema)));
+      const response = await fetch(at('/admin/api/pattern'), { method: 'POST', body }).catch(() => null);
+      const data = await response?.json().catch(() => null);
+      closeMenu();
+      if (!response?.ok) return tools.toast(data?.error ?? t('Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.'));
+      tools.toast(data.ready ? t('Wzór jest w bibliotece, w zakładce Wzory.') : t('Wzór czeka na zatwierdzenie.'), true);
+      if (mode === 'patterns') drawLeft();
+    };
+    input.onkeydown = (event) => { if (event.key === 'Enter') { event.preventDefault(); void save(); } };
+    openMenu(button, [h('div', { className: 'ed-link' }, input, h('button', { type: 'button', className: 'primary', onclick: () => void save() }, t('Zapisz wzór')))]);
+    input.focus();
+  }
+  /** Turns a place that shows a pattern into ordinary blocks. */
+  async function detachPattern(unit: Unit): Promise<void> {
+    const found = (await loadPatterns({ id: String(Number(unit.node.attrs.data?.id) || 0) }))?.items[0];
+    if (!found) return tools.toast(t('Tego wzoru nie ma w bibliotece.'));
+    const now = editor.state.doc.nodeAt(unit.pos);
+    if (now?.eq(unit.node)) editor.chain().focus().insertContentAt({ from: unit.pos, to: unit.pos + now.nodeSize }, found.html).run();
   }
   const matches = (info: { label: string; keywords?: string }, query: string): boolean => `${info.label} ${info.keywords ?? ''}`.toLowerCase().includes(query.toLowerCase().trim());
   function drawLeft(): void {
@@ -498,13 +565,10 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
       left.replaceChildren(h('h2', {}, t('Struktura')), h('p', { className: 'muted' }, t('Słowa: {words}. Czytanie: około {minutes} min.', { words, minutes: Math.max(1, Math.round(words / 200)) })), h('ul', { className: 'ed-tree' }, ...items));
       return;
     }
-    const tabs = h('div', { className: 'ed-tabs', role: 'group', 'aria-label': t('Biblioteka') }, h('button', { type: 'button', 'aria-pressed': String(mode === 'add'), onclick: () => { mode = 'add'; drawLeft(); } }, t('Bloki')), h('button', { type: 'button', 'aria-pressed': String(mode === 'patterns'), onclick: () => { mode = 'patterns'; drawLeft(); } }, t('Wzorce')));
+    const tabs = h('div', { className: 'ed-tabs', role: 'group', 'aria-label': t('Biblioteka') }, h('button', { type: 'button', 'aria-pressed': String(mode === 'add'), onclick: () => { mode = 'add'; drawLeft(); } }, t('Bloki')), h('button', { type: 'button', 'aria-pressed': String(mode === 'patterns'), onclick: () => { mode = 'patterns'; drawLeft(); } }, t('Wzory')));
     if (mode === 'patterns') {
-      left.replaceChildren(tabs, ...[...new Set(PATTERNS.map((item) => item.category))].flatMap((category) => [h('h3', {}, category), ...PATTERNS.filter((item) => item.category === category).map((item) => {
-        const sample = h('div', { className: 'canvas-sample entry-content', inert: true });
-        sample.style.cssText = $('.canvas').style.cssText;
-        sample.innerHTML = item.html.replace(/<div class="block-dynamic[^>]*><\/div>/, '<div class="block-spacer"></div>');
-        return h('button', { type: 'button', className: 'ed-pattern', onclick: () => insert(item.html) }, h('span', { className: 'ed-pattern-view' }, sample), item.label);
+      left.replaceChildren(tabs, ownPatterns(), ...[...new Set(PATTERNS.map((item) => item.category))].flatMap((category) => [h('h3', {}, category), ...PATTERNS.filter((item) => item.category === category).map((item) => {
+        return h('button', { type: 'button', className: 'ed-pattern', onclick: () => insert(item.html) }, sampleOf(item.html), item.label);
       })]));
       return;
     }

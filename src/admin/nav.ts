@@ -3,7 +3,7 @@ import { count } from '@/core/db';
 import { applyFilters } from '@/core/hooks';
 import { isActive, screens } from '@/core/plugins';
 import { availableUpdate } from '@/core/updates';
-import { contentTypes, taxonomies } from '@/core/types';
+import { allTypes, taxonomies, PATTERN } from '@/core/types';
 import { can, type User } from '@/core/users';
 import { canCreate } from '@/core/access';
 
@@ -14,8 +14,8 @@ export interface NavGroup { label: string; items: NavItem[] }
 export async function navigation(user: User): Promise<NavGroup[]> {
   const show = (capability: string, ...items: NavItem[]): NavItem[] => (can(user, capability) ? items : []);
   const names = taxonomies();
-  const content = contentTypes().filter((type) => canCreate(user, type.name)).map((type) => ({
-    label: type.label, url: `/admin/content/${type.name}`, icon: type.name === 'post' ? 'post' : type.name === 'page' ? 'page' : 'shapes',
+  const content = allTypes().filter((type) => canCreate(user, type.name)).map((type) => ({
+    label: type.label, url: `/admin/content/${type.name}`, icon: type.name === 'post' ? 'post' : type.name === 'page' ? 'page' : type.name === PATTERN ? 'blocks' : 'shapes',
     children: can(user, 'manage_terms') ? names.filter((item) => type.taxonomies.includes(item.name)).map((item) => ({ label: item.label, url: `/admin/terms/${item.name}`, icon: 'tag' })) : [],
   }));
   const pending = can(user, 'moderate') ? await count("SELECT COUNT(*) FROM {comments} WHERE status = 'pending'") : 0;

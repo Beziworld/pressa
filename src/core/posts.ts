@@ -218,7 +218,7 @@ export async function publishDue(): Promise<number> {
 
 export interface QueryArgs {
   type?: string | string[]; status?: Status | Status[]; term?: number; termSlug?: string; taxonomy?: string; author?: number; search?: string; parent?: number | null;
-  ids?: number[]; exclude?: number[]; perPage?: number; page?: number; order?: 'date' | 'title' | 'position' | 'random' | 'updated'; direction?: 'asc' | 'desc'; sticky?: boolean; year?: number; month?: number;
+  ids?: number[]; exclude?: number[]; perPage?: number; page?: number; order?: 'date' | 'title' | 'position' | 'random' | 'updated'; direction?: 'asc' | 'desc'; sticky?: boolean; /** Leaves out entries with a password. */ open?: boolean; year?: number; month?: number;
   /** Defaults to the current language on the public site and to all of them elsewhere; null means all. */
   language?: string | null;
 }
@@ -246,6 +246,7 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
     where.push('p.id IN (WITH RECURSIVE tree AS (SELECT id FROM {terms} WHERE id = ? UNION SELECT t.id FROM {terms} t JOIN tree ON t.parent_id = tree.id) SELECT post_id FROM {term_links} WHERE term_id IN (SELECT id FROM tree))');
     params.push(term);
   }
+  if (args.open) where.push("COALESCE(p.password, '') = ''");
   if (args.author) { where.push('p.author_id = ?'); params.push(args.author); }
   if (args.parent !== undefined) { where.push('COALESCE(p.parent_id, 0) = ?'); params.push(args.parent ?? 0); }
   const code = args.language === undefined ? (args.ids || args.term ? null : siteLanguage()) : args.language;

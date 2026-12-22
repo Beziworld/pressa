@@ -11,14 +11,15 @@ import { shareEntry, shareItems, stopSharing } from '@/core/share';
 import { beHere, isPlace, keepDraft, leave } from '@/core/editing';
 import { noteItems } from '@/admin/note-items';
 import { addNote, deleteNote, listNotes, notesMark, resolveNote, returnPost } from '@/core/notes';
-import { findPost, formatDate, permalink, queryPosts } from '@/core/posts';
+import { findPost, formatDate, permalink, queryPosts, savePost, type Post } from '@/core/posts';
 import { findTheme, activeTheme, optionFields } from '@/core/themes';
-import { contentType, contentTypes } from '@/core/types';
+import { plainPattern, visiblePattern } from '@/core/patterns';
+import { contentType, contentTypes, PATTERN } from '@/core/types';
 import { suggestMeta } from '@/core/ai';
 import { phraseUsers, suggestLinks } from '@/core/seo/links';
 import { allows, canCreate, canEdit, isWriter } from '@/core/access';
 import { can } from '@/core/users';
-import { parseForm } from '@/core/util';
+import { forVisitors, parseForm } from '@/core/util';
 
 const mediaItem = (media: Media) => ({ id: media.id, label: media.alt || media.title || media.name, url: mediaUrl(media, 'large'), image: media.mime.startsWith('image/') ? mediaUrl(media, 'thumbnail') : '' });
 const refuse = (error: string, status = 403): Response => Response.json({ error: t(error) }, { status });
@@ -35,10 +36,20 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
     return Response.json({ items: result.items.map(mediaItem), pages: result.pages });
   }
   if (params.name === 'posts') {
+    // Patterns are offered to everybody who writes, but only finished ones.
+    if (kind === PATTERN) { const found = await queryPosts({ type: PATTERN, language: null, open: true, search, page, perPage: 20, order: 'title' }); return Response.json({ items: found.posts.map((post) => ({ id: post.id, type: post.type, link: '', label: post.title || t('(bez tytułu)'), detail: t('Wzór') })), pages: found.pages }); }
     const result = await queryPosts({ type: contentType(kind) ? kind : contentTypes().map((type) => type.name), status: contentTypes().every((type) => allows(locals.user, 'others', type.name)) ? ['publish', 'draft', 'future', 'private'] : 'publish', search, page, perPage: 30, order: 'updated' });
     const titled = (post: { title: string }): number => Number(!post.title.toLowerCase().includes(search.toLowerCase()));
     result.posts.sort((a, b) => titled(a) - titled(b));
     return Response.json({ items: await Promise.all(result.posts.map(async (post) => ({ id: post.id, type: post.type, link: await permalink(post), label: post.title || t('(bez tytułu)'), detail: `${contentType(post.type)?.singular}, ${formatDate(post.published_at ?? post.updated_at, { dateStyle: 'short' })}` }))), pages: result.pages });
+  }
+  if (params.name === 'patterns') {
+    const code = url.searchParams.get('language') || undefined;
+    const id = Number(url.searchParams.get('id'));
+    const item = async (post: Post) => ({ id: post.id, label: post.title || t('(bez tytułu)'), html: await plainPattern(post, code) });
+    if (id) { const post = await visiblePattern(id, code); return Response.json({ items: post ? [await item(post)] : [], pages: 1 }); }
+    const result = await queryPosts({ type: PATTERN, language: null, open: true, perPage: 20, page, order: 'title', search });
+    return Response.json({ items: await Promise.all(result.posts.map(item)), pages: result.pages });
   }
   return refuse('Nie znaleziono.', 404);
 };
@@ -129,6 +140,16 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     } catch (error) {
       return refuse((error as Error).message, 422);
     }
+  }
+  if (params.name === 'pattern') {
+    const user = locals.user!;
+    if (!canCreate(user, PATTERN)) return refuse('Nie masz prawa dodawać wzorów.');
+    const title = String(form.get('title') ?? '').trim();
+    if (!title) return refuse('Podaj nazwę wzoru.', 422);
+    // Whoever may not publish leaves the pattern for somebody who may.
+    const saved = await savePost({ type: PATTERN, title, content: forVisitors(String(form.get('html') ?? '')), status: allows(user, 'publish', PATTERN) ? 'publish' : 'pending' }, undefined, user.id);
+    await record(user, t('Nowy wzór: {title}', { title: saved.title }), `/admin/content/${PATTERN}/${saved.id}`, locals.address);
+    return Response.json({ id: saved.id, ready: saved.status === 'publish' });
   }
   if (params.name === 'notice') {
     if (locals.user) await dismissNotice(locals.user, String(form.get('plugin') ?? ''));
