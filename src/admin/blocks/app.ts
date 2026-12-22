@@ -13,6 +13,7 @@ import type { Field } from '@/core/fields';
 import { icon } from '@/icons';
 import { CATALOG, CATEGORIES, PARTS, PATTERNS, type BlockInfo } from './catalog';
 import { startBin } from './bin';
+import { sourceOf as sourceOfPaste } from './paste-source';
 import { startFinding } from './find-panel';
 import { startSuggesting } from './suggest-panel';
 import { suggestions } from './suggest';
@@ -119,7 +120,11 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
         const text = event.clipboardData?.getData('text/plain').trim() ?? '';
         const embed = /^https?:\/\/\S+$/.test(text) && view.state.selection.$from.parent.type.name === 'paragraph' && !view.state.selection.$from.parent.childCount ? embedSource(text) : '';
         if (embed) { insert(`<figure class="embed"><iframe src="${embed}"></iframe></figure>`); return true; }
-        return upload([...(event.clipboardData?.files ?? [])]);
+        const html = event.clipboardData?.getData('text/html') ?? '';
+        const source = sourceOfPaste(html, text);
+        if (source && !view.state.selection.$from.parent.type.spec.code) { void pasteFrom(source, html, text); return true; }
+        // Programs that copy a picture add its file next to the text; the text matters more.
+        return !html.trim() && upload([...(event.clipboardData?.files ?? [])]);
       },
       handleDrop: (view, event, _slice, moved) => {
         if (moved || !event.dataTransfer?.files.length) return false;
@@ -175,6 +180,37 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     const box = h('div', { className: 'notice floating info', role: 'status' }, last?.by ? t('To wspólna kopia robocza, ostatnio zmieniona przez: {name}. Nikt jej jeszcze nie zapisał.', { name: last.by }) : t('To wspólna kopia robocza. Nikt jej jeszcze nie zapisał.'),
       h('button', { type: 'button', className: 'plain', onclick: () => box.remove() }, t('Pisz dalej')), h('button', { type: 'button', className: 'plain danger', onclick: () => { box.replaceChildren(t('Odrzucić zmiany wszystkich od ostatniego zapisu?'), h('button', { type: 'button', className: 'plain danger', onclick: () => void live!.drop() }, t('Odrzuć')), h('button', { type: 'button', className: 'plain', onclick: () => box.remove() }, t('Anuluj'))); } }, t('Wróć do zapisanej wersji')));
     document.body.append(box);
+  }
+  /** Text from another program comes in cleaned, with its pictures already in the library. */
+  async function pasteFrom(source: 'office' | 'wordpress', html: string, text: string): Promise<void> {
+    if (source === 'wordpress') {
+      const { convert } = await import('@/../plugins/import-wordpress/convert');
+      const marked = /<!--\s*wp:/.test(text) ? text : html.replace(/<meta[^>]*>|<\/?(?:html|body)[^>]*>/gi, '');
+      return void editor.view.pasteHTML(convert(marked));
+    }
+    const { cleanOffice } = await import('./paste');
+    const { html: clean, pictures, missing } = cleanOffice(html);
+    let ready = clean;
+    let lost = missing;
+    if (pictures.length) tools.toast(t('Przenoszę obrazy: {count}', { count: pictures.length }), true);
+    for (const [index, address] of pictures.entries()) {
+      const place = `src="${address.replace(/&/g, '&amp;')}"`;
+      try {
+        const file = await (await fetch(address, { credentials: 'omit', referrerPolicy: 'no-referrer' })).blob();
+        if (!/^image\/(png|jpe?g|gif|webp|avif)$/.test(file.type)) throw new Error();
+        const body = new FormData();
+        body.append('file', new File([file], `${t('obraz')}-${index + 1}.${file.type.split('/')[1].replace('jpeg', 'jpg')}`, { type: file.type }));
+        const response = await fetch(at('/admin/api/media'), { method: 'POST', body });
+        if (!response.ok) throw new Error();
+        ready = ready.replaceAll(place, `src="${encodeURI((await response.json()).url)}"`);
+      } catch {
+        lost++;
+        // A picture left at its old address would vanish one day, so it goes at once and the person hears about it.
+        ready = ready.split(/(<figure class="block-image">.*?<\/figure>)/).filter((piece) => !piece.includes(place)).join('');
+      }
+    }
+    editor.view.pasteHTML(ready);
+    if (lost) tools.toast(t('Nie udało się przenieść obrazów: {count}. Zapisz je na dysku i przeciągnij do treści.', { count: lost }));
   }
   function upload(files: File[]): boolean {
     const images = files.filter((file) => file.type.startsWith('image/'));

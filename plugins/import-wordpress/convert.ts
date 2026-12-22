@@ -1,6 +1,6 @@
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { embedSource } from '@/core/embed';
-import { escapeHtml, safeUrl } from '@/core/util';
+import { escapeHtml, safeUrl } from '@/core/links';
 
 type Nodes = ReturnType<typeof parseDocument>['children'];
 type Child = Nodes[number];
