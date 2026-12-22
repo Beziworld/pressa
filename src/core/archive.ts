@@ -11,7 +11,7 @@ import { TABLES } from './schema.ts';
 
 const FORMAT = 1;
 /** Sessions and unfinished sign-ins never leave the site. */
-const PRIVATE = ['sessions', 'password_resets', 'login_challenges'];
+const PRIVATE = ['sessions', 'password_resets', 'login_challenges', 'presence'];
 const NAME = /^pressa-[\w-]+\.tar\.gz$/;
 
 function header(name: string, size: number): Buffer {

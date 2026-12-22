@@ -1,0 +1,47 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { canEdit } from '@/core/access';
+import { compareVersions, versionsOf } from '@/core/editing';
+import { groupsFor, type Field } from '@/core/fields';
+import { t } from '@/core/i18n';
+import { isActive, postBoxes } from '@/core/plugins';
+import { findPost, formatDate, restoreRevision } from '@/core/posts';
+import { seoEntryFields } from '@/core/seo/settings';
+import { contentType } from '@/core/types';
+
+const user = Astro.locals.user!;
+const post = await findPost(Number(Astro.params.id));
+const type = post && contentType(post.type);
+if (!post || !type) return Astro.redirect('/admin');
+if (!canEdit(user, post)) return denied();
+const back = `/admin/content/${post.type}/${post.id}`;
+const { response, notice } = await handle(Astro, {
+  restore: async (input) => { await restoreRevision(post.id, Number(input.revision), user.id); return { to: back, text: t('Przywrócono wersję.') }; },
+});
+if (response) return response;
+
+const list = type.supports.includes('revisions') ? await versionsOf(post) : [];
+const pick = (name: string, other: number): number => { const value = Number(Astro.url.searchParams.get(name) ?? NaN); return list.some((item) => item.id === value) ? value : other; };
+const from = pick('from', list[1]?.id ?? 0);
+const to = pick('to', 0);
+const groups = isActive('fields') ? await groupsFor({ type: type.name, page: String(post.id), template: post.template ?? '' }) : [];
+const fields: Field[] = [...groups.flatMap((group) => group.fields), ...postBoxes(type.name, post.template ?? '').flatMap((box) => box.fields), ...(type.supports.includes('editor') ? seoEntryFields(type.name) : [])];
+const result = list.length > 1 ? await compareVersions(post, from, to, fields) : null;
+const label = (item: (typeof list)[number]) => `${item.current ? `${t('Obecna')}: ` : ''}${formatDate(item.at, { dateStyle: 'medium', timeStyle: 'short' })}${item.author ? `, ${item.author}` : ''}`;
+---
+<Layout title={t('Wersje: {title}', { title: post.title || t('(bez tytułu)') })} notice={notice}>
+  <p><a href={back}>{t('Wróć do edycji')}</a></p>
+  {result ? (
+    <div class="versions">
+      <form class="inline versions-pick">
+        <div><label class="label" for="from">{t('Od')}</label><select id="from" name="from">{list.map((item) => <option value={item.id} selected={item.id === from}>{label(item)}</option>)}</select></div>
+        <div><label class="label" for="to">{t('Do')}</label><select id="to" name="to">{list.map((item) => <option value={item.id} selected={item.id === to}>{label(item)}</option>)}</select></div>
+        <button>{t('Porównaj')}</button>
+      </form>
+      {result.settings.length > 0 && <section class="panel"><h2>{t('Ustawienia i pola')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>{t('Co')}</th><th>{t('Przed')}</th><th>{t('Po')}</th></tr></thead><tbody>{result.settings.map((item) => <tr><td>{item.name}</td><td><del>{item.before}</del></td><td><ins>{item.after}</ins></td></tr>)}</tbody></table></div></section>}
+      <section class="panel"><h2>{t('Treść')}</h2>{result.changes ? <><p class="muted">{t('Dodany tekst jest podkreślony, a usunięty przekreślony.')}</p><div class="diff" set:html={result.html} /></> : <p>{t('Treść jest taka sama.')}</p>}</section>
+      {from > 0 && <form method="post"><input type="hidden" name="revision" value={from} /><button name="_action" value="restore" data-confirm-text={t('Przywrócić tekst i pola z wersji „Od”? Obecna treść zostanie w historii.')}>{t('Przywróć wersję „Od”')}</button></form>}
+    </div>
+  ) : <div class="panel empty">{t('Ta treść ma na razie jedną wersję.')}</div>}
+</Layout>

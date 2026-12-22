@@ -5,7 +5,7 @@ import { authorPath, isLanguage, isMultilingual, mainLanguage, siteLanguages, t 
 import { folderExists, listFolders } from './folders.ts';
 import { findMedia, listMedia, mediaUrl, storeFile, type Media } from './media.ts';
 import { option } from './options.ts';
-import { excerpt, findPost, meta, permalink, postTerms, queryPosts, savePost, STATUS, termLink, terms, translations, trashPost, type Post, type PostInput, type Status, type Term } from './posts.ts';
+import { excerpt, findPost, meta, permalink, postTerms, queryPosts, savePost, StaleVersion, STATUS, termLink, terms, translations, trashPost, type Post, type PostInput, type Status, type Term } from './posts.ts';
 import { contentHtml, siteUrl } from './render.ts';
 import { tokenUser } from './tokens.ts';
 import { contentTypes, taxonomies, type ContentType } from './types.ts';
@@ -77,7 +77,7 @@ export const entryParts = (access: Access, post: Post) => {
 };
 export const entryBase = (post: Post) => ({
   id: post.id, type: post.type, status: post.status, title: post.title, slug: post.slug, language: post.language || mainLanguage(), protected: !!post.password,
-  published_at: post.published_at, updated_at: post.updated_at, parent: post.parent_id,
+  published_at: post.published_at, updated_at: post.updated_at, parent: post.parent_id, version: post.version,
 });
 export async function entryJson(access: Access, post: Post, full: boolean): Promise<Record<string, unknown>> {
   const { content, source, fields, ...rest } = entryParts(access, post);
@@ -173,7 +173,8 @@ export async function updateEntry(access: Access, name: string, id: string | num
   const user = writer(access);
   const post = await findEntry(access, name, id);
   if (!canEdit(user, post) || post.status === 'trash') throw new Refusal(403, FORBIDDEN);
-  const saved = await savePost(entryInput(body, typeOf(name), user, post), post.id, user.id);
+  if (body.version !== undefined && !Number.isInteger(body.version)) throw new Refusal(422, t('Pole „{name}” ma nieprawidłową wartość.', { name: 'version' }));
+  const saved = await savePost(entryInput(body, typeOf(name), user, post), post.id, user.id, body.version as number | undefined).catch((error) => { throw error instanceof StaleVersion ? new Refusal(409, error.message) : error; });
   await note(access, t('zmieniono „{title}”', { title: saved.title }));
   return saved;
 }

@@ -1,4 +1,5 @@
 import { at, watchAddresses } from './base';
+import { askAbout, startTogether, type Answers, type SaveResult } from './together';
 import { t } from './t';
 const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T | null => root.querySelector<T>(selector);
 const $$ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T[] => [...root.querySelectorAll<T>(selector)];
@@ -330,13 +331,21 @@ if (desk) {
   const title = $<HTMLTextAreaElement>('#post-title', desk)!;
   const key = `pressa:${location.pathname}`;
   let timer = 0;
+  let edits = 0;
+  const say = sessionStorage.getItem('pressa:say');
+  if (say) { sessionStorage.removeItem('pressa:say'); toast(say, true); }
+  const together = startTogether(desk, toast);
   document.addEventListener('pressa:change', () => {
+    edits++;
     state.textContent = `- ${t('niezapisane zmiany')}`;
     clearTimeout(timer);
-    timer = window.setTimeout(() => { try { localStorage.setItem(key, JSON.stringify({ saved: desk.dataset.saved, title: title.value, content: area?.value })); } catch { /* storage is full or disabled */ } }, 1500);
+    timer = window.setTimeout(() => { try { localStorage.setItem(key, JSON.stringify({ at: new Date().toISOString(), saved: desk.dataset.saved, title: title.value, content: area?.value })); } catch { /* storage is full or disabled */ } }, 1500);
   });
-  const copy = JSON.parse(localStorage.getItem(key) ?? 'null') as { saved?: string; title: string; content?: string } | null;
-  if (copy && copy.saved === desk.dataset.saved && (copy.title !== title.value || copy.content !== area?.value)) {
+  const copy = JSON.parse(localStorage.getItem(key) ?? 'null') as { at?: string; saved?: string; title: string; content?: string } | null;
+  // The copy on the server holds the whole form, so the one from this browser is offered only when it is newer.
+  const newer = !desk.dataset.draft || (copy?.at ?? '') > new Date(Date.parse(desk.dataset.draft) + 20_000).toISOString();
+  if (desk.dataset.reopened !== undefined) { localStorage.removeItem(key); setTimeout(touch); }
+  else if (copy && newer && copy.saved === desk.dataset.saved && (copy.title !== title.value || copy.content !== area?.value)) {
     const box = Object.assign(document.createElement('div'), { className: 'notice floating ok' });
     const use = Object.assign(document.createElement('button'), { type: 'button', className: 'plain', textContent: t('Przywróć') });
     const drop = Object.assign(document.createElement('button'), { type: 'button', className: 'plain', textContent: t('Odrzuć') });
@@ -344,7 +353,17 @@ if (desk) {
     drop.onclick = () => { localStorage.removeItem(key); box.remove(); };
     box.append(t('W tej przeglądarce są niezapisane zmiany.'), use, drop);
     document.body.append(box);
-  } else localStorage.removeItem(key);
+  } else {
+    localStorage.removeItem(key);
+    if (desk.dataset.draft) {
+      const go = (value: string): string => { const url = new URL(location.href); url.searchParams.set('draft', value); return url.pathname + url.search; };
+      const box = Object.assign(document.createElement('div'), { className: 'notice floating ok' });
+      box.setAttribute('role', 'status');
+      const link = (text: string, value: string): HTMLButtonElement => { const button = Object.assign(document.createElement('button'), { type: 'button', className: 'plain', textContent: text }); button.onclick = () => location.assign(go(value)); return button; };
+      box.append(t('Masz niezapisane zmiany z {date}.', { date: desk.dataset.draftDate ?? '' }), link(t('Przywróć'), 'open'), link(t('Odrzuć'), 'drop'));
+      document.body.append(box);
+    }
+  }
 
   desk.addEventListener('submit', async (event) => {
     const button = event.submitter as HTMLButtonElement | null;
@@ -354,25 +373,57 @@ if (desk) {
     const visible = button?.hidden ? $<HTMLButtonElement>('.ed-actions [value=save]', desk)! : button!;
     if (visible.classList.contains('busy')) return;
     visible.classList.add('busy');
-    const body = new FormData(desk);
-    body.set('_action', action);
     try {
-      const response = await fetch(location.href, { method: 'POST', body, headers: { 'X-Requested-With': 'pressa-editor' } });
-      const result = (await response.json()) as { ok: boolean; text: string; url?: string };
+      await together.pause();
+      const answers: Answers = {};
+      let result: SaveResult;
+      let sent: number;
+      for (;;) {
+        sent = edits;
+        const body = new FormData(desk);
+        body.set('_action', action);
+        if (answers.version) { body.set('against', String(answers.version)); body.set('choices', JSON.stringify(answers.choices)); }
+        const response = await fetch(location.pathname + location.search.replace(/([?&])draft=\w+/, '$1'), { method: 'POST', body, headers: { 'X-Requested-With': 'pressa-editor' } });
+        result = (await response.json()) as SaveResult;
+        if (!result.conflict) break;
+        const choices = await askAbout(result.conflict);
+        if (!choices) { dirty = true; return toast(t('Nie zapisano. Twoje zmiany są nadal w edytorze.')); }
+        Object.assign(answers, { version: result.conflict.version, choices });
+        // The answers fit the text they were given for, so it stays as it is until they are stored.
+        desk.inert = true;
+      }
       if (!result.ok) { dirty = true; return toast(result.text); }
-      dirty = false;
       clearTimeout(timer);
-      localStorage.removeItem(key);
+      // Words typed while the request was on its way are not part of what was stored.
+      const typed = edits !== sent;
+      dirty = typed;
+      if (!typed) localStorage.removeItem(key);
       const changed = ['status', 'template'].some((name) => { const field = $<HTMLSelectElement>(`#${name}`, desk); return field && !field.selectedOptions[0]?.defaultSelected && !(field.selectedIndex === 0 && ![...field.options].some((option) => option.defaultSelected)); });
-      if (action === 'publish' || changed || desk.dataset.entry === 'new') return location.assign(at(result.url!));
-      state.textContent = `- ${t('zapisano')}`;
+      const fresh = desk.dataset.entry!.startsWith('new');
+      if (typed && result.merged) return toast(result.text, true);
+      if (typed && fresh) {
+        // The entry exists now, so the next save has to go to it.
+        const id = result.url!.split('/').pop()!;
+        history.replaceState(null, '', at(result.url!));
+        const place = `${desk.dataset.type}/${id}/${desk.dataset.place!.split('/')[2]}`;
+        Object.assign(desk.dataset, { entry: id, place });
+        $<HTMLInputElement>('[name=place]', desk)!.value = place;
+      }
+      const status = $<HTMLSelectElement>('#status', desk);
+      if (action === 'publish' && status) status.value = 'publish';
+      if (result.merged || desk.dataset.reopened !== undefined) sessionStorage.setItem('pressa:say', result.text);
+      if (!typed && (result.merged || desk.dataset.reopened !== undefined || action === 'publish' || changed || fresh)) return location.assign(at(result.url!));
+      $<HTMLInputElement>('[name=version]', desk)!.value = String(result.version);
+      state.textContent = typed ? `- ${t('niezapisane zmiany')}` : `- ${t('zapisano')}`;
       desk.dataset.saved = '';
       toast(result.text, true);
     } catch {
       dirty = true;
       toast(t('Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.'));
     } finally {
+      desk.inert = false;
       visible.classList.remove('busy');
+      together.resume(dirty);
     }
   });
   document.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && event.key === 's') { event.preventDefault(); desk.requestSubmit($<HTMLButtonElement>('.ed-actions [value=save]', desk)); } });

@@ -11,6 +11,8 @@ export interface Post {
   id: number; type: string; status: Status; title: string; slug: string; content: string; excerpt: string; author_id: number | null; parent_id: number | null;
   position: number; featured_id: number | null; comments_open: number; sticky: number; password: string | null; template: string | null;
   published_at: string | null; created_at: string; updated_at: string; language: string; translation: number | null; uuid: string;
+  /** Raised by every save. */
+  version: number; editor_id: number | null;
 }
 export interface Term { id: number; taxonomy: string; name: string; slug: string; description: string; parent_id: number | null; language: string; translation: number | null; uuid: string; seo: string | null; posts?: number }
 
@@ -70,12 +72,30 @@ export async function uniqueSlug(wanted: string, type: string, id = 0, parent: n
 }
 
 /** `translates` is the entry whose language version is being created. */
-export interface PostInput extends Partial<Omit<Post, 'id' | 'uuid' | 'created_at' | 'updated_at' | 'translation'>> { translates?: number; meta?: Record<string, unknown>; terms?: Record<string, number[]> }
+export interface PostInput extends Partial<Omit<Post, 'id' | 'uuid' | 'created_at' | 'updated_at' | 'translation' | 'version' | 'editor_id'>> { translates?: number; meta?: Record<string, unknown>; terms?: Record<string, number[]> }
 
-export async function savePost(data: PostInput, id?: number, actor?: number): Promise<Post> {
+/** Somebody saved the entry after the version this change started from. */
+export class StaleVersion extends Error {
+  constructor() { super(t('Ktoś zapisał tę treść w międzyczasie. Wczytaj ją ponownie i powtórz zmianę.')); }
+}
+/**
+ * Saves an entry. With `expected` the change goes in only while the entry still has that version.
+ * Without it the given values are laid over whatever is stored, also when another save comes first.
+ */
+export async function savePost(data: PostInput, id?: number, actor?: number, expected?: number): Promise<Post> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await writePost(data, id, actor, expected);
+    } catch (error) {
+      if (!(error instanceof StaleVersion) || expected !== undefined || attempt === 5) throw error;
+    }
+  }
+}
+async function writePost(data: PostInput, id?: number, actor?: number, expected?: number): Promise<Post> {
   const previous = id ? ((await findPost(id)) ?? null) : null;
   const input = await applyFilters('post.data', data, previous);
   if (id && !previous) throw new Error('Nie ma takiej treści.');
+  if (previous && expected !== undefined && previous.version !== expected) throw new StaleVersion();
   const type = previous?.type ?? input.type ?? 'post';
   const definition = contentType(type);
   if (!definition) throw new Error('Nieznany typ treści.');
@@ -97,12 +117,14 @@ export async function savePost(data: PostInput, id?: number, actor?: number): Pr
     featured_id: input.featured_id === undefined ? (previous?.featured_id ?? null) : input.featured_id,
     comments_open: Number(input.comments_open ?? previous?.comments_open ?? 1), sticky: Number(input.sticky ?? previous?.sticky ?? 0),
     password: input.password === undefined ? (previous?.password ?? null) : input.password || null,
-    template: input.template === undefined ? (previous?.template ?? null) : input.template || null, updated_at: now(),
+    template: input.template === undefined ? (previous?.template ?? null) : input.template || null, updated_at: now(), editor_id: actor ?? null,
   };
   // The address may depend on categories, which change below, so it is noted while it is still the old one.
   const address = previous?.status === 'publish' ? await permalink(previous) : undefined;
   const saved = await transaction(async () => {
-    if (previous && definition.supports.includes('revisions')) await addRevision(previous, actor);
+    // Holds the row until the end, so two saves can never both count as the next version.
+    if (previous && !(await run('UPDATE {posts} SET version = version + 1 WHERE id = ? AND version = ?', previous.id, previous.version)).changes) throw new StaleVersion();
+    if (previous) await addRevision(previous, definition.supports.includes('revisions') ? KEEP_REVISIONS : KEEP_HIDDEN);
     const postId = id ?? (await insert('posts', { ...values, created_at: now() }));
     if (id) await update('posts', id, values);
     else if (input.translates) await link('posts', input.translates, postId, code);
@@ -126,27 +148,45 @@ async function validParent(parent: number | null, id?: number): Promise<number |
 }
 
 const KEEP_REVISIONS = 30;
-async function addRevision(post: Post, actor?: number): Promise<void> {
-  await insert('revisions', { post_id: post.id, author_id: actor ?? null, title: post.title, content: post.content, excerpt: post.excerpt, meta: await meta(post.id), created_at: now() });
-  const [limit] = await all('SELECT id FROM {revisions} WHERE post_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?', post.id, KEEP_REVISIONS);
+/** Types without a history still keep a few versions, because joining two changes needs their common beginning. */
+const KEEP_HIDDEN = 5;
+export const SETTINGS = ['slug', 'status', 'published_at', 'featured_id', 'template', 'password', 'parent_id', 'position', 'comments_open', 'sticky', 'author_id', 'language'] as const;
+/** Everything about an entry that a save may change, apart from its text and fields. */
+export async function settingsOf(post: Post): Promise<Record<string, unknown>> {
+  const linked = await all('SELECT l.term_id, t.taxonomy FROM {term_links} l JOIN {terms} t ON t.id = l.term_id WHERE l.post_id = ? ORDER BY l.term_id', post.id);
+  const terms: Record<string, number[]> = {};
+  for (const row of linked) (terms[row.taxonomy] ??= []).push(Number(row.term_id));
+  return { ...Object.fromEntries(SETTINGS.map((name) => [name, post[name]])), terms };
+}
+async function addRevision(post: Post, keep: number): Promise<void> {
+  await insert('revisions', { post_id: post.id, author_id: post.editor_id ?? post.author_id, title: post.title, content: post.content, excerpt: post.excerpt, meta: await meta(post.id), settings: { ...(await settingsOf(post)), saved_at: post.updated_at }, version: post.version, created_at: now() });
+  const [limit] = await all('SELECT id FROM {revisions} WHERE post_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?', post.id, keep);
   if (limit) await run('DELETE FROM {revisions} WHERE post_id = ? AND id <= ?', post.id, limit.id);
 }
-export const revisions = (postId: number): Promise<Row[]> => all('SELECT r.*, u.name AS author FROM {revisions} r LEFT JOIN {users} u ON u.id = r.author_id WHERE r.post_id = ? ORDER BY r.id DESC', postId);
+/** Earlier versions, the newest first, with the person who saved each and the time of that save. */
+export const revisions = async (postId: number): Promise<Row[]> => (await all('SELECT r.id, r.version, r.settings, r.created_at, u.name AS author FROM {revisions} r LEFT JOIN {users} u ON u.id = r.author_id WHERE r.post_id = ? ORDER BY r.id DESC', postId)).map(({ settings, ...row }) => ({ ...row, author: row.author ?? '', saved_at: json<Row>(settings, {}).saved_at ?? row.created_at }));
+export const revision = (postId: number, id: number): Promise<Row | undefined> => get('SELECT * FROM {revisions} WHERE id = ? AND post_id = ?', id, postId);
 export async function restoreRevision(postId: number, revisionId: number, actor: number): Promise<Post> {
   const row = await get('SELECT * FROM {revisions} WHERE id = ? AND post_id = ?', revisionId, postId);
   if (!row) throw new Error('Nie ma takiej wersji.');
   return savePost({ title: row.title, content: row.content, excerpt: row.excerpt, meta: json(row.meta, {}) }, postId, actor);
 }
 
+/** Changes the state of an entry as a new version, so a form opened before cannot bring the old state back unnoticed. */
+const move = (post: Post, values: Row): Promise<void> => transaction(async () => {
+  await addRevision(post, contentType(post.type)?.supports.includes('revisions') ? KEEP_REVISIONS : KEEP_HIDDEN);
+  await run('UPDATE {posts} SET version = version + 1 WHERE id = ?', post.id);
+  await update('posts', post.id, { ...values, updated_at: now() });
+});
 export async function trashPost(id: number): Promise<void> {
   const post = await findPost(id);
   if (!post || post.status === 'trash') return;
-  await update('posts', id, { status: 'trash', updated_at: now() });
+  await move(post, { status: 'trash' });
   await doAction('post.trashed', post);
 }
 export async function restorePost(id: number): Promise<void> {
   const post = await findPost(id);
-  if (post?.status === 'trash') await update('posts', id, { status: 'draft', slug: await uniqueSlug(post.slug, post.type, id, post.parent_id, post.language || undefined), updated_at: now() });
+  if (post?.status === 'trash') await move(post, { status: 'draft', slug: await uniqueSlug(post.slug, post.type, id, post.parent_id, post.language || undefined) });
 }
 /** With `trashedBefore` the entry goes only if it is still in the trash since then, so one restored a moment ago stays. */
 export async function deletePost(id: number, trashedBefore?: string): Promise<boolean> {

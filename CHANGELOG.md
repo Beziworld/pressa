@@ -8,16 +8,28 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 - The Updates screen keeps fixes apart from new versions. Fixes of your version can install themselves, while a new version waits for your decision and says what it changes. You can also stay where you are.
 - Test versions can be shown on request, and they lead to the finished version.
+- Two people can no longer overwrite each other. You see who else has the entry open, changes of different parts are joined, and for a part changed by both you choose what stays.
+- Unsaved work is kept on the server every few seconds, so you can go on at another computer. Only you see it.
+- Two versions of an entry can be compared, with added and removed words, changed settings and the person behind each version.
+- REST, GraphQL and MCP know the version of an entry and refuse a change made from an older one. The MCP tool for changing entries now requires it.
 
 ### Polski
 
 - Ekran Aktualizacje rozdziela poprawki od nowych wersji. Poprawki Twojej wersji mogą instalować się same, a nowa wersja czeka na decyzję i mówi, co zmieni. Możesz też zostać przy obecnej.
 - Wersje próbne można włączyć na życzenie, a potem przejść z nich na wersję końcową.
+- Dwie osoby nie nadpiszą już sobie pracy. Widać, kto jeszcze ma otwarty wpis, zmiany różnych fragmentów łączą się same, a przy tym samym fragmencie wybierasz, co zostaje.
+- Niezapisana praca trafia co kilka sekund na serwer, więc możesz dokończyć ją na innym komputerze. Widzisz ją tylko Ty.
+- Można porównać dwie wersje wpisu: dodane i usunięte słowa, zmienione ustawienia oraz osobę, która zapisała daną wersję.
+- REST, GraphQL i MCP znają numer wersji wpisu i odrzucają zmianę zaczętą od starszej. Narzędzie MCP do zmiany wpisów wymaga teraz tego numeru.
 
 ### Deutsch
 
 - Der Bildschirm Updates trennt Korrekturen von neuen Versionen. Korrekturen deiner Version können sich selbst installieren, eine neue Version wartet auf deine Entscheidung und sagt, was sie ändert. Du kannst auch bei der jetzigen bleiben.
 - Testversionen lassen sich auf Wunsch anzeigen und führen zur fertigen Version.
+- Zwei Personen überschreiben sich nicht mehr. Du siehst, wer den Eintrag noch geöffnet hat, Änderungen an verschiedenen Stellen werden zusammengeführt, und bei derselben Stelle wählst du, was bleibt.
+- Nicht gespeicherte Arbeit landet alle paar Sekunden auf dem Server, sodass du an einem anderen Computer weitermachen kannst. Nur du siehst sie.
+- Zwei Versionen eines Eintrags lassen sich vergleichen: hinzugefügte und entfernte Wörter, geänderte Einstellungen und die Person hinter jeder Version.
+- REST, GraphQL und MCP kennen die Version eines Eintrags und lehnen eine Änderung ab, die von einer älteren ausging. Das MCP-Werkzeug zum Ändern von Einträgen verlangt sie jetzt.
 
 ## 0.7.0 (2026-12-22)
 

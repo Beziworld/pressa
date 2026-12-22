@@ -61,8 +61,8 @@ const TOOLS: Tool[] = [
     run: async ({ type: name, ...args }, access) => entryJson(access, await createEntry(access, String(name), { status: 'draft', ...args }), false),
   },
   {
-    name: 'update_entry', title: 'Change an entry', description: 'Changes the given properties of an entry; the rest stays. Earlier versions are kept in the history of the entry.', writes: true, allowed: writesAnything,
-    input: { properties: { type, id: number('Number of the entry'), ...ENTRY }, required: ['type', 'id'] },
+    name: 'update_entry', title: 'Change an entry', description: 'Changes the given properties of an entry; the rest stays. Read the entry first and give its version, so that nothing written in the meantime is lost. Earlier versions are kept in the history of the entry.', writes: true, allowed: writesAnything,
+    input: { properties: { type, id: number('Number of the entry'), version: number('Version from get_entry that the change started from'), ...ENTRY }, required: ['type', 'id', 'version'] },
     run: async ({ type: name, id, ...args }, access) => entryJson(access, await updateEntry(access, String(name), id, args), false),
   },
   {

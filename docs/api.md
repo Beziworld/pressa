@@ -28,7 +28,7 @@ Without a key, REST and GraphQL return published content only. MCP always needs 
 | `GET /api/v1/content/{type}` | list; `page`, `per_page`, `search`, `term`, `author`, `sort`, `order`, `language`, `status` |
 | `GET /api/v1/content/{type}/{id or slug}` | one entry with content and custom fields |
 | `POST /api/v1/content/{type}` | new entry |
-| `PATCH /api/v1/content/{type}/{id}` | changes the given properties |
+| `PATCH /api/v1/content/{type}/{id}` | changes the given properties; with `version`, only while the entry still has it |
 | `DELETE /api/v1/content/{type}/{id}` | moves the entry to the trash |
 | `GET /api/v1/terms/{taxonomy}`, `GET /api/v1/authors` | terms, authors |
 | `GET /api/v1/media`, `POST /api/v1/media` | library; `search`, `folder` (0 means files outside of folders); upload in the form field `file`, with an optional `folder` |
@@ -39,6 +39,8 @@ curl -X POST https://example.com/api/v1/content/post \
   -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
   -d '{"title": "New post", "content": "<p>Text</p>", "status": "draft"}'
 ```
+
+Every entry has a `version`, raised by each save. Send it back when you change an entry: if somebody saved in the meantime, the answer is `409` and nothing is stored. Without `version` the given properties replace the stored ones whatever happened in between, so leave it out only for single values that do not depend on what was there. The MCP tool `update_entry` always asks for it.
 
 Errors have a matching status code and the body `{"error": "message"}`.
 

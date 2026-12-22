@@ -6,6 +6,7 @@ import { dismissNotice } from '@/core/notices';
 import { listMedia, mediaUrl, storeFile, type Media } from '@/core/media';
 import { setOption } from '@/core/options';
 import { renderBlock } from '@/core/blocks';
+import { beHere, isPlace, keepDraft, leave } from '@/core/editing';
 import { noteItems } from '@/admin/note-items';
 import { addNote, deleteNote, resolveNote, returnPost } from '@/core/notes';
 import { findPost, formatDate, permalink, queryPosts } from '@/core/posts';
@@ -87,6 +88,24 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
       }
     } catch (error) {
       return refuse(t((error as Error).message), 422);
+    }
+  }
+  if (params.name === 'editing') {
+    const user = locals.user!;
+    const place = String(form.get('place') ?? '');
+    if (!isPlace(place)) return refuse('Nie znaleziono.', 404);
+    const [type, name] = place.split('/');
+    const post = /^\d+$/.test(name) ? await findPost(Number(name)) : undefined;
+    if (/^\d+$/.test(name) && post?.type !== type) return refuse('Nie znaleziono.', 404);
+    if (post ? !canEdit(user, post) : !canCreate(user, type)) return refuse('Brak uprawnień.');
+    try {
+      const draft = form.get('draft');
+      const saved = typeof draft === 'string' ? await keepDraft(user, place, post, Number(form.get('version')) || 0, JSON.parse(draft)) : null;
+      if (form.get('leave')) { if (post) await leave(user, post.id); return Response.json({ saved }); }
+      const here = post && (await beHere(user, post, saved !== null));
+      return Response.json({ saved, ...(here ? { ...here, at: formatDate(here.at, { timeStyle: 'short' }) } : {}) });
+    } catch (error) {
+      return refuse(error instanceof SyntaxError ? 'Nieprawidłowe dane.' : (error as Error).message, 422);
     }
   }
   if (params.name === 'notice') {
