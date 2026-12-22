@@ -9,6 +9,7 @@ import { findPost, permalink } from '@/core/posts';
 import { noteMissing } from '@/core/redirects';
 import { seoSettings } from '@/core/seo/settings';
 import { resolve, type SiteQuery } from '@/core/query';
+import { sharedEntry } from '@/core/share';
 import { isUnlocked, sign, unlockCookie, siteUrl } from '@/core/render';
 import { loadTemplate } from '@/core/templates';
 import { activeTheme, findTheme, hierarchy, themeOptions } from '@/core/themes';
@@ -16,18 +17,24 @@ import { contentType } from '@/core/types';
 import { can } from '@/core/users';
 
 const { url, locals, request, cookies } = Astro;
-const draft = await findPost(Number(url.searchParams.get('preview')) || null);
+const shared = await sharedEntry(url.searchParams.get('share'));
+const draft = shared ?? await findPost(Number(url.searchParams.get('preview')) || null);
 let query: SiteQuery;
-if (draft && canEdit(locals.user, draft)) {
+if (draft && (shared || canEdit(locals.user, draft))) {
   query = { kind: draft.type === 'page' ? 'page' : 'single', title: draft.title, path: await permalink(draft), root: false, post: draft, type: contentType(draft.type), page: 1, result: { posts: [], total: 0, pages: 0, page: 1 } };
 } else {
   query = await resolve(url, can(locals.user, 'read_private'));
   if (query.redirect) return Astro.redirect(query.redirect, 301);
 }
 
+if (shared) {
+  // The address is the key, so it may not travel to other sites, searches or stores of pages.
+  for (const [name, value] of Object.entries({ 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'private, no-store' })) Astro.response.headers.set(name, value);
+} else if (url.searchParams.has('share')) return errorResponse(404, { request, title: t('Ten link już nie działa'), text: t('Mógł wygasnąć albo ktoś go wyłączył. Poproś o nowy.') });
+
 let notice: { ok: boolean; text: string } | null = null;
 if (request.method === 'POST') {
-  if (!query.post) return errorResponse(404, { request });
+  if (!query.post || shared) return errorResponse(404, { request });
   const form = await request.formData();
   const read = (name: string) => String(form.get(name) ?? '');
   if (form.has('post_password')) {

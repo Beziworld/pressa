@@ -444,6 +444,8 @@ if (desk) {
     $('#tab-block')!.hidden = tab.dataset.tab !== 'block';
   }));
   const live = desk.dataset.live && desk.dataset.reopened === undefined ? { ...(JSON.parse(desk.dataset.live) as { build: string; user: { id: number; name: string } }), post: desk.dataset.entry! } : undefined;
+  const share = $('[data-share]');
+  if (share) void import('./share').then(({ startSharing }) => startSharing(share, toast));
   const remarks = $('[data-notes]');
   const notes = remarks ? import('./notes').then(({ startNotes }) => startNotes(remarks, toast)) : undefined;
   if (area) writing = Promise.all([import('./blocks/app'), notes]).then(([{ start }, list]) => start(area, { touch, live, notes: list, toast, pickMedia: (kind, many = false) => openPicker('media', kind, many) }));

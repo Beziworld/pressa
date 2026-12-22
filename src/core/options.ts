@@ -54,6 +54,7 @@ export const isTest = (): boolean => option('environment') === 'test';
 export async function markAsTest(url = '', since = now()): Promise<void> {
   await run('DELETE FROM {mail_log}');
   await run('DELETE FROM {api_tokens}');
+  await run('DELETE FROM {share_links}');
   await setOption('environment', 'test');
   await setOption('cloned_at', since);
   if (url) await setOption('site_url', url.replace(/\/+$/, ''));

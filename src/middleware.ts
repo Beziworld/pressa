@@ -120,7 +120,7 @@ const POLICY = "object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
 function secure(response: Response, personal: boolean): Response {
   const { headers } = response;
   headers.set('X-Content-Type-Options', 'nosniff');
-  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (!headers.has('Referrer-Policy')) headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set('X-Frame-Options', 'SAMEORIGIN');
   headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   if (!headers.has('Content-Security-Policy')) headers.set('Content-Security-Policy', personal ? `${POLICY}; form-action 'self'` : POLICY);

@@ -25,6 +25,7 @@ import { parseForm } from '@/core/util';
 import { isReady } from '@/core/ai';
 import { dropDraft, EditConflict, findDraft, isPlace, placeOf, reconcile, windowKey } from '@/core/editing';
 import { BUILD, savedLive, sourceOf, textVersion } from '@/core/live';
+import { SHARE_DAYS, shareItems } from '@/core/share';
 import type { Choice } from '@/core/merge';
 import { noteItems } from '@/admin/note-items';
 import { listNotes, teamOf } from '@/core/notes';
@@ -156,6 +157,7 @@ const accent = String(look.accent ?? '#2145d6');
 const editorCss = editorStyle(theme);
 const blocks = await Promise.all(blockTypes().map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), keywords: block.keywords && t(block.keywords), fields: await Promise.all(block.fields.map((field) => ({ ...field, label: t(field.label), help: field.help && t(field.help), options: field.options && Object.fromEntries(Object.entries(field.options).map(([key, label]) => [key, t(label)])) })).map(async (field) => (field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
 const said = notice ?? takeNotice(Astro);
+const links = post ? await shareItems(post.id) : [];
 const notes = post ? noteItems(await listNotes(post.id), user) : [];
 const team = post ? (await teamOf(post)).filter((person) => person.id !== user.id) : [];
 const machine = isMultilingual() && isReady() && can(user, 'use_ai');
@@ -233,6 +235,13 @@ const visual = type.supports.includes('editor');
             {post && canDelete(user, post) && <button class="plain danger" name="_action" value="trash" data-confirm-text={t('Przenieść do kosza?')} style="justify-self:start">{t('Przenieś do kosza')}</button>}
           </div></details>
           {searchFields.length > 0 && <div class="ed-section seo-side"><button type="button" class="plain" data-open-seo>SEO</button><span class="score info" data-score="seo"></span><button type="button" class="plain" data-open-seo tabindex="-1">{t('Czytelność')}</button><span class="score info" data-score="reading"></span></div>}
+          {post && post.status !== 'trash' && <details class="ed-section" data-share={post.id} open={links.length > 0}><summary><span>{t('Podgląd dla innych')} <b class="badge"></b></span></summary><div>
+            <p><small>{t('Link pokaże ostatnio zapisaną wersję osobie bez konta. Nie znajdą go wyszukiwarki.')}</small></p>
+            <div class="inline"><select aria-label={t('Jak długo działa')}>{SHARE_DAYS.map((days) => <option value={days} selected={days === 7}>{t('Dni: {count}', { count: days })}</option>)}</select><button type="button" data-do="create">{t('Utwórz link')}</button></div>
+            <div class="inline share-fresh" data-fresh hidden><input readonly aria-label={t('Link do podglądu')} /><button type="button" data-do="copy">{t('Kopiuj')}</button><small>{t('Zapisz go teraz, później nie da się go pokazać.')}</small></div>
+            <ul class="plain-list"></ul>
+            <script type="application/json" set:html={JSON.stringify(links).replace(/</g, '\\u003c')} is:inline></script>
+          </div></details>}
           {post && visual && <details class="ed-section" data-suggestions open hidden><summary><span>{t('Sugestie')} <b class="badge"></b></span></summary><div><ul class="notes-list"></ul><div class="inline"><button type="button" data-all="accept">{t('Przyjmij wszystkie')}</button><button type="button" data-all="reject">{t('Odrzuć wszystkie')}</button></div></div></details>}
           {post && <details class="ed-section" data-notes={post.id} open={post.status === 'revise' || notes.some((note) => !note.resolved)}><summary><span>{t('Uwagi redakcji')} <b class="badge"></b></span></summary><div>
             <ul class="notes-list"></ul>

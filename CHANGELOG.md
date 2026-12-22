@@ -11,6 +11,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Two people can no longer overwrite each other. You see who else has the entry open, changes of different parts are joined, and for a part changed by both you choose what stays.
 - Several people can write in one entry at the same time, with coloured marks and names. Words of others appear after about a second, also on ordinary PHP hosting. Undo takes back only your own changes, and visitors see nothing until somebody saves.
 - A remark can belong to selected words. It stands next to them, moves with them, can be answered on the spot, and visitors never see it.
+- A draft can be shown to somebody without an account by a link that ends after 1, 7 or 30 days and can be switched off at any time.
 - With Suggest switched on, your changes wait for a decision: added and removed words and blocks are marked, with the person and the time, and can be accepted or rejected one by one or all at once. Visitors, feeds and the search keep the old text until then.
 - Without a connection you can go on writing; your words are joined with those of others when it returns.
 - Unsaved work is kept on the server every few seconds, so you can go on at another computer. Only you see it.
@@ -27,6 +28,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Dwie osoby nie nadpiszą już sobie pracy. Widać, kto jeszcze ma otwarty wpis, zmiany różnych fragmentów łączą się same, a przy tym samym fragmencie wybierasz, co zostaje.
 - Kilka osób może pisać w jednym wpisie naraz, z kolorowymi kursorami i imionami. Słowa innych pojawiają się po około sekundzie, także na zwykłym hostingu PHP. Cofanie dotyczy tylko własnych zmian, a odwiedzający nie widzą nic, dopóki ktoś nie zapisze.
 - Uwaga może dotyczyć zaznaczonych słów. Stoi obok nich, wędruje razem z nimi, można na nią odpowiedzieć na miejscu, a odwiedzający nigdy jej nie widzą.
+- Szkic można pokazać osobie bez konta przez link, który wygasa po 1, 7 albo 30 dniach i który w każdej chwili da się wyłączyć.
 - Po włączeniu „Sugeruj” Twoje zmiany czekają na decyzję: dodane i usunięte słowa oraz bloki są oznaczone, z osobą i godziną, i można je przyjąć albo odrzucić pojedynczo lub wszystkie naraz. Do tego czasu odwiedzający, kanały RSS i wyszukiwarka mają stary tekst.
 - Bez połączenia można pisać dalej. Po jego powrocie Twoje słowa połączą się z tekstem innych.
 - Niezapisana praca trafia co kilka sekund na serwer, więc możesz dokończyć ją na innym komputerze. Widzisz ją tylko Ty.
@@ -43,6 +45,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Zwei Personen überschreiben sich nicht mehr. Du siehst, wer den Eintrag noch geöffnet hat, Änderungen an verschiedenen Stellen werden zusammengeführt, und bei derselben Stelle wählst du, was bleibt.
 - Mehrere Personen können gleichzeitig in einem Eintrag schreiben, mit farbigen Markierungen und Namen. Wörter der anderen erscheinen nach etwa einer Sekunde, auch auf gewöhnlichem PHP-Hosting. Rückgängig betrifft nur eigene Änderungen, und Besucher sehen nichts, bevor jemand speichert.
 - Eine Anmerkung kann zu markierten Wörtern gehören. Sie steht neben ihnen, wandert mit, lässt sich an Ort und Stelle beantworten, und Besucher sehen sie nie.
+- Ein Entwurf lässt sich jemandem ohne Konto über einen Link zeigen, der nach 1, 7 oder 30 Tagen endet und jederzeit ausgeschaltet werden kann.
 - Mit „Vorschlagen“ warten deine Änderungen auf eine Entscheidung: hinzugefügte und entfernte Wörter und Blöcke sind markiert, mit Person und Zeit, und lassen sich einzeln oder alle zusammen annehmen oder ablehnen. Bis dahin behalten Besucher, Feeds und die Suche den alten Text.
 - Ohne Verbindung kannst du weiterschreiben; deine Wörter werden danach mit denen der anderen zusammengeführt.
 - Nicht gespeicherte Arbeit landet alle paar Sekunden auf dem Server, sodass du an einem anderen Computer weitermachen kannst. Nur du siehst sie.

@@ -11,6 +11,7 @@ import { findPost, savePost, workingText, type Post } from '../src/core/posts.ts
 import { contentHtml } from '../src/core/render.ts';
 import { keepNotes } from '../src/core/merge.ts';
 import { withoutNotes } from '../src/core/util.ts';
+import { shareEntry, shareLinks, sharedEntry, stopSharing } from '../src/core/share.ts';
 import type { User } from '../src/core/users.ts';
 import { flushVitals, measure, report, speedReport, vitalsScript } from '../src/core/vitals.ts';
 import { account, freshSite } from './setup.ts';
@@ -29,6 +30,26 @@ beforeEach(async () => {
   addFilter('mail.transport', () => ({ name: 't', send: sent as never }), 10, 'test');
 });
 
+describe('preview links', () => {
+  it('open one entry until they end or are switched off', async () => {
+    const secret = await savePost({ type: 'post', title: 'Plan', content: '<p>x</p>', password: 'pass' }, undefined, boss.id);
+    const token = new URL(await shareEntry(boss, secret, 7)).searchParams.get('share')!;
+    expect(await sharedEntry(token)).toMatchObject({ id: secret.id, password: null });
+    expect(await sharedEntry(`${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`)).toBeUndefined();
+    expect(await sharedEntry(null)).toBeUndefined();
+    const [link] = await shareLinks(secret.id);
+    expect(link).toMatchObject({ author: 'boss', opened: 1 });
+    expect(JSON.stringify(await all('SELECT * FROM {share_links}'))).not.toContain(token);
+    await stopSharing(post.id, link.id);
+    expect(await sharedEntry(token)).toBeDefined();
+    await stopSharing(secret.id, link.id);
+    expect(await sharedEntry(token)).toBeUndefined();
+    const old = new URL(await shareEntry(boss, secret, 1)).searchParams.get('share');
+    await run('UPDATE {share_links} SET expires_at = ?', '2020-01-01T00:00:00.000Z');
+    expect(await sharedEntry(old)).toBeUndefined();
+    await expect(shareEntry(boss, secret, 3650)).rejects.toThrow('jak długo');
+  });
+});
 describe('remarks', () => {
   it('stand by their words, which visitors see without a trace of them', async () => {
     const [note] = await addNote(post, boss, 'Check this', null, [], '  two\n words ');
