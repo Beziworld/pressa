@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync 
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
-import { version } from '../../package.json';
+import packed from '../../package.json' with { type: 'json' };
 import { createBackup, tarEntries } from './archive.ts';
 import { doAction } from './hooks.ts';
 import { sendMail } from './mail.ts';
@@ -13,7 +13,7 @@ import { escapeHtml } from './util.ts';
 import { t } from './i18n.ts';
 
 export const REPOSITORY = 'Beziworld/pressa';
-export const VERSION: string = version;
+export const VERSION: string = packed.version;
 /** Releases are signed; a package signed with another key is never installed. */
 const KEY = createPublicKey({ key: Buffer.from('MCowBQYDK2VwAyEAevNHy97ie3IiTj+mUY7FouXJMENI4FppgXSLPtVM7MM=', 'base64'), format: 'der', type: 'spki' });
 const LIMIT = 200 * 1048576;
