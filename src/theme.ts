@@ -15,6 +15,7 @@ export { default as Widgets } from './components/Widgets.astro';
 export { commentCount } from './core/comments.ts';
 export { imageTag, findMedia, mediaUrl } from './core/media.ts';
 export { authorPath, homePath, language, localPath, own, searchPath, siteLanguages, t } from './core/i18n.ts';
+export { applyFilters } from './core/hooks.ts';
 export { languageLinks } from './core/query.ts';
 export { default as Languages } from './components/Languages.astro';
 export { menuTree } from './core/menus.ts';

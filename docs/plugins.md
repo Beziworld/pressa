@@ -66,7 +66,7 @@ An action reacts to an event. A filter receives a value and returns it, changed 
 
 **Actions:** `site.ready`, `post.saved`, `post.published`, `post.trashed`, `post.deleted`, `term.saved`, `term.deleted`, `comment.created`, `comment.status`, `comment.deleted`, `media.added`, `media.deleted`, `menu.saved`, `user.created`, `user.updated`, `user.deleted`, `user.login`, `user.login_failed`, `option.saved`, `plugin.activated`, `plugin.deactivated`, `theme.switched`, `update.installed`, `personal.erase`.
 
-**Filters:** `post.data`, `query.args`, `permalink`, `menu.items`, `block.html`, `upload`, `content`, `title`, `excerpt`, `head`, `body.start`, `footer`, `document.title`, `request`, `template`, `robots`, `cache.page`, `sitemap`, `mail`, `mail.look`, `mail.transport`, `login.allowed`, `comment.status`, `personal.export`, `admin.menu`, `admin.head`, `admin.footer`.
+**Filters:** `post.data`, `query.args`, `permalink`, `menu.items`, `block.html`, `upload`, `content`, `entry.card`, `title`, `excerpt`, `head`, `body.start`, `footer`, `document.title`, `request`, `template`, `robots`, `cache.page`, `sitemap`, `mail`, `mail.look`, `mail.transport`, `login.allowed`, `comment.status`, `personal.export`, `admin.menu`, `admin.head`, `admin.footer`.
 
 In `admin.menu`, look for a group by its `name` (`content`, `look`, `reach`, `people`, `extend`, `system`), which does not change with the language; labels may. A screen of a plugin needs no filter, its `group` is enough.
 

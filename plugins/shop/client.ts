@@ -1,0 +1,69 @@
+import { money } from './money';
+
+/** Shows the price of the chosen variant, keeps the sum of the checkout right and counts things in the basket. Without it everything still works, one page after another. */
+const base = document.documentElement.dataset.base ?? '';
+const badge = document.querySelector<HTMLElement>('.shop-badge');
+function count(): void {
+  if (!badge) return;
+  const pieces = Number(/(?:^|;\s*)shop_count=(\d+)/.exec(document.cookie)?.[1] ?? 0);
+  badge.hidden = !pieces || !!document.querySelector('[data-shop-checkout], .shop-cart');
+  badge.querySelector('b')!.textContent = String(pieces);
+}
+count();
+addEventListener('pageshow', count);
+
+const buy = document.querySelector<HTMLElement>('[data-shop-views]');
+if (buy) {
+  const views = JSON.parse(buy.dataset.shopViews!) as { id: number; price: string; state: string; most: number; image: string }[];
+  const form = buy.querySelector('form');
+  const button = form?.querySelector('button');
+  const show = (): void => {
+    const view = views.find((item) => item.id === Number(form?.querySelector<HTMLSelectElement>('[name=item]')?.value));
+    if (!view) return;
+    buy.querySelector('[data-shop-price]')!.innerHTML = view.price;
+    buy.querySelector('[data-shop-state]')!.innerHTML = view.state;
+    form!.querySelector<HTMLInputElement>('[name=quantity]')!.max = String(Math.max(1, view.most));
+    button!.disabled = view.most < 1;
+  };
+  form?.querySelector('[data-shop-item]')?.addEventListener('change', show);
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    button!.disabled = true;
+    const answer = await fetch(`${base}/pressa/shop/add`, { method: 'POST', body: new FormData(form), headers: { Accept: 'application/json' } }).then((response) => response.ok).catch(() => false);
+    button!.disabled = false;
+    // Whatever went wrong, the plain way says it in its own words.
+    if (!answer) { form.submit(); return; }
+    buy.querySelector<HTMLElement>('[data-shop-added]')!.hidden = false;
+    count();
+  });
+}
+
+const checkout = document.querySelector<HTMLFormElement>('form[data-shop-checkout]');
+if (checkout) {
+  const { total, language } = JSON.parse(checkout.dataset.shopCheckout!) as { total: number; language: string };
+  const chosen = (name: string): HTMLInputElement | null => checkout.querySelector<HTMLInputElement>(`[name=${name}]:checked:not(:disabled)`);
+  /** Hides choices that do not fit and moves the mark to the first one that does. */
+  const fit = (name: string, fits: (row: HTMLElement) => boolean): void => {
+    const rows = [...checkout.querySelectorAll<HTMLInputElement>(`[name=${name}]`)].map((input) => ({ input, row: input.closest<HTMLElement>('.shop-choice')! }));
+    for (const { input, row } of rows) { const good = fits(row); row.hidden = !good; input.disabled = !good; }
+    if (!chosen(name)) { const first = rows.find(({ input }) => !input.disabled); if (first) first.input.checked = true; }
+  };
+  const settle = (): void => {
+    const country = checkout.querySelector<HTMLSelectElement>('[name=country]')!.value;
+    fit('shipping', (row) => row.dataset.countries!.split(' ').includes(country));
+    const way = chosen('shipping');
+    fit('payment', (row) => !('onlyCod' in row.dataset) || way?.dataset.cod === '1');
+    for (const box of checkout.querySelectorAll<HTMLInputElement>('[data-shop-open]')) {
+      const part = checkout.querySelector<HTMLElement>(`#${box.dataset.shopOpen}`)!;
+      part.hidden = !box.checked;
+      part.querySelectorAll('input').forEach((input) => { input.disabled = !box.checked; input.required = box.checked; });
+    }
+    const sum = total + Number(way?.dataset.price ?? 0) + Number(chosen('payment')?.dataset.price ?? 0);
+    checkout.querySelector('[data-shop-total]')!.textContent = money(sum, 'PLN', language);
+  };
+  checkout.addEventListener('change', settle);
+  settle();
+  checkout.addEventListener('submit', () => { setTimeout(() => { checkout.querySelectorAll('button').forEach((button) => { button.disabled = true; }); }, 0); });
+  addEventListener('pageshow', () => { checkout.querySelectorAll('button').forEach((button) => { button.disabled = false; }); });
+  checkout.querySelector<HTMLElement>('#problem')?.focus();
+}

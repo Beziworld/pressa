@@ -1,0 +1,13 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { User } from './users.ts';
+
+/** The request a page is being made for. */
+export interface Visit { request: Request; url: URL; user: User | null; address: string }
+const store = ((globalThis as unknown as { __pressaVisit?: AsyncLocalStorage<Visit> }).__pressaVisit ??= new AsyncLocalStorage());
+export const duringVisit = <T>(visit: Visit, work: () => T): T => store.run(visit, work);
+/**
+ * Who a block or a shortcode is shown to, for parts such as a basket that differ from person to
+ * person. A page with such a part must not be kept for others: return false from `cache.page`.
+ */
+export const currentVisit = (): Visit | undefined => store.getStore();
+export const cookieOf = (request: Request, name: string): string => new RegExp(`(?:^|;\\s*)${name}=([^;]*)`).exec(request.headers.get('cookie') ?? '')?.[1] ?? '';

@@ -238,6 +238,10 @@ export interface Filters {
         value: string,
         post: Post | null
     ];
+    'entry.card': [
+        value: string,
+        post: Post
+    ];
     title: [
         value: string,
         post: Post

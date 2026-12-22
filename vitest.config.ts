@@ -6,6 +6,6 @@ export default getViteConfig({
     include: ['tests/**/*.test.ts'],
     environment: 'node',
     fileParallelism: false,
-    env: { DATA_DIR: './data/.test', APP_KEY: 'test-key' },
+    env: { DATA_DIR: process.env.TEST_DATA ?? './data/.test', APP_KEY: 'test-key' },
   },
 });
