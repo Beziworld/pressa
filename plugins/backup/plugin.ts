@@ -1,14 +1,14 @@
 import { t } from '@/core/i18n';
 import { createReadStream, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
-import { backupFile, listBackups, openArchive, readBackup, removeBackup, restoreBackup } from '@/core/archive';
+import { backupFile, listBackups, backupStream, openArchive, removeBackup, restoreBackup } from '@/core/archive';
 import { errorResponse } from '@/core/error-page';
 import type { Plugin } from '@/core/plugins';
 import { formatDate } from '@/core/posts';
 import { can, checkPassword } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { decrypt } from '@/core/options';
-import { acceptServer, alarm, folderOf, knownPrint, make, metPrint, readRemote, remember, remoteCopies, send, sends, state, tryConnection, tryOut, type Settings } from './offsite';
+import { acceptServer, alarm, folderOf, knownPrint, make, metPrint,  remember, remoteCopies, send, sends, state, tryConnection, tryOut, useCopy, type Settings } from './offsite';
 
 const size = (bytes: number): string => (bytes > 1e6 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
 
@@ -61,7 +61,7 @@ export default {
       actions: {
         create: async () => t('Kopia {value} jest gotowa.', { value: await create(true) }),
         check: async () => {
-          const found = await told(() => tryOut(settings())); if (!found && state().checked?.skipped) return 'Kopia jest za duża na próbę w działającej witrynie. Sprawdź ją poleceniem backup:check.'; return found ? found.missing ? t('Bazę da się przywrócić, ale brakuje plików z biblioteki: {count}.', { count: found.missing }) : t('Kopię da się przywrócić. Treści: {posts}, konta: {users}, pliki: {files}.', { posts: found.posts, users: found.users, files: found.files }) : 'Nie ma jeszcze żadnej kopii.'; },
+          const found = await told(() => tryOut(settings())); return found ? found.missing ? t('Bazę da się przywrócić, ale brakuje plików z biblioteki: {count}.', { count: found.missing }) : t('Kopię da się przywrócić. Treści: {posts}, konta: {users}, pliki: {files}.', { posts: found.posts, users: found.users, files: found.files }) : 'Nie ma jeszcze żadnej kopii.'; },
         connect: async () => { await tryConnection(settings()); return 'Połączenie z magazynem działa.'; },
         trust: async (form) => { await acceptServer(settings(), String(form.get('print') ?? '')); await tryConnection(settings()); return 'Klucz serwera jest zapamiętany, a połączenie działa.'; },
         send: async (form) => { await told(() => send(settings(), String(form.get('file')))); return 'Kopia jest poza serwerem.'; },
@@ -71,8 +71,9 @@ export default {
           const upload = form.get('archive');
           const name = String(form.get('file') ?? '');
           const password = String(form.get('archive_password') ?? '') || decrypt(String(settings().password ?? ''));
-          const data = upload instanceof File && upload.size ? Buffer.from(await upload.arrayBuffer()) : name.endsWith('.enc') ? await readRemote(settings(), name, password) : await readBackup(name);
-          await restoreBackup(await openArchive(data, password));
+          if (upload instanceof File && upload.size) await restoreBackup(await openArchive(upload.stream() as unknown as AsyncIterable<Buffer>, password));
+          else if (name.endsWith('.enc')) await useCopy(settings(), name, restoreBackup, password);
+          else await restoreBackup(await openArchive(backupStream(name), password));
           return 'Kopia przywrócona. Zaloguj się ponownie.';
         },
       },
@@ -91,7 +92,7 @@ export default {
           ${line(t('Ostatnia kopia'), made ? `${when(made.at)}, ${size(made.size)}` : when(copies[0]?.created), made?.small ? t('Jest dużo mniejsza niż zwykle.') : '')}
           ${line(t('Poza serwerem'), offsite ? `${when(sent?.at)}, ${t('folder {name}', { name: folder })}${offsite === 'sftp' && knownPrint(settings()) ? `, ${t('klucz serwera')} ${knownPrint(settings())}` : ''}` : t('wyłączone, kopie zginą razem z serwerem'), trouble || sent?.error)}
           ${met ? line(t('Klucz serwera'), met, t('Porównaj go z odciskiem podanym przez hosting. Hasło nie zostanie wysłane, dopóki go nie zaakceptujesz.')) : ''}
-          ${line(t('Próbne przywrócenie'), checked && !checked.error ? `${when(checked.at)}. ${t('Treści: {posts}, konta: {users}, pliki: {files}.', { posts: checked.found!.posts, users: checked.found!.users, files: checked.found!.files })}` : when(checked?.at), checked?.error || (checked?.skipped ? t('Kopia jest za duża na próbę w działającej witrynie. Sprawdź ją poleceniem backup:check.') : checked?.found?.missing ? t('Brakuje plików z biblioteki: {count}.', { count: checked.found.missing }) : ''))}
+          ${line(t('Próbne przywrócenie'), checked?.found && !checked.error ? `${when(checked.at)}. ${t('Treści: {posts}, konta: {users}, pliki: {files}.', { posts: checked.found.posts, users: checked.found.users, files: checked.found.files })}` : when(checked?.error ? checked.at : undefined), checked?.error || (checked?.found?.missing ? t('Brakuje plików z biblioteki: {count}.', { count: checked.found.missing }) : ''))}
           </tbody></table></div><form method="post" class="inline form-foot"><button name="_action" value="check" data-busy>${t('Sprawdź teraz')}</button>${offsite ? `<button name="_action" value="connect" data-busy>${t('Sprawdź połączenie')}</button>${met ? `<input type="hidden" name="print" value="${escapeHtml(met)}"><button class="danger" name="_action" value="trust" data-confirm-text="${escapeHtml(t('Zaakceptować ten klucz serwera? {print}', { print: met }))}">${t('Zaakceptuj klucz serwera')}</button>` : ''}` : `<a class="button" href="/admin/plugins/backup">${t('Włącz kopie poza serwerem')}</a>`}</form></section>`;
         const away = remote.length ? `<section class="panel"><h2>${t('W magazynie')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Plik')}</th><th>${t('Rozmiar')}</th><th>${t('Utworzono')}</th></tr></thead><tbody>${remote.slice(0, 50).map((copy) => `<tr><td>${escapeHtml(copy.name)}</td><td>${size(copy.size)}</td><td class="num">${when(copy.at)}</td></tr>`).join('')}</tbody></table></div><p class="muted">${t('Tych kopii nie da się usunąć przyciskiem w panelu. Pełną ochronę daje klucz bez prawa do usuwania albo blokada plików w magazynie.')}</p></section>` : '';
         const names = new Set(remote.map((copy) => copy.name));
@@ -101,7 +102,7 @@ export default {
           ${away}
           <form method="post" enctype="multipart/form-data" class="panel"><h2>${t('Przywróć kopię')}</h2><div class="fields rows">
             <div><label class="label" for="file">${t('Zapisana kopia')}</label><select id="file" name="file">${[...copies, ...remote].map((copy) => `<option value="${escapeHtml(copy.name)}">${escapeHtml(copy.name)}${copy.name.endsWith('.enc') ? ` (${t('poza serwerem')})` : ''}</option>`).join('') || `<option value="">${t('Brak kopii')}</option>`}</select></div>
-            <div><label class="label" for="archive">${t('Albo plik z dysku')}</label><input id="archive" type="file" name="archive" accept=".gz,.enc"></div>
+            <div><label class="label" for="archive">${t('Albo plik z dysku')}</label><input id="archive" type="file" name="archive" accept=".gz,.enc"><small>${t('Wysyłany plik musi zmieścić się w pamięci serwera. Dużą kopię przywróć poleceniem restore.')}</small></div>
             <div><label class="label" for="archive_password">${t('Hasło do kopii, jeśli jest zaszyfrowana')}</label><input id="archive_password" type="password" name="archive_password" autocomplete="off"><small>${t('Puste pole oznacza hasło z ustawień.')}</small></div>
             <div><label class="label" for="password">${t('Twoje hasło')}</label><input id="password" type="password" name="password" autocomplete="current-password" required></div></div>
             <div class="form-foot"><button class="danger" name="_action" value="restore" data-confirm-text="${t('Zastąpić całą zawartość witryny danymi z kopii? Obecne treści i ustawienia znikną.')}">${t('Przywróć kopię')}</button></div></form>`;

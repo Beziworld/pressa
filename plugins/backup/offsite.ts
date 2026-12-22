@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { backupFile, checkBackup, createBackup, listBackups, NAME, readBackup, removeBackup, type Checked } from '@/core/archive';
+import { backupFile, checkBackup, createBackup, listBackups, NAME, backupStream, removeBackup, type Checked } from '@/core/archive';
 import { now } from '@/core/db';
 import { t } from '@/core/i18n';
 import { decrypt, isTest, option, setOption, siteAddress } from '@/core/options';
-import { deleteFile, getFile, listFiles, putFile, type Bucket, type StoredFile } from '@/core/s3';
-import { deleteRemote, getRemote, listRemote, meetServer, putRemote, type Server } from './sftp.ts';
-import { seal, SHORTEST_PASSWORD, unseal } from '@/core/vault';
+import { deleteFile, listFiles, putFile, useFile, type Bucket, type StoredFile } from '@/core/s3';
+import { deleteRemote,  listRemote, meetServer, putRemote, useRemote, type Server } from './sftp.ts';
+import { seal, SHORTEST_PASSWORD, unsealStream } from '@/core/vault';
 
 export interface Settings { keep: number; offsite?: string; host?: string; port?: number; user?: string; server_password?: string; directory?: string; endpoint?: string; region?: string; bucket?: string; folder?: string; key?: string; secret?: string; password?: string; keep_offsite?: number; [name: string]: unknown }
 /** What happened last, kept so that the panel can tell without asking the storage. */
@@ -16,7 +16,7 @@ export interface State {
   /** `usual` is the size of the last copy that was not suspiciously small. */
   made?: { name: string; size: number; at: string; small?: boolean; usual?: number };
   sent?: { name: string; at: string; error?: string };
-  checked?: { name: string; at: string; error?: string; skipped?: boolean; found?: Checked };
+  checked?: { name: string; at: string; error?: string; found?: Checked };
   /** Name of the last copy that was restored for trial without a fault; it is never removed. */
   good?: string;
 }
@@ -42,7 +42,7 @@ function serverOf(settings: Settings): Server {
   return server;
 }
 /** What copies need from a place outside of the server, whichever kind it is. */
-interface Place { put(name: string, source: AsyncIterable<Buffer>): Promise<unknown>; get(name: string): Promise<Buffer>; list(folder: string): Promise<StoredFile[]>; remove(name: string): Promise<void> }
+interface Place { put(name: string, source: AsyncIterable<Buffer>): Promise<unknown>; use<T>(name: string, use: (body: AsyncIterable<Buffer>) => Promise<T>): Promise<T>; list(folder: string): Promise<StoredFile[]>; remove(name: string): Promise<void> }
 function placeOf(settings: Settings): Place {
   if (settings.offsite === 'sftp') {
     const server = serverOf(settings);
@@ -51,12 +51,12 @@ function placeOf(settings: Settings): Place {
     const root = wanted ? `${wanted.replace(/\/+$/, '')}/` : '';
     const full = (name: string): string => `${root}${name}`;
     return {
-      put: (name, source) => putRemote(server, full(name), source), get: (name) => getRemote(server, full(name)), remove: (name) => deleteRemote(server, full(name)),
+      put: (name, source) => putRemote(server, full(name), source), use: (name, use) => useRemote(server, full(name), use), remove: (name) => deleteRemote(server, full(name)),
       list: async (folder) => (await listRemote(server, full(folder))).map((file) => ({ ...file, name: file.name.slice(root.length) })),
     };
   }
   const bucket = bucketOf(settings);
-  return { put: (name, source) => putFile(bucket, name, source), get: (name) => getFile(bucket, name), list: (folder) => listFiles(bucket, `${folder}/`), remove: (name) => deleteFile(bucket, name) };
+  return { put: (name, source) => putFile(bucket, name, source), use: (name, use) => useFile(bucket, name, use), list: (folder) => listFiles(bucket, `${folder}/`), remove: (name) => deleteFile(bucket, name) };
 }
 /** Folder of this installation. Without one in the settings it carries a random ending, so two sites never share it by accident. */
 export async function folderOf(settings: Settings): Promise<string> {
@@ -77,17 +77,17 @@ export async function remoteCopies(settings: Settings): Promise<StoredFile[]> {
   const prefix = `${folder}/`;
   return (await placeOf(settings).list(folder)).map((file) => ({ ...file, name: file.name.slice(prefix.length) })).filter((file) => file.name.endsWith(ENDING) && NAME.test(file.name.slice(0, -ENDING.length)));
 }
-/** Reads a copy from the storage. It has to be sealed with the password, so a file put there by somebody else is never taken for a copy. */
-export async function readRemote(settings: Settings, name: string, password = passwordOf(settings)): Promise<Buffer> {
+/** Opens a copy from the storage as it arrives. It has to be sealed with the password, so a file put there by somebody else is never taken for a copy. */
+export async function useCopy<T>(settings: Settings, name: string, use: (archive: AsyncIterable<Buffer>) => Promise<T>, password = passwordOf(settings)): Promise<T> {
   if (!name.endsWith(ENDING) || !NAME.test(name.slice(0, -ENDING.length))) throw new Error('Nie ma takiej kopii.');
-  return unseal(await placeOf(settings).get(`${await folderOf(settings)}/${name}`), password);
+  return placeOf(settings).use(`${await folderOf(settings)}/${name}`, (body) => use(unsealStream(body, password)));
 }
 
 /** Copies beyond the limit, without the last one known to be good. While the newest looks wrong nothing is removed. */
 const spare = <T extends { name: string }>(copies: T[], keep: number): T[] => (state().made?.small ? [] : copies.slice(keep).filter((copy) => copy.name.replace(/\.enc$/, '') !== state().good));
 
 /** Opens the file only when somebody starts to read, so a refused connection never leaves it open. */
-async function* contentOf(name: string): AsyncGenerator<Buffer> { yield* createReadStream(backupFile(name)) as AsyncIterable<Buffer>; }
+async function* contentOf(name: string): AsyncGenerator<Buffer> { yield* backupStream(name); }
 
 /** Encrypts a copy on the way and sends it. Old ones go only after the new one has arrived. */
 export async function send(settings: Settings, name: string): Promise<void> {
@@ -120,8 +120,6 @@ export async function make(settings: Settings, byHand = false): Promise<string> 
   return name;
 }
 
-/** The trial holds the whole copy in memory, so one larger than this waits for the command line instead of slowing the site down. */
-const LARGEST = 150 * 1024 * 1024;
 /** Tries to restore the newest copy apart from the site; the one outside of the server when copies are sent there. */
 export async function tryOut(settings: Settings): Promise<Checked | null> {
   let name = '';
@@ -131,8 +129,7 @@ export async function tryOut(settings: Settings): Promise<Checked | null> {
     const copy = remote ?? listBackups()[0];
     if (!copy) return null;
     name = copy.name;
-    if (copy.size > LARGEST) { await remember({ checked: { name, at: now(), skipped: true } }); return null; }
-    const found = await checkBackup(remote ? await readRemote(settings, name) : await readBackup(name));
+    const found = await (remote ? useCopy(settings, name, checkBackup) : checkBackup(backupStream(name)));
     await remember({ checked: { name, at: now(), found }, ...(found.missing ? {} : { good: name.replace(/\.enc$/, '') }) });
     return found;
   } catch (error) {
