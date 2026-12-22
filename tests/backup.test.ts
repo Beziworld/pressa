@@ -1,14 +1,22 @@
 import { randomBytes } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { checkBackup, createBackup, openArchive, readBackup, removeBackup, tarEntries, tarFile } from '../src/core/archive.ts';
-import { run } from '../src/core/db.ts';
+import { alarm, folderOf, make, readRemote, regionOf, remoteCopies, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
+import { checkBackup, createBackup, listBackups, openArchive, readBackup, removeBackup, tarEntries, tarFile } from '../src/core/archive.ts';
+import { closeDb, run } from '../src/core/db.ts';
+import { encrypt, setOption } from '../src/core/options.ts';
 import { savePost } from '../src/core/posts.ts';
 import { deleteFile, getFile, listFiles, putFile, sign, type Bucket } from '../src/core/s3.ts';
 import { isSealed, seal, unseal } from '../src/core/vault.ts';
 import { account, freshSite } from './setup.ts';
+
+// Other test files make copies at the same time, and these tests clear their folder.
+const home = process.env.DATA_DIR!;
+beforeAll(() => { process.env.DATA_DIR = `${home}-backup`; });
+afterAll(async () => { await closeDb(); rmSync(process.env.DATA_DIR!, { recursive: true, force: true }); process.env.DATA_DIR = home; });
 
 const PASSWORD = 'correct horse battery';
 async function* stream(data: Buffer, step = 70_000): AsyncGenerator<Buffer> { for (let at = 0; at < data.length; at += step) yield data.subarray(at, at + step); }
@@ -52,7 +60,7 @@ describe('trial of a copy', () => {
     await expect(checkBackup(archive.subarray(0, archive.length - 60))).rejects.toThrow('uszkodzone');
     await expect(checkBackup(pack((tables) => { tables.posts = []; }))).rejects.toThrow('brakuje danych');
     await expect(checkBackup(pack((tables) => { tables.users[0].role = 'editor'; }))).rejects.toThrow('administratora');
-    expect(await checkBackup(pack((tables) => { delete tables.drafts; for (const post of tables.posts) { delete post.version; delete post.editor_id; } }))).toMatchObject({ posts: 1 });
+    expect(await checkBackup(pack((tables) => { delete tables.drafts; for (const post of tables.posts) { delete post.version; delete post.editor_id; delete post.uuid; } tables.posts.push({ ...tables.posts[0], id: 2, slug: 'two' }); }))).toMatchObject({ posts: 2 });
   });
 });
 
@@ -113,5 +121,51 @@ describe('storage', () => {
     await deleteFile(place, 'again');
     await expect(listFiles({ ...place, key: 'nobody' }, '')).rejects.toThrow(/Magazyn odmówił: InvalidAccessKeyId/);
     await expect(getFile(place, 'absent')).rejects.toMatchObject({ status: 404 });
+  });
+
+  describe('of a site', () => {
+    const settings = (): Settings => ({ daily: true, keep: 1, keep_offsite: 1, offsite: true, endpoint: place.endpoint, region: place.region, bucket: place.bucket, key: place.key, secret: encrypt(place.secret), password: encrypt(PASSWORD) });
+    const clean = (): void => { for (const { name } of listBackups()) removeBackup(name); };
+    beforeEach(async () => { await freshSite(); clean(); await account('boss', 'administrator'); await setOption('site_url', 'https://example.com/blog'); });
+    afterAll(clean);
+    it('go out sealed, into a folder of their own, and are tried out', async () => {
+      const name = await make(settings());
+      const folder = await folderOf(settings());
+      expect(folder).toMatch(/^example\.com-blog-[0-9a-f]{8}$/);
+      expect((await remoteCopies(settings())).map((file) => file.name)).toEqual([`${name}.enc`]);
+      expect((await tryOut(settings()))!.users).toBe(1);
+      expect(state()).toMatchObject({ good: name, sent: { name } });
+      expect(alarm(settings())).toBeNull();
+      expect(alarm(settings(), Date.now() + 3 * 864e5)).toContain('dwóch dni');
+      // A file that anybody could have put there is not a copy, although it can be restored.
+      await putFile(place, `${folder}/${name}.enc`, stream(await readBackup(name)));
+      await expect(readRemote(settings(), `${name}.enc`)).rejects.toThrow('zaszyfrowana');
+      await deleteFile(place, `${folder}/${name}.enc`);
+      await expect(tryOut(settings())).rejects.toThrow('W magazynie nie ma');
+      expect(alarm(settings())).toContain('nie udało');
+    });
+    it('stay when the new one looks wrong, and the last good one always', async () => {
+      const first = await make({ ...settings(), offsite: false });
+      await setOption('backup_state', { good: first, made: { name: first, size: 9_000_000, usual: 9_000_000, at: new Date().toISOString() } });
+      await new Promise((next) => setTimeout(next, 1100));
+      const second = await make({ ...settings(), offsite: false });
+      expect(state().made).toMatchObject({ small: true, usual: 9_000_000 });
+      expect(listBackups().map((copy) => copy.name).sort()).toEqual([first, second].sort());
+      await new Promise((next) => setTimeout(next, 1100));
+      const third = await make({ ...settings(), offsite: false }, true);
+      expect(state().made!.small).toBe(false);
+      expect(listBackups().map((copy) => copy.name).sort()).toEqual([first, third].sort());
+    });
+    it('are never written by a test copy', async () => {
+      const name = await make({ ...settings(), offsite: false });
+      await setOption('environment', 'test');
+      await expect(send(settings(), name)).rejects.toThrow('wyłączone');
+      await tryConnection(settings());
+      expect(await listFiles(place, await folderOf(settings()))).toEqual([]);
+    });
+    it('are signed for the region named in the address', () => {
+      const names = { 'https://s3.eu-central-1.amazonaws.com': 'eu-central-1', 'https://s3.us-west-004.backblazeb2.com': 'us-west-004', 'https://s3.gra.io.cloud.ovh.net': 'gra', 'https://s3.amazonaws.com': 'us-east-1', 'https://abc.r2.cloudflarestorage.com': 'us-east-1', 'http://127.0.0.1:9000': 'us-east-1' };
+      for (const [address, region] of Object.entries(names)) expect(regionOf(address), address).toBe(region);
+    });
   });
 });

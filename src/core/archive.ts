@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import { promisify } from 'node:util';
 import { createGzip, gunzip } from 'node:zlib';
 import { all, bind, dataDir, insert, moveOldData, now, run, syncIds, transaction } from './db.ts';
 import { isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
-import { schema, TABLES } from './schema.ts';
+import { PORTABLE, schema, TABLES } from './schema.ts';
 import { isSealed, unseal } from './vault.ts';
 
 const FORMAT = 1;
@@ -173,7 +174,9 @@ export async function checkBackup(archive: Buffer): Promise<Checked> {
     for (const step of schema('sqlite').flat()) if (typeof step === 'string') trial.exec(named(step));
     trial.exec('BEGIN');
     let written = 0;
-    for (const table of TABLES) for (const row of data.tables[table] ?? []) {
+    for (const table of TABLES) for (const stored of data.tables[table] ?? []) {
+      // The same completion a real restore does for rows from before they had an identity.
+      const row = (PORTABLE as readonly string[]).includes(table) && !stored.uuid ? { ...stored, uuid: randomUUID() } : stored;
       const keys = Object.keys(row);
       if (!keys.every((key) => /^\w+$/.test(key))) throw new Error('Archiwum jest uszkodzone.');
       trial.prepare(`INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...keys.map((key) => bind(row[key])));

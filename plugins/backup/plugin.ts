@@ -7,9 +7,8 @@ import type { Plugin } from '@/core/plugins';
 import { formatDate } from '@/core/posts';
 import { can, checkPassword } from '@/core/users';
 import { escapeHtml } from '@/core/util';
-import { isSealed } from '@/core/vault';
 import { decrypt } from '@/core/options';
-import { alarm, make, readRemote, remoteCopies, send, sends, state, tryConnection, tryOut, type Settings } from './offsite';
+import { alarm, folderOf, make, readRemote, remember, remoteCopies, send, sends, state, tryConnection, tryOut, type Settings } from './offsite';
 
 const size = (bytes: number): string => (bytes > 1e6 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
 
@@ -23,9 +22,9 @@ export default {
   ] }, { title: 'Kopie poza serwerem', fields: [
     { name: 'offsite', label: 'Wysyłaj kopie do magazynu zgodnego z S3', type: 'toggle', default: false, help: 'Kopia na tym samym serwerze przepada razem z nim. Pasują między innymi Amazon S3, Cloudflare R2, Backblaze B2, OVH, Hetzner i MinIO.' },
     { name: 'endpoint', label: 'Adres magazynu', type: 'url', placeholder: 'https://s3.eu-central-1.amazonaws.com', when: { field: 'offsite', is: ['1'] } },
-    { name: 'region', label: 'Region', type: 'text', placeholder: 'auto', when: { field: 'offsite', is: ['1'] } },
+    { name: 'region', label: 'Region', type: 'text', placeholder: 'us-east-1', help: 'Puste pole oznacza region z adresu.', when: { field: 'offsite', is: ['1'] } },
     { name: 'bucket', label: 'Nazwa magazynu (bucket)', type: 'text', when: { field: 'offsite', is: ['1'] } },
-    { name: 'folder', label: 'Folder', type: 'text', help: 'Puste pole oznacza domenę witryny.', when: { field: 'offsite', is: ['1'] } },
+    { name: 'folder', label: 'Folder', type: 'text', help: 'Puste pole oznacza nazwę utworzoną z domeny. Każda witryna potrzebuje własnego folderu.', when: { field: 'offsite', is: ['1'] } },
     { name: 'key', label: 'Identyfikator klucza', type: 'text', when: { field: 'offsite', is: ['1'] } },
     { name: 'secret', label: 'Klucz', type: 'secret', when: { field: 'offsite', is: ['1'] } },
     { name: 'password', label: 'Hasło do kopii', type: 'secret', help: 'Co najmniej 12 znaków. Kopie są szyfrowane, zanim opuszczą serwer. Zapisz to hasło w innym miejscu: bez niego nikt nie otworzy kopii, my też nie.', when: { field: 'offsite', is: ['1'] } },
@@ -36,12 +35,12 @@ export default {
     /** Every step ends with a look at what should be said, also when it failed. */
     const told = async <T>(work: () => Promise<T>): Promise<T> => { try { return await work(); } finally { warn(); } };
     const warn = (): void => { const text = alarm(settings()); api.notice(text ? { type: 'warning', text, link: { screen: 'list', label: 'Kopie zapasowe' } } : null); };
-    const create = (): Promise<string> => told(() => make(settings()));
+    const create = (byHand: boolean): Promise<string> => told(() => make(settings(), byHand));
     warn();
     api.addCapability({ name: 'manage_backups', label: 'Kopie zapasowe', help: 'Kopia zawiera wszystkie dane, a jej przywrócenie zastępuje całą witrynę.', powerful: true });
-    api.schedule('daily', 'Codzienna kopia zapasowa', create).dailyAt('02:30').when(() => !!settings().daily).timeout(180);
+    api.schedule('daily', 'Codzienna kopia zapasowa', () => create(false)).dailyAt('02:30').when(() => !!settings().daily).timeout(180);
     api.schedule('check', 'Próbne przywracanie kopii', () => told(() => tryOut(settings()))).weeklyOn(0, '03:30').when(() => settings().check !== false).timeout(120);
-    api.schedule('watch', 'Pilnowanie kopii zapasowych', warn).hourlyAt(50);
+    api.schedule('watch', 'Pilnowanie kopii zapasowych', async () => { if (!state().since) await remember({ since: new Date().toISOString() }); warn(); }).hourlyAt(50);
     api.addRoute('download', ({ request, url, user }) => {
       if (!can(user, 'manage_backups')) return errorResponse(403, { request });
       const name = url.searchParams.get('file') ?? '';
@@ -55,17 +54,19 @@ export default {
     api.addScreen({
       slug: 'list', label: 'Kopie zapasowe', icon: 'folder', capability: 'manage_backups',
       actions: {
-        create: async () => t('Kopia {value} jest gotowa.', { value: await create() }),
-        check: async () => { const found = await told(() => tryOut(settings())); return found ? t('Kopię da się przywrócić. Treści: {posts}, konta: {users}, pliki: {files}.', { posts: found.posts, users: found.users, files: found.files }) : 'Nie ma jeszcze żadnej kopii.'; },
+        create: async () => t('Kopia {value} jest gotowa.', { value: await create(true) }),
+        check: async () => {
+          const found = await told(() => tryOut(settings())); if (!found && state().checked?.skipped) return 'Kopia jest za duża na próbę w działającej witrynie. Sprawdź ją poleceniem backup:check.'; return found ? found.missing ? t('Bazę da się przywrócić, ale brakuje plików z biblioteki: {count}.', { count: found.missing }) : t('Kopię da się przywrócić. Treści: {posts}, konta: {users}, pliki: {files}.', { posts: found.posts, users: found.users, files: found.files }) : 'Nie ma jeszcze żadnej kopii.'; },
         connect: async () => { await tryConnection(settings()); return 'Połączenie z magazynem działa.'; },
-        send: async (form) => { if (!sends(settings())) throw new Error('Wysyłanie kopii jest wyłączone.'); await told(() => send(settings(), String(form.get('file')))); return 'Kopia jest poza serwerem.'; },
+        send: async (form) => { await told(() => send(settings(), String(form.get('file')))); return 'Kopia jest poza serwerem.'; },
         remove: (form) => { removeBackup(String(form.get('file'))); return 'Kopia usunięta.'; },
         restore: async (form, { user }) => {
           if (!(await checkPassword(user.id, String(form.get('password') ?? '')))) throw new Error('Hasło jest nieprawidłowe.');
           const upload = form.get('archive');
           const name = String(form.get('file') ?? '');
-          const data = upload instanceof File && upload.size ? Buffer.from(await upload.arrayBuffer()) : name.endsWith('.enc') ? await readRemote(settings(), name) : await readBackup(name);
-          await restoreBackup(isSealed(data) ? await openArchive(data, String(form.get('archive_password') ?? '') || decrypt(String(settings().password ?? ''))) : data);
+          const password = String(form.get('archive_password') ?? '') || decrypt(String(settings().password ?? ''));
+          const data = upload instanceof File && upload.size ? Buffer.from(await upload.arrayBuffer()) : name.endsWith('.enc') ? await readRemote(settings(), name, password) : await readBackup(name);
+          await restoreBackup(await openArchive(data, password));
           return 'Kopia przywrócona. Zaloguj się ponownie.';
         },
       },
@@ -75,13 +76,14 @@ export default {
         const { made, sent, checked } = state();
         let remote: Awaited<ReturnType<typeof remoteCopies>> = [];
         let trouble = '';
+        const folder = offsite ? await folderOf(settings()) : '';
         if (offsite) await remoteCopies(settings()).then((list) => { remote = list; }, (error) => { trouble = t(error.message); });
         const when = (value?: string): string => (value ? formatDate(value, { dateStyle: 'medium', timeStyle: 'short' }) : t('jeszcze nie'));
         const line = (label: string, value: string, error?: string): string => `<tr><th scope="row">${label}</th><td>${escapeHtml(value)}${error ? `<br><b class="danger">${escapeHtml(error)}</b>` : ''}</td></tr>`;
         const status = `<section class="panel" style="margin-bottom:16px"><h2>${t('Stan kopii')}</h2><div class="table-wrap"><table class="list"><tbody>
-          ${line(t('Ostatnia kopia'), made ? `${when(made.at)}, ${size(made.size)}` : when(copies[0]?.created), made?.small ? t('Jest dużo mniejsza od poprzedniej.') : '')}
-          ${line(t('Poza serwerem'), offsite ? when(sent?.at) : t('wyłączone, kopie zginą razem z serwerem'), trouble || sent?.error)}
-          ${line(t('Próbne przywrócenie'), checked && !checked.error ? `${when(checked.at)}. ${t('Treści: {posts}, konta: {users}, pliki: {files}.', { posts: checked.found!.posts, users: checked.found!.users, files: checked.found!.files })}` : when(checked?.at), checked?.error || (checked?.found?.missing ? t('Brakuje plików z biblioteki: {count}.', { count: checked.found.missing }) : ''))}
+          ${line(t('Ostatnia kopia'), made ? `${when(made.at)}, ${size(made.size)}` : when(copies[0]?.created), made?.small ? t('Jest dużo mniejsza niż zwykle.') : '')}
+          ${line(t('Poza serwerem'), offsite ? `${when(sent?.at)}, ${t('folder {name}', { name: folder })}` : t('wyłączone, kopie zginą razem z serwerem'), trouble || sent?.error)}
+          ${line(t('Próbne przywrócenie'), checked && !checked.error ? `${when(checked.at)}. ${t('Treści: {posts}, konta: {users}, pliki: {files}.', { posts: checked.found!.posts, users: checked.found!.users, files: checked.found!.files })}` : when(checked?.at), checked?.error || (checked?.skipped ? t('Kopia jest za duża na próbę w działającej witrynie. Sprawdź ją poleceniem backup:check.') : checked?.found?.missing ? t('Brakuje plików z biblioteki: {count}.', { count: checked.found.missing }) : ''))}
           </tbody></table></div><form method="post" class="inline form-foot"><button name="_action" value="check" data-busy>${t('Sprawdź teraz')}</button>${offsite ? `<button name="_action" value="connect" data-busy>${t('Sprawdź połączenie')}</button>` : `<a class="button" href="/admin/plugins/backup">${t('Włącz kopie poza serwerem')}</a>`}</form></section>`;
         const away = remote.length ? `<section class="panel" style="margin-top:16px"><h2>${t('W magazynie')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Plik')}</th><th>${t('Rozmiar')}</th><th>${t('Utworzono')}</th></tr></thead><tbody>${remote.slice(0, 50).map((copy) => `<tr><td>${escapeHtml(copy.name)}</td><td>${size(copy.size)}</td><td class="num">${when(copy.at)}</td></tr>`).join('')}</tbody></table></div><p class="muted">${t('Tych kopii nie da się usunąć przyciskiem w panelu. Pełną ochronę daje klucz bez prawa do usuwania albo blokada plików w magazynie.')}</p></section>` : '';
         const names = new Set(remote.map((copy) => copy.name));

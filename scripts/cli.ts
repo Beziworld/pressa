@@ -168,7 +168,8 @@ const commands: Record<string, Command> = {
       if (!file || !existsSync(file)) throw new Problem('Podaj ścieżkę do archiwum.');
       const { checkBackup, openArchive } = await import('../src/core/archive.ts');
       const found = await checkBackup(await openArchive(readFileSync(file), process.env.BACKUP_PASSWORD ?? ''));
-      console.log(`Kopia jest dobra. Treści: ${found.posts}, konta: ${found.users}, pliki: ${found.files}, brakujące pliki: ${found.missing}.`);
+      if (found.missing) throw new Problem(`Bazę da się przywrócić, ale w kopii brakuje plików z biblioteki: ${found.missing} z ${found.files}.`);
+      console.log(`Kopia jest dobra. Treści: ${found.posts}, konta: ${found.users}, pliki: ${found.files}.`);
     },
   },
   'config:export': {
