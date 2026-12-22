@@ -62,7 +62,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-shop-li
 
 const checkout = document.querySelector<HTMLFormElement>('form[data-shop-checkout]');
 if (checkout) {
-  const { total, language } = JSON.parse(checkout.dataset.shopCheckout!) as { total: number; language: string };
+  const { total, language, card } = JSON.parse(checkout.dataset.shopCheckout!) as { total: number; language: string; card: number };
   const chosen = (name: string): HTMLInputElement | null => checkout.querySelector<HTMLInputElement>(`[name=${name}]:checked:not(:disabled)`);
   /** Hides choices that do not fit and moves the mark to the first one that does. */
   const fit = (name: string, fits: (row: HTMLElement) => boolean): void => {
@@ -88,7 +88,7 @@ if (checkout) {
       part.querySelectorAll('input').forEach((input) => { input.disabled = !box.checked; input.required = box.checked; });
     }
     const sum = total + Number(way?.dataset.price ?? 0) + Number(chosen('payment')?.dataset.price ?? 0);
-    checkout.querySelector('[data-shop-total]')!.textContent = money(sum, 'PLN', language);
+    checkout.querySelector('[data-shop-total]')!.textContent = money(Math.max(0, sum - card), 'PLN', language);
   };
   // Without scripts nobody could be asked before the form is sent, so the wish is only shown here.
   const wish = checkout.querySelector<HTMLElement>('[data-shop-remind]');

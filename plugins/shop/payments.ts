@@ -8,7 +8,7 @@ import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import { gatewayOf, GATEWAYS, Refused, type Said } from './gateways';
 import { money } from './money';
-import { addNote, expireOrders, findOrder, moveOrder, NEXT, type Order, type Payment } from './orders';
+import { addNote, dueOf, expireOrders, findOrder, moveOrder, NEXT, type Order, type Payment } from './orders';
 
 type Settings = Record<string, any>;
 export interface PaymentRow { id: number; order_id: number; operator: string; reference: string; outside_id: string; status: 'started' | 'paid' | 'failed'; amount: number; currency: string; refunded: number; checked_at: string | null; created_at: string }
@@ -31,7 +31,7 @@ export async function startPayment(order: Order, back: string): Promise<string> 
   if ((await count('SELECT COUNT(*) FROM {shop_payments} WHERE order_id = ?', order.id)) >= ATTEMPTS) throw new Error('Za dużo prób płatności tego zamówienia. Napisz do nas.');
   // The pieces wait as long as the new attempt may take; an order that is no longer waiting cannot be paid.
   if (!(await run("UPDATE {shop_orders} SET expires_at = ? WHERE id = ? AND status = 'new'", new Date(Date.now() + HOLD * 6e4).toISOString(), order.id)).changes) throw new Error('Tego zamówienia nie można już opłacić.');
-  const attempt = { reference: `${order.id}-${randomBytes(12).toString('hex')}`, outside_id: '', amount: order.total, currency: order.currency };
+  const attempt = { reference: `${order.id}-${randomBytes(12).toString('hex')}`, outside_id: '', amount: dueOf(order), currency: order.currency };
   const id = await insert('shop_payments', { ...attempt, order_id: order.id, operator: gateway.id, status: 'started', refunded: 0, checked_at: null, created_at: now() });
   try {
     const { url, outside } = await gateway.start(settings, { ...attempt, number: order.number, email: order.email, name: order.data.address.name, language: order.data.language, back, notify: notifyUrl(gateway.id), address: currentVisit()?.address ?? '', minutes: MINUTES });

@@ -29,7 +29,7 @@ export async function returnable(order: Order): Promise<Returnable[]> {
   for (const item of await casesOf(order.id)) if (item.kind !== 'complaint' && item.status !== 'rejected') for (const line of item.data.lines) taken.set(line.line, (taken.get(line.line) ?? 0) + line.quantity);
   return Promise.all((await linesOf(order.id)).map(async (line) => {
     const fields = line.post_id ? await meta(line.post_id) : {};
-    return { ...line, left: Math.max(0, line.quantity - (taken.get(Number(line.id)) ?? 0)), final: fields.shop_kind === 'digital' || !!fields.shop_final };
+    return { ...line, left: Math.max(0, line.quantity - (taken.get(Number(line.id)) ?? 0)), final: fields.shop_kind === 'digital' || !!fields.shop_final || !!line.custom };
   }));
 }
 /** Part of what was paid for a line that falls to some of its pieces; the last ones get what is left, so nothing is lost by rounding. */
@@ -89,7 +89,7 @@ export async function restock(item: Case, userId: number | null): Promise<void> 
     if (!(await run('UPDATE {shop_cases} SET stocked = 1, updated_at = ? WHERE id = ? AND stocked = 0', now(), item.id)).changes) throw new Error('Ten towar jest już na stanie.');
     const lines = new Map((await linesOf(item.order_id)).map((line) => [Number(line.id), line]));
     const pieces = new Map<number, number>();
-    for (const { line, quantity } of item.data.lines) { const row = lines.get(line); if (row?.item_id && row.counted) pieces.set(Number(row.item_id), (pieces.get(Number(row.item_id)) ?? 0) + quantity); }
+    for (const { line, quantity } of item.data.lines) { const row = lines.get(line); for (const part of json<{ item: number; quantity: number }[]>(row?.parts ?? null, [])) pieces.set(part.item, (pieces.get(part.item) ?? 0) + part.quantity * quantity); if (row?.item_id && row.counted) pieces.set(Number(row.item_id), (pieces.get(Number(row.item_id)) ?? 0) + quantity); }
     for (const [id, quantity] of [...pieces].sort(([a], [b]) => a - b)) {
       if (!(await run('UPDATE {shop_items} SET stock = stock + ? WHERE id = ? AND stock IS NOT NULL', quantity, id)).changes) continue;
       await insert('shop_moves', { item_id: id, change_by: quantity, after_stock: Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', id))!.stock), reason: 'returned', order_id: item.order_id, user_id: userId, created_at: now() });

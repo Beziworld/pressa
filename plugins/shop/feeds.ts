@@ -5,7 +5,7 @@ import { option } from '@/core/options';
 import { findPost, meta, permalink } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { plain } from '@/core/util';
-import { itemsOf, priceOf, today, TYPE } from './catalog';
+import { priceOf, shownItems, today, TYPE } from './catalog';
 
 /** Text inside CDATA, without what XML does not allow. */
 const wrap = (text: string): string => `<![CDATA[${text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/\]\]>/g, ']]]]><![CDATA[>')}]]>`;
@@ -28,7 +28,8 @@ export async function* feed(kind: Feed): AsyncGenerator<string> {
   yield kind === 'google' ? '</channel></rss>\n' : '</offers>\n';
 }
 async function productXml(kind: Feed, id: number, pathOf: (id: number) => string[]): Promise<string> {
-  const [post, fields, items] = [await findPost(id), await meta(id), await itemsOf(id)];
+  const [post, fields] = [await findPost(id), await meta(id)];
+  const items = await shownItems(id, fields);
   // What not everybody may see or buy does not belong in a public file.
   if (!post || fields.shop_members || fields.shop_secret || fields.shop_adult || fields.shop_nofeed || !items.length) return '';
   const url = siteUrl(await permalink(post));

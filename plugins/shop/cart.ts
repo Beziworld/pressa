@@ -4,10 +4,11 @@ import { siteUrl } from '@/core/render';
 import { digest, type User } from '@/core/users';
 import { cookieOf } from '@/core/visit';
 import { offerOf, type Offer } from './catalog';
+import { extraOf, lineKey, type Answer } from './custom';
 
-export interface CartLine { item: number; quantity: number }
+export interface CartLine { item: number; quantity: number; /** Answers to the questions about the product. */ custom?: Answer[] }
 /** `form` holds the answers of a checkout that did not succeed, so nobody has to type them again. */
-export interface CartData { lines: CartLine[]; code?: string; form?: Record<string, string>; problem?: string; /** Products put aside for later, and those to be compared side by side. */ wishes?: number[]; compare?: number[]; /** Asked to be reminded when the order is not finished. */ remind?: { email: string; language: string } }
+export interface CartData { lines: CartLine[]; code?: string; /** Gift card to pay with, and the wish to use points. */ voucher?: string; points?: boolean; form?: Record<string, string>; problem?: string; /** Products put aside for later, and those to be compared side by side. */ wishes?: number[]; compare?: number[]; /** Asked to be reminded when the order is not finished. */ remind?: { email: string; language: string } }
 interface Row { id: number; token: string; user_id: number | null; data: string }
 /** Without the prefix of the panel, so people with a basket still get finished pages from memory. */
 const COOKIE = 'shop_cart';
@@ -21,7 +22,7 @@ const save = (id: number, data: CartData): Promise<unknown> => run('UPDATE {shop
 export function join(first: CartLine[], second: CartLine[]): CartLine[] {
   const list = first.map((line) => ({ ...line }));
   // The same thing in both baskets is most likely the same wish, so it is not doubled.
-  for (const line of second) { const same = list.find((other) => other.item === line.item); if (same) same.quantity = Math.max(same.quantity, line.quantity); else list.push({ ...line }); }
+  for (const line of second) { const same = list.find((other) => lineKey(other) === lineKey(line)); if (same) same.quantity = Math.max(same.quantity, line.quantity); else list.push({ ...line }); }
   return list.slice(0, LINES);
 }
 
@@ -34,7 +35,7 @@ export async function openCart(request: Request, user: User | null): Promise<{ i
   if (!here || here.user_id !== null) return own ? { id: own.id, data: read(own) } : null;
   if (!own) { await run('UPDATE {shop_carts} SET user_id = ? WHERE id = ? AND user_id IS NULL', user.id, here.id); return { id: here.id, data: read(here) }; }
   const [mine, brought] = [read(own), read(here)];
-  const data: CartData = { ...mine, lines: join(mine.lines, brought.lines), code: brought.code || mine.code, wishes: [...new Set([...(mine.wishes ?? []), ...(brought.wishes ?? [])])], compare: brought.compare ?? mine.compare };
+  const data: CartData = { ...mine, lines: join(mine.lines, brought.lines), code: brought.code || mine.code, voucher: brought.voucher || mine.voucher, wishes: [...new Set([...(mine.wishes ?? []), ...(brought.wishes ?? [])])], compare: brought.compare ?? mine.compare };
   await save(own.id, data);
   await run('DELETE FROM {shop_carts} WHERE id = ?', here.id);
   return { id: own.id, data };
@@ -51,21 +52,27 @@ export async function changeCart(request: Request, user: User | null, change: (d
   await insert('shop_carts', { token: digest(token), user_id: user?.id ?? null, data: JSON.stringify(data), updated_at: now() });
   return [...cookies, `${COOKIE}=${token}; HttpOnly${life}`];
 }
-export const putInto = (data: CartData, item: number, quantity: number): CartData => {
+export const putInto = (data: CartData, item: number, quantity: number, custom: Answer[] = []): CartData => {
   const lines = data.lines.map((line) => ({ ...line }));
-  const line = lines.find((other) => other.item === item);
-  if (line) line.quantity = Math.min(MOST, line.quantity + quantity); else if (lines.length < LINES) lines.push({ item, quantity: Math.min(MOST, quantity) });
+  const added: CartLine = { item, quantity: Math.min(MOST, quantity), ...(custom.length ? { custom } : {}) };
+  const line = lines.find((other) => lineKey(other) === lineKey(added));
+  if (line) line.quantity = Math.min(MOST, line.quantity + quantity); else if (lines.length < LINES) lines.push(added);
   return { ...data, lines };
 };
-export interface FullLine extends Offer { quantity: number; total: number; /** Why it cannot be bought in this number. */ problem: '' | 'short' | 'gone'; /** Taken off `total` by promotions. */ discount?: number }
+export interface FullLine extends Offer { quantity: number; total: number; /** Why it cannot be bought in this number. */ problem: '' | 'short' | 'gone'; /** Taken off `total` by promotions. */ discount?: number; custom?: Answer[] }
 /** Lines with present prices. What is no longer sold is left out and counted. */
 export async function fullLines(data: CartData): Promise<{ lines: FullLine[]; lost: number }> {
   const lines: FullLine[] = [];
-  for (const { item, quantity } of data.lines) {
-    const offer = await offerOf(item);
-    if (!offer) continue;
-    const { stock } = offer.item;
-    lines.push({ ...offer, quantity, total: offer.price.now * quantity, problem: stock === null || stock >= quantity ? '' : stock > 0 ? 'short' : 'gone' });
+  // Pieces of one thing in several lines, also inside of sets, come from the same shelf.
+  const taken = new Map<number, number>();
+  for (const { item, quantity, custom } of data.lines) {
+    const found = await offerOf(item);
+    if (!found) continue;
+    const extra = extraOf(custom);
+    const offer = extra ? { ...found, price: { ...found.price, now: found.price.now + extra, regular: found.price.regular + extra } } : found;
+    const stock = offer.item.stock === null ? null : Math.max(0, offer.item.stock - (taken.get(item) ?? 0));
+    taken.set(item, (taken.get(item) ?? 0) + quantity);
+    lines.push({ ...offer, ...(custom?.length ? { custom } : {}), quantity, total: offer.price.now * quantity, problem: stock === null || stock >= quantity ? '' : stock > 0 ? 'short' : 'gone' });
   }
   return { lines, lost: data.lines.length - lines.length };
 }

@@ -2,6 +2,8 @@ import { all, get, insert, run } from '@/core/db';
 import { t } from '@/core/i18n';
 import { fullLines, type CartData, type FullLine } from './cart';
 import { today } from './catalog';
+import { loyaltyOn, pointsFor, pointsOf, valueOf } from './loyalty';
+import { findVoucher, isVoucherCode, usable, type Voucher } from './vouchers';
 import { percentOf, spread, toCents } from './money';
 
 type Settings = Record<string, any>;
@@ -55,19 +57,27 @@ export function discountsFor(promos: Promo[], things: Thing[], code: string, dat
   return { ...result, off: result.off.map((value, index) => value + off[index]), names: [...result.names, promo.name], freeShipping: result.freeShipping || promo.kind === 'shipping', code, limit: promo.limit };
 }
 
-export interface Quote { lines: FullLine[]; lost: number; /** Sum before and after discounts. */ full: number; total: number; discount: number; names: string[]; freeShipping: boolean; code: string; limit: number; problem: string }
+export interface Quote { /** Gift card that can pay for this basket, points on the account and those used now. */ voucher: Voucher | null; voucherProblem: string; points: number; pointsUsed: number; pointsOff: number; lines: FullLine[]; lost: number; /** Sum before and after discounts. */ full: number; total: number; discount: number; names: string[]; freeShipping: boolean; code: string; limit: number; problem: string }
 /** Everything a basket costs now, without the delivery. */
-export async function quoteCart(data: CartData, settings: Settings): Promise<Quote> {
+export async function quoteCart(data: CartData, settings: Settings, userId: number | null = null): Promise<Quote> {
   const { lines, lost } = await fullLines(data);
   const promos = promosOf(settings);
   const links = lines.length && promos.some((promo) => promo.category) ? await all<{ post_id: number; term_id: number }>(`SELECT post_id, term_id FROM {term_links} WHERE post_id IN (${lines.map(() => '?').join(', ')})`, ...lines.map((line) => line.post.id)) : [];
   const code = cleanCode(data.code);
   const uses = new Map((code ? await all<{ code: string; used: number }>('SELECT code, used FROM {shop_codes} WHERE code = ?', code) : []).map((row) => [row.code, Number(row.used)]));
-  const things = lines.map((line) => ({ total: line.total, price: line.price.now, quantity: line.quantity, categories: links.filter((link) => Number(link.post_id) === line.post.id).map((link) => Number(link.term_id)) }));
+  // A card cannot be bought cheaper than what it is worth.
+  const isCard = (line: FullLine): boolean => line.fields.shop_kind === 'voucher';
+  const things = lines.map((line) => ({ total: isCard(line) ? 0 : line.total, price: line.price.now, quantity: line.quantity, categories: links.filter((link) => Number(link.post_id) === line.post.id).map((link) => Number(link.term_id)) }));
   const { off, ...rest } = discountsFor(promos, things, code, today(), (name) => uses.get(name) ?? 0);
   const full = lines.reduce((sum, line) => sum + line.total, 0);
+  const points = loyaltyOn(settings) ? await pointsOf(userId) : 0;
+  const left = lines.map((line, index) => (isCard(line) ? 0 : line.total - off[index]));
+  const pointsOff = data.points && points ? Math.min(valueOf(points, settings), left.reduce((sum, value) => sum + value, 0)) : 0;
+  spread(pointsOff, left).forEach((value, index) => { off[index] += value; });
   const discount = off.reduce((sum, value) => sum + value, 0);
-  return { lines: lines.map((line, index) => ({ ...line, discount: off[index] })), lost, full, total: full - discount, discount, ...rest };
+  const wanted = data.voucher && isVoucherCode(data.voucher) ? await findVoucher(data.voucher) : null;
+  const voucherProblem = !data.voucher ? '' : lines.some(isCard) ? t('Kartą podarunkową nie zapłacisz za inną kartę.') : usable(wanted) ? '' : t('Ta karta nie działa albo nie ma już na niej pieniędzy.');
+  return { lines: lines.map((line, index) => ({ ...line, discount: off[index] })), lost, full, total: full - discount, discount, ...rest, voucher: voucherProblem ? null : wanted, voucherProblem, points, pointsUsed: pointsOff ? pointsFor(pointsOff, settings) : 0, pointsOff };
 }
 /** Uses a code up inside of the transaction of an order. False when somebody has taken the last one. */
 export async function takeCode(code: string, limit: number): Promise<boolean> {

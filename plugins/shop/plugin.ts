@@ -30,6 +30,9 @@ import { findInvoice, issueFor, mayOpen } from './invoices';
 import { FEEDS, feed, type Feed } from './feeds';
 import { filtersHtml, isProductList, narrow, paramsOf, readChosen, withoutSecret } from './filters';
 import { addReview, askForReviews, orderOfKey, readPhoto, reviewsOn } from './reviews';
+import { lineKey, pruneCustomFiles, questionsOf, readAnswers, readCustomFile, type Answer } from './custom';
+import { settlePoints } from './loyalty';
+import { deliverVouchers, dropVouchers, findVoucher, usable } from './vouchers';
 import { tellWatchers, watchItem } from './wishes';
 import { findParcel, followParcels, labelOf, pruneLabels } from './parcels';
 import { findPoint, refreshPoints, searchPoints } from './points';
@@ -43,7 +46,7 @@ const ON = (name: string): { field: string; is: string[] } => ({ field: `${name}
 const RATE = labels({ 23: '23%', 8: '8%', 5: '5%', 0: '0%', zw: 'Zwolniony z VAT' });
 
 export default {
-  slug: 'shop', name: 'Sklep', version: '1.6.0', author: 'Beziworld Custom Development',
+  slug: 'shop', name: 'Sklep', version: '1.7.0', author: 'Beziworld Custom Development',
   description: 'Produkty z wariantami i stanami, koszyk, kasa na jednej stronie i zamówienia. Ostatniej sztuki nikt nie kupi dwa razy.',
   needs: { mail: true, schedule: true, network: ['api.stripe.com', 'secure.payu.com', 'secure.snd.payu.com', 'secure.przelewy24.pl', 'sandbox.przelewy24.pl', 'api.ksef.mf.gov.pl', 'api-demo.ksef.mf.gov.pl', 'api-test.ksef.mf.gov.pl', 'api-shipx-pl.easypack24.net', 'sandbox-api-shipx-pl.easypack24.net', 'dpdservices.dpd.com.pl', 'dpdservicesdemo.dpd.com.pl', 'dhl24.com.pl', 'sandbox.dhl24.com.pl', 'api.orlenpaczka.pl', 'api-test.orlenpaczka.pl', 'e-nadawca.api.poczta-polska.pl', 'int-e-nadawca.api.poczta-polska.pl'] },
   settings: [
@@ -108,6 +111,10 @@ export default {
     { title: 'Porównywarki cen', help: 'Pliki dla Google Merchant Center, katalogu Meta (ten sam co dla Google) i Ceneo. Zawierają wszystko, co jest w sprzedaży, bez produktów dla zalogowanych i pełnoletnich.', fields: [
       { name: 'feeds', label: 'Udostępniaj pliki', type: 'checkbox', options: { google: 'Google i Meta: /pressa/shop/feed?for=google', ceneo: 'Ceneo: /pressa/shop/feed?for=ceneo' } },
     ] },
+    { title: 'Karty podarunkowe i punkty', help: 'Kartę sprzedajesz jako produkt rodzaju „Karta podarunkowa” albo tworzysz ręcznie. VAT rozliczasz dopiero przy zakupie opłaconym kartą.', fields: [
+      { name: 'vouchers', label: 'Przyjmuj karty podarunkowe', type: 'toggle' }, { name: 'voucher_days', label: 'Ile dni ważna jest karta', type: 'number', default: 365, min: 0, help: '0: bez terminu.', when: { field: 'vouchers', is: ['1'] } },
+      { name: 'loyalty', label: 'Punkty za zakupy', type: 'toggle', help: 'Dla klientów z kontem. Punkty dopisujemy do zakończonego zamówienia.' }, { name: 'loyalty_earn', label: 'Punktów za każdy wydany złoty', type: 'text', default: '1', when: { field: 'loyalty', is: ['1'] } }, { name: 'loyalty_value', label: 'Wartość jednego punktu (zł)', type: 'text', default: '0,01', when: { field: 'loyalty', is: ['1'] } },
+    ] },
     { title: 'Zwroty i reklamacje', fields: [
       { name: 'withdraw_days', label: 'Dni na odstąpienie od umowy', type: 'number', default: 14, min: 14, max: 365, help: 'Prawo daje klientowi 14. Późniejsze zgłoszenia też przyjmiemy, ale oznaczymy je.' }, { name: 'returns', label: 'Przyjmuję zwroty także po tym terminie', type: 'toggle' },
     ] },
@@ -145,7 +152,8 @@ export default {
     api.addCapability({ name: 'shop_reports', label: 'Raporty sprzedaży', help: 'Obroty, marża i najczęściej kupowane produkty.' });
     api.addCapability({ name: 'shop_stock', label: 'Magazyn', help: 'Liczba sztuk i jej historia.' });
     api.addPostFields('Sprzedaż', [
-      { name: 'shop_kind', label: 'Rodzaj', type: 'select', required: true, default: 'simple', options: { simple: 'Zwykły produkt', variants: 'Z wariantami', digital: 'Pliki do pobrania', service: 'Usługa' } },
+      { name: 'shop_kind', label: 'Rodzaj', type: 'select', required: true, default: 'simple', options: { simple: 'Zwykły produkt', variants: 'Z wariantami', digital: 'Pliki do pobrania', service: 'Usługa', bundle: 'Zestaw produktów', voucher: 'Karta podarunkowa' } },
+      { name: 'shop_bundle', label: 'Skład zestawu', type: 'repeater', button: 'Dodaj produkt', max: 30, when: { field: 'shop_kind', is: ['bundle'] }, help: 'Zestawów jest tyle, na ile starczy produktów. Sprzedaż zdejmuje ze stanu każdy z nich.', fields: [{ name: 'product', label: 'Produkt', type: 'post', postType: TYPE, required: true }, { name: 'variant', label: 'Wariant', type: 'text', help: 'Nazwa, gdy produkt ma warianty.' }, { name: 'quantity', label: 'Sztuk', type: 'number', default: 1, min: 1 }] },
       { name: 'shop_price', label: 'Cena brutto (zł)', type: 'text', placeholder: '49,99', help: 'Bez ceny produktu nie da się kupić.' },
       { name: 'shop_sale_price', label: 'Cena promocyjna (zł)', type: 'text', help: 'Najniższą cenę z 30 dni przed obniżką pokażemy sami.' }, { name: 'shop_sale_from', label: 'Promocja od', type: 'date' }, { name: 'shop_sale_to', label: 'Promocja do', type: 'date', help: 'Ten dzień jeszcze się liczy.' },
       { name: 'shop_cost', label: 'Koszt zakupu netto (zł)', type: 'text', help: 'Widoczny tylko tutaj i w raportach. Z niego liczymy marżę.' },
@@ -154,10 +162,11 @@ export default {
         { name: 'name', label: 'Nazwa', type: 'text', required: true, placeholder: 'Rozmiar M, czarny' }, { name: 'price', label: 'Cena brutto (zł)', type: 'text', help: 'Pusta: jak produktu.' }, { name: 'sale_price', label: 'Cena promocyjna (zł)', type: 'text' }, { name: 'cost', label: 'Koszt netto (zł)', type: 'text' },
         { name: 'sku', label: 'Kod', type: 'text' }, { name: 'ean', label: 'EAN', type: 'text' }, { name: 'weight', label: 'Waga (g)', type: 'number', min: 0 }, { name: 'image', label: 'Zdjęcie', type: 'image' },
       ] },
-      { name: 'shop_sku', label: 'Kod', type: 'text', when: { field: 'shop_kind', is: ['simple', 'digital', 'service'] } }, { name: 'shop_ean', label: 'EAN', type: 'text', when: { field: 'shop_kind', is: ['simple'] } },
-      { name: 'shop_weight', label: 'Waga (g)', type: 'number', min: 0, when: { field: 'shop_kind', is: ['simple', 'variants'] } }, { name: 'shop_low_stock', label: 'Ostrzegaj, gdy zostanie sztuk', type: 'number', min: 0, default: 0, help: 'Liczbę sztuk wpiszesz na ekranie Magazyn.' },
+      { name: 'shop_sku', label: 'Kod', type: 'text', when: { field: 'shop_kind', is: ['simple', 'digital', 'service', 'bundle'] } }, { name: 'shop_ean', label: 'EAN', type: 'text', when: { field: 'shop_kind', is: ['simple'] } },
+      { name: 'shop_weight', label: 'Waga (g)', type: 'number', min: 0, when: { field: 'shop_kind', is: ['simple', 'variants', 'bundle'] } }, { name: 'shop_low_stock', label: 'Ostrzegaj, gdy zostanie sztuk', type: 'number', min: 0, default: 0, help: 'Liczbę sztuk wpiszesz na ekranie Magazyn.' },
       { name: 'shop_unit_amount', label: 'Zawartość w jednostkach', type: 'number', min: 0, step: 0.001, help: 'Na przykład 0,5 przy pół kilograma. Pokażemy cenę za jednostkę.' }, { name: 'shop_unit', label: 'Jednostka', type: 'select', options: { '': '-', kg: 'kg', l: 'l', m: 'm', 'm²': 'm²', szt: 'szt' } },
       { name: 'shop_files', label: 'Pliki dla kupującego', type: 'repeater', button: 'Dodaj plik', when: { field: 'shop_kind', is: ['digital'] }, help: 'W bibliotece ustaw im dostęp tylko z linku, inaczej otworzy je każdy.', fields: [{ name: 'title', label: 'Nazwa', type: 'text' }, { name: 'file', label: 'Plik', type: 'file', required: true }] },
+      { name: 'shop_custom', label: 'Personalizacja', type: 'repeater', button: 'Dodaj pytanie', max: 10, help: 'Na przykład tekst graweru albo plik do nadruku. Rzeczy zrobione na życzenie nie podlegają odstąpieniu od umowy.', fields: [{ name: 'label', label: 'Pytanie', type: 'text', required: true, placeholder: 'Tekst graweru' }, { name: 'type', label: 'Rodzaj', type: 'select', required: true, default: 'text', options: { text: 'Krótki tekst', textarea: 'Dłuższy tekst', select: 'Lista wyboru', file: 'Plik' } }, { name: 'options', label: 'Opcje', type: 'textarea', help: 'Jedna w wierszu.', when: { field: 'type', is: ['select'] } }, { name: 'most', label: 'Najwięcej znaków', type: 'number', min: 1, max: 2000, when: { field: 'type', is: ['text', 'textarea'] } }, { name: 'price', label: 'Dopłata za sztukę (zł)', type: 'text' }, { name: 'required', label: 'Wymagane', type: 'toggle' }] },
       { name: 'shop_gallery', label: 'Galeria', type: 'gallery' }, { name: 'shop_video', label: 'Film (YouTube lub Vimeo)', type: 'url' },
       { name: 'shop_brand', label: 'Marka', type: 'text' }, { name: 'shop_related', label: 'Produkty powiązane', type: 'relationship', postType: TYPE, help: 'Puste: inne z tej samej kategorii.' }, { name: 'shop_nofeed', label: 'Nie pokazuj w porównywarkach cen', type: 'toggle' },
       { name: 'shop_features', label: 'Cechy', type: 'repeater', button: 'Dodaj cechę', help: 'Z cech powstają filtry na liście produktów. Kilka wartości oddziel przecinkiem.', fields: [{ name: 'name', label: 'Cecha', type: 'text', placeholder: 'Materiał' }, { name: 'value', label: 'Wartość', type: 'text', placeholder: 'Bawełna' }] },
@@ -228,7 +237,9 @@ export default {
       const [item, quantity] = [Number(form.get('item')), Math.trunc(Number(form.get('quantity') ?? 1))];
       const offer = await offerOf(item);
       if (!offer || !(quantity >= 1 && quantity <= MOST) || ((offer.fields.shop_members || offer.fields.shop_secret) && !user)) return errorResponse(422, { request, title: 'Tego produktu nie da się teraz kupić' });
-      const cookies = await changeCart(request, user, (data) => putInto(data, item, quantity));
+      let custom: Answer[];
+      try { custom = await readAnswers(questionsOf(offer.fields), form); } catch (error) { return errorResponse(422, { request, title: t((error as Error).message) }); }
+      const cookies = await changeCart(request, user, (data) => putInto(data, item, quantity, custom));
       if (request.headers.get('accept') === 'application/json') { const headers = new Headers({ 'Cache-Control': 'no-store' }); for (const cookie of cookies) headers.append('Set-Cookie', cookie); return Response.json({ ok: true }, { headers }); }
       return go((await pageOf(settings(), 'cart_page', codeOf(context)))?.path ?? backTo(context), cookies);
     });
@@ -236,15 +247,35 @@ export default {
       const { request, user } = context;
       if (request.method !== 'POST') return go('/');
       const form = await request.formData();
-      const [item, quantity] = [Number(form.get('item')), form.get('remove') ? 0 : Math.min(MOST, Math.max(0, Math.trunc(Number(form.get('quantity')) || 0)))];
-      return go(backTo(context), await changeCart(request, user, (data) => ({ ...data, lines: data.lines.map((line) => (line.item === item ? { ...line, quantity } : line)).filter((line) => line.quantity > 0) })));
+      const [key, quantity] = [String(form.get('line')), form.get('remove') ? 0 : Math.min(MOST, Math.max(0, Math.trunc(Number(form.get('quantity')) || 0)))];
+      return go(backTo(context), await changeCart(request, user, (data) => ({ ...data, lines: data.lines.map((line) => (lineKey(line) === key ? { ...line, quantity } : line)).filter((line) => line.quantity > 0) })));
     });
 
     api.addRoute('code', async (context) => {
       const { request, user } = context;
       if (request.method !== 'POST') return go('/');
-      const code = cleanCode((await request.formData()).get('code'));
+      const form = await request.formData();
+      const code = cleanCode(form.get('code'));
+      if (form.has('drop')) return go(backTo(context), await changeCart(request, user, (data) => ({ ...data, voucher: undefined })));
+      if (settings().vouchers && code.startsWith('KP-')) {
+        // Codes are long, and guessing them is slowed down as well.
+        const ref = visitorKey('shop-voucher', context.address);
+        const tries = await api.records.count('voucher', { ref, since: new Date(Date.now() - 36e5).toISOString() });
+        if (!usable(tries < 15 ? await findVoucher(code) : null)) await api.records.add('voucher', {}, ref);
+        return go(backTo(context), await changeCart(request, user, (data) => ({ ...data, voucher: tries < 15 ? code : undefined })));
+      }
       return go(backTo(context), await changeCart(request, user, (data) => ({ ...data, code })));
+    });
+    api.addRoute('points', async (context) => {
+      const { request, user } = context;
+      if (request.method !== 'POST') return go('/');
+      const on = (await request.formData()).has('on');
+      return go(backTo(context), await changeCart(request, user, (data) => ({ ...data, points: on || undefined })));
+    });
+    api.addRoute('custom', async ({ url, user, request }) => {
+      const file = can(user, 'shop_orders') ? readCustomFile(url.searchParams.get('name') ?? '') : null;
+      // Sent as a download, because a drawing from a stranger could carry a script.
+      return file ? new Response(new Uint8Array(file.bytes), { headers: { 'content-type': file.type, 'content-disposition': `attachment; filename="${url.searchParams.get('name')}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" } }) : errorResponse(404, { request });
     });
     /** Leads to the page of withdrawals with something in the address. */
     const casePage = async (code: string, values: Record<string, string>): Promise<Response> => go(`${(await pageOf(settings(), 'withdraw_page', code))?.path ?? '/'}?${new URLSearchParams(Object.entries(values).filter(([, value]) => value))}`);
@@ -295,7 +326,7 @@ export default {
         const answers = Object.fromEntries([...form.keys()].filter((name) => !['check', 'stamp', 'work', 'key', 'website_confirm', 'terms', 'digital', 'adult', 'seen'].includes(name)).map((name) => [name, read(name, 2000)]));
         const fail = async (problem: string): Promise<Response> => go(`${page}?problem=1#problem`, await changeCart(request, user, (data) => ({ ...data, form: answers, problem })));
         if (!/^[\w-]{30,60}$/.test(read('key'))) return fail(t('Odśwież stronę i spróbuj ponownie.'));
-        const quote = await quoteCart(cart?.data ?? { lines: [] }, settings());
+        const quote = await quoteCart(cart?.data ?? { lines: [] }, settings(), user?.id ?? null);
         const { lines, total } = quote;
         // The order may be there already: the person pressed twice, or the answer got lost on the way.
         const token = createHash('sha256').update(`order:${read('key')}`).digest('base64url');
@@ -353,10 +384,10 @@ export default {
 
         try {
           const { order, token: secret, fresh } = await placeOrder({
-            key: read('key'), email: read('email').toLowerCase(), userId: user?.id ?? null, visitor, lines, shipping, payment, currency: 'PLN', code: quote.code, limit: quote.limit,
-            data: { address: home, ...(other ? { delivery: other } : {}), ...(point ? { point } : {}), ...(days ? { expected: days } : {}), phone: read('phone', 40), company: company ? read('company') : '', nip: company ? read('nip', 20).replace(/[\s-]/g, '') : '', note: read('note', 2000), language: code, shippingName: shipping ? t(shipping.name) : '', paymentName: payment.name, paymentText: total || shipping?.price ? payment.text : '', promos: quote.names.map((name) => t(name)), extra: own.filter((field) => field.value).map((field) => ({ label: field.label, value: field.value })), consents },
+            key: read('key'), email: read('email').toLowerCase(), userId: user?.id ?? null, visitor, lines, shipping, payment, currency: 'PLN', code: quote.code, limit: quote.limit, voucher: quote.voucher, points: quote.pointsUsed,
+            data: { address: home, ...(other ? { delivery: other } : {}), ...(point ? { point } : {}), ...(days ? { expected: days } : {}), phone: read('phone', 40), company: company ? read('company') : '', nip: company ? read('nip', 20).replace(/[\s-]/g, '') : '', note: read('note', 2000), language: code, shippingName: shipping ? t(shipping.name) : '', paymentName: payment.name, paymentText: total || shipping?.price ? payment.text : '', promos: [...quote.names.map((name) => t(name)), ...(quote.pointsUsed ? [t('punkty: {count}', { count: quote.pointsUsed })] : [])], extra: own.filter((field) => field.value).map((field) => ({ label: field.label, value: field.value })), consents },
           });
-          const cookies = await changeCart(request, user, ({ wishes, compare }) => ({ lines: [], wishes, compare }));
+          const cookies = await changeCart(request, user, ({ wishes, compare, points }) => ({ lines: [], wishes, compare, points }));
           const target = orderPath(page, secret);
           if (fresh) void tellAll(order, orderUrl(page, secret), terms?.post ?? null).catch((error) => console.error('[shop]', error));
           return go(payment.start && order.status === 'new' ? await payment.start(order, secret).catch((error) => { console.error('[shop]', error); return target; }) : target, cookies);
@@ -520,8 +551,17 @@ export default {
       const encoder = new TextEncoder();
       return new Response(new ReadableStream({ pull: async (controller) => { const { value, done } = await parts.next(); if (done) controller.close(); else controller.enqueue(encoder.encode(value)); } }), { headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=900' } });
     });
+    /** Cards and points follow the state of an order. */
+    const settleExtras = async (order: Order): Promise<void> => {
+      if (order.paid_at && ['paid', 'packing', 'sent', 'done'].includes(order.status)) await deliverVouchers(order);
+      if (['cancelled', 'refunded'].includes(order.status)) await dropVouchers(order.id);
+      await settlePoints(order);
+    };
+    api.addAction('shop:status' as `${string}:${string}`, settleExtras);
+    api.addAction('shop:order' as `${string}:${string}`, settleExtras);
+    api.schedule('custom', 'Usuwanie plików z porzuconych koszyków', pruneCustomFiles).dailyAt('04:50');
     api.schedule('watch', 'Powiadomienia o powrocie produktów', tellWatchers).everyMinutes(5);
-    api.schedule('reviews', 'Prośby o opinie po doręczeniu', async () => { for (const kind of ['watch', 'review']) await api.records.prune(kind, new Date(Date.now() - 864e5).toISOString()); return askForReviews(); }).dailyAt('10:15');
+    api.schedule('reviews', 'Prośby o opinie po doręczeniu', async () => { for (const kind of ['watch', 'review', 'voucher']) await api.records.prune(kind, new Date(Date.now() - 864e5).toISOString()); return askForReviews(); }).dailyAt('10:15');
     const looked = new Map<string, { until: number; list: Promise<unknown> }>();
     api.addRoute('points', async ({ url }) => {
       const [by, query] = [url.searchParams.get('by') ?? '', (url.searchParams.get('q') ?? '').trim().toLowerCase().slice(0, 60)];

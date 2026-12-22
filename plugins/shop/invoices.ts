@@ -99,7 +99,8 @@ export async function issue(order: Order, kind: 'invoice' | 'receipt', userId: n
   const mine = (await invoicesOf(order.id)).filter((one) => one.kind === kind);
   for (const one of mine) if (kind === 'receipt' || (await linesNow(one)).some((line) => line.total > 0)) return { invoice: one, fresh: false };
   const exempt = !!settings.seller_exempt;
-  const lines: InvoiceLine[] = (await linesOf(order.id)).map(({ name, sku, quantity, price, discount, total, rate }) => ({ name, sku, quantity: Number(quantity), price: Number(price), discount: Number(discount), total: Number(total), rate: exempt ? 'zw' : rate }));
+  const lines: InvoiceLine[] = (await linesOf(order.id)).filter((line) => line.rate !== 'np').map(({ name, sku, quantity, price, discount, total, rate }) => ({ name, sku, quantity: Number(quantity), price: Number(price), discount: Number(discount), total: Number(total), rate: exempt ? 'zw' : rate }));
+  if (!lines.length) throw new Error('Sprzedaży karty podarunkowej nie dokumentuje faktura. Wystawisz ją do zakupu opłaconego kartą.');
   if (order.shipping_total) lines.push({ name: t(order.data.shippingName ? 'Dostawa: {name}' : 'Dostawa i płatność', { name: order.data.shippingName }, mainLanguage()), sku: '', quantity: 1, price: Number(order.shipping_total), discount: 0, total: Number(order.shipping_total), rate: shippingRate() });
   if (lines.some((line) => line.rate === 'zw') && !String(settings.exemption ?? '').trim() && kind === 'invoice') throw new Error('Wpisz w ustawieniach podstawę prawną zwolnienia z VAT.');
   const sent = await get<{ created_at: string }>("SELECT created_at FROM {shop_events} WHERE order_id = ? AND kind = 'status' AND (text = 'sent' OR text = 'done') ORDER BY id LIMIT 1", order.id);
