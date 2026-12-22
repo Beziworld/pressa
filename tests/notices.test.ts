@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { notesFor } from '../src/core/updates.ts';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { dismissNotice, noticesFor } from '../src/core/notices.ts';
 import { apiFor, stopPlugin } from '../src/core/plugins.ts';
@@ -24,5 +27,18 @@ describe('notices of plugins', () => {
     expect(noticesFor(one)).toHaveLength(1);
     stopPlugin('demo');
     expect(noticesFor(one)).toEqual([]);
+  });
+});
+
+describe('release notes', () => {
+  it('come from the changelog and are shown in the language of the account', () => {
+    const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+    const notes = execFileSync(process.execPath, ['--no-warnings', 'scripts/changelog.ts', version], { encoding: 'utf8' });
+    const parts = ['pl', 'en', 'de', 'fr'].map((code) => notesFor(notes, code));
+    expect(new Set(parts).size).toBe(3);
+    expect(parts[3]).toBe(parts[1]);
+    for (const part of parts) expect(part.split('\n').every((line) => line.startsWith('- '))).toBe(true);
+    expect(notesFor('**Full Changelog**: x', 'pl')).toBe('**Full Changelog**: x');
+    expect(() => execFileSync(process.execPath, ['--no-warnings', 'scripts/changelog.ts', '9.9.9'], { stdio: 'pipe' })).toThrow();
   });
 });

@@ -1,3 +1,4 @@
+import { embedSource } from './embed.ts';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { renderBlocks } from './blocks.ts';
 import { applyFilters, type PageContext } from './hooks.ts';
@@ -29,9 +30,7 @@ export const titleHtml = (post: Post): Promise<string> => applyFilters('title', 
 /** A paragraph holding only a YouTube or Vimeo address becomes a player. */
 async function expandEmbeds(html: string): Promise<string> {
   return html.replace(/<p>\s*(?:<a [^>]*>)?(https:\/\/[^\s<]+)(?:<\/a>)?\s*<\/p>/g, (whole, address: string) => {
-    const youtube = address.match(/^https:\/\/(?:www\.)?(?:youtube\.com\/watch\?(?:[^#]*&(?:amp;)?)?v=|youtu\.be\/)([\w-]{11})/)?.[1];
-    const vimeo = address.match(/^https:\/\/vimeo\.com\/(\d+)/)?.[1];
-    const source = youtube ? `https://www.youtube-nocookie.com/embed/${youtube}` : vimeo ? `https://player.vimeo.com/video/${vimeo}` : '';
+    const source = embedSource(address);
     return source ? `<div class="embed"><iframe src="${source}" title="${t('Film')}" loading="lazy" allowfullscreen></iframe></div>` : whole;
   });
 }

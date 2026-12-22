@@ -1,6 +1,6 @@
 {
   "name": "pressa",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "A CMS built on Astro: themes, plugins, hooks, custom fields, media, menus and a full admin panel.",
   "type": "module",
   "license": "MIT",
@@ -35,6 +35,7 @@
     "astro": "^7.5.2",
     "fast-xml-parser": "^5.12.1",
     "graphql": "^17.1.0",
+    "htmlparser2": "^12.0.0",
     "lucide": "^1.94.0",
     "marked": "^18.4.2",
     "mysql2": "^3.27.0",

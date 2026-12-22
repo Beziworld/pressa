@@ -1,4 +1,5 @@
 import { Extension, Mark, mergeAttributes, Node, type NodeViewRendererProps } from '@tiptap/core';
+import { embedSource } from '@/core/embed';
 import { icon } from '@/icons';
 import { at } from '../base';
 import { t } from '../t';
@@ -200,15 +201,14 @@ export function blockNodes(tools: Tools) {
         empty.append(about.label);
         body.append(empty);
         dom.append(body);
-        void tools.preview(block, data).then((html) => { if (html.trim()) body.innerHTML = html; });
+        void tools.preview(block, data).then((html) => {
+          if (!html.trim()) return;
+          body.innerHTML = html;
+          // Fields of a preview would take part in checking and sending the form of the entry.
+          for (const field of body.querySelectorAll<HTMLInputElement>('input, select, textarea, button')) field.disabled = true;
+        });
         return { dom };
       },
     }),
   ];
-}
-
-export function embedSource(address: string): string {
-  const youtube = address.match(/(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/)?.[1];
-  const vimeo = address.match(/vimeo\.com\/(?:video\/)?(\d+)/)?.[1];
-  return youtube ? `https://www.youtube-nocookie.com/embed/${youtube}` : vimeo ? `https://player.vimeo.com/video/${vimeo}` : '';
 }

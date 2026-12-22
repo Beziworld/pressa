@@ -31,6 +31,12 @@ export function isNewer(candidate: string, current = VERSION): boolean {
 /** Whether the version only differs in its last number, which is reserved for fixes. */
 export const isPatch = (candidate: string, current = VERSION): boolean => isNewer(candidate, current) && numbers(candidate).slice(0, 2).join() === numbers(current).slice(0, 2).join();
 
+/** The part of release notes written in a language. Notes without such parts are given whole. */
+export function notesFor(notes: string, code: string): string {
+  const parts = new Map(notes.replace(/\r\n?/g, '\n').split(/^### /m).slice(1).map((part) => [part.slice(0, part.indexOf('\n')).trim(), part.slice(part.indexOf('\n') + 1).replace(/^#+ .*$[\s\S]*/m, '').trim()]));
+  return parts.get({ pl: 'Polski', de: 'Deutsch' }[code] ?? 'English') ?? parts.get('English') ?? notes.trim();
+}
+
 export const updateState = (): UpdateState => option<UpdateState>('update_state', { checked: '', error: '', release: null });
 export const availableUpdate = (): Release | null => { const { release } = updateState(); return release && isNewer(release.version) ? release : null; };
 /** Whether this is the package for hosting; other installations are updated with git. */

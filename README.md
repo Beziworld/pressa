@@ -17,6 +17,7 @@ A content management system built on [Astro](https://astro.build). It gives an e
 - **Roles** with permissions per content type, and an activity log.
 - **REST, GraphQL and MCP**, limited by the role of the account that owns the key.
 - **Two-factor sign-in**, device list, encrypted secrets, export and removal of personal data.
+- **Moving from WordPress**: content as editable blocks, categories, menus, authors, comments, files, Yoast and Rank Math settings, and redirects from old addresses. See [Moving from WordPress](docs/wordpress.md).
 - **Schedule** with every periodic task in one file.
 - **Backups, updates** and a command line tool.
 - **Test copies and settings as files**: clone a site, keep its setup in git, and bring entries back to the live site without touching comments, form entries or accounts.

@@ -1,5 +1,5 @@
 ---
-import { t } from '@/core/i18n';
+import { language, t } from '@/core/i18n';
 import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
@@ -7,7 +7,7 @@ import { record } from '@/core/activity';
 import { readFields, type Field } from '@/core/fields';
 import { option, setOption } from '@/core/options';
 import { formatDate } from '@/core/posts';
-import { availableUpdate, canInstall, checkUpdates, installUpdate, isPackage, REPOSITORY, updateState, VERSION } from '@/core/updates';
+import { availableUpdate, canInstall, checkUpdates, installUpdate, isPackage, notesFor, REPOSITORY, updateState, VERSION } from '@/core/updates';
 import { can } from '@/core/users';
 
 const user = Astro.locals.user!;
@@ -30,6 +30,7 @@ if (response) return response;
 const state = updateState();
 const release = availableUpdate();
 const direct = canInstall();
+const notes = release ? notesFor(release.notes, language()).split('\n').map((line) => line.replace(/^[-*]\s+/, '').replace(/\*\*|`/g, '').trim()).filter((line) => line && !line.startsWith('Full Changelog')) : [];
 ---
 <Layout title={t('Aktualizacje')} notice={notice}>
   <section class="panel">
@@ -39,7 +40,7 @@ const direct = canInstall();
       {state.checked && ` ${t('Sprawdzono: {date}.', { date: formatDate(state.checked, { dateStyle: 'medium', timeStyle: 'short' }) })}`}
     </p>
     {state.error && <p class="notice error">{state.error}</p>}
-    {release && <pre class="notes">{release.notes}</pre>}
+    {notes.length > 0 && <><h3 style="margin:18px 0 8px">{t('Co nowego')}</h3><ul class="plain-list">{notes.map((line) => <li>{line}</li>)}</ul></>}
     <form method="post" class="actions">
       {release && direct && <button class="primary" name="_action" value="install" data-confirm-text={t('Zainstalować wersję {version}? Przed zmianą plików powstanie kopia zapasowa. Witryna uruchomi się ponownie.', { version: release.version })}>{t('Zaktualizuj')}</button>}
       <button name="_action" value="check">{t('Sprawdź teraz')}</button>

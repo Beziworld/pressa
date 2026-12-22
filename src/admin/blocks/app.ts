@@ -10,7 +10,8 @@ import StarterKit from '@tiptap/starter-kit';
 import type { Field } from '@/core/fields';
 import { icon } from '@/icons';
 import { CATALOG, CATEGORIES, PARTS, PATTERNS, type BlockInfo } from './catalog';
-import { BlockStyles, blockNodes, TextColor, BLOCKS, embedSource, type Tools as NodeTools } from './nodes';
+import { BlockStyles, blockNodes, TextColor, BLOCKS, type Tools as NodeTools } from './nodes';
+import { embedSource } from '@/core/embed';
 
 interface DynamicBlock { name: string; label: string; icon: string; category: string; description?: string; keywords?: string; fields: Field[] }
 interface Tools extends Omit<NodeTools, 'preview' | 'describe'> { touch: () => void; toast: (text: string, ok?: boolean) => void }

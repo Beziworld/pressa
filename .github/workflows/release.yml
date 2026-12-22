@@ -15,6 +15,8 @@ jobs:
           cache: npm
       - name: Compare the tag with the version in package.json
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - name: Check that the changelog describes this version
+        run: node scripts/changelog.ts "${GITHUB_REF_NAME#v}"
       - run: npm ci
       - run: npm run check
       - run: npm test
@@ -27,4 +29,6 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" release/*.zip release/*.tar.gz release/*.sig --title "Pressa ${GITHUB_REF_NAME#v}" --generate-notes
+        run: |
+          node scripts/changelog.ts "${GITHUB_REF_NAME#v}" > notes.md
+          gh release create "$GITHUB_REF_NAME" release/*.zip release/*.tar.gz release/*.sig --title "Pressa ${GITHUB_REF_NAME#v}" --notes-file notes.md
