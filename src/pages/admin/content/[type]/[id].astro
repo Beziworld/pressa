@@ -67,7 +67,7 @@ const planned = post ? await findPlan(post.id) : null;
 /** A plan in the shape of a filled-in form. */
 async function planValues({ data: { input, tags }, version, revision, due_at }: Plan): Promise<Values> {
   return {
-    ...input, status: post!.status, published_at: localDate(post!.published_at, zone), version, planned: revision, plan_at: localDate(due_at, zone),
+    ...input, status: post!.status, published_at: localDate(post!.published_at, zone), expires_at: localDate(input.expires_at === undefined ? post!.expires_at : input.expires_at, zone), version, planned: revision, plan_at: localDate(due_at, zone),
     terms: { ...Object.fromEntries(Object.entries(input.terms ?? {}).map(([name, list]) => [name, list.map(String)])), ...tags },
   };
 }
@@ -92,7 +92,7 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
   const tags: Record<string, string> = {};
   let data: PostInput = {
     type: type!.name, title: String(input.title ?? ''), slug: String(input.slug ?? ''), status: status ?? (input.status as Status),
-    published_at: fromLocalDate(String(input.published_at ?? ''), zone), meta: readFields(extra, input.fields, previous), terms: {}, language: isNew ? code : String(input.language || code), translates: source?.id,
+    published_at: fromLocalDate(String(input.published_at ?? ''), zone), ...(publishes ? { expires_at: fromLocalDate(String(input.expires_at ?? ''), zone) } : {}), meta: readFields(extra, input.fields, previous), terms: {}, language: isNew ? code : String(input.language || code), translates: source?.id,
   };
   if (!data.status || !(data.status in STATUS) || data.status === 'trash') data.status = 'draft';
   // An entry given back stays marked while its author works on it.
@@ -184,7 +184,7 @@ const ticked: string[] = values ? [values.checklist ?? []].flat() : stored[CHECK
 const shown = {
   title: values?.title ?? post?.title ?? source?.title ?? '', slug: values?.slug ?? post?.slug ?? '', content: values?.content ?? (post ? workingText(post) : source?.content ?? starter), excerpt: values?.excerpt ?? post?.excerpt ?? source?.excerpt ?? '',
   featured_id: values ? Number(values.featured_id) || null : (post ?? source)?.featured_id, fields: planned && planOpen && !sent ? { ...stored, ...planned.data.input.meta } : values ? readFields(extra, values.fields, stored) : stored, status: (values?.status ?? post?.status ?? 'draft') as Status,
-  published_at: values?.published_at ?? localDate(post?.published_at ?? null, zone), password: values?.password ?? post?.password ?? '',
+  published_at: values?.published_at ?? localDate(post?.published_at ?? null, zone), expires_at: values?.expires_at ?? localDate(post?.expires_at ?? null, zone), password: values?.password ?? post?.password ?? '',
 };
 const history = post && type.supports.includes('revisions') ? await revisions(post.id) : [];
 const lists = await Promise.all(attached.map(async (item) => ({ item, all: await terms(item.name, code), chosen: post ? await postTerms(post.id, item.name) : source ? (await Promise.all((await postTerms(source.id, item.name)).map((term) => translationOf(term, code, 'terms')))).filter((term) => !!term) : [] })));
@@ -271,6 +271,7 @@ const visual = type.supports.includes('editor');
           <details class="ed-section" open><summary>{t('Publikacja')}</summary><div class="fields">
             {publishes && <div><label class="label" for="status">{t('Status')}</label><select id="status" name="status">{(['draft', 'pending', 'revise', 'publish', 'private'] as Status[]).map((status) => <option value={status} selected={shown.status === status || (status === 'publish' && shown.status === 'future')}>{STATUS[status]}</option>)}</select></div>}
             {publishes && <div><label class="label" for="published_at">{t('Data publikacji')}</label><input id="published_at" type="datetime-local" name="published_at" value={shown.published_at} aria-describedby="date-help" /><small id="date-help">{t('Data w przyszłości zaplanuje publikację.')}</small></div>}
+            {publishes && isPublicType(type.name) && <div><label class="label" for="expires_at">{t('Data wycofania')}</label><input id="expires_at" type="datetime-local" name="expires_at" value={shown.expires_at} aria-describedby="end-help" /><small id="end-help">{t('Wtedy treść zniknie ze strony i stanie się szkicem. Puste: zostaje.')}</small></div>}
             {publishes && post && (planned || post.status === 'publish') && (planned && !planOpen
               ? <div class="planned"><b>{t('Zaplanowane zmiany')}</b><p>{planned.error ? <span class="danger">{t('Nie weszły: {reason}', { reason: t(planned.error) })}</span> : t('Wejdą {date}, {name}.', { date: formatDate(planned.due_at, { dateStyle: 'medium', timeStyle: 'short' }), name: planned.author })}</p><div class="inline"><input type="hidden" name="plan_revision" value={planned.revision} /><a class="button" href="?plan=open">{t('Otwórz zmiany')}</a><button class="plain danger" name="_action" value="unplan" data-confirm-text={t('Odwołać zaplanowane zmiany? Znikną na dobre.')}>{t('Odwołaj')}</button></div></div>
               : <details class="planned" open={planOpen}><summary>{t('Wprowadź zmiany później')}</summary><p><small>{t('Do tej chwili odwiedzający widzą stronę bez zmian. Czas: {zone}. Status i data publikacji zostają.', { zone })}</small></p><div class="inline"><input type="datetime-local" name="plan_at" aria-label={t('Kiedy wprowadzić zmiany')} value={values?.plan_at ?? (planOpen ? localDate(planned!.due_at, zone) : '')} /><button name="_action" value="plan">{planOpen ? t('Zaplanuj ponownie') : t('Zaplanuj')}</button></div></details>)}

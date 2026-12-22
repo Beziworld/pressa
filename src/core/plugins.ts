@@ -7,6 +7,7 @@ import { addStrings, ownFields, removeStrings, t } from './i18n.ts';
 import { setNotice, type PluginNotice } from './notices.ts';
 import { isSafe, isTest, option, setOption } from './options.ts';
 import { addTask, removeTasks, type Task } from './schedule.ts';
+import { addJob, handleJob, removeJobs, type JobRun } from './queue.ts';
 import { registerTool, removeTools, type Tool } from './mcp.ts';
 import { addShortcode, removeShortcodes, type Shortcode } from './shortcodes.ts';
 import { registerTaxonomy, registerType, type ContentType, type Taxonomy } from './types.ts';
@@ -79,6 +80,9 @@ export interface PluginApi {
   notice: (notice: PluginNotice | null) => void;
   /** A periodic task; the frequency is set on the result, as in `api.schedule('prune', 'Porządki', run).dailyAt('03:00')`. */
   schedule: (name: string, label: string, run: () => unknown) => Task;
+  /** Says how a kind of long work is done. The work is started with `addJob` and goes on after a restart of the server. */
+  handleJob: (kind: string, run: JobRun) => void;
+  addJob: (kind: string, label: string, data?: unknown, user?: number | null) => Promise<number>;
   /** Own folder for files, outside of the web root. Needs `files`. */
   dataDir: (...parts: string[]) => string;
   /** Accounts of the site, without passwords. Needs `accounts`. */
@@ -148,6 +152,8 @@ export function apiFor(slug: string): PluginApi {
     addCapability: (item) => registerCapability(item, slug),
     notice: (notice) => setNotice(slug, notice),
     schedule: (name, label, run) => { demand('schedule', slug); return addTask(name, label, run, slug); },
+    handleJob: (kind, run) => { demand('schedule', slug); handleJob(kind, run, slug); },
+    addJob: (kind, label, data, user = null) => { demand('schedule', slug); return addJob(kind, label, data, { owner: slug, user }); },
     dataDir: (...parts) => { demand('files', slug); return dataDir('plugins', slug, ...parts); },
     users: async () => { demand('accounts', slug); return listUsers(); },
     records: {
@@ -172,6 +178,7 @@ export function stopPlugin(slug: string): void {
   removeBlocks(slug);
   removeCapabilities(slug);
   removeTasks(slug);
+  removeJobs(slug);
   removeStrings(slug);
   removeTools(slug);
   setNotice(slug, null);

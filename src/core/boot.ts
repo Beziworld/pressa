@@ -1,3 +1,4 @@
+import { watchPublications } from './confirm.ts';
 import { dbConfig } from './db.ts';
 import { doAction } from './hooks.ts';
 import { isSafe, loadOptions, option } from './options.ts';
@@ -29,6 +30,7 @@ export async function prepare(): Promise<void> {
   startSeo();
   watchContent();
   watchSearch();
+  watchPublications();
   syncPlugins();
   const theme = `${option('theme')}${isSafe() ? ':safe' : ''}`;
   if (store.__pressaTheme !== theme) {

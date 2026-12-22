@@ -1,3 +1,4 @@
+import { JobStop } from '@/core/queue';
 import { XMLParser } from 'fast-xml-parser';
 import { randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
@@ -109,14 +110,21 @@ async function each<T>(items: T[], width: number, work: (item: T) => Promise<voi
   await Promise.all(Array.from({ length: width }, async () => { for (let item = queue.shift(); item !== undefined; item = queue.shift()) await work(item); }));
 }
 
+function readChannel(xml: string): any {
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml.slice(0, 2000))) throw new JobStop('Plik zawiera niedozwolone deklaracje.');
+  const channel = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', parseTagValue: false }).parse(xml)?.rss?.channel;
+  if (!channel?.item && !channel?.['wp:category']) throw new JobStop('To nie jest plik eksportu WordPressa.');
+  return channel;
+}
+/** Refuses files that cannot be imported before the work begins. */
+export function checkFiles(xml: string, forms: string[]): void { readChannel(xml); forms.forEach(readForms); }
+
 /**
  * Imports an export file (WXR). What was brought earlier is recognised and skipped, so a move that
  * was cut short continues when the same file is sent again.
  */
 export async function importFile(xml: string, author: number, options: Options): Promise<Report> {
-  if (/<!DOCTYPE|<!ENTITY/i.test(xml.slice(0, 2000))) throw new Error('Plik zawiera niedozwolone deklaracje.');
-  const channel = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', parseTagValue: false }).parse(xml)?.rss?.channel;
-  if (!channel?.item && !channel?.['wp:category']) throw new Error('To nie jest plik eksportu WordPressa.');
+  const channel = readChannel(xml);
   await guard();
   const separate = (options.forms ?? []).flatMap(readForms);
   const report: Report = { posts: 0, pages: 0, terms: 0, comments: 0, files: 0, authors: 0, forms: 0, menus: 0, redirects: 0, skipped: 0, waiting: 0, problems: [], review: [] };

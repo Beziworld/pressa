@@ -11,7 +11,7 @@ import { findUser, type User } from './users.ts';
 import { cleanHtml, localLinks, plain, forVisitors } from './util.ts';
 
 const NAMES = (): Record<string, string> => ({
-  title: t('Tytuł'), excerpt: t('Zajawka'), slug: t('Adres'), status: t('Status'), published_at: t('Data publikacji'), featured_id: t('Obraz wyróżniający'), template: t('Szablon'), password: t('Hasło do treści'),
+  title: t('Tytuł'), excerpt: t('Zajawka'), slug: t('Adres'), status: t('Status'), published_at: t('Data publikacji'), expires_at: t('Data wycofania'), featured_id: t('Obraz wyróżniający'), template: t('Szablon'), password: t('Hasło do treści'),
   parent_id: t('Strona nadrzędna'), position: t('Kolejność'), comments_open: t('Komentarze'), sticky: t('Przypięcie na górze listy'), author_id: t('Autor'), language: t('Język'),
 });
 /** Name of a changed part, as people see it in the editor. */
@@ -29,7 +29,7 @@ async function describe(key: string, value: unknown, fields: Field[]): Promise<s
   if (field?.type === 'secret' || sealed(value)) return '••••••';
   if (key.startsWith('terms.')) { const list = (value as number[]).map(Number); return (await all(`SELECT name FROM {terms} WHERE id IN (${list.map(() => '?').join(', ')}) ORDER BY name`, ...list)).map((row) => row.name).join(', '); }
   if (key === 'status') return STATUS[value as Status] ?? String(value);
-  if (key === 'published_at') return formatDate(String(value), { dateStyle: 'medium', timeStyle: 'short' });
+  if (key === 'published_at' || key === 'expires_at') return formatDate(String(value), { dateStyle: 'medium', timeStyle: 'short' });
   if (key === 'language') return LANGUAGES[value as keyof typeof LANGUAGES] ?? String(value);
   if (key === 'author_id' || field?.type === 'user') return (await findUser(Number(value)))?.name ?? String(value);
   if (key === 'parent_id' || field?.type === 'post') return (await findPost(Number(value)))?.title ?? String(value);
@@ -84,8 +84,7 @@ export async function reconcile(data: PostInput, post: Post, seen: number, { cho
   for (const name of ['title', 'excerpt', ...SETTINGS] as const) if (data[name] !== undefined) own[name] = typeof data[name] === 'string' ? data[name].trim() : data[name];
   for (const [name, list] of Object.entries(data.terms ?? {})) { own[`terms.${name}`] = sorted(list); old[`terms.${name}`] ??= []; stored[`terms.${name}`] ??= []; }
   // The form knows minutes only, and an empty address means the one made from the title.
-  if (own.published_at && old.published_at && own.published_at.slice(0, 16) === old.published_at.slice(0, 16)) own.published_at = old.published_at;
-  if (own.published_at && stored.published_at && own.published_at.slice(0, 16) === stored.published_at.slice(0, 16)) own.published_at = stored.published_at;
+  for (const name of ['published_at', 'expires_at']) for (const side of [old, stored]) if (own[name] && side[name] && own[name].slice(0, 16) === side[name].slice(0, 16)) own[name] = side[name];
   if (own.slug === '' && own.title === old.title) own.slug = old.slug;
   for (const side of [own, old, stored]) if (side.status === 'future') side.status = 'publish';
   // The title belongs to the text, so it is compared with the version the text began from.

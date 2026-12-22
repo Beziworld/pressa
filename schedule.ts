@@ -2,6 +2,8 @@ import { pruneActivity } from '@/core/activity';
 import { pruneEditing } from '@/core/editing';
 import { applyPlans } from '@/core/planned';
 import { publishChecked } from '@/core/checklist';
+import { withdrawDue } from '@/core/confirm';
+import { pruneJobs, runJobs } from '@/core/queue';
 import { pruneUsage } from '@/core/ai';
 import { pruneMail, retryMail } from '@/core/mail';
 import { pruneMissing } from '@/core/redirects';
@@ -25,6 +27,9 @@ import { pruneVitals } from '@/core/vitals';
  */
 schedule.call('publish', 'Publikacja zaplanowanych treści', publishChecked).everyMinute();
 schedule.call('planned', 'Wprowadzanie zaplanowanych zmian', applyPlans).everyMinute();
+schedule.call('withdraw', 'Wycofywanie treści po terminie', withdrawDue).everyMinute();
+schedule.call('jobs', 'Długie prace z kolejki', () => runJobs()).everyMinute();
+schedule.call('jobs-log', 'Usuwanie zakończonych prac z listy', pruneJobs).dailyAt('04:20');
 schedule.call('search', 'Uzupełnianie indeksu wyszukiwarki', () => updateIndex()).everyMinute();
 schedule.call('searches', 'Usuwanie starych wyszukiwań', pruneSearches).dailyAt('03:55');
 schedule.call('activity', 'Porządkowanie dziennika zdarzeń', pruneActivity).dailyAt('03:10');

@@ -44,6 +44,8 @@ export interface PluginApi {
     addCapability: (item: CapabilityInfo) => void;
     notice: (notice: PluginNotice | null) => void;
     schedule: (name: string, label: string, run: () => unknown) => Task;
+    handleJob: (kind: string, run: JobRun) => void;
+    addJob: (kind: string, label: string, data?: unknown, user?: number | null) => Promise<number>;
     dataDir: (...parts: string[]) => string;
     users: () => Promise<User[]>;
     records: {
@@ -532,7 +534,7 @@ post.updated
 
 # MCP
 
-create_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"title":{"type":"string","description":"Title"},"content":{"type":"string","description":"Body as HTML: paragraphs, headings from h2, lists, tables, images."},"excerpt":{"type":"string","description":"Short summary"},"slug":{"type":"string","description":"Last part of the address"},"status":{"type":"string","enum":["draft","pending","revise","publish","private"],"description":"Without the right to publish, the entry waits for approval. revise gives it back to its author."},"published_at":{"type":"string","description":"ISO 8601 date; a future one schedules the entry"},"image":{"type":"integer","description":"Number of the featured image from search_media"},"parent":{"type":"integer","description":"Number of the parent page"},"terms":{"type":"object","description":"Numbers of terms by taxonomy, for example {\"category\": [1]}","additionalProperties":{"type":"array","items":{"type":"integer"}}},"fields":{"type":"object","description":"Custom fields by name"},"language":{"type":"string","description":"Language code"},"translates":{"type":"integer","description":"Number of the entry this one translates"}},"required":["type","title"]}
+create_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"title":{"type":"string","description":"Title"},"content":{"type":"string","description":"Body as HTML: paragraphs, headings from h2, lists, tables, images."},"excerpt":{"type":"string","description":"Short summary"},"slug":{"type":"string","description":"Last part of the address"},"status":{"type":"string","enum":["draft","pending","revise","publish","private"],"description":"Without the right to publish, the entry waits for approval. revise gives it back to its author."},"published_at":{"type":"string","description":"ISO 8601 date; a future one schedules the entry"},"expires_at":{"type":"string","description":"ISO 8601 date when a published entry goes back to a draft"},"image":{"type":"integer","description":"Number of the featured image from search_media"},"parent":{"type":"integer","description":"Number of the parent page"},"terms":{"type":"object","description":"Numbers of terms by taxonomy, for example {\"category\": [1]}","additionalProperties":{"type":"array","items":{"type":"integer"}}},"fields":{"type":"object","description":"Custom fields by name"},"language":{"type":"string","description":"Language code"},"translates":{"type":"integer","description":"Number of the entry this one translates"}},"required":["type","title"]}
 
 get_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"id":{"type":["integer","string"],"description":"Number or slug"}},"required":["type","id"]}
 
@@ -552,7 +554,7 @@ site_info {}
 
 trash_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"id":{"type":"integer","description":"Number of the entry"}},"required":["type","id"]}
 
-update_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"id":{"type":"integer","description":"Number of the entry"},"version":{"type":"integer","description":"Version from get_entry that the change started from"},"title":{"type":"string","description":"Title"},"content":{"type":"string","description":"Body as HTML: paragraphs, headings from h2, lists, tables, images."},"excerpt":{"type":"string","description":"Short summary"},"slug":{"type":"string","description":"Last part of the address"},"status":{"type":"string","enum":["draft","pending","revise","publish","private"],"description":"Without the right to publish, the entry waits for approval. revise gives it back to its author."},"published_at":{"type":"string","description":"ISO 8601 date; a future one schedules the entry"},"image":{"type":"integer","description":"Number of the featured image from search_media"},"parent":{"type":"integer","description":"Number of the parent page"},"terms":{"type":"object","description":"Numbers of terms by taxonomy, for example {\"category\": [1]}","additionalProperties":{"type":"array","items":{"type":"integer"}}},"fields":{"type":"object","description":"Custom fields by name"}},"required":["type","id","version"]}
+update_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"id":{"type":"integer","description":"Number of the entry"},"version":{"type":"integer","description":"Version from get_entry that the change started from"},"title":{"type":"string","description":"Title"},"content":{"type":"string","description":"Body as HTML: paragraphs, headings from h2, lists, tables, images."},"excerpt":{"type":"string","description":"Short summary"},"slug":{"type":"string","description":"Last part of the address"},"status":{"type":"string","enum":["draft","pending","revise","publish","private"],"description":"Without the right to publish, the entry waits for approval. revise gives it back to its author."},"published_at":{"type":"string","description":"ISO 8601 date; a future one schedules the entry"},"expires_at":{"type":"string","description":"ISO 8601 date when a published entry goes back to a draft"},"image":{"type":"integer","description":"Number of the featured image from search_media"},"parent":{"type":"integer","description":"Number of the parent page"},"terms":{"type":"object","description":"Numbers of terms by taxonomy, for example {\"category\": [1]}","additionalProperties":{"type":"array","items":{"type":"integer"}}},"fields":{"type":"object","description":"Custom fields by name"}},"required":["type","id","version"]}
 
 # GraphQL
 
@@ -615,6 +617,7 @@ type Entry {
   protected: Boolean!
   parent: Int
   published_at: String
+  expires_at: String
   updated_at: String
 
   """Raised by every save."""
@@ -728,6 +731,7 @@ input EntryInput {
   parent: Int
   author: Int
   published_at: String
+  expires_at: String
 
   """
   Version the change started from. A newer one stored in the meantime refuses the change.

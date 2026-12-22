@@ -15,6 +15,8 @@ export interface Post {
   version: number; editor_id: number | null;
   /** The text of the editor, with marks of remarks and suggestions; null when it is the same as `content`. */
   working: string | null;
+  /** When the entry goes off the site by itself. */
+  expires_at: string | null;
 }
 /** The text people work on. `content` is what visitors get. */
 export const workingText = (post: Pick<Post, 'content' | 'working'>): string => post.working ?? post.content;
@@ -110,6 +112,7 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
     published ??= now();
     status = published > now() ? 'future' : 'publish';
   }
+  if (input.expires_at && (status === 'publish' || status === 'future') && input.expires_at <= (published! > now() ? published! : now())) throw new Error('Data wycofania musi być w przyszłości i późniejsza niż publikacja.');
   const code = input.language || previous?.language || mainLanguage();
   if (!siteLanguages().includes(code) && code !== previous?.language) throw new Error('Tego języka nie ma w ustawieniach witryny.');
   if (previous?.translation && code !== previous.language && (await translationOf(previous, code))) throw new Error('Ta treść ma już wersję w tym języku.');
@@ -123,6 +126,7 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
     author_id: input.author_id ?? previous?.author_id ?? actor ?? null, position: input.position ?? previous?.position ?? 0,
     featured_id: input.featured_id === undefined ? (previous?.featured_id ?? null) : input.featured_id,
     comments_open: Number(input.comments_open ?? previous?.comments_open ?? 1), sticky: Number(input.sticky ?? previous?.sticky ?? 0),
+    expires_at: input.expires_at === undefined ? (previous?.expires_at ?? null) : input.expires_at || null,
     password: input.password === undefined ? (previous?.password ?? null) : input.password || null,
     template: input.template === undefined ? (previous?.template ?? null) : input.template || null, updated_at: now(), editor_id: actor ?? null,
   };
@@ -159,7 +163,7 @@ async function validParent(parent: number | null, id?: number): Promise<number |
 const KEEP_REVISIONS = 30;
 /** Types without a history still keep a few versions, because joining two changes needs their common beginning. */
 const KEEP_HIDDEN = 5;
-export const SETTINGS = ['slug', 'status', 'published_at', 'featured_id', 'template', 'password', 'parent_id', 'position', 'comments_open', 'sticky', 'author_id', 'language'] as const;
+export const SETTINGS = ['slug', 'status', 'published_at', 'featured_id', 'template', 'password', 'parent_id', 'position', 'comments_open', 'sticky', 'author_id', 'language', 'expires_at'] as const;
 /** Everything about an entry that a save may change, apart from its text and fields. */
 export async function settingsOf(post: Post): Promise<Record<string, unknown>> {
   const linked = await all('SELECT l.term_id, t.taxonomy FROM {term_links} l JOIN {terms} t ON t.id = l.term_id WHERE l.post_id = ? ORDER BY l.term_id', post.id);
