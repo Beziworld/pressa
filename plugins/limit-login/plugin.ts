@@ -26,7 +26,7 @@ export default {
     api.addAction('user.login_failed', (login, address) => api.records.add('failed', { login: login.slice(0, 60) }, network(address)));
     api.schedule('prune', 'Usuwanie starych prób logowania', () => api.records.prune('failed', new Date(Date.now() - 30 * 864e5).toISOString())).dailyAt('03:30');
     api.addScreen({
-      slug: 'log', label: 'Nieudane logowania', icon: 'shield',
+      slug: 'log', label: 'Nieudane logowania', icon: 'shield', group: 'people',
       actions: { clear: async () => { await api.records.prune('failed', new Date(Date.now() + 1000).toISOString()); return 'Blokady zdjęte, dziennik wyczyszczony.'; } },
       render: async () => {
         const rows = (await api.records.list<{ login: string }>('failed', { perPage: 200 })).map((row) => `<tr><td>${escapeHtml(row.data.login || t('rejestracja'))}</td><td><code>${escapeHtml(row.ref)}</code></td><td class="num">${formatDate(row.created_at, { dateStyle: 'medium', timeStyle: 'medium' })}</td></tr>`).join('');

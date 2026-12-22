@@ -17,9 +17,12 @@ import { registerWidget, removeWidgets, type Widget } from './widgets.ts';
 
 export interface RequestContext { request: Request; url: URL; user: User | null; address: string }
 export interface ScreenContext { url: URL; user: User; params: URLSearchParams }
+export type ScreenGroup = 'content' | 'look' | 'reach' | 'people' | 'extend' | 'system';
 /** A panel screen of a plugin. `render` returns HTML and escapes what it prints. */
 export interface Screen {
   slug: string; label: string; icon?: string; capability?: Capability;
+  /** Part of the menu where people would look for the screen; `extend` when it is left out. */
+  group?: ScreenGroup;
   render: (context: ScreenContext) => string | Promise<string>;
   actions?: Record<string, (form: FormData, context: ScreenContext) => string | void | Promise<string | void>>;
 }

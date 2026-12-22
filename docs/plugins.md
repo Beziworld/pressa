@@ -28,7 +28,7 @@ export default {
 | `doAction`, `applyFilters` | own hooks for other plugins, named `plugin:event` |
 | `addBlock`, `addShortcode`, `addWidget` | elements for content and widget areas |
 | `addType`, `addTaxonomy`, `addPostFields` | content types, taxonomies and extra fields |
-| `addScreen`, `addPostAction` | a panel screen, an operation on the content list |
+| `addScreen`, `addPostAction` | a panel screen, an operation on the content list; `group` of a screen puts it in a part of the menu: `content`, `look`, `reach`, `people`, `extend` (default) or `system` |
 | `addRoute` | an address below `/pressa/<plugin>/` |
 | `addCapability` | a permission that can be given to roles |
 | `addTool` | a tool for AI assistants connected over MCP |
@@ -63,6 +63,8 @@ An action reacts to an event. A filter receives a value and returns it, changed 
 **Actions:** `site.ready`, `post.saved`, `post.published`, `post.trashed`, `post.deleted`, `term.saved`, `term.deleted`, `comment.created`, `comment.status`, `comment.deleted`, `media.added`, `media.deleted`, `menu.saved`, `user.created`, `user.updated`, `user.deleted`, `user.login`, `user.login_failed`, `option.saved`, `plugin.activated`, `plugin.deactivated`, `theme.switched`, `update.installed`, `personal.erase`.
 
 **Filters:** `post.data`, `query.args`, `permalink`, `menu.items`, `block.html`, `upload`, `content`, `title`, `excerpt`, `head`, `body.start`, `footer`, `document.title`, `request`, `template`, `robots`, `cache.page`, `sitemap`, `mail`, `mail.transport`, `login.allowed`, `comment.status`, `personal.export`, `admin.menu`, `admin.head`, `admin.footer`.
+
+In `admin.menu`, look for a group by its `name` (`content`, `look`, `reach`, `people`, `extend`, `system`), which does not change with the language; labels may. A screen of a plugin needs no filter, its `group` is enough.
 
 ## Cached pages
 

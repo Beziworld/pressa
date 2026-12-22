@@ -11,7 +11,7 @@ import { findPlugin } from '@/core/plugins';
 import { roleLabel } from '@/core/roles';
 import { can } from '@/core/users';
 import { icon } from '@/icons';
-import { isCurrent, navigation } from './nav';
+import { FOLDS, isCurrent, isUnfolded, navigation } from './nav';
 import { takeNotice, type Notice } from './page';
 import Texts from './Texts.astro';
 import Picker from './Picker.astro';
@@ -21,6 +21,7 @@ const user = Astro.locals.user!;
 const path = Astro.url.pathname.replace(/\/$/, '');
 const groups = await navigation(user);
 const message = notice ?? takeNotice(Astro);
+const folds = Astro.cookies.get(FOLDS, { decode: (value) => value })?.value ?? '';
 const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)).map((type) => ({ label: type.singular, url: `/admin/content/${type.name}/new`, icon: type.name === 'page' ? 'page' : 'post' })), ...(can(user, 'upload') ? [{ label: t('Plik'), url: '/admin/media', icon: 'image' }] : []), ...(can(user, 'manage_users') ? [{ label: t('Użytkownik'), url: '/admin/users/new', icon: 'user' }] : [])];
 ---
 <!doctype html>
@@ -49,9 +50,8 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
     </header>
     <nav class="sidebar" id="nav" aria-label={t('Panel')}>
       <a class="brand" href="/admin"><img src="/favicon.svg" alt="" />{option('site_title')}</a>
-      {groups.map((group) => (
-        <div class="nav-group">
-          {group.label && <p>{group.label}</p>}
+      {groups.map((group) => {
+        const list = (
           <ul>
             {group.items.map((item) => (
               <li>
@@ -62,8 +62,12 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
               </li>
             ))}
           </ul>
-        </div>
-      ))}
+        );
+        const waiting = group.items.reduce((sum, item) => sum + (item.badge ?? 0), 0);
+        return group.label
+          ? <details class="nav-group" data-nav={group.name ?? group.label} open={isUnfolded(group, path, folds)}><summary>{group.label}{waiting > 0 && <b class="badge">{waiting}</b>}</summary>{list}</details>
+          : <div class="nav-group">{list}</div>;
+      })}
     </nav>
     <main id="main">
       <div class="page-head"><h1>{title}</h1><div class="page-actions"><slot name="actions" /></div></div>
