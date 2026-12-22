@@ -42,51 +42,71 @@ function pairs(a: string[], b: string[]): [number, number][] {
 export type Choice = 'mine' | 'theirs' | 'both';
 export interface Clash { key: string; mine: string; theirs: string }
 export interface Merged<T> { value: T; clashes: Clash[] }
+/** A change of the blocks from `from` up to `to`; equal numbers mean that blocks were added there. */
+interface Hunk { from: number; to: number; blocks: string[] }
+function hunks(o: string[], x: string[]): Hunk[] {
+  const list: Hunk[] = [];
+  let [i, j] = [0, 0];
+  for (const [p, q] of [...pairs(o, x), [o.length, x.length] as [number, number]]) {
+    // Neighbouring blocks changed in place are separate changes as long as none came or went.
+    if (p - i === q - j) for (; i < p; i++, j++) list.push({ from: i, to: i + 1, blocks: [x[j]] });
+    else list.push({ from: i, to: p, blocks: x.slice(j, q) });
+    [i, j] = [p + 1, q + 1];
+  }
+  return list;
+}
+const meet = (a: Hunk, b: Hunk): boolean => (a.from < b.to && b.from < a.to) || (a.from === a.to && b.from === b.to && a.from === b.from);
+
 /**
  * Joins two changes of one text. Blocks changed by one side only are taken from that side; those
  * changed by both are left to a person, whose choices come back in `choices` under the same keys.
+ * A `base` of null means that the common beginning is unknown, so any difference is left to the person.
  */
-export function mergeText(base: string, mine: string, theirs: string, choices: Record<string, Choice> = {}): Merged<string> {
+export function mergeText(base: string | null, mine: string, theirs: string, choices: Record<string, Choice> = {}): Merged<string> {
   if (mine === theirs || theirs === base) return { value: mine, clashes: [] };
   if (mine === base) return { value: theirs, clashes: [] };
-  const [o, a, b] = [base, mine, theirs].map(blocksOf);
-  const [inA, inB] = [new Map(pairs(o, a)), new Map(pairs(o, b))];
-  const parts: string[] = [];
   const clashes: Clash[] = [];
-  let [i, j, k] = [0, 0, 0];
-  while (i < o.length || j < a.length || k < b.length) {
-    if (i < o.length && inA.get(i) === j && inB.get(i) === k) { parts.push(b[k]); i++; j++; k++; continue; }
-    // The next block all three share ends the changed part.
-    let next = i;
-    while (next < o.length && !(inA.has(next) && inB.has(next) && inA.get(next)! >= j && inB.get(next)! >= k)) next++;
-    const [toA, toB] = next < o.length ? [inA.get(next)!, inB.get(next)!] : [a.length, b.length];
-    const settle = (key: string, was: string, own: string, other: string): void => {
-      if (same(own, was) || same(own, other)) return void parts.push(other);
-      if (same(other, was)) return void parts.push(own);
-      const choice = Object.hasOwn(choices, key) ? choices[key] : undefined;
-      if (!choice) clashes.push({ key, mine: own, theirs: other });
-      parts.push(choice === 'theirs' ? other : choice === 'both' ? `${other}${own}` : own);
+  const settle = (key: string, was: string | null, own: string, other: string): string => {
+    if (same(own, other) || (was !== null && same(own, was))) return other;
+    if (was !== null && same(other, was)) return own;
+    const choice = Object.hasOwn(choices, key) ? choices[key] : undefined;
+    if (!choice) clashes.push({ key, mine: own, theirs: other });
+    return choice === 'theirs' ? other : choice === 'both' ? `${other}${own}` : own;
+  };
+  if (base === null) return { value: settle('content:all', null, mine, theirs), clashes };
+  const [o, a, b] = [base, mine, theirs].map(blocksOf);
+  const waiting = [...hunks(o, a).map((hunk) => ({ hunk, own: true })), ...hunks(o, b).map((hunk) => ({ hunk, own: false }))]
+    // Added blocks go before a change of the block they were put in front of.
+    .sort((x, y) => x.hunk.from - y.hunk.from || x.hunk.to - y.hunk.to);
+  const parts: string[] = [];
+  let at = 0;
+  while (waiting.length) {
+    const group = [waiting.shift()!];
+    for (let next; (next = waiting.findIndex((item) => group.some((other) => meet(item.hunk, other.hunk)))) >= 0;) group.push(...waiting.splice(next, 1));
+    const [from, to] = [Math.min(...group.map(({ hunk }) => hunk.from)), Math.max(...group.map(({ hunk }) => hunk.to))];
+    parts.push(...o.slice(at, from));
+    const side = (own: boolean): string => {
+      let [text, place] = ['', from];
+      for (const { hunk } of group.filter((item) => item.own === own).sort((x, y) => x.hunk.from - y.hunk.from || x.hunk.to - y.hunk.to)) { text += o.slice(place, hunk.from).join('') + hunk.blocks.join(''); place = hunk.to; }
+      return text + o.slice(place, to).join('');
     };
-    const size = next - i;
-    // Neighbouring blocks changed by different people are separate changes as long as none came or went.
-    if (size > 1 && toA - j === size && toB - k === size) for (let step = 0; step < size; step++) settle(`content:${i + step}`, o[i + step], a[j + step], b[k + step]);
-    else settle(`content:${i}`, o.slice(i, next).join(''), a.slice(j, toA).join(''), b.slice(k, toB).join(''));
-    [i, j, k] = [next, toA, toB];
+    parts.push(settle(`content:${from}-${to}`, o.slice(from, to).join(''), side(true), side(false)));
+    at = to;
   }
-  return { value: parts.join(''), clashes };
+  return { value: [...parts, ...o.slice(at)].join(''), clashes };
 }
 
-/** Joins two changes of a set of fields. A field changed by both sides in different ways is a clash. */
-export function mergeFields(base: Record<string, unknown>, mine: Record<string, unknown>, theirs: Record<string, unknown>, choices: Record<string, Choice> = {}, prefix = ''): Merged<Record<string, unknown>> {
+/** Joins two changes of a set of fields. A field changed by both sides in different ways is a clash, and so is any difference when `base` is unknown. */
+export function mergeFields(base: Record<string, unknown> | null, mine: Record<string, unknown>, theirs: Record<string, unknown>, choices: Record<string, Choice> = {}, prefix = ''): Merged<Record<string, unknown>> {
   const text = (value: unknown): string => JSON.stringify(value ?? null) ?? 'null';
-  const empty = (value: unknown): boolean => value === undefined || value === null || value === '' || value === false || value === 0 || (Array.isArray(value) && !value.length);
+  const empty = (value: unknown): boolean => value === undefined || value === null || value === '' || value === false || (Array.isArray(value) && !value.length);
   const equal = (a: unknown, b: unknown): boolean => text(a) === text(b) || (empty(a) && empty(b));
   const value: Record<string, unknown> = {};
   const clashes: Clash[] = [];
   for (const name of Object.keys(mine)) {
     const key = `${prefix}${name}`;
-    if (equal(mine[name], theirs[name]) || equal(theirs[name], base[name])) value[name] = mine[name];
-    else if (equal(mine[name], base[name])) value[name] = theirs[name];
+    if (equal(mine[name], theirs[name]) || (base && equal(theirs[name], base[name]))) value[name] = mine[name];
+    else if (base && equal(mine[name], base[name])) value[name] = theirs[name];
     else if (Object.hasOwn(choices, key)) value[name] = choices[key] === 'theirs' ? theirs[name] : mine[name];
     else { value[name] = mine[name]; const show = (item: unknown): string => (typeof item === 'string' ? item : Array.isArray(item) || (item && typeof item === 'object') ? JSON.stringify(item) : String(item ?? '')); clashes.push({ key, mine: show(mine[name]), theirs: show(theirs[name]) }); }
   }

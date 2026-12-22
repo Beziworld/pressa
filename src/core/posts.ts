@@ -172,15 +172,21 @@ export async function restoreRevision(postId: number, revisionId: number, actor:
   return savePost({ title: row.title, content: row.content, excerpt: row.excerpt, meta: json(row.meta, {}) }, postId, actor);
 }
 
+/** Changes the state of an entry as a new version, so a form opened before cannot bring the old state back unnoticed. */
+const move = (post: Post, values: Row): Promise<void> => transaction(async () => {
+  await addRevision(post, contentType(post.type)?.supports.includes('revisions') ? KEEP_REVISIONS : KEEP_HIDDEN);
+  await run('UPDATE {posts} SET version = version + 1 WHERE id = ?', post.id);
+  await update('posts', post.id, { ...values, updated_at: now() });
+});
 export async function trashPost(id: number): Promise<void> {
   const post = await findPost(id);
   if (!post || post.status === 'trash') return;
-  await update('posts', id, { status: 'trash', updated_at: now() });
+  await move(post, { status: 'trash' });
   await doAction('post.trashed', post);
 }
 export async function restorePost(id: number): Promise<void> {
   const post = await findPost(id);
-  if (post?.status === 'trash') await update('posts', id, { status: 'draft', slug: await uniqueSlug(post.slug, post.type, id, post.parent_id, post.language || undefined), updated_at: now() });
+  if (post?.status === 'trash') await move(post, { status: 'draft', slug: await uniqueSlug(post.slug, post.type, id, post.parent_id, post.language || undefined) });
 }
 /** With `trashedBefore` the entry goes only if it is still in the trash since then, so one restored a moment ago stays. */
 export async function deletePost(id: number, trashedBefore?: string): Promise<boolean> {

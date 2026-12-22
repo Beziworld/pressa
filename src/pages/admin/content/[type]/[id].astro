@@ -23,7 +23,7 @@ import { contentType, taxonomies } from '@/core/types';
 import { can, listUsers } from '@/core/users';
 import { parseForm } from '@/core/util';
 import { isReady } from '@/core/ai';
-import { dropDraft, EditConflict, findDraft, placeOf, reconcile } from '@/core/editing';
+import { dropDraft, EditConflict, findDraft, isPlace, placeOf, reconcile, windowKey } from '@/core/editing';
 import type { Choice } from '@/core/merge';
 import { noteItems } from '@/admin/note-items';
 import { listNotes, teamOf } from '@/core/notes';
@@ -84,6 +84,7 @@ async function store(input: Values, status?: Status) {
   if (type!.name === 'post' && allows(user, 'others', type!.name)) data.sticky = input.sticky ? 1 : 0;
   if (allows(user, 'others', type!.name) && Number(input.author_id)) data.author_id = Number(input.author_id);
   for (const item of attached) data.terms![item.name] = item.hierarchical ? [input.terms?.[item.name] ?? []].flat().map(Number) : await termIds(item.name, String(input.terms?.[item.name] ?? '').split(','), data.language);
+  if (post?.status === 'trash') throw new Error('Ta treść jest w koszu. Najpierw ją przywróć.');
   const seen = Number(input.version) || post?.version || 0;
   if (post && seen !== post.version) {
     try { data = await reconcile(data, post, seen, { choices: choicesOf(input), against: Number(input.against) || 0, fields: extra }); } catch (error) { if (error instanceof EditConflict) conflict = error; throw error; }
@@ -95,7 +96,8 @@ async function store(input: Values, status?: Status) {
   }
   const saved = await savePost(data, post?.id, user.id, post?.version);
   stored_version = saved.version;
-  await dropDraft(user, place);
+  const own = String(input.place ?? '');
+  if (isPlace(own) && own.startsWith(`${place}/`)) await dropDraft(user, own);
   return saved;
 }
 const { response, notice, values: sent } = await handle(Astro, {
@@ -118,10 +120,11 @@ if (Astro.request.headers.get('x-requested-with') === 'pressa-editor') {
   return Response.json({ ok: false, text: notice?.text, conflict: conflict && { version: conflict.version, by: conflict.by, at: formatDate(conflict.at, { timeStyle: 'short', dateStyle: 'medium' }), items: conflict.items } }, { status: conflict ? 409 : 422 });
 }
 if (response) return response;
-if (searchParams.get('draft') === 'drop') { await dropDraft(user, place); searchParams.delete('draft'); return Astro.redirect(`${Astro.url.pathname}${Astro.url.search}`); }
+if (searchParams.get('draft') === 'drop') { const old = await findDraft(user, place); if (old) await dropDraft(user, old.place); searchParams.delete('draft'); return Astro.redirect(`${Astro.url.pathname}${Astro.url.search}`); }
 // Work that was not saved comes back as if the form had just been filled in, from the version it started with.
 const draft = sent ? null : await findDraft(user, place);
 const reopened = draft && searchParams.get('draft') === 'open' ? draft : null;
+const own = sent && isPlace(String(sent.place)) ? String(sent.place) : (reopened?.place ?? `${place}/${windowKey()}`);
 const form = new FormData();
 for (const [name, value] of reopened?.form ?? []) form.append(name, value);
 const values: Values | undefined = sent ?? (reopened ? { ...parseForm(form), version: reopened.version } : undefined);
@@ -163,8 +166,9 @@ const visual = type.supports.includes('editor');
     <title>{shown.title || t('{singular}: nowa pozycja', { singular: type.singular })} - {option('site_title')}</title>
   </head>
   <body>
-    <form method="post" class="ed" data-guard data-type={type.name} data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} data-place={place} data-draft={draft && !reopened ? draft.updated_at : undefined} data-draft-date={draft && formatDate(draft.updated_at, { dateStyle: 'medium', timeStyle: 'short' })} data-reopened={reopened ? '' : undefined} style={`--theme-accent:${accent}`}>
+    <form method="post" class="ed" data-guard data-type={type.name} data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} data-place={own} data-draft={draft && !reopened ? draft.updated_at : undefined} data-draft-date={draft && formatDate(draft.updated_at, { dateStyle: 'medium', timeStyle: 'short' })} data-reopened={reopened ? '' : undefined} style={`--theme-accent:${accent}`}>
       <button name="_action" value="save" tabindex="-1" aria-hidden="true" hidden></button>
+      <input type="hidden" name="place" value={own} />
       <input type="hidden" name="version" value={values?.version ?? post?.version ?? 0} />
       <header class="ed-top">
         <a class="ed-home" href={`/admin/content/${type.name}`} aria-label={t('Wróć do listy: {label}', { label: type.label })} set:html={icon('back', 20)} />
@@ -202,7 +206,7 @@ const visual = type.supports.includes('editor');
         <div id="tab-entry">
           {isMultilingual() && <details class="ed-section" open><summary>{t('Język')}</summary><div class="fields">
             {post
-              ? <div><label class="label" for="language">{t('Język tej treści')}</label><select id="language" name="language">{siteLanguages().map((item) => <option value={item} selected={item === code}>{LANGUAGES[item]}</option>)}</select></div>
+              ? <div><label class="label" for="language">{t('Język tej treści')}</label><select id="language" name="language">{siteLanguages().map((item) => <option value={item} selected={item === (values?.language ?? code)}>{LANGUAGES[item]}</option>)}</select></div>
               : source ? <p>{t('Język')}: <b>{LANGUAGES[code]}</b>. {t('Źródło tłumaczenia:')} <a href={`/admin/content/${type.name}/${source.id}`}>{source.title}</a>. {t('Skopiowaliśmy oryginał, zastąp go tłumaczeniem.')}</p>
                 : <nav class="tabs" aria-label={t('Język nowej treści')}>{siteLanguages().map((item) => <a href={`?language=${item}`} aria-current={item === code ? 'page' : undefined}>{LANGUAGES[item]}</a>)}</nav>}
             {post && <ul class="plain-list">{siteLanguages().filter((item) => item !== code).map((item) => { const version = versions.find((other) => other.language === item); return <li><span>{LANGUAGES[item]}</span>{version ? <a href={`/admin/content/${type.name}/${version.id}`} aria-label={t('Edytuj: {value}', { value: LANGUAGES[item] })}>{t('Edytuj')}</a> : <a href={`/admin/content/${type.name}/new?from=${post.id}&language=${item}`} aria-label={t('Dodaj tłumaczenie: {value}', { value: LANGUAGES[item] })}>{t('Dodaj tłumaczenie')}</a>}</li>; })}</ul>}

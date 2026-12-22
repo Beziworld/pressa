@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { all, get, json, now, run, upsert, type Row } from './db.ts';
 import type { Field } from './fields.ts';
 import { LANGUAGES, t } from './i18n.ts';
@@ -24,7 +25,7 @@ function nameOf(key: string, fields: Field[]): string {
 async function describe(key: string, value: unknown, fields: Field[]): Promise<string> {
   const field = key.startsWith('fields.') ? fields.find((item) => item.name === key.slice(7)) : undefined;
   if (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length)) return t('(puste)');
-  if (field?.type === 'secret') return '••••••';
+  if (field?.type === 'secret' || sealed(value)) return '••••••';
   if (key.startsWith('terms.')) { const list = (value as number[]).map(Number); return (await all(`SELECT name FROM {terms} WHERE id IN (${list.map(() => '?').join(', ')}) ORDER BY name`, ...list)).map((row) => row.name).join(', '); }
   if (key === 'status') return STATUS[value as Status] ?? String(value);
   if (key === 'published_at') return formatDate(String(value), { dateStyle: 'medium', timeStyle: 'short' });
@@ -34,12 +35,15 @@ async function describe(key: string, value: unknown, fields: Field[]): Promise<s
   if (key === 'featured_id' || field?.type === 'image' || field?.type === 'file') { const file = await findMedia(Number(value)); return file ? file.title || file.name : String(value); }
   if (key === 'comments_open' || key === 'sticky' || typeof value === 'boolean') return value ? t('tak') : t('nie');
   if (field?.type === 'wysiwyg') return plain(String(value));
-  return typeof value === 'object' ? words(value, field?.fields ?? []) : String(value);
+  return typeof value === 'object' ? words(value, field?.fields ?? field?.layouts?.flatMap((layout) => layout.fields) ?? []) : String(value);
 }
+/** Encrypted values stay hidden also when the field that held them is gone or has changed its type. */
+const sealed = (value: unknown): boolean => typeof value === 'string' && value.startsWith('enc:');
 /** Text of a value made of many parts, without the secrets among them. */
 function words(value: unknown, fields: Field[]): string {
+  if (sealed(value)) return '';
   if (Array.isArray(value)) return value.map((item) => words(item, fields)).filter(Boolean).join('; ');
-  if (value && typeof value === 'object') return Object.entries(value).filter(([name]) => !name.startsWith('_')).map(([name, item]) => { const field = fields.find((entry) => entry.name === name); return field?.type === 'secret' ? '' : words(item, field?.fields ?? []); }).filter(Boolean).join(', ');
+  if (value && typeof value === 'object') return Object.entries(value).filter(([name]) => !name.startsWith('_')).map(([name, item]) => { const field = fields.find((entry) => entry.name === name); return field?.type === 'secret' || sealed(item) ? '' : words(item, field?.fields ?? field?.layouts?.flatMap((layout) => layout.fields) ?? []); }).filter(Boolean).join(', ');
   return typeof value === 'string' ? plain(value) : value === null || value === undefined || value === false ? '' : String(value);
 }
 
@@ -70,9 +74,9 @@ export async function reconcile(data: PostInput, post: Post, seen: number, { cho
   if (own.published_at && stored.published_at && own.published_at.slice(0, 16) === stored.published_at.slice(0, 16)) own.published_at = stored.published_at;
   if (own.slug === '' && own.title === old.title) own.slug = old.slug;
   for (const side of [own, old, stored]) if (side.status === 'future') side.status = 'publish';
-  const settings = mergeFields(old, own, stored, chosen);
-  const values = mergeFields(row ? json<Row>(row.meta, {}) : {}, data.meta ?? {}, await meta(post.id), chosen, 'fields.');
-  const text = data.content === undefined ? null : mergeText(row?.content ?? '', localLinks(cleanHtml(data.content), siteAddress()), post.content, chosen);
+  const settings = mergeFields(row ? old : null, own, stored, chosen);
+  const values = mergeFields(row ? json<Row>(row.meta, {}) : null, data.meta ?? {}, await meta(post.id), chosen, 'fields.');
+  const text = data.content === undefined ? null : mergeText(row ? row.content : null, localLinks(cleanHtml(data.content), siteAddress()), post.content, chosen);
   const clashes: Clash[] = [...settings.clashes, ...values.clashes, ...(text?.clashes ?? [])];
   if (clashes.length) {
     const raw = (side: 'own' | 'stored', key: string, value: string): unknown => (key.startsWith('fields.') ? (side === 'own' ? data.meta?.[key.slice(7)] : storedMeta[key.slice(7)]) : key.startsWith('content:') ? value : (side === 'own' ? own : stored)[key]);
@@ -122,21 +126,22 @@ const prefixed = (values: Row): Row => Object.fromEntries(Object.entries(values)
 /** Work of one person that has not been saved yet. Nobody else sees it. */
 export interface Draft { id: number; place: string; post_id: number | null; version: number; updated_at: string; form: [string, string][] }
 const LARGEST = 5_000_000;
+/** Where unsaved work belongs. A key of each window follows it, so two windows never replace each other's work. */
 export const placeOf = (type: string, post: Post | undefined, source: number, language: string): string => `${type}/${post?.id ?? `new-${source}-${language}`}`;
-export const isPlace = (place: string): boolean => /^[\w-]{1,60}\/(\d+|new-\d+-[a-z-]{2,12})$/i.test(place) && !!contentType(place.split('/')[0]);
+export const windowKey = (): string => randomUUID().replace(/-/g, '').slice(0, 10);
+export const isPlace = (place: string): boolean => /^[\w-]{1,60}\/(\d+|new-\d+-[a-z-]{2,12})\/[a-f0-9]{10}$/i.test(place) && !!contentType(place.split('/')[0]);
 export async function keepDraft(user: User, place: string, post: Post | undefined, version: number, form: unknown): Promise<string> {
   if (!Array.isArray(form) || !form.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every((part) => typeof part === 'string'))) throw new Error('Nieprawidłowe dane.');
   // The password of an entry is not copied; after a return to the draft the stored one stays.
-  const data = JSON.stringify(form.filter(([name]) => !['password', 'version', 'choices', 'against'].includes(name) && !name.startsWith('_')));
+  const data = JSON.stringify(form.filter(([name]) => !['password', 'version', 'choices', 'against', 'place'].includes(name) && !name.startsWith('_')));
   if (data.length > LARGEST) throw new Error('Treść jest za duża, żeby zapisać kopię roboczą.');
   const updated_at = now();
   await upsert('drafts', ['user_id', 'place'], { user_id: user.id, place, post_id: post?.id ?? null, version, data, updated_at });
   return updated_at;
 }
-export async function findDraft(user: User, place: string): Promise<Draft | null> {
-  const row = await get('SELECT * FROM {drafts} WHERE user_id = ? AND place = ?', user.id, place);
-  return row ? { id: row.id, place, post_id: row.post_id, version: row.version, updated_at: row.updated_at, form: json(row.data, []) } : null;
-}
+const hydrate = (row: Row | undefined): Draft | null => (row ? { id: row.id, place: row.place, post_id: row.post_id, version: row.version, updated_at: row.updated_at, form: json(row.data, []) } : null);
+/** The newest unsaved work of a person in a place, from any window. */
+export const findDraft = async (user: User, place: string): Promise<Draft | null> => hydrate(await get('SELECT * FROM {drafts} WHERE user_id = ? AND SUBSTR(place, 1, ?) = ? ORDER BY updated_at DESC, id DESC LIMIT 1', user.id, place.length + 1, `${place}/`));
 export const dropDraft = async (user: User, place: string): Promise<void> => { await run('DELETE FROM {drafts} WHERE user_id = ? AND place = ?', user.id, place); };
 /** Removes drafts nobody came back to for 90 days and signs of presence that no longer mean anything. */
 export async function pruneEditing(): Promise<number> {

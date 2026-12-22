@@ -389,6 +389,8 @@ if (desk) {
         const choices = await askAbout(result.conflict);
         if (!choices) { dirty = true; return toast(t('Nie zapisano. Twoje zmiany są nadal w edytorze.')); }
         Object.assign(answers, { version: result.conflict.version, choices });
+        // The answers fit the text they were given for, so it stays as it is until they are stored.
+        desk.inert = true;
       }
       if (!result.ok) { dirty = true; return toast(result.text); }
       clearTimeout(timer);
@@ -403,7 +405,9 @@ if (desk) {
         // The entry exists now, so the next save has to go to it.
         const id = result.url!.split('/').pop()!;
         history.replaceState(null, '', at(result.url!));
-        Object.assign(desk.dataset, { entry: id, place: `${desk.dataset.type}/${id}` });
+        const place = `${desk.dataset.type}/${id}/${desk.dataset.place!.split('/')[2]}`;
+        Object.assign(desk.dataset, { entry: id, place });
+        $<HTMLInputElement>('[name=place]', desk)!.value = place;
       }
       const status = $<HTMLSelectElement>('#status', desk);
       if (action === 'publish' && status) status.value = 'publish';
@@ -417,6 +421,7 @@ if (desk) {
       dirty = true;
       toast(t('Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.'));
     } finally {
+      desk.inert = false;
       visible.classList.remove('busy');
       together.resume(dirty);
     }
