@@ -18,8 +18,8 @@ import Modes from './Modes.astro';
 import Texts from './Texts.astro';
 import Picker from './Picker.astro';
 /** `intro` says in a sentence what the screen is for; `back` replaces the way back found in the menu. */
-interface Props { title: string; notice?: Notice | null; wide?: boolean; intro?: string; back?: { label: string; url: string } }
-const { title, notice = null, wide, intro } = Astro.props;
+interface Props { title: string; notice?: Notice | null; intro?: string; back?: { label: string; url: string } }
+const { title, notice = null, intro } = Astro.props;
 const user = Astro.locals.user!;
 const path = Astro.url.pathname.replace(/\/$/, '');
 const groups = await navigation(user);
@@ -76,7 +76,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
           : <div class="nav-group">{list}</div>;
       })}
     </nav>
-    <main id="main" class:list={{ 'is-wide': wide }}>
+    <main id="main">
       <div class="page-head"><div>{back && <a class="trail" href={back.url}><Fragment set:html={icon('back', 15)} />{back.label}</a>}<h1>{title}</h1>{intro && <p class="page-intro">{intro}</p>}</div><div class="page-actions"><slot name="actions" /></div></div>
       {message && <p class:list={['notice', message.ok ? 'ok' : 'error']} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
       {noticesFor(user).map((item) => <form method="post" action="/admin/api/notice" class={`notice from-plugin ${item.type}`} role="status"><input type="hidden" name="plugin" value={item.plugin} /><span><b>{t(findPlugin(item.plugin)?.name ?? item.plugin)}:</b> {item.text} {item.url && <a href={item.url}>{item.label}</a>}</span><button class="plain icon-only" aria-label={t('Zamknij komunikat: {name}', { name: t(findPlugin(item.plugin)?.name ?? item.plugin) })} set:html={icon('close', 16)} /></form>)}

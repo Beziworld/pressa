@@ -111,8 +111,7 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; backg
 .drop > div p b { display: block; color: var(--text); font-size: var(--body); }
 .drop > div form { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 .avatar { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
-.shell > main { grid-area: main; min-width: 0; padding: 26px max(28px, (100% - 1360px) / 2) 72px; }
-.shell > main.is-wide { padding-inline: 28px; }
+.shell > main { grid-area: main; min-width: 0; padding: 26px 28px 72px; }
 /* Blocks of a screen keep one distance, also those printed by plugins with margins of their own */
 .shell > main > * + * { margin-top: var(--gap); }
 .shell > main > .page-head + * { margin-top: 0; }
@@ -255,7 +254,7 @@ form.panel[data-guard] > .form-foot { margin: 20px -22px -20px; padding: 14px 22
 .label i { color: var(--bad); font-style: normal; }
 .field > small, .fields > div > small { display: block; margin-top: 6px; }
 .fields.rows { gap: 0; }
-.fields.rows > * { display: grid; grid-template-columns: minmax(180px, 280px) minmax(0, 640px); gap: 4px 40px; padding: 17px 0; border-top: 1px solid var(--line); }
+.fields.rows > * { display: grid; grid-template-columns: minmax(180px, 280px) minmax(0, 1fr); gap: 4px 40px; padding: 17px 0; border-top: 1px solid var(--line); }
 .fields.rows > :first-child { padding-top: 0; border-top: 0; }
 .fields.rows > :last-child { padding-bottom: 0; }
 .fields.rows > * > * { grid-column: 2; }
@@ -616,7 +615,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration-line: line
   .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 41; width: min(290px, 84vw); visibility: hidden; translate: -100%; box-shadow: var(--lift); transition: translate 0.18s ease-out, visibility 0.18s; }
   .nav-open .sidebar { visibility: visible; translate: 0; }
   .nav-open::before { position: fixed; inset: 0; z-index: 40; background: light-dark(rgb(21 26 40 / 0.4), rgb(4 6 10 / 0.6)); content: ''; }
-  .shell > main, .shell > main.is-wide { padding: 20px 14px 60px; }
+  .shell > main { padding: 20px 14px 60px; }
   .customizer, .library, .sections, .fields.rows > * { grid-template-columns: minmax(0, 1fr); }
   .customizer form { max-height: none; }
   .preview { height: 80vh; }

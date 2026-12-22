@@ -24,7 +24,7 @@ if (response) return response;
 const values = themeOptions(undefined, theme);
 await setOption(`customize_${user!.id}`, values);
 ---
-<Layout title={t('Dostosuj: {name}', { name: theme.name })} notice={notice} wide back={{ label: t('Motywy'), url: '/admin/themes' }}>
+<Layout title={t('Dostosuj: {name}', { name: theme.name })} notice={notice} back={{ label: t('Motywy'), url: '/admin/themes' }}>
   <div slot="actions" class="segments" role="group" aria-label={t('Szerokość podglądu')}><button type="button" data-width="100%" aria-pressed="true">{t('Komputer')}</button><button type="button" data-width="820px" aria-pressed="false">{t('Tablet')}</button><button type="button" data-width="390px" aria-pressed="false">{t('Telefon')}</button></div>
   <div class="customizer">
     <form method="post" class="panel" data-customize data-guard>
