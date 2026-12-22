@@ -6,7 +6,8 @@ import { option } from './options.ts';
 const COMMON = new Set('password passwort haslo hasło qwerty qwertyuiop qwertz azerty zaq12wsx 1qaz2wsx qazwsx abc abcd abcdef admin administrator letmein welcome witaj monkey dragon master login user test start iloveyou kocham kochanie sunshine princess football baseball superman batman polska misiek bartek marcin karolina mateusz natalia monika kasia pressa wordpress'.split(' '));
 const ROWS = ['abcdefghijklmnopqrstuvwxyz', '01234567890123456789', 'qwertyuiopasdfghjklzxcvbnm', 'qwertzuiopasdfghjklyxcvbnm'];
 const plain = (text: string): string => text.toLowerCase().replaceAll('0', 'o').replaceAll('1', 'i').replaceAll('3', 'e').replaceAll('4', 'a').replaceAll('@', 'a').replaceAll('$', 's').replaceAll('5', 's');
-const letters = (text: string): string => text.replace(/[^\p{L}]/gu, '');
+/** The word a password is built on, without what people add in front of it and behind it. */
+const cores = (low: string): string[] => [low.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, ''), low.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''), plain(low.replace(/^[^\p{L}@$]+|[^\p{L}]+$/gu, ''))];
 
 /** What is wrong with a password, found without asking anybody. `about` are words others know, such as the login. */
 export function weakness(password: string, about: string[] = []): string | null {
@@ -14,11 +15,13 @@ export function weakness(password: string, about: string[] = []): string | null 
   const low = password.toLowerCase();
   const back = [...low].reverse().join('');
   if (new Set(low).size < 4 || ROWS.some((row) => row.includes(low) || row.includes(back))) return t('To hasło jest zbyt łatwe do odgadnięcia. Użyj kilku niepowiązanych słów albo menedżera haseł.');
-  // Long passwords stay strong also with a common word inside.
-  if (password.length < 16 && [letters(low), letters(plain(low.replace(/^[^\p{L}@$]+|[^\p{L}]+$/gu, '')))].some((word) => COMMON.has(word))) return t('To hasło jest zbyt łatwe do odgadnięcia. Użyj kilku niepowiązanych słów albo menedżera haseł.');
+  // The whole word counts, never a part of a longer one. With enough added to it the password is strong again.
+  if (cores(low).some((word) => COMMON.has(word) && low.length - word.length < 12)) return t('To hasło jest zbyt łatwe do odgadnięcia. Użyj kilku niepowiązanych słów albo menedżera haseł.');
   for (const word of about.map((item) => item.toLowerCase().trim()).filter((item) => item.length >= 4)) if (low.includes(word) && password.length - word.length < 8) return t('Hasło nie może być oparte na loginie, imieniu ani adresie e-mail.');
   return null;
 }
+/** Words about an account that others may know. */
+export const knownOf = (user: { login: string; email: string; name: string }): string[] => [user.login, user.email, user.email.split('@')[0], user.name, ...user.name.split(/\s+/)];
 /**
  * How many times a password was seen in known leaks. Only five characters of its fingerprint leave
  * the server, shared by hundreds of other passwords; the comparison happens here. Null when the

@@ -4,7 +4,7 @@ import Gate from '@/admin/Gate.astro';
 import { cookieOptions, handle, signIn, takeNotice } from '@/admin/page';
 import { record } from '@/core/activity';
 import { applyFilters, doAction } from '@/core/hooks';
-import { deviceCookie, deviceMark, isKnownDevice, isUsualPlace, tellOfDevice } from '@/core/door';
+import { bare, deviceCookie, deviceMark, isKnownDevice, tellOfDevice } from '@/core/door';
 import { option } from '@/core/options';
 import { checkCode, endChallenge, findChallenge, startChallenge } from '@/core/two-factor';
 import { authenticate, endSession, inTurn, type User } from '@/core/users';
@@ -55,11 +55,11 @@ async function cancel(token?: string): Promise<void> {
   Astro.cookies.delete(PENDING, { path: '/' });
 }
 async function enter(user: User, remember: boolean) {
-  const known = isKnownDevice(user, Astro.cookies.get(deviceCookie(user))?.value) || !option('device_alerts') || (await isUsualPlace(user, Astro.locals.address));
+  const known = isKnownDevice(user, Astro.cookies.get(deviceCookie(user))?.value) || !option('device_alerts');
   await signIn(Astro, user.id, remember);
   Astro.cookies.set(deviceCookie(user), deviceMark(user), { ...cookieOptions(Astro), path: '/admin', maxAge: 365 * 86400 });
   // The sign-in does not wait for the mail server.
-  if (!known) void tellOfDevice(user, Astro.locals.address, Astro.request.headers.get('user-agent') ?? '').catch((error) => console.error('[mail]', error));
+  if (!known) void tellOfDevice(user, bare(Astro.locals.address), Astro.request.headers.get('user-agent') ?? '').catch((error) => console.error('[mail]', error));
   await record(user, 'Zalogowano.', '/admin/login', Astro.locals.address);
   await doAction('user.login', user, Astro.locals.address);
   return { to: target };

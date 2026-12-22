@@ -1,5 +1,5 @@
 ---
-import { isListed, wrongAddresses } from '@/core/door';
+import { bare, isListed, wrongAddresses } from '@/core/door';
 import { contentTypes, PATTERN } from '@/core/types';
 import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
@@ -46,7 +46,7 @@ const sections: Record<string, { title: string; fields: Field[] }> = {
     { name: 'activity_days', label: t('Przechowuj dziennik zdarzeń (dni)'), type: 'number', min: 1, max: 3650, default: 90, help: t('Zapisujemy w nim, kto i skąd zmieniał coś w panelu.') },
     { name: 'device_alerts', label: t('Powiadamiaj właściciela konta o logowaniu z nowego urządzenia'), type: 'toggle' },
     { name: 'leak_check', label: t('Sprawdzaj nowe hasła w bazie wycieków'), type: 'toggle', help: t('Pytamy serwis Have I Been Pwned. Dostaje tylko pięć znaków skrótu hasła, wspólnych dla setek innych, więc nie pozna samego hasła.') },
-    { name: 'panel_addresses', label: t('Wpuszczaj do panelu tylko z tych adresów IP'), type: 'textarea', placeholder: '203.0.113.7\n198.51.100.0/24', help: t('Każdy w osobnym wierszu, także zakresy. Puste: z każdego. Twój obecny adres: {address}.', { address: Astro.locals.address }) },
+    { name: 'panel_addresses', label: t('Wpuszczaj do panelu tylko z tych adresów IP'), type: 'textarea', placeholder: '203.0.113.7\n198.51.100.0/24', help: t('Każdy w osobnym wierszu, także zakresy. Puste: z każdego. Twój obecny adres: {address}.', { address: bare(Astro.locals.address) }) },
   ] },
   reading: { title: t('Czytanie'), fields: [
     { name: 'front_page', label: t('Strona główna'), type: 'post', postType: 'page', help: t('Puste: na stronie głównej są najnowsze wpisy.') }, { name: 'posts_page', label: t('Strona z wpisami'), type: 'post', postType: 'page', help: t('Potrzebna, gdy strona główna jest stroną.') },
@@ -113,7 +113,7 @@ const { response, notice, values } = await handle(Astro, {
     if (typeof data.panel_addresses === 'string') {
       const wrong = wrongAddresses(data.panel_addresses);
       if (wrong.length) throw new Error(t('To nie są adresy IP: {list}.', { list: wrong.join(', ') }));
-      if (!isListed(Astro.locals.address, data.panel_addresses)) throw new Error(t('Na liście nie ma Twojego adresu {address}, więc zapis zamknąłby Ci drogę do panelu.', { address: Astro.locals.address }));
+      if (!isListed(Astro.locals.address, data.panel_addresses)) throw new Error(t('Na liście nie ma Twojego adresu {address}, więc zapis zamknąłby Ci drogę do panelu.', { address: bare(Astro.locals.address) }));
     }
     Object.assign(data, await checkSettings(data));
     for (const [name, value] of Object.entries(data)) await setOption(name, value);

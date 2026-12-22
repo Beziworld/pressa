@@ -37,11 +37,11 @@ export async function listMedia({ search = '', kind = '', folder, trashed = fals
 
 export async function storeFile(original: string, content: Buffer, userId: number | null, extra: { alt?: string; title?: string; caption?: string; source_url?: string; folder_id?: number | null } = {}): Promise<Media> {
   const { name, bytes: given } = await applyFilters('upload', { name: original, bytes: content });
-  const bytes = option('strip_place') && /\.(jpe?g|png|webp|avif)$/i.test(name) ? withoutPlace(given) : given;
   const extension = path.extname(name).slice(1).toLowerCase();
   const mime = MIME[extension];
   if (!mime) throw new Error(t('Pliki .{value} są niedozwolone.', { value: extension || '?' }));
-  if (bytes.length > option('upload_max_mb') * 1024 * 1024) throw new Error(t('Plik przekracza {value} MB.', { value: option('upload_max_mb') }));
+  if (given.length > option('upload_max_mb') * 1024 * 1024) throw new Error(t('Plik przekracza {value} MB.', { value: option('upload_max_mb') }));
+  const bytes = mime.startsWith('image/') && option('strip_place') ? withoutPlace(given) : given;
   let width: number | null = null;
   let height: number | null = null;
   if (mime.startsWith('image/')) {

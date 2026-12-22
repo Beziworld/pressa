@@ -59,7 +59,7 @@ async function connected() {
 async function account(login: string | undefined) {
   if (!login) throw new Problem('Podaj login konta.');
   const db = await connected();
-  const row = await db.get<{ id: number; login: string }>('SELECT id, login FROM {users} WHERE login = ? OR email = ?', login, login);
+  const row = await db.get<{ id: number; login: string; email: string; name: string }>('SELECT id, login, email, name FROM {users} WHERE login = ? OR email = ?', login, login);
   if (!row) throw new Problem(`Nie ma konta „${login}”.`);
   return { db, user: row };
 }
@@ -135,9 +135,9 @@ const commands: Record<string, Command> = {
     run: async ([login], flags) => {
       const { db, user } = await account(login);
       const { hashPassword } = await import('../src/core/users.ts');
-      const { passwordFault } = await import('../src/core/passwords.ts');
+      const { knownOf, passwordFault } = await import('../src/core/passwords.ts');
       const password = newPassword(flags);
-      const problem = await passwordFault(password, []);
+      const problem = await passwordFault(password, knownOf(user));
       if (problem) throw new Problem(problem);
       await db.run('UPDATE {users} SET password = ? WHERE id = ?', await hashPassword(password), user.id);
       await db.run('DELETE FROM {sessions} WHERE user_id = ?', user.id);
