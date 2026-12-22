@@ -1,3 +1,4 @@
+import { parseDocument } from 'htmlparser2';
 import { FRAME_HOSTS } from './embed.ts';
 import sanitizeHtml from 'sanitize-html';
 
@@ -23,7 +24,7 @@ export const cleanHtml = (html: string): string =>
   sanitizeHtml(html, {
     allowedTags: [...sanitizeHtml.defaults.allowedTags, 'img', 'figure', 'figcaption', 'iframe', 'video', 'audio', 'source', 'h1', 'h2', 'del', 'ins', 'details', 'summary', 'picture'],
     allowedAttributes: {
-      '*': ['class', 'id', 'title', 'lang', 'dir', 'aria-label'],
+      '*': ['class', 'id', 'title', 'lang', 'dir', 'aria-label', 'data-suggest', 'data-by', 'data-at'],
       div: ['data-block', 'data-attrs'], span: ['data-note'],
       a: ['href', 'name', 'target', 'rel', 'download'],
       img: ['src', 'srcset', 'sizes', 'alt', 'width', 'height', 'loading', 'decoding'],
@@ -102,4 +103,30 @@ export function withoutNotes(html: string): string {
     open.push(bare);
     return bare ? '' : others.length === attributes.length ? tag : `<span ${others.join(' ')}>`;
   });
+}
+
+/**
+ * The text as it is without suggestions nobody has accepted: added words and blocks are left out,
+ * removed ones stay, and marks of remarks go. Everything visitors, feeds and searches get is made of it.
+ */
+export function forVisitors(html: string): string {
+  const text = withoutNotes(html);
+  if (!text.includes('data-suggest')) return text;
+  const cuts: [number, number, string][] = [];
+  const walk = (nodes: ReturnType<typeof parseDocument>['children']): void => {
+    for (const node of nodes) {
+      if (!('attribs' in node)) continue;
+      const [from, to] = [node.startIndex!, node.endIndex! + 1];
+      const state = node.attribs['data-suggest']?.split(':')[0];
+      if (state === 'added') { cuts.push([from, to, '']); continue; }
+      if (state !== undefined) {
+        const open = text.indexOf('>', from) + 1;
+        if (node.name === 'del') { cuts.push([from, open, '']); if (text.slice(0, to).endsWith('</del>')) cuts.push([to - 6, to, '']); }
+        else cuts.push([from, open, text.slice(from, open).replace(/\sdata-(?:suggest|by|at)="[^"]*"/g, '')]);
+      }
+      walk(node.children);
+    }
+  };
+  walk(parseDocument(text, { withStartIndices: true, withEndIndices: true }).children);
+  return cuts.sort((a, b) => b[0] - a[0]).reduce((result, [from, to, put]) => result.slice(0, from) + put + result.slice(to), text);
 }

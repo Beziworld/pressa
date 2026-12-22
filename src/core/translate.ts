@@ -1,4 +1,3 @@
-import { withoutNotes } from './util.ts';
 import { translate } from './ai.ts';
 import { entryFields } from './entry-fields.ts';
 import { mainLanguage, siteLanguages, SOURCE } from './i18n.ts';
@@ -24,7 +23,7 @@ export async function translateEntry(post: Post, code: string, user: User): Prom
 async function makeVersion(post: Post, from: string, code: string, user: User): Promise<{ post: Post; kept: number }> {
   const list = new Collector();
   const title = list.plain(post.title);
-  const content = list.html(withoutNotes(post.content));
+  const content = list.html(post.content);
   const excerpt = list.plain(post.excerpt);
   const values = Object.fromEntries(Object.entries(await meta(post.id)).filter(([name]) => !name.startsWith('_')));
   const fields = list.fields(await entryFields(post.type, post.id, post.template ?? ''), values);

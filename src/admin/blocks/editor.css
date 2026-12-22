@@ -161,3 +161,13 @@
 .ed-remark textarea { width: 100%; }
 .ed-remark .note-quote { display: none; }
 .note-quote { display: block; width: 100%; min-height: 0; margin-bottom: 6px; padding: 2px 0 2px 10px; overflow: hidden; border: 0; border-left: 3px solid var(--warn); border-radius: 0; color: var(--muted); font-weight: 400; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Changes that wait for a decision */
+.suggest-switch { gap: 6px; min-height: 32px; padding: 0 10px; font-size: 13.5px; }
+.suggest-switch[aria-pressed="true"] { border-color: var(--good); background: var(--good-soft); color: var(--good); }
+#blocks ins[data-suggest] { background: color-mix(in srgb, #0b6644 14%, transparent); color: inherit; text-decoration: underline 2px #0b6644; text-underline-offset: 3px; cursor: pointer; }
+#blocks del[data-suggest] { background: color-mix(in srgb, #b3261e 12%, transparent); color: inherit; text-decoration: line-through 2px #b3261e; cursor: pointer; }
+#blocks .suggest-block { border-radius: 4px; outline: 2px solid; outline-offset: 4px; cursor: pointer; }
+#blocks .suggest-block.is-added { outline-color: #0b6644; }
+#blocks .suggest-block.is-removed { outline: 2px dashed #b3261e; opacity: 0.6; }
+@media (max-width: 1000px) { .suggest-switch { width: 36px; padding: 0; overflow: hidden; font-size: 0; } }

@@ -3,7 +3,7 @@ import { applyFilters, doAction } from './hooks.ts';
 import { labels, baseSlug, homePath, language, localPath, mainLanguage, RESERVED_PARTS, siteLanguage, siteLanguages, t } from './i18n.ts';
 import { option, siteAddress } from './options.ts';
 import { contentType, contentTypes, taxonomies, taxonomy } from './types.ts';
-import { cleanHtml, localLinks, plain, slugify, trimWords } from './util.ts';
+import { cleanHtml, forVisitors, localLinks, plain, slugify, trimWords } from './util.ts';
 
 export type Status = 'draft' | 'pending' | 'revise' | 'publish' | 'future' | 'private' | 'trash';
 export const STATUS: Record<Status, string> = labels({ publish: 'Opublikowany', future: 'Zaplanowany', draft: 'Szkic', pending: 'Do przeglądu', revise: 'Do poprawy', private: 'Prywatny', trash: 'W koszu' });
@@ -13,7 +13,11 @@ export interface Post {
   published_at: string | null; created_at: string; updated_at: string; language: string; translation: number | null; uuid: string;
   /** Raised by every save. */
   version: number; editor_id: number | null;
+  /** The text of the editor, with marks of remarks and suggestions; null when it is the same as `content`. */
+  working: string | null;
 }
+/** The text people work on. `content` is what visitors get. */
+export const workingText = (post: Pick<Post, 'content' | 'working'>): string => post.working ?? post.content;
 export interface Term { id: number; taxonomy: string; name: string; slug: string; description: string; parent_id: number | null; language: string; translation: number | null; uuid: string; seo: string | null; posts?: number }
 
 export const findPost = async (id: number | null | undefined): Promise<Post | undefined> => (id ? get<Post>('SELECT * FROM {posts} WHERE id = ?', id) : undefined);
@@ -72,7 +76,7 @@ export async function uniqueSlug(wanted: string, type: string, id = 0, parent: n
 }
 
 /** `translates` is the entry whose language version is being created. */
-export interface PostInput extends Partial<Omit<Post, 'id' | 'uuid' | 'created_at' | 'updated_at' | 'translation' | 'version' | 'editor_id'>> { translates?: number; meta?: Record<string, unknown>; terms?: Record<string, number[]> }
+export interface PostInput extends Partial<Omit<Post, 'id' | 'uuid' | 'created_at' | 'updated_at' | 'translation' | 'version' | 'editor_id' | 'working'>> { translates?: number; meta?: Record<string, unknown>; terms?: Record<string, number[]> }
 
 /** Somebody saved the entry after the version this change started from. */
 export class StaleVersion extends Error {
@@ -110,9 +114,12 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
   if (!siteLanguages().includes(code) && code !== previous?.language) throw new Error('Tego języka nie ma w ustawieniach witryny.');
   if (previous?.translation && code !== previous.language && (await translationOf(previous, code))) throw new Error('Ta treść ma już wersję w tym języku.');
   const title = (input.title ?? previous?.title ?? '').trim().slice(0, 500);
+  const working = localLinks(cleanHtml(input.content ?? (previous ? workingText(previous) : '')), siteAddress());
+  const content = forVisitors(working);
   const values: Row = {
+    working: working === content ? null : working,
     type, status, title, slug: await uniqueSlug(input.slug !== undefined ? input.slug || title : (previous?.slug ?? title), type, id, parent, code), language: code,
-    parent_id: parent, published_at: published, content: localLinks(cleanHtml(input.content ?? previous?.content ?? ''), siteAddress()), excerpt: (input.excerpt ?? previous?.excerpt ?? '').trim(),
+    parent_id: parent, published_at: published, content, excerpt: (input.excerpt ?? previous?.excerpt ?? '').trim(),
     author_id: input.author_id ?? previous?.author_id ?? actor ?? null, position: input.position ?? previous?.position ?? 0,
     featured_id: input.featured_id === undefined ? (previous?.featured_id ?? null) : input.featured_id,
     comments_open: Number(input.comments_open ?? previous?.comments_open ?? 1), sticky: Number(input.sticky ?? previous?.sticky ?? 0),
@@ -159,7 +166,7 @@ export async function settingsOf(post: Post): Promise<Record<string, unknown>> {
   return { ...Object.fromEntries(SETTINGS.map((name) => [name, post[name]])), terms };
 }
 async function addRevision(post: Post, keep: number): Promise<void> {
-  await insert('revisions', { post_id: post.id, author_id: post.editor_id ?? post.author_id, title: post.title, content: post.content, excerpt: post.excerpt, meta: await meta(post.id), settings: { ...(await settingsOf(post)), saved_at: post.updated_at }, version: post.version, created_at: now() });
+  await insert('revisions', { post_id: post.id, author_id: post.editor_id ?? post.author_id, title: post.title, content: workingText(post), excerpt: post.excerpt, meta: await meta(post.id), settings: { ...(await settingsOf(post)), saved_at: post.updated_at }, version: post.version, created_at: now() });
   const [limit] = await all('SELECT id FROM {revisions} WHERE post_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?', post.id, keep);
   if (limit) await run('DELETE FROM {revisions} WHERE post_id = ? AND id <= ?', post.id, limit.id);
 }

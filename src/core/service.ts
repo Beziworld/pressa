@@ -5,7 +5,7 @@ import { authorPath, isLanguage, isMultilingual, mainLanguage, siteLanguages, t 
 import { folderExists, listFolders } from './folders.ts';
 import { findMedia, listMedia, mediaUrl, storeFile, type Media } from './media.ts';
 import { option } from './options.ts';
-import { excerpt, findPost, meta, permalink, postTerms, queryPosts, savePost, StaleVersion, STATUS, termLink, terms, translations, trashPost, type Post, type PostInput, type Status, type Term } from './posts.ts';
+import { excerpt, findPost, meta, permalink, postTerms, queryPosts, savePost, StaleVersion, STATUS, termLink, terms, translations, trashPost, workingText, type Post, type PostInput, type Status, type Term } from './posts.ts';
 import { contentHtml, siteUrl } from './render.ts';
 import { tokenUser } from './tokens.ts';
 import { contentTypes, taxonomies, type ContentType } from './types.ts';
@@ -71,7 +71,7 @@ export const entryParts = (access: Access, post: Post) => {
     terms: async () => Object.fromEntries(await Promise.all(typeOf(post.type).taxonomies.map(async (name) => [name, (await postTerms(post.id, name)).map(termJson)] as const))),
     translations: async (): Promise<Record<string, number>> => Object.fromEntries((isMultilingual() ? await translations(post) : []).filter((item) => item.id !== post.id && (item.status === 'publish' || canEdit(access.user, item))).map((item) => [item.language || mainLanguage(), item.id])),
     content: async () => (locked ? null : contentHtml(post)),
-    source: async () => (canEdit(access.user, post) ? post.content : null),
+    source: async () => (canEdit(access.user, post) ? workingText(post) : null),
     fields: async () => (locked ? {} : Object.fromEntries(Object.entries(await meta(post.id)).filter(([name]) => !name.startsWith('_')))),
   };
 };
