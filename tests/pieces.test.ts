@@ -75,6 +75,15 @@ async function fields(): Promise<void> {
   await setOption('active_plugins', ['fields']);
   await insert('field_groups', { name: 'g', title: 'G', location: JSON.stringify([[{ param: 'type', operator: '==', value: 'post' }]]), fields: JSON.stringify([{ name: 'photo', label: 'P', type: 'image' }, { name: 'photos', label: 'Ps', type: 'gallery' }]), position: 0, active: 1 });
 }
+it('offers an entry deleted from the trash after the copy', async () => {
+  const post = await savePost({ type: 'post', title: 'Twice', content: '<p>x</p>' }, undefined, boss.id);
+  await trashPost(post.id);
+  const data = await copy();
+  expect(await state(data, 'Twice')).toBe(undefined);
+  await deletePost(post.id);
+  expect(await state(data, 'Twice')).toBe('gone');
+  expect((await restorePiece(data, 'post', post.id, boss.id)).post).toMatchObject({ status: 'draft', content: '<p>x</p>' });
+});
 it('never leads a field to another file that took the number or the address of the lost one', async () => {
   await fields();
   const [one, two] = [await picture('2026/01/a.txt'), await picture('2026/01/b.txt')];

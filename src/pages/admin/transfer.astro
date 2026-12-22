@@ -4,7 +4,7 @@ import { t } from '@/core/i18n';
 import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
-import { tarEntries, tarFile } from '@/core/archive';
+import { guard, tarEntries, tarFile } from '@/core/archive';
 import { compareConfig, exportConfig, importConfig } from '@/core/config';
 import { configText, parseConfig, type Change, type ConfigFiles } from '@/core/config-files';
 import { all } from '@/core/db';
@@ -42,7 +42,11 @@ const { response, notice } = await handle(Astro, {
     file = download(gzipSync(tarFile(Object.entries(files).map(([name, value]) => ({ name: `config/${name}.json`, data: Buffer.from(configText(value)) })))), 'pressa-config.tar.gz');
   },
   'config-compare': async (_, form) => { const files = await readConfig(await uploaded(form)); changes = await compareConfig(files); token = keepUpload(Buffer.from(JSON.stringify(files))); },
-  'config-import': async (input) => ({ text: [t('Ustawienia wczytane.'), ...(await importConfig(JSON.parse(takeUpload(String(input.token)).toString())))].join(' ') }),
+  'config-import': async (input) => {
+    const files = JSON.parse(takeUpload(String(input.token)).toString());
+    await guard();
+    return { text: [t('Ustawienia wczytane.'), ...(await importConfig(files))].join(' ') };
+  },
   'content-export': async (input) => {
     const ids = String(input.entries ?? '').split(',').map(Number).filter(Boolean);
     const types = [input.types ?? []].flat().filter((name: string) => allTypes().some((type) => type.name === name));
@@ -52,7 +56,9 @@ const { response, notice } = await handle(Astro, {
   },
   'content-plan': async (_, form) => { const data = Buffer.from(await (await uploaded(form))[0].arrayBuffer()); plan = await planImport(data); token = keepUpload(data); },
   'content-import': async (input) => {
-    const report = await importContent(takeUpload(String(input.token)), user.id, input.replace === '1');
+    const upload = takeUpload(String(input.token));
+    await guard();
+    const report = await importContent(upload, user.id, input.replace === '1');
     return { text: [t('Dodane: {added}, zmienione: {changed}, pominięte: {skipped}, pliki: {files}.', { added: report.added, changed: report.changed, skipped: report.skipped, files: report.files }), report.held ? t('Czekają na sprawdzenie z listy: {count}.', { count: report.held }) : '', report.lost ? t('Odnośniki do treści spoza paczki, których tu nie ma: {lost}.', { lost: report.lost }) : ''].filter(Boolean).join(' ') };
   },
   test: async () => { await markAsTest(); return { text: t('To jest teraz środowisko testowe.') }; },

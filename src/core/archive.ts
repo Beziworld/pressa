@@ -6,6 +6,8 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import { all, bind, dataDir, insert, moveOldData, now, run, syncIds, transaction } from './db.ts';
+import { t } from './i18n.ts';
+import { isActive, pluginSettings } from './plugins.ts';
 import { isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
 import { PORTABLE, schema, TABLES } from './schema.ts';
 import { isSealed, once, Reader, unsealStream } from './vault.ts';
@@ -116,8 +118,23 @@ const files = (dir: string, base = ''): string[] =>
     return item.isDirectory() ? files(dir, name) : [name];
   });
 
+/** Copies made just before a big change hold the database only: such a change adds files and never replaces them. */
+export const isGuard = (name: string): boolean => /-before\.tar\.gz(\.enc)?$/.test(name);
+const KEEP_GUARDS = 5;
+/**
+ * Makes a way back before an import or another change of many entries at once. A copy that cannot be
+ * made stops the change, because then nobody could take it back.
+ */
+export async function guard(): Promise<void> {
+  if (!isActive('backup') || pluginSettings('backup').guard === false) return;
+  try { await createBackup(true); } catch (error) {
+    console.error('[backup]', error);
+    throw new Error(t('Nie udało się zrobić kopii przed zmianą, więc nic nie zmieniono: {reason}', { reason: t((error as Error).message) }));
+  }
+  for (const old of listBackups().filter(({ name }) => isGuard(name)).slice(KEEP_GUARDS)) rmSync(path.join(dataDir('backups'), old.name), { force: true });
+}
 /** Writes the whole database and the uploads into one archive and returns its file name. */
-export async function createBackup(): Promise<string> {
+export async function createBackup(before = false): Promise<string> {
   // Taken before the data, because a copy compares later changes with this moment.
   const created = now();
   const tables = await transaction(async () => {
@@ -131,7 +148,7 @@ export async function createBackup(): Promise<string> {
     yield header('database.json', content.length);
     yield content;
     yield padding(content.length);
-    for (const name of files(uploads)) {
+    for (const name of before ? [] : files(uploads)) {
       const file = path.join(uploads, name);
       const { size } = await stat(file);
       yield header(`uploads/${name}`, size);
@@ -140,7 +157,7 @@ export async function createBackup(): Promise<string> {
     }
     yield Buffer.alloc(1024);
   }
-  const name = `pressa-${now().slice(0, 19).replace(/[T:]/g, '-')}.tar.gz`;
+  const name = `pressa-${now().slice(0, 19).replace(/[T:]/g, '-')}${before ? '-before' : ''}.tar.gz`;
   const target = path.join(dataDir('backups'), name);
   try {
     await pipeline(Readable.from(parts()), createGzip(), createWriteStream(`${target}.part`, { mode: 0o600 }));

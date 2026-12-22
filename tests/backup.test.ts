@@ -5,11 +5,12 @@ import type { AddressInfo } from 'node:net';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import ssh2 from 'ssh2';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { acceptServer, alarm, folderOf, knownPrint, make, metPrint, useCopy, regionOf, remoteCopies, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
-import { checkBackup, createBackup, listBackups, openArchive, readBackup, removeBackup, restoreBackup, tarEntries, tarFile } from '../src/core/archive.ts';
+import { acceptServer, alarm, folderOf, knownPrint, make, metPrint, useCopy, regionOf, remoteCopies, RHYTHMS, spare, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
+import { checkBackup, createBackup, guard, isGuard, listBackups, openArchive, readBackup, removeBackup, restoreBackup, tarEntries, tarFile } from '../src/core/archive.ts';
 import { closeDb, run } from '../src/core/db.ts';
 import { encrypt, setOption } from '../src/core/options.ts';
 import { findPost, savePost } from '../src/core/posts.ts';
+import { addTask, removeTasks } from '../src/core/schedule.ts';
 import { deleteFile, getFile, listFiles, putFile, sign, type Bucket } from '../src/core/s3.ts';
 import { isSealed, seal, unseal, unsealStream } from '../src/core/vault.ts';
 import { account, freshSite } from './setup.ts';
@@ -86,6 +87,45 @@ describe('restoring', () => {
     async function* silent(): AsyncGenerator<Buffer> { try { yield gzipSync(tarFile([{ name: 'database.json', data: Buffer.from('{broken') }]), { finishFlush: 2 }).subarray(0, -1); await new Promise((done) => { setTimeout(done, 20_000).unref(); }); } finally { closed = true; } }
     await expect(restoreBackup(silent())).rejects.toThrow('uszkodzone');
     expect(closed).toBe(false);
+  });
+});
+describe('which copies stay', () => {
+  const copies = (...moments: string[]) => moments.map((moment) => ({ name: `pressa-${moment}.tar.gz` }));
+  const gone = (list: { name: string }[], keep: number, settings: object = {}) => spare(list, keep, settings).map(({ name }) => name.slice(7, 20));
+  beforeEach(freshSite);
+  it('keeps the newest and one for each day, week and month', () => {
+    // 21 December 2026 is a Monday.
+    const list = copies('2026-12-22-02-30-00', '2026-12-21-14-30-00', '2026-12-21-02-30-00', '2026-12-20-02-30-00', '2026-12-10-02-30-00', '2026-11-30-02-30-00', '2026-11-02-02-30-00');
+    expect(gone(list, 1)).toHaveLength(6);
+    expect(gone(list, 1, { keep_days: 3 })).toEqual(['2026-12-21-02', '2026-12-10-02', '2026-11-30-02', '2026-11-02-02']);
+    expect(gone(list, 1, { keep_weeks: 3 })).toEqual(['2026-12-21-14', '2026-12-21-02', '2026-11-30-02', '2026-11-02-02']);
+    expect(gone(list, 1, { keep_months: 2 })).toEqual(['2026-12-21-14', '2026-12-21-02', '2026-12-20-02', '2026-12-10-02', '2026-11-02-02']);
+    expect(gone(copies('2026-12-22-02-30-00', '2026-12-21-02-30-00-before'), 1)).toEqual([]);
+  });
+  it('follow the rhythm of the settings', () => {
+    let rhythm = 'daily';
+    const task = addTask('rhythm-test', 'x', () => undefined).follow(() => RHYTHMS[rhythm]);
+    expect(task.expression).toBe('30 2 * * *');
+    rhythm = 'hourly';
+    expect(task.expression).toBe('30 * * * *');
+    removeTasks('site');
+  });
+  it('makes a small copy before a big change, unless it is switched off', async () => {
+    for (const old of listBackups()) removeBackup(old.name);
+    await setOption('active_plugins', []);
+    await guard();
+    expect(listBackups()).toEqual([]);
+    await setOption('active_plugins', ['backup']);
+    mkdirSync(`${process.env.DATA_DIR}/uploads/2026/01`, { recursive: true });
+    writeFileSync(`${process.env.DATA_DIR}/uploads/2026/01/a.txt`, 'file');
+    await guard();
+    const [made] = listBackups();
+    expect(isGuard(made.name)).toBe(true);
+    expect([...tarEntries(gunzipSync(await readBackup(made.name)))].map(({ name }) => name)).toEqual(['database.json']);
+    await setOption('plugin_backup', { guard: false });
+    removeBackup(made.name);
+    await guard();
+    expect(listBackups()).toEqual([]);
   });
 });
 describe('trial of a copy', () => {

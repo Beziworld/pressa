@@ -3,6 +3,7 @@ import { demandChecklist } from '@/core/checklist';
 import { plansOf } from '@/core/planned';
 import Pager from '@/admin/Pager.astro';
 import Empty from '@/admin/Empty.astro';
+import { guard } from '@/core/archive';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { allows, canCreate, canDelete, canEdit } from '@/core/access';
@@ -42,6 +43,7 @@ const { response, notice } = await handle(Astro, {
     if (!input.ids?.length) throw new Error('Zaznacz co najmniej jedną pozycję.');
     // Looked at before anything changes, so a selection is published as a whole or not at all.
     if (input.operation === 'publish') for (const id of [input.ids].flat()) { const post = await findPost(Number(id)); if (post?.type === type.name) await demandChecklist(type.name, post, 'publish').catch((error) => { throw new Error(`${post.title || t('(bez tytułu)')}: ${error.message}`); }); }
+    if (input.operation === 'delete' && [input.ids].flat().length >= 5) await guard();
     return { text: `${operation[0]}: ${await each(input.ids, operation[1])}.` };
   },
   save: async (input) => {
