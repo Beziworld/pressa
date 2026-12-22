@@ -7,8 +7,6 @@ export const slugify = (value: string): string =>
   value.toLowerCase().replace(/[łßæøđ]/g, (letter) => LETTERS[letter]).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 180);
 
-export const escapeHtml = (value: unknown): string =>
-  String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 
 export const plain = (html: string): string =>
   sanitizeHtml(html.replace(/<\/(p|h\d|li|div)>/g, ' '), { allowedTags: [], allowedAttributes: {} })
@@ -47,7 +45,7 @@ export function localLinks(html: string, address: string): string {
   return html.replace(new RegExp(`(\\s(?:href|src|srcset|poster)="|,\\s*)https?:${origin}(?=[/"?#\\s])/*`, 'gi'), (whole, before: string, at: number) => (before.startsWith(',') && !/srcset="[^"]*$/i.test(html.slice(0, at)) ? whole : `${before}/`));
 }
 
-export { safeUrl } from './links.ts';
+export { escapeHtml, safeUrl } from './links.ts';
 
 /** Files of a field that takes many of them, whichever way the hosting has passed them on. */
 export const formFiles = (form: FormData, name: string): File[] => [...form.entries()].filter(([key, value]) => key.replace(/\[\d*\]$/, '') === name && value instanceof File && value.size > 0).map(([, value]) => value as File);
