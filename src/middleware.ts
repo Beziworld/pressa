@@ -1,3 +1,4 @@
+import { isForeignRoute } from '@/core/plugins';
 import { duringVisit } from '@/core/visit';
 import { withoutPlugins } from '@/core/permissions';
 import type { APIContext, MiddlewareHandler, MiddlewareNext } from 'astro';
@@ -62,10 +63,14 @@ const handle: MiddlewareHandler = async (context, next) => {
   locals.user = null;
   const forwarded = process.env.TRUST_PROXY === '1' ? request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() : undefined;
   locals.address = forwarded || context.clientAddress;
-  if (!sameOrigin(request, url)) return errorResponse(403, { request, title: 'Nie przyjęliśmy tego formularza', text: 'Został wysłany z innej witryny. Otwórz stronę ponownie i spróbuj jeszcze raz.' });
+  const refused = (): Response => errorResponse(403, { request, title: 'Nie przyjęliśmy tego formularza', text: 'Został wysłany z innej witryny. Otwórz stronę ponownie i spróbuj jeszcze raz.' });
+  // Which addresses of plugins take data from other servers is known only after the plugins have started.
+  const foreign = !sameOrigin(request, url);
+  if (foreign && !path.startsWith('/pressa/')) return refused();
 
   if (!(await isInstalled())) return path === '/admin/install' ? secure(await next(), true) : context.redirect('/admin/install', 302);
   await prepare();
+  if (foreign && !isForeignRoute(path)) return refused();
   const admin = path === '/admin' || path.startsWith('/admin/');
   if (admin && !mayEnter(locals.address)) return errorResponse(403, { title: 'Panel jest zamknięty dla tego adresu', text: 'Właściciel witryny ograniczył dostęp do panelu do wybranych adresów IP.' });
   if (path === '/admin/install') return context.redirect('/admin', 302);

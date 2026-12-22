@@ -4,7 +4,9 @@ import { formatDate } from '@/core/posts';
 import type { PluginApi } from '@/core/plugins';
 import { escapeHtml } from '@/core/util';
 import { REASONS, setStock, type Item, type Move } from './catalog';
-import { money } from './money';
+import { gatewayOf } from './gateways';
+import { money, toCents } from './money';
+import { paymentsOf, REFUND_STATUS, refreshPayments, refundPayment, refundsOf, sendRefund } from './payments';
 import { addNote, eventsOf, findOrder, linesOf, moveOrder, NEXT, ORDER_STATUS, orderTable, setTracking, type Order, type OrderStatus } from './orders';
 
 const LOOK: Record<OrderStatus, string> = { new: 'pending', paid: 'pending', packing: 'pending', sent: 'ok', done: 'ok', cancelled: 'trash', refunded: 'trash' };
@@ -15,7 +17,7 @@ const pager = (page: number, pages: number, link: (to: number) => string): strin
 
 export function addScreens(api: PluginApi): void {
   api.addScreen({
-    slug: 'orders', label: 'Zamówienia', icon: 'inbox', capability: 'shop_orders', group: 'content',
+    slug: 'orders', label: 'Zamówienia', icon: 'inbox', capability: 'shop_orders', group: 'content', guarded: ['refund'],
     actions: {
       move: async (form, { user }) => {
         const order = await findOrder(Number(form.get('id')));
@@ -27,6 +29,13 @@ export function addScreens(api: PluginApi): void {
         if (!(await moveOrder({ ...fresh, status: String(form.get('seen')) as OrderStatus }, next, user.id))) throw new Error('Ktoś zmienił ten stan przed chwilą. Sprawdź zamówienie jeszcze raz.');
         return 'Stan zamówienia zmieniony.';
       },
+      refund: async (form, { user }) => {
+        const amount = toCents(form.get('amount'));
+        if (!amount) throw new Error('Podaj kwotę zwrotu.');
+        return (await refundPayment(Number(form.get('payment')), amount, user.id)) === 'done' ? t('Pieniądze zwrócone.') : t('Zwrot zlecony. Operator wyśle pieniądze w ciągu kilku dni.');
+      },
+      again: async (form) => { await sendRefund(Number(form.get('refund'))); return 'Zwrot wysłany ponownie.'; },
+      check: async (form) => { await refreshPayments(Number(form.get('id'))); return 'Operator zapytany o płatność.'; },
       note: async (form, { user }) => {
         const text = String(form.get('text') ?? '').trim();
         const order = await findOrder(Number(form.get('id')));
@@ -79,15 +88,18 @@ async function orderList(params: URLSearchParams): Promise<string> {
 async function orderScreen(order: Order): Promise<string> {
   const [lines, events] = [await linesOf(order.id), await eventsOf(order.id)];
   const { data } = order;
+  const [payments, refunds] = [await paymentsOf(order.id), await refundsOf(order.id)];
+  const STATE = { started: ['pending', t('W trakcie')], paid: ['ok', t('Zapłacone')], failed: ['', t('Nieudana')] };
+  const paying = payments.length ? `<section class="panel"><h2>${t('Płatności')}</h2><ul class="plain-list">${payments.map((payment) => { const left = payment.amount - payment.refunded; return `<li><div><strong>${escapeHtml(money(payment.amount, payment.currency))}</strong>, ${escapeHtml({ p24: 'Przelewy24', payu: 'PayU', stripe: 'Stripe' }[payment.operator] ?? payment.operator)} <span class="status ${STATE[payment.status][0]}">${STATE[payment.status][1]}</span><br><small>${when(payment.created_at)}${payment.outside_id ? `, ${escapeHtml(payment.outside_id)}` : ''}</small>${refunds.filter((refund) => refund.payment_id === payment.id).map((refund) => `<br><small>${t('Zwrot')}: ${escapeHtml(money(refund.amount, payment.currency))}, ${escapeHtml(REFUND_STATUS[refund.status])}${refund.note ? `. ${escapeHtml(refund.note)}` : ''}</small>${refund.status === 'waiting' && refund.note ? `<form method="post" class="inline"><input type="hidden" name="refund" value="${refund.id}"><button name="_action" value="again">${t('Ponów zwrot')}</button></form>` : ''}`).join('')}${payment.status === 'paid' && left > 0 && gatewayOf(payment.operator) ? `<form method="post" class="inline form-foot"><input type="hidden" name="payment" value="${payment.id}"><label for="refund-${payment.id}">${t('Zwróć (zł)')}</label><input id="refund-${payment.id}" name="amount" value="${(left / 100).toFixed(2).replace('.', ',')}" inputmode="decimal" size="9" required><button name="_action" value="refund" data-confirm-text="${t('Zwrócić tę kwotę klientowi? Tego nie da się cofnąć.')}">${t('Zwróć')}</button></form>` : ''}</div></li>`; }).join('')}</ul>${payments.some((payment) => payment.status === 'started') ? `<form method="post" class="form-foot"><input type="hidden" name="id" value="${order.id}"><button name="_action" value="check">${t('Zapytaj operatora')}</button></form>` : ''}</section>` : '';
   const place = (one: typeof data.address): string => [one.name, one.street, `${one.postcode} ${one.city}`, one.country].filter(Boolean).map(escapeHtml).join('<br>');
   const row = (label: string, value: string): string => (value ? `<div><dt>${label}</dt><dd>${value}</dd></div>` : '');
   const next = NEXT[order.status];
-  const warn: Partial<Record<OrderStatus, string>> = { cancelled: t('Anulować zamówienie? Produkty wrócą na stan, a klient dostanie wiadomość.'), refunded: t('Oznaczyć jako zwrócone? Pieniądze trzeba oddać osobno, a stan magazynu się nie zmieni.') };
+  const warn: Partial<Record<OrderStatus, string>> = { cancelled: t('Anulować zamówienie? Produkty wrócą na stan, a klient dostanie wiadomość.'), refunded: t('Oznaczyć jako zwrócone? Płatność online zwrócisz przyciskiem przy płatności, inne trzeba oddać osobno. Stan magazynu się nie zmieni.') };
   const change = next.length ? `<form method="post" class="panel"><h2>${t('Zmień stan')}</h2><input type="hidden" name="id" value="${order.id}"><input type="hidden" name="seen" value="${order.status}">${next.includes('sent') ? `<div class="fields"><div><label class="label" for="tracking">${t('Numer lub link do śledzenia')}</label><input id="tracking" name="tracking" value="${escapeHtml(data.tracking ?? '')}" maxlength="300"></div></div>` : ''}<input type="hidden" name="_action" value="move"><div class="form-foot">${next.map((value, index) => `<button name="status" value="${value}"${index ? '' : ' class="primary"'}${warn[value] ? ` data-confirm-text="${escapeHtml(warn[value]!)}"` : ''}>${escapeHtml(ORDER_STATUS[value])}</button>`).join('')}</div></form>` : '';
   const said = (event: (typeof events)[number]): string => { const [code, ...rest] = event.text.split(': '); return event.kind === 'status' && isStatus(code) ? `<strong>${escapeHtml(ORDER_STATUS[code])}</strong>${rest.length ? `: ${rest[0] === 'late' ? t('brak płatności w terminie') : escapeHtml(rest.join(': '))}` : ''}` : escapeHtml(event.kind === 'note' ? event.text : t(event.text)).replace(/\n/g, '<br>'); };
   return `<p><a href="?">${t('Wszystkie zamówienia')}</a></p><div class="panel-head"><h2>${escapeHtml(order.number)}</h2>${status(order.status)}</div><div class="two"><div><section class="panel">${orderTable(order, lines, 'pl')}</section>
     <section class="panel"><h2>${t('Klient')}</h2><dl class="answers">${row(t('E-mail'), `<a href="mailto:${escapeHtml(order.email)}">${escapeHtml(order.email)}</a>`)}${row(t('Telefon'), escapeHtml(data.phone))}${row(t('Adres'), place(data.address))}${data.delivery ? row(t('Adres dostawy'), place(data.delivery)) : ''}${row(t('Firma'), escapeHtml([data.company, data.nip && `NIP ${data.nip}`].filter(Boolean).join(', ')))}${row(t('Uwagi'), escapeHtml(data.note).replace(/\n/g, '<br>'))}${data.extra.map((item) => row(escapeHtml(item.label), escapeHtml(item.value))).join('')}${data.consents.map((item) => row(t('Zgoda'), `${escapeHtml(item.text)}<br><small>${escapeHtml(item.version)}, ${when(item.at)}</small>`)).join('')}</dl></section></div>
-    <div>${change}<section class="panel"><h2>${t('Historia')}</h2><form method="post" class="fields"><input type="hidden" name="id" value="${order.id}"><div><label class="label" for="text">${t('Notatka dla zespołu')}</label><textarea id="text" name="text" rows="2" required></textarea></div><div><button name="_action" value="note">${t('Dodaj notatkę')}</button></div></form><ul class="plain-list">${events.map((event) => `<li><span>${said(event)}<br><small>${when(event.created_at)}${event.author ? `, ${escapeHtml(event.author)}` : ''}</small></span></li>`).join('')}</ul></section></div></div>`;
+    <div>${change}${paying}<section class="panel"><h2>${t('Historia')}</h2><form method="post" class="fields"><input type="hidden" name="id" value="${order.id}"><div><label class="label" for="text">${t('Notatka dla zespołu')}</label><textarea id="text" name="text" rows="2" required></textarea></div><div><button name="_action" value="note">${t('Dodaj notatkę')}</button></div></form><ul class="plain-list">${events.map((event) => `<li><span>${said(event)}<br><small>${when(event.created_at)}${event.author ? `, ${escapeHtml(event.author)}` : ''}</small></span></li>`).join('')}</ul></section></div></div>`;
 }
 
 type StockRow = Item & { title: string };

@@ -10,6 +10,7 @@ import { isActive, pluginProblem, plugins, screens, togglePlugin } from '@/core/
 import { isTest } from '@/core/options';
 import { can } from '@/core/users';
 import { sizeText } from '@/core/util';
+import { icon } from '@/icons';
 if (!can(Astro.locals.user, 'manage_plugins')) return denied();
 const mine = mutedPlugins();
 /** Remembers in this browser which plugins do not work for the person; they come back after a day by themselves. */
@@ -47,7 +48,14 @@ const groups = [{ title: t('Włączone'), list: running }, { title: t('Dostępne
             {on && mine.includes(plugin.slug) && <p><span class="status pending">{t('Wyłączona dla Ciebie')}</span></p>}
             {pluginProblem(plugin.slug) && <p><span class="status bad">{t('Błąd')}</span> <small class="danger">{t('Nie działa: {problem}', { problem: pluginProblem(plugin.slug) })}</small></p>}
           </div>
-          {on && <footer class="card-foot">{on && plugin.settings && <a href={`/admin/plugins/${plugin.slug}`}>{t('Ustawienia')}</a>}{own.map((screen) => <a href={`/admin/x/${plugin.slug}/${screen.slug}`}>{t(screen.label)}</a>)}<form method="post"><input type="hidden" name="slug" value={plugin.slug} /><button class="plain" name="_action" value={mine.includes(plugin.slug) ? 'unmute' : 'mute'} aria-label={`${mine.includes(plugin.slug) ? t('Włącz u mnie') : t('Wyłącz tylko dla mnie')}: ${t(plugin.name)}`}>{mine.includes(plugin.slug) ? t('Włącz u mnie') : t('Wyłącz tylko dla mnie')}</button></form></footer>}
+          {on && <footer class="card-foot">
+            {plugin.settings && <a href={`/admin/plugins/${plugin.slug}`}>{t('Ustawienia')}</a>}
+            {own.slice(0, 1).map((screen) => <a href={`/admin/x/${plugin.slug}/${screen.slug}`}>{t(screen.label)}</a>)}
+            <details class="drop up"><summary class="icon-only" aria-label={t('Więcej: {name}', { name: t(plugin.name) })} data-tip={t('Więcej')}><Fragment set:html={icon('more', 17)} /></summary><div>
+              {own.slice(1).map((screen) => <a href={`/admin/x/${plugin.slug}/${screen.slug}`}>{t(screen.label)}</a>)}
+              <form method="post"><input type="hidden" name="slug" value={plugin.slug} /><button name="_action" value={mine.includes(plugin.slug) ? 'unmute' : 'mute'}>{mine.includes(plugin.slug) ? t('Włącz u mnie') : t('Wyłącz tylko dla mnie')}</button></form>
+            </div></details>
+          </footer>}
           {!on && data.has(plugin.slug) && <footer class="card-foot"><form method="post"><input type="hidden" name="slug" value={plugin.slug} /><button class="plain danger" name="_action" value="purge" data-confirm-text={t('Usunąć na stałe ustawienia, zapisy i pliki wtyczki {name}?', { name: t(plugin.name) })}>{t('Usuń dane')}</button></form></footer>}
         </article>
       ); })}</div>

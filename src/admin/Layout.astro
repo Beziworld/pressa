@@ -86,6 +86,20 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
           : <div class="nav-group">{list}</div>;
       })}
     </nav>
+    <script is:inline>
+      /* Every screen is a new page, so the menu goes back to where it was before anything is drawn. */
+      {
+        const menu = document.getElementById('nav');
+        const name = 'pressa:menu';
+        try { menu.scrollTop = Number(sessionStorage.getItem(name)) || 0; } catch { /* The browser keeps nothing. */ }
+        const here = menu.querySelector('li li [aria-current]') ?? menu.querySelector('[aria-current]');
+        if (here) {
+          const [item, frame] = [here.getBoundingClientRect(), menu.getBoundingClientRect()];
+          if (item.top < frame.top || item.bottom > frame.bottom) menu.scrollTop += item.top - frame.top - frame.height / 2;
+        }
+        addEventListener('pagehide', () => { try { sessionStorage.setItem(name, String(menu.scrollTop)); } catch { /* The menu starts from the top then. */ } });
+      }
+    </script>
     <main id="main">
       <div class="page-head"><div>{back && <a class="trail" href={back.url}><Fragment set:html={icon('back', 15)} />{back.label}</a>}<h1>{title}</h1>{intro && <p class="page-intro">{intro}</p>}</div><div class="page-actions"><slot name="actions" /></div></div>
       {isSafe() && <div class="notice warning" role="status"><span><b>{t('Tryb awaryjny.')}</b> {t('Wtyczki nie działają, a witryna używa prostego motywu. Wyłącz to, co ją zepsuło, i wróć do zwykłej pracy.')}</span>{can(user, 'manage_options') && <a class="button" href="/admin/tools#safe">{t('Ustawienia trybu')}</a>}</div>}

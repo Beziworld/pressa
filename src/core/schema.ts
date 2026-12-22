@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -209,6 +209,14 @@ export function schema(dialect: Dialect): Step[][] {
       index('shop_moves_item', 'shop_moves', 'item_id'),
       table('shop_events', [`id ${id}`, `order_id ${ref} NOT NULL`, `kind ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `text ${long} NOT NULL`, `user_id ${ref} NULL`, `created_at ${date} NOT NULL`, foreign('order_id', 'shop_orders', 'CASCADE'), foreign('user_id', 'users', 'SET NULL')]),
       index('shop_events_order', 'shop_events', 'order_id'),
+    ],
+    [
+      // Every attempt to pay has a name of its own, which the operator repeats in its reports.
+      table('shop_payments', [`id ${id}`, `order_id ${ref} NOT NULL`, `operator ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `reference ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL UNIQUE`, `outside_id ${key} NOT NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `amount ${ref} NOT NULL`, `currency ${mysql ? 'VARCHAR(3)' : 'TEXT'} NOT NULL`, `refunded ${ref} NOT NULL`, `checked_at ${date} NULL`, `created_at ${date} NOT NULL`, foreign('order_id', 'shop_orders', 'CASCADE')]),
+      index('shop_payments_order', 'shop_payments', 'order_id'),
+      index('shop_payments_status', 'shop_payments', 'status, created_at'),
+      table('shop_refunds', [`id ${id}`, `payment_id ${ref} NOT NULL`, `amount ${ref} NOT NULL`, `reference ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL UNIQUE`, `outside_id ${key} NOT NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `note ${short} NOT NULL`, `user_id ${ref} NULL`, `created_at ${date} NOT NULL`, foreign('payment_id', 'shop_payments', 'CASCADE'), foreign('user_id', 'users', 'SET NULL')]),
+      index('shop_refunds_payment', 'shop_refunds', 'payment_id'),
     ],
   ];
 }

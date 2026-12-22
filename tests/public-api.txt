@@ -33,7 +33,9 @@ export interface PluginApi {
     removeFilter: <K extends keyof Filters & string>(name: K, run?: (...args: Filters[K]) => unknown) => void;
     doAction: typeof doAction;
     applyFilters: typeof applyFilters;
-    addRoute: (path: string, run: (context: RequestContext) => Response | Promise<Response>) => void;
+    addRoute: (path: string, run: (context: RequestContext) => Response | Promise<Response>, options?: {
+        foreign?: boolean;
+    }) => void;
     addType: (type: ContentType) => void;
     addTaxonomy: (item: Taxonomy) => void;
     addPostFields: (title: string, fields: Field[], where?: {
