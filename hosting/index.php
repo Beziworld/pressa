@@ -247,9 +247,11 @@ function start(&$config)
             // The nightly task leaves a version alone when it did not start here.
             @copy(HOME . '/version.json', HOME . '/refused.json');
             // The files that start the application have to match it.
-            foreach (['server.mjs', 'node.json', 'version.json'] as $name) {
+            foreach (['server.mjs', 'node.json', 'version.json', 'files.json', 'files.json.sig'] as $name) {
                 if (is_file(HOME . '/app/launcher/' . $name)) {
                     @copy(HOME . '/app/launcher/' . $name, HOME . '/' . $name);
+                } elseif (strpos($name, 'files.json') === 0) {
+                    @unlink(HOME . '/' . $name);
                 }
             }
             @unlink(HOME . '/updated');

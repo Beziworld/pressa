@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statS
 import path from 'node:path';
 import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
 import { tarFile } from '../src/core/archive.ts';
+import { FILE_LIST, listFiles } from '../src/core/integrity.ts';
 
 /**
  * Builds the package for hosting: files to drop into the web root, with the application already
@@ -85,11 +86,22 @@ const NEEDLESS = /(\.map|\.d\.[cm]?ts|\.md|\.markdown|\/\.package-lock\.json)$/i
 const files = (dir: string): string[] => readdirSync(dir).flatMap((name) => { const file = `${dir}/${name}`; return statSync(file).isDirectory() ? files(file) : [file]; });
 for (const file of files(stage)) if (file.includes('/node_modules/') && NEEDLESS.test(file)) rmSync(file);
 const list = files(stage).map((file) => ({ name: file.slice(stage.length + 1), data: readFileSync(file) }));
+const key = process.env.RELEASE_KEY || (process.env.RELEASE_KEY_FILE ? readFileSync(process.env.RELEASE_KEY_FILE, 'utf8') : '');
+const signed = (data: Buffer): string => sign(null, data, createPrivateKey(key)).toString('base64');
+// A running site compares its files with this list.
+const known = Buffer.from(listFiles(version, list));
+list.push({ name: `pressa-app/${FILE_LIST}`, data: known });
+if (key) list.push({ name: `pressa-app/${FILE_LIST}.sig`, data: Buffer.from(signed(known)) });
 const archive = gzipSync(tarFile(list), { level: 9 });
 const base = `release/pressa-${version}`;
 writeFileSync(`${base}.tar.gz`, archive);
 writeFileSync(`${base}.zip`, zipFile(list));
 
-const key = process.env.RELEASE_KEY || (process.env.RELEASE_KEY_FILE ? readFileSync(process.env.RELEASE_KEY_FILE, 'utf8') : '');
-if (key) writeFileSync(`${base}.tar.gz.sig`, sign(null, archive, createPrivateKey(key)).toString('base64'));
+if (key) writeFileSync(`${base}.tar.gz.sig`, signed(archive));
+// Everything the package is made of, in the CycloneDX format that scanners of known flaws read.
+const parts = JSON.parse(npm(['sbom', '--sbom-format', 'cyclonedx', '--sbom-type', 'application', '--omit', 'dev', '--package-lock-only']));
+// npm names the project after its folder.
+parts.metadata.component = { type: 'application', name: 'pressa', version, 'bom-ref': parts.metadata.component['bom-ref'], purl: `pkg:github/beziworld/pressa@${version}` };
+parts.components.push({ type: 'platform', name: 'node', version: nodeVersion!.slice(1), 'bom-ref': `node@${nodeVersion!.slice(1)}`, purl: `pkg:generic/node@${nodeVersion!.slice(1)}` });
+writeFileSync(`${base}.cdx.json`, JSON.stringify(parts, null, 1));
 console.log(`${base}.zip, ${list.length} files, ${(statSync(`${base}.zip`).size / 1048576).toFixed(1)} MB, Node.js ${nodeVersion}${key ? ', signed' : ', not signed'}`);

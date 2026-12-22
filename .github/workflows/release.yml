@@ -53,4 +53,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FLAGS: ${{ needs.plan.outputs.flags }}
-        run: gh release create "v$VERSION" release/*.zip release/*.tar.gz release/*.sig --target "$GITHUB_SHA" --title "Pressa $VERSION" --notes-file notes.md $FLAGS
+        run: gh release create "v$VERSION" release/*.zip release/*.tar.gz release/*.sig release/*.cdx.json --target "$GITHUB_SHA" --title "Pressa $VERSION" --notes-file notes.md $FLAGS

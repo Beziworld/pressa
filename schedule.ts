@@ -5,6 +5,7 @@ import { publishChecked } from '@/core/checklist';
 import { pruneUsage } from '@/core/ai';
 import { pruneMail, retryMail } from '@/core/mail';
 import { pruneMissing } from '@/core/redirects';
+import { tellFiles, watchFiles } from '@/core/integrity';
 import { option } from '@/core/options';
 import { schedule } from '@/core/schedule';
 import { rateMissing } from '@/core/seo';
@@ -24,6 +25,7 @@ schedule.call('publish', 'Publikacja zaplanowanych treści', publishChecked).eve
 schedule.call('planned', 'Wprowadzanie zaplanowanych zmian', applyPlans).everyMinute();
 schedule.call('activity', 'Porządkowanie dziennika zdarzeń', pruneActivity).dailyAt('03:10');
 schedule.call('updates', 'Sprawdzanie aktualizacji', dailyUpdate).follow(() => `20 ${Math.min(23, Math.max(0, Math.trunc(Number(option('update_hour'))) || 0))} * * *`);
+schedule.call('files', 'Sprawdzanie plików aplikacji', async () => tellFiles(await watchFiles())).dailyAt('04:50');
 schedule.call('access', 'Usuwanie wygasłych sesji i linków', pruneAccess).hourlyAt(20);
 schedule.call('mail', 'Ponawianie nieudanych wiadomości', retryMail).everyMinutes(5);
 schedule.call('mail-log', 'Porządkowanie dziennika poczty', pruneMail).dailyAt('03:25');

@@ -7,7 +7,7 @@ import { record } from '@/core/activity';
 import { readFields, type Field } from '@/core/fields';
 import { option, setOption } from '@/core/options';
 import { formatDate } from '@/core/posts';
-import { availableUpdate, canInstall, checkUpdates, goBack, installUpdate, isDeclined, isPackage, isTestVersion, lineOf, notesFor, previousVersion, REPOSITORY, updateOffers, updateState, VERSION, type Release } from '@/core/updates';
+import { availableUpdate, canInstall, checkUpdates, goBack, installUpdate, isDeclined, isPackage, isTestVersion, knownFlaws, lineOf, notesFor, previousVersion, REPOSITORY, updateOffers, updateState, VERSION, type Release } from '@/core/updates';
 import { can, checkPassword } from '@/core/users';
 
 const user = Astro.locals.user!;
@@ -53,9 +53,15 @@ const direct = canInstall();
 const linesOf = (release: Release): string[] => notesFor(release.notes, language()).split('\n').map((line) => line.replace(/^[-*]\s+/, '').replace(/\*\*|`/g, '').trim()).filter((line) => line && !line.startsWith('Full Changelog'));
 const commands = (version: string): string => `npm run pressa backup\ngit fetch --tags\ngit checkout v${version}\nnpm ci\nnpm run build`;
 const previous = await previousVersion();
+const flaws = knownFlaws();
+const SEVERITY: Record<string, string> = { low: t('Niska waga'), medium: t('Średnia waga'), high: t('Wysoka waga'), critical: t('Krytyczna') };
 const early = VERSION.startsWith('0.');
 ---
 <Layout title={t('Aktualizacje')} notice={notice}>
+  {flaws.length > 0 && <section class="panel"><h2 class="danger">{t('Ta wersja Pressy ma znaną lukę.')}</h2>
+    <ul class="plain-list">{flaws.map((item) => <li><a href={item.url} rel="noopener" target="_blank">{item.title || item.id}</a><span class="status bad">{SEVERITY[item.severity] ?? item.severity}</span></li>)}</ul>
+    <p>{fix ? t('Poprawka {version} już jest. Zainstaluj ją jak najszybciej.', { version: fix.version }) : t('Poprawki jeszcze nie ma. W opisie luki sprawdź, jak ograniczyć ryzyko.')}</p>
+  </section>}
   <section class="panel">
     <h2>{fix ? t('Poprawka {version} jest gotowa', { version: fix.version }) : t('Pressa {version}', { version: VERSION })}</h2>
     <p class="muted">
