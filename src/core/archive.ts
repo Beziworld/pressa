@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { createGzip, gunzip } from 'node:zlib';
-import { all, bind, dataDir, insert, now, run, syncIds, transaction } from './db.ts';
+import { all, bind, dataDir, insert, moveOldData, now, run, syncIds, transaction } from './db.ts';
 import { isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
 import { TABLES } from './schema.ts';
 
@@ -122,11 +122,15 @@ export async function restoreBackup(archive: Buffer, copy?: { url: string }): Pr
       for (const row of rows) if (row.parent_id) await run(`UPDATE {${table}} SET parent_id = ? WHERE id = ?`, bind(row.parent_id), bind(row.id));
     }
     await syncIds(TABLES);
+    // An older version kept these as data of its plugins.
+    await moveOldData([...(data.tables.media_folders ? [] : ['mailLog' as const]), ...(data.tables.redirects ? [] : ['seo' as const])]);
     // Settled before anybody can see the restored data, so a copy never acts as the live site.
     await loadOptions();
     if (place) await markAsTest(place.url, data.created);
     else if (isTest()) await setOption('environment', 'production');
     // Pages kept in memory show the content from before.
+    // Copies made by older versions may hold published entries without a date.
+    await run("UPDATE {posts} SET published_at = created_at WHERE published_at IS NULL AND status IN ('publish', 'future')");
     await setOption('content_version', now());
   });
   await restore().catch(async (error) => { await loadOptions(); throw error; });

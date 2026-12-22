@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { importFile, publicAddress, toHtml } from '../plugins/import-wordpress/import.ts';
-import { createBackup, readBackup, removeBackup, restoreBackup, tarEntries } from '../src/core/archive.ts';
+import { createBackup, readBackup, removeBackup, restoreBackup, tarEntries, tarFile } from '../src/core/archive.ts';
 import { count, get, run } from '../src/core/db.ts';
 import { localPath, saveStrings, siteLanguages, splitPath, t, withLanguage } from '../src/core/i18n.ts';
 import { option, setOption } from '../src/core/options.ts';
@@ -93,6 +93,24 @@ describe('backup', () => {
     await restoreBackup(archive);
     expect((await findPost(id))!.content).toContain('ż');
     expect(option('site_title')).toBe('Copy');
+  });
+  it('brings a copy made by the first release up to date', async () => {
+    const { id } = await savePost({ type: 'page', status: 'publish', title: 'Aged', author_id: admin.id }, undefined, admin.id);
+    const name = await createBackup();
+    const { gunzipSync, gzipSync } = await import('node:zlib');
+    const data = JSON.parse([...tarEntries(gunzipSync(await readBackup(name)))][0].data.toString());
+    removeBackup(name);
+    for (const table of ['redirects', 'not_found', 'links', 'mail_log', 'media_folders', 'editorial_notes', 'vitals', 'ai_usage']) delete data.tables[table];
+    for (const row of data.tables.posts) { delete row.uuid; row.published_at = null; }
+    data.tables.options = data.tables.options.filter((row: { name: string }) => row.name !== 'active_plugins' && row.name !== 'seo');
+    for (const [key, value] of Object.entries({ active_plugins: ['seo', 'redirects'], plugin_seo: { separator: '|' }, plugin_redirects: { rules: [{ from: '/a', to: '/b/', code: '301' }] } })) data.tables.options.push({ name: key, value: JSON.stringify(value) });
+    await restoreBackup(gzipSync(tarFile([{ name: 'database.json', data: Buffer.from(JSON.stringify(data)) }])));
+    const post = (await findPost(id))!;
+    expect(post.published_at).toBe(post.created_at);
+    expect(post.uuid).toHaveLength(36);
+    expect(option('seo')).toMatchObject({ separator: '|', enabled: true });
+    expect(option('active_plugins')).toEqual([]);
+    expect(await get('SELECT target FROM {redirects} WHERE source = ?', '/a')).toMatchObject({ target: '/b/' });
   });
   it('refuses damaged files and leaves the site alone', async () => {
     const before = await count('SELECT COUNT(*) FROM {posts}');

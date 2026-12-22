@@ -236,6 +236,9 @@ async function migrate(connection: Driver): Promise<void> {
   const steps = schema(connection.dialect);
   for (let step = Number(version); step < steps.length; step++) {
     const work = async (): Promise<void> => {
+      // Processes that start together take turns, and the later one finds the step done.
+      if (connection.dialect === 'postgres') await connection.query('SELECT pg_advisory_xact_lock(hashtext(?))', [versions]);
+      if ((await connection.query(`SELECT 1 AS found FROM ${versions} WHERE version > ?`, [step])).length) return;
       for (const item of steps[step]) await (typeof item === 'string' ? connection.run(named(item), []).catch((error) => { if (!DONE.includes(error?.code)) throw error; }) : CHANGES[item.run](connection));
       await connection.run(`INSERT INTO ${versions} (version) VALUES (?)`, [step + 1]);
     };
@@ -276,16 +279,20 @@ const CHANGES = {
     const clean = (address: unknown): string => `/${String(address ?? '').trim().replace(/^https?:\/\/[^/]+/i, '').replace(/[?#].*$/, '').replace(/^\/+|\/+$/g, '')}`;
     const list = (rules as { from?: string; to?: string; code?: string }[]).map((rule) => ({ source: clean(rule.from), to: rule.to ?? '', code: rule.code === '302' ? 302 : 301 }));
     if (active.includes('redirects')) for (const [index, { source, to, code }] of list.entries()) {
-      // The first matching rule used to win, unless it led back to the same address, so a rule behind a wider one had no effect.
-      const shadowed = list.slice(0, index).some((other) => {
-        if (!other.source.endsWith('*')) return other.source === source;
-        const base = clean(other.source.slice(0, -1));
-        const path = clean(source.replace(/\*$/, ''));
-        return (base === '/' || path === base || path.startsWith(`${base}/`)) && !!other.to && clean(other.to.replace('*', path.slice(base.length).replace(/^\//, ''))) !== path;
+      const wild = source.endsWith('*');
+      const base = clean(source.replace(/\*$/, ''));
+      // The first matching rule used to win, unless it led back to the same address, so a rule behind a wider one had no effect there.
+      const hidden = (path: string): boolean => list.slice(0, index).some((other) => {
+        const from = clean(other.source.replace(/\*$/, ''));
+        const covers = path === from || (other.source.endsWith('*') && (from === '/' || path.startsWith(`${from}/`)));
+        return covers && !!other.to && clean(other.to.replace('*', path.slice(from.length).replace(/^\//, ''))) !== path;
       });
-      const stored = source.slice(0, 190);
-      if (shadowed || !to || (await connection.query(named('SELECT 1 AS found FROM {redirects} WHERE source = ?'), [stored])).length) continue;
-      await connection.run(named('INSERT INTO {redirects} (source, target, code, created_at) VALUES (?, ?, ?, ?)'), [stored, to.slice(0, 480), code, now()]);
+      // A star that worked only for its own address becomes a rule for that address.
+      const narrow = wild && hidden(`${base}/x`);
+      const stored = (narrow ? base : source).slice(0, 190);
+      if (hidden(base) && (!wild || narrow)) continue;
+      if (!to || (await connection.query(named('SELECT 1 AS found FROM {redirects} WHERE source = ?'), [stored])).length) continue;
+      await connection.run(named('INSERT INTO {redirects} (source, target, code, created_at) VALUES (?, ?, ?, ?)'), [stored, (narrow ? to.replace('*', '') : to).slice(0, 480), code, now()]);
     }
     const settings = { ...seo, enabled: active.includes('seo'), log_missing: active.includes('redirects') && log !== false };
     await connection.run(named("DELETE FROM {options} WHERE name IN ('seo', 'plugin_seo', 'plugin_redirects')"), []);
@@ -339,3 +346,5 @@ export const json = <T>(value: unknown, fallback: T): T => {
 export const now = (): string => new Date().toISOString();
 /** Keeps a row for the current transaction, so that others wait before they read and change it. SQLite runs transactions one by one anyway. */
 export const lockRow = async (table: string, id: number): Promise<void> => { if ((await dialect()) !== 'sqlite') await get(`SELECT id FROM {${table}} WHERE id = ? FOR UPDATE`, id); };
+/** Moves data the way updates of the database do, for rows that came from an older version later. */
+export const moveOldData = async (names: ('mailLog' | 'seo')[]): Promise<void> => { const connection = await driver(); for (const name of names) await CHANGES[name](connection); };

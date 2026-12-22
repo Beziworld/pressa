@@ -175,10 +175,10 @@ export interface QueryArgs {
 }
 export interface QueryResult { posts: Post[]; total: number; pages: number; page: number }
 
-/** Entries with the given numbers, in the same order. */
-async function byIds(ids: number[]): Promise<Post[]> {
+/** Entries with the given numbers, in the same order. The conditions apply again, because an entry may have been hidden a moment ago. */
+async function byIds(ids: number[], filter: string, params: Param[]): Promise<Post[]> {
   if (!ids.length) return [];
-  const found = new Map((await all<Post>(`SELECT * FROM {posts} WHERE id IN (${ids.map(() => '?').join(', ')})`, ...ids)).map((post) => [post.id, post]));
+  const found = new Map((await all<Post>(`SELECT p.* ${filter} AND p.id IN (${ids.map(() => '?').join(', ')})`, ...params, ...ids)).map((post) => [post.id, post]));
   return ids.flatMap((id) => found.get(id) ?? []);
 }
 
@@ -223,7 +223,7 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
   }[args.order ?? 'date'];
   const list = (columns: string): Promise<Row[]> => all(`SELECT ${columns} ${filter} ORDER BY ${args.sticky ? 'p.sticky DESC, ' : ''}${order}, p.id DESC LIMIT ? OFFSET ?`, ...params, perPage, (page - 1) * perPage);
   // Sorting numbers alone is much cheaper than sorting entries together with their texts.
-  const posts = (perPage > 500 ? await list('p.*') : await byIds((await list('p.id')).map((row) => row.id))) as Post[];
+  const posts = (perPage > 500 ? await list('p.*') : await byIds((await list('p.id')).map((row) => row.id), filter, params)) as Post[];
   return { posts: args.ids && !args.order ? args.ids.flatMap((id) => posts.filter((post) => post.id === id)) : posts, total, pages: Math.ceil(total / perPage), page };
 }
 

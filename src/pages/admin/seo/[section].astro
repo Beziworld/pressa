@@ -37,24 +37,22 @@ const { response, notice, values } = await handle(Astro, {
   bulk: async (input) => {
     let saved = 0;
     const conflicts: string[] = [];
-    for (const [id, row] of Object.entries((input.rows ?? {}) as Record<string, Record<string, string>>)) {
+    // One transaction for the whole screen, with entries always in the same order, so two editors never wait for each other.
+    await transaction(async () => { for (const [id, row] of Object.entries((input.rows ?? {}) as Record<string, Record<string, string>>).sort(([a], [b]) => Number(a.slice(1)) - Number(b.slice(1)))) {
       const post = await findPost(Number(id.slice(1)));
       if (!post || !canEdit(user, post)) continue;
       const clean = (value: unknown): string => String(value ?? '').replace(/\r\n/g, '\n').trim().slice(0, 1000);
       // Only what was changed on this screen is saved, so work done meanwhile by somebody else stays.
       const changes = Object.fromEntries(['seo_focus', 'seo_title', 'seo_description'].filter((name) => clean(row[name]) !== clean(row[`${name}_before`])).map((name) => [name, clean(row[name])]));
       if (!Object.keys(changes).length) continue;
-      const done = await transaction(async () => {
-        await lockRow('posts', post.id);
-        const before = await meta(post.id);
-        if (Object.keys(changes).some((name) => clean(before[name]) !== clean(row[`${name}_before`]))) return false;
-        for (const [name, value] of Object.entries(changes)) await setMeta(post.id, name, value);
-        const result = await analysePost(post);
-        await setMeta(post.id, '_seo_score', { seo_focus: clean(before.seo_focus), ...changes }.seo_focus ? result.seoScore : 0);
-        return true;
-      });
-      if (done) saved++; else conflicts.push(post.title);
-    }
+      await lockRow('posts', post.id);
+      const before = await meta(post.id);
+      if (Object.keys(changes).some((name) => clean(before[name]) !== clean(row[`${name}_before`]))) { conflicts.push(post.title); continue; }
+      for (const [name, value] of Object.entries(changes)) await setMeta(post.id, name, value);
+      const result = await analysePost(post);
+      await setMeta(post.id, '_seo_score', { seo_focus: clean(before.seo_focus), ...changes }.seo_focus ? result.seoScore : 0);
+      saved++;
+    } });
     if (saved) await setOption('seo_edited', new Date().toISOString());
     return { text: `${t('Zapisane treści: {saved}.', { saved })}${conflicts.length ? ` ${t('Pominięte, bo ktoś zmienił je w międzyczasie: {list}.', { list: conflicts.join(', ') })}` : ''}` };
   },

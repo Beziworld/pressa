@@ -234,6 +234,11 @@ describe('after the review', () => {
     await saveRedirect({ source: '/new/gone', target: '', code: 410 });
     await saveRedirect({ source: '/start', target: '/old/gone' });
     expect((await findRedirect('/old/a/b'))?.location).toBe('/new/a/b');
+    await expect(saveRedirect({ source: '/dots', target: '/section/../dots/' })).rejects.toThrow();
+    // The site sends /inne/wpis/ to the proper address, where the rule waits.
+    await entry({ title: 'Wpis' });
+    await saveRedirect({ source: '/wpis', target: '/inne/wpis/' });
+    expect(await findRedirect('/wpis/')).toBeNull();
     // A set that reached the database another way must not send anybody around.
     for (const [source, target] of [['/x', '/y/'], ['/y', 'https://example.com/x/'], ['/z', '/x/']]) await insert('redirects', { source, target, code: 301, auto: 0, hits: 0, created_at: '' });
     await setOption('redirects_version', 'test');

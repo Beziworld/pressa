@@ -1,4 +1,4 @@
-import { all, count, get, insert, run, transaction } from '../db.ts';
+import { all, count, get, insert, run, transaction, type Row } from '../db.ts';
 import { mainLanguage, siteLanguages, splitPath, withLanguage } from '../i18n.ts';
 import { option, siteAddress } from '../options.ts';
 import { findPost, permalink, type Post } from '../posts.ts';
@@ -110,8 +110,11 @@ export async function phraseUsers(phrase: string, id: number, user?: User): Prom
   const wanted = fold(phrase.trim());
   if (!wanted) return [];
   const phrases = await all("SELECT post_id, value FROM {post_meta} WHERE name = 'seo_focus' AND post_id != ?", id);
-  const same = phrases.filter((row) => { try { return fold(String(JSON.parse(row.value)).trim()) === wanted; } catch { return false; } }).map((row) => row.post_id as number).slice(0, 500);
-  if (!same.length) return [];
-  const rows = await all(`SELECT id, type, title, status, password, author_id, language FROM {posts} WHERE status != 'trash' AND id IN (${same.map(() => '?').join(', ')}) ORDER BY id`, ...same);
+  const same = phrases.filter((row) => { try { return fold(String(JSON.parse(row.value)).trim()) === wanted; } catch { return false; } }).map((row) => row.post_id as number);
+  const rows: Row[] = [];
+  for (let start = 0; start < same.length; start += 500) {
+    const part = same.slice(start, start + 500);
+    rows.push(...(await all(`SELECT id, type, title, status, password, author_id, language FROM {posts} WHERE status != 'trash' AND id IN (${part.map(() => '?').join(', ')}) ORDER BY id`, ...part)));
+  }
   return rows.filter((row) => !user || (row.status === 'publish' && !row.password && !!contentType(row.type) && siteLanguages().includes(row.language || mainLanguage())) || canEdit(user, row as Post)).map(({ id: other, type, title }) => ({ id: other, type, title }));
 }

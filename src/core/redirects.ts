@@ -34,8 +34,9 @@ const changed = (): Promise<void> => setOption('redirects_version', `${Date.now(
 export function ownPath(target: string, from = '/'): string | null {
   const site = new URL(siteAddress());
   const folder = site.pathname.replace(/\/$/, '');
-  if (target.startsWith('/') && !target.startsWith('//')) return cleanPath(target);
   try {
+    // Dots in a path are resolved the way browsers do it.
+    if (target.startsWith('/') && !target.startsWith('//')) return cleanPath(new URL(target, site.origin).pathname);
     const url = new URL(target, `${site.origin}${folder}${encodeURI(from)}`);
     if (url.host !== site.host || (folder && url.pathname !== folder && !url.pathname.startsWith(`${folder}/`))) return null;
     return cleanPath(url.pathname.slice(folder.length));
@@ -70,6 +71,25 @@ function endless(list: Rules, start: string): boolean {
   }
   return false;
 }
+/** Whether the site itself, which sends visitors to the proper address of an entry, would bring them back to a rule they came from. */
+async function returns(list: Rules, start: string): Promise<boolean> {
+  // Loaded here, because pages are found with the help of modules that use this one.
+  const [{ resolve }, { splitPath, withLanguage }] = await Promise.all([import('./query.ts'), import('./i18n.ts')]);
+  const seen = new Set<string>();
+  for (let path: string | null = start; path !== null;) {
+    if (seen.has(path.toLowerCase()) || seen.size > 20) return true;
+    seen.add(path.toLowerCase());
+    const answer = match(list, path);
+    if (answer && !answer.location) return false;
+    if (answer) { path = ownPath(answer.location, path); continue; }
+    if (/^\/(uploads|admin|api|pressa)(\/|$)/.test(path)) return false;
+    const url = new URL(path === '/' ? '/' : `${encodeURI(path)}/`, new URL(siteAddress()).origin);
+    const next = await withLanguage(splitPath(url.pathname).language, true, async () => (await resolve(url)).redirect);
+    if (!next || cleanPath(next).toLowerCase() === path.toLowerCase()) return false;
+    path = cleanPath(next);
+  }
+  return false;
+}
 /** Where an address leads, or null. Rules that would never end do not work, however they came to be. */
 export async function findRedirect(pathname: string, search = ''): Promise<Answer | null> {
   const path = cleanPath(pathname);
@@ -77,7 +97,7 @@ export async function findRedirect(pathname: string, search = ''): Promise<Answe
   if (!list.exact.size && !list.wild.length) return null;
   const answer = match(list, path);
   if (!answer || !answer.location) return answer;
-  if (endless(list, path)) return null;
+  if (endless(list, path) || (await returns(list, path))) return null;
   return { rule: answer.rule, location: answer.location + (answer.location.includes('?') ? '' : search) };
 }
 export const countRedirect = async (id: number): Promise<void> => { await run('UPDATE {redirects} SET hits = hits + 1, used_at = ? WHERE id = ?', now(), id); };
