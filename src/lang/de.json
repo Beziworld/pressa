@@ -1596,6 +1596,7 @@
  "wysyłanie e-maili": "E-Mails senden",
  "Wysyłanie kopii jest wyłączone.": "Das Senden von Kopien ist ausgeschaltet.",
  "Wysyłanie zostało przerwane.": "Das Senden wurde unterbrochen.",
+ "Wysyłany plik musi zmieścić się w pamięci serwera. Dużą kopię przywróć poleceniem restore.": "Eine hochgeladene Datei muss in den Arbeitsspeicher des Servers passen. Eine große Sicherung stellst du mit dem Befehl restore wieder her.",
  "Wyszukiwarka": "Suche",
  "Wyszukiwarka w nagłówku": "Suche im Kopfbereich",
  "Wyszukiwarki": "Suchmaschinen",

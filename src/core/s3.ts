@@ -95,8 +95,10 @@ export async function putFile(place: Bucket, name: string, source: AsyncIterable
 /** Hands a file over as it arrives. */
 export async function useFile<T>(place: Bucket, name: string, use: (body: AsyncIterable<Buffer>) => Promise<T>): Promise<T> {
   const { body } = await call(place, 'GET', name, { wait: 6 * 3_600_000 });
-  async function* parts(): AsyncGenerator<Buffer> { for await (const part of body as unknown as AsyncIterable<Uint8Array>) yield Buffer.from(part.buffer, part.byteOffset, part.byteLength); }
-  return use(parts());
+  const reader = body!.getReader();
+  async function* parts(): AsyncGenerator<Buffer> { for (let part = await reader.read(); !part.done; part = await reader.read()) yield Buffer.from(part.value.buffer, part.value.byteOffset, part.value.byteLength); }
+  // Ends the download also when nobody has read it to the end.
+  try { return await use(parts()); } finally { await reader.cancel().catch(() => undefined); }
 }
 export const getFile = async (place: Bucket, name: string): Promise<Buffer> => Buffer.from(await (await call(place, 'GET', name, { wait: 1_800_000 })).arrayBuffer());
 export const deleteFile = async (place: Bucket, name: string): Promise<void> => { await (await call(place, 'DELETE', name)).body?.cancel(); };

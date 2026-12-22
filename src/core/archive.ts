@@ -74,7 +74,8 @@ async function* entriesOf(source: Source): AsyncGenerator<Entry> {
     // The sum that proves the archive whole stands at its very end.
     while ((await reader.some(1 << 20)).length) { /* only read */ }
     await flow;
-  } finally { unpack.destroy(); await flow; }
+    // After a failure nobody waits for the source, which may stay silent for a long time.
+  } finally { unpack.destroy(); }
 }
 interface Stored { format: number; created?: string; tables: Record<string, Record<string, unknown>[]> }
 const gather = async (entry: Entry): Promise<Buffer> => { const parts: Buffer[] = []; for await (const part of entry.read()) parts.push(part); return Buffer.concat(parts); };
@@ -148,25 +149,30 @@ export async function createBackup(): Promise<string> {
 export async function restoreBackup(archive: Source, copy?: { url: string }): Promise<void> {
   // Files wait beside the site until the whole archive has been read, so a broken one changes nothing.
   const stage = dataDir(`restore-${randomUUID()}`);
-  const ready = new Map<string, string>();
+  // One left behind by a restore that was killed is of no use to anybody.
+  for (const name of readdirSync(dataDir())) if (name.startsWith('restore-') && path.join(dataDir(), name) !== stage && Date.now() - (await stat(path.join(dataDir(), name))).mtimeMs > 86_400_000) rmSync(path.join(dataDir(), name), { recursive: true, force: true });
+  const ready = new Map<string, { place: string; digest: string }>();
+  let count = 0;
   try {
     const data = await readArchive(archive, async (entry) => {
       const target = uploadIn(dataDir('uploads'), entry.name);
       if (!target) return;
-      const place = path.join(stage, String(ready.size));
+      const place = path.join(stage, String(count++));
       const hash = createHash('sha256');
       async function* seen(): AsyncGenerator<Buffer> { for await (const part of entry.read()) { hash.update(part); yield part; } }
       await pipeline(Readable.from(seen()), createWriteStream(place));
-      ready.set(target, `${place}:${hash.digest('hex')}`);
+      // An archive may hold the same file twice; the later one counts.
+      const earlier = ready.get(target);
+      if (earlier) rmSync(earlier.place, { force: true });
+      ready.set(target, { place, digest: hash.digest('hex') });
     });
     await restoreData(data, copy);
-    for (const [target, waiting] of ready) {
-      const at = waiting.lastIndexOf(':');
+    for (const [target, { place, digest }] of ready) {
       mkdirSync(path.dirname(target), { recursive: true });
       // Unchanged files are left alone, and the others are swapped at once, so a running site never serves half of a file.
-      if (existsSync(target) && (await digestOf(target)) === waiting.slice(at + 1)) continue;
+      if (existsSync(target) && (await digestOf(target)) === digest) continue;
       // The library may lie on another disk, where a file can only be copied.
-      await rename(waiting.slice(0, at), target).catch(async (error) => { if (error.code !== 'EXDEV') throw error; await copyFile(waiting.slice(0, at), `${target}.part`); await rename(`${target}.part`, target); });
+      await rename(place, target).catch(async (error) => { if (error.code !== 'EXDEV') throw error; await copyFile(place, `${target}.part`); await rename(`${target}.part`, target); });
     }
   } finally {
     rmSync(stage, { recursive: true, force: true });

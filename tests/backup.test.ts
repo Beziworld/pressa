@@ -74,7 +74,18 @@ describe('restoring', () => {
     expect((await findPost(post.id))!.title).toBe('Kept');
     expect(readFileSync(`${uploads}/2026/01/a.txt`, 'utf8')).toBe('first');
     expect(readFileSync(`${uploads}/2026/01/b.txt`, 'utf8')).toBe('same');
-    expect(readdirSync(process.env.DATA_DIR!).filter((item) => item.startsWith('restore-'))).toEqual([]);
+    // The same file twice, followed by another one: the later counts and nothing gets mixed up.
+    const list = [...tarEntries(gunzipSync(archive))].filter((entry) => !entry.name.startsWith('uploads/'));
+    const upload = (file: string, text: string) => ({ name: `uploads/2026/01/${file}`, data: Buffer.from(text) });
+    await restoreBackup(gzipSync(tarFile([...list, upload('a.txt', 'old'), upload('a.txt', 'new'), upload('b.txt', 'other'), upload('../../../outside.txt', 'no')])));
+    expect(['a', 'b'].map((file) => readFileSync(`${uploads}/2026/01/${file}.txt`, 'utf8'))).toEqual(['new', 'other']);
+    expect(readdirSync(process.env.DATA_DIR!).filter((item) => item.startsWith('restore-') || item === 'outside.txt')).toEqual([]);
+  });
+  it('gives up on a broken archive without waiting for a silent source', async () => {
+    let closed = false;
+    async function* silent(): AsyncGenerator<Buffer> { try { yield gzipSync(tarFile([{ name: 'database.json', data: Buffer.from('{broken') }]), { finishFlush: 2 }).subarray(0, -1); await new Promise((done) => { setTimeout(done, 20_000).unref(); }); } finally { closed = true; } }
+    await expect(restoreBackup(silent())).rejects.toThrow('uszkodzone');
+    expect(closed).toBe(false);
   });
 });
 describe('trial of a copy', () => {

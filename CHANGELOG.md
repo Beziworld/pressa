@@ -26,7 +26,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - REST, GraphQL and MCP know the version of an entry and refuse a change made from an older one. The MCP tool for changing entries now requires it.
 - Backups can go to a storage compatible with S3 or to another server over SFTP, encrypted with your own password before they leave the server.
 - Once a week the newest backup is restored for trial, apart from the site. The panel warns when a backup is missing, much smaller than before or cannot be restored.
-- Backups of any size can be checked and restored with little memory, and nothing changes on the site until the whole backup proved to be sound.
+- Backups with any amount of files can be checked and restored with little memory, and nothing changes on the site until the whole backup proved to be sound.
 - The Backups plugin is on in new installations. The new command `backup:check` tests any copy.
 
 ### Polski
@@ -51,7 +51,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - REST, GraphQL i MCP znają numer wersji wpisu i odrzucają zmianę zaczętą od starszej. Narzędzie MCP do zmiany wpisów wymaga teraz tego numeru.
 - Kopie zapasowe mogą trafiać do magazynu zgodnego z S3 albo na inny serwer przez SFTP, zaszyfrowane Twoim hasłem, zanim opuszczą serwer.
 - Raz w tygodniu Pressa próbuje przywrócić najnowszą kopię, z dala od witryny. Panel ostrzega, gdy kopii brakuje, jest dużo mniejsza niż poprzednia albo nie da się jej przywrócić.
-- Kopie dowolnej wielkości da się sprawdzić i przywrócić przy małej ilości pamięci, a witryna nie zmienia się, dopóki cała kopia nie okaże się dobra.
+- Kopie z dowolną ilością plików da się sprawdzić i przywrócić przy małej ilości pamięci, a witryna nie zmienia się, dopóki cała kopia nie okaże się dobra.
 - W nowych instalacjach wtyczka Kopie zapasowe działa od początku. Nowe polecenie `backup:check` sprawdza dowolną kopię.
 
 ### Deutsch
@@ -76,7 +76,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - REST, GraphQL und MCP kennen die Version eines Eintrags und lehnen eine Änderung ab, die von einer älteren ausging. Das MCP-Werkzeug zum Ändern von Einträgen verlangt sie jetzt.
 - Sicherungen können an einen S3-kompatiblen Speicher oder über SFTP auf einen anderen Server gehen, verschlüsselt mit deinem eigenen Passwort, bevor sie den Server verlassen.
 - Einmal pro Woche wird die neueste Sicherung probeweise wiederhergestellt, getrennt von der Website. Das Panel warnt, wenn eine Sicherung fehlt, viel kleiner ist als zuvor oder sich nicht wiederherstellen lässt.
-- Sicherungen jeder Größe lassen sich mit wenig Speicher prüfen und wiederherstellen, und an der Website ändert sich nichts, bevor die ganze Sicherung geprüft ist.
+- Sicherungen mit beliebig vielen Dateien lassen sich mit wenig Speicher prüfen und wiederherstellen, und an der Website ändert sich nichts, bevor die ganze Sicherung geprüft ist.
 - Das Plugin für Sicherungen ist in neuen Installationen eingeschaltet. Der neue Befehl `backup:check` prüft jede Kopie.
 
 ## 0.7.0 (2026-12-22)

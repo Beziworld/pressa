@@ -1596,6 +1596,7 @@
  "wysyłanie e-maili": "sending email",
  "Wysyłanie kopii jest wyłączone.": "Sending copies is switched off.",
  "Wysyłanie zostało przerwane.": "Sending was interrupted.",
+ "Wysyłany plik musi zmieścić się w pamięci serwera. Dużą kopię przywróć poleceniem restore.": "An uploaded file has to fit in the memory of the server. Restore a large backup with the restore command.",
  "Wyszukiwarka": "Search",
  "Wyszukiwarka w nagłówku": "Search in the header",
  "Wyszukiwarki": "Search engines",
