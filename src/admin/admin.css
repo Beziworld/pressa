@@ -127,7 +127,7 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; backg
 .error-panel { padding: 40px; }
 .error-art { display: block; width: min(360px, 100%); height: auto; margin-bottom: 28px; }
 
-.nav-close { display: none; }
+.sidebar .nav-close { display: none; }
 
 /* Sidebar reduced to icons */
 .side-tip { position: fixed; z-index: 60; translate: 0 -50%; }
