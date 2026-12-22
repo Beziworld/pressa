@@ -1,12 +1,14 @@
 import { all, count, run } from '@/core/db';
 import { t } from '@/core/i18n';
+import { option } from '@/core/options';
 import { formatDate } from '@/core/posts';
 import type { PluginApi } from '@/core/plugins';
 import { escapeHtml } from '@/core/util';
-import { REASONS, setStock, type Item, type Move } from './catalog';
+import { REASONS, setStock, today, type Item, type Move } from './catalog';
 import { answerCase, CASE_KIND, CASE_STATUS, dueOf, findCase, NEXT_CASE, owed, restock, WANTS, type Case, type CaseKind, type CaseStatus } from './cases';
 import { parcelActions, parcelPanel } from './admin-parcels';
 import { gatewayOf } from './gateways';
+import { changeLot, hasLots, looseOf, lotsOf, placesOf, type Lot } from './lots';
 import { deleteReview, findReview, readPhoto, setReview, type Review, type ReviewStatus } from './reviews';
 import { parcelsOf } from './parcels';
 import { INVOICE_KIND, invoicesOf, KSEF_STATUS } from './invoices';
@@ -88,9 +90,11 @@ export function addScreens(api: PluginApi): void {
         const [item] = await all<Item>('SELECT * FROM {shop_items} WHERE id = ?', Number(form.get('id')));
         if (!item) throw new Error('Nie ma takiego produktu.');
         if (String(item.stock ?? '') !== seen) throw new Error('Stan zmienił się w międzyczasie. Otwórz ekran ponownie.');
+        if (await hasLots(item.id)) throw new Error('Te sztuki są rozłożone na partie. Zmień liczbę przy partii, w historii produktu.');
         await setStock(item.id, text ? Number(text) : null, String(form.get('reason') ?? '').trim() || 'hand', user.id);
         return 'Stan zapisany.';
       },
+      lot: async (form, { user }) => { const read = (name: string): string => String(form.get(name) ?? '').trim(); await changeLot({ itemId: Number(read('item')), id: Number(read('id')) || undefined, place: read('place'), batch: read('batch'), expires: read('expires'), quantity: /^\d{1,7}$/.test(read('quantity')) ? Number(read('quantity')) : NaN, delivery: form.has('delivery') }, user.id); return 'Partia zapisana.'; },
     },
     render: async ({ params }) => (Number(params.get('item')) ? historyScreen(Number(params.get('item'))) : stockScreen(params)),
   });
@@ -191,5 +195,12 @@ async function historyScreen(id: number): Promise<string> {
   const [item] = await all<StockRow>('SELECT i.*, p.title FROM {shop_items} i JOIN {posts} p ON p.id = i.post_id WHERE i.id = ?', id);
   if (!item) return `<div class="panel empty">${t('Nic tu nie ma.')}</div>`;
   const moves = await all<Move & { author: string | null; number: string | null }>('SELECT m.*, u.name AS author, o.number FROM {shop_moves} m LEFT JOIN {users} u ON u.id = m.user_id LEFT JOIN {shop_orders} o ON o.id = m.order_id WHERE m.item_id = ? ORDER BY m.id DESC LIMIT 200', id);
-  return `<p><a href="?">${t('Magazyn')}</a></p><h2>${escapeHtml([item.title, item.name].filter(Boolean).join(', '))}</h2>${moves.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Data')}</th><th>${t('Zmiana')}</th><th>${t('Stan')}</th><th>${t('Powód')}</th><th>${t('Kto')}</th></tr></thead><tbody>${moves.map((move) => `<tr><td class="num">${when(move.created_at)}</td><td class="num">${move.change_by > 0 ? '+' : ''}${move.change_by}</td><td class="num">${move.after_stock ?? '-'}</td><td>${escapeHtml(REASONS[move.reason] ?? move.reason)}${move.number ? ` <a href="/admin/x/shop/orders?id=${move.order_id}">${escapeHtml(move.number)}</a>` : ''}</td><td>${escapeHtml(move.author ?? '')}</td></tr>`).join('')}</tbody></table></div>` : `<div class="panel empty">${t('Stan nie zmienił się jeszcze ani razu.')}</div>`}`;
+  const places = placesOf(option('plugin_shop', {}));
+  const [lots, loose] = [await lotsOf(id, places), await looseOf(id)];
+  const placeField = (value: string, key: string): string => (places.length ? `<select name="place" aria-label="${t('Miejsce')}"><option value=""></option>${[...new Set([...places, ...(value ? [value] : [])])].map((place) => `<option${place === value ? ' selected' : ''}>${escapeHtml(place)}</option>`).join('')}</select>` : `<input name="place" value="${escapeHtml(value)}" maxlength="100" aria-label="${t('Miejsce')}" id="place_${key}">`);
+  const cells = (lot: Partial<Lot>, key: string): string => `<td>${placeField(lot.place ?? '', key)}</td><td><input name="batch" value="${escapeHtml(lot.batch ?? '')}" maxlength="60" aria-label="${t('Partia')}"></td><td><input type="date" name="expires" value="${escapeHtml(lot.expires_on ?? '')}" aria-label="${t('Ważne do')}"></td><td><input type="number" name="quantity" min="0" value="${lot.quantity ?? (loose || '')}" required style="width:7em" aria-label="${t('Sztuk')}"></td>`;
+  const forms = [...lots, null].map((lot) => { const key = lot ? String(lot.id) : 'new'; return `<form method="post" id="lot_${key}"><input type="hidden" name="_action" value="lot"><input type="hidden" name="item" value="${id}">${lot ? `<input type="hidden" name="id" value="${lot.id}">` : ''}</form>`; }).join('');
+  const tied = (html: string, key: string): string => html.replace(/<(input|select) /g, `<$1 form="lot_${key}" `);
+  const shelf = `<section><h3>${t('Miejsca i partie')}</h3>${lots.length && loose ? `<p class="muted">${t('Poza partiami: {count} szt.', { count: loose })}</p>` : ''}${forms}<div class="table-wrap"><table class="list"><thead><tr><th>${t('Miejsce')}</th><th>${t('Partia')}</th><th>${t('Ważne do')}</th><th>${t('Sztuk')}</th><th></th></tr></thead><tbody>${lots.map((lot) => `<tr${lot.expires_on && lot.expires_on < today() ? ' class="danger"' : ''}>${tied(cells(lot, String(lot.id)), String(lot.id))}<td><button form="lot_${lot.id}">${t('Zapisz')}</button></td></tr>`).join('')}<tr>${tied(cells({}, 'new'), 'new')}<td><label class="check"><input form="lot_new" type="checkbox" name="delivery" value="1"${loose ? '' : ' checked'}> ${t('nowa dostawa')}</label> <button form="lot_new" class="primary">${t('Dodaj')}</button></td></tr></tbody></table></div></section>`;
+  return `<p><a href="?">${t('Magazyn')}</a></p><h2>${escapeHtml([item.title, item.name].filter(Boolean).join(', '))}</h2>${shelf}<h3>${t('Historia')}</h3>${moves.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Data')}</th><th>${t('Zmiana')}</th><th>${t('Stan')}</th><th>${t('Powód')}</th><th>${t('Kto')}</th></tr></thead><tbody>${moves.map((move) => `<tr><td class="num">${when(move.created_at)}</td><td class="num">${move.change_by > 0 ? '+' : ''}${move.change_by}</td><td class="num">${move.after_stock ?? '-'}</td><td>${escapeHtml(REASONS[move.reason] ?? move.reason)}${move.number ? ` <a href="/admin/x/shop/orders?id=${move.order_id}">${escapeHtml(move.number)}</a>` : ''}</td><td>${escapeHtml(move.author ?? '')}</td></tr>`).join('')}</tbody></table></div>` : `<div class="panel empty">${t('Stan nie zmienił się jeszcze ani razu.')}</div>`}`;
 }

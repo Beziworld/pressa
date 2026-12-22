@@ -10,7 +10,7 @@ export function toCents(value: unknown): number | null {
 }
 export const money = (cents: number, currency = 'PLN', language = 'pl'): string => new Intl.NumberFormat(language, { style: 'currency', currency }).format(cents / 100);
 /** Tax contained in a gross amount. */
-export const taxIn = (gross: number, rate: string): number => { const part = Number(rate); return part > 0 ? gross - Math.round((gross * 100) / (100 + part)) : 0; };
+export const taxIn = (gross: number, rate: string): number => { const part = Number(rate.includes(':') ? rate.split(':')[1] : rate); return part > 0 ? gross - Math.round((gross * 100) / (100 + part)) : 0; };
 /** A share of an amount, rounded to the smallest unit. */
 export const percentOf = (amount: number, percent: number): number => Math.round((amount * percent) / 100);
 /** Splits a discount over amounts in proportion, so that the parts add up to it exactly. */
@@ -25,7 +25,7 @@ export interface Line { total: number; rate: string }
 export function taxes(lines: Line[]): { rate: string; gross: number; tax: number }[] {
   const sums = new Map<string, number>();
   for (const { rate, total } of lines) sums.set(rate, (sums.get(rate) ?? 0) + total);
-  return [...sums].sort(([a], [b]) => (Number(b) || -1) - (Number(a) || -1)).map(([rate, gross]) => ({ rate, gross, tax: taxIn(gross, rate) }));
+  return [...sums].sort(([a], [b]) => (Number(b.split(':').at(-1)) || -1) - (Number(a.split(':').at(-1)) || -1)).map(([rate, gross]) => ({ rate, gross, tax: taxIn(gross, rate) }));
 }
 /** Checks the last digit of a Polish tax number. */
 export function isNip(value: string): boolean {

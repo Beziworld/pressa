@@ -12,6 +12,8 @@ import { needsShipping } from './catalog';
 import type { FullLine } from './cart';
 import { giveCodeBack, prepareCode, takeCode } from './discounts';
 import { answersHtml, answersOf } from './custom';
+import { giveToLot, placesOf, takeLots } from './lots';
+import { rateLabel, type Taxing } from './taxes';
 import { movePoints } from './loyalty';
 import { money, taxes, type Line } from './money';
 import { giveVoucherBack, spend } from './vouchers';
@@ -32,6 +34,8 @@ export interface OrderData {
   /** Documents the customer agreed to, with the exact version. */
   consents: { text: string; version: string; at: string }[];
   tracking?: string;
+  /** Rate of tax on the delivery, and the rules the whole order was taxed by. */
+  shippingRate?: string; taxing?: Taxing;
   /** Where the parcel waits, when the customer chose a point. */
   point?: { carrier: string; code: string; name: string; address: string };
   /** When the parcel was promised to come. */
@@ -116,6 +120,7 @@ export async function placeOrder(input: Placing): Promise<{ order: Order; token:
   const want = (item: number, quantity: number, name: string): void => void wanted.set(item, { quantity: (wanted.get(item)?.quantity ?? 0) + quantity, name });
   const counts = new Set((await all<{ id: number }>(`SELECT id FROM {shop_items} WHERE stock IS NOT NULL AND id IN (${input.lines.flatMap((line) => (line.parts?.map((part) => part.item) ?? [line.item.id])).join(', ') || '0'})`)).map((row) => Number(row.id)));
   for (const line of input.lines) for (const part of line.parts ?? [{ item: line.item.id, quantity: 1, name: nameOf(line) }]) if (counts.has(Number(part.item))) want(Number(part.item), part.quantity * line.quantity, line.parts ? `${nameOf(line)}: ${part.name}` : part.name);
+  const depots = placesOf(option('plugin_shop', {}));
   const discount = input.lines.reduce((sum, line) => sum + (line.discount ?? 0), 0);
   const items = input.lines.reduce((sum, line) => sum + line.total, 0) - discount;
   if (input.code) await prepareCode(input.code);
@@ -140,7 +145,11 @@ export async function placeOrder(input: Placing): Promise<{ order: Order; token:
       if (card && !(await spend(input.voucher!.id, card, made))) throw new CodeGone(t('Na karcie jest już mniej pieniędzy. Sprawdź koszyk jeszcze raz.'));
       if (input.offerId && !(await run("UPDATE {shop_offers} SET status = 'used' WHERE id = ? AND status = 'sent'", input.offerId)).changes) throw new CodeGone(t('Ta oferta jest już wykorzystana.'));
       if (input.points && (!input.userId || !(await movePoints(input.userId, -input.points, `spent:${made}`, made)))) throw new CodeGone(t('Masz już mniej punktów. Sprawdź koszyk jeszcze raz.'));
-      for (const [item, { quantity }] of counted) await insert('shop_moves', { item_id: item, change_by: -quantity, after_stock: Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock), reason: 'sale', order_id: made, user_id: null, created_at: at });
+      for (const [item, { quantity }] of counted) {
+        // One row for each lot, with the number of pieces going down step by step.
+        let after = Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock) + quantity;
+        for (const part of await takeLots(item, quantity, depots)) { after -= part.quantity; await insert('shop_moves', { item_id: item, lot_id: part.lot || null, change_by: -part.quantity, after_stock: after, reason: 'sale', order_id: made, user_id: null, created_at: at }); }
+      }
       await insert('shop_events', { order_id: made, kind: 'status', text: 'Zamówienie złożone.', user_id: null, created_at: at });
       return made;
     }));
@@ -179,11 +188,12 @@ export async function moveOrder(order: Order, status: OrderStatus, userId: numbe
 }
 async function giveBack(orderId: number, userId: number | null, at: string): Promise<void> {
   // What was taken off the shelves for the order, also for things inside of sets, less what has come back before.
-  const sums = await all<{ item_id: number; pieces: number }>('SELECT item_id, -SUM(change_by) AS pieces FROM {shop_moves} WHERE order_id = ? GROUP BY item_id HAVING SUM(change_by) < 0 ORDER BY item_id', orderId);
-  for (const { item_id: item, pieces } of sums) {
+  const sums = await all<{ item_id: number; lot_id: number | null; pieces: number }>('SELECT item_id, lot_id, -SUM(change_by) AS pieces FROM {shop_moves} WHERE order_id = ? GROUP BY item_id, lot_id HAVING SUM(change_by) < 0 ORDER BY item_id, lot_id', orderId);
+  for (const { item_id: item, lot_id: lot, pieces } of sums) {
     // Pieces nobody counts any more have nowhere to come back to.
     if (!(await run('UPDATE {shop_items} SET stock = stock + ? WHERE id = ? AND stock IS NOT NULL', Number(pieces), item)).changes) continue;
-    await insert('shop_moves', { item_id: item, change_by: Number(pieces), after_stock: Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock), reason: 'back', order_id: orderId, user_id: userId, created_at: at });
+    await giveToLot(Number(lot) || 0, Number(pieces));
+    await insert('shop_moves', { item_id: item, lot_id: lot, change_by: Number(pieces), after_stock: Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock), reason: 'back', order_id: orderId, user_id: userId, created_at: at });
   }
 }
 /** Lets go of pieces kept for orders nobody paid for in time. */
@@ -196,7 +206,7 @@ export const recentOrders = (visitor: string, minutes: number): Promise<number> 
 
 /** Tax rate of the delivery; a shop that is exempt from VAT adds none. */
 export const shippingRate = (): string => (option<Record<string, any>>('plugin_shop', {}).seller_exempt ? 'zw' : '23');
-export const taxLines = (order: Order, lines: OrderLine[]): Line[] => [...lines.map(({ total, rate }) => ({ total, rate })), ...(order.shipping_total ? [{ total: order.shipping_total, rate: shippingRate() }] : [])];
+export const taxLines = (order: Order, lines: OrderLine[]): Line[] => [...lines.map(({ total, rate }) => ({ total, rate })), ...(order.shipping_total ? [{ total: order.shipping_total, rate: order.data.shippingRate ?? shippingRate() }] : [])];
 /** What is left to pay with money. */
 export const dueOf = (order: Pick<Order, 'total' | 'voucher_total'>): number => Number(order.total) - Number(order.voucher_total ?? 0);
 const partsText = (parts: string | null): string => json<{ name: string; quantity: number }[]>(parts, []).map((part) => `<br><small>${part.quantity} × ${escapeHtml(part.name)}</small>`).join('');
@@ -207,7 +217,7 @@ export function orderTable(order: Order, lines: OrderLine[], language: string, a
   const cell = 'style="padding:8px 0;border-bottom:1px solid #d9dde5;text-align:left;vertical-align:top"';
   const right = 'style="padding:8px 0 8px 12px;border-bottom:1px solid #d9dde5;text-align:right;white-space:nowrap"';
   const row = (label: string, value: string, bold = false): string => `<tr><th scope="row" colspan="2" ${cell}>${label}</th><td ${right}>${bold ? `<strong>${value}</strong>` : value}</td></tr>`;
-  return `<table class="shop-table" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><thead><tr><th scope="col" ${cell}>${say('Produkt')}</th><th scope="col" ${right}>${say('Liczba')}</th><th scope="col" ${right}>${say('Razem')}</th></tr></thead><tbody>${lines.map((line) => `<tr><td ${cell}>${escapeHtml(line.name)}${line.sku ? `<br><small>${escapeHtml(line.sku)}</small>` : ''}${answersHtml(answersOf(line.custom), admin)}${partsText(line.parts)}</td><td ${right}>${line.quantity} × ${sum(line.price)}</td><td ${right}>${sum(line.total + line.discount)}</td></tr>`).join('')}${order.discount_total ? row(`${say('Rabat')}<br><small>${escapeHtml([...(order.data.promos ?? []), order.code].filter((name, index, all) => name && all.indexOf(name) === index).join(', '))}</small>`, `-${sum(order.discount_total)}`) : ''}${row(`${say('Dostawa i płatność')}<br><small>${escapeHtml([order.data.shippingName, order.data.paymentName].filter(Boolean).join(', '))}</small>`, sum(order.shipping_total))}${order.voucher_total ? row(say('Karta podarunkowa'), `-${sum(order.voucher_total)}`) : ''}${row(say('Do zapłaty'), sum(dueOf(order)), true)}${taxes(taxLines(order, lines)).filter((part) => part.tax).map((part) => row(`<small>${say('w tym VAT {rate}%', { rate: part.rate })}</small>`, `<small>${sum(part.tax)}</small>`)).join('')}</tbody></table>`;
+  return `<table class="shop-table" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><thead><tr><th scope="col" ${cell}>${say('Produkt')}</th><th scope="col" ${right}>${say('Liczba')}</th><th scope="col" ${right}>${say('Razem')}</th></tr></thead><tbody>${lines.map((line) => `<tr><td ${cell}>${escapeHtml(line.name)}${line.sku ? `<br><small>${escapeHtml(line.sku)}</small>` : ''}${answersHtml(answersOf(line.custom), admin)}${partsText(line.parts)}</td><td ${right}>${line.quantity} × ${sum(line.price)}</td><td ${right}>${sum(line.total + line.discount)}</td></tr>`).join('')}${order.discount_total ? row(`${say('Rabat')}<br><small>${escapeHtml([...(order.data.promos ?? []), order.code].filter((name, index, all) => name && all.indexOf(name) === index).join(', '))}</small>`, `-${sum(order.discount_total)}`) : ''}${row(`${say('Dostawa i płatność')}<br><small>${escapeHtml([order.data.shippingName, order.data.paymentName].filter(Boolean).join(', '))}</small>`, sum(order.shipping_total))}${order.voucher_total ? row(say('Karta podarunkowa'), `-${sum(order.voucher_total)}`) : ''}${row(say('Do zapłaty'), sum(dueOf(order)), true)}${taxes(taxLines(order, lines)).filter((part) => part.tax).map((part) => row(`<small>${say('w tym VAT {rate}', { rate: rateLabel(part.rate) })}</small>`, `<small>${sum(part.tax)}</small>`)).join('')}</tbody></table>`;
 }
 export const orderUrl = (path: string, token: string): string => siteUrl(`${path}${path.includes('?') ? '&' : '?'}order=${token}`);
 /** Tells the customer and the shop. The customer gets the terms agreed to as well, as the law wants. */

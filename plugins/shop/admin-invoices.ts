@@ -8,6 +8,7 @@ import { fa3Sums } from './fa3';
 import { buyerNow, buyerOf, canInvoice, correct, correctionsOf, findInvoice, hydrateInvoice, INVOICE_KIND, issue, KSEF_STATUS, linesNow, mailInvoice, newChange, repair, type Buyer, type Invoice, type KsefStatus } from './invoices';
 import { signIn, workKsef } from './ksef';
 import { money, toCents } from './money';
+import { rateLabel } from './taxes';
 import { findOrder, type Order } from './orders';
 import { option } from '@/core/options';
 
@@ -27,7 +28,7 @@ export async function invoiceSheet(ids: number[]): Promise<string> {
   const rows = [[t('Numer'), t('Rodzaj'), t('Data wystawienia'), t('Data sprzedaży'), t('Nabywca'), 'NIP', t('Stawka VAT'), t('Netto'), t('VAT'), t('Brutto'), t('Waluta'), t('Numer KSeF'), t('Zamówienie')]];
   for (const id of ids) {
     const one = (await findInvoice(id))!;
-    for (const sum of fa3Sums(one.data)) rows.push([one.number, INVOICE_KIND[one.kind], one.issued_on, one.data.soldOn || one.issued_on, one.data.buyer.name, one.data.buyer.nip, sum.rate, typed(sum.gross - sum.tax), typed(sum.tax), typed(sum.gross), one.data.currency, one.ksef_number, one.data.order]);
+    for (const sum of fa3Sums(one.data)) rows.push([one.number, INVOICE_KIND[one.kind], one.issued_on, one.data.soldOn || one.issued_on, one.data.buyer.name, one.data.buyer.nip, rateLabel(sum.rate), typed(sum.gross - sum.tax), typed(sum.tax), typed(sum.gross), one.data.currency, one.ksef_number, one.data.order]);
   }
   return `\uFEFF${rows.map((row) => row.map(cell).join(';')).join('\r\n')}\r\n`;
 }
@@ -98,7 +99,7 @@ async function invoiceScreen(invoice: Invoice, caseId: number): Promise<string> 
   const file = (as: string, label: string): string => `<a class="button" href="/pressa/shop/invoice?id=${invoice.id}&amp;as=${as}"${as === 'pdf' ? ' target="_blank" rel="noopener"' : ''}>${label}</a>`;
   const place = (buyer: Buyer): string => [buyer.name, buyer.street, buyer.city, buyer.country, buyer.nip && `NIP ${buyer.nip}`].filter(Boolean).map(escapeHtml).join('<br>');
   const cash = (cents: number): string => escapeHtml(money(cents, data.currency));
-  const table = (lines: typeof data.lines): string => `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Nazwa')}</th><th>${t('Liczba')}</th><th>${t('VAT')}</th><th>${t('Brutto')}</th></tr></thead><tbody>${lines.map((line) => `<tr><td>${escapeHtml(line.name)}</td><td class="num">${line.quantity}</td><td>${escapeHtml(line.rate)}${line.rate === 'zw' ? '' : '%'}</td><td class="num">${cash(line.total)}</td></tr>`).join('')}</tbody></table></div>`;
+  const table = (lines: typeof data.lines): string => `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Nazwa')}</th><th>${t('Liczba')}</th><th>${t('VAT')}</th><th>${t('Brutto')}</th></tr></thead><tbody>${lines.map((line) => `<tr><td>${escapeHtml(line.name)}</td><td class="num">${line.quantity}</td><td>${escapeHtml(rateLabel(line.rate))}</td><td class="num">${cash(line.total)}</td></tr>`).join('')}</tbody></table></div>`;
   const ksef = invoice.ksef_status ? `<section class="panel"><div class="panel-head"><h2>KSeF</h2>${badge(invoice.ksef_status)}</div><dl class="answers">${row(t('Numer KSeF'), escapeHtml(invoice.ksef_number))}${row(t('Środowisko'), escapeHtml({ test: t('Testowe'), demo: t('Demo'), prod: t('Produkcyjne') }[invoice.ksef_env] ?? ''))}${row(t('Odpowiedź'), escapeHtml(invoice.ksef_error))}</dl>${invoice.ksef_status === 'failed' ? `<form method="post"><p>${t('Ta faktura nie została wystawiona, bo KSeF jej nie przyjął. Popraw dane i wyślij ją ponownie z tym samym numerem.')}</p><input type="hidden" name="id" value="${invoice.id}">${buyerFields(data.buyer, !!parent)}<div class="form-foot"><button name="_action" value="repair" class="primary">${t('Popraw i wyślij')}</button></div></form>` : ''}</section>` : '';
   const settled = [invoice, ...later].every((one) => !one.ksef_status || one.ksef_status === 'done');
   const lines = invoice.kind === 'invoice' ? await linesNow(invoice) : [];
