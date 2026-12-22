@@ -1,15 +1,14 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, rename, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { promisify } from 'node:util';
-import { createGzip, gunzip } from 'node:zlib';
+import { createGunzip, createGzip } from 'node:zlib';
 import { all, bind, dataDir, insert, moveOldData, now, run, syncIds, transaction } from './db.ts';
 import { isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
 import { PORTABLE, schema, TABLES } from './schema.ts';
-import { isSealed, unseal } from './vault.ts';
+import { isSealed, once, Reader, unsealStream } from './vault.ts';
 
 const FORMAT = 1;
 /** Sessions and unfinished sign-ins never leave the site. */
@@ -51,6 +50,54 @@ export function* tarEntries(archive: Buffer): Generator<{ name: string; data: Bu
     offset += 512 + Math.ceil(size / 512) * 512;
   }
 }
+
+/** An archive in memory, or one read as it comes from a disk or the network. */
+export type Source = Buffer | AsyncIterable<Buffer>;
+interface Entry { name: string; size: number; read(): AsyncGenerator<Buffer> }
+/** Goes through a packed archive of any size, one file at a time. What the caller does not read is skipped. */
+async function* entriesOf(source: Source): AsyncGenerator<Entry> {
+  const unpack = createGunzip();
+  // The error of the source has to reach whoever reads the unpacked end.
+  const flow = pipeline(Readable.from(Buffer.isBuffer(source) ? once(source) : source), unpack).catch((error) => { unpack.destroy(error); });
+  const reader = new Reader(unpack as AsyncIterable<Buffer>);
+  const text = (block: Buffer, start: number, length: number): string => { const part = block.subarray(start, start + length); const end = part.indexOf(0); return part.subarray(0, end < 0 ? length : end).toString(); };
+  try {
+    for (let block = await reader.take(512); block.length === 512 && block[0]; block = await reader.take(512)) {
+      const size = parseInt(text(block, 124, 12), 8) || 0;
+      const prefix = text(block, 345, 155);
+      let left = size;
+      async function* read(): AsyncGenerator<Buffer> { while (left > 0) { const part = await reader.some(left); if (!part.length) throw new Error('Archiwum jest uszkodzone.'); left -= part.length; yield part; } }
+      yield { name: prefix ? `${prefix}/${text(block, 0, 100)}` : text(block, 0, 100), size, read };
+      for await (const _ of read()) { /* skipped */ }
+      await reader.take((512 - (size % 512)) % 512);
+    }
+    // The sum that proves the archive whole stands at its very end.
+    while ((await reader.some(1 << 20)).length) { /* only read */ }
+    await flow;
+  } finally { unpack.destroy(); await flow; }
+}
+interface Stored { format: number; created?: string; tables: Record<string, Record<string, unknown>[]> }
+const gather = async (entry: Entry): Promise<Buffer> => { const parts: Buffer[] = []; for await (const part of entry.read()) parts.push(part); return Buffer.concat(parts); };
+/** Reads the data of an archive and hands the other files over. Returns only when the whole archive proved to be sound. */
+async function readArchive(source: Source, file: (entry: Entry) => Promise<void> | void): Promise<Stored> {
+  let data: Stored | null = null;
+  try {
+    for await (const entry of entriesOf(source)) if (entry.name === 'database.json') data = JSON.parse((await gather(entry)).toString()) as Stored; else await file(entry);
+  } catch (error) {
+    // Errors of the format speak the language of zlib; those of the storage and the password say what happened.
+    if (error instanceof SyntaxError || /^(Z_|ERR_STREAM|ERR_BUFFER)/.test(String((error as { code?: string }).code ?? ''))) throw new Error('Archiwum jest uszkodzone.');
+    throw error;
+  }
+  if (data?.format !== FORMAT) throw new Error('Archiwum nie zawiera danych albo pochodzi z innej wersji.');
+  return data;
+}
+/** Place of an uploaded file, or an empty string for a name that would lead out of the folder. */
+function uploadIn(folder: string, name: string): string {
+  if (!name.startsWith('uploads/')) return '';
+  const target = path.resolve(folder, name.slice(8));
+  return target.startsWith(folder + path.sep) ? target : '';
+}
+const digestOf = async (file: string): Promise<string> => { const hash = createHash('sha256'); for await (const part of createReadStream(file)) hash.update(part as Buffer); return hash.digest('hex'); };
 
 const files = (dir: string, base = ''): string[] =>
   readdirSync(path.join(dir, base), { withFileTypes: true }).flatMap((item) => {
@@ -98,17 +145,36 @@ export async function createBackup(): Promise<string> {
  * Replaces the content of the site with an archive. The database changes as a whole or not at all.
  * A test copy stays one, whatever the archive says; `copy` makes this installation a new test copy.
  */
-export async function restoreBackup(archive: Buffer, copy?: { url: string }): Promise<void> {
-  let content: Buffer;
+export async function restoreBackup(archive: Source, copy?: { url: string }): Promise<void> {
+  // Files wait beside the site until the whole archive has been read, so a broken one changes nothing.
+  const stage = dataDir(`restore-${randomUUID()}`);
+  const ready = new Map<string, string>();
   try {
-    content = await promisify(gunzip)(archive);
-  } catch {
-    throw new Error('To nie jest archiwum kopii zapasowej.');
+    const data = await readArchive(archive, async (entry) => {
+      const target = uploadIn(dataDir('uploads'), entry.name);
+      if (!target) return;
+      const place = path.join(stage, String(ready.size));
+      const hash = createHash('sha256');
+      async function* seen(): AsyncGenerator<Buffer> { for await (const part of entry.read()) { hash.update(part); yield part; } }
+      await pipeline(Readable.from(seen()), createWriteStream(place));
+      ready.set(target, `${place}:${hash.digest('hex')}`);
+    });
+    await restoreData(data, copy);
+    for (const [target, waiting] of ready) {
+      const at = waiting.lastIndexOf(':');
+      mkdirSync(path.dirname(target), { recursive: true });
+      // Unchanged files are left alone, and the others are swapped at once, so a running site never serves half of a file.
+      if (existsSync(target) && (await digestOf(target)) === waiting.slice(at + 1)) continue;
+      // The library may lie on another disk, where a file can only be copied.
+      await rename(waiting.slice(0, at), target).catch(async (error) => { if (error.code !== 'EXDEV') throw error; await copyFile(waiting.slice(0, at), `${target}.part`); await rename(`${target}.part`, target); });
+    }
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
   }
-  const entries = [...tarEntries(content)];
-  const database = entries.find((entry) => entry.name === 'database.json');
-  const data = database ? (JSON.parse(database.data.toString()) as { format: number; created?: string; tables: Record<string, Record<string, unknown>[]> }) : null;
-  if (data?.format !== FORMAT) throw new Error('Archiwum nie zawiera danych albo pochodzi z innej wersji.');
+  rmSync(dataDir('cache'), { recursive: true, force: true });
+  await loadOptions();
+}
+async function restoreData(data: Stored, copy?: { url: string }): Promise<void> {
   if (!data.tables.users?.some((user) => user.role === 'administrator')) throw new Error('W kopii nie ma konta administratora.');
   const place = copy ?? (isTest() ? { url: option('site_url') } : null);
   const restore = (): Promise<void> => transaction(async () => {
@@ -136,36 +202,24 @@ export async function restoreBackup(archive: Buffer, copy?: { url: string }): Pr
     await setOption('content_version', now());
   });
   await restore().catch(async (error) => { await loadOptions(); throw error; });
-  const uploads = dataDir('uploads');
-  for (const entry of entries) {
-    if (!entry.name.startsWith('uploads/')) continue;
-    const target = path.resolve(uploads, entry.name.slice(8));
-    if (!target.startsWith(uploads + path.sep)) continue;
-    mkdirSync(path.dirname(target), { recursive: true });
-    // Unchanged files are left alone, and the others are swapped at once, so a running site never serves half of a file.
-    if (existsSync(target) && (await readFile(target)).equals(entry.data)) continue;
-    await writeFile(`${target}.part`, entry.data);
-    await rename(`${target}.part`, target);
-  }
-  rmSync(dataDir('cache'), { recursive: true, force: true });
-  await loadOptions();
 }
 
-/** Opens a sealed archive with the password; others are returned as they are. */
-export const openArchive = (data: Buffer, password: string): Promise<Buffer> => (isSealed(data) ? unseal(data, password) : Promise.resolve(data));
+/** Opens a sealed archive with the password; others are passed on as they are. */
+export async function openArchive(source: Source, password: string): Promise<AsyncIterable<Buffer>> {
+  const reader = new Reader(Buffer.isBuffer(source) ? once(source) : source);
+  const start = await reader.take(8);
+  const whole = reader.rest(start);
+  return isSealed(start) ? unsealStream(whole, password) : whole;
+}
 
 export interface Checked { created: string; posts: number; users: number; files: number; missing: number }
 /**
  * Restores an archive for trial into an empty database in memory, away from the site, and counts
  * what came back. Throws when the archive could not be restored.
  */
-export async function checkBackup(archive: Buffer): Promise<Checked> {
-  let content: Buffer;
-  try { content = await promisify(gunzip)(archive); } catch { throw new Error('Archiwum jest uszkodzone.'); }
-  const entries = new Map([...tarEntries(content)].map((entry) => [entry.name, entry.data]));
-  let data: { format: number; created?: string; tables: Record<string, Record<string, unknown>[]> } | undefined;
-  try { data = JSON.parse(entries.get('database.json')?.toString() ?? ''); } catch { throw new Error('Archiwum jest uszkodzone.'); }
-  if (data?.format !== FORMAT) throw new Error('Archiwum nie zawiera danych albo pochodzi z innej wersji.');
+export async function checkBackup(archive: Source): Promise<Checked> {
+  const names = new Set<string>();
+  const data = await readArchive(archive, (entry) => void names.add(entry.name));
   const { DatabaseSync: Database } = await import('node:sqlite');
   const trial = new Database(':memory:');
   try {
@@ -188,7 +242,7 @@ export async function checkBackup(archive: Buffer): Promise<Checked> {
     const count = (sql: string): number => Number(Object.values(trial.prepare(sql).get() ?? { n: 0 })[0]);
     if (!count("SELECT COUNT(*) FROM users WHERE role = 'administrator'")) throw new Error('W kopii nie ma konta administratora.');
     const media = trial.prepare('SELECT file FROM media').all() as { file: string }[];
-    return { created: data.created ?? '', posts: count('SELECT COUNT(*) FROM posts'), users: count('SELECT COUNT(*) FROM users'), files: media.length, missing: media.filter(({ file }) => !entries.has(`uploads/${file}`)).length };
+    return { created: data.created ?? '', posts: count('SELECT COUNT(*) FROM posts'), users: count('SELECT COUNT(*) FROM users'), files: media.length, missing: media.filter(({ file }) => !names.has(`uploads/${file}`)).length };
   } finally {
     trial.close();
   }
@@ -204,5 +258,7 @@ export function backupFile(name: string): string {
   if (!NAME.test(name) || !existsSync(file)) throw new Error('Nie ma takiej kopii.');
   return file;
 }
+/** A copy read from the disk as it is needed. */
+export const backupStream = (name: string): AsyncIterable<Buffer> => createReadStream(backupFile(name)) as AsyncIterable<Buffer>;
 export const readBackup = (name: string): Promise<Buffer> => readFile(backupFile(name));
 export const removeBackup = (name: string): void => rmSync(backupFile(name));

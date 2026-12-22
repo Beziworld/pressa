@@ -97,13 +97,12 @@ export const putRemote = (server: Server, name: string, source: AsyncIterable<Bu
   }
   return size;
 });
-export const getRemote = (server: Server, name: string): Promise<Buffer> => visit(server, async (sftp, alive) => {
+/** Hands a file over as it arrives. */
+export const useRemote = <T>(server: Server, name: string, use: (body: AsyncIterable<Buffer>) => Promise<T>): Promise<T> => visit(server, async (sftp, alive) => {
   const file = sftp.createReadStream(name);
   const closed = shut(file);
-  const parts: Buffer[] = [];
-  for await (const part of file) { alive(); parts.push(part as Buffer); }
-  await closed;
-  return Buffer.concat(parts);
+  async function* parts(): AsyncGenerator<Buffer> { for await (const part of file) { alive(); yield part as Buffer; } }
+  try { return await use(parts()); } finally { file.destroy(); await closed.catch(() => undefined); }
 });
 export const deleteRemote = (server: Server, name: string): Promise<void> => visit(server, (sftp) => ask<void>((done) => sftp.unlink(name, done)));
 /** Files of a folder, the newest first. A folder that is not there yet is empty. */

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createReadStream, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
@@ -158,7 +158,7 @@ const commands: Record<string, Command> = {
       if (!flags.yes) throw new Problem('Obecne treści i ustawienia znikną. Dodaj --yes, aby potwierdzić.');
       await connected();
       const { openArchive, restoreBackup } = await import('../src/core/archive.ts');
-      await restoreBackup(await openArchive(readFileSync(file), process.env.BACKUP_PASSWORD ?? ''));
+      await restoreBackup(await openArchive(createReadStream(file) as AsyncIterable<Buffer>, process.env.BACKUP_PASSWORD ?? ''));
       console.log('Kopia przywrócona.');
     },
   },
@@ -167,7 +167,7 @@ const commands: Record<string, Command> = {
     run: async ([file]) => {
       if (!file || !existsSync(file)) throw new Problem('Podaj ścieżkę do archiwum.');
       const { checkBackup, openArchive } = await import('../src/core/archive.ts');
-      const found = await checkBackup(await openArchive(readFileSync(file), process.env.BACKUP_PASSWORD ?? ''));
+      const found = await checkBackup(await openArchive(createReadStream(file) as AsyncIterable<Buffer>, process.env.BACKUP_PASSWORD ?? ''));
       if (found.missing) throw new Problem(`Bazę da się przywrócić, ale w kopii brakuje plików z biblioteki: ${found.missing} z ${found.files}.`);
       console.log(`Kopia jest dobra. Treści: ${found.posts}, konta: ${found.users}, pliki: ${found.files}.`);
     },
