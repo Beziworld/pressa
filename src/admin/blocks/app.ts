@@ -12,6 +12,8 @@ import StarterKit from '@tiptap/starter-kit';
 import type { Field } from '@/core/fields';
 import { icon } from '@/icons';
 import { CATALOG, CATEGORIES, PARTS, PATTERNS, type BlockInfo } from './catalog';
+import { startBin } from './bin';
+import { startFinding } from './find-panel';
 import { startSuggesting } from './suggest-panel';
 import { suggestions } from './suggest';
 import { startRemarks } from './remarks';
@@ -473,7 +475,9 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   }
 
   /* Left panel: inserter and outline */
-  let mode: 'add' | 'patterns' | 'outline' | null = null;
+  let mode: 'add' | 'patterns' | 'outline' | 'bin' | null = null;
+  const finding = startFinding(editor, $('.ed-stage'));
+  const bin = startBin(editor, location.pathname, () => { if (mode === 'bin') drawLeft(); });
   function openLeft(next: typeof mode): void {
     if (writing !== 'visual') return;
     mode = mode === next ? null : next;
@@ -550,6 +554,13 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   const matches = (info: { label: string; keywords?: string }, query: string): boolean => `${info.label} ${info.keywords ?? ''}`.toLowerCase().includes(query.toLowerCase().trim());
   function drawLeft(): void {
     if (!mode) return;
+    if (mode === 'bin') {
+      const items = bin.all();
+      left.replaceChildren(h('h2', {}, t('Usunięte bloki')), h('p', { className: 'muted' }, t('Bloki usunięte przez Ciebie w tej przeglądarce. Znikną po 7 dniach.')),
+        ...items.map((item) => h('div', { className: 'ed-pattern' }, sampleOf(item.html), item.text.slice(0, 80) || t('Blok bez tekstu'), h('small', { className: 'muted' }, new Date(item.at).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' })), h('button', { type: 'button', onclick: () => { const found = bin.take(item.id); if (found) insert(found.html); } }, t('Wstaw z powrotem')))),
+        ...(items.length ? [h('button', { type: 'button', className: 'plain danger', onclick: () => bin.clear() }, t('Opróżnij'))] : [h('p', { className: 'muted' }, t('Nic tu nie ma.'))]));
+      return;
+    }
     if (mode === 'outline') {
       const items: HTMLElement[] = [];
       const active = current(editor.state)?.pos;
@@ -680,15 +691,25 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   }
   const KEYS: [string, string][] = [
     ['/', t('lista bloków')], ['## ', t('nagłówek, tyle znaków #, jaki poziom')], ['- ', t('lista punktowana')], ['1. ', t('lista numerowana')], ['> ', t('cytat')], ['``` ', t('blok kodu')], ['--- ', t('linia')], ['**x**', t('pogrubienie')], ['*x*', t('kursywa')], ['~~x~~', t('przekreślenie')], ['`x`', t('kod w tekście')],
-    ['Ctrl+B', t('pogrubienie')], ['Ctrl+I', t('kursywa')], ['Ctrl+U', t('podkreślenie')], ['Ctrl+K', t('odnośnik')], ['Ctrl+Alt+M', t('uwaga do zaznaczonego fragmentu')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Alt+Shift+↑ ↓', t('przesunięcie bloku')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
+    ['Ctrl+B', t('pogrubienie')], ['Ctrl+I', t('kursywa')], ['Ctrl+U', t('podkreślenie')], ['Ctrl+K', t('odnośnik')], ['Ctrl+Alt+M', t('uwaga do zaznaczonego fragmentu')], ['Ctrl+F', t('znajdź i zamień')], ['Alt+Shift+F', t('tylko tekst')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Alt+Shift+↑ ↓', t('przesunięcie bloku')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
   ];
   const help = h('dialog', { className: 'ed-help', 'aria-label': t('Skróty i znaki') }, h('h2', {}, t('Skróty i znaki')), h('dl', {}, ...KEYS.map(([keys, label]) => h('div', {}, h('dt', {}, h('kbd', {}, keys)), h('dd', {}, label)))), h('button', { type: 'button', className: 'primary', onclick: () => help.close() }, t('Zamknij')));
   document.body.append(help);
+  /** Hides everything but the text. Escape or the button brings the tools back. */
+  const desk = $('.ed');
+  const back = h('button', { type: 'button', className: 'ed-back', hidden: true, onclick: () => calm(false) }, t('Pokaż narzędzia (Esc)'));
+  desk.append(back);
+  function calm(on: boolean): void { desk.classList.toggle('is-calm', on); back.hidden = !on; if (writing === 'visual') editor.commands.focus(); }
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && desk.classList.contains('is-calm')) calm(false);
+    if (event.altKey && event.shiftKey && event.code === 'KeyF') { event.preventDefault(); calm(!desk.classList.contains('is-calm')); }
+  });
   const commands: Record<string, (button: HTMLElement) => void> = {
     suggest: () => { if (writing !== 'visual') return tools.toast(t('Sugestie działają w edytorze wizualnym.')); suggest?.toggle(); },
     undo: () => editor.chain().focus().undo().run(), redo: () => editor.chain().focus().redo().run(),
     more: (button) => openMenu(button, [
       ...([['visual', 'blocks', t('Edytor wizualny')], ['markdown', 'markdown', t('Zwykły tekst (Markdown)')], ['html', 'html', t('Edytor kodu')]] as const).filter(([mode]) => mode !== writing).map(([mode, picture, label]) => entry(picture, label, () => void write(mode))), entry('copy', t('Kopiuj całą treść'), () => { void navigator.clipboard.writeText(writing === 'visual' ? output() : writing === 'html' ? area.value : notes.value).then(() => tools.toast(t('Skopiowano treść.'), true)); }),
+      ...(writing === 'visual' ? [entry('search', t('Znajdź i zamień'), () => finding.open()), entry('trash', t('Usunięte bloki'), () => { if (mode !== 'bin') openLeft('bin'); })] : []), entry('eye', t('Tylko tekst'), () => calm(true)),
       entry('question', t('Skróty i znaki'), () => help.showModal()),
     ]),
   };
@@ -698,6 +719,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     else if (button) commands[button.dataset.run!]?.(button);
   });
   mount.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.code === 'KeyF' || event.code === 'KeyH')) { event.preventDefault(); finding.open(); }
     if ((event.ctrlKey || event.metaKey) && event.altKey && event.code === 'KeyM' && remarks) { event.preventDefault(); remarks.ask(); }
     if ((event.ctrlKey || event.metaKey) && event.key === 'k') { const link = bar.querySelector('[data-link]'); if (link) { event.preventDefault(); event.stopPropagation(); editLink(link); } }
     if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { event.preventDefault(); move(event.key === 'ArrowUp' ? -1 : 1); }

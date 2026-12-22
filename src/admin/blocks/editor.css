@@ -181,3 +181,19 @@ div.ed-pattern .canvas-sample { width: 560px; padding: 20px; transform: scale(0.
 .planned { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
 .planned > summary { cursor: pointer; font-weight: 550; }
 .planned input { min-width: 0; flex: 1 1 190px; }
+
+/* Finding words, and writing with nothing else in sight */
+.ed-find-place { position: sticky; top: 0; z-index: 16; height: 0; }
+.ed-find { position: relative; display: grid; gap: 8px; width: min(520px, 100%); margin-left: auto; padding: 10px 12px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px; background: var(--panel); box-shadow: var(--lift); }
+.ed-find[hidden] { display: none; }
+.ed-find .inline { flex-wrap: nowrap; }
+.ed-find input[type="text"] { flex: 1; min-width: 0; }
+.ed-find .inline button { flex: none; }
+.ed-find .muted { flex: none; font-size: 13px; }
+.found { border-radius: 2px; background: light-dark(#ffe58a, #6b5310); }
+.found.is-current { background: light-dark(#ffb84d, #a5670a); outline: 2px solid light-dark(#a5670a, #ffb84d); }
+.is-calm { grid-template: 'canvas' minmax(0, 1fr) / minmax(0, 1fr); }
+.is-calm :is(.ed-top, .ed-left, .ed-side, .ed-path, .ed-boxes, .ed-add), .is-calm .ed-bar:not(.ed-bubble) { display: none; }
+.is-calm .canvas { min-height: 100vh; }
+.ed-back { position: fixed; right: 18px; bottom: 18px; z-index: 30; opacity: 0.35; }
+.ed-back:is(:hover, :focus-visible) { opacity: 1; }
