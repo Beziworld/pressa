@@ -6,6 +6,11 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 ### English
 
+- The panel has a new look with a light and a dark mode. Pick one in the top bar, on the sign-in screen or in your profile, or let the panel follow your system; the browser remembers it.
+- The dashboard starts with what waits for you, then shows what is planned, what was edited last and the state of the site: the newest backup, the version, search engines and maintenance mode.
+- Settings are grouped by purpose, each section with a sentence about what it is for. Plugins are cards with a switch. The menu can be reduced to icons.
+- On a phone, tables turn into readable lists with nothing hidden, and the menu slides in from the side. Buttons are large enough for a finger.
+- Long forms keep the save button in sight and say when something is not saved.
 - The Updates screen keeps fixes apart from new versions. Fixes of your version can install themselves, while a new version waits for your decision and says what it changes. You can also stay where you are.
 - Test versions can be shown on request, and they lead to the finished version.
 - Two people can no longer overwrite each other. You see who else has the entry open, changes of different parts are joined, and for a part changed by both you choose what stays.
@@ -30,6 +35,11 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 ### Polski
 
+- Panel ma nowy wygląd, z trybem jasnym i ciemnym. Wybierzesz go na górnym pasku, na ekranie logowania albo w profilu, a możesz też zostawić wybór systemowi. Przeglądarka to zapamięta.
+- Kokpit zaczyna się od tego, co na Ciebie czeka. Dalej pokazuje plan, ostatnio edytowane treści i stan witryny: najnowszą kopię zapasową, wersję, widoczność w wyszukiwarkach i tryb serwisowy.
+- Ustawienia są pogrupowane według przeznaczenia, a każda sekcja mówi jednym zdaniem, do czego służy. Wtyczki to karty z przełącznikiem. Menu da się zwinąć do ikon.
+- Na telefonie tabele zmieniają się w czytelne listy i niczego nie ukrywają, a menu wysuwa się z boku. Przyciski są na tyle duże, że łatwo trafić w nie palcem.
+- W długich formularzach przycisk zapisu jest zawsze widoczny, a obok niego informacja o niezapisanych zmianach.
 - Ekran Aktualizacje rozdziela poprawki od nowych wersji. Poprawki Twojej wersji mogą instalować się same, a nowa wersja czeka na decyzję i mówi, co zmieni. Możesz też zostać przy obecnej.
 - Wersje próbne można włączyć na życzenie, a potem przejść z nich na wersję końcową.
 - Dwie osoby nie nadpiszą już sobie pracy. Widać, kto jeszcze ma otwarty wpis, zmiany różnych fragmentów łączą się same, a przy tym samym fragmencie wybierasz, co zostaje.
@@ -54,6 +64,11 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 ### Deutsch
 
+- Das Panel hat ein neues Aussehen mit hellem und dunklem Modus. Wähle ihn in der oberen Leiste, auf der Anmeldeseite oder im Profil, oder überlass die Wahl deinem System. Der Browser merkt sie sich.
+- Die Übersicht beginnt mit dem, was auf dich wartet. Danach zeigt sie Geplantes, zuletzt Bearbeitetes und den Zustand der Website: neueste Sicherung, Version, Suchmaschinen und Wartungsmodus.
+- Einstellungen sind nach Zweck gruppiert, und jeder Bereich sagt in einem Satz, wofür er da ist. Plugins sind Karten mit einem Schalter. Das Menü lässt sich auf Symbole verkleinern.
+- Auf dem Handy werden Tabellen zu lesbaren Listen, in denen nichts fehlt, und das Menü kommt von der Seite herein. Schaltflächen sind groß genug für den Finger.
+- In langen Formularen bleibt die Schaltfläche zum Speichern sichtbar, und daneben steht, ob etwas nicht gespeichert ist.
 - Der Bildschirm Updates trennt Korrekturen von neuen Versionen. Korrekturen deiner Version können sich selbst installieren, eine neue Version wartet auf deine Entscheidung und sagt, was sie ändert. Du kannst auch bei der jetzigen bleiben.
 - Testversionen lassen sich auf Wunsch anzeigen und führen zur fertigen Version.
 - Zwei Personen überschreiben sich nicht mehr. Du siehst, wer den Eintrag noch geöffnet hat, Änderungen an verschiedenen Stellen werden zusammengeführt, und bei derselben Stelle wählst du, was bleibt.
