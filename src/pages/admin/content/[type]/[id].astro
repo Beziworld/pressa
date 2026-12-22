@@ -27,6 +27,8 @@ import { dropDraft, EditConflict, findDraft, isPlace, placeOf, reconcile, window
 import { BUILD, putAside, savedLive, sourceOf, textVersion } from '@/core/live';
 import { dropPlan, findPlan, planChanges, type Plan } from '@/core/planned';
 import { SHARE_DAYS, shareItems } from '@/core/share';
+import { CHECKED, checklistFor, demandChecklist, markOf } from '@/core/checklist';
+import { plainPattern, visiblePattern } from '@/core/patterns';
 import type { Choice } from '@/core/merge';
 import { noteItems } from '@/admin/note-items';
 import { listNotes, teamOf } from '@/core/notes';
@@ -52,6 +54,8 @@ const code = post?.language || (siteLanguages().includes(wanted) ? wanted : main
 const versions = post ? await translations(post) : source ? await translations(source) : [];
 const stored = post ? await meta(post.id) : source ? await meta(source.id) : {};
 delete stored._old_slugs;
+// A new version is checked anew.
+if (!post) delete stored[CHECKED];
 const groups = isActive('fields') ? await groupsFor({ type: type.name, page: String(post?.id ?? ''), template: post?.template ?? '' }) : [];
 const boxes = [...groups.map((group) => ({ title: group.title, fields: group.fields })), ...postBoxes(type.name, post?.template ?? '')];
 const searchFields = type.supports.includes('editor') ? seoEntryFields(type.name) : [];
@@ -67,6 +71,9 @@ async function planValues({ data: { input, tags }, version, revision, due_at }: 
   };
 }
 
+const live = post?.status === 'publish' || post?.status === 'private' || post?.status === 'future';
+const checks = checklistFor(type.name);
+const checking = checks.length > 0 && post?.status !== 'publish';
 const place = placeOf(type.name, post, source?.id ?? 0, code);
 let conflict: EditConflict | undefined;
 let stored_version = 0;
@@ -100,6 +107,7 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
   if (type!.name === 'post' && allows(user, 'others', type!.name)) data.sticky = input.sticky ? 1 : 0;
   if (allows(user, 'others', type!.name) && Number(input.author_id)) data.author_id = Number(input.author_id);
   for (const item of attached) if (plan && !item.hierarchical) tags[item.name] = String(input.terms?.[item.name] ?? ''); else data.terms![item.name] = item.hierarchical ? [input.terms?.[item.name] ?? []].flat().map(Number) : await termIds(item.name, String(input.terms?.[item.name] ?? '').split(','), data.language);
+  if (checking) data.meta![CHECKED] = checks.map(markOf).filter((mark) => [input.checklist ?? []].flat().includes(mark));
   if (post?.status === 'trash') throw new Error('Ta treść jest w koszu. Najpierw ją przywróć.');
   const seen = Number(input.version) || post?.version || 0;
   // The text may come from a document written together, which can be newer than the other fields of the form.
@@ -111,6 +119,7 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
     // The page has to be loaded again only when something else came back than was sent.
     merged = text !== post.version || taken.length > 0;
   }
+  if (checking) await demandChecklist(type!.name, post, data.status, data.meta![CHECKED] as string[]);
   if (['publish', 'future'].includes(data.status!)) {
     const empty = [...(data.title?.trim() ? [] : [t('Tytuł')]), ...missing(extra, data.meta!)];
     if (empty.length) throw new Error(t('Przed publikacją uzupełnij: {empty}.', { empty: empty.join(', ') }));
@@ -167,8 +176,12 @@ const form = new FormData();
 for (const [name, value] of reopened?.form ?? []) form.append(name, value);
 const values: Values | undefined = sent ?? (reopened ? { ...parseForm(form), version: reopened.version } : planned && planOpen ? await planValues(planned) : undefined);
 
+// An empty sheet may start from a pattern chosen in the settings.
+const first = isNew && !source ? await visiblePattern(Number(option<Record<string, number | null>>('starters', {})[type.name]) || 0, code) : undefined;
+const starter = first ? await plainPattern(first, code) : '';
+const ticked: string[] = values ? [values.checklist ?? []].flat() : stored[CHECKED] ?? [];
 const shown = {
-  title: values?.title ?? post?.title ?? source?.title ?? '', slug: values?.slug ?? post?.slug ?? '', content: values?.content ?? (post ? workingText(post) : source?.content ?? ''), excerpt: values?.excerpt ?? post?.excerpt ?? source?.excerpt ?? '',
+  title: values?.title ?? post?.title ?? source?.title ?? '', slug: values?.slug ?? post?.slug ?? '', content: values?.content ?? (post ? workingText(post) : source?.content ?? starter), excerpt: values?.excerpt ?? post?.excerpt ?? source?.excerpt ?? '',
   featured_id: values ? Number(values.featured_id) || null : (post ?? source)?.featured_id, fields: planned && planOpen && !sent ? { ...stored, ...planned.data.input.meta } : values ? readFields(extra, values.fields, stored) : stored, status: (values?.status ?? post?.status ?? 'draft') as Status,
   published_at: values?.published_at ?? localDate(post?.published_at ?? null, zone), password: values?.password ?? post?.password ?? '',
 };
@@ -191,7 +204,6 @@ const links = post ? await shareItems(post.id) : [];
 const notes = post ? noteItems(await listNotes(post.id), user) : [];
 const team = post ? (await teamOf(post)).filter((person) => person.id !== user.id) : [];
 const machine = isMultilingual() && isReady() && can(user, 'use_ai');
-const live = post?.status === 'publish' || post?.status === 'private' || post?.status === 'future';
 const visual = type.supports.includes('editor');
 ---
 <!doctype html>
@@ -268,6 +280,7 @@ const visual = type.supports.includes('editor');
             {type.supports.includes('comments') && <label class="toggle"><input type="checkbox" name="comments_open" value="1" checked={values ? !!values.comments_open : post ? !!post.comments_open : type.name === 'post'} />{t('Pozwól komentować')}</label>}
             {post && canDelete(user, post) && <button class="plain danger" name="_action" value="trash" data-confirm-text={t('Przenieść do kosza?')} style="justify-self:start">{t('Przenieś do kosza')}</button>}
           </div></details>
+          {checking && <details class="ed-section" open><summary>{t('Przed publikacją')}</summary><div class="before-publishing">{checks.map((item) => <label class="toggle"><input type="checkbox" name="checklist[]" value={markOf(item)} checked={ticked.includes(markOf(item))} /><span>{item.text}{item.required && <small> {t('wymagane')}</small>}</span></label>)}</div></details>}
           {searchFields.length > 0 && <div class="ed-section seo-side"><button type="button" class="plain" data-open-seo>SEO</button><span class="score info" data-score="seo"></span><button type="button" class="plain" data-open-seo tabindex="-1">{t('Czytelność')}</button><span class="score info" data-score="reading"></span></div>}
           {post && post.status !== 'trash' && <details class="ed-section" data-share={post.id} open={links.length > 0}><summary><span>{t('Podgląd dla innych')} <b class="badge"></b></span></summary><div>
             <p><small>{t('Link pokaże ostatnio zapisaną wersję osobie bez konta. Nie znajdą go wyszukiwarki.')}</small></p>

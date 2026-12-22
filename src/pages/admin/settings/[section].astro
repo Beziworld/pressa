@@ -1,4 +1,5 @@
 ---
+import { contentTypes, PATTERN } from '@/core/types';
 import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
@@ -46,6 +47,12 @@ const sections: Record<string, { title: string; fields: Field[] }> = {
     { name: 'front_page', label: t('Strona główna'), type: 'post', postType: 'page', help: t('Puste: na stronie głównej są najnowsze wpisy.') }, { name: 'posts_page', label: t('Strona z wpisami'), type: 'post', postType: 'page', help: t('Potrzebna, gdy strona główna jest stroną.') },
     { name: 'posts_per_page', label: t('Wpisów na stronie'), type: 'number', min: 1, max: 100, default: 10 }, { name: 'feed_items', label: t('Wpisów w kanale RSS'), type: 'number', min: 1, max: 100, default: 10 },
     { name: 'discourage_search', label: t('Proś wyszukiwarki, aby nie indeksowały witryny'), type: 'toggle' },
+  ] },
+  writing: { title: t('Pisanie'), fields: [
+    { name: 'starters', label: t('Nowe treści zaczynają się od wzoru'), type: 'group', help: t('Wzór trafia do nowej treści jako kopia. Puste: pusta kartka.'), fields: contentTypes().filter((type) => type.supports.includes('editor')).map((type) => ({ name: type.name, label: type.label, type: 'post', postType: PATTERN })) },
+    { name: 'checklist', label: t('Lista przed publikacją'), type: 'repeater', button: t('Dodaj punkt'), help: t('Pokażemy ją w edytorze. Bez odhaczenia wymaganych punktów treść się nie opublikuje.'), fields: [
+      { name: 'text', label: t('Co sprawdzić'), type: 'text', placeholder: t('Tekst przeczytała druga osoba') }, { name: 'type', label: t('Rodzaj treści'), type: 'select', options: { '': t('Wszystkie'), ...Object.fromEntries(contentTypes().map((type) => [type.name, type.label])) } }, { name: 'required', label: t('Wymagane'), type: 'toggle' },
+    ] },
   ] },
   discussion: { title: t('Dyskusja'), fields: [
     { name: 'comments_enabled', label: t('Komentarze włączone'), type: 'toggle' }, { name: 'comments_moderation', label: t('Każdy komentarz wymaga zatwierdzenia'), type: 'toggle' },

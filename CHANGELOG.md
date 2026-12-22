@@ -11,6 +11,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Two people can no longer overwrite each other. You see who else has the entry open, changes of different parts are joined, and for a part changed by both you choose what stays.
 - Several people can write in one entry at the same time, with coloured marks and names. Words of others appear after about a second, also on ordinary PHP hosting. Undo takes back only your own changes, and visitors see nothing until somebody saves.
 - A remark can belong to selected words. It stands next to them, moves with them, can be answered on the spot, and visitors never see it.
+- New posts and pages can start from a pattern of your choice, and a list of things to check before publishing can be set by the team. Required points hold also for the API.
 - Text pasted from Word, Google Docs and LibreOffice keeps headings, lists, tables, links and emphasis, and loses the rest. Pictures go to your library. Blocks copied from the WordPress editor become blocks here.
 - The editor finds and replaces words (Ctrl+F), keeps blocks you removed for a week so you can put them back, and can hide everything but the text.
 - Changes of a published page can go live at a chosen time. They can be opened, corrected or cancelled before that, and are joined with whatever others change in the meantime.
@@ -34,6 +35,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Dwie osoby nie nadpiszą już sobie pracy. Widać, kto jeszcze ma otwarty wpis, zmiany różnych fragmentów łączą się same, a przy tym samym fragmencie wybierasz, co zostaje.
 - Kilka osób może pisać w jednym wpisie naraz, z kolorowymi kursorami i imionami. Słowa innych pojawiają się po około sekundzie, także na zwykłym hostingu PHP. Cofanie dotyczy tylko własnych zmian, a odwiedzający nie widzą nic, dopóki ktoś nie zapisze.
 - Uwaga może dotyczyć zaznaczonych słów. Stoi obok nich, wędruje razem z nimi, można na nią odpowiedzieć na miejscu, a odwiedzający nigdy jej nie widzą.
+- Nowe wpisy i strony mogą zaczynać się od wybranego wzoru, a redakcja może ustalić listę rzeczy do sprawdzenia przed publikacją. Wymagane punkty obowiązują także w API.
 - Tekst wklejony z Worda, Dokumentów Google i LibreOffice zachowuje nagłówki, listy, tabele, odnośniki i wyróżnienia, a gubi resztę. Obrazy trafiają do Twojej biblioteki. Bloki skopiowane z edytora WordPressa stają się blokami tutaj.
 - Edytor wyszukuje i zamienia słowa (Ctrl+F), przez tydzień pamięta usunięte przez Ciebie bloki, aby dało się je wstawić z powrotem, i potrafi ukryć wszystko poza tekstem.
 - Zmiany opublikowanej strony mogą wejść o wybranej godzinie. Do tego czasu możesz je otworzyć, poprawić albo odwołać, a z późniejszymi zmianami innych osób połączą się same.
@@ -57,6 +59,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Zwei Personen überschreiben sich nicht mehr. Du siehst, wer den Eintrag noch geöffnet hat, Änderungen an verschiedenen Stellen werden zusammengeführt, und bei derselben Stelle wählst du, was bleibt.
 - Mehrere Personen können gleichzeitig in einem Eintrag schreiben, mit farbigen Markierungen und Namen. Wörter der anderen erscheinen nach etwa einer Sekunde, auch auf gewöhnlichem PHP-Hosting. Rückgängig betrifft nur eigene Änderungen, und Besucher sehen nichts, bevor jemand speichert.
 - Eine Anmerkung kann zu markierten Wörtern gehören. Sie steht neben ihnen, wandert mit, lässt sich an Ort und Stelle beantworten, und Besucher sehen sie nie.
+- Neue Beiträge und Seiten können mit einer gewählten Vorlage beginnen, und das Team kann eine Liste festlegen, was vor der Veröffentlichung zu prüfen ist. Pflichtpunkte gelten auch für die API.
 - Aus Word, Google Docs und LibreOffice eingefügter Text behält Überschriften, Listen, Tabellen, Links und Hervorhebungen und verliert den Rest. Bilder kommen in deine Mediathek. Aus dem WordPress-Editor kopierte Blöcke werden hier zu Blöcken.
 - Der Editor sucht und ersetzt Wörter (Strg+F), merkt sich entfernte Blöcke eine Woche lang zum Wiedereinfügen und kann alles außer dem Text ausblenden.
 - Änderungen einer veröffentlichten Seite können zu einer gewählten Zeit übernommen werden. Bis dahin lassen sie sich öffnen, korrigieren oder verwerfen, und mit späteren Änderungen anderer werden sie zusammengeführt.

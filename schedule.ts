@@ -1,7 +1,7 @@
 import { pruneActivity } from '@/core/activity';
 import { pruneEditing } from '@/core/editing';
 import { applyPlans } from '@/core/planned';
-import { publishDue } from '@/core/posts';
+import { publishChecked } from '@/core/checklist';
 import { pruneUsage } from '@/core/ai';
 import { pruneMail, retryMail } from '@/core/mail';
 import { pruneMissing } from '@/core/redirects';
@@ -19,7 +19,7 @@ import { pruneVitals } from '@/core/vitals';
  * Frequencies: everyMinute, everyMinutes(5), hourly, hourlyAt(15), daily, dailyAt('03:00'),
  * weeklyOn(1, '08:00'), monthlyOn(1, '06:00') and cron('0 6 * * 1-5').
  */
-schedule.call('publish', 'Publikacja zaplanowanych treści', publishDue).everyMinute();
+schedule.call('publish', 'Publikacja zaplanowanych treści', publishChecked).everyMinute();
 schedule.call('planned', 'Wprowadzanie zaplanowanych zmian', applyPlans).everyMinute();
 schedule.call('activity', 'Porządkowanie dziennika zdarzeń', pruneActivity).dailyAt('03:10');
 schedule.call('updates', 'Sprawdzanie aktualizacji', dailyUpdate).dailyAt('04:20');

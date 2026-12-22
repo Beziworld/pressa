@@ -17,6 +17,7 @@ const NAMES = (): Record<string, string> => ({
 /** Name of a changed part, as people see it in the editor. */
 function nameOf(key: string, fields: Field[]): string {
   if (key.startsWith('content:')) return t('Fragment treści');
+  if (key === 'fields._checklist') return t('Lista przed publikacją');
   if (key.startsWith('fields.')) { const field = fields.find((item) => item.name === key.slice(7)); return field ? t(field.label) : key.slice(7); }
   if (key.startsWith('terms.')) return taxonomy(key.slice(6))?.label ?? key.slice(6);
   return NAMES()[key] ?? key;
@@ -78,7 +79,7 @@ export async function reconcile(data: PostInput, post: Post, seen: number, { cho
   // Without the common beginning every difference is left to the person, so nothing disappears unnoticed.
   const old = row ? { title: row.title, excerpt: row.excerpt, ...flat(json<Row>(row.settings, {})) } as Row : {};
   const stored: Row = { title: post.title, excerpt: post.excerpt, ...flat(await settingsOf(post)) };
-  const chosen = against === post.version ? choices : {};
+  let chosen: Record<string, Choice> = against === post.version ? choices : {};
   const own: Row = {};
   for (const name of ['title', 'excerpt', ...SETTINGS] as const) if (data[name] !== undefined) own[name] = typeof data[name] === 'string' ? data[name].trim() : data[name];
   for (const [name, list] of Object.entries(data.terms ?? {})) { own[`terms.${name}`] = sorted(list); old[`terms.${name}`] ??= []; stored[`terms.${name}`] ??= []; }
@@ -93,6 +94,13 @@ export async function reconcile(data: PostInput, post: Post, seen: number, { cho
   const heading = mergeFields(begun ? { title: begun.title } : null, title === undefined ? {} : { title }, stored, chosen);
   Object.assign(settings.value, heading.value);
   settings.clashes.unshift(...heading.clashes);
+  // Points of the list are ticked one by one, so ticks of several people add up.
+  const mine = data.meta?._checklist as string[] | undefined;
+  if (mine && row) {
+    const [before, now] = [json<Row>(row.meta, {})._checklist ?? [], (await meta(post.id))._checklist ?? []] as [string[], string[]];
+    data = { ...data, meta: { ...data.meta, _checklist: [...new Set([...now.filter((item) => mine.includes(item) || !before.includes(item)), ...mine.filter((item) => !before.includes(item))])] } };
+    chosen = { ...chosen, 'fields._checklist': 'mine' };
+  }
   const values = mergeFields(row ? json<Row>(row.meta, {}) : null, data.meta ?? {}, await meta(post.id), chosen, 'fields.');
   const text = data.content === undefined ? null : mergeText(begun ? begun.content : null, localLinks(cleanHtml(data.content), siteAddress()), workingText(post), chosen);
   taken?.push(...(settings.taken ?? []), ...(heading.taken ?? []), ...(values.taken ?? []));

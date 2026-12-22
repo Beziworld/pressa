@@ -20,6 +20,7 @@ export const DEFAULTS = {
   registration_open: false, default_role: 'subscriber', two_factor_roles: [] as string[],
   theme: 'one', active_plugins: ['fields', 'smtp', 'forms', 'limit-login', 'backup'] as string[],
   menu_locations: {} as Record<string, number>, widgets: {} as Record<string, WidgetInstance[]>,
+  checklist: [] as { text: string; type: string; required: boolean }[],
   content_types: [] as ContentType[], taxonomies: [] as Taxonomy[],
 };
 export type Options = typeof DEFAULTS;

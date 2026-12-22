@@ -1,3 +1,4 @@
+import { CHECKED, openPoints } from './checklist.ts';
 import { withPatterns } from './patterns.ts';
 import { keepNotes } from './merge.ts';
 import { findPost, workingText } from './posts.ts';
@@ -135,12 +136,12 @@ async function planOf(content: Package): Promise<PlanItem[]> {
 }
 export const planImport = async (archive: Buffer): Promise<PlanItem[]> => planOf(openPackage(archive).content);
 
-export interface ImportReport { added: number; changed: number; skipped: number; files: number; lost: number }
+export interface ImportReport { added: number; changed: number; skipped: number; files: number; lost: number; /** Entries that wait for points of the list before publishing. */ held: number; }
 /** Takes the package in as a whole or not at all. Entries changed in both places are replaced only on request; the replaced text stays in their history. */
 export async function importContent(archive: Buffer, actor: number, replace = false): Promise<ImportReport> {
   const { content, files } = openPackage(archive);
   const trail = { lost: new Set<string>(), known: new Map<string, number>() };
-  const report: ImportReport = { added: 0, changed: 0, skipped: 0, files: 0, lost: 0 };
+  const report: ImportReport = { added: 0, changed: 0, skipped: 0, files: 0, lost: 0, held: 0 };
   const stored: string[] = [];
   try {
     await holdActions(() => transaction(async () => {
@@ -179,8 +180,11 @@ export async function importContent(archive: Buffer, actor: number, replace = fa
         const here = (await findPost(id))!;
         // The same text keeps the remarks and suggestions that wait here; a new one keeps remarks on blocks that stay.
         const content = incoming === here.content ? workingText(here) : keepNotes(incoming, workingText(here));
+        // Ticks stay on the other site, so whatever would go public here waits for somebody to check it.
+        const held = here.status !== 'publish' && ['publish', 'future'].includes(post.status) && openPoints(post.type, await field<string[]>(CHECKED, here, [])).length > 0;
+        if (held) report.held++;
         await savePost({
-          status: post.status, language: post.language, author_id: (await idOf('user', post.author)) ?? undefined, title: post.title, slug: post.slug, content, excerpt: post.excerpt, parent_id: post.parent ? await idOf('post', { $post: post.parent }, trail) : null, position: post.position,
+          status: held ? 'pending' : post.status, language: post.language, author_id: (await idOf('user', post.author)) ?? undefined, title: post.title, slug: post.slug, content, excerpt: post.excerpt, parent_id: post.parent ? await idOf('post', { $post: post.parent }, trail) : null, position: post.position,
           featured_id: await idOf('media', post.featured, trail), comments_open: post.comments_open, sticky: post.sticky, password: post.password, template: post.template, published_at: post.published_at,
           meta: JSON.parse(relocate(JSON.stringify(await unpack(await entryFields(post.type, id, post.template ?? ''), post.meta, await meta(id), trail)))),
           terms: Object.fromEntries(names.map((name) => [name, links.filter((term) => term?.taxonomy === name).map((term) => term!.id)])),

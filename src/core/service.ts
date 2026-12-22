@@ -1,3 +1,4 @@
+import { demandChecklist } from './checklist.ts';
 import { allows, canCreate, canDelete, canEdit } from './access.ts';
 import { record } from './activity.ts';
 import { all } from './db.ts';
@@ -165,6 +166,8 @@ export async function createEntry(access: Access, name: string, body: Record<str
     const source = await findPost(data.translates);
     if (!source || source.type !== name || !canEdit(user, source)) throw new Refusal(404, NOT_FOUND);
   }
+  // The list is for people to tick in the panel, so a program can prepare an entry but not skip it.
+  await demandChecklist(name, undefined, data.status);
   const post = await savePost({ author_id: user.id, ...data, type: name }, undefined, user.id);
   await note(access, t('dodano „{title}”', { title: post.title }));
   return post;
@@ -174,7 +177,9 @@ export async function updateEntry(access: Access, name: string, id: string | num
   const post = await findEntry(access, name, id);
   if (!canEdit(user, post) || post.status === 'trash') throw new Refusal(403, FORBIDDEN);
   if (body.version !== undefined && !Number.isInteger(body.version)) throw new Refusal(422, t('Pole „{name}” ma nieprawidłową wartość.', { name: 'version' }));
-  const saved = await savePost(entryInput(body, typeOf(name), user, post), post.id, user.id, body.version as number | undefined).catch((error) => { throw error instanceof StaleVersion ? new Refusal(409, error.message) : error; });
+  const data = entryInput(body, typeOf(name), user, post);
+  await demandChecklist(name, post, data.status);
+  const saved = await savePost(data, post.id, user.id, body.version as number | undefined).catch((error) => { throw error instanceof StaleVersion ? new Refusal(409, error.message) : error; });
   await note(access, t('zmieniono „{title}”', { title: saved.title }));
   return saved;
 }
