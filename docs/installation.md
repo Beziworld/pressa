@@ -101,9 +101,39 @@ Patch releases can install themselves, which is an option on the same screen. An
 
 ## Backups
 
+The plugin **Backups** is on in new installations. It makes a copy of the database and the files every night, and once a week it restores the newest copy for trial into a separate database in memory. The screen **Backups** shows when that last worked and warns when a copy is missing, much smaller than before or cannot be restored.
+
+### Copies outside of the server
+
+A copy on the same disk is lost together with the server. In the settings of the plugin, switch on a storage that speaks the S3 protocol and enter its address, bucket, key and a password for the copies.
+
+- Copies are encrypted before they leave the server (AES-256-GCM, key from scrypt). **Write the password down somewhere else.** Nobody can open a copy without it.
+- Give the key rights only to this bucket. For protection against somebody who takes over the site, leave out the right to delete, or switch on versioning or object lock in the storage. Old copies are then removed by a rule of the storage, not by Pressa.
+- Every site needs a folder of its own. Without one in the settings, Pressa makes a name from the domain and a random ending and shows it on the screen; write it down with the password.
+- A test copy of the site never writes to the storage.
+- While a new copy is much smaller than usual, no older one is removed, and the last copy that passed the trial always stays.
+- The trial in the panel covers copies up to 150 MB, because a copy is read into memory. Check larger ones with `backup:check` on a computer with enough memory; restoring them needs it too.
+
+### After a failure
+
+1. Install Pressa on a new server, in the same version or a newer one, and finish the installer.
+2. Download the newest `pressa-….tar.gz.enc` from the storage.
+3. Open **Backups**, choose the file, enter the password of the copy and your own, and restore. The command line does the same:
+
 ```bash
-npm run pressa backup
-npm run pressa restore data/backups/file.tar.gz -- --yes
+export BACKUP_PASSWORD='password of the copies'
+npm run pressa backup:check pressa-2026-12-22-02-30-00.tar.gz.enc
+npm run pressa restore pressa-2026-12-22-02-30-00.tar.gz.enc -- --yes
 ```
 
-The same is available in **Tools**. The archive contains the database and the files.
+4. Sign in with an account from the copy. Passwords of outside services, such as SMTP or the storage, are encrypted with the key of the old server (`.key` in the data folder or `APP_KEY`). Bring that key along, or enter those passwords again. Two-factor sign-in depends on the same key: without it, sign in with a recovery code or run `npm run pressa user:2fa-off <login>`.
+
+Practise this once before you need it.
+
+### By hand
+
+```bash
+npm run pressa backup
+npm run pressa backup:check data/backups/file.tar.gz
+npm run pressa restore data/backups/file.tar.gz -- --yes
+```

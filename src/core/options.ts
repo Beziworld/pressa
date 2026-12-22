@@ -18,7 +18,7 @@ export const DEFAULTS = {
   activity_days: 90, trash_days: 30, mail_log_days: 30, ai_provider: '', ai_key: '', ai_model: '', ai_url: '', ai_limit: 200_000, environment: 'production' as 'production' | 'test', site_url: '', api_rest: true, api_graphql: true, api_mcp: true, cache_pages: true, vitals: true, auto_update: false, update_tests: false, update_declined: '', maintenance: false, maintenance_text: '', schedule_off: [] as string[],
   roles: {} as Record<string, Role>, seo: {} as Record<string, any>,
   registration_open: false, default_role: 'subscriber', two_factor_roles: [] as string[],
-  theme: 'one', active_plugins: ['fields', 'smtp', 'forms', 'limit-login'] as string[],
+  theme: 'one', active_plugins: ['fields', 'smtp', 'forms', 'limit-login', 'backup'] as string[],
   menu_locations: {} as Record<string, number>, widgets: {} as Record<string, WidgetInstance[]>,
   content_types: [] as ContentType[], taxonomies: [] as Taxonomy[],
 };
@@ -91,7 +91,7 @@ export function decrypt(value: string): string {
   if (!value?.startsWith('enc:')) return '';
   try {
     const raw = Buffer.from(value.slice(4), 'base64');
-    const decipher = createDecipheriv('aes-256-gcm', encryptionKey(), raw.subarray(0, 12));
+    const decipher = createDecipheriv('aes-256-gcm', encryptionKey(), raw.subarray(0, 12), { authTagLength: 16 });
     decipher.setAuthTag(raw.subarray(12, 28));
     return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
   } catch {

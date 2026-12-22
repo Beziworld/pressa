@@ -50,7 +50,17 @@ function words(value: unknown, fields: Field[]): string {
 export interface Difference { key: string; name: string; mine: string; theirs: string; text: boolean }
 /** Both sides changed the same part, so a person has to choose. Nothing has been saved. */
 export class EditConflict extends Error {
-  constructor(readonly version: number, readonly by: string, readonly at: string, readonly items: Difference[]) { super(t('Ktoś zmienił w międzyczasie te same fragmenty. Wybierz, co zostaje.')); }
+  readonly version: number;
+  readonly by: string;
+  readonly at: string;
+  readonly items: Difference[];
+  constructor(version: number, by: string, at: string, items: Difference[]) {
+    super(t('Ktoś zmienił w międzyczasie te same fragmenty. Wybierz, co zostaje.'));
+    this.version = version;
+    this.by = by;
+    this.at = at;
+    this.items = items;
+  }
 }
 
 const flat = (settings: Row): Row => { const { terms = {}, saved_at: _, ...rest } = settings; return { ...rest, ...Object.fromEntries(Object.entries(terms as Record<string, number[]>).map(([name, list]) => [`terms.${name}`, list])) }; };

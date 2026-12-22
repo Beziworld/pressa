@@ -12,6 +12,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Unsaved work is kept on the server every few seconds, so you can go on at another computer. Only you see it.
 - Two versions of an entry can be compared, with added and removed words, changed settings and the person behind each version.
 - REST, GraphQL and MCP know the version of an entry and refuse a change made from an older one. The MCP tool for changing entries now requires it.
+- Backups can go to a storage compatible with S3, encrypted with your own password before they leave the server.
+- Once a week the newest backup is restored for trial, apart from the site. The panel warns when a backup is missing, much smaller than before or cannot be restored.
+- The Backups plugin is on in new installations. The new command `backup:check` tests any copy.
 
 ### Polski
 
@@ -21,6 +24,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Niezapisana praca trafia co kilka sekund na serwer, więc możesz dokończyć ją na innym komputerze. Widzisz ją tylko Ty.
 - Można porównać dwie wersje wpisu: dodane i usunięte słowa, zmienione ustawienia oraz osobę, która zapisała daną wersję.
 - REST, GraphQL i MCP znają numer wersji wpisu i odrzucają zmianę zaczętą od starszej. Narzędzie MCP do zmiany wpisów wymaga teraz tego numeru.
+- Kopie zapasowe mogą trafiać do magazynu zgodnego z S3, zaszyfrowane Twoim hasłem, zanim opuszczą serwer.
+- Raz w tygodniu Pressa próbuje przywrócić najnowszą kopię, z dala od witryny. Panel ostrzega, gdy kopii brakuje, jest dużo mniejsza niż poprzednia albo nie da się jej przywrócić.
+- W nowych instalacjach wtyczka Kopie zapasowe działa od początku. Nowe polecenie `backup:check` sprawdza dowolną kopię.
 
 ### Deutsch
 
@@ -30,6 +36,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Nicht gespeicherte Arbeit landet alle paar Sekunden auf dem Server, sodass du an einem anderen Computer weitermachen kannst. Nur du siehst sie.
 - Zwei Versionen eines Eintrags lassen sich vergleichen: hinzugefügte und entfernte Wörter, geänderte Einstellungen und die Person hinter jeder Version.
 - REST, GraphQL und MCP kennen die Version eines Eintrags und lehnen eine Änderung ab, die von einer älteren ausging. Das MCP-Werkzeug zum Ändern von Einträgen verlangt sie jetzt.
+- Sicherungen können an einen S3-kompatiblen Speicher gehen, verschlüsselt mit deinem eigenen Passwort, bevor sie den Server verlassen.
+- Einmal pro Woche wird die neueste Sicherung probeweise wiederhergestellt, getrennt von der Website. Das Panel warnt, wenn eine Sicherung fehlt, viel kleiner ist als zuvor oder sich nicht wiederherstellen lässt.
+- Das Plugin für Sicherungen ist in neuen Installationen eingeschaltet. Der neue Befehl `backup:check` prüft jede Kopie.
 
 ## 0.7.0 (2026-12-22)
 

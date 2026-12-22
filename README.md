@@ -75,7 +75,7 @@ Three rules decide what goes in:
 - Two-factor sign-in, a list of devices, limits of sign-in attempts, encrypted secrets.
 - Plugins say what they need, and the core refuses mail and network connections nobody declared. This is an agreement kept by the core, not a sandbox.
 - Signed updates: the signature is checked before any file changes, a backup comes first, and the previous version returns when the new one does not start.
-- Backups with restoring from the panel, export and removal of personal data.
+- Daily backups, encrypted copies in a storage compatible with S3 and a weekly trial restore; export and removal of personal data.
 
 ### Building and running
 
@@ -150,7 +150,7 @@ docs          guides
 
 Pressa is young: the first public version appeared in December 2026. It is tested automatically on three databases, but it has not yet proven itself on many real sites over a long time. Keep backups outside of the server, and try it on a copy before you trust it with something important.
 
-The next public version is **1.0.0**. Work towards it happens on the branch `dev`: writing together in one entry, protection against overwriting, backups outside of the server, better search, a shop and more. It will be published when it is stable, not on a date chosen in advance.
+The next public version is **1.0.0**. Work towards it happens on the branch `dev`: writing together in one entry in real time, better search, a shop and more. Protection against overwriting and encrypted backups outside of the server are already there. It will be published when it is stable, not on a date chosen in advance.
 
 What each version brought is in the [changelog](CHANGELOG.md), in English, Polish and German.
 
