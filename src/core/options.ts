@@ -13,7 +13,7 @@ export const DEFAULTS = {
   site_icon: null as number | null, front_page: null as number | null, posts_page: null as number | null,
   posts_per_page: 10, search_fields: '', search_filters: '', search_suggest: true, search_pins: [] as { query: string; post: number | null }[], feed_items: 10, discourage_search: false,
   permalink: '/%slug%/', category_base: 'kategoria', tag_base: 'tag',
-  comments_enabled: true, comments_moderation: true, comments_notify: true, comments_close_days: 0, comments_per_hour: 10, comments_blocked: '',
+  comments_enabled: true, comments_moderation: true, comments_notify: true, comments_close_days: 0, comments_per_hour: 10, comments_blocked: '', spam_guard: 'auto', spam_days: 30, spam_akismet: '', spam_turnstile_key: '', spam_turnstile_secret: '',
   image_sizes: { thumbnail: 320, medium: 768, large: 1280 } as Record<string, number>, upload_max_mb: 25, strip_place: true, panel_addresses: '', safe_mode: false, update_days: ['1', '2', '3', '4', '5'], update_hour: 4, update_skipped: '', device_alerts: true, leak_check: false,
   activity_days: 90, trash_days: 30, mail_log_days: 30, search_days: 180, missing_days: 30, draft_days: 90, revision_days: 0, contact_days: 0, mail_logo: null as number | null, mail_footer: '', ai_provider: '', ai_key: '', ai_model: '', ai_url: '', ai_limit: 200_000, environment: 'production' as 'production' | 'test', site_url: '', api_rest: true, api_graphql: true, api_mcp: true, cache_pages: true, vitals: true, auto_update: false, update_tests: false, update_declined: '', publish_mail: true, publish_chat: '', maintenance: false, maintenance_text: '', schedule_off: [] as string[],
   roles: {} as Record<string, Role>, seo: {} as Record<string, any>,

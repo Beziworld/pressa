@@ -55,6 +55,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A calendar shows what is planned, published and withdrawn. Entries can be dragged to another day, also from a phone with a button.
 - An entry can go off the site on a chosen date and becomes a draft again. The author gets a message when a scheduled entry comes out, and Slack or a similar chat can hear about every publication.
 - Imports and backups run in the background with visible progress, go on after a restart of the server and are tried again after an error. The panel warns when tasks of the site do not start on time.
+- One protection guards comments, forms and new accounts. A filter on your server learns from your decisions, browsers solve a small puzzle people do not notice, and the guard gets stricter during an attack. What is held shows the reason and can be let through. Akismet and Cloudflare Turnstile can be added.
 - Safe mode runs the site without plugins and with the plain theme, so a broken site can be repaired. You reach it from Tools, from /admin/login?safe=1 or from the command line.
 - You can go back to the version from before an update with one button, and fixes install themselves only on the days and at the hour you choose.
 - The place where a photo was taken is removed from new files, without touching the picture.
@@ -111,6 +112,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Kalendarz pokazuje, co jest zaplanowane, opublikowane i wycofywane. Treść przeciągniesz na inny dzień, a na telefonie przeniesiesz przyciskiem.
 - Treść może zniknąć ze strony w wybranym dniu i wrócić do szkiców. Autor dostaje wiadomość, gdy zaplanowana treść wyjdzie, a Slack lub podobny komunikator może wiedzieć o każdej publikacji.
 - Importy i kopie działają w tle z widocznym postępem, ruszają dalej po restarcie serwera i ponawiają się po błędzie. Panel ostrzega, gdy zadania witryny nie ruszą o czasie.
+- Jedna ochrona pilnuje komentarzy, formularzy i zakładania kont. Filtr na Twoim serwerze uczy się na Twoich decyzjach, przeglądarka rozwiązuje małą zagadkę, której ludzie nie widzą, a podczas ataku ochrona sama się zaostrza. Przy zatrzymanej wiadomości widać powód i można ją przepuścić. Możesz dołączyć Akismet i Cloudflare Turnstile.
 - Tryb awaryjny uruchamia witrynę bez wtyczek i z prostym motywem, żeby można było ją naprawić. Włączysz go w Narzędziach, pod adresem /admin/login?safe=1 albo z wiersza poleceń.
 - Jednym przyciskiem wrócisz do wersji sprzed aktualizacji, a poprawki instalują się same tylko w wybrane dni i o wybranej godzinie.
 - Z nowych zdjęć znika miejsce ich wykonania, a sam obraz pozostaje nietknięty.
@@ -167,6 +169,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Ein Kalender zeigt Geplantes, Veröffentlichtes und Zurückgenommenes. Inhalte lassen sich auf einen anderen Tag ziehen, auf dem Telefon mit einer Schaltfläche.
 - Ein Inhalt kann an einem gewählten Tag von der Website verschwinden und wieder Entwurf werden. Autoren bekommen eine Nachricht, wenn ein geplanter Inhalt erscheint, und Slack oder ein ähnlicher Chat erfährt von jeder Veröffentlichung.
 - Importe und Sicherungen laufen im Hintergrund mit sichtbarem Fortschritt, gehen nach einem Neustart des Servers weiter und werden nach Fehlern wiederholt. Die Verwaltung warnt, wenn Aufgaben nicht pünktlich starten.
+- Ein gemeinsamer Schutz bewacht Kommentare, Formulare und neue Konten. Ein Filter auf deinem Server lernt aus deinen Entscheidungen, Browser lösen ein kleines Rätsel, das niemand bemerkt, und bei einem Angriff wird der Schutz strenger. Zurückgehaltenes zeigt den Grund und lässt sich freigeben. Akismet und Cloudflare Turnstile lassen sich hinzufügen.
 - Der abgesicherte Modus startet die Website ohne Plugins und mit dem einfachen Theme, damit sie repariert werden kann. Du erreichst ihn über Werkzeuge, unter /admin/login?safe=1 oder über die Befehlszeile.
 - Mit einem Knopf kehrst du zur Version vor dem Update zurück, und Korrekturen installieren sich nur an den Tagen und zu der Stunde, die du wählst.
 - Aus neuen Fotos verschwindet der Aufnahmeort, das Bild selbst bleibt unverändert.

@@ -3,7 +3,7 @@ import { createReadStream, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { judge, trapHtml, visitorKey } from '@/core/antispam';
-import { all, dataDir, json } from '@/core/db';
+import { all, dataDir, json, run } from '@/core/db';
 import { errorResponse } from '@/core/error-page';
 import { isLanguage, language, mainLanguage, t } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
@@ -12,6 +12,7 @@ import { option } from '@/core/options';
 import { formatDate } from '@/core/posts';
 import { pluginSettings, type Plugin } from '@/core/plugins';
 import { siteUrl } from '@/core/render';
+import { examine, hasRoom, isLearned, learn, noteHeld, reasonText } from '@/core/spam';
 import { sureAddress } from '@/core/sure';
 import { can } from '@/core/users';
 import { escapeHtml, slugify } from '@/core/util';
@@ -20,7 +21,7 @@ import { choices, keyOf, lines, nameOf, numbers, sumText, visible, type Input, t
 interface Route { field: string; value: string; recipient: string }
 interface Form { title: string; slug: string; recipient: string; routes?: Route[]; button: string; thanks: string; confirm?: boolean; confirm_text?: string; /** Whether a started form can be finished later. */ save?: boolean; inputs: Input[] }
 interface Answer { label: string; value: string; /** Name of the stored attachment. */ file?: string; /** Exact text somebody agreed to, with its mark. */ consent?: string; version?: string; /** The stored file is a signature drawn by hand. */ signature?: boolean }
-interface Entry { form: string; slug?: string; values: Answer[] }
+interface Entry { form: string; slug?: string; values: Answer[]; /** A held entry remembers why, and who was to hear about it. */ held?: string[]; to?: string[]; code?: string }
 /** A form somebody has begun. It is found only by the hash of the token in the link. */
 interface Draft { slug: string; form: string; values: Values }
 const DRAFT_DAYS = 30;
@@ -39,6 +40,9 @@ const contact = (): Form => ({
   inputs: [{ label: t('Imię i nazwisko'), type: 'text', required: true, options: '' }, { label: t('E-mail'), type: 'email', required: true, options: '' }, { label: t('Wiadomość'), type: 'textarea', required: true, options: '' }],
 });
 
+const senderOf = (form: Form, values: Answer[]): string | undefined => values.find((item) => EMAIL.test(item.value) && form.inputs.some((input) => input.type === 'email' && input.label === item.label))?.value;
+/** An entry as the protection against spam reads it. */
+const said = ({ values }: Entry): { author: string; email: string; text: string } => ({ author: '', email: values.find((item) => EMAIL.test(item.value))?.value ?? '', text: values.filter((item) => !item.consent && !item.file).map((item) => item.value).join('\n') });
 const FAILED = 'Nie udało się wysłać. Sprawdź pola i spróbuj ponownie.';
 /** Attachments lie among the uploads, so backups hold them, but no address leads there: only files of the library are served. */
 const attachments = (): string => dataDir('uploads', 'private', 'forms');
@@ -50,7 +54,7 @@ export function toCsv(rows: { at: string; values: Answer[] }[]): string {
 }
 
 export default {
-  slug: 'forms', name: 'Formularze', version: '2.1.0', author: 'Beziworld Custom Development',
+  slug: 'forms', name: 'Formularze', version: '2.2.0', author: 'Beziworld Custom Development',
   description: 'Formularze składane z pól, w krokach, z załącznikami i wyceną. Zgłoszenia w panelu, powiadomienia e-mail i ochrona przed spamem.',
   needs: { mail: true, schedule: true, files: true },
   settings: [{ title: 'Formularze', help: 'Formularz wstawisz blokiem „Formularz” albo kodem [formularz id="kontakt"].', fields: [
@@ -133,11 +137,11 @@ export default {
       const code = isLanguage(read('language')) ? read('language') : mainLanguage();
       if (!form) return finish('error');
       const verdict = judge('form', read);
-      if (verdict === 'bot') return finish('ok');
       // Somebody whose browser fills in fields can be quick, and a page can stay open overnight.
       if (verdict === 'time') return finish('error', t('Formularz był otwarty bardzo krótko albo bardzo długo. Odczekaj chwilę i wyślij ponownie. Jeśli to nie pomoże, odśwież stronę.', {}, code));
       const ref = visitorKey('form', address);
-      if ((await api.records.count('entry', { ref, since: new Date(Date.now() - 6e5).toISOString() })) >= 5) return finish('error', t('Za dużo zgłoszeń naraz. Spróbuj ponownie za kilka minut.', {}, code));
+      const lately = { ref, since: new Date(Date.now() - 6e5).toISOString() };
+      if ((await api.records.count('entry', lately)) + (await api.records.count('held', lately)) >= 5) return finish('error', t('Za dużo zgłoszeń naraz. Spróbuj ponownie za kilka minut.', {}, code));
       const given: Values = {};
       const uploads = new Map<number, File>();
       form.inputs.forEach((input, index) => {
@@ -173,29 +177,45 @@ export default {
         values.push({ label: input.label, value, ...(text ? { consent: text, version: createHash('sha256').update(text).digest('hex').slice(0, 8) } : {}) });
         if (file) uploads.set(index, file);
       }
+      const opinion = await examine({ purpose: 'form', read, address, agent: request.headers.get('user-agent') ?? '', ...said({ form: form.title, values }) });
+      const held = opinion.state === 'hold';
+      // Beyond what is kept in a day, a program only learns that everything went well.
+      if (held && !(await hasRoom())) return finish('ok');
       // Files are written only once the whole form is right.
       let place = 0;
       for (const [index, input] of form.inputs.entries()) {
         if (!shown[index] || input.type === 'step') continue;
         const answer = values[place++];
         const file = uploads.get(index);
-        if (!file || !['file', 'signature'].includes(input.type)) continue;
+        // Programs could fill the disk with files, so what fell into the trap keeps only their names.
+        if (!file || !['file', 'signature'].includes(input.type) || opinion.reasons.includes('trap')) continue;
         if (input.type === 'signature') answer.signature = true;
         answer.file = `${randomBytes(16).toString('hex')}${path.extname(input.type === 'signature' ? file.name : answer.value).toLowerCase()}`;
         writeFileSync(path.join(attachments(), answer.file), Buffer.from(await file.arrayBuffer()), { mode: 0o600 });
       }
       if (TOKEN.test(read('draft'))) await dropDraft(read('draft'));
-      await api.records.add('entry', { form: form.title, slug: form.slug, values } satisfies Entry, ref);
       const chosen = (form.routes ?? []).filter((route) => { const index = form.inputs.findIndex((input) => keyOf(input) === nameOf(route.field)); return index >= 0 && shown[index] && (given[keyOf(form.inputs[index])] ?? []).some((value) => value.toLowerCase() === route.value.trim().toLowerCase()); }).map((route) => route.recipient).filter(Boolean);
-      const sender = values.find((item) => EMAIL.test(item.value) && form.inputs.some((input) => input.type === 'email' && input.label === item.label))?.value;
+      const to = chosen.length ? chosen : [form.recipient || option('admin_email')];
+      const entry: Entry = { form: form.title, slug: form.slug, values };
+      if (held) {
+        const id = await api.records.add('held', { ...entry, held: opinion.reasons, to, code } satisfies Entry, ref);
+        await noteHeld(`form:${id}`, opinion.reasons);
+      } else {
+        await api.records.add('entry', entry, ref);
+        announce(form, { ...entry, to, code });
+      }
+      return finish('ok');
+    });
+    /** Tells the right people about an entry, and its sender that it has come. */
+    const announce = (form: Form, { values, to = [], code = mainLanguage() }: Entry): void => {
+      const sender = senderOf(form, values);
       const files = values.filter((item) => item.file).length;
       const html = `<p>${escapeHtml(tell('Nowe zgłoszenie z formularza „{title}”.', { title: form.title }))}</p>${values.map((item) => `<p><strong>${escapeHtml(item.label)}</strong><br>${escapeHtml(item.value || '-').replace(/\n/g, '<br>')}</p>`).join('')}${files ? `<p>${escapeHtml(tell('Załączniki pobierzesz w panelu:'))} <a href="${siteUrl('/admin/x/forms/entries')}">${siteUrl('/admin/x/forms/entries')}</a></p>` : ''}`;
       const deliver = (message: Parameters<typeof sendMail>[0]): void => void sendMail(message).catch((error) => console.error('[forms]', error.message));
-      for (const to of new Set(chosen.length ? chosen : [form.recipient || option('admin_email')])) if (to) deliver({ to, subject: tell('{title}: nowe zgłoszenie', { title: form.title }), replyTo: sender || undefined, html });
+      for (const address of new Set(to)) if (address) deliver({ to: address, subject: tell('{title}: nowe zgłoszenie', { title: form.title }), replyTo: sender || undefined, html });
       // The answers are left out, so nobody can use the form to send own words to a stranger.
       if (form.confirm && sender) deliver({ to: sender, subject: t('Mamy Twoje zgłoszenie: {site}', { site: option('site_title') }, code), html: `<p>${escapeHtml(t(form.confirm_text || form.thanks || THANKS, {}, code)).replace(/\n/g, '<br>')}</p>` });
-      return finish('ok');
-    });
+    };
     const findDraft = async (token: string) => (TOKEN.test(token) ? (await api.records.list<Draft>('draft', { ref: hashOf(token), since: new Date(Date.now() - DRAFT_DAYS * 864e5).toISOString(), perPage: 1 }))[0] : undefined);
     const dropDraft = async (token: string): Promise<void> => { const draft = await findDraft(token); if (draft) await api.records.remove(draft.id); };
     api.addRoute('draft', async ({ request, url, address }) => {
@@ -236,7 +256,7 @@ export default {
     });
     api.addRoute('file', async ({ request, url, user }) => {
       if (!can(user, 'view_entries')) return errorResponse(403, { request });
-      const [row] = await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry' AND id = ?", Number(url.searchParams.get('entry')) || 0);
+      const [row] = await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'forms' AND kind IN ('entry', 'held') AND id = ?", Number(url.searchParams.get('entry')) || 0);
       const answer = json<Entry | null>(row?.data, null)?.values.find((item) => item.file && item.file === url.searchParams.get('name'));
       if (!answer?.file) return errorResponse(404, { request });
       const shown = answer.signature && url.searchParams.has('view');
@@ -249,17 +269,23 @@ export default {
       const rows = (await all<{ data: string; created_at: string }>("SELECT data, created_at FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry' ORDER BY id")).map((row) => ({ at: row.created_at, ...json<Entry>(row.data, { form: '', values: [] }) })).filter((row) => row.form === title);
       return new Response(toCsv(rows), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${slugify(title) || 'form'}.csv"`, 'Cache-Control': 'private, no-store' } });
     });
+    const take = async (id: number, kind: 'entry' | 'held'): Promise<{ id: number; data: Entry }> => {
+      const [row] = await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'forms' AND kind = ? AND id = ?", kind, id);
+      if (!row) throw new Error('Nie ma już tego zgłoszenia.');
+      return { id, data: json<Entry>(row.data, { form: '', values: [] }) };
+    };
     const forget = (entry: Entry | null): void => { for (const item of entry?.values ?? []) if (item.file) rmSync(path.join(attachments(), path.basename(item.file)), { force: true }); };
     const drop = async (ids: number[]): Promise<void> => {
-      for (const id of ids) { const [row] = await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry' AND id = ?", id); forget(json<Entry | null>(row?.data, null)); await api.records.remove(id); }
+      for (const id of ids) { const [row] = await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'forms' AND kind IN ('entry', 'held') AND id = ?", id); forget(json<Entry | null>(row?.data, null)); await api.records.remove(id); }
     };
     const ofPerson = async (email: string) => {
       const found = [];
-      for (let page = 1; ; page++) {
-        const list = await api.records.list<Entry>('entry', { page, perPage: 200 });
+      for (const kind of ['entry', 'held']) for (let page = 1, more = true; more; page++) {
+        const list = await api.records.list<Entry>(kind, { page, perPage: 200 });
         found.push(...list.filter((entry) => entry.data.values.some((item) => item.value.toLowerCase() === email)));
-        if (list.length < 200) return found;
+        more = list.length === 200;
       }
+      return found;
     };
     const draftsOf = async (email: string) => (await all<{ id: number; data: string; created_at: string }>("SELECT id, data, created_at FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'draft'")).map((row) => ({ id: Number(row.id), created_at: row.created_at, ...json<Draft>(row.data, { slug: '', form: '', values: {} }) })).filter((draft) => Object.values(draft.values).flat().some((value) => value.toLowerCase() === email));
     api.addFilter('personal.export', async (data, email) => ({ ...data, started_forms: (await draftsOf(email)).map(({ form, values, created_at }) => ({ form, values, created_at })), forms: (await ofPerson(email)).map((entry) => ({ ...entry.data, created_at: entry.created_at })) }));
@@ -269,20 +295,44 @@ export default {
       await api.records.prune('link', new Date(Date.now() - 864e5).toISOString());
       await api.records.prune('draft', new Date(Date.now() - DRAFT_DAYS * 864e5).toISOString());
       await drop((await all<{ id: number }>("SELECT id FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry' AND created_at < ?", new Date(Date.now() - api.settings().keep_days * 864e5).toISOString())).map((row) => Number(row.id)));
+      await drop((await all<{ id: number }>("SELECT id FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'held' AND created_at < ?", new Date(Date.now() - option('spam_days') * 864e5).toISOString())).map((row) => Number(row.id)));
     }).dailyAt('03:20');
     api.addScreen({
       slug: 'entries', label: 'Zgłoszenia', icon: 'form', capability: 'view_entries', group: 'content',
-      actions: { remove: async (form) => { await drop([Number(form.get('id'))]); return 'Zgłoszenie usunięte.'; } },
+      actions: {
+        remove: async (form) => { await drop([Number(form.get('id'))]); return 'Zgłoszenie usunięte.'; },
+        spam: async (form) => {
+          const entry = await take(Number(form.get('id')), 'entry');
+          // What was left alone for a day was accepted, and the filter needs good examples as well.
+          for (const row of (await api.records.list<Entry>('entry', { perPage: 30 })).filter((item) => item.id !== entry.id && item.created_at < new Date(Date.now() - 864e5).toISOString())) if (!(await isLearned(`form:${row.id}`))) await learn(`form:${row.id}`, said(row.data), false);
+          await learn(`form:${entry.id}`, said(entry.data), true);
+          await run("UPDATE {plugin_records} SET kind = 'held' WHERE id = ? AND plugin = 'forms'", entry.id);
+          return 'Zgłoszenie jest w zatrzymanych. Filtr zapamięta, jak wygląda.';
+        },
+        release: async (form) => {
+          const entry = await take(Number(form.get('id')), 'held');
+          const { held, to, code, ...data } = entry.data;
+          await run("UPDATE {plugin_records} SET kind = 'entry', data = ? WHERE id = ? AND plugin = 'forms' AND kind = 'held'", JSON.stringify(data), entry.id);
+          await learn(`form:${entry.id}`, said(data), false);
+          const origin = find(data.slug ?? '');
+          // An entry somebody moved here by hand was announced when it came.
+          if (origin && held?.length) announce(origin, { ...data, to, code });
+          return 'Zgłoszenie jest na liście, a powiadomienia wysłane.';
+        },
+      },
       render: async ({ params }) => {
-        const total = await api.records.count('entry');
+        const kind = params.get('list') === 'held' ? 'held' : 'entry';
+        const waiting = await api.records.count('held');
+        const tabs = `<nav class="tabs" aria-label="${t('Zgłoszenia')}"><a href="?"${kind === 'entry' ? ' aria-current="page"' : ''}>${t('Zgłoszenia')}</a><a href="?list=held"${kind === 'held' ? ' aria-current="page"' : ''}>${t('Zatrzymane')}${waiting ? `<span class="count">${waiting}</span>` : ''}</a></nav>`;
+        const total = await api.records.count(kind);
         const page = Math.max(1, Number(params.get('page')) || 1);
-        const entries = await api.records.list<Entry>('entry', { page, perPage: 25 });
-        if (!entries.length) return `<div class="panel empty">${t('Nikt nie wysłał jeszcze formularza.')}</div>`;
-        const cards = entries.map((entry) => `<section class="panel"><div class="panel-head"><h2>${escapeHtml(entry.data.form)}</h2><small>${formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></div><dl class="answers">${entry.data.values.map((item) => `<div><dt>${escapeHtml(item.label)}</dt><dd>${item.signature ? `${escapeHtml(item.value)}<br><img class="signature" src="/pressa/forms/file?entry=${entry.id}&amp;name=${escapeHtml(item.file!)}&amp;view=1" alt="${escapeHtml(t('Podpis: {name}', { name: item.value }))}" width="300" height="100">` : item.file ? `<a href="/pressa/forms/file?entry=${entry.id}&amp;name=${escapeHtml(item.file)}">${escapeHtml(item.value)}</a>` : EMAIL.test(item.value) ? `<a href="mailto:${escapeHtml(item.value)}">${escapeHtml(item.value)}</a>` : escapeHtml(item.value || t('bez odpowiedzi')).replace(/\n/g, '<br>')}${item.consent ? `<br><small>${escapeHtml(item.consent)} (${t('wersja {version}', { version: item.version ?? '' })})</small>` : ''}</dd></div>`).join('')}</dl><form method="post" class="form-foot"><input type="hidden" name="id" value="${entry.id}"><button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć zgłoszenie na stałe?')}">${t('Usuń')}</button></form></section>`).join('');
+        const entries = await api.records.list<Entry>(kind, { page, perPage: 25 });
+        if (!entries.length) return `${tabs}<div class="panel empty">${kind === 'held' ? t('Nic nie zostało zatrzymane.') : t('Nikt nie wysłał jeszcze formularza.')}</div>`;
+        const cards = entries.map((entry) => `<section class="panel"><div class="panel-head"><h2>${escapeHtml(entry.data.form)}</h2><small>${formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></div>${kind === 'held' ? `<p class="notice warning">${escapeHtml(entry.data.held?.length ? t('Powód: {reasons}.', { reasons: reasonText(entry.data.held) }) : t('Oznaczone ręcznie jako spam.'))}</p>` : ''}<dl class="answers">${entry.data.values.map((item) => `<div><dt>${escapeHtml(item.label)}</dt><dd>${item.signature ? `${escapeHtml(item.value)}<br><img class="signature" src="/pressa/forms/file?entry=${entry.id}&amp;name=${escapeHtml(item.file!)}&amp;view=1" alt="${escapeHtml(t('Podpis: {name}', { name: item.value }))}" width="300" height="100">` : item.file ? `<a href="/pressa/forms/file?entry=${entry.id}&amp;name=${escapeHtml(item.file)}">${escapeHtml(item.value)}</a>` : EMAIL.test(item.value) ? `<a href="mailto:${escapeHtml(item.value)}">${escapeHtml(item.value)}</a>` : escapeHtml(item.value || t('bez odpowiedzi')).replace(/\n/g, '<br>')}${item.consent ? `<br><small>${escapeHtml(item.consent)} (${t('wersja {version}', { version: item.version ?? '' })})</small>` : ''}</dd></div>`).join('')}</dl><form method="post" class="form-foot"><input type="hidden" name="id" value="${entry.id}">${kind === 'held' ? `<button name="_action" value="release">${t('To nie spam')}</button>` : `<button class="plain" name="_action" value="spam">${t('To spam')}</button>`}<button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć zgłoszenie na stałe?')}">${t('Usuń')}</button></form></section>`).join('');
         const pages = Math.ceil(total / 25);
         const titles = [...new Set((await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry'")).map((row) => json<Entry>(row.data, { form: '', values: [] }).form))].filter(Boolean).sort();
         const exports = `<div class="filters"><p class="muted">${t('Pobierz zgłoszenia jako arkusz (CSV):')} ${titles.map((title) => `<a data-sure href="/pressa/forms/export?form=${encodeURIComponent(title)}">${escapeHtml(title)}</a>`).join(', ')}</p></div>`;
-        return `${exports}<div class="stack">${cards}</div>${pages > 1 ? `<nav class="pager" aria-label="${t('Strony')}">${page > 1 ? `<a href="?page=${page - 1}">${t('Poprzednia')}</a>` : ''}<span>${t('Strona {page} z {pages}', { page, pages })}</span>${page < pages ? `<a href="?page=${page + 1}">${t('Następna')}</a>` : ''}</nav>` : ''}`;
+        return `${tabs}${kind === 'held' ? `<p class="muted">${t('Nie wysłaliśmy o nich powiadomień. Znikną po {days} dniach.', { days: option('spam_days') })}</p>` : exports}<div class="stack">${cards}</div>${pages > 1 ? `<nav class="pager" aria-label="${t('Strony')}">${page > 1 ? `<a href="?page=${page - 1}${kind === 'held' ? '&amp;list=held' : ''}">${t('Poprzednia')}</a>` : ''}<span>${t('Strona {page} z {pages}', { page, pages })}</span>${page < pages ? `<a href="?page=${page + 1}${kind === 'held' ? '&amp;list=held' : ''}">${t('Następna')}</a>` : ''}</nav>` : ''}`;
       },
     });
   },
