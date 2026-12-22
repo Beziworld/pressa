@@ -546,6 +546,7 @@ dialog::backdrop { background: light-dark(rgb(21 26 40 / 0.4), rgb(4 6 10 / 0.6)
 .answers div { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0, 1fr); gap: 4px 24px; }
 .answers dt { color: var(--muted); }
 .answers dd { margin: 0; overflow-wrap: anywhere; }
+.answers .signature { height: auto; margin-top: 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 
 /* Roles */
 fieldset.bare { border: 0; margin: 0; padding: 0; min-width: 0; }

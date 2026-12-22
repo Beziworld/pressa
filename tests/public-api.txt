@@ -270,6 +270,9 @@ export interface Filters {
     mail: [
         value: Message
     ];
+    'mail.look': [
+        value: MailLook
+    ];
     'mail.transport': [
         value: Transport | null
     ];

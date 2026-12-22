@@ -44,6 +44,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - The search of the site puts the best answers first. It finds other forms of words and forgives a typing mistake in Polish, English and German, and can look into custom fields. A new screen shows what people looked for and did not find.
 - Results can be narrowed by kind, category, year and chosen custom fields, appear while somebody types, and an entry can be pinned first for a phrase. The search of the panel (Ctrl+K) uses the same rules and also finds settings, files and people.
 - Forms can show fields depending on answers, run in steps, count a price, take attachments and record a consent with its exact text and version. Messages can go to different people depending on an answer, and the sender can get a confirmation. Entries can be downloaded as a sheet.
+- A started form can be saved and finished within 30 days from a private link, also sent by email. A form can ask for a signature, typed and drawn with a finger.
+- The import from WordPress brings forms of Gravity Forms, Fluent Forms and Elementor as well.
+- Messages carry the logo, colour and footer of the site. Mail can go through Brevo, Mailgun, Postmark, Resend, SendGrid, Gmail, Microsoft 365, Mailjet or Amazon SES with only a key or an account to fill in.
 - The panel says when messages from the site do not get through, and why.
 - The new plugin Consents of visitors holds back statistics, marketing code, films and maps until the visitor agrees. “Reject” looks the same as “I agree”, the answer can be changed at any time, and a record without personal data is kept. A draft of the privacy policy can be made from what the site really does.
 - Safe mode runs the site without plugins and with the plain theme, so a broken site can be repaired. You reach it from Tools, from /admin/login?safe=1 or from the command line.
@@ -91,6 +94,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Wyszukiwarka w witrynie pokazuje najpierw najtrafniejsze wyniki. Rozumie odmianę słów i wybacza literówkę po polsku, angielsku i niemiecku, a może też szukać w polach własnych. Nowy ekran pokazuje, czego ludzie szukali i nie znaleźli.
 - Wyniki można zawęzić do rodzaju, kategorii, roku i wybranych pól własnych, pojawiają się już w trakcie pisania, a wybraną treść można przypiąć do frazy jako pierwszą. Wyszukiwarka panelu (Ctrl+K) działa według tych samych zasad i znajduje też ustawienia, pliki i osoby.
 - Formularze pokazują pola zależnie od odpowiedzi, działają w krokach, liczą wycenę, przyjmują załączniki i zapisują zgodę z jej dokładną treścią i wersją. Wiadomość może trafić do różnych osób zależnie od odpowiedzi, a wysyłający może dostać potwierdzenie. Zgłoszenia pobierzesz jako arkusz.
+- Zaczęty formularz można zapisać i dokończyć w ciągu 30 dni z prywatnego linku, także wysłanego e-mailem. Formularz może prosić o podpis, wpisany i narysowany palcem.
+- Import z WordPressa przenosi też formularze Gravity Forms, Fluent Forms i Elementora.
+- Wiadomości mają logo, kolor i stopkę witryny. Pocztę wyślesz przez Brevo, Mailgun, Postmark, Resend, SendGrid, Gmail, Microsoft 365, Mailjet albo Amazon SES, podając tylko klucz lub konto.
 - Panel mówi, kiedy wiadomości z witryny nie wychodzą i dlaczego.
 - Nowa wtyczka Zgody odwiedzających wstrzymuje statystyki, kod marketingowy, filmy i mapy do czasu zgody. „Odrzuć” wygląda tak samo jak „Zgadzam się”, decyzję można zmienić w każdej chwili, a zapis nie zawiera danych osobowych. Szkic polityki prywatności powstaje na podstawie tego, co witryna naprawdę robi.
 - Tryb awaryjny uruchamia witrynę bez wtyczek i z prostym motywem, żeby można było ją naprawić. Włączysz go w Narzędziach, pod adresem /admin/login?safe=1 albo z wiersza poleceń.
@@ -138,6 +144,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Die Suche der Website zeigt die besten Treffer zuerst. Sie erkennt andere Wortformen, verzeiht Tippfehler auf Polnisch, Englisch und Deutsch und kann auch eigene Felder durchsuchen. Eine neue Seite zeigt, was gesucht und nicht gefunden wurde.
 - Ergebnisse lassen sich nach Art, Kategorie, Jahr und gewählten eigenen Feldern eingrenzen, erscheinen schon beim Tippen, und ein Inhalt kann für eine Phrase an die erste Stelle geheftet werden. Die Suche im Panel (Strg+K) folgt denselben Regeln und findet auch Einstellungen, Dateien und Personen.
 - Formulare zeigen Felder je nach Antwort, laufen in Schritten, berechnen einen Preis, nehmen Anhänge an und speichern eine Einwilligung mit genauem Text und Version. Nachrichten können je nach Antwort an verschiedene Personen gehen, und Absender können eine Bestätigung erhalten. Einträge lassen sich als Tabelle herunterladen.
+- Ein begonnenes Formular lässt sich speichern und innerhalb von 30 Tagen über einen privaten Link fertig ausfüllen, auch per E-Mail zugesandt. Ein Formular kann um eine Unterschrift bitten, getippt und mit dem Finger gezeichnet.
+- Der Import aus WordPress übernimmt auch Formulare von Gravity Forms, Fluent Forms und Elementor.
+- Nachrichten tragen Logo, Farbe und Fußzeile der Website. E-Mails gehen über Brevo, Mailgun, Postmark, Resend, SendGrid, Gmail, Microsoft 365, Mailjet oder Amazon SES, dafür genügt ein Schlüssel oder ein Konto.
 - Das Panel meldet, wenn Nachrichten der Website nicht ankommen, und warum.
 - Das neue Plugin Einwilligungen hält Statistik, Marketing-Code, Filme und Karten zurück, bis Besucher zustimmen. „Ablehnen“ sieht genauso aus wie „Zustimmen“, die Entscheidung lässt sich jederzeit ändern, und das Protokoll enthält keine personenbezogenen Daten. Ein Entwurf der Datenschutzerklärung entsteht aus dem, was die Website wirklich tut.
 - Der abgesicherte Modus startet die Website ohne Plugins und mit dem einfachen Theme, damit sie repariert werden kann. Du erreichst ihn über Werkzeuge, unter /admin/login?safe=1 oder über die Befehlszeile.

@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PRESETS, sendByApi } from '../plugins/smtp/services.ts';
 import { checkDomain } from '../src/core/deliverability.ts';
 import { get, run } from '../src/core/db.ts';
 import { addFilter, removeOwner } from '../src/core/hooks.ts';
+import { dress, readable } from '../src/core/mail-look.ts';
 import { findMail, listMail, nextAttempt, resendMail, retryMail, sendMail, type Message } from '../src/core/mail.ts';
 import { setOption } from '../src/core/options.ts';
 import { exportPerson, erasePerson } from '../src/core/privacy.ts';
@@ -76,4 +78,54 @@ describe('records of a domain', () => {
   });
   it('takes the policy of the domain above', async () => expect((await states({ '_dmarc.example.com': ['v=DMARC1; p=none'] }, 'news.example.com')).DMARC).toBe('pending'));
   it('refuses what is not a domain', async () => { for (const bad of ['', 'a b', 'localhost', '../x']) await expect(checkDomain(bad)).rejects.toThrow(); });
+});
+
+describe('look of messages', () => {
+  it('is added while sending, so the log keeps the bare text', async () => {
+    await setOption('site_title', 'Ogród & Dom');
+    await setOption('mail_footer', 'Main St 1\n<b>x</b>');
+    await sendMail({ ...message, html: '<p>See <a href="https://a.example">this</a></p>' });
+    const { html, text } = send.mock.calls[0][0];
+    expect(html).toContain('Ogród &amp; Dom');
+    expect(html).toContain('Main St 1<br>&lt;b&gt;x&lt;/b&gt;');
+    expect(html).toMatch(/<a style="color:#[0-9a-f]{6}" href="https:\/\/a\.example">/);
+    expect(text).toBe('See this');
+    expect((await last()).body).not.toContain('doctype');
+    expect(await dress('<!doctype html><p>own</p>')).toBe('<!doctype html><p>own</p>');
+  });
+  it('never uses a colour nobody can read on white', () => {
+    expect(readable('#2145d6')).toBe('#2145d6');
+    expect(readable('#ff0')).not.toBe('#ffff00');
+    expect(readable('red')).toBe('#2145d6');
+  });
+});
+
+describe('mail services', () => {
+  const letter = { ...message, text: 'Text', from: '"Shop" <shop@example.com>', replyTo: 'ann@example.com' };
+  const access = { key: 'k', domain: '', region: 'eu' };
+  const answer = (status: number, body = '{}') => { const fetched = vi.fn(async (_url: string, _init: RequestInit) => new Response(body, { status })); vi.stubGlobal('fetch', fetched); return fetched; };
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it('get the sender, the recipient and the address for answers', async () => {
+    const hosts: Record<string, string> = { brevo: 'api.brevo.com', mailgun: 'api.eu.mailgun.net', postmark: 'api.postmarkapp.com', resend: 'api.resend.com', sendgrid: 'api.eu.sendgrid.com' };
+    for (const [name, host] of Object.entries(hosts)) {
+      const fetched = answer(202);
+      await sendByApi(name, letter, access);
+      const [url, init] = fetched.mock.calls[0];
+      expect(new URL(url).host).toBe(host);
+      const body = decodeURIComponent(String(init.body));
+      for (const part of ['shop@example.com', 'Shop', 'ola@example.com', 'ann@example.com', 'Hello']) expect(body).toContain(part);
+      expect(JSON.stringify(init.headers)).toMatch(/k"|YXBpOms=/);
+    }
+    expect(PRESETS.ses.host({ ...access, region: 'evil.example/' })).toBe('email-smtp.eu-central-1.amazonaws.com');
+  });
+  it('are asked again only after a passing problem', async () => {
+    addFilter('mail.transport', () => ({ name: 'api', send: (item: Message) => sendByApi('resend', item, access) }), 20, 'test');
+    await setOption('admin_email', 'shop@example.com');
+    answer(503);
+    await expect(sendMail(message)).rejects.toThrow('503');
+    expect(await last()).toMatchObject({ status: 'retry' });
+    answer(403, '{"message":"Domain is not verified"}');
+    await expect(sendMail(message)).rejects.toThrow('Domain is not verified');
+    expect(await last()).toMatchObject({ status: 'failed' });
+  });
 });

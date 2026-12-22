@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { calculate, keyOf, numbers, sumText, visible, type Input } from '../plugins/forms/logic.ts';
@@ -20,12 +20,13 @@ const INPUTS = [
   input('Okna', 'number', { show_if: 'Temat', show_value: 'Wycena' }), input('Montaż', 'select', { options: 'Zwykły = 100\nCiepły = 150,50', show_if: 'Temat', show_value: 'Wycena' }),
   input('Razem', 'calc', { formula: 'okna * montaz', unit: 'zł', show_if: 'Temat', show_value: 'Wycena' }),
   input('Zgoda', 'consent', { required: true, consent: 'Zgadzam się na kontakt.' }),
+  input('Podpis', 'signature'),
 ];
 const sent: Message[] = [];
 const transport = () => ({ name: 'test', send: async (message: Message) => { sent.push(message); } });
 let turn = 0;
 /** Sends the form as a browser would, a few seconds after it was shown. */
-async function send(values: Record<string, string | File | string[]>, address = `10.0.0.${++turn}`): Promise<{ state: string; text?: string }> {
+async function send(values: Record<string, string | File | string[]>, address = `10.0.0.${++turn}`, route = 'send'): Promise<{ state: string; text?: string; token?: string; values?: Record<string, string[]> }> {
   const form = new FormData();
   const trap = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 5000);
   const html = trapHtml('form');
@@ -33,8 +34,8 @@ async function send(values: Record<string, string | File | string[]>, address = 
   for (const [, name, value] of html.matchAll(/name="(stamp|check)" value="([^"]*)"/g)) form.set(name, value);
   form.set('form', 'oferta');
   for (const [name, value] of Object.entries(values)) for (const item of [value].flat()) form.append(name, item);
-  const url = new URL('http://localhost:4321/pressa/forms/send');
-  const response = await pluginRoute('forms/send')!({ request: new Request(url, { method: 'POST', body: form, headers: { Accept: 'application/json' } }), url, user: null, address, sure: false });
+  const url = new URL(`http://localhost:4321/pressa/forms/${route}`);
+  const response = await pluginRoute(`forms/${route}`)!({ request: new Request(url, { method: 'POST', body: form, headers: { Accept: 'application/json', Referer: 'http://localhost:4321/contact/' } }), url, user: null, address, sure: false });
   return response.json();
 }
 const entries = async () => (await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry' ORDER BY id")).map((row) => Object.fromEntries((JSON.parse(row.data).values as { label: string }[]).map((item) => [item.label, item])) as Record<string, any>);
@@ -45,9 +46,10 @@ beforeEach(async () => {
   await freshSite();
   admin = await account('admin', 'administrator');
   sent.length = 0;
+  rmSync(path.join(dataDir(), 'uploads/private/forms'), { recursive: true, force: true });
   await setOption('admin_email', 'office@example.com');
   await setOption('active_plugins', ['forms']);
-  await setOption('plugin_forms', { forms: [{ title: 'Oferta', slug: 'oferta', recipient: '', button: '', thanks: 'Dzięki', confirm: true, confirm_text: 'Odezwiemy się.', routes: [{ field: 'temat', value: 'praca', recipient: 'jobs@example.com' }], inputs: INPUTS }], keep_days: 30 });
+  await setOption('plugin_forms', { forms: [{ title: 'Oferta', slug: 'oferta', recipient: '', button: '', thanks: 'Dzięki', save: true, confirm: true, confirm_text: 'Odezwiemy się.', routes: [{ field: 'temat', value: 'praca', recipient: 'jobs@example.com' }], inputs: INPUTS }], keep_days: 30 });
   stopPlugin('forms');
   syncPlugins();
   addFilter('mail.transport', transport, 10, 'test');
@@ -57,7 +59,7 @@ afterEach(async () => { removeFilter('mail.transport', transport); await setOpti
 it('asks only for what applies and works out the sum itself', async () => {
   expect(await send({ f0: 'ola@example.com', f1: 'Wycena', f3: '3', f4: 'Ciepły', f5: '1', f6: 'Tak' })).toEqual({ state: 'ok' });
   const [entry] = await entries();
-  expect(Object.keys(entry)).toEqual(['E-mail', 'Temat', 'Okna', 'Montaż', 'Razem', 'Zgoda']);
+  expect(Object.keys(entry)).toEqual(['E-mail', 'Temat', 'Okna', 'Montaż', 'Razem', 'Zgoda', 'Podpis']);
   expect(entry.Razem.value).toBe('451,50 zł');
   expect(entry.Zgoda).toMatchObject({ value: 'Tak', consent: 'Zgadzam się na kontakt.', version: expect.stringMatching(/^[0-9a-f]{8}$/) });
   await vi.waitFor(() => expect(sent.map((message) => message.to)).toEqual(['office@example.com', 'ola@example.com']));
@@ -126,4 +128,31 @@ it('notices that messages do not get through', async () => {
   expect(await mailTrouble()).toBe('refused');
   await log('sent', 10);
   expect(await mailTrouble()).toBe('');
+});
+
+it('keeps a started form behind a link and forgets it once the form is sent', async () => {
+  const { token } = await send({ step: 'save', f0: 'ola@example.com', f1: 'Wycena', f3: '3', f6: 'Tak', f7: 'Ola' }, '10.1.0.1', 'draft');
+  expect(token).toMatch(/^[0-9a-f]{48}$/);
+  expect(JSON.stringify(await all("SELECT ref, data FROM {plugin_records} WHERE kind = 'draft'"))).not.toContain(token);
+  // A consent and a signature belong to the moment of sending.
+  expect((await send({ step: 'read', draft: token! }, '10.1.0.2', 'draft')).values).toEqual({ e_mail: ['ola@example.com'], temat: ['Wycena'], okna: ['3'], montaz: [] });
+  expect((await send({ step: 'save', draft: token!, f0: 'ola@example.com', f3: '4' }, '10.1.0.1', 'draft')).token).toBe(token);
+  expect((await send({ step: 'mail', draft: token!, to: 'ola@example.com' }, '10.1.0.1', 'draft')).state).toBe('ok');
+  expect(sent[0]).toMatchObject({ to: 'ola@example.com', html: expect.stringContaining(`/contact/#form-oferta-draft-${token}`) });
+  expect((await send({ step: 'mail', draft: token!, to: 'no' }, '10.1.0.1', 'draft')).state).toBe('error');
+  expect((await send({ draft: token!, f0: 'ola@example.com', f1: 'Wycena', f6: 'Tak' })).state).toBe('ok');
+  expect((await send({ step: 'read', draft: token! }, '10.1.0.2', 'draft')).state).toBe('error');
+  for (let round = 0; round < 10; round++) await send({ step: 'save', f0: 'jan@example.com' }, '10.1.0.9', 'draft');
+  expect((await send({ step: 'save' }, '10.1.0.9', 'draft')).state).toBe('error');
+  const removed: number[] = [];
+  await doAction('personal.erase', 'jan@example.com', (count) => removed.push(count));
+  expect(removed).toEqual([10]);
+});
+it('stores a drawn signature as a picture and refuses anything else', async () => {
+  const base = { f0: 'ola@example.com', f1: 'Wycena', f6: 'Tak', f7: 'Ola Nowak' };
+  expect((await send({ ...base, 'f7-drawn': 'data:image/svg+xml;base64,PHN2Zz4=' })).state).toBe('error');
+  expect((await send({ ...base, 'f7-drawn': `data:image/png;base64,${Buffer.from('<script>').toString('base64')}` })).state).toBe('error');
+  expect((await send({ ...base, 'f7-drawn': `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]).toString('base64')}` })).state).toBe('ok');
+  const [entry] = await entries();
+  expect(entry.Podpis).toMatchObject({ value: 'Ola Nowak', signature: true, file: expect.stringMatching(/^[0-9a-f]{32}\.png$/) });
 });

@@ -2,6 +2,7 @@
 import { t } from '@/core/i18n';
 import Layout from '@/admin/Layout.astro';
 import { denied } from '@/admin/page';
+import { dress } from '@/core/mail-look';
 import { findMail, mailContent, MAIL_STATUS } from '@/core/mail';
 import { formatDate } from '@/core/posts';
 import { can } from '@/core/users';
@@ -10,10 +11,11 @@ if (!can(Astro.locals.user, 'manage_options')) return denied();
 const entry = await findMail(Number(Astro.params.id));
 const message = entry && mailContent(entry);
 if (!entry || !message) return Astro.redirect('/admin/mail');
+const letter = await dress(message.html);
 ---
 <Layout title={entry.subject}>
   <section class="panel">
     <ul class="plain-list"><li><span>{t('Nadawca')}</span><span>{message.from}</span></li><li><span>{t('Odbiorca')}</span><span>{message.to}</span></li>{message.replyTo && <li><span>{t('Odpowiedź do')}</span><span>{message.replyTo}</span></li>}<li><span>{t('Stan')}</span><span>{MAIL_STATUS[entry.status]}, {formatDate(entry.updated_at, { dateStyle: 'medium', timeStyle: 'short' })}</span></li>{entry.error && <li><span>{t('Błąd')}</span><span>{entry.error}</span></li>}</ul>
-    <iframe title={t('Treść wiadomości')} sandbox="" srcdoc={message.html} class="letter"></iframe>
+    <iframe title={t('Treść wiadomości')} sandbox="" srcdoc={letter} class="letter"></iframe>
   </section>
 </Layout>
