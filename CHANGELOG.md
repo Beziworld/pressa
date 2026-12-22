@@ -32,6 +32,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Backups can go to a storage compatible with S3 or to another server over SFTP, encrypted with your own password before they leave the server.
 - Once a week the newest backup is restored for trial, apart from the site. The panel warns when a backup is missing, much smaller than before or cannot be restored.
 - Backups with any amount of files can be checked and restored with little memory, and nothing changes on the site until the whole backup proved to be sound.
+- A single entry or file can be brought back from a backup, also from one kept outside of the server, while the rest of the site stays as it is.
 - The Backups plugin is on in new installations. The new command `backup:check` tests any copy.
 
 ### Polski
@@ -62,6 +63,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Kopie zapasowe mogą trafiać do magazynu zgodnego z S3 albo na inny serwer przez SFTP, zaszyfrowane Twoim hasłem, zanim opuszczą serwer.
 - Raz w tygodniu Pressa próbuje przywrócić najnowszą kopię, z dala od witryny. Panel ostrzega, gdy kopii brakuje, jest dużo mniejsza niż poprzednia albo nie da się jej przywrócić.
 - Kopie z dowolną ilością plików da się sprawdzić i przywrócić przy małej ilości pamięci, a witryna nie zmienia się, dopóki cała kopia nie okaże się dobra.
+- Z kopii, także tej poza serwerem, da się przywrócić jedną treść albo plik, a reszta witryny zostaje bez zmian.
 - W nowych instalacjach wtyczka Kopie zapasowe działa od początku. Nowe polecenie `backup:check` sprawdza dowolną kopię.
 
 ### Deutsch
@@ -92,6 +94,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Sicherungen können an einen S3-kompatiblen Speicher oder über SFTP auf einen anderen Server gehen, verschlüsselt mit deinem eigenen Passwort, bevor sie den Server verlassen.
 - Einmal pro Woche wird die neueste Sicherung probeweise wiederhergestellt, getrennt von der Website. Das Panel warnt, wenn eine Sicherung fehlt, viel kleiner ist als zuvor oder sich nicht wiederherstellen lässt.
 - Sicherungen mit beliebig vielen Dateien lassen sich mit wenig Speicher prüfen und wiederherstellen, und an der Website ändert sich nichts, bevor die ganze Sicherung geprüft ist.
+- Aus einer Sicherung, auch außerhalb des Servers, lässt sich ein einzelner Inhalt oder eine Datei zurückholen, und der Rest der Website bleibt, wie er ist.
 - Das Plugin für Sicherungen ist in neuen Installationen eingeschaltet. Der neue Befehl `backup:check` prüft jede Kopie.
 
 ## 0.7.0 (2026-12-22)

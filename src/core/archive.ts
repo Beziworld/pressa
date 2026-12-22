@@ -53,7 +53,7 @@ export function* tarEntries(archive: Buffer): Generator<{ name: string; data: Bu
 
 /** An archive in memory, or one read as it comes from a disk or the network. */
 export type Source = Buffer | AsyncIterable<Buffer>;
-interface Entry { name: string; size: number; read(): AsyncGenerator<Buffer> }
+export interface Entry { name: string; size: number; read(): AsyncGenerator<Buffer> }
 /** Goes through a packed archive of any size, one file at a time. What the caller does not read is skipped. */
 async function* entriesOf(source: Source): AsyncGenerator<Entry> {
   const unpack = createGunzip();
@@ -77,13 +77,13 @@ async function* entriesOf(source: Source): AsyncGenerator<Entry> {
     // After a failure nobody waits for the source, which may stay silent for a long time.
   } finally { unpack.destroy(); }
 }
-interface Stored { format: number; created?: string; tables: Record<string, Record<string, unknown>[]> }
+export interface Stored { format: number; created?: string; tables: Record<string, Record<string, unknown>[]> }
 const gather = async (entry: Entry): Promise<Buffer> => { const parts: Buffer[] = []; for await (const part of entry.read()) parts.push(part); return Buffer.concat(parts); };
 /** Reads the data of an archive and hands the other files over. Returns only when the whole archive proved to be sound. */
-async function readArchive(source: Source, file: (entry: Entry) => Promise<void> | void): Promise<Stored> {
+export async function readArchive(source: Source, file: (entry: Entry, data: Stored | null) => Promise<void> | void): Promise<Stored> {
   let data: Stored | null = null;
   try {
-    for await (const entry of entriesOf(source)) if (entry.name === 'database.json') data = JSON.parse((await gather(entry)).toString()) as Stored; else await file(entry);
+    for await (const entry of entriesOf(source)) if (entry.name === 'database.json') data = JSON.parse((await gather(entry)).toString()) as Stored; else await file(entry, data);
   } catch (error) {
     // Errors of the format speak the language of zlib; those of the storage and the password say what happened.
     if (error instanceof SyntaxError || /^(Z_|ERR_STREAM|ERR_BUFFER)/.test(String((error as { code?: string }).code ?? ''))) throw new Error('Archiwum jest uszkodzone.');
@@ -92,8 +92,18 @@ async function readArchive(source: Source, file: (entry: Entry) => Promise<void>
   if (data?.format !== FORMAT) throw new Error('Archiwum nie zawiera danych albo pochodzi z innej wersji.');
   return data;
 }
+/** Only the data of an archive, without reading the files after it. Good for a look; before anything changes the whole archive has to be read. */
+export async function storedOf(source: Source): Promise<Stored> {
+  try {
+    for await (const entry of entriesOf(source)) if (entry.name === 'database.json') { const data = JSON.parse((await gather(entry)).toString()) as Stored; if (data.format === FORMAT) return data; break; }
+  } catch (error) {
+    if (error instanceof SyntaxError || /^(Z_|ERR_STREAM|ERR_BUFFER)/.test(String((error as { code?: string }).code ?? ''))) throw new Error('Archiwum jest uszkodzone.');
+    throw error;
+  }
+  throw new Error('Archiwum nie zawiera danych albo pochodzi z innej wersji.');
+}
 /** Place of an uploaded file, or an empty string for a name that would lead out of the folder. */
-function uploadIn(folder: string, name: string): string {
+export function uploadIn(folder: string, name: string): string {
   if (!name.startsWith('uploads/')) return '';
   const target = path.resolve(folder, name.slice(8));
   return target.startsWith(folder + path.sep) ? target : '';
