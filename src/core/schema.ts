@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -183,6 +183,11 @@ export function schema(dialect: Dialect): Step[][] {
       `ALTER TABLE {media} ADD COLUMN license ${short} NULL`,
       // Who may open the file: everybody when empty, `members` or `link`.
       `ALTER TABLE {media} ADD COLUMN access ${mysql ? 'VARCHAR(20)' : 'TEXT'} NULL`,
+    ],
+    [
+      // `mark` is the hash of the name of a key, short enough to be unique in every database.
+      table('passkeys', [`id ${id}`, `user_id ${ref} NOT NULL`, `mark ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL UNIQUE`, `credential ${long} NOT NULL`, `public_key ${long} NOT NULL`, `algorithm ${ref} NOT NULL`, `counter ${date} NOT NULL`, `name ${short} NOT NULL`, `created_at ${date} NOT NULL`, `used_at ${date} NULL`, foreign('user_id', 'users', 'CASCADE')]),
+      table('passkey_challenges', [`token ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL PRIMARY KEY`, `user_id ${ref} NULL`, `expires_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
     ],
   ];
 }

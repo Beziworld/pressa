@@ -4,7 +4,8 @@ import { all } from './db.ts';
 import { findMenu, buildTree, type MenuNode } from './menus.ts';
 import { archivePath, language, ownFields, searchPath, t } from './i18n.ts';
 import { option } from './options.ts';
-import { timed } from './permissions.ts';
+import { noteOverride } from './overrides.ts';
+import { isMuted, noteUse, timed } from './permissions.ts';
 import { busyTerms, formatDate, inLanguage, permalink, queryPosts, termLink } from './posts.ts';
 import { doShortcodes } from './shortcodes.ts';
 import { taxonomies } from './types.ts';
@@ -14,7 +15,7 @@ export interface Widget { type: string; label: string; fields: Field[]; render: 
 const store = globalThis as unknown as { __pressaWidgets?: Map<string, Widget> };
 const registry = (): Map<string, Widget> => (store.__pressaWidgets ??= new Map(BUILTIN.map((widget) => [widget.type, widget])));
 
-export const registerWidget = (widget: Widget): void => void registry().set(widget.type, widget);
+export const registerWidget = (widget: Widget): void => { noteOverride('widget', widget.type, registry().get(widget.type)?.owner, widget.owner); registry().set(widget.type, widget); };
 export const removeWidgets = (owner: string): void => { for (const [type, widget] of registry()) if (widget.owner === owner) registry().delete(type); };
 export const widgetTypes = (): Widget[] => [...registry().values()];
 export const widgetType = (type: string): Widget | undefined => registry().get(type);
@@ -62,7 +63,8 @@ const BUILTIN: Widget[] = [
 export async function renderArea(area: string, path = '/'): Promise<string> {
   const parts = await Promise.all((option('widgets')[area] ?? []).map(async (instance) => {
     const widget = widgetType(instance.type);
-    if (!widget) return '';
+    if (!widget || isMuted(widget.owner)) return '';
+    noteUse(widget.owner);
     const settings = ownFields(widget.fields, withDefaults(widget.fields, instance.settings));
     const body = await Promise.resolve(timed(widget.owner ?? 'core', () => widget.render(settings, path))).catch((error) => { console.error(`[widget] ${instance.type}`, error); return ''; });
     return body && `<section class="widget widget-${escapeHtml(instance.type)}">${settings.title ? `<h2 class="widget-title">${escapeHtml(settings.title)}</h2>` : ''}${body}</section>`;

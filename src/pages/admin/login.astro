@@ -1,12 +1,14 @@
 ---
 import { t } from '@/core/i18n';
 import Gate from '@/admin/Gate.astro';
+import { icon } from '@/icons';
 import { cookieOptions, handle, signIn, takeNotice } from '@/admin/page';
 import { record } from '@/core/activity';
 import { applyFilters, doAction } from '@/core/hooks';
 import { bare, deviceCookie, deviceMark, isKnownDevice, tellOfDevice } from '@/core/door';
 import { option, setOption } from '@/core/options';
 import { checkCode, endChallenge, findChallenge, startChallenge } from '@/core/two-factor';
+import { checkPasskey } from '@/core/passkeys';
 import { authenticate, can, endSession, inTurn, type User } from '@/core/users';
 
 const next = Astro.url.searchParams.get('next') ?? '';
@@ -33,6 +35,20 @@ const { response, notice, values } = await handle(Astro, {
     if (user.two_factor) {
       Astro.cookies.set(PENDING, await startChallenge(user.id, !!input.remember), { ...cookieOptions(Astro), maxAge: 600 });
       return { to: Astro.url.pathname + Astro.url.search };
+    }
+    return enter(user, !!input.remember);
+  }),
+  // The device has checked the person itself, so no code is asked for.
+  passkey: (input) => inTurn(Astro.locals.address, async () => {
+    const early = await applyFilters('login.allowed', null, '', Astro.locals.address);
+    if (early) throw new Error(early);
+    const user = await checkPasskey(input);
+    const blocked = user ? await applyFilters('login.allowed', null, user.login, Astro.locals.address) : null;
+    if (blocked) throw new Error(blocked);
+    if (!user) {
+      await record({ id: null, name: '' }, 'Nieudane logowanie kluczem dostępu.', '/admin/login', Astro.locals.address);
+      await doAction('user.login_failed', '', Astro.locals.address);
+      throw new Error('Ten klucz nie pasuje do żadnego konta. Zaloguj się hasłem.');
     }
     return enter(user, !!input.remember);
   }),
@@ -91,6 +107,10 @@ const waiting = await findChallenge(Astro.cookies.get(PENDING)?.value);
     </div>
     <div class="form-foot"><button class="primary" name="_action" value="login">{t('Zaloguj się')}</button><a href="/admin/reset">{t('Nie pamiętam hasła')}</a></div>
   </form>
+  <form method="post" data-passkey="use" class="passkey" hidden><button name="_action" value="passkey"><Fragment set:html={icon('key', 17)} />{t('Zaloguj się kluczem dostępu')}</button><p class="danger" role="alert"></p></form>
   {option('registration_open') && <p class="intro">{t('Nie masz konta?')} <a href="/admin/register">{t('Zarejestruj się')}</a>.</p>}
 </Gate>
 )}
+<script>import '../../admin/passkey';</script>
+<style>.passkey { margin-top: 14px; }
+.passkey button { width: 100%; justify-content: center; }</style>

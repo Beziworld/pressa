@@ -8,6 +8,10 @@ import { siteUrl } from '@/core/render';
 import { record } from '@/core/activity';
 import { formatDate } from '@/core/posts';
 import { createToken, listTokens, mayConnect, removeToken } from '@/core/tokens';
+import { addPasskey, listPasskeys, removePasskey } from '@/core/passkeys';
+import { sendMail } from '@/core/mail';
+import { option } from '@/core/options';
+import { escapeHtml } from '@/core/util';
 import { checkPassword, endSessions, listSessions } from '@/core/users';
 
 const token = Astro.cookies.get('pressa_session')?.value;
@@ -41,6 +45,15 @@ const { response, notice } = await handle(Astro, {
     created = await createToken(user, String(input.token_name ?? ''), !!input.writes, Number(input.days));
     await record(user, t('Utworzono klucz API.'), Astro.url.pathname, Astro.locals.address);
   },
+  'add-passkey': async (input) => {
+    await prove(input);
+    await addPasskey(user, input, String(input.key_name ?? ''));
+    await record(user, t('Dodano klucz dostępu.'), Astro.url.pathname, Astro.locals.address);
+    // A stranger who has the password would add a key to stay, so the owner hears about each.
+    void sendMail({ to: user.email, subject: t('Nowy klucz dostępu do konta: {site}', { site: option('site_title') }), html: `<p>${escapeHtml(t('Do konta {login} dodano klucz dostępu „{name}”. Jeśli to nie Ty, zmień hasło: to usunie wszystkie klucze i wyloguje każde urządzenie.', { login: user.login, name: String(input.key_name ?? '') || 'Passkey' }))}</p>` }).catch((error) => console.error('[mail]', error.message));
+    return { text: t('Klucz dodany. Przy następnym logowaniu wybierz „Zaloguj się kluczem dostępu”.') };
+  },
+  'remove-passkey': async (input) => ({ text: (await removePasskey(user.id, Number(input.id))) ? t('Klucz dostępu usunięty.') : t('Nic nie zmieniono.') }),
   'remove-token': async (input) => ({ text: (await removeToken(user.id, Number(input.id))) ? t('Klucz API usunięty.') : t('Nic nie zmieniono.') }),
   renew: async (input) => { await verify(input); codes = await renewCodes(user); },
   disable: async (input) => { await verify(input); await removeTwoFactor(user.id); return { text: t('2FA jest wyłączone.') }; },
@@ -50,6 +63,7 @@ if (response && !codes && !created) return response;
 const active = !!user.two_factor || !!codes;
 const setup = active ? null : await beginSetup(user);
 const sessions = codes ? [] : await listSessions(user.id, token);
+const passkeys = codes || isRequired(user) ? null : await listPasskeys(user.id);
 const keys = !codes && mayConnect(user) && !isRequired(user) ? await listTokens(user.id) : null;
 const day = (value: string) => formatDate(value, { dateStyle: 'medium' });
 const left = active ? await codesLeft(user.id) : 0;
@@ -85,6 +99,19 @@ const left = active ? await codesLeft(user.id) : 0;
       <div class="form-foot"><button name="_action" value="renew">{t('Utwórz nowe kody zapasowe')}</button><button class="plain danger" name="_action" value="disable" data-confirm-text={t('Wyłączyć 2FA?')}>{t('Wyłącz 2FA')}</button></div>
     </form>
   )}
+  {passkeys && (
+    <section class="panel" id="passkeys">
+      <h2>{t('Klucze dostępu')}</h2>
+      <p class="muted">{t('Logowanie odciskiem palca, twarzą albo PIN-em urządzenia, bez hasła i bez kodu. Klucz działa tylko na tej witrynie, więc nie da się go wyłudzić na fałszywej stronie.')}</p>
+      {passkeys.length > 0 && <ul class="plain-list">{passkeys.map((item) => <li><span>{item.name}<br /><small>{t('Dodany: {date}', { date: day(item.created_at) })}{item.used_at && `, ${t('ostatnio użyty: {date}', { date: day(item.used_at) })}`}</small></span><form method="post"><input type="hidden" name="id" value={item.id} /><button class="plain danger" name="_action" value="remove-passkey" data-confirm-text={t('Usunąć ten klucz? Zalogujesz się nim dopiero po ponownym dodaniu.')} aria-label={t('Usuń klucz: {name}', { name: item.name })}>{t('Usuń')}</button></form></li>)}</ul>}
+      <form method="post" data-passkey="add" hidden class="fields rows">
+        <div><label class="label" for="key_name">{t('Nazwa')}</label><input id="key_name" name="key_name" maxlength="100" placeholder={t('Mój telefon')} required /></div>
+        <div><label class="label" for="key_password">{t('Hasło do Pressy')}</label><input id="key_password" type="password" name="password" autocomplete="current-password" required /></div>
+        <div class="form-foot"><button name="_action" value="add-passkey">{t('Dodaj klucz dostępu')}</button><p class="danger" role="alert"></p></div>
+      </form>
+      <noscript><p class="muted">{t('Klucze dostępu wymagają JavaScriptu.')}</p></noscript>
+    </section>
+  )}
   {sessions.length > 0 && (
     <section class="panel">
       <div class="panel-head"><h2>{t('Zalogowane urządzenia')}</h2>{sessions.length > 1 && <form method="post"><button name="_action" value="end-others" data-confirm-text={t('Wylogować wszystkie inne urządzenia?')}>{t('Wyloguj pozostałe')}</button></form>}</div>
@@ -107,3 +134,4 @@ const left = active ? await codesLeft(user.id) : 0;
     </section>
   )}
 </Layout>
+<script>import '../../admin/passkey';</script>

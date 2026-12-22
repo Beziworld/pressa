@@ -9,7 +9,7 @@ import type { PostInput, QueryArgs, Term } from './posts.ts';
 import type { NavGroup } from '../admin/nav.ts';
 import type { SiteQuery } from './query.ts';
 import type { User } from './users.ts';
-import { timed } from './permissions.ts';
+import { isMuted, noteUse, timed } from './permissions.ts';
 
 export interface PageContext { url: URL; query: SiteQuery }
 
@@ -112,12 +112,16 @@ export async function holdActions<T>(work: () => Promise<T>): Promise<T> {
   return result;
 }
 
+/** Protection of the sign-in holds also for somebody who has switched a plugin off for themselves, or a stolen session could guess the password without end. */
+const GUARDS = ['login.allowed', 'user.login_failed', 'user.login'];
 /** A failing listener is logged and skipped, so one plugin cannot take the site down. */
 export async function doAction<K extends keyof Actions & string>(name: K, ...args: Actions[K]): Promise<void> {
   const queue = held.getStore();
   if (queue) { queue.push(() => held.exit(() => doAction(name, ...args))); return; }
   for (const listener of listeners().get(`a:${name}`) ?? []) {
+    if (isMuted(listener.owner) && !GUARDS.includes(name)) continue;
     try {
+      noteUse(listener.owner);
       await timed(listener.owner, () => listener.run(...(args as any[])));
     } catch (error) {
       console.error(`[hook] ${listener.owner} failed on ${name}`, error);
@@ -128,9 +132,11 @@ export async function doAction<K extends keyof Actions & string>(name: K, ...arg
 export async function applyFilters<K extends keyof Filters & string>(name: K, value: Filters[K][0], ...rest: Rest<Filters[K]>): Promise<Filters[K][0]> {
   let current = value;
   for (const listener of listeners().get(`f:${name}`) ?? []) {
+    if (isMuted(listener.owner) && !GUARDS.includes(name)) continue;
     try {
       const value = current;
       current = await timed(listener.owner, () => listener.run(value, ...(rest as any[])));
+      if (current !== value) noteUse(listener.owner);
     } catch (error) {
       console.error(`[hook] ${listener.owner} failed on ${name}`, error);
     }
@@ -149,3 +155,5 @@ export const hasFilter = (name: keyof Filters & string): boolean => !!listeners(
 export function removeOwner(owner: string): void {
   for (const [name, list] of listeners()) listeners().set(name, list.filter((listener) => listener.owner !== owner));
 }
+/** Owners of the listeners of an event, named with `a:` for actions and `f:` for filters. */
+export const hookNames = (name: string): string[] => (listeners().get(name) ?? []).map((listener) => listener.owner);

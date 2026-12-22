@@ -15,6 +15,7 @@ export function network(address: string): string {
 export default {
   slug: 'limit-login', name: 'Ochrona logowania', version: '1.0.0', author: 'Beziworld Custom Development',
   description: 'Wstrzymuje logowanie z adresu, z którego ktoś zgaduje hasła lub kody.',
+  provides: ['login'],
   needs: { schedule: true },
   settings: [{ title: 'Limity', fields: [
     { name: 'attempts', label: 'Nieudane próby', type: 'number', default: 5, min: 2, max: 50 }, { name: 'minutes', label: 'W ciągu tylu minut', type: 'number', default: 15, min: 1, max: 1440, help: 'Po tym czasie od ostatnich prób logowanie znów działa.' },

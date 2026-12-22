@@ -1,3 +1,4 @@
+import { withoutPlugins } from '@/core/permissions';
 import type { APIContext, MiddlewareHandler, MiddlewareNext } from 'astro';
 import { defineMiddleware } from 'astro:middleware';
 import { isWriter } from '@/core/access';
@@ -18,7 +19,7 @@ import { isRequired } from '@/core/two-factor';
 import { can, sessionUser } from '@/core/users';
 
 const SIGNED = ['/pressa/schedule', '/pressa/config'];
-const OPEN = ['/admin/login', '/admin/reset', '/admin/register', '/admin/install'];
+const OPEN = ['/admin/login', '/admin/passkey', '/admin/reset', '/admin/register', '/admin/install'];
 
 /** Accepts state-changing requests only from pages of this site. */
 function sameOrigin(request: Request, url: URL): boolean {
@@ -71,7 +72,9 @@ const handle: MiddlewareHandler = async (context, next) => {
 
   const place = splitPath(url.pathname);
   const code = !admin ? place.language : isLanguage(locals.user?.language) ? locals.user.language : SOURCE;
-  return withLanguage(code, !admin, async () => complete(await serve(context, next, path, admin, place.path), admin));
+  // Only somebody who manages plugins can switch them off for themselves; the cookie alone means nothing.
+  const off = can(locals.user, 'manage_plugins') ? (cookies.get('pressa_without')?.value ?? '').split('.').filter((slug) => /^[\w-]{1,60}$/.test(slug)).slice(0, 50) : [];
+  return withoutPlugins(off, () => withLanguage(code, !admin, async () => complete(await serve(context, next, path, admin, place.path), admin)));
 };
 
 /** Reads the whole page while its language is still set and before the headers are sent, so a failing template becomes an error page. */

@@ -11,6 +11,7 @@ const names = (list: Record<string, { label: string }>): Record<string, string> 
 export default {
   slug: 'smtp', name: 'Poczta SMTP', version: '1.1.0', author: 'Beziworld Custom Development',
   description: 'Wysyła wiadomości przez popularną usługę albo wskazany serwer SMTP. Dziennik i wiadomość testowa są na ekranie Poczta.',
+  provides: ['mail'],
   needs: { network: ['*'], mail: true },
   settings: [
     { title: 'Usługa', help: 'Usługi z listy są już ustawione, wystarczy klucz albo konto. Domenę nadawcy potwierdź wcześniej w panelu usługi.', fields: [

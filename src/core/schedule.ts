@@ -2,7 +2,7 @@ import { all, get, insert, now, run } from './db.ts';
 import { mainLanguage, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
-import { asOwner } from './permissions.ts';
+import { asOwner, noteUse } from './permissions.ts';
 import { escapeHtml } from './util.ts';
 
 type Work = () => unknown;
@@ -205,6 +205,7 @@ async function execute(task: Task, slot?: string): Promise<boolean> {
       return false;
     }
     const result = await asOwner(task.owner, task.work);
+    if (result) noteUse(task.owner);
     output = result && ['string', 'number'].includes(typeof result) ? String(result).slice(0, 2000) : '';
   } catch (error) {
     status = 'failed';

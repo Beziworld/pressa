@@ -5,7 +5,8 @@ import type { Field } from './fields.ts';
 import { readFields, withDefaults } from './fields.ts';
 import { language, searchPath, t } from './i18n.ts';
 import { imageTag } from './media.ts';
-import { timed } from './permissions.ts';
+import { noteOverride } from './overrides.ts';
+import { isMuted, noteUse, timed } from './permissions.ts';
 import { busyTerms, excerpt, formatDate, permalink, queryPosts, termLink, type Post } from './posts.ts';
 import { doShortcodes } from './shortcodes.ts';
 import { visiblePattern } from './patterns.ts';
@@ -23,7 +24,7 @@ export interface Block {
 const store = globalThis as unknown as { __pressaBlocks?: Map<string, Block> };
 const registry = (): Map<string, Block> => (store.__pressaBlocks ??= new Map(BUILTIN.map((block) => [block.name, block])));
 
-export const registerBlock = (block: Block): void => void registry().set(block.name, block);
+export const registerBlock = (block: Block): void => { noteOverride('block', block.name, registry().get(block.name)?.owner, block.owner); registry().set(block.name, block); };
 export const removeBlocks = (owner: string): void => { for (const [name, block] of registry()) if (block.owner === owner) registry().delete(name); };
 export const blockTypes = (): Block[] => [...registry().values()];
 
@@ -152,7 +153,8 @@ export function flowAround(html: string): string {
 
 export async function renderBlock(name: string, attributes: Record<string, any>, post: Post | null): Promise<string> {
   const block = registry().get(name);
-  if (!block) return '';
+  if (!block || isMuted(block.owner)) return '';
+  noteUse(block.owner);
   try {
     return await applyFilters('block.html', await timed(block.owner ?? 'core', () => block.render(withDefaults(block.fields, readFields(block.fields, attributes)), post)), name, post);
   } catch (error) {

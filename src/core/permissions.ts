@@ -17,7 +17,7 @@ export interface Needs {
 }
 type Kind = keyof Needs;
 
-const store = globalThis as unknown as { __pressaOwner?: AsyncLocalStorage<string>; __pressaNeeds?: Map<string, Needs>; __pressaFetch?: typeof fetch; __pressaTimes?: Map<string, number>; __pressaVisits?: number };
+const store = globalThis as unknown as { __pressaOwner?: AsyncLocalStorage<string>; __pressaNeeds?: Map<string, Needs>; __pressaFetch?: typeof fetch; __pressaTimes?: Map<string, number>; __pressaVisits?: number; __pressaMuted?: AsyncLocalStorage<Set<string>>; __pressaUses?: Map<string, number> };
 const scope = (store.__pressaOwner ??= new AsyncLocalStorage());
 const declared = (): Map<string, Needs> => (store.__pressaNeeds ??= new Map());
 /** Parts of the site itself, which the list does not concern. */
@@ -27,6 +27,17 @@ export const declareNeeds = (owner: string, needs: Needs | undefined): void => v
 export const forgetNeeds = (owner: string): void => void declared().delete(owner);
 /** Runs code of a plugin so that everything it starts is known to be its own. */
 export const asOwner = <T>(owner: string, work: () => T): T => (TRUSTED.includes(owner) ? scope.exit(work) : scope.run(owner, work));
+
+const muted = (store.__pressaMuted ??= new AsyncLocalStorage());
+/** Runs work as if the given plugins were switched off, for this request alone. */
+export const withoutPlugins = <T>(slugs: string[], work: () => T): T => (slugs.length ? muted.run(new Set(slugs), work) : work());
+export const isMuted = (owner: string | undefined): boolean => !!owner && !!muted.getStore()?.has(owner);
+export const mutedPlugins = (): string[] => [...(muted.getStore() ?? [])];
+
+const useful = (): Map<string, number> => (store.__pressaUses ??= new Map());
+/** Notes that a plugin has done something people can notice, so one that never does can be pointed out. */
+export const noteUse = (owner: string | undefined): void => { if (owner && !TRUSTED.includes(owner)) useful().set(owner, Date.now()); };
+export function takeUses(): Map<string, number> { const list = new Map(useful()); useful().clear(); return list; }
 
 const times = (): Map<string, number> => (store.__pressaTimes ??= new Map());
 /** Like `asOwner`, for work done while somebody waits for a page; adds up how long it took. */

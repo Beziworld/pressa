@@ -19,6 +19,7 @@ const size = (bytes: number): string => (bytes > 1e6 ? `${(bytes / 1048576).toFi
 export default {
   slug: 'backup', name: 'Kopie zapasowe', version: '2.0.0', author: 'Beziworld Custom Development',
   description: 'Kopia bazy i plików: codziennie albo na żądanie, także zaszyfrowana poza serwerem. Co tydzień próbne przywracanie.',
+  provides: ['backup'],
   needs: { files: true, schedule: true, network: ['*'] },
   options: ['backup_state', 'backup_place', 'backup_met', 'backup_server'],
   settings: [{ title: 'Kopie automatyczne', fields: [

@@ -704,3 +704,6 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration-line: line
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation-duration: 1.6s !important; } }
 @media print { .sidebar, .topbar, .page-actions { display: none; } .shell { display: block; } }
+.card-foot form { margin: 0; }
+.card-foot button.plain { padding-inline: 0; }
+.notice form { display: inline-block; margin: 0 0 0 12px; }

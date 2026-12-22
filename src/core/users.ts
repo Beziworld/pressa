@@ -104,15 +104,16 @@ export async function endSessions(userId: number, token: string | undefined, id?
 /** Removes sessions, password links and unfinished sign-ins that have expired. */
 export async function pruneAccess(): Promise<number> {
   let removed = 0;
-  for (const table of ['sessions', 'password_resets', 'login_challenges']) removed += (await run(`DELETE FROM {${table}} WHERE expires_at < ?`, now())).changes;
+  for (const table of ['sessions', 'password_resets', 'login_challenges', 'passkey_challenges']) removed += (await run(`DELETE FROM {${table}} WHERE expires_at < ?`, now())).changes;
   return removed;
 }
 
-/** Signs the account out everywhere, including sign-ins that wait for the second step, and removes its API keys. */
+/** Signs the account out everywhere, including sign-ins that wait for the second step, and removes its API keys and passkeys, because a stranger could have added them. */
 async function endAccess(userId: number): Promise<void> {
   await run('DELETE FROM {sessions} WHERE user_id = ?', userId);
   await run('DELETE FROM {login_challenges} WHERE user_id = ?', userId);
   await run('DELETE FROM {api_tokens} WHERE user_id = ?', userId);
+  await run('DELETE FROM {passkeys} WHERE user_id = ?', userId);
 }
 
 const turns = new Map<string, Promise<unknown>>();
