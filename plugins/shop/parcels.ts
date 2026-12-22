@@ -8,7 +8,7 @@ import { siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
 import { carrierOf, splitStreet, type ParcelState, type Party, type Size } from './carriers';
 import { Refused } from './gateways';
-import { addNote, findOrder, linesOf, moveOrder, NEXT, type Order } from './orders';
+import { addNote, dueOf, findOrder, linesOf, moveOrder, NEXT, type Order } from './orders';
 
 type Settings = Record<string, any>;
 const settingsOf = (): Settings => option<Settings>('plugin_shop', {});
@@ -37,7 +37,7 @@ export async function unpacked(order: Order): Promise<{ line: number; name: stri
   return (await linesOf(order.id)).map((line) => ({ line: Number(line.id), name: line.name, quantity: Number(line.quantity), left: Math.max(0, Number(line.quantity) - (inside.get(Number(line.id)) ?? 0)), weight: weights.get(Number(line.id)) ?? 0 }));
 }
 /** What is still to be collected from the receiver; only one parcel of an order asks for money. */
-export async function codOf(order: Order): Promise<number> { return order.payment === 'cod' && !order.paid_at && !(await parcelsOf(order.id)).some((one) => one.data.cod && one.status !== 'cancelled') ? order.total : 0; }
+export async function codOf(order: Order): Promise<number> { return order.payment === 'cod' && !order.paid_at && !(await parcelsOf(order.id)).some((one) => one.data.cod && one.status !== 'cancelled') ? dueOf(order) : 0; }
 
 export interface Packing { carrier: string; key: string; weight: number; size: Size; sides: [number, number, number]; point: string; insured: boolean; insurance: number; pieces: Map<number, number>; /** For a parcel sent without a connection to the carrier. */ tracking?: string; link?: string }
 /** Orders a parcel from the carrier. The same form sent twice gives one parcel. */

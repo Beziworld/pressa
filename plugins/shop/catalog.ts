@@ -5,6 +5,7 @@ import { touchContent } from '@/core/page-cache';
 import { findPost, meta, translationOf, type Post } from '@/core/posts';
 import { slugify } from '@/core/util';
 import { syncFeatures } from './filters';
+import { partsOf, setsLeft, type Part } from './bundles';
 import { toCents } from './money';
 
 export const TYPE = 'product';
@@ -37,7 +38,8 @@ type Wanted = Pick<Item, 'code' | 'name' | 'sku' | 'ean' | 'price' | 'sale_price
 /** What the fields of a product say should be on sale. */
 export function wantedItems(fields: Record<string, any>): Wanted[] {
   const day = (value: unknown): string => (/^\d{4}-\d\d-\d\d$/.test(String(value ?? '')) ? String(value) : '');
-  const shared = { rate: String(fields.shop_rate || '23'), low_stock: Math.max(0, Math.trunc(Number(fields.shop_low_stock) || 0)), sale_from: day(fields.shop_sale_from), sale_to: day(fields.shop_sale_to) };
+  // Selling a card is only taking money in advance; the tax comes when it is spent.
+  const shared = { rate: fields.shop_kind === 'voucher' ? 'np' : String(fields.shop_rate || '23'), low_stock: Math.max(0, Math.trunc(Number(fields.shop_low_stock) || 0)), sale_from: day(fields.shop_sale_from), sale_to: day(fields.shop_sale_to) };
   const read = (row: Record<string, any>, prefix: string, name: string, code: string, position: number): Wanted => {
     // A variant without a price of its own costs as much as the product.
     const own = toCents(row[`${prefix}price`]);
@@ -108,12 +110,23 @@ export async function setStock(id: number, stock: number | null, reason: string,
 }
 
 /** Everything needed to show or sell an item. */
-export interface Offer { item: Item; post: Post; fields: Record<string, any>; price: Price }
+export interface Offer { item: Item; post: Post; fields: Record<string, any>; price: Price; /** Things inside of a set, whose stock goes down with it. */ parts?: Part[] }
+const aboutPost = async (id: number): Promise<{ title: string; bundle: boolean } | null> => { const post = await findPost(id); return post?.type === TYPE && post.status !== 'trash' ? { title: post.title, bundle: (await meta(id)).shop_kind === 'bundle' } : null; };
+/** Things on sale as people should see them: a set has as many pieces as can be put together. */
+export async function shownItems(postId: number, fields: Record<string, any>): Promise<Item[]> {
+  const items = await itemsOf(postId);
+  if (fields.shop_kind !== 'bundle') return items;
+  const { parts, items: inside, whole } = await partsOf(fields, aboutPost);
+  return whole ? items.map((item) => ({ ...item, stock: setsLeft(parts, inside) })) : [];
+}
 export async function offerOf(itemId: number): Promise<Offer | null> {
   const item = await findItem(itemId);
   const post = item && (await findPost(item.post_id));
   if (!item?.active || post?.type !== TYPE || post.status !== 'publish' || post.password) return null;
-  return { item, post, fields: await meta(post.id), price: priceOf(item) };
+  const fields = await meta(post.id);
+  if (fields.shop_kind !== 'bundle') return { item, post, fields, price: priceOf(item) };
+  const { parts, items, whole } = await partsOf(fields, aboutPost);
+  return whole ? { item: { ...item, stock: setsLeft(parts, items) }, post, fields, price: priceOf(item), parts } : null;
 }
-export const needsShipping = (fields: Record<string, any>): boolean => !['digital', 'service'].includes(fields.shop_kind);
+export const needsShipping = (fields: Record<string, any>): boolean => !['digital', 'service', 'voucher'].includes(fields.shop_kind);
 export const settingsOf = (): Record<string, any> => option('plugin_shop', {});

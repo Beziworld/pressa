@@ -1,3 +1,4 @@
+import { all, count, insert, run } from '@/core/db';
 import { t } from '@/core/i18n';
 import { formatDate, terms } from '@/core/posts';
 import type { PluginApi } from '@/core/plugins';
@@ -7,7 +8,9 @@ import { money, toCents } from './money';
 import { findOrder } from './orders';
 import { isPicked, pickLines, pickList, pickPiece, setPicked, waitingOrders } from './packing';
 import { applyPrices, pastChanges, planPrices, undoPrices, type PriceChange } from './prices';
+import { newChange } from './invoices';
 import { report } from './reports';
+import { makeVoucher } from './vouchers';
 
 const cash = (cents: number): string => escapeHtml(money(cents));
 const when = (value: string): string => formatDate(value, { dateStyle: 'medium', timeStyle: 'short' });
@@ -107,6 +110,20 @@ export function addWorkScreens(api: PluginApi): void {
       undo: async (form) => { const { done, left } = await undoPrices(Number(form.get('id'))); return left ? t('Cofnięto cen: {count}. Bez zmian zostało: {left}, bo ktoś je potem poprawił.', { count: done, left }) : t('Cofnięto cen: {count}.', { count: done }); },
     },
     render: ({ params }) => priceScreen(params),
+  });
+  api.addScreen({
+    slug: 'vouchers', label: 'Karty podarunkowe', icon: 'star', capability: 'shop_orders', group: 'shop',
+    actions: {
+      make: async (form) => { const { voucher } = await makeVoucher(toCents(form.get('amount')) ?? 0, { key: String(form.get('key')).slice(0, 60), note: String(form.get('note') ?? ''), days: Math.max(0, Math.trunc(Number(form.get('days')) || 0)) }); return t('Karta {code} jest gotowa.', { code: voucher.code }); },
+      close: async (form) => { const id = Number(form.get('id')); const [row] = await all<{ balance: number }>('SELECT balance FROM {shop_vouchers} WHERE id = ?', id); if (!row || !(await run('UPDATE {shop_vouchers} SET balance = 0 WHERE id = ? AND balance = ?', id, row.balance)).changes) throw new Error('Nie ma takiej karty.'); await insert('shop_voucher_moves', { voucher_id: id, order_id: null, change_by: -Number(row.balance), created_at: new Date().toISOString() }); return 'Karta wyłączona.'; },
+    },
+    render: async ({ params }) => {
+      const page = Math.max(1, Number(params.get('page')) || 1);
+      const total = await count('SELECT COUNT(*) FROM {shop_vouchers}');
+      const rows = await all<any>('SELECT v.*, o.number FROM {shop_vouchers} v LEFT JOIN {shop_orders} o ON o.id = v.order_id ORDER BY v.id DESC LIMIT 50 OFFSET ?', (page - 1) * 50);
+      const pages = Math.ceil(total / 50);
+      return `<form method="post" class="panel"><h2>${t('Nowa karta')}</h2><input type="hidden" name="key" value="hand:${newChange()}"><div class="inline"><label>${t('Kwota (zł)')} <input name="amount" required inputmode="decimal" size="8"></label> <label>${t('Dni ważności, 0: bez terminu')} <input type="number" name="days" value="365" min="0" style="width:6em"></label> <label>${t('Notatka')} <input name="note" maxlength="300"></label> <button name="_action" value="make" class="primary">${t('Utwórz')}</button></div></form>${rows.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Kod')}</th><th>${t('Kwota')}</th><th>${t('Zostało')}</th><th>${t('Ważna do')}</th><th>${t('Skąd')}</th><th></th></tr></thead><tbody>${rows.map((row) => `<tr><td><code>${escapeHtml(row.code)}</code></td><td class="num">${cash(Number(row.amount))}</td><td class="num"><strong>${cash(Number(row.balance))}</strong></td><td class="num">${escapeHtml(row.expires_on || '-')}</td><td>${row.order_id ? `<a href="/admin/x/shop/orders?id=${row.order_id}">${escapeHtml(row.number)}</a>` : escapeHtml(row.note || t('ręcznie'))}</td><td>${Number(row.balance) ? `<form method="post"><input type="hidden" name="id" value="${row.id}"><button name="_action" value="close" data-confirm-text="${t('Wyłączyć tę kartę? Pieniądze z niej przepadną.')}">${t('Wyłącz')}</button></form>` : ''}</td></tr>`).join('')}</tbody></table></div>${pages > 1 ? `<nav class="pager" aria-label="${t('Strony')}">${page > 1 ? `<a href="?page=${page - 1}">${t('Poprzednia')}</a>` : ''}<span>${t('Strona {page} z {pages}', { page, pages })}</span>${page < pages ? `<a href="?page=${page + 1}">${t('Następna')}</a>` : ''}</nav>` : ''}` : `<div class="panel empty">${t('Nie ma jeszcze kart.')}</div>`}`;
+    },
   });
   api.addScreen({ slug: 'reports', label: 'Raporty', icon: 'gauge', capability: 'shop_reports', group: 'shop', render: ({ params }) => reportScreen(params) });
 }
