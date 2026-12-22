@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['shop_links', 'shop_payouts', 'options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots', 'shop_subscriptions'];
+export const TABLES = ['shop_links', 'shop_payouts', 'options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots', 'shop_subscriptions', 'bk_dates', 'bk_sources', 'bk_bookings', 'bk_holds', 'bk_counts', 'bk_calendars', 'bk_sent'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -308,6 +308,30 @@ export function schema(dialect: Dialect): Step[][] {
       table('shop_subscriptions', [`id ${id}`, `make_key ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL UNIQUE`, `user_id ${ref} NULL`, `email ${key} NOT NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `every ${mysql ? 'VARCHAR(5)' : 'TEXT'} NOT NULL`, `next_on ${date} NOT NULL`, `told_on ${date} NOT NULL`, `order_id ${ref} NOT NULL`, `last_order_id ${ref} NOT NULL`, `tries ${ref} NOT NULL`, `data ${long} NOT NULL`, `created_at ${date} NOT NULL`, `updated_at ${date} NOT NULL`, foreign('user_id', 'users', 'SET NULL'), foreign('order_id', 'shop_orders', 'CASCADE')]),
       index('shop_subscriptions_day', 'shop_subscriptions', 'status, next_on'),
       index('shop_subscriptions_last', 'shop_subscriptions', 'last_order_id'),
+    ],
+    [
+      // Moments are kept in UTC as text of one length, so they compare as they are.
+      table('bk_dates', [`id ${id}`, `post_id ${ref} NOT NULL`, `start_at ${date} NOT NULL`, `end_at ${date} NOT NULL`, foreign('post_id', 'posts', 'CASCADE')]),
+      index('bk_dates_start', 'bk_dates', 'start_at'),
+      index('bk_dates_post', 'bk_dates', 'post_id, start_at'),
+      // People, rooms and equipment that a visit may take up.
+      table('bk_sources', [`id ${id}`, `kind ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `name ${short} NOT NULL`, `active ${ref} NOT NULL DEFAULT 1`, `data ${long} NOT NULL`, `created_at ${date} NOT NULL`]),
+      // 'post_id' has no rule on purpose: a booking outlives the page it was made on.
+      table('bk_bookings', [`id ${id}`, `make_key ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL UNIQUE`, `kind ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `post_id ${ref} NOT NULL`, `source_id ${ref} NULL`, `start_at ${date} NOT NULL`, `end_at ${date} NOT NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `people ${ref} NOT NULL`, `ticket ${short} NOT NULL`, `name ${short} NOT NULL`, `email ${key} NOT NULL`, `phone ${short} NOT NULL`, `price ${ref} NOT NULL`, `order_id ${ref} NULL`, `series ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL`, `came ${ref} NOT NULL DEFAULT 0`, `reminded ${ref} NOT NULL DEFAULT 0`, `expires_at ${date} NULL`, `data ${long} NOT NULL`, `created_at ${date} NOT NULL`, `updated_at ${date} NOT NULL`]),
+      index('bk_bookings_start', 'bk_bookings', 'start_at, status'),
+      index('bk_bookings_post', 'bk_bookings', 'post_id, start_at, status'),
+      index('bk_bookings_order', 'bk_bookings', 'order_id'),
+      index('bk_bookings_email', 'bk_bookings', 'email'),
+      // One row for each piece of time of a person, a room or a thing. Two bookings can never hold the same one, whatever the program does.
+      table('bk_holds', [`slot ${mysql ? 'VARCHAR(80)' : 'TEXT'} NOT NULL PRIMARY KEY`, `booking_id ${ref} NULL`, `outside ${ref} NULL`]),
+      index('bk_holds_booking', 'bk_holds', 'booking_id'),
+      index('bk_holds_outside', 'bk_holds', 'outside'),
+      // Places taken where more people come at once.
+      table('bk_counts', [`name ${mysql ? 'VARCHAR(120)' : 'TEXT'} NOT NULL PRIMARY KEY`, `used ${ref} NOT NULL`]),
+      // Calendars of people elsewhere. 'busy' is what stands there, without titles.
+      table('bk_calendars', [`id ${id}`, `source_id ${ref} NOT NULL`, `kind ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `secret ${long} NOT NULL`, `busy ${long} NOT NULL`, `note ${short} NOT NULL`, `read_at ${date} NULL`, `created_at ${date} NOT NULL`, foreign('source_id', 'bk_sources', 'CASCADE')]),
+      table('bk_sent', [`id ${id}`, `booking_id ${ref} NOT NULL`, `calendar_id ${ref} NOT NULL`, `outside_id ${short} NOT NULL`, `mark ${short} NOT NULL`, foreign('calendar_id', 'bk_calendars', 'CASCADE')]),
+      index('bk_sent_booking', 'bk_sent', 'booking_id, calendar_id'),
     ],
   ];
 }

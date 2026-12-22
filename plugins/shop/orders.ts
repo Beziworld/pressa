@@ -38,6 +38,8 @@ export interface OrderData {
   shippingRate?: string; taxing?: Taxing;
   /** Where the parcel waits, when the customer chose a point. */
   point?: { carrier: string; code: string; name: string; address: string };
+  /** The booking this order pays for, whose page tells more. */
+  booking?: { id: number; url: string };
   /** The subscription this order was made for. */
   subscription?: number;
   /** The marketplace the order comes from. It talks to the customer itself, so the shop sends no messages. */
@@ -97,7 +99,8 @@ export async function paymentsFor(settings: Record<string, any>, shipping: Shipp
   return applyFilters('shop:payments', list, settings) as Promise<Payment[]>;
 }
 
-export interface Placing { key: string; email: string; userId: number | null; visitor: string; lines: FullLine[]; shipping: Shipping | null; payment: Payment; data: OrderData; currency: string; /** Code of a promotion to be used up. */ code?: string; limit?: number; voucher?: { id: number; balance: number } | null; points?: number; firmId?: number | null; /** Somebody else in the firm has to agree first. */ held?: boolean; /** An offer of the shop that this order takes up. */ offerId?: number; /** Sold already somewhere else, so it is taken in even when pieces are missing. */ sold?: { paid: boolean; /** Things the shop does not know. */ loose: { name: string; sku: string; quantity: number; total: number; rate: string }[] } }
+export interface Loose { name: string; sku: string; quantity: number; total: number; rate: string }
+export interface Placing { key: string; email: string; userId: number | null; visitor: string; lines: FullLine[]; shipping: Shipping | null; payment: Payment; data: OrderData; currency: string; /** Code of a promotion to be used up. */ code?: string; limit?: number; voucher?: { id: number; balance: number } | null; points?: number; firmId?: number | null; /** Somebody else in the firm has to agree first. */ held?: boolean; /** An offer of the shop that this order takes up. */ offerId?: number; /** Things sold without a page of a product, such as a visit. */ loose?: Loose[]; /** Sold already somewhere else, so it is taken in even when pieces are missing. */ sold?: { paid: boolean; /** Things the shop does not know. */ loose: Loose[] } }
 /** Another attempt may succeed: the database could not put two sales at once in order. */
 const CROSSED = ['ER_LOCK_DEADLOCK', 'ER_CHECKREAD', 'ER_LOCK_WAIT_TIMEOUT', '40P01', '40001'];
 export async function patiently<T>(work: () => Promise<T>): Promise<T> {
@@ -128,7 +131,7 @@ export async function placeOrder(input: Placing): Promise<{ order: Order; token:
   for (const line of input.lines) for (const part of line.parts ?? [{ item: line.item.id, quantity: 1, name: nameOf(line) }]) if (counts.has(Number(part.item))) want(Number(part.item), part.quantity * line.quantity, line.parts ? `${nameOf(line)}: ${part.name}` : part.name);
   const depots = placesOf(option('plugin_shop', {}));
   const discount = input.lines.reduce((sum, line) => sum + (line.discount ?? 0), 0);
-  const loose = input.sold?.loose ?? [];
+  const loose = [...(input.loose ?? []), ...(input.sold?.loose ?? [])];
   const items = [...input.lines, ...loose].reduce((sum, line) => sum + line.total, 0) - discount;
   if (input.code) await prepareCode(input.code);
   const shipping = (input.shipping?.price ?? 0) + input.payment.fee;
