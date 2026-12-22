@@ -57,7 +57,7 @@ export default {
       }
     });
     api.addScreen({
-      slug: 'list', label: 'Kopie zapasowe', icon: 'folder', capability: 'manage_backups',
+      slug: 'list', label: 'Kopie zapasowe', icon: 'folder', capability: 'manage_backups', group: 'system',
       actions: {
         create: async () => t('Kopia {value} jest gotowa.', { value: await create(true) }),
         check: async () => {

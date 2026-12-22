@@ -323,6 +323,12 @@ if (palette) {
   });
 }
 document.addEventListener('click', (event) => $$<HTMLDetailsElement>('.drop[open]').forEach((drop) => { if (!drop.contains(event.target as Node)) drop.open = false; }));
+/* Folded groups of the menu are remembered for a year, within the panel only */
+$$<HTMLDetailsElement>('[data-nav]').forEach((group) => group.querySelector('summary')!.addEventListener('click', () => setTimeout(() => {
+  const now = new Map((document.cookie.match(/(?:^|; )pressa_nav=([^;]*)/)?.[1] ?? '').split(',').filter(Boolean).map((part) => part.split(':') as [string, string]));
+  now.set(encodeURIComponent(group.dataset.nav!), group.open ? '1' : '0');
+  document.cookie = `pressa_nav=${[...now].map((part) => part.join(':')).join(',')}; path=${at('/admin')}; max-age=31536000; samesite=lax`;
+})));
 $$('[data-fade]').forEach((item) => setTimeout(() => item.remove(), 3500));
 
 /* Entry editor: saving without leaving the page, a local copy of unsaved text and the side panel */

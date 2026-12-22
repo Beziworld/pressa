@@ -15,7 +15,7 @@ export default {
       return address ? new Response(null, { status: 301, headers: { Location: address } }) : response;
     });
     api.addScreen({
-      slug: 'import', label: 'Import', icon: 'upload',
+      slug: 'import', label: 'Import', icon: 'upload', group: 'system',
       actions: {
         run: async (form, { user }) => {
           const file = form.get('file');

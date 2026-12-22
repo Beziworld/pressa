@@ -28,7 +28,7 @@ export default {
 | `doAction`, `applyFilters` | own hooks for other plugins, named `plugin:event` |
 | `addBlock`, `addShortcode`, `addWidget` | elements for content and widget areas |
 | `addType`, `addTaxonomy`, `addPostFields` | content types, taxonomies and extra fields |
-| `addScreen`, `addPostAction` | a panel screen, an operation on the content list |
+| `addScreen`, `addPostAction` | a panel screen, an operation on the content list; `group` of a screen puts it in a part of the menu: `content`, `look`, `reach`, `people`, `extend` (default) or `system` |
 | `addRoute` | an address below `/pressa/<plugin>/` |
 | `addCapability` | a permission that can be given to roles |
 | `addTool` | a tool for AI assistants connected over MCP |

@@ -97,7 +97,7 @@ export default {
     api.addCapability({ name: 'view_entries', label: 'Zgłoszenia z formularzy' });
     api.schedule('prune', 'Usuwanie starych zgłoszeń', () => api.records.prune('entry', new Date(Date.now() - api.settings().keep_days * 864e5).toISOString())).dailyAt('03:20');
     api.addScreen({
-      slug: 'entries', label: 'Zgłoszenia', icon: 'form', capability: 'view_entries',
+      slug: 'entries', label: 'Zgłoszenia', icon: 'form', capability: 'view_entries', group: 'content',
       actions: { remove: async (form) => { await api.records.remove(Number(form.get('id'))); return 'Zgłoszenie usunięte.'; } },
       render: async ({ params }) => {
         const total = await api.records.count('entry');
