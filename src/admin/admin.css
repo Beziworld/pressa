@@ -24,7 +24,7 @@
   --on-accent: light-dark(#ffffff, #0f1420);
   --accent-soft: light-dark(#e9eeff, #1f294a);
   --fill: light-dark(#2145d6, #3d5fe8);
-  --fill-deep: light-dark(#1937ad, #5070f0);
+  --fill-deep: light-dark(#1937ad, #3350d4);
   --good: light-dark(#0b6644, #74d6ac);
   --good-soft: light-dark(#e2f5eb, #14332a);
   --good-mark: light-dark(#1b8a60, #4cc593);
@@ -127,17 +127,20 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; backg
 .error-panel { padding: 40px; }
 .error-art { display: block; width: min(360px, 100%); height: auto; margin-bottom: 28px; }
 
+.nav-close { display: none; }
+
 /* Sidebar reduced to icons */
 .side-tip { position: fixed; z-index: 60; translate: 0 -50%; }
 @media (min-width: 901px) {
   :root[data-side=narrow] .shell { --wide: 60px; }
-  :root[data-side=narrow] :is(.brand span, .sidebar li a > span, .sidebar li ul, .nav-group > summary > span) { display: none; }
-  :root[data-side=narrow] .brand { justify-content: center; padding: 0; }
+  :root[data-side=narrow] :is(.brand span, .sidebar li a > span, .nav-group > summary > span) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  :root[data-side=narrow] .sidebar li ul { display: none; }
+  :root[data-side=narrow] .brand { position: relative; justify-content: center; padding: 0; }
   :root[data-side=narrow] .sidebar li a { position: relative; justify-content: center; }
   :root[data-side=narrow] .sidebar li .badge { position: absolute; right: 2px; top: 1px; min-width: 16px; padding: 0 4px; font-size: 10px; line-height: 15px; }
   :root[data-side=narrow] .nav-group { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
   :root[data-side=narrow] .brand + .nav-group { padding-top: 0; border: 0; }
-  :root[data-side=narrow] .nav-group > summary { justify-content: center; min-height: 20px; padding: 0; }
+  :root[data-side=narrow] .nav-group > summary { position: relative; justify-content: center; min-height: 20px; padding: 0; }
   :root[data-side=narrow] .nav-group > summary::after { margin: 0; }
 }
 
@@ -613,6 +616,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration-line: line
   .topbar .nav-toggle { display: inline-flex; }
   button.finder { margin-left: 0; }
   .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 41; width: min(290px, 84vw); visibility: hidden; translate: -100%; box-shadow: var(--lift); transition: translate 0.18s ease-out, visibility 0.18s; }
+  .sidebar .nav-close { position: absolute; right: 8px; top: 8px; display: inline-flex; }
   .nav-open .sidebar { visibility: visible; translate: 0; }
   .nav-open::before { position: fixed; inset: 0; z-index: 40; background: light-dark(rgb(21 26 40 / 0.4), rgb(4 6 10 / 0.6)); content: ''; }
   .shell > main { padding: 20px 14px 60px; }
@@ -669,7 +673,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration-line: line
   .list:not(.matrix) thead .check { top: 12px; padding: 0; }
   .list:not(.matrix) tbody tr:has(> .check) { padding-left: 48px; }
   .list:not(.matrix) td:empty { display: none; }
-  .list:not(.matrix) td[data-label]:not(:first-child, .check + td, :has(form, .status, textarea, .button))::before { margin-right: 6px; color: var(--muted); content: attr(data-label) ':'; }
+  .list:not(.matrix) td[data-label]:not(:first-child, .check + td, :has(form, textarea, .button))::before { margin-right: 6px; color: var(--muted); content: attr(data-label) ':'; }
   .list:not(.matrix) td:has(form, textarea, input:not([type=checkbox], [type=hidden]), details) { flex: 1 0 100%; }
   .list:not(.matrix) td[data-label]:has(textarea, input:not([type=checkbox], [type=hidden])):not(:first-child, .check + td)::before { display: block; margin: 6px 0 4px; color: var(--muted); content: attr(data-label); }
   .list form.actions { flex-wrap: wrap; justify-content: flex-start; margin-top: 6px; }

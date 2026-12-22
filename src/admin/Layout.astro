@@ -57,6 +57,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
     </header>
     <nav class="sidebar" id="nav" aria-label={t('Panel')}>
       <a class="brand" href="/admin"><img src="/favicon.svg" alt="" /><span>{option('site_title')}</span></a>
+      <button class="nav-close icon-only" type="button" aria-label={t('Zamknij menu')} set:html={icon('close', 18)} />
       {groups.map((group) => {
         const list = (
           <ul>

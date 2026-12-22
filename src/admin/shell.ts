@@ -48,12 +48,22 @@ if (menu) {
 }
 
 const opener = document.querySelector<HTMLElement>('.nav-toggle');
-const drawer = (open: boolean): void => { document.body.classList.toggle('nav-open', open); opener?.setAttribute('aria-expanded', String(open)); };
-opener?.addEventListener('click', () => { drawer(!document.body.classList.contains('nav-open')); menu?.querySelector<HTMLElement>('a')?.focus(); });
-document.addEventListener('click', (event) => { if (document.body.classList.contains('nav-open') && !(event.target as Element).closest('.sidebar, .nav-toggle')) drawer(false); });
+/** While the menu covers the screen, nothing behind it can be reached; closing gives the focus back. */
+const drawer = (open: boolean, back = true): void => {
+  document.body.classList.toggle('nav-open', open);
+  opener?.setAttribute('aria-expanded', String(open));
+  for (const other of [...(menu?.parentElement?.children ?? [])]) if (other !== menu && other instanceof HTMLElement) other.inert = open;
+  if (open) menu?.querySelector<HTMLElement>('a')?.focus(); else if (back) opener?.focus();
+};
+const drawn = (): boolean => document.body.classList.contains('nav-open');
+opener?.addEventListener('click', (event) => { event.stopPropagation(); drawer(true); });
+menu?.querySelector('.nav-close')?.addEventListener('click', (event) => { event.stopPropagation(); drawer(false); });
+document.addEventListener('click', (event) => { if (drawn() && !(event.target as Element).closest('.sidebar')) drawer(false); });
+// A wider window shows the menu next to the screen.
+matchMedia('(min-width: 901px)').addEventListener('change', () => { if (drawn()) drawer(false, false); });
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
-  if (document.body.classList.contains('nav-open')) { drawer(false); opener?.focus(); }
+  if (drawn()) drawer(false);
   const open = document.querySelector<HTMLDetailsElement>('.drop[open]');
   if (open) { open.open = false; open.querySelector('summary')!.focus(); }
 });
