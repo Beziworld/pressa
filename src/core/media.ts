@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { all, count, dataDir, get, insert, now, run, update } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { t } from './i18n.ts';
+import { withoutPlace } from './place.ts';
 import { option } from './options.ts';
 import { escapeHtml, slugify } from './util.ts';
 
@@ -35,11 +36,12 @@ export async function listMedia({ search = '', kind = '', folder, trashed = fals
 }
 
 export async function storeFile(original: string, content: Buffer, userId: number | null, extra: { alt?: string; title?: string; caption?: string; source_url?: string; folder_id?: number | null } = {}): Promise<Media> {
-  const { name, bytes } = await applyFilters('upload', { name: original, bytes: content });
+  const { name, bytes: given } = await applyFilters('upload', { name: original, bytes: content });
   const extension = path.extname(name).slice(1).toLowerCase();
   const mime = MIME[extension];
   if (!mime) throw new Error(t('Pliki .{value} są niedozwolone.', { value: extension || '?' }));
-  if (bytes.length > option('upload_max_mb') * 1024 * 1024) throw new Error(t('Plik przekracza {value} MB.', { value: option('upload_max_mb') }));
+  if (given.length > option('upload_max_mb') * 1024 * 1024) throw new Error(t('Plik przekracza {value} MB.', { value: option('upload_max_mb') }));
+  const bytes = mime.startsWith('image/') && option('strip_place') ? withoutPlace(given) : given;
   let width: number | null = null;
   let height: number | null = null;
   if (mime.startsWith('image/')) {

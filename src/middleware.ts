@@ -2,6 +2,7 @@ import type { APIContext, MiddlewareHandler, MiddlewareNext } from 'astro';
 import { defineMiddleware } from 'astro:middleware';
 import { isWriter } from '@/core/access';
 import { isInstalled, prepare } from '@/core/boot';
+import { mayEnter } from '@/core/door';
 import { errorResponse } from '@/core/error-page';
 import { applyFilters } from '@/core/hooks';
 import { isLanguage, own, SOURCE, splitPath, t, withLanguage } from '@/core/i18n';
@@ -62,10 +63,11 @@ const handle: MiddlewareHandler = async (context, next) => {
 
   if (!(await isInstalled())) return path === '/admin/install' ? secure(await next(), true) : context.redirect('/admin/install', 302);
   await prepare();
+  const admin = path === '/admin' || path.startsWith('/admin/');
+  if (admin && !mayEnter(locals.address)) return errorResponse(403, { title: 'Panel jest zamknięty dla tego adresu', text: 'Właściciel witryny ograniczył dostęp do panelu do wybranych adresów IP.' });
   if (path === '/admin/install') return context.redirect('/admin', 302);
   locals.user = await sessionUser(cookies.get('pressa_session')?.value);
 
-  const admin = path === '/admin' || path.startsWith('/admin/');
   const place = splitPath(url.pathname);
   const code = !admin ? place.language : isLanguage(locals.user?.language) ? locals.user.language : SOURCE;
   return withLanguage(code, !admin, async () => complete(await serve(context, next, path, admin, place.path)));

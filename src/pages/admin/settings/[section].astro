@@ -1,4 +1,5 @@
 ---
+import { bare, isListed, wrongAddresses } from '@/core/door';
 import { contentTypes, PATTERN } from '@/core/types';
 import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
@@ -43,6 +44,9 @@ const sections: Record<string, { title: string; fields: Field[] }> = {
   security: { title: t('Bezpieczeństwo'), fields: [
     { name: 'two_factor_roles', label: t('Wymagaj logowania dwuskładnikowego (2FA)'), type: 'checkbox', options: Object.fromEntries(Object.entries(allRoles()).map(([key, role]) => [key, role.label])), help: t('Konta z tych ról skonfigurują 2FA przy najbliższym wejściu do panelu.') },
     { name: 'activity_days', label: t('Przechowuj dziennik zdarzeń (dni)'), type: 'number', min: 1, max: 3650, default: 90, help: t('Zapisujemy w nim, kto i skąd zmieniał coś w panelu.') },
+    { name: 'device_alerts', label: t('Powiadamiaj właściciela konta o logowaniu z nowego urządzenia'), type: 'toggle' },
+    { name: 'leak_check', label: t('Sprawdzaj nowe hasła w bazie wycieków'), type: 'toggle', help: t('Pytamy serwis Have I Been Pwned. Dostaje tylko pięć znaków skrótu hasła, wspólnych dla setek innych, więc nie pozna samego hasła.') },
+    { name: 'panel_addresses', label: t('Wpuszczaj do panelu tylko z tych adresów IP'), type: 'textarea', placeholder: '203.0.113.7\n198.51.100.0/24', help: t('Każdy w osobnym wierszu, także zakresy. Puste: z każdego. Twój obecny adres: {address}.', { address: bare(Astro.locals.address) }) },
   ] },
   reading: { title: t('Czytanie'), fields: [
     { name: 'front_page', label: t('Strona główna'), type: 'post', postType: 'page', help: t('Puste: na stronie głównej są najnowsze wpisy.') }, { name: 'posts_page', label: t('Strona z wpisami'), type: 'post', postType: 'page', help: t('Potrzebna, gdy strona główna jest stroną.') },
@@ -80,6 +84,7 @@ const sections: Record<string, { title: string; fields: Field[] }> = {
   ] },
   media: { title: t('Media'), fields: [
     { name: 'image_sizes', label: t('Szerokości obrazów w pikselach'), type: 'group', fields: [{ name: 'thumbnail', label: t('Miniatura'), type: 'number', min: 50, max: 4000, default: 320 }, { name: 'medium', label: t('Średni'), type: 'number', min: 50, max: 4000, default: 768 }, { name: 'large', label: t('Duży'), type: 'number', min: 50, max: 4000, default: 1280 }] },
+    { name: 'strip_place', label: t('Usuwaj ze zdjęć miejsce ich wykonania'), type: 'toggle', help: t('Telefony zapisują w zdjęciu współrzędne. Dotyczy nowych plików.') },
     { name: 'upload_max_mb', label: t('Największy plik (MB)'), type: 'number', min: 1, max: 1024, default: 25 },
   ] },
   permalinks: { title: t('Adresy'), fields: [
@@ -105,6 +110,11 @@ const { response, notice, values } = await handle(Astro, {
       data.site_url = origin + pathname.replace(/\/+$/, '');
     }
     if (key === 'languages' && data.language !== option('language')) await labelLanguage();
+    if (typeof data.panel_addresses === 'string') {
+      const wrong = wrongAddresses(data.panel_addresses);
+      if (wrong.length) throw new Error(t('To nie są adresy IP: {list}.', { list: wrong.join(', ') }));
+      if (!isListed(Astro.locals.address, data.panel_addresses)) throw new Error(t('Na liście nie ma Twojego adresu {address}, więc zapis zamknąłby Ci drogę do panelu.', { address: bare(Astro.locals.address) }));
+    }
     Object.assign(data, await checkSettings(data));
     for (const [name, value] of Object.entries(data)) await setOption(name, value);
     return { text: t('Ustawienia zapisane.') };

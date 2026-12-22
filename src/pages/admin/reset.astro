@@ -19,7 +19,7 @@ const { response, notice } = await handle(Astro, {
     return { to: '/admin/login', text: t('Jeśli takie konto istnieje, wysłaliśmy na jego adres wiadomość z odnośnikiem.') };
   },
   change: async (input) => {
-    if (!(await consumeReset(token, String(input.password ?? '')))) throw new Error('Odnośnik wygasł albo hasło jest krótsze niż 10 znaków.');
+    if (!(await consumeReset(token, String(input.password ?? '')))) throw new Error('Odnośnik wygasł. Poproś o nowy.');
     return { to: '/admin/login', text: t('Hasło zostało zmienione. Możesz się zalogować.') };
   },
 });
