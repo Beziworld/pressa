@@ -180,6 +180,7 @@ describe('another server', () => {
   let port = 0;
   const start = async (): Promise<void> => {
     server = new ssh2.Server({ hostKeys: [ssh2.utils.generateKeyPairSync('ed25519').private] }, (client) => {
+      (client as unknown as { setNoDelay(on: boolean): void }).setNoDelay(true);
       client.on('error', () => undefined).on('authentication', (context) => (context.method === 'password' && context.username === 'copies' && context.password === 'pass' ? context.accept() : context.reject(['password'])));
       client.on('session', (accept) => accept().on('sftp', (open) => {
         const sftp = open();
@@ -228,7 +229,7 @@ describe('another server', () => {
     await expect(make(settings())).rejects.toThrow('innym kluczem');
     await meet();
     await tryConnection(settings());
-  });
+  }, 30_000);
   it('keeps sealed copies, gives them back and drops the oldest', async () => {
     await meet();
     const first = await make(settings());

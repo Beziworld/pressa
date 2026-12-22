@@ -32,6 +32,8 @@ async function visit<T>(server: Server, work: (sftp: SFTPWrapper, alive: () => v
   client.on('error', () => undefined);
   try {
     const sftp = await new Promise<SFTPWrapper>((done, fail) => {
+      // Questions and answers are short, and waiting to send them together only slows them down.
+      client.on('handshake', () => client.setNoDelay(true));
       client.on('ready', () => client.sftp((error, session) => (error ? fail(error) : done(session))));
       client.on('error', (error) => fail(seen && seen !== server.print ? new UnknownServer(seen, server.print) : error));
       client.on('close', () => fail(new Error(t('Serwer przerwał połączenie.'))));
