@@ -43,6 +43,13 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - name: Go through the checkout on the test systems of payment operators
+        env:
+          TEST_STRIPE_KEY: ${{ secrets.TEST_STRIPE_KEY }}
+          TEST_P24_MERCHANT: ${{ secrets.TEST_P24_MERCHANT }}
+          TEST_P24_CRC: ${{ secrets.TEST_P24_CRC }}
+          TEST_P24_REPORTS: ${{ secrets.TEST_P24_REPORTS }}
+        run: npm run test:checkout
       - name: Build and sign the package
         env:
           RELEASE_KEY: ${{ secrets.RELEASE_KEY }}

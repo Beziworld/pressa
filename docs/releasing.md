@@ -46,6 +46,8 @@ Nobody makes tags by hand. `scripts/release-plan.ts` decides after every push, a
 3. When nothing serious is left, the number becomes `1.1.0`, the entry in the changelog gets its date, and `node scripts/seal.ts 1.1.0` remembers the structure of its database for the tests of updates.
 4. A pull request brings the branch to `master`. The workflow refuses to publish when the two hold different files.
 
+Before it builds, the workflow goes through the checkout on the test systems of payment operators (`npm run test:checkout`). PayU has a public test account. Stripe and Przelewy24 take part when the repository has the secrets `TEST_STRIPE_KEY`, `TEST_P24_MERCHANT`, `TEST_P24_CRC` and `TEST_P24_REPORTS`, with keys of test accounts only.
+
 ## Fixing a published version
 
 1. Start from the oldest supported line that has the fault, with a test that shows it.

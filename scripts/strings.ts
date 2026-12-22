@@ -50,11 +50,13 @@ for (const path of globSync('{src,themes,plugins}/**/*.{ts,astro}').concat('sche
       const name = node.expression.getText(tree);
       // `say` and `tell` are local helpers that pass the text on to `t` in the language of a visitor or of the site.
       if (['t', 'say', 'tell'].includes(name) && node.arguments[0]) add(node.arguments[0], area);
+      // `tell` may also get somebody to write to first, and then the subject and the text.
+      if (name === 'tell') for (const extra of node.arguments.slice(1)) if (ts.isStringLiteralLike(extra)) add(extra, area);
       if (name === 'refuse') node.arguments.forEach((argument) => add(argument, 'panel'));
       if (name === 'labels' && node.arguments[0]) add(node.arguments[0], 'panel');
       if (name.endsWith('.schedule') || name === 'schedule.call' || name === 'addJob' || name.endsWith('.addJob')) { if (node.arguments[1]) add(node.arguments[1], 'panel'); }
     }
-    if (ts.isNewExpression(node) && ['Error', 'JobStop'].includes(node.expression.getText(tree)) && node.arguments?.[0]) add(node.arguments[0], area === 'client' ? 'client' : file.endsWith('comments.ts') ? 'site' : 'panel');
+    if (ts.isNewExpression(node) && ['Error', 'JobStop', 'Refused'].includes(node.expression.getText(tree)) && node.arguments?.[0]) add(node.arguments[0], area === 'client' ? 'client' : file.endsWith('comments.ts') ? 'site' : 'panel');
     if (ts.isNewExpression(node) && node.expression.getText(tree) === 'Refusal' && node.arguments?.[1]) add(node.arguments[1], 'panel');
     // Messages that actions of screens return, and those kept under a name.
     if (file.startsWith('plugins/') && ts.isReturnStatement(node) && node.expression && ts.isStringLiteral(node.expression) && /^\p{Lu}.*\.$/u.test(node.expression.text)) add(node.expression, 'panel');

@@ -25,7 +25,7 @@ import { addParcelScreen } from './admin-parcels';
 import { changeCart, MOST, openCart, pruneCarts, putInto } from './cart';
 import { offerOf, originOf, syncProduct, trackPrices, TYPE, type Item } from './catalog';
 import { isNip, toCents } from './money';
-import { CodeGone, announceOrder, announceStatus, boxOf, findOrder, linesOf, orderByToken, orderUrl, paymentsFor, placeOrder, recentOrders, shipped, shippingsFor, shippingRate, SoldOut, type Address, type Order, type OrderData, type Payment } from './orders';
+import { CodeGone, announceOrder, announceStatus, boxOf, findOrder, fits, linesOf, orderByToken, orderUrl, paymentsFor, placeOrder, recentOrders, shipped, shippingsFor, shippingRate, SoldOut, type Address, type Order, type OrderData, type Payment } from './orders';
 import { draftCase, sendCase, WANTS, watchCases, type CaseKind } from './cases';
 import { cleanCode, quoteCart } from './discounts';
 import { gatewayOf } from './gateways';
@@ -33,7 +33,7 @@ import { findInvoice, issueFor, mayOpen } from './invoices';
 import { FEEDS, feed, type Feed } from './feeds';
 import { filtersHtml, isProductList, narrow, paramsOf, readChosen, withoutSecret } from './filters';
 import { addReview, askForReviews, orderOfKey, readPhoto, reviewsOn } from './reviews';
-import { lineKey, pruneCustomFiles, questionsOf, readAnswers, readCustomFile, type Answer } from './custom';
+import { EVERY, lineKey, pruneCustomFiles, questionsOf, rhythmsOf, readAnswers, readCustomFile, type Answer } from './custom';
 import { settlePoints } from './loyalty';
 import { deliverVouchers, dropVouchers, findVoucher, usable } from './vouchers';
 import { expireLots, soonExpired } from './lots';
@@ -42,7 +42,9 @@ import { tellWatchers, watchItem } from './wishes';
 import { findParcel, followParcels, labelOf, pruneLabels } from './parcels';
 import { findPoint, refreshPoints, searchPoints } from './points';
 import { receiptOf, signIn, workKsef } from './ksef';
-import { expireUnpaid, onlinePayments, refreshPayments, settle, startPayment } from './payments';
+import { expireUnpaid, onlinePayments, refreshPayments, refreshWays, settle, startPayment } from './payments';
+import { addPayoutScreen, bringPayouts } from './payouts';
+import { addSubscriptions, promiseOf, subscribe } from './subscriptions';
 import { cardHtml, cartHtml, checkoutHtml, countriesOf, extraFields, caseLink, caseOfLink, filesOf, granted, grantFor, listHtml, pageOf, afterProduct, compareHtml, productHtml, promised, wishesHtml, withdrawHtml } from './pages';
 import css from './shop.css?raw';
 
@@ -100,6 +102,7 @@ export default {
       { name: 'stripe_key', label: 'Stripe: klucz tajny', type: 'secret', when: { field: 'stripe', is: ['1'] }, help: 'Zaczyna się od sk_live_ albo sk_test_.' }, { name: 'stripe_hook', label: 'Stripe: sekret webhooka', type: 'secret', when: { field: 'stripe', is: ['1'] }, help: 'W panelu Stripe dodaj webhook na adres swojej witryny z końcówką /pressa/shop/notify?by=stripe i zdarzenia checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired, refund.updated i refund.failed.' },
       { name: 'cod', label: 'Płatność przy odbiorze', type: 'toggle' }, { name: 'cod_fee', label: 'Dopłata za płatność przy odbiorze (zł)', type: 'text', when: { field: 'cod', is: ['1'] } },
     ] },
+    { title: 'Raty i płatność odroczona', fields: [{ name: 'pay_later', label: 'Pokazuj raty i płatność odroczoną', type: 'toggle', help: 'Pokażemy to, co masz włączone w PayU lub Przelewy24, gdy kwota zamówienia się w tym mieści. Metody ze Stripe klient zobaczy na jego stronie. Lista odświeża się co godzinę i po zapisaniu ustawień.' }] },
     { title: 'Rabaty', help: 'Promocja bez kodu działa sama. Gdy pasuje kilka takich, liczy się najkorzystniejsza dla klienta, a kod obniża to, co zostało.', fields: [
       { name: 'promos', label: 'Promocje', type: 'repeater', button: 'Dodaj promocję', fields: [
         { name: 'name', label: 'Nazwa dla klienta', type: 'text', required: true, placeholder: 'Zimowa wyprzedaż' }, { name: 'code', label: 'Kod', type: 'text', placeholder: 'ZIMA10', help: 'Pusty: bez kodu.' },
@@ -180,6 +183,7 @@ export default {
       { name: 'shop_unit_amount', label: 'Zawartość w jednostkach', type: 'number', min: 0, step: 0.001, help: 'Na przykład 0,5 przy pół kilograma. Pokażemy cenę za jednostkę.' }, { name: 'shop_unit', label: 'Jednostka', type: 'select', options: { '': '-', kg: 'kg', l: 'l', m: 'm', 'm²': 'm²', szt: 'szt' } },
       { name: 'shop_files', label: 'Pliki dla kupującego', type: 'repeater', button: 'Dodaj plik', when: { field: 'shop_kind', is: ['digital'] }, help: 'W bibliotece ustaw im dostęp tylko z linku, inaczej otworzy je każdy.', fields: [{ name: 'title', label: 'Nazwa', type: 'text' }, { name: 'file', label: 'Plik', type: 'file', required: true }] },
       { name: 'shop_min', label: 'Najmniej sztuk w zamówieniu', type: 'number', min: 0 }, { name: 'shop_step', label: 'Sprzedaż po tyle sztuk', type: 'number', min: 0, help: 'Na przykład 6, gdy sprzedajesz w zgrzewkach.' },
+      { name: 'shop_every', label: 'Dostawy cykliczne', type: 'checkbox', options: EVERY, help: 'Klient wybierze przy produkcie, jak często ma go dostawać. Kolejne zamówienia składają się same.' }, { name: 'shop_every_off', label: 'Taniej przy dostawach cyklicznych (%)', type: 'number', min: 0, max: 90, default: 0 },
       { name: 'shop_custom', label: 'Personalizacja', type: 'repeater', button: 'Dodaj pytanie', max: 10, help: 'Na przykład tekst graweru albo plik do nadruku. Rzeczy zrobione na życzenie nie podlegają odstąpieniu od umowy.', fields: [{ name: 'label', label: 'Pytanie', type: 'text', required: true, placeholder: 'Tekst graweru' }, { name: 'type', label: 'Rodzaj', type: 'select', required: true, default: 'text', options: { text: 'Krótki tekst', textarea: 'Dłuższy tekst', select: 'Lista wyboru', file: 'Plik' } }, { name: 'options', label: 'Opcje', type: 'textarea', help: 'Jedna w wierszu.', when: { field: 'type', is: ['select'] } }, { name: 'most', label: 'Najwięcej znaków', type: 'number', min: 1, max: 2000, when: { field: 'type', is: ['text', 'textarea'] } }, { name: 'price', label: 'Dopłata za sztukę (zł)', type: 'text' }, { name: 'required', label: 'Wymagane', type: 'toggle' }] },
       { name: 'shop_gallery', label: 'Galeria', type: 'gallery' }, { name: 'shop_video', label: 'Film (YouTube lub Vimeo)', type: 'url' },
       { name: 'shop_brand', label: 'Marka', type: 'text' }, { name: 'shop_related', label: 'Produkty powiązane', type: 'relationship', postType: TYPE, help: 'Puste: inne z tej samej kategorii.' }, { name: 'shop_nofeed', label: 'Nie pokazuj w porównywarkach cen', type: 'toggle' },
@@ -194,6 +198,8 @@ export default {
     addInvoiceScreen(api);
     addWorkScreens(api);
     addFirmScreens(api);
+    addPayoutScreen(api);
+    addSubscriptions(api, async (code) => (await pageOf(settings(), 'checkout_page', code))?.path ?? '/', (page) => go(page));
     api.addFilter('shop:payments' as `${string}:${string}`, (list: Payment[], own: Record<string, any>) => [...onlinePayments(own, async () => (await pageOf(own, 'checkout_page'))?.path ?? '/'), ...list, ...(currentClient()?.firm.credit ? [{ id: 'credit', name: t('Przelew z terminem {days} dni', { days: currentClient()!.firm.days }), about: t('Najpierw towar, potem płatność, w ramach limitu firmy.'), text: String(own.account ?? ''), fee: 0, later: true, hold: 0 } satisfies Payment] : [])]);
 
     const makePages = async (missing: (name: string) => Promise<boolean>): Promise<void> => {
@@ -256,7 +262,7 @@ export default {
       const offer = await offerOf(item);
       if (!offer || !(quantity >= 1 && quantity <= MOST) || ((offer.fields.shop_members || offer.fields.shop_secret) && !user)) return errorResponse(422, { request, title: 'Tego produktu nie da się teraz kupić' });
       let custom: Answer[];
-      try { custom = await readAnswers(questionsOf(offer.fields), form); } catch (error) { return errorResponse(422, { request, title: t((error as Error).message) }); }
+      try { custom = await readAnswers(questionsOf(offer.fields), form, rhythmsOf(offer.fields)); } catch (error) { return errorResponse(422, { request, title: t((error as Error).message) }); }
       const cookies = await changeCart(request, user, (data) => putInto(data, item, quantity, custom));
       if (request.headers.get('accept') === 'application/json') { const headers = new Headers({ 'Cache-Control': 'no-store' }); for (const cookie of cookies) headers.append('Set-Cookie', cookie); return Response.json({ ok: true }, { headers }); }
       return go((await pageOf(settings(), 'cart_page', codeOf(context)))?.path ?? backTo(context), cookies);
@@ -341,7 +347,7 @@ export default {
       return withLanguage(code, true, async () => {
         const page = (await pageOf(settings(), 'checkout_page', code))?.path ?? '/';
         const cart = await openCart(request, user);
-        const answers = Object.fromEntries([...form.keys()].filter((name) => !['check', 'stamp', 'work', 'key', 'website_confirm', 'terms', 'digital', 'adult', 'seen'].includes(name)).map((name) => [name, read(name, 2000)]));
+        const answers = Object.fromEntries([...form.keys()].filter((name) => !['check', 'stamp', 'work', 'key', 'website_confirm', 'terms', 'digital', 'adult', 'every', 'seen'].includes(name)).map((name) => [name, read(name, 2000)]));
         const fail = async (problem: string): Promise<Response> => go(`${page}?problem=1#problem`, await changeCart(request, user, (data) => ({ ...data, form: answers, problem })));
         if (!/^[\w-]{30,60}$/.test(read('key'))) return fail(t('Odśwież stronę i spróbuj ponownie.'));
         const quote = await quoteCart(cart?.data ?? { lines: [] }, settings(), user?.id ?? null);
@@ -391,6 +397,7 @@ export default {
         if (!payment) return fail(t('Wybierz sposób płatności, który pasuje do dostawy.'));
         const client = currentClient();
         const worth = Math.max(0, total + (shipping?.price ?? 0) + payment.fee - (quote.voucher?.balance ?? 0));
+        if (worth && !fits(payment, worth)) return fail(t('Ten sposób płatności nie obejmuje takiej kwoty. Wybierz inny.'));
         if (payment.id === 'credit' && (!client || (await creditLeft(client.firm)) < worth)) return fail(t('To zamówienie przekracza limit kupiecki firmy. Wybierz inną płatność.'));
         const held = await needsConsent(client, total + (shipping?.price ?? 0) + payment.fee);
         const own = extraFields(settings()).map((field) => ({ ...field, value: field.type === 'checkbox' ? (read(field.name) ? t('tak') : '') : read(field.name, 2000) }));
@@ -405,6 +412,8 @@ export default {
         if (terms && !agree('terms', t('Akceptuję regulamin: {title}', { title: terms.post.title }), versionOf(terms.post.content))) return fail(t('Zaakceptuj regulamin.'));
         const now = t('Chcę dostać pliki od razu i wiem, że wtedy tracę prawo odstąpienia od umowy.');
         if (lines.some((line) => line.fields.shop_kind === 'digital') && !agree('digital', now, versionOf(now))) return fail(t('Potwierdź, że chcesz dostać pliki od razu.'));
+        const again = promiseOf(lines, shipping?.price ?? 0);
+        if (again.length && !agree('every', `${t('Zgadzam się na zamówienia cykliczne:')} ${again.join('; ')}. ${t('Zrezygnuję w każdej chwili, bez podania powodu.')}`, versionOf(again.join()))) return fail(t('Potwierdź zamówienia cykliczne.'));
         const grown = t('Mam ukończone 18 lat.');
         if (lines.some((line) => line.fields.shop_adult) && !agree('adult', grown, versionOf(grown))) return fail(t('Te produkty sprzedajemy tylko osobom pełnoletnim.'));
 
@@ -413,6 +422,7 @@ export default {
             key: read('key'), email: read('email').toLowerCase(), userId: user?.id ?? null, visitor, lines: taxed, shipping: way, payment, currency: 'PLN', code: quote.code, limit: quote.limit, voucher: quote.voucher, points: quote.pointsUsed, firmId: client?.firm.id ?? null, held, offerId: quote.offer || undefined,
             data: { address: home, ...(other ? { delivery: other } : {}), ...(point ? { point } : {}), ...(days ? { expected: days } : {}), ...(taxing.kind === 'home' ? {} : { taxing, shippingRate: rateUnder(taxing, shippingRate(), settings()) }), phone: read('phone', 40), company: company ? read('company') : '', nip: company ? read('nip', 20).replace(/[\s-]/g, '') : '', note: read('note', 2000), language: code, shippingName: shipping ? t(shipping.name) : '', paymentName: payment.name, paymentText: total || shipping?.price ? payment.text : '', promos: [...quote.names.map((name) => t(name)), ...(quote.pointsUsed ? [t('punkty: {count}', { count: quote.pointsUsed })] : [])], extra: own.filter((field) => field.value).map((field) => ({ label: field.label, value: field.value })), consents },
           });
+          if (again.length && fresh) await subscribe(order, lines, shipping);
           const cookies = await changeCart(request, user, ({ wishes, compare, points }) => ({ lines: [], wishes, compare, points }));
           const target = orderPath(page, secret);
           if (fresh) void tellAll(order, orderUrl(page, secret), terms?.post ?? null).catch((error) => console.error('[shop]', error));
@@ -623,11 +633,14 @@ export default {
     api.schedule('ksef', 'Wysyłanie faktur do KSeF', () => workKsef(3)).everyMinute();
     api.schedule('expire', 'Anulowanie nieopłaconych zamówień', expireUnpaid).everyMinute();
     api.schedule('payments', 'Pytanie operatorów o niezakończone płatności', () => refreshPayments()).everyMinutes(10);
+    api.schedule('ways', 'Pobieranie listy rat i płatności odroczonych', refreshWays).hourlyAt(10).when(() => !!settings().pay_later);
+    api.addAction('option.saved', (name) => { if (name === 'plugin_shop' && settings().pay_later) void refreshWays().catch((error) => console.error('[shop]', error)); });
+    api.schedule('payouts', 'Porównanie wypłat od operatorów', bringPayouts).dailyAt('06:30');
     api.schedule('prices', 'Zapis cen do informacji o najniższej cenie', () => trackPrices()).everyMinutes(5);
     api.schedule('cases', 'Pilnowanie terminów zwrotów i reklamacji', async () => { await api.records.prune('find', new Date(Date.now() - 864e5).toISOString()); return watchCases(); }).dailyAt('07:30');
     api.schedule('carts', 'Usuwanie porzuconych koszyków', pruneCarts).dailyAt('04:30');
     // Orders are documents of the shop and have to stay, so they only leave the person's account and basket.
     api.addFilter('personal.export', async (data, email) => ({ ...data, orders: await all('SELECT number, status, total, currency, data, created_at FROM {shop_orders} WHERE LOWER(email) = ?', email), reviews: await all('SELECT author, rating, text, created_at FROM {shop_reviews} WHERE LOWER(email) = ?', email), invoices: await all('SELECT i.number, i.issued_on, i.total, i.data FROM {shop_invoices} i JOIN {shop_orders} o ON o.id = i.order_id WHERE LOWER(o.email) = ?', email) }));
-    api.addAction('personal.erase', async (email, removed) => { removed((await run('DELETE FROM {shop_carts} WHERE user_id IN (SELECT id FROM {users} WHERE LOWER(email) = ?)', email)).changes); removed((await run('DELETE FROM {shop_watch} WHERE LOWER(email) = ?', email)).changes); removed((await run("UPDATE {shop_reviews} SET author = '-', email = '' WHERE LOWER(email) = ?", email)).changes); });
+    api.addAction('personal.erase', async (email, removed) => { removed((await run('DELETE FROM {shop_carts} WHERE user_id IN (SELECT id FROM {users} WHERE LOWER(email) = ?)', email)).changes); removed((await run('DELETE FROM {shop_watch} WHERE LOWER(email) = ?', email)).changes); removed((await run('DELETE FROM {shop_subscriptions} WHERE LOWER(email) = ?', email)).changes); removed((await run("UPDATE {shop_reviews} SET author = '-', email = '' WHERE LOWER(email) = ?", email)).changes); });
   },
 } satisfies Plugin;

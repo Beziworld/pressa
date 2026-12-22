@@ -4,7 +4,7 @@ import { siteUrl } from '@/core/render';
 import { digest, type User } from '@/core/users';
 import { cookieOf } from '@/core/visit';
 import { offerOf, type Offer } from './catalog';
-import { extraOf, lineKey, type Answer } from './custom';
+import { everyOff, extraOf, lineKey, rhythmsOf, type Answer, type Every } from './custom';
 import { meetClient, priceNow } from './firms';
 
 export interface CartLine { item: number; quantity: number; /** Answers to the questions about the product. */ custom?: Answer[] }
@@ -67,13 +67,17 @@ export async function fullLines(data: CartData, agreed?: Map<number, number>): P
   const lines: FullLine[] = [];
   // Pieces of one thing in several lines, also inside of sets, come from the same shelf.
   const taken = new Map<number, number>();
-  for (const { item, quantity, custom } of data.lines) {
+  for (const { item, quantity, custom: said } of data.lines) {
     const found = await offerOf(item);
     if (!found) continue;
+    // A rhythm the product no longer has makes it an ordinary purchase.
+    const custom = said?.filter((one) => one.key !== 'every' || rhythmsOf(found.fields).includes(one.code as Every));
+    const off = custom?.some((one) => one.key === 'every') ? everyOff(found.fields) : 0;
     const extra = extraOf(custom);
     const own = agreed?.get(item);
     const price = own === undefined ? priceNow(found.item) : { now: own, regular: found.price.regular, onSale: false };
-    const offer = { ...found, price: extra ? { ...price, now: price.now + extra, regular: price.regular + extra } : price };
+    const now_ = price.now - Math.round((price.now * off) / 100);
+    const offer = { ...found, price: extra || off ? { ...price, now: now_ + extra, regular: (off ? now_ : price.regular) + extra } : price };
     const stock = offer.item.stock === null ? null : Math.max(0, offer.item.stock - (taken.get(item) ?? 0));
     taken.set(item, (taken.get(item) ?? 0) + quantity);
     lines.push({ ...offer, ...(custom?.length ? { custom } : {}), quantity, total: offer.price.now * quantity, problem: quantity < (Number(offer.fields.shop_min) || 1) || quantity % Math.max(1, Math.trunc(Number(offer.fields.shop_step) || 1)) ? 'few' : stock === null || stock >= quantity ? '' : stock > 0 ? 'short' : 'gone' });

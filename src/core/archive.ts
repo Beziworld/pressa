@@ -5,10 +5,11 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
-import { all, bind, dataDir, insert, moveOldData, now, run, syncIds, transaction } from './db.ts';
+import { dialect, all, bind, dataDir, insert, moveOldData, now, run, syncIds, transaction } from './db.ts';
 import { t } from './i18n.ts';
 import { isActive, pluginSettings } from './plugins.ts';
 import { isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
+import { isFromTest, withLive, type Tables } from './keep.ts';
 import { PORTABLE, schema, TABLES } from './schema.ts';
 import { isSealed, once, Reader, unsealStream } from './vault.ts';
 
@@ -227,10 +228,17 @@ export async function restoreBackup(archive: Source, copy?: { url: string }): Pr
 async function restoreData(data: Stored, copy?: { url: string }): Promise<void> {
   const place = copy ?? (isTest() ? { url: option('site_url') } : null);
   const restore = (): Promise<void> => transaction(async () => {
+    let tables = data.tables as Tables;
+    // Orders, accounts and other things that came in on the live site are never replaced by those of a test copy.
+    if (!place && isFromTest(tables)) {
+      const live: Tables = {};
+      for (const table of TABLES) if (!PRIVATE.includes(table)) live[table] = await all(`SELECT * FROM {${table}}`);
+      tables = withLive(tables, live, await dialect());
+    }
     for (const table of [...TABLES].reverse()) await run(`DELETE FROM {${table}}`);
     for (const table of TABLES) {
       if (PRIVATE.includes(table)) continue;
-      const rows = data.tables[table] ?? [];
+      const rows = tables[table] ?? [];
       // Rows may point at others of the same table, so the links are set once all of them exist.
       for (const row of rows) {
         if (!Object.keys(row).every((key) => /^\w+$/.test(key))) throw new Error('Archiwum jest uszkodzone.');
