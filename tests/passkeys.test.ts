@@ -12,7 +12,9 @@ const sha256 = (data: string | Buffer): Buffer => createHash('sha256').update(da
 class Device {
   id = randomBytes(32);
   counter = 0;
-  constructor(readonly keys: { publicKey: KeyObject; privateKey: KeyObject } = generateKeyPairSync('ec', { namedCurve: 'P-256' }), readonly algorithm = -7) {}
+  readonly keys: { publicKey: KeyObject; privateKey: KeyObject };
+  readonly algorithm: number;
+  constructor(keys: { publicKey: KeyObject; privateKey: KeyObject } = generateKeyPairSync('ec', { namedCurve: 'P-256' }), algorithm = -7) { this.keys = keys; this.algorithm = algorithm; }
   data(host = 'site.example', flags = 5): Buffer { const count = Buffer.alloc(4); count.writeUInt32BE(this.counter); return Buffer.concat([sha256(host), Buffer.from([flags]), count]); }
   client(type: string, challenge: unknown, origin = ORIGIN): Buffer { return Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false })); }
   make(challenge: unknown, origin?: string) { return { credential: this.id.toString('base64url'), client: this.client('webauthn.create', challenge, origin).toString('base64url'), device: this.data().toString('base64url'), key: this.keys.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url'), algorithm: this.algorithm }; }
