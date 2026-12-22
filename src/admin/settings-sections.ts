@@ -37,7 +37,6 @@ export function settingsSections(user: User, address: string): Record<string, { 
     ] },
     security: { title: t('Bezpieczeństwo'), fields: [
       { name: 'two_factor_roles', label: t('Wymagaj logowania dwuskładnikowego (2FA)'), type: 'checkbox', options: Object.fromEntries(Object.entries(allRoles()).map(([key, role]) => [key, role.label])), help: t('Konta z tych ról skonfigurują 2FA przy najbliższym wejściu do panelu.') },
-      { name: 'activity_days', label: t('Przechowuj dziennik zdarzeń (dni)'), type: 'number', min: 1, max: 3650, default: 90, help: t('Zapisujemy w nim, kto i skąd zmieniał coś w panelu.') },
       { name: 'device_alerts', label: t('Powiadamiaj właściciela konta o logowaniu z nowego urządzenia'), type: 'toggle' },
       { name: 'leak_check', label: t('Sprawdzaj nowe hasła w bazie wycieków'), type: 'toggle', help: t('Pytamy serwis Have I Been Pwned. Dostaje tylko pięć znaków skrótu hasła, wspólnych dla setek innych, więc nie pozna samego hasła.') },
       { name: 'panel_addresses', label: t('Wpuszczaj do panelu tylko z tych adresów IP'), type: 'textarea', placeholder: '203.0.113.7\n198.51.100.0/24', help: t('Każdy w osobnym wierszu, także zakresy. Puste: z każdego. Twój obecny adres: {address}.', { address: bare(address) }) },
@@ -62,13 +61,19 @@ export function settingsSections(user: User, address: string): Record<string, { 
       { name: 'comments_per_hour', label: t('Komentarzy z jednego adresu na godzinę'), type: 'number', min: 0, max: 1000, default: 10, help: t('0: bez limitu.') },
       { name: 'comments_blocked', label: t('Zablokowane słowa i adresy'), type: 'textarea', help: t('W każdym wierszu słowo, zwrot, e-mail, domena albo adres IP. Pasujący komentarz trafi do spamu.') },
     ] },
-    trash: { title: t('Kosz'), fields: [
+    retention: { title: t('Przechowywanie danych'), fields: [
+      { name: 'activity_days', label: t('Przechowuj dziennik zdarzeń (dni)'), type: 'number', min: 1, max: 3650, default: 90, help: t('Zapisujemy w nim, kto i skąd zmieniał coś w panelu.') },
+      { name: 'mail_log_days', label: t('Przechowuj dziennik poczty (dni)'), type: 'number', min: 1, max: 365, default: 30, help: t('Dziennik ma treść powiadomień, ale nigdy treści wiadomości z odnośnikami do logowania.') },
+      { name: 'contact_days', label: t('Usuwaj e-mail i adres WWW z komentarzy po (dni)'), type: 'number', min: 0, max: 3650, default: 0, help: t('Komentarz i podpis zostają. 0: nigdy.') },
+      { name: 'search_days', label: t('Przechowuj listę wyszukiwań (dni)'), type: 'number', min: 1, max: 3650, default: 180, help: t('Bez informacji o tym, kto pytał.') },
+      { name: 'missing_days', label: t('Przechowuj listę brakujących stron (dni)'), type: 'number', min: 1, max: 3650, default: 30 },
+      { name: 'draft_days', label: t('Usuwaj porzucone kopie robocze po (dni)'), type: 'number', min: 1, max: 3650, default: 90, help: t('To niezapisana praca z edytora, a nie szkice treści.') },
+      { name: 'revision_days', label: t('Usuwaj stare wersje treści po (dni)'), type: 'number', min: 0, max: 3650, default: 0, help: t('0: nigdy.') },
       { name: 'trash_days', label: t('Usuwaj z kosza po tylu dniach'), type: 'number', min: 0, max: 3650, default: 30, help: t('Dotyczy treści, komentarzy i plików. 0: nigdy.') },
     ] },
     mail: { title: t('Poczta'), fields: [
       { name: 'mail_logo', label: t('Logo w wiadomościach'), type: 'image', help: t('PNG albo JPG, wysokość co najmniej 88 px. Puste: nazwa witryny. Kolor bierzemy z motywu.') },
       { name: 'mail_footer', label: t('Stopka wiadomości'), type: 'textarea', placeholder: t('Nazwa firmy, adres, telefon') },
-      { name: 'mail_log_days', label: t('Przechowuj dziennik poczty (dni)'), type: 'number', min: 1, max: 365, default: 30, help: t('Dziennik ma treść powiadomień, ale nigdy treści wiadomości z odnośnikami do logowania.') },
     ] },
     ai: { title: t('Tłumaczenie AI'), fields: [
       { name: 'ai_provider', label: t('Usługa'), type: 'select', options: { '': t('Wyłączone'), ...PROVIDERS }, help: t('Teksty wysyłamy do wybranej usługi dopiero wtedy, gdy ktoś naciśnie przycisk tłumaczenia. Wynik jest zawsze szkicem.') },

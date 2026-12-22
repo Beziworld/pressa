@@ -6,6 +6,7 @@ import { addAction } from './hooks.ts';
 import { mainLanguage, own, siteLanguage, t } from './i18n.ts';
 import { option } from './options.ts';
 import { inLanguage, meta, queryPosts, type Post, type QueryResult, type Status } from './posts.ts';
+import { forgetText, linkedTexts } from './pdf.ts';
 import { ending, fold, meaning, sameWord, words } from './seo/words.ts';
 import { allTypes, contentTypes, taxonomies } from './types.ts';
 import type { User } from './users.ts';
@@ -16,7 +17,7 @@ import { plain } from './util.ts';
  * where they stand. A question finds other forms of its words and words with a slip of the
  * finger, and answers come in the order of how well they fit.
  */
-const FORMAT = 2;
+const FORMAT = 3;
 const WEIGHT = { title: 12, phrase: 8, term: 5, heading: 4, excerpt: 4, field: 3, text: 1 };
 /** A word repeated in a text says more, but only up to a point. */
 const REPEATS = 5;
@@ -29,7 +30,7 @@ const rules = (): string => createHash('sha256').update(JSON.stringify([FORMAT, 
 const split = (text: string): string[] => words(fold(text)).flatMap((word) => { const parts = word.split(/['’-]/).filter(Boolean); return parts.length > 1 ? [word, ...parts] : [word]; }).filter((word) => word.length > 1 || /[^a-z]/.test(word)).map((word) => word.slice(0, LONGEST));
 const textOf = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : Array.isArray(value) ? value.map(textOf).join(' ') : value && typeof value === 'object' ? Object.values(value).map(textOf).join(' ') : '');
 
-async function weigh(post: Post): Promise<Map<string, number>> {
+async function weigh(post: Post, files: string): Promise<Map<string, number>> {
   const found = new Map<string, number>();
   const add = (text: string, weight: number, limit = weight): void => {
     const own = new Map<string, number>();
@@ -46,12 +47,15 @@ async function weigh(post: Post): Promise<Map<string, number>> {
   add(plain(post.excerpt), WEIGHT.excerpt);
   add(fields().map((name) => plain(textOf(values[name]))).join(' '), WEIGHT.field);
   add(plain(post.content), WEIGHT.text, REPEATS);
+  add(files, WEIGHT.text, REPEATS);
   return found;
 }
 /** Drafts are there for the search of the panel; visitors get published entries only. */
 const isSought = (post: Post): boolean => post.status !== 'trash' && allTypes().some((type) => type.name === post.type);
-export async function indexPost(post: Post): Promise<void> {
-  const list = isSought(post) ? [...(await weigh(post))] : [];
+/** `read` opens linked files that were not read yet; without it the task of the index comes back for them. */
+export async function indexPost(post: Post, read = false): Promise<void> {
+  const files = isSought(post) && !post.password ? await linkedTexts(post.content, read) : { text: '', complete: true };
+  const list = isSought(post) ? [...(await weigh(post, files.text))] : [];
   await transaction(async () => {
     await run('DELETE FROM {search_words} WHERE post_id = ?', post.id);
     await run('DELETE FROM {search_state} WHERE post_id = ?', post.id);
@@ -59,7 +63,7 @@ export async function indexPost(post: Post): Promise<void> {
       const part = list.slice(start, start + 200);
       await run(`INSERT INTO {search_words} (post_id, word, weight) VALUES ${part.map(() => '(?, ?, ?)').join(', ')}`, ...part.flatMap(([word, weight]) => [post.id, word, weight]));
     }
-    if (isSought(post)) await insert('search_state', { post_id: post.id, version: post.version, rules: rules() });
+    if (isSought(post)) await insert('search_state', { post_id: post.id, version: post.version, rules: files.complete ? rules() : '' });
   });
   store.__pressaWords = undefined;
 }
@@ -72,7 +76,7 @@ export async function updateIndex(limit = 40_000): Promise<number> {
     const posts = await all<Post>(`SELECT p.* FROM {posts} p LEFT JOIN {search_state} s ON s.post_id = p.id WHERE p.status != 'trash' AND p.type IN (${types.map(() => '?').join(', ')}) AND (s.post_id IS NULL OR s.version != p.version OR s.rules != ?) ORDER BY p.id DESC LIMIT 100`, ...types, rules());
     if (!posts.length) break;
     // An entry deleted in the meantime cannot be indexed, and the rest does not wait for it.
-    for (const post of posts) await indexPost(post).catch((error) => { if (done === 0) throw error; });
+    for (const post of posts) await indexPost(post, true).catch((error) => { if (done === 0) throw error; });
     done += posts.length;
   }
   return done;
@@ -81,6 +85,7 @@ export function watchSearch(): void {
   if (store.__pressaSearching) return;
   store.__pressaSearching = true;
   addAction('post.saved', (post) => indexPost(post), 100, 'core');
+  addAction('media.replaced', forgetText, 100, 'core');
   addAction('term.saved', (term) => run("UPDATE {search_state} SET rules = '' WHERE post_id IN (SELECT post_id FROM {term_links} WHERE term_id = ?)", term.id), 100, 'core');
 }
 
@@ -267,4 +272,4 @@ export async function listSearches(missed: boolean, page = 1, perPage = 50): Pro
   return { items: await all<Asked>(`SELECT * FROM {searches} ${where} ORDER BY hits DESC, last_at DESC, query LIMIT ? OFFSET ?`, perPage, (page - 1) * perPage), pages: Math.ceil(total / perPage), total };
 }
 export const clearSearches = async (): Promise<number> => (await run('DELETE FROM {searches}')).changes;
-export const pruneSearches = async (): Promise<number> => (await run('DELETE FROM {searches} WHERE last_at < ?', new Date(Date.now() - 180 * 864e5).toISOString())).changes;
+export const pruneSearches = async (): Promise<number> => (await run('DELETE FROM {searches} WHERE last_at < ?', new Date(Date.now() - option('search_days') * 864e5).toISOString())).changes;

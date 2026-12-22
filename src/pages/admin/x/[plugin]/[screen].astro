@@ -13,3 +13,4 @@ const { response, notice } = await handle(Astro, Object.fromEntries(Object.entri
 if (response) return response;
 ---
 <Layout title={t(screen.label)} notice={notice}><Fragment set:html={await screen.render(context)} /></Layout>
+<script>import '../../../../components/plugin-scripts';</script>

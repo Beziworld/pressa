@@ -5,7 +5,7 @@ import { LANGUAGES, t } from './i18n.ts';
 import { findMedia } from './media.ts';
 import { compareText, mergeFields, mergeText, type Choice, type Clash } from './merge.ts';
 import { findPost, formatDate, meta, revision, revisions, SETTINGS, settingsOf, STATUS, workingText, type Post, type PostInput, type Status } from './posts.ts';
-import { siteAddress } from './options.ts';
+import { option, siteAddress } from './options.ts';
 import { contentType, taxonomy } from './types.ts';
 import { findUser, type User } from './users.ts';
 import { cleanHtml, localLinks, plain, forVisitors } from './util.ts';
@@ -174,7 +174,7 @@ export const dropDraft = async (user: User, place: string): Promise<void> => { a
 export async function pruneEditing(): Promise<number> {
   await run('DELETE FROM {presence} WHERE seen_at < ?', new Date(Date.now() - 864e5).toISOString());
   await run('DELETE FROM {live_people} WHERE seen_at < ?', new Date(Date.now() - 864e5).toISOString());
-  return (await run('DELETE FROM {drafts} WHERE updated_at < ?', new Date(Date.now() - 90 * 864e5).toISOString())).changes;
+  return (await run('DELETE FROM {drafts} WHERE updated_at < ?', new Date(Date.now() - option('draft_days') * 864e5).toISOString())).changes;
 }
 
 /** Somebody who closed the lid of a laptop disappears after this many seconds. */

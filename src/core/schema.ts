@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -155,6 +155,10 @@ export function schema(dialect: Dialect): Step[][] {
       index('search_words_word', 'search_words', 'word, post_id'),
       table('search_state', [`post_id ${ref} NOT NULL PRIMARY KEY`, `version ${ref} NOT NULL`, `rules ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, foreign('post_id', 'posts', 'CASCADE')]),
       table('searches', [`query ${key} NOT NULL PRIMARY KEY`, `hits ${ref} NOT NULL`, `found ${ref} NOT NULL`, `last_at ${date} NOT NULL`]),
+    ],
+    [
+      // What a file says, kept because reading it again takes time.
+      table('media_texts', [`media_id ${ref} NOT NULL PRIMARY KEY`, `text ${long} NOT NULL`, foreign('media_id', 'media', 'CASCADE')]),
     ],
   ];
 }

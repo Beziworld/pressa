@@ -2,9 +2,12 @@ import { createHash } from 'node:crypto';
 import { frameSource } from '@/core/embed';
 import { labels, t } from '@/core/i18n';
 import { option } from '@/core/options';
-import { findPost, formatDate, permalink } from '@/core/posts';
+import { contentTypes } from '@/core/types';
+import { findPost, formatDate, permalink, queryPosts } from '@/core/posts';
 import type { Plugin } from '@/core/plugins';
 import { escapeHtml } from '@/core/util';
+import type { Findings } from './scan';
+import { traceOf, vendorOf } from './vendors';
 
 /** Purposes a visitor decides about. What the site needs to work asks nobody. */
 const PURPOSES = labels({ statistics: 'Statystyki', marketing: 'Marketing', media: 'Filmy i mapy z innych witryn' });
@@ -17,8 +20,24 @@ const TITLE = 'Ty decydujesz o prywatności';
 const TEXT = 'Ta strona chce użyć dodatków, które przekazują dane innym firmom. Bez Twojej zgody ich nie włączymy, a strona i tak będzie działać.';
 const isPurpose = (value: string): value is Purpose => Object.hasOwn(PURPOSES, value);
 
+/** What a scan found, in a form that is safe to keep: only names, and only as many as people can read. */
+export interface Found { name: string; kind: 'host' | 'trace'; vendor?: string; early: boolean; /** It lay in the browser already, so the scan cannot say what left it. */ known: boolean; pages: string[] }
+export function readFindings(text: string): { found: Found[]; pages: number } {
+  let data: Findings;
+  try { data = JSON.parse(text.slice(0, 500_000)); } catch { throw new Error('Nie udało się odczytać wyniku. Sprawdź stronę jeszcze raz.'); }
+  const found: Found[] = [];
+  for (const [kind, key] of [['host', 'hosts'], ['trace', 'traces']] as const) {
+    const [none, every] = [data?.none?.[key] ?? {}, data?.all?.[key] ?? {}];
+    for (const name of [...new Set([...Object.keys(none), ...Object.keys(every)])].slice(0, 200)) {
+      if (kind === 'host' && !/^[\w.-]+(:\d+)?$/.test(name)) continue;
+      found.push({ name: name.slice(0, 120), kind, vendor: kind === 'host' ? vendorOf(name).name : traceOf(name), early: name in none, known: kind === 'trace' && (data.before ?? []).includes(name), pages: [...new Set([none[name] ?? [], every[name] ?? []].flat().map(String))].slice(0, 5).map((page) => page.slice(0, 200)) });
+    }
+  }
+  return { found: found.sort((a, b) => Number(b.early) - Number(a.early) || a.name.localeCompare(b.name)), pages: Number(data.pages) || 0 };
+}
+
 export default {
-  slug: 'consent', name: 'Zgody odwiedzających', version: '1.0.0', author: 'Beziworld Custom Development',
+  slug: 'consent', name: 'Zgody odwiedzających', version: '1.1.0', author: 'Beziworld Custom Development',
   description: 'Skrypty z wtyczki „Własny kod” oraz filmy i mapy czekają na zgodę. Baner pokazuje się tylko tam, gdzie jest o co pytać.',
   needs: { schedule: true },
   settings: [{ title: 'Baner', help: 'Przy każdym kodzie we wtyczce „Własny kod” wybierz, czemu służy. „Odrzuć” zawsze wygląda tak samo jak „Zgadzam się”.', fields: [
@@ -61,6 +80,35 @@ export default {
       return done;
     });
     api.schedule('prune', 'Usuwanie starych zapisów zgód', () => api.records.prune('choice', new Date(Date.now() - (api.settings().keep_days ?? 1095) * 864e5).toISOString())).dailyAt('04:05');
+    /** The front page and the newest entries of every kind, which together use most of what a site has. */
+    const samples = async (): Promise<string[]> => {
+      const lists = await Promise.all(contentTypes().map((type) => queryPosts({ type: type.name, perPage: type.name === 'page' ? 8 : 3 })));
+      return [...new Set(['/', ...await Promise.all(lists.flatMap((list) => list.posts).map((post) => permalink(post)))])].slice(0, 15);
+    };
+    api.addScreen({
+      slug: 'scan', label: 'Skrypty i ciasteczka', icon: 'search', group: 'reach',
+      actions: {
+        scan: async (form) => {
+          const result = readFindings(String(form.get('findings') ?? ''));
+          await api.records.prune('scan', new Date(Date.now() + 1000).toISOString());
+          await api.records.add('scan', result);
+          return 'Gotowe. Wynik jest poniżej.';
+        },
+      },
+      render: async () => {
+        const last = (await api.records.list<{ found: Found[]; pages: number }>('scan', { perPage: 1 }))[0];
+        const start = `<section class="panel" data-plugin="consent" data-consent-scan data-pages="${escapeHtml(JSON.stringify(await samples()))}" data-progress="${escapeHtml(t('Sprawdzamy: {done} z {total}'))}"><p class="muted">${t('Otworzymy najważniejsze strony witryny w tej przeglądarce, najpierw bez zgody, a potem z każdą zgodą. Zobaczysz, z jakimi serwerami się łączą i co zostawiają. Potrwa to około minuty. Wyłącz na ten czas blokowanie reklam, bo ukryłoby część wyników.')}</p><div class="form-foot"><button type="button" class="primary">${t('Sprawdź witrynę')}</button><span role="status"></span></div><form method="post" hidden><input type="hidden" name="findings"><button name="_action" value="scan">${t('Zapisz')}</button></form></section>`;
+        if (!last) return start;
+        const row = (item: Found): string => {
+          const purpose = item.kind === 'host' ? vendorOf(item.name).purpose : '';
+          const state = item.known ? ['', t('Było już w tej przeglądarce')] : item.early ? ['bad', t('Działa bez zgody')] : ['ok', t('Czeka na zgodę')];
+          return `<tr><td><code>${escapeHtml(item.name)}</code></td><td>${escapeHtml(item.vendor || '-')}${isPurpose(purpose) ? `<br><small>${escapeHtml(PURPOSES[purpose])}</small>` : ''}</td><td><span class="status ${state[0]}">${state[1]}</span></td><td><small>${item.pages.map(escapeHtml).join('<br>')}</small></td></tr>`;
+        };
+        const table = (title: string, kind: Found['kind'], none: string): string => { const list = last.data.found.filter((item) => item.kind === kind); return `<h2>${title}</h2>${list.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Nazwa')}</th><th>${t('Do kogo należy')}</th><th>${t('Kiedy')}</th><th>${t('Strony')}</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<div class="panel empty">${none}</div>`}`; };
+        const early = last.data.found.filter((item) => item.early && !item.known).length;
+        return `${start}<p class="notice ${early ? 'warning' : 'ok'}">${early ? t('Pozycji, które działają bez zgody: {count}. Kod wstawiony we wtyczce „Własny kod” przypisz do celu, a czcionki i skrypty z obcych serwerów trzymaj u siebie.', { count: early }) : t('Przed zgodą witryna nie łączy się z obcymi serwerami.')}</p>${table(t('Obce serwery'), 'host', t('Żadnych.'))}${table(t('Ciasteczka i pamięć przeglądarki'), 'trace', t('Żadnych.'))}<p class="muted">${t('Sprawdzone: {date}, strony: {pages}. Nie widać tu ciasteczek, które obce firmy zapisują pod własnym adresem.', { date: formatDate(last.created_at, { dateStyle: 'medium', timeStyle: 'short' }), pages: last.data.pages })}</p>`;
+      },
+    });
     api.addScreen({
       slug: 'log', label: 'Zgody', icon: 'shield', group: 'reach',
       render: async ({ params }) => {
