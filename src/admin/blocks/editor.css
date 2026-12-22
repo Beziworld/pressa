@@ -108,6 +108,31 @@ div.ed-pattern .canvas-sample { width: 560px; padding: 20px; transform: scale(0.
 #blocks .block-columns:is(:hover, .is-current) > .block-column, #blocks .block-column.is-current { box-shadow: 0 0 0 1px var(--line); }
 #blocks .block-image:is(.wrap-left, .wrap-right) { width: 340px; max-width: 100%; }
 #blocks .block-image.wrap-right { justify-self: end; margin-left: auto; }
+/* A picture with a text around it. Nothing floats in a grid, so while there is one the canvas keeps its columns with margins instead. */
+#blocks:has(.in-flow) { container-type: inline-size; }
+#blocks :has(> .in-flow) { display: flow-root; }
+#blocks .entry-content:has(> .in-flow) { --column: min(720px, 100cqi - 40px); padding-inline: calc((100cqi - var(--column)) / 2); }
+#blocks .entry-content:has(> .in-flow) > .is-wide { margin-inline: calc((var(--column) - min(1140px, 100cqi - 40px)) / 2); }
+#blocks .entry-content:has(> .in-flow) > .is-full { margin-inline: calc((var(--column) - 100cqi) / 2); }
+#blocks :has(> .in-flow) > :not(.in-flow), #blocks .block-image.in-flow { clear: both; }
+@container (min-width: 701px) {
+  #blocks .block-image.in-flow { float: left; width: min(46%, 340px); margin: 0.3em 1.6em 0.8em 0; }
+  #blocks .block-image.in-flow.wrap-right { float: right; margin: 0.3em 0 0.8em 1.6em; }
+  #blocks .in-flow.is-first { margin-top: 0; }
+}
+.ed-drop { position: absolute; z-index: 11; height: 3px; margin-top: -1px; border-radius: 2px; background: var(--fill); pointer-events: none; }
+#blocks .is-carried { opacity: 0.4; }
+.grip { touch-action: none; }
+.ed-menu:has(.ed-signs) { width: min(352px, calc(100vw - 16px)); }
+.ed-signs { padding: 4px 6px 6px; }
+.ed-signs b { display: block; margin: 10px 0 4px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.ed-signs b:first-child { margin-top: 0; }
+.ed-signs > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 2px; }
+.ed-signs button { min-height: 36px; padding: 0; border-color: transparent; background: none; box-shadow: none; font-size: 18px; }
+.ed-signs button:is(:hover, :focus-visible) { background: var(--accent-soft); }
+.ed-mention { width: 320px; }
+.ed-mention > button { justify-content: space-between; text-align: left; }
+.ed-mention small { flex: none; color: var(--muted); }
 #blocks .block-spacer { background: repeating-linear-gradient(135deg, var(--line) 0 1px, transparent 1px 9px); border-radius: 4px; }
 #blocks .block-button { cursor: text; }
 #blocks .block-button.is-empty::before { float: none; height: auto; color: inherit; }
@@ -209,7 +234,8 @@ div.ed-pattern .canvas-sample { width: 560px; padding: 20px; transform: scale(0.
 .before-publishing { display: grid; gap: 8px; }
 @media (pointer: coarse) {
   .tool, .ed-top .insert, .ed-home, .suggest-switch { width: 44px; min-height: 44px; }
-  .ed-tabs button, .ed-tree button, .ed-menu > button, .ed-found button { min-height: 44px; }
+  .ed-tabs button, .ed-tree button, .ed-menu > button, .ed-found button, .ed-signs button { min-height: 44px; }
+  .ed-signs > div { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
 }
 /* A phone has no room for one row: saving stands above, tools for writing below */
 @media (max-width: 640px) {

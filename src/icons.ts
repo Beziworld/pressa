@@ -2,7 +2,7 @@ import {
   Activity, Archive, ArrowLeftRight, CalendarClock, FolderPlus, CloudDownload, KeyRound, Languages, Webhook,
   AlignCenter, AlignLeft, AlignRight, ArrowLeft, Blocks, Bold, Braces, Check, ChevronDown, ChevronRight, ChevronUp, CircleUser, Code, CodeXml, Columns2, Copy, EllipsisVertical, ExternalLink, Eye, FileText, Files, Folder, FormInput, Globe, GripVertical,
   Heading, Heading1, Heading2, Heading3, Heading4, Image, Images, Info, Italic, LayoutDashboard, Link, List, ListOrdered, ListTree, LogOut, Mail, Menu, MessageCircleQuestion, MessageSquare, MessageSquarePlus, PencilLine, Minus, MousePointerClick, MoveVertical, Newspaper, Palette, PanelRight, PanelTop, PanelsTopLeft,
-  Paperclip, Pilcrow, RemoveFormatting, TextInitial, Plug, Plus, Quote, RectangleHorizontal, Route, SearchCheck, Star, Redo2, Search, Settings, Shapes, ShieldCheck, Shuffle, SlidersHorizontal, Sparkles, Square, SquarePlay, Volume2, Calendar, Strikethrough, Table, Tag, Trash2, Underline, Undo2, Upload, Users, Wrench, X, Bell, Construction, Gauge, Inbox, KeySquare, Monitor, Moon, PanelLeft, Sun,
+  Paperclip, Pilcrow, RemoveFormatting, TextInitial, Plug, Plus, Quote, RectangleHorizontal, Route, SearchCheck, Star, Redo2, Search, Settings, Shapes, ShieldCheck, Shuffle, SlidersHorizontal, Sparkles, Square, SquarePlay, Volume2, Calendar, Strikethrough, Table, Tag, Trash2, Underline, Undo2, Upload, Users, Wrench, X, Bell, Construction, Gauge, Inbox, KeySquare, Monitor, Moon, PanelLeft, Sun, Omega,
 } from 'lucide';
 
 const ICONS = {
@@ -11,7 +11,7 @@ const ICONS = {
   more: EllipsisVertical, external: ExternalLink, eye: Eye, post: FileText, page: Files, folder: Folder, form: FormInput, globe: Globe, grip: GripVertical, heading: Heading, h1: Heading1, h2: Heading2, h3: Heading3, h4: Heading4, image: Image, gallery: Images, info: Info, italic: Italic, dashboard: LayoutDashboard,
   link: Link, list: List, ordered: ListOrdered, tree: ListTree, logout: LogOut, mail: Mail, menu: Menu, question: MessageCircleQuestion, comments: MessageSquare, note: MessageSquarePlus, suggest: PencilLine, line: Minus, button: MousePointerClick, spacer: MoveVertical, news: Newspaper, theme: Palette, panel: PanelRight, cover: PanelTop, widgets: PanelsTopLeft,
   file: Paperclip, paragraph: Pilcrow, plug: Plug, plus: Plus, quote: Quote, media: RectangleHorizontal, redo: Redo2, search: Search, settings: Settings, shapes: Shapes, shield: ShieldCheck, redirect: Shuffle, route: Route, seo: SearchCheck, star: Star, sliders: SlidersHorizontal, sparkles: Sparkles, group: Square, video: SquarePlay, strike: Strikethrough,
-  table: Table, tag: Tag, trash: Trash2, underline: Underline, clear: RemoveFormatting, markdown: TextInitial, undo: Undo2, upload: Upload, users: Users, wrench: Wrench, close: X,
+  sign: Omega, table: Table, tag: Tag, trash: Trash2, underline: Underline, clear: RemoveFormatting, markdown: TextInitial, undo: Undo2, upload: Upload, users: Users, wrench: Wrench, close: X,
 };
 export type IconName = keyof typeof ICONS;
 
