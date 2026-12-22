@@ -45,7 +45,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
     <header class="topbar">
       <button class="nav-toggle icon-only" type="button" aria-expanded="false" aria-controls="nav" aria-label={t('Menu')} set:html={icon('menu', 20)} />
       <button class="side-toggle icon-only" type="button" aria-label={look['data-side'] ? t('Rozwiń menu') : t('Zwiń menu')} data-tip={look['data-side'] ? t('Rozwiń menu') : t('Zwiń menu')} set:html={icon('sidebar')} />
-      <button class="finder" type="button" data-palette><Fragment set:html={icon('search', 16)} />{t('Szukaj treści i ekranów')}<kbd>Ctrl K</kbd></button>
+      <button class="finder" type="button" data-palette><Fragment set:html={icon('search', 16)} /><span>{t('Szukaj treści i ekranów')}</span><kbd>Ctrl K</kbd></button>
       {isTest() && <span class="status pending">{t('Środowisko testowe')}</span>}
       <a class="button icon-only hide-small" href="/" target="_blank" aria-label={t('Otwórz stronę')} data-tip={t('Otwórz stronę')} set:html={icon('external')} />
       <details class="drop"><summary class="icon-only modes-now" aria-label={t('Wygląd panelu')} data-tip={t('Wygląd panelu')}><Fragment set:html={icon('monitor') + icon('sun').replace('<svg', '<svg class="is-light"') + icon('moon').replace('<svg', '<svg class="is-dark"')} /></summary><Modes /></details>

@@ -117,10 +117,12 @@ const MAP: { title: string; items: Record<string, [icon: string, about: string]>
     general: ['settings', t('Nazwa witryny, kontakt i sposób zapisu daty.')], reading: ['post', t('Co widać na stronie głównej i ile wpisów mieści jedna strona.')], permalinks: ['link', t('Jak powstają adresy wpisów, kategorii i tagów.')],
     languages: ['languages', t('W jakich językach prowadzisz witrynę.')], maintenance: ['construction', t('Zamknij witrynę na czas większych zmian.')],
   } },
-  { title: t('Treść'), items: { discussion: ['comments', t('Kto może komentować i co trafia do sprawdzenia.')], media: ['image', t('Rozmiary obrazów i wielkość wgrywanych plików.')], trash: ['trash', t('Jak długo usunięte rzeczy czekają w koszu.')] } },
+  { title: t('Treść'), items: { writing: ['suggest', t('Od czego zaczyna się nowa treść i co sprawdzić przed publikacją.')], discussion: ['comments', t('Kto może komentować i co trafia do sprawdzenia.')], media: ['image', t('Rozmiary obrazów i wielkość wgrywanych plików.')], trash: ['trash', t('Jak długo usunięte rzeczy czekają w koszu.')] } },
   { title: t('Działanie'), items: { speed: ['gauge', t('Szybsze otwieranie stron i pomiar u odwiedzających.')], security: ['shield', t('Logowanie do panelu i dziennik zdarzeń.')], mail: ['mail', t('Jak długo przechowujemy wysłane wiadomości.')] } },
   { title: t('Połączenia'), items: { ai: ['sparkles', t('Usługa, która przygotowuje tłumaczenia i opisy.')], api: ['api', t('Dostęp do treści dla innych aplikacji.')] } },
 ];
+// A section without a place of its own is still within reach.
+for (const name of Object.keys(sections)) if (!MAP.some((group) => name in group.items)) MAP[0].items[name] = ['settings', ''];
 const about = MAP.find((group) => key in group.items)?.items[key][1];
 const usage = key === 'ai' ? await listUsage() : [];
 const used = key === 'ai' ? await usedCharacters() : 0;
