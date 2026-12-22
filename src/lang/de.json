@@ -2349,5 +2349,19 @@
  "Nowy plik": "Neue Datei",
  "Podmień": "Ersetzen",
  "Ten plik jest używany. Po usunięciu zniknie z tych miejsc:": "Diese Datei wird verwendet. Nach dem Löschen verschwindet sie hier:",
- "Usunąć plik na stałe?": "Datei endgültig löschen?"
+ "Usunąć plik na stałe?": "Datei endgültig löschen?",
+ "Wyszukiwania": "Suchanfragen",
+ "Czego ludzie szukają w Twojej witrynie. To podpowiedź, o czym jeszcze napisać.": "Wonach auf deiner Website gesucht wird. Das zeigt, worüber du noch schreiben kannst.",
+ "Bez wyniku": "Ohne Treffer",
+ "Wyczyścić całą listę wyszukiwań?": "Die ganze Liste der Suchanfragen leeren?",
+ "Ile razy": "Anzahl",
+ "Wyniki": "Treffer",
+ "Nikt jeszcze niczego nie szukał.": "Bisher hat niemand gesucht.",
+ "Każde pytanie miało dotąd odpowiedź.": "Bisher hatte jede Anfrage einen Treffer.",
+ "Nie zapisujemy, kto pytał. Adresy e-mail i długie numery pomijamy, a pytania znikają po 180 dniach.": "Wer gefragt hat, wird nicht gespeichert. E-Mail-Adressen und lange Nummern lassen wir weg, und Anfragen verschwinden nach 180 Tagen.",
+ "Uzupełnianie indeksu wyszukiwarki": "Suchindex aktualisieren",
+ "Usuwanie starych wyszukiwań": "Alte Suchanfragen löschen",
+ "Szukaj też w polach własnych": "Auch eigene Felder durchsuchen",
+ "Nazwy techniczne pól, po przecinku. Ich treść pojawi się w wynikach wyszukiwania, więc nie podawaj pól z danymi poufnymi.": "Technische Namen der Felder, durch Kommas getrennt. Ihr Inhalt wird für alle auffindbar, also keine Felder mit vertraulichen Daten angeben.",
+ "sku, producent": "sku, marke"
 }

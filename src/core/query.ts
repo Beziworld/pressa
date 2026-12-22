@@ -2,6 +2,7 @@ import { all, get, json } from './db.ts';
 import { archivePath, authorPath, baseSlug, homePath, isMultilingual, language, mainLanguage, LANGUAGES, localPath, own, part, searchPath, siteLanguages, splitPath, t } from './i18n.ts';
 import { option } from './options.ts';
 import { findPost, findTerm, inLanguage, permalink, queryPosts, termLink, translationOf, translations, type Post, type QueryResult, type Term } from './posts.ts';
+import { recordSearch, searchPosts } from './search.ts';
 import { contentTypes, taxonomies, type ContentType, type Taxonomy } from './types.ts';
 import { userBySlug, type User } from './users.ts';
 
@@ -42,7 +43,8 @@ export async function resolve(url: URL, staff = false): Promise<SiteQuery> {
   }
   if (first === part('search') && segments.length === 1) {
     const search = (url.searchParams.get('q') ?? '').trim().slice(0, 200);
-    const result = search ? await queryPosts({ type: contentTypes().map((type) => type.name), search, page }) : EMPTY;
+    const result = search ? await searchPosts(search, { page }) : EMPTY;
+    if (search && page === 1) void recordSearch(search, result.total).catch((error) => console.error('[search]', error));
     return listing({ kind: 'search', title: search ? t('Wyniki wyszukiwania: {search}', { search }) : t('Szukaj'), path, search, result }, page);
   }
   if (first === part('author') && segments.length === 2) {

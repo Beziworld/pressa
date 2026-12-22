@@ -9,6 +9,7 @@ import { tellFiles, watchFiles } from '@/core/integrity';
 import { option } from '@/core/options';
 import { schedule } from '@/core/schedule';
 import { rateMissing } from '@/core/seo';
+import { pruneSearches, updateIndex } from '@/core/search';
 import { reindexLinks } from '@/core/seo/links';
 import { pruneTrash } from '@/core/trash';
 import { dailyUpdate } from '@/core/updates';
@@ -23,6 +24,8 @@ import { pruneVitals } from '@/core/vitals';
  */
 schedule.call('publish', 'Publikacja zaplanowanych treści', publishChecked).everyMinute();
 schedule.call('planned', 'Wprowadzanie zaplanowanych zmian', applyPlans).everyMinute();
+schedule.call('search', 'Uzupełnianie indeksu wyszukiwarki', () => updateIndex()).everyMinute();
+schedule.call('searches', 'Usuwanie starych wyszukiwań', pruneSearches).dailyAt('03:55');
 schedule.call('activity', 'Porządkowanie dziennika zdarzeń', pruneActivity).dailyAt('03:10');
 schedule.call('updates', 'Sprawdzanie aktualizacji', dailyUpdate).follow(() => `20 ${Math.min(23, Math.max(0, Math.trunc(Number(option('update_hour'))) || 0))} * * *`);
 schedule.call('files', 'Sprawdzanie plików aplikacji', async () => tellFiles(await watchFiles())).dailyAt('04:50');

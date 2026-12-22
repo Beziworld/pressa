@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -148,6 +148,13 @@ export function schema(dialect: Dialect): Step[][] {
     ],
     [
       table('planned_changes', [`post_id ${ref} NOT NULL PRIMARY KEY`, `user_id ${ref} NOT NULL`, `version ${ref} NOT NULL`, `revision ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL`, `data ${long} NOT NULL`, `due_at ${date} NOT NULL`, `error ${short} NOT NULL`, `created_at ${date} NOT NULL`, foreign('post_id', 'posts', 'CASCADE'), foreign('user_id', 'users', 'CASCADE')]),
+    ],
+    [
+      // Words compare letter by letter, so two of them never meet in one row.
+      table('search_words', [`post_id ${ref} NOT NULL`, `word ${mysql ? 'VARCHAR(60) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin' : 'TEXT'} NOT NULL`, `weight ${ref} NOT NULL`, 'PRIMARY KEY (post_id, word)', foreign('post_id', 'posts', 'CASCADE')]),
+      index('search_words_word', 'search_words', 'word, post_id'),
+      table('search_state', [`post_id ${ref} NOT NULL PRIMARY KEY`, `version ${ref} NOT NULL`, `rules ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, foreign('post_id', 'posts', 'CASCADE')]),
+      table('searches', [`query ${key} NOT NULL PRIMARY KEY`, `hits ${ref} NOT NULL`, `found ${ref} NOT NULL`, `last_at ${date} NOT NULL`]),
     ],
   ];
 }
