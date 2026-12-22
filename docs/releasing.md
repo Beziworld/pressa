@@ -22,6 +22,8 @@ Versions follow [Semantic Versioning](https://semver.org).
 | a feature | 0.8.1 to 0.9.0 | 1.2.4 to 1.3.0 |
 | a change that breaks something | 0.8.1 to 0.9.0 | 1.3.0 to 2.0.0 |
 
+What must not break within 1.x is listed in [Compatibility](compatibility.md).
+
 A fix is a change after which the owner of a site has nothing to learn and nothing to check. A new setting, a changed default or a different look is a feature, however small.
 
 Test versions are called `1.0.0-beta.1` and `1.0.0-rc.1`. The number on `dev` ends with `-dev` and is never published.
@@ -41,7 +43,7 @@ Nobody makes tags by hand. `scripts/release-plan.ts` decides after every push, a
 
 1. When `dev` has everything planned, a branch such as `1.1.x` is made from it, and `dev` moves on to `1.2.0-dev`.
 2. The branch takes only fixes. Setting the number to `1.1.0-beta.1` or `1.1.0-rc.1` publishes a test version.
-3. When nothing serious is left, the number becomes `1.1.0` and the entry in the changelog gets its date.
+3. When nothing serious is left, the number becomes `1.1.0`, the entry in the changelog gets its date, and `node scripts/seal.ts 1.1.0` remembers the structure of its database for the tests of updates.
 4. A pull request brings the branch to `master`. The workflow refuses to publish when the two hold different files.
 
 ## Fixing a published version
