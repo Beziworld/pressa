@@ -2,6 +2,7 @@ import { all, get, insert, run } from '@/core/db';
 import { t } from '@/core/i18n';
 import { fullLines, type CartData, type FullLine } from './cart';
 import { today } from './catalog';
+import { findQuotation } from './firms';
 import { loyaltyOn, pointsFor, pointsOf, valueOf } from './loyalty';
 import { findVoucher, isVoucherCode, usable, type Voucher } from './vouchers';
 import { percentOf, spread, toCents } from './money';
@@ -57,11 +58,14 @@ export function discountsFor(promos: Promo[], things: Thing[], code: string, dat
   return { ...result, off: result.off.map((value, index) => value + off[index]), names: [...result.names, promo.name], freeShipping: result.freeShipping || promo.kind === 'shipping', code, limit: promo.limit };
 }
 
-export interface Quote { /** Gift card that can pay for this basket, points on the account and those used now. */ voucher: Voucher | null; voucherProblem: string; points: number; pointsUsed: number; pointsOff: number; lines: FullLine[]; lost: number; /** Sum before and after discounts. */ full: number; total: number; discount: number; names: string[]; freeShipping: boolean; code: string; limit: number; problem: string }
+export interface Quote { /** Gift card that can pay for this basket, points on the account and those used now. */ voucher: Voucher | null; voucherProblem: string; points: number; pointsUsed: number; pointsOff: number; /** Number of the offer whose prices count. */ offer: number; lines: FullLine[]; lost: number; /** Sum before and after discounts. */ full: number; total: number; discount: number; names: string[]; freeShipping: boolean; code: string; limit: number; problem: string }
 /** Everything a basket costs now, without the delivery. */
 export async function quoteCart(data: CartData, settings: Settings, userId: number | null = null): Promise<Quote> {
-  const { lines, lost } = await fullLines(data);
-  const promos = promosOf(settings);
+  const taken = data.offer ? await findQuotation(data.offer) : null;
+  // An offer holds only for the things and pieces it was made for, until its last day.
+  const agreed = taken?.status === 'sent' && taken.valid_to >= today() && data.lines.length === taken.data.lines.length && taken.data.lines.every((line) => data.lines.some((one) => one.item === line.item && one.quantity === line.quantity && !one.custom?.length)) ? taken : null;
+  const { lines, lost } = await fullLines(data, agreed ? new Map(agreed.data.lines.map((line) => [line.item, line.price])) : undefined);
+  const promos = agreed ? [] : promosOf(settings);
   const links = lines.length && promos.some((promo) => promo.category) ? await all<{ post_id: number; term_id: number }>(`SELECT post_id, term_id FROM {term_links} WHERE post_id IN (${lines.map(() => '?').join(', ')})`, ...lines.map((line) => line.post.id)) : [];
   const code = cleanCode(data.code);
   const uses = new Map((code ? await all<{ code: string; used: number }>('SELECT code, used FROM {shop_codes} WHERE code = ?', code) : []).map((row) => [row.code, Number(row.used)]));
@@ -77,7 +81,7 @@ export async function quoteCart(data: CartData, settings: Settings, userId: numb
   const discount = off.reduce((sum, value) => sum + value, 0);
   const wanted = data.voucher && isVoucherCode(data.voucher) ? await findVoucher(data.voucher) : null;
   const voucherProblem = !data.voucher ? '' : lines.some(isCard) ? t('Kartą podarunkową nie zapłacisz za inną kartę.') : usable(wanted) ? '' : t('Ta karta nie działa albo nie ma już na niej pieniędzy.');
-  return { lines: lines.map((line, index) => ({ ...line, discount: off[index] })), lost, full, total: full - discount, discount, ...rest, voucher: voucherProblem ? null : wanted, voucherProblem, points, pointsUsed: pointsOff ? pointsFor(pointsOff, settings) : 0, pointsOff };
+  return { lines: lines.map((line, index) => ({ ...line, discount: off[index] })), lost, full, total: full - discount, discount, ...rest, voucher: voucherProblem ? null : wanted, voucherProblem, points, pointsUsed: pointsOff ? pointsFor(pointsOff, settings) : 0, pointsOff, offer: agreed?.id ?? 0 };
 }
 /** Uses a code up inside of the transaction of an order. False when somebody has taken the last one. */
 export async function takeCode(code: string, limit: number): Promise<boolean> {

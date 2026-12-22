@@ -15,7 +15,10 @@ import { can } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import { addScreens } from './admin';
+import { addFirmScreens } from './admin-firms';
 import { addWorkScreens, reportSheet } from './admin-work';
+import { addFirmRoutes, firmHtml, quickHtml } from './firm-pages';
+import { askConsent, creditLeft, currentClient, meetClient, needsConsent, remindDebts } from './firms';
 import { remindCarts, resumeCart } from './reminders';
 import { addInvoiceScreen, invoiceSheet } from './admin-invoices';
 import { addParcelScreen } from './admin-parcels';
@@ -46,9 +49,9 @@ const ON = (name: string): { field: string; is: string[] } => ({ field: `${name}
 const RATE = labels({ 23: '23%', 8: '8%', 5: '5%', 0: '0%', zw: 'Zwolniony z VAT' });
 
 export default {
-  slug: 'shop', name: 'Sklep', version: '1.7.0', author: 'Beziworld Custom Development',
+  slug: 'shop', name: 'Sklep', version: '1.8.0', author: 'Beziworld Custom Development',
   description: 'Produkty z wariantami i stanami, koszyk, kasa na jednej stronie i zamówienia. Ostatniej sztuki nikt nie kupi dwa razy.',
-  needs: { mail: true, schedule: true, network: ['api.stripe.com', 'secure.payu.com', 'secure.snd.payu.com', 'secure.przelewy24.pl', 'sandbox.przelewy24.pl', 'api.ksef.mf.gov.pl', 'api-demo.ksef.mf.gov.pl', 'api-test.ksef.mf.gov.pl', 'api-shipx-pl.easypack24.net', 'sandbox-api-shipx-pl.easypack24.net', 'dpdservices.dpd.com.pl', 'dpdservicesdemo.dpd.com.pl', 'dhl24.com.pl', 'sandbox.dhl24.com.pl', 'api.orlenpaczka.pl', 'api-test.orlenpaczka.pl', 'e-nadawca.api.poczta-polska.pl', 'int-e-nadawca.api.poczta-polska.pl'] },
+  needs: { mail: true, schedule: true, network: ['api.stripe.com', 'secure.payu.com', 'secure.snd.payu.com', 'secure.przelewy24.pl', 'sandbox.przelewy24.pl', 'api.ksef.mf.gov.pl', 'api-demo.ksef.mf.gov.pl', 'api-test.ksef.mf.gov.pl', 'api-shipx-pl.easypack24.net', 'sandbox-api-shipx-pl.easypack24.net', 'dpdservices.dpd.com.pl', 'dpdservicesdemo.dpd.com.pl', 'dhl24.com.pl', 'sandbox.dhl24.com.pl', 'api.orlenpaczka.pl', 'api-test.orlenpaczka.pl', 'e-nadawca.api.poczta-polska.pl', 'int-e-nadawca.api.poczta-polska.pl', 'wl-api.mf.gov.pl', 'ec.europa.eu'] },
   settings: [
     { title: 'Strony', help: 'Koszyk i kasę utworzyliśmy przy włączeniu wtyczki. Możesz je przenieść i dopisać do nich własny tekst.', fields: [
       { name: 'cart_page', label: 'Koszyk', type: 'post', postType: 'page' }, { name: 'checkout_page', label: 'Zamówienie', type: 'post', postType: 'page' },
@@ -111,6 +114,10 @@ export default {
     { title: 'Porównywarki cen', help: 'Pliki dla Google Merchant Center, katalogu Meta (ten sam co dla Google) i Ceneo. Zawierają wszystko, co jest w sprzedaży, bez produktów dla zalogowanych i pełnoletnich.', fields: [
       { name: 'feeds', label: 'Udostępniaj pliki', type: 'checkbox', options: { google: 'Google i Meta: /pressa/shop/feed?for=google', ceneo: 'Ceneo: /pressa/shop/feed?for=ceneo' } },
     ] },
+    { title: 'Firmy i hurt', help: 'Firmy, osoby i cenniki prowadzisz na ekranie Firmy. Klient z konta firmy widzi jej ceny po zalogowaniu.', fields: [
+      { name: 'groups', label: 'Grupy cenowe', type: 'repeater', button: 'Dodaj grupę', fields: [{ name: 'key', label: 'Skrót', type: 'text', required: true, placeholder: 'hurt', help: 'Nie zmieniaj go później, bo po nim poznajemy grupę.' }, { name: 'name', label: 'Nazwa', type: 'text', required: true, placeholder: 'Hurtownie' }, { name: 'percent', label: 'Taniej o (%)', type: 'text', placeholder: '15' }, { name: 'net', label: 'Pokazuj ceny netto', type: 'toggle' }] },
+      { name: 'quotes', label: 'Przyjmuj prośby o wycenę', type: 'toggle', help: 'W koszyku pojawi się formularz. Odpowiesz własnymi cenami, a klient zamówi z linku.' }, { name: 'nip_lookup', label: 'Uzupełniaj dane firmy z NIP', type: 'toggle', default: true, help: 'Z białej listy Ministerstwa Finansów i unijnego rejestru VIES. Miejscowość z kodu pocztowego bierzemy z listy GeoNames, którą sklep ma u siebie.' }, { name: 'firm_page', label: 'Zamówienia firmy', type: 'post', postType: 'page' },
+    ] },
     { title: 'Karty podarunkowe i punkty', help: 'Kartę sprzedajesz jako produkt rodzaju „Karta podarunkowa” albo tworzysz ręcznie. VAT rozliczasz dopiero przy zakupie opłaconym kartą.', fields: [
       { name: 'vouchers', label: 'Przyjmuj karty podarunkowe', type: 'toggle' }, { name: 'voucher_days', label: 'Ile dni ważna jest karta', type: 'number', default: 365, min: 0, help: '0: bez terminu.', when: { field: 'vouchers', is: ['1'] } },
       { name: 'loyalty', label: 'Punkty za zakupy', type: 'toggle', help: 'Dla klientów z kontem. Punkty dopisujemy do zakończonego zamówienia.' }, { name: 'loyalty_earn', label: 'Punktów za każdy wydany złoty', type: 'text', default: '1', when: { field: 'loyalty', is: ['1'] } }, { name: 'loyalty_value', label: 'Wartość jednego punktu (zł)', type: 'text', default: '0,01', when: { field: 'loyalty', is: ['1'] } },
@@ -166,6 +173,7 @@ export default {
       { name: 'shop_weight', label: 'Waga (g)', type: 'number', min: 0, when: { field: 'shop_kind', is: ['simple', 'variants', 'bundle'] } }, { name: 'shop_low_stock', label: 'Ostrzegaj, gdy zostanie sztuk', type: 'number', min: 0, default: 0, help: 'Liczbę sztuk wpiszesz na ekranie Magazyn.' },
       { name: 'shop_unit_amount', label: 'Zawartość w jednostkach', type: 'number', min: 0, step: 0.001, help: 'Na przykład 0,5 przy pół kilograma. Pokażemy cenę za jednostkę.' }, { name: 'shop_unit', label: 'Jednostka', type: 'select', options: { '': '-', kg: 'kg', l: 'l', m: 'm', 'm²': 'm²', szt: 'szt' } },
       { name: 'shop_files', label: 'Pliki dla kupującego', type: 'repeater', button: 'Dodaj plik', when: { field: 'shop_kind', is: ['digital'] }, help: 'W bibliotece ustaw im dostęp tylko z linku, inaczej otworzy je każdy.', fields: [{ name: 'title', label: 'Nazwa', type: 'text' }, { name: 'file', label: 'Plik', type: 'file', required: true }] },
+      { name: 'shop_min', label: 'Najmniej sztuk w zamówieniu', type: 'number', min: 0 }, { name: 'shop_step', label: 'Sprzedaż po tyle sztuk', type: 'number', min: 0, help: 'Na przykład 6, gdy sprzedajesz w zgrzewkach.' },
       { name: 'shop_custom', label: 'Personalizacja', type: 'repeater', button: 'Dodaj pytanie', max: 10, help: 'Na przykład tekst graweru albo plik do nadruku. Rzeczy zrobione na życzenie nie podlegają odstąpieniu od umowy.', fields: [{ name: 'label', label: 'Pytanie', type: 'text', required: true, placeholder: 'Tekst graweru' }, { name: 'type', label: 'Rodzaj', type: 'select', required: true, default: 'text', options: { text: 'Krótki tekst', textarea: 'Dłuższy tekst', select: 'Lista wyboru', file: 'Plik' } }, { name: 'options', label: 'Opcje', type: 'textarea', help: 'Jedna w wierszu.', when: { field: 'type', is: ['select'] } }, { name: 'most', label: 'Najwięcej znaków', type: 'number', min: 1, max: 2000, when: { field: 'type', is: ['text', 'textarea'] } }, { name: 'price', label: 'Dopłata za sztukę (zł)', type: 'text' }, { name: 'required', label: 'Wymagane', type: 'toggle' }] },
       { name: 'shop_gallery', label: 'Galeria', type: 'gallery' }, { name: 'shop_video', label: 'Film (YouTube lub Vimeo)', type: 'url' },
       { name: 'shop_brand', label: 'Marka', type: 'text' }, { name: 'shop_related', label: 'Produkty powiązane', type: 'relationship', postType: TYPE, help: 'Puste: inne z tej samej kategorii.' }, { name: 'shop_nofeed', label: 'Nie pokazuj w porównywarkach cen', type: 'toggle' },
@@ -179,10 +187,11 @@ export default {
     addParcelScreen(api);
     addInvoiceScreen(api);
     addWorkScreens(api);
-    api.addFilter('shop:payments' as `${string}:${string}`, (list: Payment[], own: Record<string, any>) => [...onlinePayments(own, async () => (await pageOf(own, 'checkout_page'))?.path ?? '/'), ...list]);
+    addFirmScreens(api);
+    api.addFilter('shop:payments' as `${string}:${string}`, (list: Payment[], own: Record<string, any>) => [...onlinePayments(own, async () => (await pageOf(own, 'checkout_page'))?.path ?? '/'), ...list, ...(currentClient()?.firm.credit ? [{ id: 'credit', name: t('Przelew z terminem {days} dni', { days: currentClient()!.firm.days }), about: t('Najpierw towar, potem płatność, w ramach limitu firmy.'), text: String(own.account ?? ''), fee: 0, later: true, hold: 0 } satisfies Payment] : [])]);
 
     const makePages = async (missing: (name: string) => Promise<boolean>): Promise<void> => {
-      const pages = { cart_page: [t('Koszyk', {}, mainLanguage()), 'shop-cart'], checkout_page: [t('Zamówienie', {}, mainLanguage()), 'shop-checkout'], withdraw_page: [t('Odstąpienie od umowy i reklamacje', {}, mainLanguage()), 'shop-withdraw'], wish_page: [t('Lista życzeń', {}, mainLanguage()), 'shop-wishes'], compare_page: [t('Porównanie produktów', {}, mainLanguage()), 'shop-compare'] } as const;
+      const pages = { cart_page: [t('Koszyk', {}, mainLanguage()), 'shop-cart'], checkout_page: [t('Zamówienie', {}, mainLanguage()), 'shop-checkout'], withdraw_page: [t('Odstąpienie od umowy i reklamacje', {}, mainLanguage()), 'shop-withdraw'], wish_page: [t('Lista życzeń', {}, mainLanguage()), 'shop-wishes'], compare_page: [t('Porównanie produktów', {}, mainLanguage()), 'shop-compare'], firm_page: [t('Zamówienia firmy', {}, mainLanguage()), 'shop-firm'] } as const;
       for (const [name, [title, block]] of Object.entries(pages)) {
         if (!(await missing(name))) continue;
         const post = await savePost({ type: 'page', status: 'publish', title, content: `<div class="block-dynamic" data-block="${block}" data-attrs="{}"></div>`, comments_open: 0, meta: { seo_noindex: true } });
@@ -196,6 +205,8 @@ export default {
 
     api.addBlock({ name: 'shop-cart', label: 'Koszyk sklepu', icon: 'inbox', category: 'dynamic', description: 'Zawartość koszyka kupującego.', keywords: 'sklep zakupy', fields: [], render: () => cartHtml(settings()) });
     api.addBlock({ name: 'shop-checkout', label: 'Kasa sklepu', icon: 'form', category: 'dynamic', description: 'Formularz zamówienia i strona po jego złożeniu.', keywords: 'sklep zamówienie', fields: [], render: () => checkoutHtml(settings()) });
+    api.addBlock({ name: 'shop-firm', label: 'Zamówienia firmy', icon: 'user', category: 'dynamic', description: 'Zamówienia, limit i zgody dla osób z jednej firmy.', keywords: 'sklep b2b', fields: [], render: () => firmHtml() });
+    api.addBlock({ name: 'shop-quick', label: 'Szybkie zamówienie', icon: 'list', category: 'dynamic', description: 'Dodawanie do koszyka po kodach, także wklejonych z arkusza.', keywords: 'sklep hurt kody', fields: [], render: () => quickHtml() });
     api.addBlock({ name: 'shop-wishes', label: 'Lista życzeń', icon: 'star', category: 'dynamic', description: 'Produkty odłożone na później.', keywords: 'sklep ulubione', fields: [], render: () => wishesHtml() });
     api.addBlock({ name: 'shop-compare', label: 'Porównanie produktów', icon: 'columns', category: 'dynamic', description: 'Wybrane produkty obok siebie, cecha po cesze.', keywords: 'sklep porównywarka', fields: [], render: () => compareHtml() });
     api.addBlock({ name: 'shop-withdraw', label: 'Odstąpienie i reklamacje', icon: 'form', category: 'dynamic', description: 'Formularz odstąpienia od umowy, zwrotu i reklamacji.', keywords: 'sklep zwrot', fields: [], render: () => withdrawHtml(settings()) });
@@ -214,6 +225,7 @@ export default {
     });
     // Somebody not signed in is led to the sign-in instead of the page.
     api.addFilter('request', async (response, url) => {
+      await meetClient();
       if (response || currentVisit()?.user) return response;
       const found = await resolve(url).catch(() => null);
       return found?.post?.type === TYPE && (await meta((await originOf(found.post)).id)).shop_secret ? new Response(null, { status: 303, headers: { Location: '/admin/login', 'Cache-Control': 'no-store' } }) : null;
@@ -221,7 +233,7 @@ export default {
     api.addFilter('list.before', async (html, query) => html + (await filtersHtml(query)));
     api.addFilter('list.params', (params, query) => { const visit = currentVisit(); return visit && isProductList(query) ? [...params, ...paramsOf(readChosen(visit.url.searchParams))] : params; });
     api.addFilter('entry.card', async (html, post) => (post.type === TYPE ? cardHtml(post) : html));
-    const isPersonal = async (url: URL): Promise<boolean> => { for (const name of ['cart_page', 'checkout_page', 'withdraw_page', 'wish_page', 'compare_page'] as const) { const post = await findPost(settings()[name]); if (!post) continue; for (const one of [post, ...(post.translation ? await all<Post>('SELECT * FROM {posts} WHERE translation = ?', post.translation) : [])]) if (decodeURI(url.pathname) === decodeURI(await permalink(one))) return true; } return false; };
+    const isPersonal = async (url: URL): Promise<boolean> => { for (const name of ['cart_page', 'checkout_page', 'withdraw_page', 'wish_page', 'compare_page', 'firm_page'] as const) { const post = await findPost(settings()[name]); if (!post) continue; for (const one of [post, ...(post.translation ? await all<Post>('SELECT * FROM {posts} WHERE translation = ?', post.translation) : [])]) if (decodeURI(url.pathname) === decodeURI(await permalink(one))) return true; } return false; };
     api.addFilter('cache.page', async (keep, url) => keep && !(await isPersonal(url)));
     api.addFilter('head', (html) => `${html}<style>${css}</style>`);
     api.addFilter('footer', async (html) => { const [cart, away] = [await pageOf(settings(), 'cart_page'), await pageOf(settings(), 'withdraw_page')]; const law = away ? `<p class="shop-law"><a href="${escapeHtml(away.path)}">${escapeHtml(t('Odstąp od umowy tutaj'))}</a></p>` : ''; return cart ? `${html}${law}<a class="shop-badge" data-plugin="shop" href="${escapeHtml(cart.path)}" hidden>${escapeHtml(t('Koszyk'))} <b>0</b></a>` : html + law; });
@@ -367,6 +379,10 @@ export default {
         const days = shipping && promised(settings(), shipping, lines);
         const payment = (await paymentsFor(settings(), shipping, toCents)).find((way) => way.id === read('payment'));
         if (!payment) return fail(t('Wybierz sposób płatności, który pasuje do dostawy.'));
+        const client = currentClient();
+        const worth = Math.max(0, total + (shipping?.price ?? 0) + payment.fee - (quote.voucher?.balance ?? 0));
+        if (payment.id === 'credit' && (!client || (await creditLeft(client.firm)) < worth)) return fail(t('To zamówienie przekracza limit kupiecki firmy. Wybierz inną płatność.'));
+        const held = await needsConsent(client, total + (shipping?.price ?? 0) + payment.fee);
         const own = extraFields(settings()).map((field) => ({ ...field, value: field.type === 'checkbox' ? (read(field.name) ? t('tak') : '') : read(field.name, 2000) }));
         const missing = own.find((field) => (field.required && !field.value) || (field.type === 'select' && field.value && !field.options.includes(field.value)));
         if (missing) return fail(t('Uzupełnij pole „{label}”.', { label: t(missing.label) }));
@@ -384,7 +400,7 @@ export default {
 
         try {
           const { order, token: secret, fresh } = await placeOrder({
-            key: read('key'), email: read('email').toLowerCase(), userId: user?.id ?? null, visitor, lines, shipping, payment, currency: 'PLN', code: quote.code, limit: quote.limit, voucher: quote.voucher, points: quote.pointsUsed,
+            key: read('key'), email: read('email').toLowerCase(), userId: user?.id ?? null, visitor, lines, shipping, payment, currency: 'PLN', code: quote.code, limit: quote.limit, voucher: quote.voucher, points: quote.pointsUsed, firmId: client?.firm.id ?? null, held, offerId: quote.offer || undefined,
             data: { address: home, ...(other ? { delivery: other } : {}), ...(point ? { point } : {}), ...(days ? { expected: days } : {}), phone: read('phone', 40), company: company ? read('company') : '', nip: company ? read('nip', 20).replace(/[\s-]/g, '') : '', note: read('note', 2000), language: code, shippingName: shipping ? t(shipping.name) : '', paymentName: payment.name, paymentText: total || shipping?.price ? payment.text : '', promos: [...quote.names.map((name) => t(name)), ...(quote.pointsUsed ? [t('punkty: {count}', { count: quote.pointsUsed })] : [])], extra: own.filter((field) => field.value).map((field) => ({ label: field.label, value: field.value })), consents },
           });
           const cookies = await changeCart(request, user, ({ wishes, compare, points }) => ({ lines: [], wishes, compare, points }));
@@ -559,9 +575,12 @@ export default {
     };
     api.addAction('shop:status' as `${string}:${string}`, settleExtras);
     api.addAction('shop:order' as `${string}:${string}`, settleExtras);
+    addFirmRoutes(api, { go, backTo, page: async (name) => (await pageOf(settings(), name))?.path ?? '/' });
+    api.addAction('shop:order' as `${string}:${string}`, async (order: Order) => { if (order.status === 'held') await askConsent(order); });
+    api.schedule('debts', 'Przypomnienia o terminie płatności firm', remindDebts).dailyAt('09:00');
     api.schedule('custom', 'Usuwanie plików z porzuconych koszyków', pruneCustomFiles).dailyAt('04:50');
     api.schedule('watch', 'Powiadomienia o powrocie produktów', tellWatchers).everyMinutes(5);
-    api.schedule('reviews', 'Prośby o opinie po doręczeniu', async () => { for (const kind of ['watch', 'review', 'voucher']) await api.records.prune(kind, new Date(Date.now() - 864e5).toISOString()); return askForReviews(); }).dailyAt('10:15');
+    api.schedule('reviews', 'Prośby o opinie po doręczeniu', async () => { for (const kind of ['watch', 'review', 'voucher', 'lookup']) await api.records.prune(kind, new Date(Date.now() - 864e5).toISOString()); return askForReviews(); }).dailyAt('10:15');
     const looked = new Map<string, { until: number; list: Promise<unknown> }>();
     api.addRoute('points', async ({ url }) => {
       const [by, query] = [url.searchParams.get('by') ?? '', (url.searchParams.get('q') ?? '').trim().toLowerCase().slice(0, 60)];

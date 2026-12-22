@@ -1,4 +1,4 @@
-import { all, count } from '@/core/db';
+import { all, count, run } from '@/core/db';
 import { t } from '@/core/i18n';
 import { formatDate } from '@/core/posts';
 import type { PluginApi } from '@/core/plugins';
@@ -14,7 +14,7 @@ import { money, toCents } from './money';
 import { paymentsOf, REFUND_STATUS, refreshPayments, refundPayment, refundsOf, sendRefund } from './payments';
 import { addNote, eventsOf, findOrder, linesOf, moveOrder, NEXT, ORDER_STATUS, orderTable, setTracking, type Order, type OrderStatus } from './orders';
 
-const LOOK: Record<OrderStatus, string> = { new: 'pending', paid: 'pending', packing: 'pending', sent: 'ok', done: 'ok', cancelled: 'trash', refunded: 'trash' };
+const LOOK: Record<OrderStatus, string> = { held: 'pending', new: 'pending', paid: 'pending', packing: 'pending', sent: 'ok', done: 'ok', cancelled: 'trash', refunded: 'trash' };
 const status = (value: OrderStatus): string => `<span class="status ${LOOK[value]}">${escapeHtml(ORDER_STATUS[value])}</span>`;
 const when = (value: string): string => formatDate(value, { dateStyle: 'medium', timeStyle: 'short' });
 const isStatus = (value: string): value is OrderStatus => Object.hasOwn(ORDER_STATUS, value);
@@ -40,6 +40,7 @@ export function addScreens(api: PluginApi): void {
         return (await refundPayment(Number(form.get('payment')), amount, user.id)) === 'done' ? t('Pieniądze zwrócone.') : t('Zwrot zlecony. Operator wyśle pieniądze w ciągu kilku dni.');
       },
       ...parcelActions,
+      settled: async (form, { user }) => { const order = await findOrder(Number(form.get('id'))); if (!order || order.paid_at || !(await run('UPDATE {shop_orders} SET paid_at = ? WHERE id = ? AND paid_at IS NULL', new Date().toISOString(), order.id)).changes) throw new Error('To zamówienie jest już opłacone.'); await addNote(order.id, t('Płatność otrzymana.'), user.id); return 'Zapisano płatność.'; },
       again: async (form) => { await sendRefund(Number(form.get('refund'))); return 'Zwrot wysłany ponownie.'; },
       check: async (form) => { await refreshPayments(Number(form.get('id'))); return 'Operator zapytany o płatność.'; },
       note: async (form, { user }) => {
@@ -131,7 +132,7 @@ async function orderScreen(order: Order): Promise<string> {
   const said = (event: (typeof events)[number]): string => { const [code, ...rest] = event.text.split(': '); return event.kind === 'parcel' ? `${t('Przesyłka')} ${escapeHtml(event.text.slice(event.text.indexOf(':') + 1))}` : event.kind === 'invoice' ? `${t('Dokument')} <a href="/admin/x/shop/invoices?id=${Number(event.text.split(':')[0])}">${escapeHtml(event.text.slice(event.text.indexOf(':') + 1))}</a>` : event.kind === 'case' && code.includes(':') ? (([kind, id, state]) => `<a href="/admin/x/shop/cases?id=${Number(id)}">${escapeHtml(CASE_KIND[kind as CaseKind] ?? kind)}</a>${state ? `: ${escapeHtml(CASE_STATUS[state as CaseStatus] ?? state)}` : ''}`)(code.split(':')) : event.kind === 'status' && isStatus(code) ? `<strong>${escapeHtml(ORDER_STATUS[code])}</strong>${rest.length ? `: ${rest[0] === 'late' ? t('brak płatności w terminie') : escapeHtml(rest.join(': '))}` : ''}` : escapeHtml(event.kind === 'note' ? event.text : t(event.text)).replace(/\n/g, '<br>'); };
   return `<p><a href="?">${t('Wszystkie zamówienia')}</a></p><div class="panel-head"><h2>${escapeHtml(order.number)}</h2>${status(order.status)}</div><div class="two"><div><section class="panel">${orderTable(order, lines, 'pl', true)}</section>
     <section class="panel"><h2>${t('Klient')}</h2><dl class="answers">${row(t('E-mail'), `<a href="mailto:${escapeHtml(order.email)}">${escapeHtml(order.email)}</a>`)}${row(t('Telefon'), escapeHtml(data.phone))}${row(t('Adres'), place(data.address))}${data.delivery ? row(t('Adres dostawy'), place(data.delivery)) : ''}${row(t('Firma'), escapeHtml([data.company, data.nip && `NIP ${data.nip}`].filter(Boolean).join(', ')))}${row(t('Uwagi'), escapeHtml(data.note).replace(/\n/g, '<br>'))}${data.extra.map((item) => row(escapeHtml(item.label), escapeHtml(item.value))).join('')}${data.consents.map((item) => row(t('Zgoda'), `${escapeHtml(item.text)}<br><small>${escapeHtml(item.version)}, ${when(item.at)}</small>`)).join('')}</dl></section></div>
-    <div>${await parcelPanel(order)}${change}${paying}${await papers(order)}<section class="panel"><h2>${t('Historia')}</h2><form method="post" class="fields"><input type="hidden" name="id" value="${order.id}"><div><label class="label" for="text">${t('Notatka dla zespołu')}</label><textarea id="text" name="text" rows="2" required></textarea></div><div><button name="_action" value="note">${t('Dodaj notatkę')}</button></div></form><ul class="plain-list">${events.map((event) => `<li><span>${said(event)}<br><small>${when(event.created_at)}${event.author ? `, ${escapeHtml(event.author)}` : ''}</small></span></li>`).join('')}</ul></section></div></div>`;
+    <div>${['credit'].includes(order.payment) && !order.paid_at && !['cancelled', 'refunded', 'held'].includes(order.status) ? `<form method="post" class="panel"><h2>${t('Płatność odroczona')}</h2><input type="hidden" name="id" value="${order.id}"><button name="_action" value="settled">${t('Pieniądze dotarły')}</button></form>` : ''}${await parcelPanel(order)}${change}${paying}${await papers(order)}<section class="panel"><h2>${t('Historia')}</h2><form method="post" class="fields"><input type="hidden" name="id" value="${order.id}"><div><label class="label" for="text">${t('Notatka dla zespołu')}</label><textarea id="text" name="text" rows="2" required></textarea></div><div><button name="_action" value="note">${t('Dodaj notatkę')}</button></div></form><ul class="plain-list">${events.map((event) => `<li><span>${said(event)}<br><small>${when(event.created_at)}${event.author ? `, ${escapeHtml(event.author)}` : ''}</small></span></li>`).join('')}</ul></section></div></div>`;
 }
 
 async function reviewList(params: URLSearchParams): Promise<string> {
