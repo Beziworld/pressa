@@ -16,7 +16,7 @@ import { field, link, meta, savePost, saveTerm, setMeta, STATUS, translationOf, 
 import { idOf, isUuid, pack, refOf, unpack, type Ref } from './references.ts';
 import { siteUrl } from './render.ts';
 import { contentType, taxonomy } from './types.ts';
-import { escapeHtml } from './util.ts';
+import { escapeHtml, withoutNotes } from './util.ts';
 
 /**
  * Moves chosen entries with their terms and files between installations, such as a test copy
@@ -68,7 +68,7 @@ export async function exportContent(ids: number[]): Promise<Buffer> {
     const values = Object.fromEntries(Object.entries(await meta(id)).filter(([name]) => !name.startsWith('_')));
     for (const [, file] of `${post.content}${JSON.stringify(values)}`.matchAll(UPLOAD)) { const item = await get('SELECT uuid FROM {media} WHERE file = ?', file); if (item) trail.seen.add(`media:${item.uuid}`); }
     posts.push({
-      uuid: post.uuid, type: post.type, status: post.status, title: post.title, slug: post.slug, content: await blocks(post.content, (fields, data) => pack(fields, data, trail)), excerpt: post.excerpt, author: await refOf('user', post.author_id),
+      uuid: post.uuid, type: post.type, status: post.status, title: post.title, slug: post.slug, content: await blocks(withoutNotes(post.content), (fields, data) => pack(fields, data, trail)), excerpt: post.excerpt, author: await refOf('user', post.author_id),
       parent: ((await refOf('post', post.parent_id))?.$post as string) ?? null, position: post.position, featured: await refOf('media', post.featured_id, trail), comments_open: post.comments_open, sticky: post.sticky, password: post.password, template: post.template,
       published_at: post.published_at, created_at: post.created_at, updated_at: post.updated_at, language: post.language || mainLanguage(), versions: await versionsOf('posts', post), meta: await pack(await entryFields(post.type, id, post.template ?? ''), values, trail), terms: links.map((term) => term.uuid), uses: [],
     });

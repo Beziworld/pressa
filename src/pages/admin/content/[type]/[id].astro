@@ -21,7 +21,7 @@ import { findPost, formatDate, meta, permalink, postTerms, restoreRevision, revi
 import { activeTheme, editorStyle, themeOptions } from '@/core/themes';
 import { contentType, taxonomies } from '@/core/types';
 import { can, listUsers } from '@/core/users';
-import { parseForm } from '@/core/util';
+import { parseForm, withoutNotes } from '@/core/util';
 import { isReady } from '@/core/ai';
 import { dropDraft, EditConflict, findDraft, isPlace, placeOf, reconcile, windowKey } from '@/core/editing';
 import { BUILD, savedLive, sourceOf, textVersion } from '@/core/live';
@@ -137,7 +137,7 @@ for (const [name, value] of reopened?.form ?? []) form.append(name, value);
 const values: Values | undefined = sent ?? (reopened ? { ...parseForm(form), version: reopened.version } : undefined);
 
 const shown = {
-  title: values?.title ?? post?.title ?? source?.title ?? '', slug: values?.slug ?? post?.slug ?? '', content: values?.content ?? post?.content ?? source?.content ?? '', excerpt: values?.excerpt ?? post?.excerpt ?? source?.excerpt ?? '',
+  title: values?.title ?? post?.title ?? source?.title ?? '', slug: values?.slug ?? post?.slug ?? '', content: values?.content ?? post?.content ?? withoutNotes(source?.content ?? ''), excerpt: values?.excerpt ?? post?.excerpt ?? source?.excerpt ?? '',
   featured_id: values ? Number(values.featured_id) || null : (post ?? source)?.featured_id, fields: values ? readFields(extra, values.fields, stored) : stored, status: (values?.status ?? post?.status ?? 'draft') as Status,
   published_at: values?.published_at ?? localDate(post?.published_at ?? null, zone), password: values?.password ?? post?.password ?? '',
 };

@@ -8,7 +8,7 @@ import { setOption } from '@/core/options';
 import { renderBlock } from '@/core/blocks';
 import { beHere, isPlace, keepDraft, leave } from '@/core/editing';
 import { noteItems } from '@/admin/note-items';
-import { addNote, deleteNote, resolveNote, returnPost } from '@/core/notes';
+import { addNote, deleteNote, listNotes, notesMark, resolveNote, returnPost } from '@/core/notes';
 import { findPost, formatDate, permalink, queryPosts } from '@/core/posts';
 import { findTheme, activeTheme, optionFields } from '@/core/themes';
 import { contentType, contentTypes } from '@/core/types';
@@ -80,7 +80,8 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     const text = String(form.get('text') ?? '');
     try {
       switch (form.get('action')) {
-        case 'add': return Response.json({ notes: noteItems(await addNote(post, user, text, Number(form.get('parent')) || null), user) });
+        case 'add': return Response.json({ notes: noteItems(await addNote(post, user, text, Number(form.get('parent')) || null, [], String(form.get('quote') ?? '')), user) });
+        case 'list': return Response.json({ notes: noteItems(await listNotes(post.id), user) });
         case 'return': await returnPost(post, user, text); return Response.json({ ok: true });
         case 'resolve': case 'reopen': return Response.json({ notes: noteItems(await resolveNote(post, id, form.get('action') === 'resolve'), user) });
         case 'delete': return Response.json({ notes: noteItems(await deleteNote(post, id, user), user) });
@@ -103,7 +104,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
       const saved = typeof draft === 'string' ? await keepDraft(user, place, post, Number(form.get('version')) || 0, JSON.parse(draft)) : null;
       if (form.get('leave')) { if (post) await leave(user, post.id); return Response.json({ saved }); }
       const here = post && (await beHere(user, post, saved !== null));
-      return Response.json({ saved, ...(here ? { ...here, at: formatDate(here.at, { timeStyle: 'short' }) } : {}) });
+      return Response.json({ saved, ...(here ? { ...here, at: formatDate(here.at, { timeStyle: 'short' }), notes: await notesMark(post.id) } : {}) });
     } catch (error) {
       return refuse(error instanceof SyntaxError ? 'Nieprawidłowe dane.' : (error as Error).message, 422);
     }

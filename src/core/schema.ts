@@ -135,5 +135,9 @@ export function schema(dialect: Dialect): Step[][] {
       table('live_updates', [`post_id ${ref} NOT NULL`, `seq ${ref} NOT NULL`, `data ${long} NOT NULL`, `user_id ${ref} NULL`, `created_at ${date} NOT NULL`, 'PRIMARY KEY (post_id, seq)', foreign('post_id', 'posts', 'CASCADE'), foreign('user_id', 'users', 'SET NULL')]),
       table('live_people', [`post_id ${ref} NOT NULL`, `client ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `user_id ${ref} NOT NULL`, `state ${long} NOT NULL`, `seen_at ${date} NOT NULL`, 'PRIMARY KEY (post_id, client)', foreign('post_id', 'posts', 'CASCADE'), foreign('user_id', 'users', 'CASCADE')]),
     ],
+    [
+      // The words a remark is about, kept for the time when they are no longer in the text.
+      `ALTER TABLE {editorial_notes} ADD COLUMN quote ${long} NULL`,
+    ],
   ];
 }

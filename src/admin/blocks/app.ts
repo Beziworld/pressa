@@ -12,13 +12,15 @@ import StarterKit from '@tiptap/starter-kit';
 import type { Field } from '@/core/fields';
 import { icon } from '@/icons';
 import { CATALOG, CATEGORIES, PARTS, PATTERNS, type BlockInfo } from './catalog';
-import { BlockStyles, blockNodes, TextColor, BLOCKS, type Tools as NodeTools } from './nodes';
+import { startRemarks } from './remarks';
+import type { Notes } from '../notes';
+import { BlockStyles, blockNodes, Remark, TextColor, BLOCKS, type Tools as NodeTools } from './nodes';
 import { caret, FIELD, joinHtml, marked, openLive, shareText } from './live';
 import { lookAfter } from './words';
 import { embedSource } from '@/core/embed';
 
 interface DynamicBlock { name: string; label: string; icon: string; category: string; description?: string; keywords?: string; fields: Field[] }
-interface Tools extends Omit<NodeTools, 'preview' | 'describe'> { touch: (live?: boolean) => void; live?: { post: string; build: string; user: { id: number; name: string } }; toast: (text: string, ok?: boolean) => void }
+interface Tools extends Omit<NodeTools, 'preview' | 'describe'> { notes?: Notes; touch: (live?: boolean) => void; live?: { post: string; build: string; user: { id: number; name: string } }; toast: (text: string, ok?: boolean) => void }
 interface Unit { node: Block; pos: number }
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<Record<string, any>> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
@@ -92,7 +94,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   let passed = false;
   let base = '';
   const extensions = (together: boolean): AnyExtension[] => [
-      StarterKit.configure({ ...(together ? { undoRedo: false as const } : {}), link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, highlight, ...blockNodes({ ...tools, preview, describe }),
+      StarterKit.configure({ ...(together ? { undoRedo: false as const } : {}), link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, Remark, highlight, ...blockNodes({ ...tools, preview, describe }),
       Placeholder.configure({
         includeChildren: true, showOnlyCurrent: false,
         placeholder: ({ node, hasAnchor }) => (({ heading: t('Nagłówek'), detailsSummary: t('Pytanie'), button: t('Tekst przycisku'), codeBlock: t('Wklej kod') }) as Record<string, string>)[node.type.name]
@@ -369,6 +371,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     else if (editor.state.selection.empty && !editor.isActive('link')) chain.insertContent({ type: 'text', text: href, marks: [{ type: 'link', attrs: { href } }] }).run();
     else chain.setLink({ href }).run();
   });
+  const remarks = tools.notes && startRemarks(editor, tools.notes, { stage: $('.ed-stage'), scroller, mount, toast: tools.toast });
   let used = false;
   function place(): void {
     const unit = current(editor.state);
@@ -403,7 +406,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     const current = editor.getAttributes('textColor').ink ?? '';
     const color = h('button', { type: 'button', className: 'tool', icon: 'theme', 'aria-label': t('Kolor tekstu'), 'data-tip': t('Kolor tekstu'), 'aria-pressed': String(!!current), onclick: () => openMenu(color, [h('div', { className: 'swatches', role: 'group', 'aria-label': t('Kolor tekstu') }, ...Object.entries(INKS).map(([key, title]) => h('button', { type: 'button', className: `swatch s-${key || 'none'}`, 'aria-label': title, 'data-tip': title, 'aria-pressed': String(current === key), onclick: () => { closeMenu(); const chain = editor.chain().focus(); if (key) chain.setMark('textColor', { ink: key }).run(); else chain.unsetMark('textColor').run(); } })))]) });
     const link = tool('link', t('Odnośnik (Ctrl+K)'), () => editLink(link), editor.isActive('link'));
-    bubble.replaceChildren(mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), link, color, tool('clear', t('Wyczyść formatowanie'), () => editor.chain().focus().unsetAllMarks().run()));
+    bubble.replaceChildren(...(remarks ? [tool('note', t('Dodaj uwagę do fragmentu (Ctrl+Alt+M)'), () => { bubble.hidden = true; remarks.ask(); })] : []), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), link, color, tool('clear', t('Wyczyść formatowanie'), () => editor.chain().focus().unsetAllMarks().run()));
     const base = $('.ed-stage').getBoundingClientRect();
     const start = editor.view.coordsAtPos(selection.from);
     const end = editor.view.coordsAtPos(selection.to);
@@ -607,7 +610,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   }
   const KEYS: [string, string][] = [
     ['/', t('lista bloków')], ['## ', t('nagłówek, tyle znaków #, jaki poziom')], ['- ', t('lista punktowana')], ['1. ', t('lista numerowana')], ['> ', t('cytat')], ['``` ', t('blok kodu')], ['--- ', t('linia')], ['**x**', t('pogrubienie')], ['*x*', t('kursywa')], ['~~x~~', t('przekreślenie')], ['`x`', t('kod w tekście')],
-    ['Ctrl+B', t('pogrubienie')], ['Ctrl+I', t('kursywa')], ['Ctrl+U', t('podkreślenie')], ['Ctrl+K', t('odnośnik')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Alt+Shift+↑ ↓', t('przesunięcie bloku')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
+    ['Ctrl+B', t('pogrubienie')], ['Ctrl+I', t('kursywa')], ['Ctrl+U', t('podkreślenie')], ['Ctrl+K', t('odnośnik')], ['Ctrl+Alt+M', t('uwaga do zaznaczonego fragmentu')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Alt+Shift+↑ ↓', t('przesunięcie bloku')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
   ];
   const help = h('dialog', { className: 'ed-help', 'aria-label': t('Skróty i znaki') }, h('h2', {}, t('Skróty i znaki')), h('dl', {}, ...KEYS.map(([keys, label]) => h('div', {}, h('dt', {}, h('kbd', {}, keys)), h('dd', {}, label)))), h('button', { type: 'button', className: 'primary', onclick: () => help.close() }, t('Zamknij')));
   document.body.append(help);
@@ -624,6 +627,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     else if (button) commands[button.dataset.run!]?.(button);
   });
   mount.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.altKey && event.code === 'KeyM' && remarks) { event.preventDefault(); remarks.ask(); }
     if ((event.ctrlKey || event.metaKey) && event.key === 'k') { const link = bar.querySelector('[data-link]'); if (link) { event.preventDefault(); event.stopPropagation(); editLink(link); } }
     if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { event.preventDefault(); move(event.key === 'ArrowUp' ? -1 : 1); }
   }, true);

@@ -8,7 +8,7 @@ import { findPost, formatDate, meta, revision, revisions, SETTINGS, settingsOf, 
 import { siteAddress } from './options.ts';
 import { contentType, taxonomy } from './types.ts';
 import { findUser, type User } from './users.ts';
-import { cleanHtml, localLinks, plain } from './util.ts';
+import { cleanHtml, localLinks, plain, withoutNotes } from './util.ts';
 
 const NAMES = (): Record<string, string> => ({
   title: t('Tytuł'), excerpt: t('Zajawka'), slug: t('Adres'), status: t('Status'), published_at: t('Data publikacji'), featured_id: t('Obraz wyróżniający'), template: t('Szablon'), password: t('Hasło do treści'),
@@ -138,7 +138,7 @@ export async function compareVersions(post: Post, from: number, to: number, fiel
     const [was, is] = key === 'password' ? [a ? '••••••' : t('(puste)'), b ? '••••••' : t('(puste)')] : [await describe(key, a, fields), await describe(key, b, fields)];
     if (was !== is || key === 'password' || fields.some((field) => `fields.${field.name}` === key && field.type === 'secret')) settings.push({ name: nameOf(key, fields), before: was, after: is });
   }
-  return { ...compareText(before.content, after.content), settings };
+  return { ...compareText(withoutNotes(before.content), withoutNotes(after.content)), settings };
 }
 const prefixed = (values: Row): Row => Object.fromEntries(Object.entries(values).map(([name, value]) => [`fields.${name}`, value]));
 

@@ -10,6 +10,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Test versions can be shown on request, and they lead to the finished version.
 - Two people can no longer overwrite each other. You see who else has the entry open, changes of different parts are joined, and for a part changed by both you choose what stays.
 - Several people can write in one entry at the same time, with coloured marks and names. Words of others appear after about a second, also on ordinary PHP hosting. Undo takes back only your own changes, and visitors see nothing until somebody saves.
+- A remark can belong to selected words. It stands next to them, moves with them, can be answered on the spot, and visitors never see it.
 - Without a connection you can go on writing; your words are joined with those of others when it returns.
 - Unsaved work is kept on the server every few seconds, so you can go on at another computer. Only you see it.
 - Two versions of an entry can be compared, with added and removed words, changed settings and the person behind each version.
@@ -24,6 +25,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Wersje próbne można włączyć na życzenie, a potem przejść z nich na wersję końcową.
 - Dwie osoby nie nadpiszą już sobie pracy. Widać, kto jeszcze ma otwarty wpis, zmiany różnych fragmentów łączą się same, a przy tym samym fragmencie wybierasz, co zostaje.
 - Kilka osób może pisać w jednym wpisie naraz, z kolorowymi kursorami i imionami. Słowa innych pojawiają się po około sekundzie, także na zwykłym hostingu PHP. Cofanie dotyczy tylko własnych zmian, a odwiedzający nie widzą nic, dopóki ktoś nie zapisze.
+- Uwaga może dotyczyć zaznaczonych słów. Stoi obok nich, wędruje razem z nimi, można na nią odpowiedzieć na miejscu, a odwiedzający nigdy jej nie widzą.
 - Bez połączenia można pisać dalej. Po jego powrocie Twoje słowa połączą się z tekstem innych.
 - Niezapisana praca trafia co kilka sekund na serwer, więc możesz dokończyć ją na innym komputerze. Widzisz ją tylko Ty.
 - Można porównać dwie wersje wpisu: dodane i usunięte słowa, zmienione ustawienia oraz osobę, która zapisała daną wersję.
@@ -38,6 +40,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Testversionen lassen sich auf Wunsch anzeigen und führen zur fertigen Version.
 - Zwei Personen überschreiben sich nicht mehr. Du siehst, wer den Eintrag noch geöffnet hat, Änderungen an verschiedenen Stellen werden zusammengeführt, und bei derselben Stelle wählst du, was bleibt.
 - Mehrere Personen können gleichzeitig in einem Eintrag schreiben, mit farbigen Markierungen und Namen. Wörter der anderen erscheinen nach etwa einer Sekunde, auch auf gewöhnlichem PHP-Hosting. Rückgängig betrifft nur eigene Änderungen, und Besucher sehen nichts, bevor jemand speichert.
+- Eine Anmerkung kann zu markierten Wörtern gehören. Sie steht neben ihnen, wandert mit, lässt sich an Ort und Stelle beantworten, und Besucher sehen sie nie.
 - Ohne Verbindung kannst du weiterschreiben; deine Wörter werden danach mit denen der anderen zusammengeführt.
 - Nicht gespeicherte Arbeit landet alle paar Sekunden auf dem Server, sodass du an einem anderen Computer weitermachen kannst. Nur du siehst sie.
 - Zwei Versionen eines Eintrags lassen sich vergleichen: hinzugefügte und entfernte Wörter, geänderte Einstellungen und die Person hinter jeder Version.
