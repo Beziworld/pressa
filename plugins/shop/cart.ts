@@ -7,7 +7,7 @@ import { offerOf, type Offer } from './catalog';
 
 export interface CartLine { item: number; quantity: number }
 /** `form` holds the answers of a checkout that did not succeed, so nobody has to type them again. */
-export interface CartData { lines: CartLine[]; code?: string; form?: Record<string, string>; problem?: string }
+export interface CartData { lines: CartLine[]; code?: string; form?: Record<string, string>; problem?: string; /** Products put aside for later, and those to be compared side by side. */ wishes?: number[]; compare?: number[] }
 interface Row { id: number; token: string; user_id: number | null; data: string }
 /** Without the prefix of the panel, so people with a basket still get finished pages from memory. */
 const COOKIE = 'shop_cart';
@@ -33,7 +33,8 @@ export async function openCart(request: Request, user: User | null): Promise<{ i
   const own = await get<Row>('SELECT * FROM {shop_carts} WHERE user_id = ? ORDER BY id LIMIT 1', user.id);
   if (!here || here.user_id !== null) return own ? { id: own.id, data: read(own) } : null;
   if (!own) { await run('UPDATE {shop_carts} SET user_id = ? WHERE id = ? AND user_id IS NULL', user.id, here.id); return { id: here.id, data: read(here) }; }
-  const data = { lines: join(read(own).lines, read(here).lines) };
+  const [mine, brought] = [read(own), read(here)];
+  const data: CartData = { ...mine, lines: join(mine.lines, brought.lines), code: brought.code || mine.code, wishes: [...new Set([...(mine.wishes ?? []), ...(brought.wishes ?? [])])], compare: brought.compare ?? mine.compare };
   await save(own.id, data);
   await run('DELETE FROM {shop_carts} WHERE id = ?', here.id);
   return { id: own.id, data };
@@ -70,6 +71,6 @@ export async function fullLines(data: CartData): Promise<{ lines: FullLine[]; lo
 }
 /** Forgets old baskets, and names and addresses from an unfinished checkout already after a day. */
 export async function pruneCarts(): Promise<number> {
-  for (const row of await all<Row>("SELECT * FROM {shop_carts} WHERE data LIKE '%\"form\"%' AND updated_at < ?", new Date(Date.now() - 864e5).toISOString())) await run('UPDATE {shop_carts} SET data = ? WHERE id = ?', JSON.stringify({ lines: read(row).lines, code: read(row).code }), row.id);
+  for (const row of await all<Row>("SELECT * FROM {shop_carts} WHERE data LIKE '%\"form\"%' AND updated_at < ?", new Date(Date.now() - 864e5).toISOString())) await run('UPDATE {shop_carts} SET data = ? WHERE id = ?', JSON.stringify({ ...read(row), form: undefined, problem: undefined }), row.id);
   return (await run('DELETE FROM {shop_carts} WHERE updated_at < ?', new Date(Date.now() - DAYS * 864e5).toISOString())).changes;
 }

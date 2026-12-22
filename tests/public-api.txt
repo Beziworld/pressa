@@ -244,6 +244,17 @@ export interface Filters {
         value: string,
         post: Post
     ];
+    'list.before': [
+        value: string,
+        query: SiteQuery
+    ];
+    'list.params': [
+        value: [
+            string,
+            string
+        ][],
+        query: SiteQuery
+    ];
     title: [
         value: string,
         post: Post

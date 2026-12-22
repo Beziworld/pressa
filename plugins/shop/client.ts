@@ -39,6 +39,27 @@ if (buy) {
   });
 }
 
+// A list of filters sends itself after a choice; the button stays for those without scripts.
+const filters = document.querySelector<HTMLFormElement>('[data-shop-filters]');
+if (filters) {
+  // Empty fields only make the address longer.
+  const send = (): void => { const query = new URLSearchParams([...new FormData(filters)].filter(([, value]) => value !== '').map(([name, value]) => [name, String(value)])).toString(); location.assign(`${filters.action.split('?')[0]}${query ? `?${query}` : ''}`); };
+  filters.addEventListener('change', send);
+  filters.addEventListener('submit', (event) => { event.preventDefault(); send(); });
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-shop-list]')) button.form?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = button.form!;
+  const answer = await fetch(form.action, { method: 'POST', body: new FormData(form), headers: { Accept: 'application/json' } }).then((response) => (response.ok ? response.json() as Promise<{ url: string }> : null)).catch(() => null);
+  if (!answer) { form.submit(); return; }
+  const link = document.createElement('a');
+  link.href = answer.url;
+  link.textContent = button.dataset.shopList!;
+  link.setAttribute('role', 'status');
+  form.replaceWith(link);
+  link.focus();
+});
+
 const checkout = document.querySelector<HTMLFormElement>('form[data-shop-checkout]');
 if (checkout) {
   const { total, language } = JSON.parse(checkout.dataset.shopCheckout!) as { total: number; language: string };

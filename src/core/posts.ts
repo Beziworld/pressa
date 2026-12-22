@@ -225,6 +225,12 @@ export interface QueryArgs {
   ids?: number[]; exclude?: number[]; perPage?: number; page?: number; order?: 'date' | 'title' | 'position' | 'random' | 'updated'; direction?: 'asc' | 'desc'; sticky?: boolean; /** Leaves out entries with a password. */ open?: boolean; year?: number; month?: number;
   /** Defaults to the current language on the public site and to all of them elsewhere; null means all. */
   language?: string | null;
+  /** The list an address is about, as opposed to lists inside a page. */
+  main?: boolean;
+  /** More conditions in SQL, where `p` is the entry. Values of visitors belong in `params`, never in the text. */
+  only?: { sql: string; params: Param[] }[];
+  /** An own order in SQL, used before `order`. */
+  by?: { sql: string; params: Param[] };
 }
 export interface QueryResult { posts: Post[]; total: number; pages: number; page: number }
 
@@ -264,6 +270,7 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
     where.push("(p.title LIKE ? ESCAPE '!' OR (COALESCE(p.password, '') = '' AND (p.content LIKE ? ESCAPE '!' OR p.excerpt LIKE ? ESCAPE '!')))");
     params.push(like, like, like);
   }
+  for (const { sql, params: own_ } of args.only ?? []) { where.push(`(${sql})`); params.push(...own_); }
   const filter = `FROM {posts} p WHERE ${where.join(' AND ')}`;
   const perPage = Math.max(1, args.perPage ?? option('posts_per_page'));
   const page = Math.max(1, args.page ?? 1);
@@ -275,7 +282,7 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
     date: `${dated ? 'p.published_at' : 'COALESCE(p.published_at, p.created_at)'} ${direction}`, title: `p.title ${direction}`, position: `p.position ${direction}, p.title`,
     random: (await dialect()) === 'mysql' ? 'RAND()' : 'RANDOM()', updated: `p.updated_at ${direction}`,
   }[args.order ?? 'date'];
-  const list = (columns: string): Promise<Row[]> => all(`SELECT ${columns} ${filter} ORDER BY ${args.sticky ? 'p.sticky DESC, ' : ''}${order}, p.id DESC LIMIT ? OFFSET ?`, ...params, perPage, (page - 1) * perPage);
+  const list = (columns: string): Promise<Row[]> => all(`SELECT ${columns} ${filter} ORDER BY ${args.sticky ? 'p.sticky DESC, ' : ''}${args.by ? `${args.by.sql}, ` : ''}${order}, p.id DESC LIMIT ? OFFSET ?`, ...params, ...(args.by?.params ?? []), perPage, (page - 1) * perPage);
   // Sorting numbers alone is much cheaper than sorting entries together with their texts.
   const posts = (perPage > 500 ? await list('p.*') : await byIds((await list('p.id')).map((row) => row.id), filter, params)) as Post[];
   return { posts: args.ids && !args.order ? args.ids.flatMap((id) => posts.filter((post) => post.id === id)) : posts, total, pages: Math.ceil(total / perPage), page };

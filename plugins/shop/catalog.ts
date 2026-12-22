@@ -4,6 +4,7 @@ import { option } from '@/core/options';
 import { touchContent } from '@/core/page-cache';
 import { findPost, meta, translationOf, type Post } from '@/core/posts';
 import { slugify } from '@/core/util';
+import { syncFeatures } from './filters';
 import { toCents } from './money';
 
 export const TYPE = 'product';
@@ -54,6 +55,7 @@ export function wantedItems(fields: Record<string, any>): Wanted[] {
  */
 export async function syncProduct(post: Post): Promise<void> {
   if (post.type !== TYPE) return;
+  await syncFeatures(post.id, await meta(post.id));
   if ((await originOf(post)).id !== post.id) { await run('UPDATE {shop_items} SET active = 0 WHERE post_id = ?', post.id); return; }
   const wanted = wantedItems(await meta(post.id));
   await transaction(async () => {

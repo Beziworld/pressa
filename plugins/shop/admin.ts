@@ -7,6 +7,7 @@ import { REASONS, setStock, type Item, type Move } from './catalog';
 import { answerCase, CASE_KIND, CASE_STATUS, dueOf, findCase, NEXT_CASE, owed, restock, WANTS, type Case, type CaseKind, type CaseStatus } from './cases';
 import { parcelActions, parcelPanel } from './admin-parcels';
 import { gatewayOf } from './gateways';
+import { deleteReview, findReview, readPhoto, setReview, type Review, type ReviewStatus } from './reviews';
 import { parcelsOf } from './parcels';
 import { INVOICE_KIND, invoicesOf, KSEF_STATUS } from './invoices';
 import { money, toCents } from './money';
@@ -69,6 +70,14 @@ export function addScreens(api: PluginApi): void {
     render: async ({ params }) => { const item = Number(params.get('id')) ? await findCase(Number(params.get('id'))) : null; return item ? caseScreen(item) : caseList(params); },
   });
   api.addScreen({
+    slug: 'reviews', label: 'Opinie', icon: 'star', capability: 'shop_orders', group: 'shop',
+    actions: {
+      set: async (form) => { const id = Number(form.get('id')); const status = String(form.get('status')) as ReviewStatus; if (!(await findReview(id)) || !['pending', 'approved', 'rejected'].includes(status)) throw new Error('Nie ma takiej opinii.'); await setReview(id, status, String(form.get('reply') ?? '')); return 'Opinia zapisana.'; },
+      remove: async (form) => { const review = await findReview(Number(form.get('id'))); if (!review) throw new Error('Nie ma takiej opinii.'); await deleteReview(review); return 'Opinia usunięta.'; },
+    },
+    render: ({ params }) => reviewList(params),
+  });
+  api.addScreen({
     slug: 'stock', label: 'Magazyn', icon: 'archive', capability: 'shop_stock', group: 'shop',
     actions: {
       set: async (form, { user }) => {
@@ -125,6 +134,16 @@ async function orderScreen(order: Order): Promise<string> {
     <div>${await parcelPanel(order)}${change}${paying}${await papers(order)}<section class="panel"><h2>${t('Historia')}</h2><form method="post" class="fields"><input type="hidden" name="id" value="${order.id}"><div><label class="label" for="text">${t('Notatka dla zespołu')}</label><textarea id="text" name="text" rows="2" required></textarea></div><div><button name="_action" value="note">${t('Dodaj notatkę')}</button></div></form><ul class="plain-list">${events.map((event) => `<li><span>${said(event)}<br><small>${when(event.created_at)}${event.author ? `, ${escapeHtml(event.author)}` : ''}</small></span></li>`).join('')}</ul></section></div></div>`;
 }
 
+async function reviewList(params: URLSearchParams): Promise<string> {
+  const NAMES: Record<ReviewStatus, string> = { pending: t('Do sprawdzenia'), approved: t('Opublikowane'), rejected: t('Odrzucone') };
+  const chosen = (Object.hasOwn(NAMES, params.get('status') ?? '') ? params.get('status') : 'pending') as ReviewStatus;
+  const page = Math.max(1, Number(params.get('page')) || 1);
+  const total = await count('SELECT COUNT(*) FROM {shop_reviews} WHERE status = ?', chosen);
+  const rows = await all<Review & { title: string; photos: any }>('SELECT r.*, p.title FROM {shop_reviews} r JOIN {posts} p ON p.id = r.post_id WHERE r.status = ? ORDER BY r.id DESC LIMIT 20 OFFSET ?', chosen, (page - 1) * 20);
+  const head = `<div class="filters"><nav class="tabs" aria-label="${t('Stan')}">${Object.entries(NAMES).map(([key, label]) => `<a href="?status=${key}"${key === chosen ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav></div>`;
+  if (!rows.length) return `${head}<div class="panel empty">${t('Nic tu nie ma.')}</div>`;
+  return `${head}${rows.map((row) => { const photos = (JSON.parse(row.photos) as string[]).filter((name) => readPhoto(name)); return `<form method="post" class="panel fields"><input type="hidden" name="id" value="${row.id}"><div><strong>${'★'.repeat(Number(row.rating))}${'☆'.repeat(5 - Number(row.rating))}</strong> <a href="/admin/content/product/${row.post_id}">${escapeHtml(row.title)}</a><br><small>${escapeHtml(row.author)}, ${when(row.created_at)}${row.verified ? `, ${t('kupione, zamówienie {number}', { number: row.order_id ?? '-' })}` : `, ${escapeHtml(row.email)}`}</small></div><p>${escapeHtml(row.text).replace(/\n/g, '<br>')}</p>${photos.length ? `<div class="inline">${photos.map((name) => `<a href="/pressa/shop/photo?name=${name}" target="_blank"><img src="/pressa/shop/photo?name=${name}" alt="" width="120" height="120" style="object-fit:cover;border-radius:6px"></a>`).join('')}</div>` : ''}<div><label class="label" for="reply_${row.id}">${t('Odpowiedź sklepu')}</label><textarea id="reply_${row.id}" name="reply" rows="2" maxlength="3000">${escapeHtml(row.reply)}</textarea></div><div class="inline"><button name="status" value="approved" class="primary">${chosen === 'approved' ? t('Zapisz') : t('Opublikuj')}</button>${chosen === 'rejected' ? '' : `<button name="status" value="rejected">${t('Odrzuć')}</button>`}<button form="remove_${row.id}" class="danger">${t('Usuń')}</button></div><input type="hidden" name="_action" value="set"></form><form method="post" id="remove_${row.id}" data-confirm-text="${t('Usunąć tę opinię na zawsze?')}"><input type="hidden" name="id" value="${row.id}"><input type="hidden" name="_action" value="remove"></form>`; }).join('')}${pager(page, Math.ceil(total / 20), (to) => `?status=${chosen}&amp;page=${to}`)}`;
+}
 async function caseList(params: URLSearchParams): Promise<string> {
   const chosen = params.get('status') ?? 'open';
   const page = Math.max(1, Number(params.get('page')) || 1);
