@@ -123,6 +123,8 @@
   .ed-left { left: 0; }
   .ed-name, .ed-top .hide-small { display: none; }
   .ed-actions { margin-left: auto; }
+  .ed-people { position: fixed; inset: 56px 0 auto; z-index: 20; padding: 6px 16px; background: var(--warn-soft); white-space: normal; }
+  .ed-people:empty { display: none; }
   .ed-home { width: 44px; margin-right: 2px; }
   .ed-bar { overflow-x: auto; }
   .canvas { padding-top: 66px; }

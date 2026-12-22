@@ -46,7 +46,7 @@ const Entry: GraphQLObjectType = new GraphQLObjectType({
   name: 'Entry',
   fields: () => ({
     id: count, type: name, title: name, slug: name,
-    status: { type: required(Status) }, language: base('language', required(GraphQLString)), protected: base('protected', required(GraphQLBoolean)), parent: base('parent', GraphQLInt), published_at: text, updated_at: text,
+    status: { type: required(Status) }, language: base('language', required(GraphQLString)), protected: base('protected', required(GraphQLBoolean)), parent: base('parent', GraphQLInt), published_at: text, updated_at: text, version: { type: required(GraphQLInt), description: 'Raised by every save.' },
     url: part('url', required(GraphQLString)), excerpt: part('excerpt', GraphQLString), author: part('author', Author), image: part('image', Media), fields: part('fields', Json, 'Custom fields.'),
     content: part('content', GraphQLString, 'Finished HTML; null for a protected entry.'), source: part('source', GraphQLString, 'Editable HTML, for accounts that may edit the entry.'),
     terms: { type: list(Term), args: { taxonomy: text }, resolve: async (post: Post, args: { taxonomy?: string }, access: Access) => { charge(access, 1); return Object.entries(await entryParts(access, post).terms()).filter(([key]) => !args.taxonomy || key === args.taxonomy).flatMap(([, items]) => items); } },
@@ -72,6 +72,7 @@ const EntryInput = new GraphQLInputObjectType({
   name: 'EntryInput',
   fields: {
     title: text, slug: text, content: text, excerpt: text, status: { type: Status }, password: text, template: text, language: text, translates: integer, image: integer, parent: integer, author: integer, published_at: text,
+    version: { type: GraphQLInt, description: 'Version the change started from. A newer one stored in the meantime refuses the change.' },
     comments_open: { type: GraphQLBoolean }, terms: { type: Json, description: 'Numbers of terms by taxonomy: {category: [1, 2]}.' }, fields: { type: Json },
   },
 });

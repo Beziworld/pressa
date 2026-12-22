@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -119,6 +119,15 @@ export function schema(dialect: Dialect): Step[][] {
       index('term_links_term', 'term_links', 'term_id, post_id'),
       index('comments_post', 'comments', 'post_id, status'),
       index('post_meta_name', 'post_meta', 'name'),
+    ],
+    [
+      // Every save raises the number, so a save that started from an older one is noticed.
+      `ALTER TABLE {posts} ADD COLUMN version ${ref} NOT NULL DEFAULT 1`,
+      `ALTER TABLE {posts} ADD COLUMN editor_id ${ref} NULL`,
+      `ALTER TABLE {revisions} ADD COLUMN version ${ref} NOT NULL DEFAULT 0`,
+      `ALTER TABLE {revisions} ADD COLUMN settings ${long} NULL`,
+      table('drafts', [`id ${id}`, `user_id ${ref} NOT NULL`, `place ${mysql ? 'VARCHAR(100)' : 'TEXT'} NOT NULL`, `post_id ${ref} NULL`, `version ${ref} NOT NULL DEFAULT 0`, `data ${long} NOT NULL`, `updated_at ${date} NOT NULL`, 'UNIQUE (user_id, place)', foreign('user_id', 'users', 'CASCADE'), foreign('post_id', 'posts', 'CASCADE')]),
+      table('presence', [`post_id ${ref} NOT NULL`, `user_id ${ref} NOT NULL`, `seen_at ${date} NOT NULL`, `changed_at ${date} NULL`, 'PRIMARY KEY (post_id, user_id)', foreign('post_id', 'posts', 'CASCADE'), foreign('user_id', 'users', 'CASCADE')]),
     ],
   ];
 }
