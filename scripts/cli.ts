@@ -130,6 +130,16 @@ const commands: Record<string, Command> = {
     usage: 'schedule:list', about: 'Wypisuje zadania z harmonogramem i następnym uruchomieniem.',
     run: async (_, flags) => { for (const task of await callSchedule('list', flags)) console.log(`${task.expression.padEnd(16)} ${task.name.padEnd(24)} ${task.next?.slice(0, 16).replace('T', ' ') ?? '-'} UTC  ${task.label}`); },
   },
+  safe: {
+    usage: 'safe <on|off>', about: 'Włącza albo wyłącza tryb awaryjny: Pressę bez wtyczek i z prostym motywem.',
+    run: async ([state]) => {
+      if (state !== 'on' && state !== 'off') throw new Problem('Podaj on albo off.');
+      await connected();
+      const { setOption } = await import('../src/core/options.ts');
+      await setOption('safe_mode', state === 'on');
+      console.log(state === 'on' ? 'Tryb awaryjny jest włączony. Wyłączysz go w panelu, w Narzędziach, albo poleceniem safe off.' : 'Tryb awaryjny jest wyłączony.');
+    },
+  },
   'user:password': {
     usage: 'user:password <login> [--password]', about: 'Ustawia nowe hasło i wylogowuje konto ze wszystkich urządzeń. Bez --password wylosuje hasło.',
     run: async ([login], flags) => {

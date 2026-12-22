@@ -244,8 +244,20 @@ function start(&$config)
         if ($error !== null && is_file(HOME . '/updated') && is_dir(HOME . '/previous')) {
             @rename(HOME . '/app', HOME . '/failed-' . time());
             @rename(HOME . '/previous', HOME . '/app');
+            // The nightly task leaves a version alone when it did not start here.
+            @copy(HOME . '/version.json', HOME . '/refused.json');
+            // The files that start the application have to match it.
+            foreach (['server.mjs', 'node.json', 'version.json'] as $name) {
+                if (is_file(HOME . '/app/launcher/' . $name)) {
+                    @copy(HOME . '/app/launcher/' . $name, HOME . '/' . $name);
+                }
+            }
             @unlink(HOME . '/updated');
             $error = launch($config);
+        }
+        if ($error === null) {
+            // The version has proved itself, so a slow start in the future does not bring back the previous one.
+            @unlink(HOME . '/updated');
         }
         if ($error !== null) {
             stop_with(say('Pressa nie uruchomiła się', 'Pressa did not start'), say('Szczegóły są w pliku pressa.log w katalogu danych. Odśwież stronę, aby spróbować ponownie.', 'The details are in the file pressa.log in the data folder. Refresh the page to try again.'));

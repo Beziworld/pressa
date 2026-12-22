@@ -37,6 +37,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A quick backup of the database and the files at stake is made before an import, before restoring a whole backup and before deleting five or more things for good at once.
 - A single entry or file can be brought back from a backup, also from one kept outside of the server, while the rest of the site stays as it is.
 - A message about a sign-in from a device not seen before, a list of IP addresses allowed to open the panel, and refusal of passwords that are easy to guess. Checking new passwords against known leaks can be switched on.
+- Safe mode runs the site without plugins and with the plain theme, so a broken site can be repaired. You reach it from Tools, from /admin/login?safe=1 or from the command line.
+- You can go back to the version from before an update with one button, and fixes install themselves only on the days and at the hour you choose.
 - The place where a photo was taken is removed from new files, without touching the picture.
 - The Backups plugin is on in new installations. The new command `backup:check` tests any copy.
 
@@ -73,6 +75,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Przed importem, przywróceniem całej kopii i trwałym usunięciem co najmniej pięciu rzeczy naraz powstaje szybka kopia bazy i zagrożonych plików.
 - Z kopii, także tej poza serwerem, da się przywrócić jedną treść albo plik, a reszta witryny zostaje bez zmian.
 - Wiadomość o logowaniu z nieznanego urządzenia, lista adresów IP wpuszczanych do panelu i odrzucanie haseł łatwych do odgadnięcia. Sprawdzanie nowych haseł w bazie wycieków można włączyć.
+- Tryb awaryjny uruchamia witrynę bez wtyczek i z prostym motywem, żeby można było ją naprawić. Włączysz go w Narzędziach, pod adresem /admin/login?safe=1 albo z wiersza poleceń.
+- Jednym przyciskiem wrócisz do wersji sprzed aktualizacji, a poprawki instalują się same tylko w wybrane dni i o wybranej godzinie.
 - Z nowych zdjęć znika miejsce ich wykonania, a sam obraz pozostaje nietknięty.
 - W nowych instalacjach wtyczka Kopie zapasowe działa od początku. Nowe polecenie `backup:check` sprawdza dowolną kopię.
 
@@ -109,6 +113,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Vor einem Import, vor dem Wiederherstellen einer ganzen Sicherung und vor dem endgültigen Löschen von fünf oder mehr Dingen auf einmal entsteht eine schnelle Sicherung der Datenbank und der betroffenen Dateien.
 - Aus einer Sicherung, auch außerhalb des Servers, lässt sich ein einzelner Inhalt oder eine Datei zurückholen, und der Rest der Website bleibt, wie er ist.
 - Eine Nachricht über die Anmeldung von einem unbekannten Gerät, eine Liste der IP-Adressen mit Zugang zum Panel und die Ablehnung leicht zu erratender Passwörter. Die Prüfung neuer Passwörter gegen bekannte Datenlecks lässt sich einschalten.
+- Der abgesicherte Modus startet die Website ohne Plugins und mit dem einfachen Theme, damit sie repariert werden kann. Du erreichst ihn über Werkzeuge, unter /admin/login?safe=1 oder über die Befehlszeile.
+- Mit einem Knopf kehrst du zur Version vor dem Update zurück, und Korrekturen installieren sich nur an den Tagen und zu der Stunde, die du wählst.
 - Aus neuen Fotos verschwindet der Aufnahmeort, das Bild selbst bleibt unverändert.
 - Das Plugin für Sicherungen ist in neuen Installationen eingeschaltet. Der neue Befehl `backup:check` prüft jede Kopie.
 

@@ -20,5 +20,7 @@ it('makes, checks and restores a backup and changes a password', async () => {
   expect(await pressa(dir, 'backup:check', file)).toContain('konta: 1');
   await pressa(dir, 'user:password', 'boss', '--password', 'niebieski-rower-4');
   await pressa(dir, 'restore', file, '--yes');
+  await pressa(dir, 'safe', 'on');
+  await pressa(dir, 'safe', 'off');
   await expect(pressa(dir, 'user:password', 'boss', '--password', 'Password123')).rejects.toThrow('łatwe');
 }, 60_000);

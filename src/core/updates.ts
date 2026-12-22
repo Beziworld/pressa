@@ -1,10 +1,11 @@
 import { createPublicKey, verify } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
 import packed from '../../package.json' with { type: 'json' };
 import { createBackup, tarEntries } from './archive.ts';
+import { schemaVersion } from './db.ts';
 import { doAction } from './hooks.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
@@ -121,14 +122,7 @@ export async function installUpdate(version?: string): Promise<string> {
   if (fix && release !== fix) throw new Error('Najpierw zainstaluj najnowszą poprawkę obecnej wersji.');
   if (!canInstall()) throw new Error(isPackage() ? 'Na Windows zatrzymaj Pressę i rozpakuj nową paczkę na obecne pliki.' : 'Ta instalacja aktualizuje się przez git.');
   if (!release.archive || !release.signature) throw new Error('Wydanie nie zawiera paczki do aktualizacji.');
-  const lock = path.join(home(), 'updating');
-  rmSync(path.join(home(), 'next'), { recursive: true, force: true });
-  try {
-    mkdirSync(lock);
-  } catch {
-    throw new Error('Aktualizacja już trwa.');
-  }
-  try {
+  return alone(async () => {
     const [archive, signature] = await Promise.all([fetchFile(release.archive, LIMIT), fetchFile(release.signature, 1024)]);
     if (!isAuthentic(archive, signature.toString())) throw new Error('Podpis paczki jest nieprawidłowy. Nic nie zmieniono.');
     const files = [...tarEntries(await promisify(gunzip)(archive, { maxOutputLength: LIMIT * 4 }))].filter((entry) => !entry.name.endsWith('/'));
@@ -142,39 +136,122 @@ export async function installUpdate(version?: string): Promise<string> {
       mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, data);
     }
-    swap(next);
+    await swap(next);
+    await setOption('update_skipped', '');
+    await doAction('update.installed', release.version, VERSION);
+    restart();
+    return release.version;
+  });
+}
+/** One change of files at a time. */
+async function alone<T>(work: () => Promise<T>): Promise<T> {
+  const lock = path.join(home(), 'updating');
+  try {
+    mkdirSync(lock);
+  } catch {
+    throw new Error('Aktualizacja już trwa.');
+  }
+  try {
+    rmSync(path.join(home(), 'next'), { recursive: true, force: true });
+    return await work();
   } finally {
     rmSync(lock, { recursive: true, force: true });
     rmSync(path.join(home(), 'next'), { recursive: true, force: true });
   }
-  await doAction('update.installed', release.version, VERSION);
-  // The answer to this request leaves first; the next one starts the new version.
-  setTimeout(() => process.kill(process.pid, 'SIGTERM'), 500).unref();
-  return release.version;
 }
-function swap(next: string): void {
-  const from = path.join(next, 'pressa-app');
-  const at = (name: string): string => path.join(home(), name);
-  rmSync(at('previous'), { recursive: true, force: true });
-  writeFileSync(at('updated'), VERSION);
-  renameSync(at('app'), at('previous'));
+/** Files that start the application; they belong to a version as much as the application itself. The .htaccess and config.php of the owner do not. */
+const LAUNCHER = ['server.mjs', 'node.json', 'version.json'];
+/** What the version that steps aside needs to come back. `schema` is the database it knows. */
+interface Kept { version: string; schema: number }
+/** Puts `app` in place of the running one, which stays next to it as `previous` with everything that starts it. */
+export function exchange(root: string, app: string, files: string, page: string, kept: Kept): void {
+  const at = (...name: string[]): string => path.join(root, ...name);
+  for (const name of readdirSync(root)) if (name.startsWith('aside-')) try { rmSync(at(name), { recursive: true, force: true }); } catch { /* the next change tries again */ }
+  const aside = at(`aside-${Date.now()}`);
+  const launcher = path.join(at('app'), 'launcher');
+  mkdirSync(launcher, { recursive: true });
+  for (const name of LAUNCHER) if (existsSync(at(name))) copyFileSync(at(name), path.join(launcher, name));
+  if (existsSync(at('..', 'index.php'))) copyFileSync(at('..', 'index.php'), path.join(launcher, 'index.php'));
+  writeFileSync(path.join(launcher, 'kept.json'), JSON.stringify(kept));
+  writeFileSync(at('updated'), kept.version);
+  move(at('app'), aside);
   try {
-    renameSync(path.join(from, 'app'), at('app'));
+    move(app, at('app'));
   } catch (error) {
-    renameSync(at('previous'), at('app'));
+    move(aside, at('app'));
+    rmSync(at('updated'), { force: true });
     throw error;
   }
-  // The owner's .htaccess and config.php stay as they are.
-  for (const name of ['server.mjs', 'node.json', 'version.json']) copyFileSync(path.join(from, name), at(name));
-  copyFileSync(path.join(next, 'index.php'), path.join(home(), '..', 'index.php'));
+  // The place of the files may have been inside of the folder that has just moved.
+  const from = files.startsWith(app) ? at('app') + files.slice(app.length) : files;
+  for (const name of LAUNCHER) if (existsSync(path.join(from, name))) copyFileSync(path.join(from, name), at(name));
+  const start = page.startsWith(app) ? at('app') + page.slice(app.length) : page;
+  if (existsSync(start)) copyFileSync(start, at('..', 'index.php'));
+  // From here the other version is whole, and only the way back is still being made.
+  rmSync(at('previous'), { recursive: true, force: true });
+  move(aside, at('previous'));
 }
+/** Another program, such as a virus scanner, may hold a folder for a moment. */
+function move(from: string, to: string): void {
+  for (let turn = 1; ; turn++) {
+    try { return renameSync(from, to); } catch (error) {
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes((error as { code?: string }).code ?? '') || !existsSync(from) || existsSync(to)) throw error;
+      // Held for longer, a folder can still be copied; what is left of it goes with the next change.
+      if (turn > 5) {
+        // Half of a copy must not stand in the way of the folder that comes back.
+        try { cpSync(from, to, { recursive: true }); } catch (fault) { rmSync(to, { recursive: true, force: true }); throw fault; }
+        try { rmSync(from, { recursive: true, force: true }); } catch { /* still held */ }
+        return;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * turn);
+    }
+  }
+}
+const swap = async (next: string): Promise<void> => exchange(home(), path.join(next, 'pressa-app', 'app'), path.join(next, 'pressa-app'), path.join(next, 'index.php'), { version: VERSION, schema: await schemaVersion() });
+
+/** The version that can be brought back, and why it cannot when that is so. */
+export async function previousVersion(): Promise<{ version: string; problem: string } | null> {
+  try {
+    const kept = JSON.parse(readFileSync(path.join(home(), 'previous', 'launcher', 'kept.json'), 'utf8')) as Kept;
+    if (!isPackage() || !parseVersion(kept.version)) return null;
+    // An older version would not understand a database that has moved on.
+    return { version: kept.version, problem: kept.schema !== (await schemaVersion()) ? t('Od tamtej wersji zmieniła się budowa bazy. Wróć przez przywrócenie kopii sprzed aktualizacji.') : canInstall() ? '' : t('Na Windows zatrzymaj Pressę i rozpakuj starszą paczkę na obecne pliki.') };
+  } catch { return null; }
+}
+/** Goes back to the version from before the last update. The present one stays aside, so this can be undone in the same way. */
+export async function goBack(): Promise<string> {
+  const previous = await previousVersion();
+  if (!previous) throw new Error('Nie ma wersji, do której można wrócić.');
+  if (previous.problem) throw new Error(previous.problem);
+  return alone(async () => {
+    await createBackup();
+    const folder = path.join(home(), 'previous');
+    exchange(home(), folder, path.join(folder, 'launcher'), path.join(folder, 'launcher', 'index.php'), { version: VERSION, schema: await schemaVersion() });
+    // The nightly task must not bring back what the owner has just left.
+    await setOption('update_skipped', VERSION);
+    await doAction('update.installed', previous.version, VERSION);
+    restart();
+    return previous.version;
+  });
+}
+/** The answer to this request leaves first; the next one starts the other version. */
+const restart = (): void => void setTimeout(() => process.kill(process.pid, 'SIGTERM'), 500).unref();
+/** Days on which fixes may install themselves; Monday is 1 and Sunday 0. */
+export const isUpdateDay = (date = new Date()): boolean => option('update_days').includes(String(new Date(date.toLocaleString('en-US', { timeZone: option('timezone') })).getDay()));
+
+/** The version that did not start on this server, so the launcher brought back the one before it. */
+function refusedVersion(): string {
+  try { return String(JSON.parse(readFileSync(path.join(home(), 'refused.json'), 'utf8')).version); } catch { return ''; }
+}
+/** Whether a fix may install itself now: not one the owner has left, nor one that did not start here. */
+export const installsItself = (version: string, date = new Date()): boolean => version !== option('update_skipped') && version !== refusedVersion() && isUpdateDay(date);
 
 /** Daily task: checks for releases, installs fixes when the owner agreed to it, and announces everything else once. */
 export async function dailyUpdate(): Promise<string> {
   const state = await checkUpdates();
   if (state.error) throw new Error(state.error);
   const { fix, next } = updateOffers();
-  if (fix && option('auto_update') && !isTestVersion(fix.version) && canInstall()) return installUpdate(fix.version);
+  if (fix && option('auto_update') && !isTestVersion(fix.version) && canInstall() && installsItself(fix.version)) return installUpdate(fix.version);
   const release = availableUpdate();
   if (!release) return VERSION;
   if (option('update_announced', '') !== release.version && option('admin_email')) {

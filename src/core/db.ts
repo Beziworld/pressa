@@ -319,6 +319,8 @@ export const all = async <T = Row>(sql: string, ...params: Param[]): Promise<T[]
 export const get = async <T = Row>(sql: string, ...params: Param[]): Promise<T | undefined> => (await all<T>(sql, ...params))[0];
 export const run = async (sql: string, ...params: Param[]): Promise<Result> => { const connection = await driver(); return connection.run(named(sql), params); };
 export const count = async (sql: string, ...params: Param[]): Promise<number> => Number(Object.values((await get(sql, ...params)) ?? { n: 0 })[0]);
+/** How many steps of its structure the database has been through. */
+export const schemaVersion = (): Promise<number> => count('SELECT COALESCE(MAX(version), 0) AS version FROM {schema_version}');
 /** Runs the work atomically; nested calls join the outer transaction. */
 export const transaction = async <T>(work: () => Promise<T>): Promise<T> => (await driver()).transaction(work);
 
