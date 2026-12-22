@@ -51,6 +51,13 @@ describe('writing together', () => {
     await Promise.all([a.sync(), b.sync()]);
     expect([a.text, b.text]).toEqual(['start', 'start']);
   });
+  it('opens for many people at once, again and again', async () => {
+    for (let round = 0; round < 12; round++) {
+      const entry = await savePost({ type: 'post', title: `R${round}`, content: '<p>x</p>' }, undefined, anna.id);
+      const answers = await Promise.all(Array.from({ length: 6 }, (_, index) => exchange(index % 2 ? jan : anna, entry.id, { client: String(index + 1) })));
+      expect(new Set(answers.map((answer) => answer.epoch)).size).toBe(1);
+    }
+  });
   it('keeps the words of both inside of one sentence', async () => {
     const [a, b] = [new Browser(anna), new Browser(jan)];
     await a.open(); await b.open();

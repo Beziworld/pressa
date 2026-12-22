@@ -34,23 +34,25 @@ async function restart(post: Post, epoch: number): Promise<void> {
 /** A document nobody has had open for this long starts again from the saved text, so its history does not grow for ever. */
 const IDLE = 600;
 /** Brings the document in line with the entry; unsaved words written together are never thrown away here. */
-async function ready(id: number, joining: boolean): Promise<{ post: Post; doc: Row }> {
+async function open(id: number, joining: boolean): Promise<{ post: Post; doc: Row }> {
+  // Added before the transaction: two of them looking for a row that is not there yet would wait for each other for ever.
+  if (!(await get('SELECT 1 AS found FROM {live_docs} WHERE post_id = ?', id))) {
+    const post = await findPost(id);
+    if (!post) throw new Error('Nie ma takiej treści.');
+    await run('INSERT INTO {live_docs} (post_id, epoch, version, build) VALUES (?, ?, ?, ?)', id, Math.floor(Date.now() / 1000), post.version, BUILD).catch(async (error) => { if (!(await get('SELECT 1 AS found FROM {live_docs} WHERE post_id = ?', id))) throw error; });
+  }
   return transaction(async () => {
     // The change of nothing keeps the row, so others wait until this is settled.
     await run('UPDATE {live_docs} SET seq = seq WHERE post_id = ?', id);
     const post = await findPost(id);
     if (!post) throw new Error('Nie ma takiej treści.');
     const doc = await row(post);
-    if (!doc) await run('INSERT INTO {live_docs} (post_id, epoch, version, build) VALUES (?, ?, ?, ?)', post.id, Math.floor(Date.now() / 1000), post.version, BUILD);
-    else if (doc.seq <= doc.saved_seq && (doc.version !== post.version || doc.build !== BUILD || (joining && doc.seq > 1 && !(await get('SELECT 1 AS found FROM {live_people} WHERE post_id = ? AND seen_at > ?', id, new Date(Date.now() - IDLE * 1000).toISOString()))))) await restart(post, doc.epoch + 1);
+    if (!doc) throw new Error('Nie ma takiej treści.');
+    if (doc.seq <= doc.saved_seq && (doc.version !== post.version || doc.build !== BUILD || (joining && doc.seq > 1 && !(await get('SELECT 1 AS found FROM {live_people} WHERE post_id = ? AND seen_at > ?', id, new Date(Date.now() - IDLE * 1000).toISOString()))))) await restart(post, doc.epoch + 1);
     // A newer editor knows everything an older one could write; browsers with the older one are told to load the page again.
     else if (doc.build !== BUILD) await run('UPDATE {live_docs} SET build = ? WHERE post_id = ?', BUILD, post.id);
     return { post, doc: (await row(post))! };
   });
-}
-async function open(id: number, joining: boolean): Promise<{ post: Post; doc: Row }> {
-  // Two people may open an entry at the same moment, and only one of them can add the row.
-  try { return await ready(id, joining); } catch (error) { if (await get('SELECT 1 AS found FROM {live_docs} WHERE post_id = ?', id)) return ready(id, joining); throw error; }
 }
 async function describe(post: Post, doc: Row): Promise<LiveState> {
   const last = doc.seq > doc.saved_seq ? await get('SELECT l.created_at, u.name FROM {live_updates} l LEFT JOIN {users} u ON u.id = l.user_id WHERE l.post_id = ? ORDER BY l.seq DESC LIMIT 1', post.id) : null;
