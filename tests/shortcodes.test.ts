@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { network } from '../plugins/limit-login/plugin.ts';
-import { publicAddress } from '../plugins/import-wordpress/import.ts';
+import { publicAddress } from '../src/core/outside.ts';
 import { addShortcode, doShortcodes, removeShortcodes } from '../src/core/shortcodes.ts';
 import { cleanHtml } from '../src/core/util.ts';
 

@@ -2,6 +2,7 @@ import { doAction } from './hooks.ts';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { all, count, get, insert, now, run, transaction, update } from './db.ts';
+import { oldHash, settingOf } from './old-passwords.ts';
 import { holds, roles, type Capability } from './roles.ts';
 import { knownOf, passwordFault } from './passwords.ts';
 import { slugify } from './util.ts';
@@ -17,10 +18,19 @@ export async function hashPassword(password: string): Promise<string> {
   return `scrypt$${salt.toString('hex')}$${(await derive(password, salt, 64)).toString('hex')}`;
 }
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  if (stored.startsWith('old$')) { const [, setting, ...rest] = stored.split('$'); return verifyPassword(await oldHash(password, Buffer.from(setting, 'base64url').toString()), rest.join('$')); }
   const [, salt = '00', hash = ''] = stored.split('$');
   const actual = await derive(password, Buffer.from(salt, 'hex'), 64);
   const expected = Buffer.from(hash, 'hex');
   return expected.length === actual.length && timingSafeEqual(actual, expected);
+}
+
+/** Takes over a password known only by its hash from another system. False when the kind of the hash is not known. */
+export async function adoptPassword(userId: number, hash: string): Promise<boolean> {
+  const setting = settingOf(hash);
+  if (!setting) return false;
+  await run('UPDATE {users} SET password = ? WHERE id = ?', `old$${Buffer.from(setting).toString('base64url')}$${await hashPassword(hash)}`, userId);
+  return true;
 }
 
 const FIELDS = 'id, login, email, name, slug, role, bio, avatar_id, language, created_at, (SELECT COUNT(*) FROM {two_factor} WHERE user_id = {users}.id AND confirmed = 1) AS two_factor';
@@ -75,6 +85,8 @@ const DUMMY = `scrypt$${'00'.repeat(16)}$${'00'.repeat(64)}`;
 export async function authenticate(login: string, password: string): Promise<User | null> {
   const row = await get('SELECT id, password FROM {users} WHERE login = ? OR email = ?', login, login);
   const valid = await verifyPassword(password, row?.password ?? DUMMY);
+  // A password brought from another system gets an ordinary hash as soon as it is known.
+  if (row && valid && row.password.startsWith('old$')) await run('UPDATE {users} SET password = ? WHERE id = ? AND password = ?', await hashPassword(password), row.id, row.password);
   return row && valid ? (await findUser(row.id))! : null;
 }
 export interface Device { agent: string; address: string }

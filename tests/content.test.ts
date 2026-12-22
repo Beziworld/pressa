@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { importFile, publicAddress } from '../plugins/import-wordpress/import.ts';
+import { importFile } from '../plugins/import-wordpress/import.ts';
+import { publicAddress } from '../src/core/outside.ts';
 import { convert } from '../plugins/import-wordpress/convert.ts';
 import { createBackup, readBackup, removeBackup, restoreBackup, tarEntries, tarFile } from '../src/core/archive.ts';
 import { count, get, run } from '../src/core/db.ts';
