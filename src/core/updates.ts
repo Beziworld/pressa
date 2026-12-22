@@ -1,9 +1,9 @@
 import { createPublicKey, verify } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
-import { version } from '../../package.json';
+import packed from '../../package.json' with { type: 'json' };
 import { createBackup, tarEntries } from './archive.ts';
 import { schemaVersion } from './db.ts';
 import { doAction } from './hooks.ts';
@@ -14,7 +14,7 @@ import { escapeHtml } from './util.ts';
 import { t } from './i18n.ts';
 
 export const REPOSITORY = 'Beziworld/pressa';
-export const VERSION: string = version;
+export const VERSION: string = packed.version;
 /** Releases are signed; a package signed with another key is never installed. */
 const KEY = createPublicKey({ key: Buffer.from('MCowBQYDK2VwAyEAevNHy97ie3IiTj+mUY7FouXJMENI4FppgXSLPtVM7MM=', 'base64'), format: 'der', type: 'spki' });
 const LIMIT = 200 * 1048576;
@@ -166,6 +166,7 @@ interface Kept { version: string; schema: number }
 /** Puts `app` in place of the running one, which stays next to it as `previous` with everything that starts it. */
 export function exchange(root: string, app: string, files: string, page: string, kept: Kept): void {
   const at = (...name: string[]): string => path.join(root, ...name);
+  for (const name of readdirSync(root)) if (name.startsWith('aside-')) try { rmSync(at(name), { recursive: true, force: true }); } catch { /* the next change tries again */ }
   const aside = at(`aside-${Date.now()}`);
   const launcher = path.join(at('app'), 'launcher');
   mkdirSync(launcher, { recursive: true });
@@ -194,7 +195,9 @@ export function exchange(root: string, app: string, files: string, page: string,
 function move(from: string, to: string): void {
   for (let turn = 1; ; turn++) {
     try { return renameSync(from, to); } catch (error) {
-      if (turn > 10 || !['EPERM', 'EBUSY', 'EACCES'].includes((error as { code?: string }).code ?? '')) throw error;
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes((error as { code?: string }).code ?? '') || !existsSync(from) || existsSync(to)) throw error;
+      // Held for longer, a folder can still be copied; what is left of it goes with the next change.
+      if (turn > 5) { cpSync(from, to, { recursive: true }); try { rmSync(from, { recursive: true, force: true }); } catch { /* still held */ } return; }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * turn);
     }
   }
