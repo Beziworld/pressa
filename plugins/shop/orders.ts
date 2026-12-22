@@ -16,10 +16,10 @@ import { movePoints } from './loyalty';
 import { money, taxes, type Line } from './money';
 import { giveVoucherBack, spend } from './vouchers';
 
-export type OrderStatus = 'new' | 'paid' | 'packing' | 'sent' | 'done' | 'cancelled' | 'refunded';
-export const ORDER_STATUS: Record<OrderStatus, string> = labels({ new: 'Czeka na płatność', paid: 'Do realizacji', packing: 'Pakowane', sent: 'Wysłane', done: 'Zakończone', cancelled: 'Anulowane', refunded: 'Zwrócone' });
+export type OrderStatus = 'held' | 'new' | 'paid' | 'packing' | 'sent' | 'done' | 'cancelled' | 'refunded';
+export const ORDER_STATUS: Record<OrderStatus, string> = labels({ held: 'Czeka na zgodę w firmie', new: 'Czeka na płatność', paid: 'Do realizacji', packing: 'Pakowane', sent: 'Wysłane', done: 'Zakończone', cancelled: 'Anulowane', refunded: 'Zwrócone' });
 /** What may follow each state. Goods come back to stock only on the way to `cancelled`. */
-export const NEXT: Record<OrderStatus, OrderStatus[]> = { new: ['paid', 'cancelled'], paid: ['packing', 'sent', 'done', 'cancelled', 'refunded'], packing: ['paid', 'sent', 'done', 'cancelled', 'refunded'], sent: ['done', 'refunded'], done: ['refunded'], cancelled: [], refunded: [] };
+export const NEXT: Record<OrderStatus, OrderStatus[]> = { held: ['new', 'paid', 'cancelled'], new: ['paid', 'cancelled'], paid: ['packing', 'sent', 'done', 'cancelled', 'refunded'], packing: ['paid', 'sent', 'done', 'cancelled', 'refunded'], sent: ['done', 'refunded'], done: ['refunded'], cancelled: [], refunded: [] };
 export interface Address { name: string; street: string; postcode: string; city: string; country: string }
 export interface OrderData {
   address: Address; delivery?: Address; phone: string; company: string; nip: string; note: string; language: string;
@@ -38,7 +38,7 @@ export interface OrderData {
   expected?: { from: string; to: string };
 }
 export interface Order {
-  id: number; number: string; status: OrderStatus; email: string; user_id: number | null; currency: string; items_total: number; shipping_total: number; discount_total: number; code: string | null; total: number; /** Paid with a gift card, and points spent. */ voucher_id: number | null; voucher_total: number; points_used: number;
+  id: number; number: string; status: OrderStatus; email: string; user_id: number | null; currency: string; items_total: number; shipping_total: number; discount_total: number; code: string | null; total: number; /** Paid with a gift card, and points spent. */ voucher_id: number | null; voucher_total: number; points_used: number; firm_id: number | null;
   payment: string; shipping: string; data: OrderData; paid_at: string | null; expires_at: string | null; created_at: string; updated_at: string;
 }
 export interface OrderLine { id: number; order_id: number; item_id: number | null; post_id: number | null; name: string; sku: string; quantity: number; price: number; total: number; discount: number; rate: string; counted: number; parts: string | null; custom: string | null }
@@ -87,7 +87,7 @@ export async function paymentsFor(settings: Record<string, any>, shipping: Shipp
   return applyFilters('shop:payments', list, settings) as Promise<Payment[]>;
 }
 
-export interface Placing { key: string; email: string; userId: number | null; visitor: string; lines: FullLine[]; shipping: Shipping | null; payment: Payment; data: OrderData; currency: string; /** Code of a promotion to be used up. */ code?: string; limit?: number; voucher?: { id: number; balance: number } | null; points?: number }
+export interface Placing { key: string; email: string; userId: number | null; visitor: string; lines: FullLine[]; shipping: Shipping | null; payment: Payment; data: OrderData; currency: string; /** Code of a promotion to be used up. */ code?: string; limit?: number; voucher?: { id: number; balance: number } | null; points?: number; firmId?: number | null; /** Somebody else in the firm has to agree first. */ held?: boolean; /** An offer of the shop that this order takes up. */ offerId?: number }
 /** Another attempt may succeed: the database could not put two sales at once in order. */
 const CROSSED = ['ER_LOCK_DEADLOCK', 'ER_CHECKREAD', 'ER_LOCK_WAIT_TIMEOUT', '40P01', '40001'];
 export async function patiently<T>(work: () => Promise<T>): Promise<T> {
@@ -132,12 +132,13 @@ export async function placeOrder(input: Placing): Promise<{ order: Order; token:
       if (short.length) throw new SoldOut(short.map((item) => wanted.get(item)!.name), short);
       if (input.code && !(await takeCode(input.code, input.limit ?? 0))) throw new CodeGone(t('Ten kod został już wykorzystany.'));
       const made = await insert('shop_orders', {
-        number: '', token: digest(token), place_key: key, status: input.payment.later || !due ? 'paid' : 'new', email: input.email, user_id: input.userId, currency: input.currency, items_total: items, shipping_total: shipping, discount_total: discount, code: input.code || null, total: items + shipping, voucher_id: card ? input.voucher!.id : null, voucher_total: card, points_used: input.points ?? 0,
-        payment: input.payment.id, shipping: input.shipping?.id ?? '', data: JSON.stringify(input.data), visitor: input.visitor, paid_at: due ? null : at, expires_at: input.payment.hold && due ? new Date(Date.now() + input.payment.hold * 6e4).toISOString() : null, created_at: at, updated_at: at,
+        number: '', token: digest(token), place_key: key, status: input.held ? 'held' : input.payment.later || !due ? 'paid' : 'new', firm_id: input.firmId ?? null, email: input.email, user_id: input.userId, currency: input.currency, items_total: items, shipping_total: shipping, discount_total: discount, code: input.code || null, total: items + shipping, voucher_id: card ? input.voucher!.id : null, voucher_total: card, points_used: input.points ?? 0,
+        payment: input.payment.id, shipping: input.shipping?.id ?? '', data: JSON.stringify(input.data), visitor: input.visitor, paid_at: due ? null : at, expires_at: input.held ? new Date(Date.now() + 7 * 864e5).toISOString() : input.payment.hold && due ? new Date(Date.now() + input.payment.hold * 6e4).toISOString() : null, created_at: at, updated_at: at,
       });
       await run('UPDATE {shop_orders} SET number = ? WHERE id = ?', `${at.slice(0, 4)}/${String(made).padStart(5, '0')}`, made);
       for (const line of input.lines) await insert('shop_lines', { order_id: made, item_id: line.item.id, post_id: line.post.id, name: nameOf(line).slice(0, 480), sku: line.item.sku, quantity: line.quantity, price: line.price.now, discount: line.discount ?? 0, total: line.total - (line.discount ?? 0), rate: line.item.rate, cost: line.item.cost ?? null, counted: Number(!line.parts && line.item.stock !== null), parts: line.parts ? JSON.stringify(line.parts) : null, custom: line.custom?.length ? JSON.stringify(line.custom) : null });
       if (card && !(await spend(input.voucher!.id, card, made))) throw new CodeGone(t('Na karcie jest już mniej pieniędzy. Sprawdź koszyk jeszcze raz.'));
+      if (input.offerId && !(await run("UPDATE {shop_offers} SET status = 'used' WHERE id = ? AND status = 'sent'", input.offerId)).changes) throw new CodeGone(t('Ta oferta jest już wykorzystana.'));
       if (input.points && (!input.userId || !(await movePoints(input.userId, -input.points, `spent:${made}`, made)))) throw new CodeGone(t('Masz już mniej punktów. Sprawdź koszyk jeszcze raz.'));
       for (const [item, { quantity }] of counted) await insert('shop_moves', { item_id: item, change_by: -quantity, after_stock: Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock), reason: 'sale', order_id: made, user_id: null, created_at: at });
       await insert('shop_events', { order_id: made, kind: 'status', text: 'Zamówienie złożone.', user_id: null, created_at: at });
@@ -165,7 +166,7 @@ export async function moveOrder(order: Order, status: OrderStatus, userId: numbe
   if (!NEXT[order.status].includes(status)) throw new Error('Tego stanu nie można teraz ustawić.');
   const at = now();
   const moved = await patiently(() => transaction(async () => {
-    const { changes } = await run('UPDATE {shop_orders} SET status = ?, updated_at = ?, expires_at = NULL, paid_at = COALESCE(paid_at, ?) WHERE id = ? AND status = ?', status, at, status === 'paid' || (status === 'done' && order.payment === 'cod') ? at : null, order.id, order.status);
+    const { changes } = await run('UPDATE {shop_orders} SET status = ?, updated_at = ?, expires_at = NULL, paid_at = COALESCE(paid_at, ?) WHERE id = ? AND status = ?', status, at, (status === 'paid' && (order.status === 'new' || (order.status === 'held' && !dueOf(order)))) || (status === 'done' && order.payment === 'cod') ? at : null, order.id, order.status);
     if (!changes) return false;
     if (status === 'cancelled') { await giveBack(order.id, userId, at); if (order.code) await giveCodeBack(order.code); }
     if (status === 'cancelled' || status === 'refunded') { if (order.voucher_total) await giveVoucherBack(order); if (order.points_used && order.user_id) await movePoints(order.user_id, order.points_used, `back:${order.id}`, order.id); }
@@ -188,7 +189,7 @@ async function giveBack(orderId: number, userId: number | null, at: string): Pro
 /** Lets go of pieces kept for orders nobody paid for in time. */
 export async function expireOrders(): Promise<number> {
   let done = 0;
-  for (const row of await all("SELECT * FROM {shop_orders} WHERE status = 'new' AND expires_at IS NOT NULL AND expires_at <= ? ORDER BY id LIMIT 200", now())) if (await moveOrder(hydrate(row), 'cancelled', null, 'late')) done++;
+  for (const row of await all("SELECT * FROM {shop_orders} WHERE status IN ('new', 'held') AND expires_at IS NOT NULL AND expires_at <= ? ORDER BY id LIMIT 200", now())) if (await moveOrder(hydrate(row), 'cancelled', null, 'late')) done++;
   return done;
 }
 export const recentOrders = (visitor: string, minutes: number): Promise<number> => count('SELECT COUNT(*) FROM {shop_orders} WHERE visitor = ? AND created_at >= ?', visitor, new Date(Date.now() - minutes * 6e4).toISOString());

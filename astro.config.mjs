@@ -15,6 +15,8 @@ export default defineConfig({
   security: { checkOrigin: false },
   devToolbar: { enabled: false },
   vite: {
+    // Compressed data that plugins carry inside of their code.
+    assetsInclude: ['**/*.gz'],
     // Styles point at fonts relative to themselves and scripts read the folder from the page, so a site works in a subfolder.
     experimental: {
       renderBuiltUrl: (file, { hostType, ssr }) => {

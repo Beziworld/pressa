@@ -99,6 +99,24 @@ if (checkout) {
     box.addEventListener('change', tell);
     email.addEventListener('change', () => { if (box.checked) tell(); });
   }
+  // Data of a firm and the name of a town are only suggested: what somebody has typed stays.
+  const field = (name: string): HTMLInputElement | null => checkout.querySelector<HTMLInputElement>(`[name=${name}]`);
+  const put = (name: string, value: string): void => { const input = field(name); if (input && value && !input.value.trim()) { input.value = value; input.dispatchEvent(new Event('change', { bubbles: true })); } };
+  field('nip')?.addEventListener('change', async () => {
+    const nip = field('nip')!.value.replace(/\D/g, '');
+    if (nip.length !== 10) return;
+    const firm = await fetch(`${base}/pressa/shop/nip?n=${nip}`).then((response) => (response.ok ? response.json() as Promise<Record<'name' | 'street' | 'postcode' | 'city', string> | null> : null)).catch(() => null);
+    if (firm) { put('company', firm.name); put('street', firm.street); put('postcode', firm.postcode); put('city', firm.city); }
+  });
+  for (const prefix of ['', 'to_']) field(`${prefix}postcode`)?.addEventListener('change', async () => {
+    const [code, city] = [field(`${prefix}postcode`)!.value, field(`${prefix}city`)!];
+    if (!/^\d{2}-?\d{3}$/.test(code.trim()) || (checkout.querySelector<HTMLInputElement>('[name=country]')?.value ?? 'PL') !== 'PL') return;
+    const towns = await fetch(`${base}/pressa/shop/town?code=${encodeURIComponent(code)}`).then((response) => response.json() as Promise<string[]>).catch(() => []);
+    if (towns.length === 1) put(`${prefix}city`, towns[0]);
+    let list = document.getElementById(`towns_${prefix}`) as HTMLDataListElement | null;
+    if (!list) { list = document.createElement('datalist'); list.id = `towns_${prefix}`; checkout.append(list); city.setAttribute('list', list.id); }
+    list.replaceChildren(...towns.map((town) => { const option = document.createElement('option'); option.value = town; return option; }));
+  });
   const postcode = (): string => (checkout.querySelector<HTMLInputElement>('[name=other]')?.checked && checkout.querySelector<HTMLInputElement>('[name=to_postcode]')?.value) || checkout.querySelector<HTMLInputElement>('[name=postcode]')?.value || '';
   checkout.querySelectorAll<HTMLElement>('[data-shop-point]').forEach((box) => pick(box, postcode));
   checkout.addEventListener('change', (event) => { settle(); if ((event.target as HTMLInputElement).name === 'postcode') checkout.querySelector('[data-shop-point]:not([hidden])')?.dispatchEvent(new Event('shop:open')); });

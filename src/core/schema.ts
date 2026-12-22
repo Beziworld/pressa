@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -273,6 +273,16 @@ export function schema(dialect: Dialect): Step[][] {
       index('shop_voucher_moves_order', 'shop_voucher_moves', 'order_id'),
       table('shop_loyalty', [`id ${id}`, `user_id ${ref} NOT NULL UNIQUE`, `points ${ref} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
       table('shop_loyalty_moves', [`id ${id}`, `user_id ${ref} NOT NULL`, `order_id ${ref} NULL`, `change_by ${ref} NOT NULL`, `make_key ${mysql ? 'VARCHAR(80)' : 'TEXT'} NOT NULL UNIQUE`, `created_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE'), foreign('order_id', 'shop_orders', 'SET NULL')]),
+    ],
+    [
+      // Companies that buy: `credit` is how much they may owe, `days` how long.
+      table('shop_firms', [`id ${id}`, `name ${short} NOT NULL`, `nip ${mysql ? 'VARCHAR(30)' : 'TEXT'} NOT NULL`, `street ${short} NOT NULL`, `city ${short} NOT NULL`, `group_key ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL`, `credit ${ref} NOT NULL`, `days ${ref} NOT NULL`, `note ${short} NOT NULL`, `created_at ${date} NOT NULL`]),
+      table('shop_members', [`id ${id}`, `user_id ${ref} NOT NULL UNIQUE`, `firm_id ${ref} NOT NULL`, `approver ${ref} NOT NULL`, `most ${ref} NULL`, foreign('user_id', 'users', 'CASCADE'), foreign('firm_id', 'shop_firms', 'CASCADE')]),
+      table('shop_group_prices', [`id ${id}`, `group_key ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL`, `item_id ${ref} NOT NULL`, `price ${ref} NOT NULL`, foreign('item_id', 'shop_items', 'CASCADE')]),
+      index('shop_group_prices_group', 'shop_group_prices', 'group_key, item_id'),
+      table('shop_offers', [`id ${id}`, `email ${key} NOT NULL`, `user_id ${ref} NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `data ${long} NOT NULL`, `valid_to ${date} NOT NULL`, `created_at ${date} NOT NULL`, foreign('user_id', 'users', 'SET NULL')]),
+      `ALTER TABLE {shop_orders} ADD COLUMN firm_id ${ref} NULL`,
+      index('shop_orders_firm', 'shop_orders', 'firm_id'),
     ],
   ];
 }

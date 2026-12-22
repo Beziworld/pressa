@@ -5,10 +5,11 @@ import { digest, type User } from '@/core/users';
 import { cookieOf } from '@/core/visit';
 import { offerOf, type Offer } from './catalog';
 import { extraOf, lineKey, type Answer } from './custom';
+import { meetClient, priceNow } from './firms';
 
 export interface CartLine { item: number; quantity: number; /** Answers to the questions about the product. */ custom?: Answer[] }
 /** `form` holds the answers of a checkout that did not succeed, so nobody has to type them again. */
-export interface CartData { lines: CartLine[]; code?: string; /** Gift card to pay with, and the wish to use points. */ voucher?: string; points?: boolean; form?: Record<string, string>; problem?: string; /** Products put aside for later, and those to be compared side by side. */ wishes?: number[]; compare?: number[]; /** Asked to be reminded when the order is not finished. */ remind?: { email: string; language: string } }
+export interface CartData { lines: CartLine[]; code?: string; /** Gift card to pay with, and the wish to use points. */ voucher?: string; points?: boolean; /** An offer of the shop, whose prices count instead of the usual ones. */ offer?: number; form?: Record<string, string>; problem?: string; /** Products put aside for later, and those to be compared side by side. */ wishes?: number[]; compare?: number[]; /** Asked to be reminded when the order is not finished. */ remind?: { email: string; language: string } }
 interface Row { id: number; token: string; user_id: number | null; data: string }
 /** Without the prefix of the panel, so people with a basket still get finished pages from memory. */
 const COOKIE = 'shop_cart';
@@ -59,9 +60,10 @@ export const putInto = (data: CartData, item: number, quantity: number, custom: 
   if (line) line.quantity = Math.min(MOST, line.quantity + quantity); else if (lines.length < LINES) lines.push(added);
   return { ...data, lines };
 };
-export interface FullLine extends Offer { quantity: number; total: number; /** Why it cannot be bought in this number. */ problem: '' | 'short' | 'gone'; /** Taken off `total` by promotions. */ discount?: number; custom?: Answer[] }
+export interface FullLine extends Offer { quantity: number; total: number; /** Why it cannot be bought in this number. */ problem: '' | 'short' | 'gone' | 'few'; /** Taken off `total` by promotions. */ discount?: number; custom?: Answer[] }
 /** Lines with present prices. What is no longer sold is left out and counted. */
-export async function fullLines(data: CartData): Promise<{ lines: FullLine[]; lost: number }> {
+export async function fullLines(data: CartData, agreed?: Map<number, number>): Promise<{ lines: FullLine[]; lost: number }> {
+  await meetClient();
   const lines: FullLine[] = [];
   // Pieces of one thing in several lines, also inside of sets, come from the same shelf.
   const taken = new Map<number, number>();
@@ -69,10 +71,12 @@ export async function fullLines(data: CartData): Promise<{ lines: FullLine[]; lo
     const found = await offerOf(item);
     if (!found) continue;
     const extra = extraOf(custom);
-    const offer = extra ? { ...found, price: { ...found.price, now: found.price.now + extra, regular: found.price.regular + extra } } : found;
+    const own = agreed?.get(item);
+    const price = own === undefined ? priceNow(found.item) : { now: own, regular: found.price.regular, onSale: false };
+    const offer = { ...found, price: extra ? { ...price, now: price.now + extra, regular: price.regular + extra } : price };
     const stock = offer.item.stock === null ? null : Math.max(0, offer.item.stock - (taken.get(item) ?? 0));
     taken.set(item, (taken.get(item) ?? 0) + quantity);
-    lines.push({ ...offer, ...(custom?.length ? { custom } : {}), quantity, total: offer.price.now * quantity, problem: stock === null || stock >= quantity ? '' : stock > 0 ? 'short' : 'gone' });
+    lines.push({ ...offer, ...(custom?.length ? { custom } : {}), quantity, total: offer.price.now * quantity, problem: quantity < (Number(offer.fields.shop_min) || 1) || quantity % Math.max(1, Math.trunc(Number(offer.fields.shop_step) || 1)) ? 'few' : stock === null || stock >= quantity ? '' : stock > 0 ? 'short' : 'gone' });
   }
   return { lines, lost: data.lines.length - lines.length };
 }
