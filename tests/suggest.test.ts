@@ -10,13 +10,13 @@ import { contentHtml } from '../src/core/render.ts';
 import { cleanHtml, forVisitors } from '../src/core/util.ts';
 import { account, freshSite } from './setup.ts';
 
-const schema: Schema = getSchema([StarterKit, ...suggestions(['paragraph', 'heading', 'blockquote', 'bulletList'])]);
+const schema: Schema = getSchema([StarterKit, ...suggestions(['paragraph', 'heading', 'blockquote', 'bulletList', 'codeBlock'])]);
 const p = (...parts: (string | Block)[]): Block => schema.node('paragraph', null, parts.filter((part) => part !== '').map((part) => (typeof part === 'string' ? schema.text(part) : part)));
 const start = (...blocks: Block[]): EditorState => EditorState.create({ schema, doc: schema.node('doc', null, blocks) });
 /** The text with [added] and {removed} words, one line for each block with + or - in front of whole blocks. */
 const show = (doc: Block): string => doc.children.map((block) => {
   const words = (node: Block): string => (node.isText ? (node.marks.some((mark) => mark.type.name === 'suggestAdded') ? `[${node.text}]` : node.marks.some((mark) => mark.type.name === 'suggestRemoved') ? `{${node.text}}` : node.text!) : node.children.map(words).join(node.inlineContent ? '' : '|'));
-  const state = String(block.attrs.suggest ?? '').split(':')[0];
+  const [state] = JSON.parse(String(block.attrs.suggest ?? '[]')) as string[];
   return `${state === 'added' ? '+' : state === 'removed' ? '-' : ''}${words(block)}`;
 }).join('\n');
 const at = (state: EditorState, from: number, to = from): EditorState => state.apply(state.tr.setSelection(TextSelection.create(state.doc, from, to)));
@@ -65,6 +65,33 @@ describe('suggested changes', () => {
     expect(show(state.doc)).toBe('-a\n+a');
     expect(show(state.apply(settle(state, true)).doc)).toBe('a');
     expect(state.apply(settle(state, true)).doc.child(0).type.name).toBe('heading');
+  });
+  it('never slip through in code, neither a block nor words', () => {
+    const code = start(schema.node('codeBlock', null, [schema.text('run()')]), p('x'));
+    let state = suggest(at(code, 6), (tr) => tr.insertText(';'));
+    expect(show(state.doc)).toBe('-run()\n+run();\nx');
+    state = suggest(state, (tr) => tr.insertText('!'));
+    expect(show(state.doc)).toBe('-run()\n+run();!\nx');
+    const words = start(p('see ', schema.text('npm i', [schema.mark('code')]), ' now'));
+    expect(show(suggest(at(words, 7), (tr) => tr.insertText('Z')).doc)).toBe('-see npm i now\n+see npZm i now');
+  });
+  it('of one person are not decided or erased by another', () => {
+    let state = suggest(at(start(p('text')), 5), (tr) => tr.insertText(' Annas'), 'Anna');
+    const [annas] = listSuggestions(state.doc);
+    const heading = suggest(state, (tr) => tr.setNodeMarkup(0, schema.nodes.heading, { level: 2 }), 'Ben: the 2nd');
+    const bens = listSuggestions(heading.doc).find((item) => item.by === 'Ben: the 2nd')!;
+    expect(Date.parse(bens.at)).toBeGreaterThan(0);
+    const accepted = heading.apply(settle(heading, true, [bens.id])).doc;
+    expect(show(accepted)).toBe('text[ Annas]');
+    expect(listSuggestions(accepted)).toMatchObject([{ id: annas.id }]);
+    state = suggest(at(state, 5, 11), (tr) => tr.deleteSelection(), 'Ben');
+    expect(listSuggestions(state.doc)).toHaveLength(2);
+    const ben = listSuggestions(state.doc).find((item) => item.by === 'Ben')!;
+    expect(show(state.apply(settle(state, false, [ben.id])).doc)).toBe('text[ Annas]');
+    expect(show(state.apply(settle(state, true, [ben.id])).doc)).toBe('text');
+    expect(forVisitors(render(state.doc))).toBe('<p>text</p>');
+    const block = suggest(start(p('a')), (tr) => tr.insert(3, p('Anna')), 'Anna');
+    expect(show(suggest(block, (tr) => tr.delete(3, 9), 'Ben').doc)).toBe('a\n+Anna');
   });
   it('always lead to exactly what was meant, or back to what was there', () => {
     let seed = 3;

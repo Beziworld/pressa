@@ -173,8 +173,12 @@ export async function importContent(archive: Buffer, actor: number, replace = fa
         const fresh = plan.get(post.uuid) === 'new';
         const names = contentType(post.type)!.taxonomies;
         const links = await Promise.all(post.terms.map((uuid) => trail.known.get(`term:${uuid}`)).filter((term) => term !== undefined).map((term) => get<Term>('SELECT * FROM {terms} WHERE id = ?', term)));
+        const incoming = relocate(await blocks(post.content, (fields, values) => unpack(fields, values, {}, trail)));
+        const here = (await findPost(id))!;
+        // The same text keeps the remarks and suggestions that wait here; a new one keeps remarks on blocks that stay.
+        const content = incoming === here.content ? workingText(here) : keepNotes(incoming, workingText(here));
         await savePost({
-          status: post.status, language: post.language, author_id: (await idOf('user', post.author)) ?? undefined, title: post.title, slug: post.slug, content: keepNotes(relocate(await blocks(post.content, (fields, values) => unpack(fields, values, {}, trail))), workingText((await findPost(id))!)), excerpt: post.excerpt, parent_id: post.parent ? await idOf('post', { $post: post.parent }, trail) : null, position: post.position,
+          status: post.status, language: post.language, author_id: (await idOf('user', post.author)) ?? undefined, title: post.title, slug: post.slug, content, excerpt: post.excerpt, parent_id: post.parent ? await idOf('post', { $post: post.parent }, trail) : null, position: post.position,
           featured_id: await idOf('media', post.featured, trail), comments_open: post.comments_open, sticky: post.sticky, password: post.password, template: post.template, published_at: post.published_at,
           meta: JSON.parse(relocate(JSON.stringify(await unpack(await entryFields(post.type, id, post.template ?? ''), post.meta, await meta(id), trail)))),
           terms: Object.fromEntries(names.map((name) => [name, links.filter((term) => term?.taxonomy === name).map((term) => term!.id)])),

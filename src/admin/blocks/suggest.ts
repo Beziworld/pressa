@@ -17,10 +17,12 @@ interface Stamp { id: string; by: string; at: string }
 export const DIRECT = 'suggest:direct';
 export const suggesting = new PluginKey<boolean>('suggesting');
 const KINDS: Record<Kind, { mark: string; tag: string }> = { added: { mark: 'suggestAdded', tag: 'ins' }, removed: { mark: 'suggestRemoved', tag: 'del' } };
-const parse = (value: string): (Stamp & { kind: Kind }) | null => { const [kind, id, at, ...by] = value.split(':'); return (kind === 'added' || kind === 'removed') && id ? { kind, id, at: at ?? '', by: by.join(':') } : null; };
-const pack = (kind: Kind, { id, by, at }: Stamp): string => `${kind}:${id}:${at}:${by}`;
+const parse = (value: string): (Stamp & { kind: Kind }) | null => {
+  try { const [kind, id, at, by] = JSON.parse(value) as string[]; return (kind === 'added' || kind === 'removed') && id ? { kind, id: String(id), at: String(at ?? ''), by: String(by ?? '') } : null; } catch { return null; }
+};
+const pack = (kind: Kind, { id, by, at }: Stamp): string => JSON.stringify([kind, id, at, by]);
 const html = ({ kind, id, by, at }: Stamp & { kind: Kind }): Record<string, string> => ({ 'data-suggest': `${kind}:${id}`, 'data-by': by, 'data-at': at });
-const read = (element: HTMLElement): (Stamp & { kind: Kind }) | null => { const found = parse(element.dataset.suggest ?? ''); return found && { ...found, by: element.dataset.by ?? '', at: element.dataset.at ?? '' }; };
+const read = (element: HTMLElement): (Stamp & { kind: Kind }) | null => { const [kind, id] = (element.dataset.suggest ?? '').split(':'); return parse(JSON.stringify([kind, id, element.dataset.at, element.dataset.by])); };
 
 const mark = (kind: Kind) => Mark.create({
   name: KINDS[kind].mark, inclusive: false, clearable: false, excludes: KINDS[kind].mark,
@@ -65,8 +67,14 @@ export function asSuggestion(state: EditorState, change: Transaction, by: string
   const from = before.resolve(start);
   const [to, newTo] = [before.resolve(endBefore), after.resolve(endAfter)];
   const same = from.sameParent(to) && after.resolve(start).sameParent(newTo) && from.parent.inlineContent && from.parent.sameMarkup(after.resolve(start).parent);
+  // Code carries no marks, so a change there is a suggestion of the whole block.
+  const markable = (doc: Block, to: number): boolean => {
+    let fine = true;
+    doc.nodesBetween(start, to, (node, _, parent) => { if (node.isInline && !(parent!.type.allowsMarkType(added) && [added, removed].every((type) => type.isInSet(type.create().addToSet(node.marks))))) fine = false; });
+    return fine && from.parent.type.allowsMarkType(added);
+  };
 
-  if (same) {
+  if (same && markable(before, endBefore) && markable(after, endAfter)) {
     // Inside of a block that is itself a suggestion everything is still being written.
     for (let depth = from.depth; depth > 0; depth--) if (parse(String(from.node(depth).attrs.suggest ?? ''))?.kind === 'added') return change;
     const near = (position: number): PMMark[] => { const place = before.resolve(position); return [...(place.nodeBefore?.marks ?? []), ...(place.nodeAfter?.marks ?? [])]; };
@@ -74,7 +82,7 @@ export function asSuggestion(state: EditorState, change: Transaction, by: string
     const stamp: Stamp = stampOf(around.find((item) => item.type === added), by) ?? stampOf(around.find((item) => item.type === removed), by) ?? { id: Math.random().toString(36).slice(2, 10), by, at: new Date().toISOString() };
     // Words suggested earlier simply go; the others stay and are marked.
     const old: { from: number; to: number; fresh: boolean }[] = [];
-    before.nodesBetween(start, endBefore, (node, position) => { if (node.isInline) old.push({ from: Math.max(start, position), to: Math.min(endBefore, position + node.nodeSize), fresh: node.marks.some((item) => item.type === added) }); });
+    before.nodesBetween(start, endBefore, (node, position) => { if (node.isInline) old.push({ from: Math.max(start, position), to: Math.min(endBefore, position + node.nodeSize), fresh: node.marks.some((item) => item.type === added && item.attrs.by === by) }); });
     for (const part of old.reverse()) if (part.fresh) result.delete(part.from, part.to); else result.addMark(part.from, part.to, removed.create(stamp));
     const kept = result.mapping.map(endBefore, 1);
     const words = after.slice(start, endAfter).content;
@@ -108,72 +116,66 @@ export function asSuggestion(state: EditorState, change: Transaction, by: string
     if (old.length === 1 && fresh.length === 1 && !old[0].isTextblock && !old[0].isAtom && old[0].sameMarkup(fresh[0])) look(old[0], fresh[0], position + 1);
   };
   look(before, after, 0);
-  if (!place) return change;
+  // Nothing may slip in as a plain change while suggestions are on.
+  if (!place) return state.tr;
   const { at, old, fresh } = place as { at: number; old: Block[]; fresh: Block[] };
+  // A block that is still a suggestion may be worked on; everything in it waits anyway.
+  if (fresh.length && old.length && old.every((node) => parse(String(node.attrs.suggest ?? ''))?.kind === 'added')) return change;
   let position = at;
   for (const node of old) {
-    if (parse(String(node.attrs.suggest ?? ''))?.kind === 'added') result.delete(position, position + node.nodeSize);
+    const waiting = parse(String(node.attrs.suggest ?? ''));
+    // A suggestion of somebody else is for the card with Accept and Reject, not for the Delete key.
+    if (waiting?.kind === 'added' && waiting.by === by) result.delete(position, position + node.nodeSize);
     else { if (!node.attrs.suggest) result.setNodeAttribute(position, 'suggest', pack('removed', stamp)); position += node.nodeSize; }
   }
   if (fresh.length) {
-    result.insert(position, Fragment.from(fresh.map((node) => node.type.create({ ...node.attrs, suggest: pack('added', stamp) }, plainInside(node), node.marks))));
+    result.insert(position, Fragment.from(fresh.map((node) => node.type.create({ ...node.attrs, suggest: pack('added', stamp) }, node.content, node.marks))));
     // The caret goes where it was in the new blocks.
     const caret = Math.min(Math.max(0, change.selection.head - at), fresh.reduce((sum, node) => sum + node.nodeSize, 0));
     result.setSelection(Selection.near(result.doc.resolve(Math.min(result.doc.content.size, position + caret)), 1));
   } else result.setSelection(Selection.near(result.doc.resolve(Math.min(at, result.doc.content.size)), -1));
   return result.scrollIntoView();
 }
-/** Content of a new block without marks of suggestions: removed words stay with the old block, added ones are a part of the new one. */
-function plainInside(node: Block): Fragment {
-  const list: Block[] = [];
-  node.forEach((child) => {
-    if (child.marks.some((item) => item.type.name === KINDS.removed.mark)) return;
-    const marks = child.marks.filter((item) => item.type.name !== KINDS.added.mark);
-    list.push(child.isText ? child.mark(marks) : child.type.create('suggest' in child.attrs ? { ...child.attrs, suggest: null } : child.attrs, plainInside(child), marks));
-  });
-  return Fragment.from(list);
-}
-
-const kindOf = (node: Block): { kind: Kind; stamp: Stamp } | null => {
+const waitingOn = (node: Block): { kind: Kind; stamp: Stamp }[] => {
   const block = node.attrs.suggest && parse(String(node.attrs.suggest));
-  if (block) return { kind: block.kind, stamp: block };
-  for (const kind of ['added', 'removed'] as const) { const found = node.marks.find((item) => item.type.name === KINDS[kind].mark); if (found) return { kind, stamp: found.attrs as Stamp }; }
-  return null;
+  // One person may want to remove what another one has only suggested, so words can carry both marks.
+  return block ? [{ kind: block.kind, stamp: block }] : (['added', 'removed'] as const).flatMap((kind) => { const found = node.marks.find((item) => item.type.name === KINDS[kind].mark); return found ? [{ kind, stamp: found.attrs as Stamp }] : []; });
 };
 /** Everything that waits in the text, in the order of reading. */
 export function listSuggestions(doc: Block): Suggestion[] {
   const all = new Map<string, Suggestion>();
   doc.descendants((node, position) => {
-    const found = kindOf(node);
-    if (!found) return true;
-    const { id, by, at } = found.stamp;
-    const item = all.get(id) ?? { id, by, at, added: '', removed: '', from: position, to: position };
-    item[found.kind] += `${item[found.kind] && node.isBlock ? ' / ' : ''}${node.isText ? node.text : node.textContent}`;
-    item.to = Math.max(item.to, position + node.nodeSize);
-    all.set(id, item);
-    return !node.isBlock;
+    const waiting = waitingOn(node);
+    for (const { kind, stamp: { id, by, at } } of waiting) {
+      const item = all.get(id) ?? { id, by, at, added: '', removed: '', from: position, to: position };
+      item[kind] += `${item[kind] && node.isBlock ? ' / ' : ''}${node.isText ? node.text : node.textContent}`;
+      item.to = Math.max(item.to, position + node.nodeSize);
+      all.set(id, item);
+    }
+    // A new block repeats suggestions made inside of the old one, which have been counted there.
+    return !(node.isBlock && waiting.some(({ kind }) => kind === 'added'));
   });
   return [...all.values()];
 }
 /** Accepts or rejects suggestions; without `ids` all of them. */
 export function settle(state: EditorState, accept: boolean, ids?: string[]): Transaction {
   const result = state.tr.setMeta(DIRECT, true);
-  const places: { from: number; to: number; kind: Kind; block: boolean }[] = [];
+  const places: { from: number; to: number; kinds: Kind[]; block: boolean }[] = [];
   state.doc.descendants((node, position) => {
-    const found = kindOf(node);
-    if (!found || (ids && !ids.includes(found.stamp.id))) return true;
-    places.push({ from: position, to: position + node.nodeSize, kind: found.kind, block: node.isBlock });
+    const kinds = waitingOn(node).filter(({ stamp }) => !ids || ids.includes(stamp.id)).map(({ kind }) => kind);
+    if (!kinds.length) return true;
+    places.push({ from: position, to: position + node.nodeSize, kinds, block: node.isBlock });
     // Inside of a block that goes there is nothing left to decide.
-    return node.isBlock && (found.kind === 'added') === accept;
+    return node.isBlock && (kinds[0] === 'added') === accept;
   });
-  for (const { from, to, kind, block } of places.reverse()) {
-    if ((kind === 'added') !== accept) {
+  for (const { from, to, kinds, block } of places.reverse()) {
+    if (kinds.some((kind) => (kind === 'added') !== accept)) {
       const place = result.doc.resolve(from);
       // A container may not stay without any block.
       if (block && place.parent.childCount === 1) result.replaceWith(from, to, place.parent.contentMatchAt(0).defaultType?.createAndFill() ?? state.schema.nodes.paragraph.create());
       else result.delete(from, to);
     } else if (block) result.setNodeAttribute(from, 'suggest', null);
-    else result.removeMark(from, to, state.schema.marks[KINDS[kind].mark]);
+    else for (const kind of kinds) result.removeMark(from, to, state.schema.marks[KINDS[kind].mark]);
   }
   return result;
 }

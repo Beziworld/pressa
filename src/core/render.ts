@@ -9,7 +9,7 @@ import { languageLinks, type LanguageLink } from './query.ts';
 import { permalink, type Post } from './posts.ts';
 import { seoHead } from './seo/head.ts';
 import { doShortcodes } from './shortcodes.ts';
-import { escapeHtml } from './util.ts';
+import { escapeHtml, forVisitors } from './util.ts';
 import { requestBase } from './base.ts';
 
 export const siteUrl = (path = ''): string => siteAddress() + path;
@@ -24,7 +24,7 @@ export function visitedUrl(request: Request): string {
 }
 
 /** Body of an entry with shortcodes and plugin filters applied. */
-export const contentHtml = async (post: Post): Promise<string> => applyFilters('content', await doShortcodes(await renderBlocks(flowAround(await expandEmbeds(post.content)), post), post), post);
+export const contentHtml = async (post: Post): Promise<string> => applyFilters('content', await doShortcodes(await renderBlocks(flowAround(await expandEmbeds(forVisitors(post.content))), post), post), post);
 export const titleHtml = (post: Post): Promise<string> => applyFilters('title', escapeHtml(post.title || t('(bez tytułu)')), post);
 
 /** A paragraph holding only a YouTube or Vimeo address becomes a player. */
