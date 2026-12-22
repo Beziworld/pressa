@@ -1,0 +1,66 @@
+import { all } from '@/core/db';
+import { today } from './catalog';
+import { taxIn } from './money';
+
+export interface Report {
+  orders: number; pieces: number; /** Gross amounts in the smallest unit. */ revenue: number; goods: number; shipping: number; discounts: number; tax: number;
+  /** Money given back and orders it came from. */ refunded: number; returns: number;
+  /** Net goods less what they cost, counted only for pieces with a known cost. */ margin: number; costed: number;
+  days: { day: string; revenue: number; orders: number }[];
+  products: { name: string; pieces: number; revenue: number; margin: number | null }[];
+  payments: { name: string; orders: number; revenue: number }[];
+  fresh: number; regular: number;
+}
+const dayAfter = (day: string): string => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
+/** Sales between two days, both included, by the clock of the shop. Orders not paid for and cancelled ones do not count. */
+export async function report(from: string, to: string): Promise<Report> {
+  // Taken a day wider and cut by the local date below, because the database keeps universal time.
+  const [first, last] = [new Date(Date.parse(`${from}T00:00:00Z`) - 864e5).toISOString(), new Date(Date.parse(`${to}T00:00:00Z`) + 2 * 864e5).toISOString()];
+  const orders = (await all<any>("SELECT id, email, total, shipping_total, discount_total, payment, data, created_at FROM {shop_orders} WHERE status NOT IN ('new', 'cancelled') AND created_at >= ? AND created_at < ? ORDER BY id", first, last)).map((order) => ({ ...order, id: Number(order.id), total: Number(order.total), day: today(new Date(order.created_at)) })).filter(({ day }) => day >= from && day <= to);
+  const days = new Map<string, { day: string; revenue: number; orders: number }>();
+  for (let day = from; day <= to && days.size < 800; day = dayAfter(day)) days.set(day, { day, revenue: 0, orders: 0 });
+  const result: Report = { orders: orders.length, pieces: 0, revenue: 0, goods: 0, shipping: 0, discounts: 0, tax: 0, refunded: 0, returns: 0, margin: 0, costed: 0, days: [], products: [], payments: [], fresh: 0, regular: 0 };
+  const ways = new Map<string, { name: string; orders: number; revenue: number }>();
+  for (const order of orders) {
+    result.revenue += order.total;
+    result.shipping += Number(order.shipping_total);
+    result.discounts += Number(order.discount_total);
+    const day = days.get(order.day);
+    if (day) { day.revenue += order.total; day.orders++; }
+    const way = ways.get(order.payment) ?? { name: (JSON.parse(order.data).paymentName as string) || order.payment, orders: 0, revenue: 0 };
+    way.orders++;
+    way.revenue += order.total;
+    ways.set(order.payment, way);
+  }
+  const products = new Map<string, { name: string; pieces: number; revenue: number; margin: number; costed: boolean }>();
+  for (let at = 0; at < orders.length; at += 500) {
+    const ids = orders.slice(at, at + 500).map(({ id }) => id);
+    for (const line of await all<any>(`SELECT post_id, name, quantity, total, rate, cost FROM {shop_lines} WHERE order_id IN (${ids.map(() => '?').join(', ')})`, ...ids)) {
+      const [quantity, total] = [Number(line.quantity), Number(line.total)];
+      const tax = taxIn(total, line.rate);
+      result.pieces += quantity;
+      result.goods += total;
+      result.tax += tax;
+      const key = String(line.post_id ?? line.name);
+      const row = products.get(key) ?? { name: String(line.name).split(', ')[0], pieces: 0, revenue: 0, margin: 0, costed: false };
+      row.pieces += quantity;
+      row.revenue += total;
+      if (line.cost !== null) { const gain = total - tax - Number(line.cost) * quantity; row.margin += gain; row.costed = true; result.margin += gain; result.costed += quantity; }
+      products.set(key, row);
+    }
+  }
+  result.tax += taxIn(result.shipping, '23');
+  const back = await all<any>("SELECT r.amount, r.created_at, p.order_id FROM {shop_refunds} r JOIN {shop_payments} p ON p.id = r.payment_id WHERE r.status != 'failed' AND r.created_at >= ? AND r.created_at < ?", first, last);
+  const inside = back.filter((row) => { const day = today(new Date(row.created_at)); return day >= from && day <= to; });
+  result.refunded = inside.reduce((sum, row) => sum + Number(row.amount), 0);
+  result.returns = new Set(inside.map((row) => row.order_id)).size;
+  const emails = [...new Set(orders.map((order) => String(order.email).toLowerCase()))];
+  const known = new Set<string>();
+  for (let at = 0; at < emails.length; at += 500) { const part = emails.slice(at, at + 500); for (const row of await all<any>(`SELECT DISTINCT LOWER(email) AS email FROM {shop_orders} WHERE LOWER(email) IN (${part.map(() => '?').join(', ')}) AND id < ? AND status NOT IN ('new', 'cancelled')`, ...part, orders[0]?.id ?? 0)) known.add(row.email); }
+  result.regular = known.size;
+  result.fresh = emails.length - known.size;
+  result.days = [...days.values()];
+  result.products = [...products.values()].sort((a, b) => b.revenue - a.revenue).map(({ costed, ...row }) => ({ ...row, margin: costed ? row.margin : null }));
+  result.payments = [...ways.values()].sort((a, b) => b.revenue - a.revenue);
+  return result;
+}

@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -253,6 +253,13 @@ export function schema(dialect: Dialect): Step[][] {
       index('shop_reviews_post', 'shop_reviews', 'post_id, status'),
       table('shop_watch', [`id ${id}`, `item_id ${ref} NOT NULL`, `email ${key} NOT NULL`, `language ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `created_at ${date} NOT NULL`, foreign('item_id', 'shop_items', 'CASCADE')]),
       index('shop_watch_item', 'shop_watch', 'item_id, email'),
+    ],
+    [
+      // `cost` is what one piece cost the shop when it was sold, without tax; `picked` counts pieces taken off the shelf.
+      `ALTER TABLE {shop_lines} ADD COLUMN cost ${ref} NULL`,
+      `ALTER TABLE {shop_lines} ADD COLUMN picked ${ref} NOT NULL DEFAULT 0`,
+      `ALTER TABLE {shop_items} ADD COLUMN cost ${ref} NULL`,
+      table('shop_price_changes', [`id ${id}`, `label ${short} NOT NULL`, `steps ${long} NOT NULL`, `user_id ${ref} NULL`, `undone_at ${date} NULL`, `created_at ${date} NOT NULL`, foreign('user_id', 'users', 'SET NULL')]),
     ],
   ];
 }
