@@ -207,7 +207,7 @@ textarea.code { font: 13px/1.6 var(--mono); }
 
 /* Messages */
 .notice { display: block; position: relative; padding: 11px 16px 11px 38px; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent-deep); font-weight: 520; }
-.notice::before { position: absolute; left: 16px; top: 18px; width: 8px; height: 8px; border-radius: 50%; background: currentcolor; content: ''; }
+.notice::before { position: absolute; left: 16px; top: 50%; translate: 0 -50%; width: 8px; height: 8px; border-radius: 50%; background: currentcolor; content: ''; }
 .notice :is(a, .plain) { color: inherit; }
 .notice a { font-weight: 620; }
 .notice:is(.ok, .success) { background: var(--good-soft); color: var(--good); }
@@ -442,8 +442,15 @@ form:has(input[name='ids[]']:checked) > .bulk-bar { position: sticky; bottom: 14
 .card p { text-wrap: pretty; }
 .card .form-foot { margin-top: auto; padding-top: 8px; }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 44px; padding: 6px 20px; border-top: 1px solid var(--line); background: var(--sunken); font-size: var(--small); }
-.card-foot a { font-weight: 540; text-decoration: none; }
+.card-foot { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 4px 8px 4px 20px; border-top: 1px solid var(--line); background: var(--sunken); font-size: var(--small); }
+.card-foot > a { overflow: hidden; font-weight: 540; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.card-foot > a:first-child { flex: none; }
+.card-foot > .drop { flex: none; margin-left: auto; }
+/* The menu of a card opens over it, so the last row of cards never pushes it under the edge of the window. */
+.drop.up > div { top: auto; bottom: calc(100% + 6px); }
+.drop > div form:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.card:has(.drop[open]) { overflow: visible; }
+.card:has(.drop[open]) > .card-foot { border-radius: 0 0 var(--round) var(--round); }
 .card-head h2 + small { display: block; margin-top: 1px; }
 .card.is-off :is(h2, p) { color: var(--muted); }
 .section-title { display: flex; align-items: baseline; gap: 8px; }

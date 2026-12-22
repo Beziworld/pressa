@@ -3015,5 +3015,6 @@
  "Zwrócone": "Refunded",
  "Zwykły produkt": "Simple product",
  "Kod pocztowy": "Postcode",
- "Nazwa firmy\nPL00 0000 0000 0000 0000 0000 0000": "Company name\nPL00 0000 0000 0000 0000 0000 0000"
+ "Nazwa firmy\nPL00 0000 0000 0000 0000 0000 0000": "Company name\nPL00 0000 0000 0000 0000 0000 0000",
+ "Więcej: {name}": "More: {name}"
 }
