@@ -1,0 +1,8 @@
+---
+import { applyFilters } from '@/core/hooks';
+import type { SiteQuery } from '@/core/query';
+/** Place for tools of plugins above a list, such as filters of products. */
+interface Props { query: SiteQuery }
+const html = await applyFilters('list.before', '', Astro.props.query);
+---
+{html && <Fragment set:html={html} />}

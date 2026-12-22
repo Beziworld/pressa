@@ -66,10 +66,10 @@ export async function resolve(url: URL, staff = false): Promise<SiteQuery> {
     const term = row && (await findTerm(row.id));
     if (!term) return notFound(path);
     const type = contentTypes().filter((item) => item.taxonomies.includes(taxonomy.name)).map((item) => item.name);
-    return listing({ kind: 'term', title: term.name, path, term, taxonomy, result: await queryPosts({ type, term: term.id, page }) }, page);
+    return listing({ kind: 'term', title: term.name, path, term, taxonomy, result: await queryPosts({ type, term: term.id, page, main: true }) }, page);
   }
   const type = contentTypes().find((item) => item.slug && baseSlug(item.slug) === first);
-  if (type && segments.length === 1 && type.archive !== false) return listing({ kind: 'archive', title: own(type.label), path, type, result: await queryPosts({ type: type.name, page }) }, page);
+  if (type && segments.length === 1 && type.archive !== false) return listing({ kind: 'archive', title: own(type.label), path, type, result: await queryPosts({ type: type.name, page, main: true }) }, page);
   if (type && segments.length === 2) {
     const post = await bySlug(second, [type.name], staff);
     return post && page === 1 ? { kind: 'single', title: post.title, path, root: false, post, type, result: EMPTY, page } : notFound(path);

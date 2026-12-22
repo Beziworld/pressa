@@ -9,6 +9,7 @@ export { default as Head } from './components/Head.astro';
 export { default as Foot } from './components/Foot.astro';
 export { default as Image } from './components/Image.astro';
 export { default as Menu } from './components/Menu.astro';
+export { default as ListTop } from './components/ListTop.astro';
 export { default as Pagination } from './components/Pagination.astro';
 export { default as SearchFilters } from './components/SearchFilters.astro';
 export { default as Widgets } from './components/Widgets.astro';

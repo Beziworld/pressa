@@ -65,6 +65,10 @@ export interface Filters {
   content: [value: string, post: Post | null];
   /** HTML of an entry on lists; empty means the card of the theme. */
   'entry.card': [value: string, post: Post];
+  /** HTML between the heading of a list and its entries. */
+  'list.before': [value: string, query: SiteQuery];
+  /** Parts of the address that links to other pages of a list keep. */
+  'list.params': [value: [string, string][], query: SiteQuery];
   title: [value: string, post: Post];
   excerpt: [value: string, post: Post];
   head: [value: string, context: PageContext];
