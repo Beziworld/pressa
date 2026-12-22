@@ -1,4 +1,5 @@
 import { money } from './money';
+import { pick } from './point-picker';
 
 /** Shows the price of the chosen variant, keeps the sum of the checkout right and counts things in the basket. Without it everything still works, one page after another. */
 const base = document.documentElement.dataset.base ?? '';
@@ -52,6 +53,13 @@ if (checkout) {
     const country = checkout.querySelector<HTMLSelectElement>('[name=country]')!.value;
     fit('shipping', (row) => row.dataset.countries!.split(' ').includes(country));
     const way = chosen('shipping');
+    for (const box of checkout.querySelectorAll<HTMLElement>('[data-for-way]')) {
+      const open = !!way && way.value.startsWith(`${box.dataset.forWay}:`);
+      const was = box.hidden;
+      box.hidden = !open;
+      box.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input[name], select').forEach((input) => { input.disabled = !open; input.required = open; });
+      if (open && was) box.dispatchEvent(new Event('shop:open'));
+    }
     fit('payment', (row) => !('onlyCod' in row.dataset) || way?.dataset.cod === '1');
     for (const box of checkout.querySelectorAll<HTMLInputElement>('[data-shop-open]')) {
       const part = checkout.querySelector<HTMLElement>(`#${box.dataset.shopOpen}`)!;
@@ -61,7 +69,10 @@ if (checkout) {
     const sum = total + Number(way?.dataset.price ?? 0) + Number(chosen('payment')?.dataset.price ?? 0);
     checkout.querySelector('[data-shop-total]')!.textContent = money(sum, 'PLN', language);
   };
-  checkout.addEventListener('change', settle);
+  const postcode = (): string => (checkout.querySelector<HTMLInputElement>('[name=other]')?.checked && checkout.querySelector<HTMLInputElement>('[name=to_postcode]')?.value) || checkout.querySelector<HTMLInputElement>('[name=postcode]')?.value || '';
+  checkout.querySelectorAll<HTMLElement>('[data-shop-point]').forEach((box) => pick(box, postcode));
+  checkout.addEventListener('change', (event) => { settle(); if ((event.target as HTMLInputElement).name === 'postcode') checkout.querySelector('[data-shop-point]:not([hidden])')?.dispatchEvent(new Event('shop:open')); });
+  checkout.querySelectorAll<HTMLElement>('[data-for-way]').forEach((box) => { box.hidden = true; });
   settle();
   checkout.addEventListener('submit', () => { setTimeout(() => { checkout.querySelectorAll('button').forEach((button) => { button.disabled = true; }); }, 0); });
   addEventListener('pageshow', () => { checkout.querySelectorAll('button').forEach((button) => { button.disabled = false; }); });

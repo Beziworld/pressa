@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -236,6 +236,14 @@ export function schema(dialect: Dialect): Step[][] {
       index('shop_invoices_order', 'shop_invoices', 'order_id'),
       index('shop_invoices_day', 'shop_invoices', 'issued_on'),
       index('shop_invoices_ksef', 'shop_invoices', 'ksef_status, ksef_next'),
+    ],
+    [
+      table('shop_parcels', [`id ${id}`, `order_id ${ref} NOT NULL`, `carrier ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `make_key ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL UNIQUE`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `outside_id ${key} NOT NULL`, `tracking ${key} NOT NULL`, `pickup ${mysql ? 'VARCHAR(60)' : 'TEXT'} NOT NULL`, `data ${long} NOT NULL`, `label ${long} NULL`, `checked_at ${date} NULL`, `user_id ${ref} NULL`, `created_at ${date} NOT NULL`, foreign('order_id', 'shop_orders', 'CASCADE'), foreign('user_id', 'users', 'SET NULL')]),
+      index('shop_parcels_order', 'shop_parcels', 'order_id'),
+      index('shop_parcels_status', 'shop_parcels', 'status, checked_at'),
+      // Lists of pickup points that a carrier gives only as a whole.
+      table('shop_points', [`carrier ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `code ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL`, `name ${short} NOT NULL`, `street ${short} NOT NULL`, `city ${key} NOT NULL`, `postcode ${mysql ? 'VARCHAR(10)' : 'TEXT'} NOT NULL`, `lat ${mysql ? 'DOUBLE' : postgres ? 'DOUBLE PRECISION' : 'REAL'} NOT NULL`, `lon ${mysql ? 'DOUBLE' : postgres ? 'DOUBLE PRECISION' : 'REAL'} NOT NULL`, `about ${short} NOT NULL`, `updated_at ${date} NOT NULL`, 'PRIMARY KEY (carrier, code)']),
+      index('shop_points_place', 'shop_points', 'carrier, postcode'),
     ],
   ];
 }

@@ -7,6 +7,7 @@ import { sendMail } from '@/core/mail';
 import { findMedia, timedUrl } from '@/core/media';
 import { option } from '@/core/options';
 import type { Plugin, RequestContext } from '@/core/plugins';
+import type { Field } from '@/core/fields';
 import { findPost, permalink, savePost, type Post } from '@/core/posts';
 import { contentHtml, siteUrl } from '@/core/render';
 import { can } from '@/core/users';
@@ -14,26 +15,30 @@ import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import { addScreens } from './admin';
 import { addInvoiceScreen, invoiceSheet } from './admin-invoices';
+import { addParcelScreen } from './admin-parcels';
 import { changeCart, MOST, openCart, pruneCarts, putInto } from './cart';
 import { offerOf, syncProduct, trackPrices, TYPE, type Item } from './catalog';
 import { isNip, toCents } from './money';
-import { CodeGone, announceOrder, announceStatus, findOrder, linesOf, orderByToken, orderUrl, paymentsFor, placeOrder, recentOrders, shipped, shippingsFor, SoldOut, type Address, type Order, type OrderData, type Payment } from './orders';
+import { CodeGone, announceOrder, announceStatus, boxOf, findOrder, linesOf, orderByToken, orderUrl, paymentsFor, placeOrder, recentOrders, shipped, shippingsFor, SoldOut, type Address, type Order, type OrderData, type Payment } from './orders';
 import { draftCase, sendCase, WANTS, watchCases, type CaseKind } from './cases';
 import { cleanCode, quoteCart } from './discounts';
 import { gatewayOf } from './gateways';
 import { findInvoice, issueFor, mayOpen } from './invoices';
+import { findParcel, followParcels, labelOf, pruneLabels } from './parcels';
+import { findPoint, refreshPoints, searchPoints } from './points';
 import { receiptOf, signIn, workKsef } from './ksef';
 import { expireUnpaid, onlinePayments, refreshPayments, settle, startPayment } from './payments';
-import { cardHtml, cartHtml, checkoutHtml, countriesOf, extraFields, caseLink, caseOfLink, filesOf, granted, grantFor, listHtml, pageOf, productHtml, withdrawHtml } from './pages';
+import { cardHtml, cartHtml, checkoutHtml, countriesOf, extraFields, caseLink, caseOfLink, filesOf, granted, grantFor, listHtml, pageOf, productHtml, promised, withdrawHtml } from './pages';
 import css from './shop.css?raw';
 
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+const ON = (name: string): { field: string; is: string[] } => ({ field: `${name}_mode`, is: ['test', 'live'] });
 const RATE = labels({ 23: '23%', 8: '8%', 5: '5%', 0: '0%', zw: 'Zwolniony z VAT' });
 
 export default {
-  slug: 'shop', name: 'Sklep', version: '1.3.0', author: 'Beziworld Custom Development',
+  slug: 'shop', name: 'Sklep', version: '1.4.0', author: 'Beziworld Custom Development',
   description: 'Produkty z wariantami i stanami, koszyk, kasa na jednej stronie i zamówienia. Ostatniej sztuki nikt nie kupi dwa razy.',
-  needs: { mail: true, schedule: true, network: ['api.stripe.com', 'secure.payu.com', 'secure.snd.payu.com', 'secure.przelewy24.pl', 'sandbox.przelewy24.pl', 'api.ksef.mf.gov.pl', 'api-demo.ksef.mf.gov.pl', 'api-test.ksef.mf.gov.pl'] },
+  needs: { mail: true, schedule: true, network: ['api.stripe.com', 'secure.payu.com', 'secure.snd.payu.com', 'secure.przelewy24.pl', 'sandbox.przelewy24.pl', 'api.ksef.mf.gov.pl', 'api-demo.ksef.mf.gov.pl', 'api-test.ksef.mf.gov.pl', 'api-shipx-pl.easypack24.net', 'sandbox-api-shipx-pl.easypack24.net', 'dpdservices.dpd.com.pl', 'dpdservicesdemo.dpd.com.pl', 'dhl24.com.pl', 'sandbox.dhl24.com.pl', 'api.orlenpaczka.pl', 'api-test.orlenpaczka.pl', 'e-nadawca.api.poczta-polska.pl', 'int-e-nadawca.api.poczta-polska.pl'] },
   settings: [
     { title: 'Strony', help: 'Koszyk i kasę utworzyliśmy przy włączeniu wtyczki. Możesz je przenieść i dopisać do nich własny tekst.', fields: [
       { name: 'cart_page', label: 'Koszyk', type: 'post', postType: 'page' }, { name: 'checkout_page', label: 'Zamówienie', type: 'post', postType: 'page' },
@@ -43,11 +48,26 @@ export default {
     { title: 'Dostawa', fields: [
       { name: 'countries', label: 'Kraje dostawy', type: 'text', default: 'PL', placeholder: 'PL, DE, CZ', help: 'Dwuliterowe kody, po przecinku.' },
       { name: 'shipping', label: 'Sposoby dostawy', type: 'repeater', button: 'Dodaj sposób', fields: [
-        { name: 'name', label: 'Nazwa', type: 'text', required: true, placeholder: 'Kurier' }, { name: 'kind', label: 'Rodzaj', type: 'select', required: true, default: 'courier', options: { courier: 'Przesyłka', pickup: 'Odbiór osobisty' } },
+        { name: 'name', label: 'Nazwa', type: 'text', required: true, placeholder: 'Kurier' }, { name: 'kind', label: 'Rodzaj', type: 'select', required: true, default: 'courier', options: { courier: 'Przesyłka do drzwi', point: 'Automat paczkowy lub punkt', pickup: 'Odbiór osobisty' } },
+        { name: 'carrier', label: 'Przewoźnik', type: 'select', default: '', options: { '': 'Inny', inpost: 'InPost', dpd: 'DPD', dhl: 'DHL', orlen: 'ORLEN Paczka', post: 'Pocztex' }, help: 'Do punktów wysyłają InPost i ORLEN Paczka.', when: { field: 'kind', is: ['courier', 'point'] } },
+        { name: 'places', label: 'Punkty odbioru', type: 'textarea', placeholder: 'Sklep w centrum; Długa 5, Warszawa', help: 'Jeden w wierszu: nazwa, średnik i adres. Pusty: jeden punkt, bez wyboru.', when: { field: 'kind', is: ['pickup'] } },
         { name: 'price', label: 'Cena (zł)', type: 'text', placeholder: '14,99' }, { name: 'free_from', label: 'Bezpłatnie od kwoty (zł)', type: 'text' },
         { name: 'weights', label: 'Cena zależna od wagi', type: 'textarea', placeholder: '2000 = 14,99\n10000 = 21,99', help: 'W każdym wierszu największa waga w gramach i cena. Zastępuje cenę powyżej, a cięższej paczki tak nie wyślesz.' },
+        { name: 'sizes', label: 'Cena zależna od wymiarów', type: 'textarea', placeholder: '64 x 38 x 8 = 12,99\n64 x 38 x 19 = 14,99', help: 'W każdym wierszu największa paczka w centymetrach i cena, od najmniejszej. Działa, gdy wszystkie produkty w koszyku mają wpisane wymiary.' },
+        { name: 'parcel', label: 'Rozmiar automatu', type: 'select', default: 'S', options: { S: 'S', M: 'M', L: 'L' }, help: 'Od tego zaczniesz przy nadawaniu.', when: { field: 'kind', is: ['point'] } }, { name: 'days_from', label: 'Dostawa od (dni robocze)', type: 'number', min: 0, max: 60 }, { name: 'days_to', label: 'Dostawa do (dni robocze)', type: 'number', min: 0, max: 60, help: 'Klient zobaczy dzień dostawy. Puste: nie pokazujemy.' },
         { name: 'countries', label: 'Tylko do krajów', type: 'text', placeholder: 'PL', help: 'Puste: do wszystkich.' }, { name: 'about', label: 'Opis', type: 'text', placeholder: '1-2 dni robocze' }, { name: 'cod', label: 'Można zapłacić przy odbiorze', type: 'toggle' },
       ] },
+    ] },
+    { title: 'Nadawanie paczek', help: 'Połącz przewoźników, z którymi masz umowę. Etykietę wydrukujesz z zamówienia, a stan przesyłki sprawdzimy sami. Zacznij od środowiska testowego.', fields: [
+      { name: 'cutoff', label: 'Zamówienia do godziny wysyłamy tego samego dnia', type: 'number', default: 12, min: 0, max: 24 }, { name: 'packing_days', label: 'Dni robocze na przygotowanie', type: 'number', default: 0, min: 0, max: 60 },
+      { name: 'sender_name', label: 'Nadawca, imię i nazwisko', type: 'text' }, { name: 'sender_phone', label: 'Telefon nadawcy', type: 'text' }, { name: 'sender_email', label: 'E-mail nadawcy', type: 'email', help: 'Pusty: adres administracyjny.' },
+      { name: 'sender_street', label: 'Ulica i numer nadawcy', type: 'text', help: 'Puste: adres sprzedawcy z ustawień faktur.' }, { name: 'sender_city', label: 'Kod i miejscowość nadawcy', type: 'text', placeholder: '00-001 Warszawa' }, { name: 'label_size', label: 'Etykiety', type: 'select', default: 'A6', options: { A6: 'Drukarka etykiet (A6)', A4: 'Zwykła drukarka (A4)' } },
+      ...[['inpost', 'InPost'], ['dpd', 'DPD'], ['dhl', 'DHL'], ['orlen', 'ORLEN Paczka'], ['post', 'Pocztex']].map(([name, label]): Field => ({ name: `${name}_mode`, label, type: 'select', default: '', options: { '': 'Niepołączony', test: 'Środowisko testowe', live: 'Produkcja' } })),
+      { name: 'inpost_org', label: 'InPost: ID organizacji', type: 'text', when: ON('inpost') }, { name: 'inpost_token', label: 'InPost: token ShipX', type: 'secret', help: 'Z Managera Paczek: Moje konto, API.', when: ON('inpost') }, { name: 'inpost_sending', label: 'InPost: jak nadajesz', type: 'select', default: 'dispatch_order', options: { dispatch_order: 'Kurier odbiera', parcel_locker: 'W paczkomacie', pok: 'W punkcie' }, when: ON('inpost') }, { name: 'inpost_dropoff', label: 'InPost: kod miejsca nadania', type: 'text', help: 'Gdy nadajesz w paczkomacie albo punkcie.', when: ON('inpost') },
+      { name: 'dpd_login', label: 'DPD: login', type: 'text', when: ON('dpd') }, { name: 'dpd_password', label: 'DPD: hasło', type: 'secret', when: ON('dpd') }, { name: 'dpd_fid', label: 'DPD: numer klienta (FID)', type: 'text', when: ON('dpd') },
+      { name: 'dhl_login', label: 'DHL24: login', type: 'text', when: ON('dhl') }, { name: 'dhl_password', label: 'DHL24: hasło', type: 'secret', when: ON('dhl') }, { name: 'dhl_account', label: 'DHL24: numer SAP', type: 'text', when: ON('dhl') },
+      { name: 'orlen_partner', label: 'ORLEN Paczka: PartnerID', type: 'text', when: ON('orlen') }, { name: 'orlen_key', label: 'ORLEN Paczka: PartnerKey', type: 'secret', when: ON('orlen') },
+      { name: 'post_login', label: 'Elektroniczny Nadawca: login', type: 'text', when: ON('post') }, { name: 'post_password', label: 'Elektroniczny Nadawca: hasło', type: 'secret', when: ON('post') }, { name: 'post_office', label: 'Elektroniczny Nadawca: numer urzędu nadania', type: 'text', when: ON('post') }, { name: 'cod_account', label: 'Konto do pobrań Poczty', type: 'text', when: ON('post') },
     ] },
     { title: 'Płatności', fields: [
       { name: 'transfer', label: 'Przelew tradycyjny', type: 'toggle', default: true }, { name: 'account', label: 'Dane do przelewu', type: 'textarea', placeholder: 'Nazwa firmy\nPL00 0000 0000 0000 0000 0000 0000', when: { field: 'transfer', is: ['1'] }, help: 'Bez nich przelew się nie pokaże.' },
@@ -123,9 +143,11 @@ export default {
       { name: 'shop_features', label: 'Cechy', type: 'repeater', button: 'Dodaj cechę', fields: [{ name: 'name', label: 'Cecha', type: 'text', placeholder: 'Materiał' }, { name: 'value', label: 'Wartość', type: 'text', placeholder: 'Bawełna' }] },
       { name: 'shop_release', label: 'Przedsprzedaż, wysyłka od', type: 'date' }, { name: 'shop_members', label: 'Cena tylko dla zalogowanych', type: 'toggle' }, { name: 'shop_adult', label: 'Tylko dla pełnoletnich', type: 'toggle' }, { name: 'shop_final', label: 'Bez prawa odstąpienia', type: 'toggle', help: 'Na przykład rzeczy robione na zamówienie albo zapieczętowane ze względów higienicznych. Napisz o tym w opisie.' },
       { name: 'shop_producer', label: 'Producent (GPSR)', type: 'textarea', placeholder: 'Nazwa, adres pocztowy i e-mail producenta lub osoby odpowiedzialnej w UE' }, { name: 'shop_warnings', label: 'Ostrzeżenia i bezpieczeństwo', type: 'textarea' },
+      { name: 'shop_size', label: 'Wymiary paczki (cm)', type: 'text', placeholder: '30 x 20 x 10', when: { field: 'shop_kind', is: ['simple', 'variants'] } },
     ], { types: [TYPE] });
     api.addStrings(() => { const own = settings(); return [...(own.shipping ?? []).flatMap((way: any) => [way.name, way.about]), ...extraFields(own).flatMap((field) => [field.label, ...field.options]), ...(own.promos ?? []).map((promo: any) => promo.name), own.invoice_note, own.text_paid, own.text_sent, own.text_cancelled, own.text_refunded].filter(Boolean); });
     addScreens(api);
+    addParcelScreen(api);
     addInvoiceScreen(api);
     api.addFilter('shop:payments' as `${string}:${string}`, (list: Payment[], own: Record<string, any>) => [...onlinePayments(own, async () => (await pageOf(own, 'checkout_page'))?.path ?? '/'), ...list]);
 
@@ -262,8 +284,19 @@ export default {
         if (company && (!read('company') || (country === 'PL' && !isNip(read('nip'))))) return fail(t('Podaj nazwę firmy i poprawny NIP.'));
 
         const weight = lines.reduce((sum, line) => sum + line.item.weight * line.quantity, 0);
-        const shipping = goods ? shippingsFor(settings().shipping ?? [], { total, weight, free: quote.freeShipping }, country, toCents).find((way) => `${way.id}:${way.price}` === read('shipping')) ?? null : null;
+        const shipping = goods ? shippingsFor(settings().shipping ?? [], { total, weight, sides: boxOf(lines), free: quote.freeShipping }, country, toCents).find((way) => `${way.id}:${way.price}` === read('shipping')) ?? null : null;
         if (goods && !shipping) return fail(t('Wybierz sposób dostawy jeszcze raz, bo jego cena mogła się zmienić.'));
+        let point: OrderData['point'];
+        if (shipping?.point) {
+          const wanted = read(`point_${shipping.id}`, 40);
+          const said = shipping.carrier === 'own' ? t('Wybierz punkt odbioru.') : t('Podaj poprawny kod punktu odbioru.');
+          if (!wanted) return fail(said);
+          // When the list does not answer, a code that looks right is taken, so nobody is kept from buying.
+          const found = await findPoint(shipping.carrier, wanted, shipping.places).catch(() => (/^[A-Z0-9-]{4,30}$/i.test(wanted) ? { carrier: shipping.carrier, code: wanted.toUpperCase(), name: wanted.toUpperCase(), address: '' } : null));
+          if (!found) return fail(said);
+          point = { carrier: found.carrier, code: found.code, name: found.name, address: found.address };
+        }
+        const days = shipping && promised(settings(), shipping, lines);
         const payment = (await paymentsFor(settings(), shipping, toCents)).find((way) => way.id === read('payment'));
         if (!payment) return fail(t('Wybierz sposób płatności, który pasuje do dostawy.'));
         const own = extraFields(settings()).map((field) => ({ ...field, value: field.type === 'checkbox' ? (read(field.name) ? t('tak') : '') : read(field.name, 2000) }));
@@ -284,7 +317,7 @@ export default {
         try {
           const { order, token: secret, fresh } = await placeOrder({
             key: read('key'), email: read('email').toLowerCase(), userId: user?.id ?? null, visitor, lines, shipping, payment, currency: 'PLN', code: quote.code, limit: quote.limit,
-            data: { address: home, ...(other ? { delivery: other } : {}), phone: read('phone', 40), company: company ? read('company') : '', nip: company ? read('nip', 20).replace(/[\s-]/g, '') : '', note: read('note', 2000), language: code, shippingName: shipping ? t(shipping.name) : '', paymentName: payment.name, paymentText: total || shipping?.price ? payment.text : '', promos: quote.names.map((name) => t(name)), extra: own.filter((field) => field.value).map((field) => ({ label: field.label, value: field.value })), consents },
+            data: { address: home, ...(other ? { delivery: other } : {}), ...(point ? { point } : {}), ...(days ? { expected: days } : {}), phone: read('phone', 40), company: company ? read('company') : '', nip: company ? read('nip', 20).replace(/[\s-]/g, '') : '', note: read('note', 2000), language: code, shippingName: shipping ? t(shipping.name) : '', paymentName: payment.name, paymentText: total || shipping?.price ? payment.text : '', promos: quote.names.map((name) => t(name)), extra: own.filter((field) => field.value).map((field) => ({ label: field.label, value: field.value })), consents },
           });
           const cookies = await changeCart(request, user, () => ({ lines: [] }));
           const target = orderPath(page, secret);
@@ -374,6 +407,27 @@ export default {
       const rows = await all<{ id: number }>('SELECT id FROM {shop_invoices} WHERE issued_on >= ? AND issued_on <= ? ORDER BY issued_on, id', `${month}-01`, `${month}-31`);
       return new Response(await invoiceSheet(rows.map((row) => Number(row.id))), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="faktury-${month}.csv"`, 'cache-control': 'private, no-store' } });
     });
+    const looked = new Map<string, { until: number; list: Promise<unknown> }>();
+    api.addRoute('points', async ({ url }) => {
+      const [by, query] = [url.searchParams.get('by') ?? '', (url.searchParams.get('q') ?? '').trim().toLowerCase().slice(0, 60)];
+      if (!['inpost', 'orlen'].includes(by) || !(settings().shipping ?? []).some((way: any) => way?.carrier === by)) return Response.json([], { status: 404 });
+      const key = `${by}:${query}`;
+      if ((looked.get(key)?.until ?? 0) < Date.now()) {
+        if (looked.size > 500) looked.clear();
+        const list = searchPoints(by, query);
+        looked.set(key, { until: Date.now() + 36e5, list });
+        list.catch(() => looked.delete(key));
+      }
+      try { return Response.json(await looked.get(key)!.list, { headers: { 'cache-control': 'public, max-age=3600' } }); } catch (error) { console.error('[shop]', (error as Error).message); return Response.json([], { status: 502 }); }
+    });
+    api.addRoute('label', async ({ url, user, request }) => {
+      const parcel = can(user, 'shop_orders') ? await findParcel(Number(url.searchParams.get('id')) || 0) : null;
+      if (!parcel) return errorResponse(404, { request });
+      try { return new Response(new Uint8Array(await labelOf(parcel)), { headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="etykieta-${parcel.id}.pdf"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } }); } catch (error) { return errorResponse(422, { request, title: t((error as Error).message) }); }
+    });
+    api.schedule('parcels', 'Sprawdzanie, gdzie są przesyłki', () => followParcels()).everyMinutes(15);
+    api.schedule('points', 'Pobieranie listy punktów odbioru', () => refreshPoints()).hourly();
+    api.schedule('labels', 'Usuwanie starych etykiet', pruneLabels).dailyAt('04:40');
     api.schedule('ksef', 'Wysyłanie faktur do KSeF', () => workKsef(3)).everyMinute();
     api.schedule('expire', 'Anulowanie nieopłaconych zamówień', expireUnpaid).everyMinute();
     api.schedule('payments', 'Pytanie operatorów o niezakończone płatności', () => refreshPayments()).everyMinutes(10);

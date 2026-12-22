@@ -35,7 +35,7 @@ export async function invoiceSheet(ids: number[]): Promise<string> {
 export function addInvoiceScreen(api: PluginApi): void {
   const chosen = async (form: FormData): Promise<Invoice> => { const invoice = await findInvoice(Number(form.get('id'))); if (!invoice) throw new Error('Nie ma takiego dokumentu.'); return invoice; };
   api.addScreen({
-    slug: 'invoices', label: 'Faktury', icon: 'file', capability: 'shop_invoices', group: 'shop',
+    slug: 'invoices', label: 'Faktury', icon: 'post', capability: 'shop_invoices', group: 'shop',
     actions: {
       issue: async (form, { user }) => {
         const order = await findOrder(Number(form.get('order')));
