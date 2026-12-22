@@ -40,6 +40,8 @@ export interface OrderData {
   point?: { carrier: string; code: string; name: string; address: string };
   /** The booking this order pays for, whose page tells more. */
   booking?: { id: number; url: string };
+  /** What the order opens for the customer: the number of an access of the members plugin. */
+  access?: number;
   /** The subscription this order was made for. */
   subscription?: number;
   /** The marketplace the order comes from. It talks to the customer itself, so the shop sends no messages. */
