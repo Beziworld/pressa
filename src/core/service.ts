@@ -1,6 +1,9 @@
 import { demandChecklist } from './checklist.ts';
 import { allows, canCreate, canDelete, canEdit } from './access.ts';
 import { record } from './activity.ts';
+import { isShut, mayRead } from './closed.ts';
+import { withoutInner } from './fields.ts';
+import { postBoxes } from './plugins.ts';
 import { all } from './db.ts';
 import { authorPath, isLanguage, isMultilingual, mainLanguage, siteLanguages, t } from './i18n.ts';
 import { folderExists, listFolders } from './folders.ts';
@@ -64,6 +67,7 @@ export const about = () => ({
 export const entryParts = (access: Access, post: Post) => {
   // Protected entries are listed without their content and fields; accounts that may edit them see everything.
   const locked = !!post.password && !canEdit(access.user, post);
+  const mayAll = async (): Promise<boolean> => !locked && mayRead(post, access.user);
   return {
     url: async () => siteUrl(await permalink(post)),
     excerpt: async () => excerpt(post),
@@ -71,13 +75,17 @@ export const entryParts = (access: Access, post: Post) => {
     image: async () => { const media = await findMedia(post.featured_id); return media ? mediaJson(media) : null; },
     terms: async () => Object.fromEntries(await Promise.all(typeOf(post.type).taxonomies.map(async (name) => [name, (await postTerms(post.id, name)).map(termJson)] as const))),
     translations: async (): Promise<Record<string, number>> => Object.fromEntries((isMultilingual() ? await translations(post) : []).filter((item) => item.id !== post.id && (item.status === 'publish' || canEdit(access.user, item))).map((item) => [item.language || mainLanguage(), item.id])),
-    content: async () => (locked ? null : contentHtml(post)),
+    content: async () => (locked ? null : contentHtml(post, access.user)),
     source: async () => (canEdit(access.user, post) ? workingText(post) : null),
-    fields: async () => (locked ? {} : Object.fromEntries(Object.entries(await meta(post.id)).filter(([name]) => !name.startsWith('_')))),
+    fields: async () => {
+      if (!(await mayAll())) return {};
+      const values = Object.fromEntries(Object.entries(await meta(post.id)).filter(([name]) => !name.startsWith('_')));
+      return canEdit(access.user, post) ? values : withoutInner(postBoxes(post.type, post.template ?? '').flatMap((box) => box.fields), values);
+    },
   };
 };
 export const entryBase = (post: Post) => ({
-  id: post.id, type: post.type, status: post.status, title: post.title, slug: post.slug, language: post.language || mainLanguage(), protected: !!post.password,
+  id: post.id, type: post.type, status: post.status, title: post.title, slug: post.slug, language: post.language || mainLanguage(), protected: isShut(post),
   published_at: post.published_at, expires_at: post.expires_at, updated_at: post.updated_at, parent: post.parent_id, version: post.version,
 });
 export async function entryJson(access: Access, post: Post, full: boolean): Promise<Record<string, unknown>> {
@@ -108,7 +116,7 @@ export async function findEntry(access: Access, type: string, key: string | numb
   return post;
 }
 
-const TEXTS = ['title', 'slug', 'content', 'excerpt', 'password', 'template'] as const;
+const TEXTS = ['title', 'slug', 'content', 'excerpt', 'password', 'closed', 'template'] as const;
 /** Builds the input of an entry from outside data, within the permissions of the account. */
 function entryInput(body: Record<string, unknown>, type: ContentType, user: User, previous?: Post): PostInput {
   const data: PostInput = {};

@@ -253,7 +253,7 @@ async function returnPost(data: Stored, id: number, found: Post | undefined, lin
     const emptied = Object.fromEntries(Object.keys(await meta(here.id)).filter((name) => !name.startsWith('_') && !(name in values.meta)).map((name) => [name, null]));
     return { post: await savePost({ ...values, terms: byName, meta: { ...emptied, ...values.meta }, content: keepNotes(values.content, workingText(here)) }, here.id, actor, here.version), lost: lost.size };
   }
-  await savePost({ ...values, terms: byName, slug: row.slug, status: 'draft', published_at: row.published_at ?? null, password: row.password ?? null, parent_id: links.post.get(Number(row.parent_id)) ?? null }, added, actor);
+  await savePost({ ...values, terms: byName, slug: row.slug, status: 'draft', published_at: row.published_at ?? null, password: row.password ?? null, closed: row.closed ?? '', parent_id: links.post.get(Number(row.parent_id)) ?? null }, added, actor);
   await run('DELETE FROM {revisions} WHERE post_id = ?', added);
   // Language versions find each other again, unless another one took this place meanwhile.
   for (const item of row.translation ? rows(data, 'posts').filter((other) => Number(other.translation) === Number(row.translation) && Number(other.id) !== id) : []) {

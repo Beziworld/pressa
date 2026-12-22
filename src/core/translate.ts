@@ -34,7 +34,7 @@ async function makeVersion(post: Post, from: string, code: string, user: User): 
   const terms = Object.fromEntries(await Promise.all(names.map(async (name) => [name, (await Promise.all((await postTerms(post.id, name)).map((term) => translationOf(term, code, 'terms')))).filter((term) => !!term).map((term) => term.id)] as const)));
   const saved = await savePost({
     type: post.type, status: 'draft', language: code, translates: post.id, title: title(texts), content: content(texts), excerpt: excerpt(texts), meta: fields(texts), terms, author_id: user.id, published_at: null,
-    featured_id: post.featured_id, template: post.template, comments_open: post.comments_open, position: post.position, password: post.password, parent_id: (await translationOf(post.parent_id, code))?.id ?? null,
+    featured_id: post.featured_id, template: post.template, comments_open: post.comments_open, position: post.position, password: post.password, closed: post.closed, parent_id: (await translationOf(post.parent_id, code))?.id ?? null,
   }, undefined, user.id);
   return { post: saved, kept };
 }

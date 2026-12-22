@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { canEdit, editable } from './access.ts';
+import { isShut } from './closed.ts';
 import { all, count, insert, json, now, run, transaction } from './db.ts';
 import { fieldGroups } from './fields.ts';
 import { addAction } from './hooks.ts';
@@ -39,7 +40,7 @@ async function weigh(post: Post, files: string): Promise<Map<string, number>> {
   };
   add(post.title, WEIGHT.title);
   // The text of a protected entry would come out word by word.
-  if (post.password) return found;
+  if (isShut(post)) return found;
   const values = await meta(post.id);
   add(String(values.seo_focus ?? ''), WEIGHT.phrase);
   add((await all<{ name: string }>('SELECT t.name FROM {terms} t JOIN {term_links} l ON l.term_id = t.id WHERE l.post_id = ?', post.id)).map((term) => term.name).join(' '), WEIGHT.term);
@@ -54,7 +55,7 @@ async function weigh(post: Post, files: string): Promise<Map<string, number>> {
 const isSought = (post: Post): boolean => post.status !== 'trash' && allTypes().some((type) => type.name === post.type);
 /** `read` opens linked files that were not read yet; without it the task of the index comes back for them. */
 export async function indexPost(post: Post, read = false): Promise<void> {
-  const files = isSought(post) && !post.password ? await linkedTexts(post.content, read) : { text: '', complete: true };
+  const files = isSought(post) && !isShut(post) ? await linkedTexts(post.content, read) : { text: '', complete: true };
   const list = isSought(post) ? [...(await weigh(post, files.text))] : [];
   await transaction(async () => {
     await run('DELETE FROM {search_words} WHERE post_id = ?', post.id);
@@ -191,7 +192,7 @@ async function facetsOf(list: Found[], code: string): Promise<Facet[]> {
   facets.push(years);
   const names = filterFields();
   if (names.length) {
-    const rows = await all<{ name: string; value: string }>(`SELECT m.name, m.value FROM {post_meta} m JOIN {posts} p ON p.id = m.post_id WHERE m.post_id IN (${inIds(ids)}) AND m.name IN (${names.map(() => '?').join(', ')}) AND COALESCE(p.password, '') = ''`, ...ids, ...names);
+    const rows = await all<{ name: string; value: string }>(`SELECT m.name, m.value FROM {post_meta} m JOIN {posts} p ON p.id = m.post_id WHERE m.post_id IN (${inIds(ids)}) AND m.name IN (${names.map(() => '?').join(', ')}) AND COALESCE(p.password, '') = '' AND p.closed = ''`, ...ids, ...names);
     const fieldLabels = new Map((await fieldGroups(true)).flatMap((group) => group.fields).map((item) => [item.name, item]));
     for (const name of names) {
       const known = fieldLabels.get(name);
@@ -213,7 +214,7 @@ async function narrow(list: Found[], { type, term, year, fields: values = {} }: 
   }
   for (const [name, value] of Object.entries(values)) {
     // A protected entry does not give its fields away.
-    const rows = await all<{ post_id: number; value: string }>("SELECT m.post_id, m.value FROM {post_meta} m JOIN {posts} p ON p.id = m.post_id WHERE m.name = ? AND COALESCE(p.password, '') = ''", name);
+    const rows = await all<{ post_id: number; value: string }>("SELECT m.post_id, m.value FROM {post_meta} m JOIN {posts} p ON p.id = m.post_id WHERE m.name = ? AND COALESCE(p.password, '') = '' AND p.closed = ''", name);
     const fits = new Set(rows.filter((row) => [json<unknown>(row.value, '')].flat().map(String).includes(value)).map((row) => Number(row.post_id)));
     left = left.filter((item) => fits.has(item.id));
   }

@@ -86,6 +86,12 @@ export interface Filters {
   robots: [value: string];
   /** Whether a finished page may be kept for other visitors; return false when it differs from visit to visit. */
   'cache.page': [value: boolean, url: URL];
+  /** Rules offered in the editor for entries meant for some people. */
+  'access.rules': [value: { value: string; label: string }[]];
+  /** Whether a person meets a rule of a closed entry that the core does not know. */
+  'access.open': [value: boolean, post: Post, user: User | null];
+  /** What people without access see in place of the closed part. */
+  'access.wall': [value: string, post: Post, user: User | null];
   'personal.export': [value: Record<string, unknown>, email: string];
   sitemap: [value: { path: string; modified?: string; images?: string[] }[]];
   [custom: `${string}:${string}`]: [value: any, ...rest: any[]];

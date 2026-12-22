@@ -140,15 +140,17 @@ async function schemaGraph(query: SiteQuery, post: Post | undefined, fields: Rec
   });
   if (crumbs.length) graph.push({ '@type': 'BreadcrumbList', '@id': `${canonical}#breadcrumb`, itemListElement: crumbs.map((crumb, index) => ({ '@type': 'ListItem', position: index + 1, name: crumb.label, item: absolute(crumb.url) })) });
   if (post && !post.password) {
+    // Search engines are told that a part is not free, or they would take the page for a trick.
+    const free = post.closed ? { isAccessibleForFree: false } : {};
     if (isArticle) {
       const author = await findUser(post.author_id);
       const category = await mainTerm(post);
       graph.push({
-        '@type': /Article|BlogPosting/.test(kind) ? kind : 'Article', '@id': `${canonical}#article`, headline: post.title.slice(0, 110), description: texts.description || undefined, datePublished: post.published_at, dateModified: post.updated_at, inLanguage: language(), mainEntityOfPage: { '@id': canonical }, publisher: { '@id': organization['@id'] },
+        '@type': /Article|BlogPosting/.test(kind) ? kind : 'Article', '@id': `${canonical}#article`, headline: post.title.slice(0, 110), ...free, description: texts.description || undefined, datePublished: post.published_at, dateModified: post.updated_at, inLanguage: language(), mainEntityOfPage: { '@id': canonical }, publisher: { '@id': organization['@id'] },
         ...(image ? { image } : {}), ...(category ? { articleSection: category.name } : {}), ...(author ? { author: { '@type': 'Person', name: author.name, url: absolute(authorPath(author.slug)) } } : {}),
       });
     }
-    graph.push(...blockSchemas(post.content, post.title));
+    if (!post.closed) graph.push(...blockSchemas(post.content, post.title));
   }
   return graph;
 }

@@ -1,5 +1,7 @@
 ---
 import { canEdit } from '@/core/access';
+import { mayRead } from '@/core/closed';
+import { currentVisit } from '@/core/visit';
 import { examine, hasRoom } from '@/core/spam';
 import { addComment } from '@/core/comments';
 import { errorResponse } from '@/core/error-page';
@@ -30,6 +32,7 @@ if (draft && (shared || canEdit(locals.user, draft))) {
 }
 
 if (shared) {
+  currentVisit()!.shared = shared.id;
   // Meant for one person, so it stays out of searches and stores of pages.
   for (const [name, value] of Object.entries({ 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'private, no-store' })) Astro.response.headers.set(name, value);
 } else if (url.searchParams.has('shared')) return errorResponse(404, { request, title: t('Ten link już nie działa'), text: t('Mógł wygasnąć albo ktoś go wyłączył. Poproś o nowy.') });
@@ -52,6 +55,7 @@ if (request.method === 'POST') {
     try {
       if (opinion.state === 'retry') throw new Error('Nie udało się wysłać komentarza. Odczekaj chwilę i wyślij go ponownie.');
       if (!isUnlocked(query.post, cookies.get(unlockCookie(query.post))?.value)) throw new Error('Hasło jest nieprawidłowe.');
+      if (!(await mayRead(query.post, locals.user))) throw new Error('Komentują tylko osoby z dostępem do tej treści.');
       const comment = await addComment(query.post, { author: read('author'), email: read('email'), url: read('url'), content: read('comment'), parent_id: Number(read('parent')) || null }, locals.user, locals.address, opinion.reasons);
       return Astro.redirect(`${query.path}?komentarz=${comment.status === 'approved' ? 'dodany' : 'oczekuje'}#komentarze`, 303);
     } catch (error) {

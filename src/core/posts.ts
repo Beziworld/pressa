@@ -1,3 +1,4 @@
+import { cleanRules, openPart } from './closed.ts';
 import { all, count, dialect, get, insert, json, now, run, transaction, update, upsert, type Param, type Row } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { labels, baseSlug, homePath, language, localPath, mainLanguage, RESERVED_PARTS, siteLanguage, siteLanguages, t } from './i18n.ts';
@@ -9,7 +10,7 @@ export type Status = 'draft' | 'pending' | 'revise' | 'publish' | 'future' | 'pr
 export const STATUS: Record<Status, string> = labels({ publish: 'Opublikowany', future: 'Zaplanowany', draft: 'Szkic', pending: 'Do przeglądu', revise: 'Do poprawy', private: 'Prywatny', trash: 'W koszu' });
 export interface Post {
   id: number; type: string; status: Status; title: string; slug: string; content: string; excerpt: string; author_id: number | null; parent_id: number | null;
-  position: number; featured_id: number | null; comments_open: number; sticky: number; password: string | null; template: string | null;
+  position: number; featured_id: number | null; comments_open: number; sticky: number; password: string | null; template: string | null; /** Who may read it: rules divided by commas, or nothing for everybody. */ closed: string;
   published_at: string | null; created_at: string; updated_at: string; language: string; translation: number | null; uuid: string;
   /** Raised by every save. */
   version: number; editor_id: number | null;
@@ -127,7 +128,7 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
     featured_id: input.featured_id === undefined ? (previous?.featured_id ?? null) : input.featured_id,
     comments_open: Number(input.comments_open ?? previous?.comments_open ?? 1), sticky: Number(input.sticky ?? previous?.sticky ?? 0),
     expires_at: input.expires_at === undefined ? (previous?.expires_at ?? null) : input.expires_at || null,
-    password: input.password === undefined ? (previous?.password ?? null) : input.password || null,
+    password: input.password === undefined ? (previous?.password ?? null) : input.password || null, closed: input.closed === undefined ? (previous?.closed ?? '') : cleanRules(input.closed),
     template: input.template === undefined ? (previous?.template ?? null) : input.template || null, updated_at: now(), editor_id: actor ?? null,
   };
   // The address may depend on categories, which change below, so it is noted while it is still the old one.
@@ -140,7 +141,7 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
     if (id) await update('posts', id, values);
     else if (input.translates) await link('posts', input.translates, postId, code);
     // Links given out before an entry was closed to others do not open it any more.
-    if (previous && ((values.password && values.password !== previous.password) || (values.status === 'private' && previous.status !== 'private'))) await run('DELETE FROM {share_links} WHERE post_id = ?', postId);
+    if (previous && ((values.password && values.password !== previous.password) || (values.closed && values.closed !== previous.closed) || (values.status === 'private' && previous.status !== 'private'))) await run('DELETE FROM {share_links} WHERE post_id = ?', postId);
     for (const [name, value] of Object.entries(input.meta ?? {})) await setMeta(postId, name, value);
     for (const [name, list] of Object.entries(input.terms ?? {})) if (definition.taxonomies.includes(name)) await setTerms(postId, name, list);
     if (previous?.status === 'publish' && previous.slug !== values.slug) await setMeta(postId, '_old_slugs', [...new Set([...(await field<string[]>('_old_slugs', postId, [])), previous.slug])]);
@@ -163,7 +164,7 @@ async function validParent(parent: number | null, id?: number): Promise<number |
 const KEEP_REVISIONS = 30;
 /** Types without a history still keep a few versions, because joining two changes needs their common beginning. */
 const KEEP_HIDDEN = 5;
-export const SETTINGS = ['slug', 'status', 'published_at', 'featured_id', 'template', 'password', 'parent_id', 'position', 'comments_open', 'sticky', 'author_id', 'language', 'expires_at'] as const;
+export const SETTINGS = ['slug', 'status', 'published_at', 'featured_id', 'template', 'password', 'closed', 'parent_id', 'position', 'comments_open', 'sticky', 'author_id', 'language', 'expires_at'] as const;
 /** Everything about an entry that a save may change, apart from its text and fields. */
 export async function settingsOf(post: Post): Promise<Record<string, unknown>> {
   const linked = await all('SELECT l.term_id, t.taxonomy FROM {term_links} l JOIN {terms} t ON t.id = l.term_id WHERE l.post_id = ? ORDER BY l.term_id', post.id);
@@ -256,7 +257,7 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
     where.push('p.id IN (WITH RECURSIVE tree AS (SELECT id FROM {terms} WHERE id = ? UNION SELECT t.id FROM {terms} t JOIN tree ON t.parent_id = tree.id) SELECT post_id FROM {term_links} WHERE term_id IN (SELECT id FROM tree))');
     params.push(term);
   }
-  if (args.open) where.push("COALESCE(p.password, '') = ''");
+  if (args.open) where.push("COALESCE(p.password, '') = '' AND p.closed = ''");
   if (args.author) { where.push('p.author_id = ?'); params.push(args.author); }
   if (args.parent !== undefined) { where.push('COALESCE(p.parent_id, 0) = ?'); params.push(args.parent ?? 0); }
   const code = args.language === undefined ? (args.ids || args.term ? null : siteLanguage()) : args.language;
@@ -267,7 +268,7 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
   for (const word of (args.search ?? '').split(/\s+/).filter(Boolean).slice(0, 8)) {
     const like = `%${word.replace(/[%_!]/g, '!$&')}%`;
     // A match in the text of a protected entry would reveal it word by word.
-    where.push("(p.title LIKE ? ESCAPE '!' OR (COALESCE(p.password, '') = '' AND (p.content LIKE ? ESCAPE '!' OR p.excerpt LIKE ? ESCAPE '!')))");
+    where.push("(p.title LIKE ? ESCAPE '!' OR (COALESCE(p.password, '') = '' AND p.closed = '' AND (p.content LIKE ? ESCAPE '!' OR p.excerpt LIKE ? ESCAPE '!')))");
     params.push(like, like, like);
   }
   for (const { sql, params: own_ } of args.only ?? []) { where.push(`(${sql})`); params.push(...own_); }
@@ -365,7 +366,7 @@ async function address(post: Post): Promise<string> {
 }
 export const termLink = (term: Term): string => localPath(`/${baseSlug(taxonomy(term.taxonomy)?.slug ?? term.taxonomy, term.language || undefined)}/${term.slug}/`, term.language || undefined);
 export const excerpt = (post: Post, words = 34): Promise<string> =>
-  applyFilters('excerpt', post.password ? t('Ta treść jest chroniona hasłem.') : post.excerpt || trimWords(plain(post.content.replace(/\[[^\]]+\]/g, ' ')), words), post);
+  applyFilters('excerpt', post.password ? t('Ta treść jest chroniona hasłem.') : post.excerpt ? post.excerpt : post.closed && !openPart(post.content) ? t('Treść dla osób z dostępem.') : trimWords(plain((post.closed ? openPart(post.content) : post.content).replace(/\[[^\]]+\]/g, ' ')), words), post);
 export const formatDate = (value: string | null, options?: Intl.DateTimeFormatOptions): string =>
   value ? new Intl.DateTimeFormat(language(), { timeZone: option('timezone'), ...(options ?? { dateStyle: option('date_format') as 'long' }) }).format(new Date(value)) : '';
 /** Terms with published entries for a list on the site: the busiest ones when there are more than the limit, by name. */

@@ -17,8 +17,19 @@ export interface Field {
   fields?: Field[]; layouts?: Layout[]; button?: string;
   /** Kind of library files, such as `audio/`, that the block editor offers next to an address. */
   pick?: string;
+  /** For people who edit the entry only: the API never gives it to others. */
+  inner?: boolean;
   /** The field is shown only while another field of the same level has one of these values. */
   when?: { field: string; is: string[] };
+}
+/** Values without fields meant for editors only, also inside of groups and rows. */
+export function withoutInner(fields: Field[], values: Record<string, any>): Record<string, any> {
+  const known = new Map(fields.map((field) => [field.name, field]));
+  return Object.fromEntries(Object.entries(values).filter(([name]) => !known.get(name)?.inner).map(([name, value]) => {
+    const inside = known.get(name)?.fields;
+    if (!inside || !value || typeof value !== 'object') return [name, value];
+    return [name, Array.isArray(value) ? value.map((row) => (row && typeof row === 'object' ? withoutInner(inside, row) : row)) : withoutInner(inside, value)];
+  }));
 }
 export interface Layout { name: string; label: string; fields: Field[] }
 export interface LocationRule { param: 'type' | 'template' | 'page' | 'options'; operator: '==' | '!='; value: string }

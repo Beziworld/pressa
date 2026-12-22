@@ -310,6 +310,7 @@ export function schema(dialect: Dialect): Step[][] {
       index('shop_subscriptions_last', 'shop_subscriptions', 'last_order_id'),
     ],
     [
+      `ALTER TABLE {posts} ADD COLUMN closed ${mysql ? 'VARCHAR(500)' : 'TEXT'} NOT NULL DEFAULT ''`,
       // Moments are kept in UTC as text of one length, so they compare as they are.
       table('bk_dates', [`id ${id}`, `post_id ${ref} NOT NULL`, `start_at ${date} NOT NULL`, `end_at ${date} NOT NULL`, foreign('post_id', 'posts', 'CASCADE')]),
       index('bk_dates_start', 'bk_dates', 'start_at'),

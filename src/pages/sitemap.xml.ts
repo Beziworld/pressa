@@ -1,3 +1,4 @@
+import { openPart } from '@/core/closed';
 import type { APIRoute } from 'astro';
 import { applyFilters } from '@/core/hooks';
 import { homePath, siteLanguages, t } from '@/core/i18n';
@@ -17,7 +18,7 @@ export const GET: APIRoute = async () => {
   const absent = new Set((await all("SELECT post_id FROM {post_meta} WHERE (name = 'seo_noindex' AND value = 'true') OR (name = 'seo_canonical' AND value NOT IN ('\"\"', 'null'))")).map((row) => row.post_id as number));
   const covers = new Map((await all<Media>("SELECT m.* FROM {media} m JOIN {posts} p ON p.featured_id = m.id WHERE p.status = 'publish'")).map((media) => [media.id, media]));
   const shown = seoSettings().enabled ? posts.filter((post) => !absent.has(post.id)) : posts;
-  const entries = await Promise.all(shown.filter((post) => !post.password).map(async (post) => ({ path: await permalink(post), modified: post.updated_at, images: imagesOf(post, covers.get(post.featured_id ?? 0)) })));
+  const entries = await Promise.all(shown.filter((post) => !post.password).map(async (post) => ({ path: await permalink(post), modified: post.updated_at, images: imagesOf(post.closed ? { ...post, content: openPart(post.content) } : post, covers.get(post.featured_id ?? 0)) })));
   if (!option('front_page')) entries.unshift(...siteLanguages().map((code) => ({ path: homePath(code), modified: posts.find((post) => post.language === code)?.updated_at ?? '', images: [] })).filter((item) => item.modified));
   const used = (await Promise.all(taxonomies().map((item) => terms(item.name, null)))).flat().filter((term) => term.posts && !json<TermSeo>(term.seo, {}).noindex).map((term) => ({ path: termLink(term) }));
   const urls: { path: string; modified?: string; images?: string[] }[] = await applyFilters('sitemap', [...entries, ...used]);
