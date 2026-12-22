@@ -17,7 +17,7 @@ const pages = (): Map<string, Page> => (store.__pressaPages ??= new Map());
 export const version = (): string => option('content_version', '');
 
 /** Options that never reach a page for visitors. */
-const PRIVATE = /^(content_version|update_|customize_|notices_off_|schedule_off$|ai_|indexnow_|mail_log_days$|activity_days$|backup_|trash_days$|two_factor_roles$)/;
+const PRIVATE = /^(content_version|update_|files_|customize_|notices_off_|schedule_off$|ai_|indexnow_|mail_log_days$|activity_days$|backup_|trash_days$|two_factor_roles$)/;
 export async function touchContent(): Promise<void> {
   const value = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   await upsert('options', ['name'], { name: 'content_version', value: JSON.stringify(value) });

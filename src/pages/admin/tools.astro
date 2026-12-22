@@ -9,6 +9,8 @@ import { emptyTrashNow } from '@/core/trash';
 import { count, dataDir, dbConfig, get, run } from '@/core/db';
 import { isActive, plugins } from '@/core/plugins';
 import { checkEmail, erasePerson, exportPerson } from '@/core/privacy';
+import { fileReport, isTampered, tellFiles, watchFiles } from '@/core/integrity';
+import { formatDate } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { can } from '@/core/users';
 
@@ -27,6 +29,7 @@ const { response, notice, values } = await handle(Astro, {
     await setOption('safe_mode', input.on === '1');
     return { text: input.on === '1' ? t('Tryb awaryjny działa. Wtyczki stoją.') : t('Koniec trybu awaryjnego. Wtyczki i motyw działają jak wcześniej.') };
   },
+  files: async () => { const report = await watchFiles(); if (isTampered(report)) throw new Error(tellFiles(report)); return { text: tellFiles(report) }; },
   trash: async () => ({ text: t('Usunięte z kosza: {changes}.', { changes: await emptyTrashNow() }) }),
 });
 if (person) return new Response(JSON.stringify(person, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="personal-data.json"' } });
@@ -43,6 +46,7 @@ const checks = [
   { label: t('Ochrona logowania'), value: isActive('limit-login') ? t('Włączona') : t('Wyłączona'), good: isActive('limit-login'), hint: t('Włącz wtyczkę.') },
   { label: t('Kopie zapasowe'), value: isActive('backup') ? t('Włączone') : t('Wyłączone'), good: isActive('backup'), hint: t('Włącz wtyczkę.') },
 ];
+const files = fileReport();
 const jobs = [
   { name: 'images', label: t('Mniejsze wersje obrazów'), text: t('Zajmują {value} MB. Usuń je po zmianie rozmiarów w ustawieniach mediów.', { value: (cache / 1048576).toFixed(1) }), button: t('Usuń') },
   { name: 'revisions', label: t('Stare wersje treści'), text: t('Zapisane wersje: {value}. Usuniemy starsze niż 90 dni.', { value: await count('SELECT COUNT(*) FROM {revisions}') }), button: t('Usuń stare'), confirm: t('Usunąć wersje starsze niż 90 dni?') },
@@ -55,6 +59,11 @@ const jobs = [
     <section class="panel"><h2>{t('Środowisko')}</h2><ul class="plain-list"><li><span>Node.js</span><span>{process.versions.node}</span></li><li><span>{t('Baza danych')}</span><span>{({ sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' })[driver]} {version}</span></li><li><span>{t('Katalog danych')}</span><code>{dataDir()}</code></li><li><span>{t('Włączone wtyczki')}</span><span>{t('{done} z {all}', { done: plugins().filter((plugin) => isActive(plugin.slug)).length, all: plugins().length })}</span></li></ul></section>
   </div>
   <section class="panel"><h2>{t('Porządki')}</h2><ul class="plain-list">{jobs.map((job) => <li><span>{job.label}<br /><small>{job.text}</small></span><form method="post"><button name="_action" value={job.name} data-confirm-text={job.confirm} aria-label={`${job.button}: ${job.label}`}>{job.button}</button></form></li>)}</ul></section>
+  <section class="panel" id="files"><h2>{t('Pliki aplikacji')}</h2><p class="muted">{t('Każde wydanie ma podpisaną listę plików. Codziennie porównujemy z nią pliki na serwerze, żeby wykryć podmianę.')} {files && t('Sprawdzono: {date}.', { date: formatDate(files.checked, { dateStyle: 'medium', timeStyle: 'short' }) })}</p>
+    {files && <p><span class:list={['status', isTampered(files) ? 'bad' : files.state === 'good' ? 'ok' : 'pending']}>{tellFiles(files)}</span></p>}
+    {files && isTampered(files) && <><ul class="plain-list">{([['changed', t('Zmieniony')], ['missing', t('Brakujący')], ['added', t('Dodany')]] as const).flatMap(([kind, label]) => files[kind].map((name) => <li><code>{name}</code><span class="status bad">{label}</span></li>))}</ul><p>{t('Zmień hasła do hostingu, zrób kopię i wgraj czystą paczkę tej samej wersji. Treści i ustawienia zostaną.')}</p></>}
+    <form method="post"><button name="_action" value="files" data-busy>{t('Sprawdź pliki')}</button></form>
+  </section>
   <section class="panel" id="safe"><h2>{t('Tryb awaryjny')}</h2><p class="muted">{t('Gdy witryna albo panel źle działa, sprawdź, czy winna jest wtyczka lub motyw. W tym trybie działa sama Pressa. Odwiedzający też zobaczą witrynę bez wtyczek.')} {t('Gdy panel się nie otwiera, wejdź na {url}.', { url: siteUrl('/admin/login?safe=1') })}</p>
     <form method="post"><input type="hidden" name="on" value={isSafe() ? '' : '1'} /><button name="_action" value="safe" data-confirm-text={isSafe() ? undefined : t('Wyłączyć na ten czas wszystkie wtyczki i motyw?')}>{isSafe() ? t('Zakończ tryb awaryjny') : t('Włącz tryb awaryjny')}</button></form>
   </section>

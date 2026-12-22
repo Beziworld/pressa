@@ -20,7 +20,9 @@ const KEY = createPublicKey({ key: Buffer.from('MCowBQYDK2VwAyEAevNHy97ie3IiTj+m
 const LIMIT = 200 * 1048576;
 
 export interface Release { version: string; notes: string; url: string; published: string; archive: string; signature: string }
-export interface UpdateState { checked: string; error: string; releases: Release[] }
+/** A known flaw of some versions, as published by the project. */
+export interface Advisory { id: string; title: string; severity: string; url: string; ranges: string[] }
+export interface UpdateState { checked: string; error: string; releases: Release[]; advisories: Advisory[] }
 
 interface Parts { line: [number, number]; patch: number; stage: number; round: number }
 const STAGES = ['dev', 'beta', 'rc'];
@@ -62,10 +64,21 @@ export function notesFor(notes: string, code: string): string {
   return parts.get({ pl: 'Polski', de: 'Deutsch' }[code] ?? 'English') ?? parts.get('English') ?? notes.trim();
 }
 
-export const updateState = (): UpdateState => ({ checked: '', error: '', releases: [], ...option<Partial<UpdateState>>('update_state', {}) });
+export const updateState = (): UpdateState => ({ checked: '', error: '', releases: [], advisories: [], ...option<Partial<UpdateState>>('update_state', {}) });
 export const updateOffers = (): Offers => sortReleases(updateState().releases, VERSION, option('update_tests'));
 /** Whether the owner chose to stay below the offered version. The next line asks again. */
 export const isDeclined = (release: Release | null): boolean => !!release && option('update_declined') === lineOf(release.version);
+/** Whether a version lies within a range such as `>= 1.0.0, < 1.0.3`. A range nobody can read counts as a hit, because silence would be worse. */
+export function inRange(version: string, range: string): boolean {
+  return range.split(',').every((part) => {
+    const [, sign, edge] = /^\s*(<=|>=|<|>|=)?\s*v?(\S+)\s*$/.exec(part) ?? [];
+    if (!edge || !parseVersion(edge)) return true;
+    const order = compareVersions(version, edge);
+    return { '<': order < 0, '<=': order <= 0, '>': order > 0, '>=': order >= 0 }[sign] ?? order === 0;
+  });
+}
+/** Published flaws of the installed version. */
+export const knownFlaws = (version = VERSION): Advisory[] => updateState().advisories.filter((item) => item.ranges.some((range) => inRange(version, range)));
 /** What the panel should draw attention to. */
 export const availableUpdate = (): Release | null => { const { fix, next } = updateOffers(); return fix ?? (isDeclined(next) ? null : next); };
 /** Whether this is the package for hosting; other installations are updated with git. */
@@ -92,6 +105,33 @@ const read = (data: any): Release => {
   const asset = (ending: string): string => data.assets?.find((item: any) => String(item.name).endsWith(ending))?.browser_download_url ?? '';
   return { version: String(data.tag_name).replace(/^v/, ''), notes: String(data.body ?? '').slice(0, 12_000), url: String(data.html_url), published: String(data.published_at), archive: asset('.tar.gz'), signature: asset('.tar.gz.sig') };
 };
+const readAdvisory = (data: any): Advisory => ({
+  id: String(data.ghsa_id), title: String(data.summary ?? '').slice(0, 300), severity: String(data.severity ?? ''), url: `https://github.com/${REPOSITORY}/security/advisories/${encodeURIComponent(String(data.ghsa_id))}`,
+  ranges: (Array.isArray(data.vulnerabilities) ? data.vulnerabilities : []).map((item: any) => String(item?.vulnerable_version_range ?? '')).filter(Boolean),
+});
+/** Flaws are asked for apart from releases, so that trouble with one list does not hide the other. */
+async function fetchAdvisories(): Promise<Advisory[] | null> {
+  try {
+    const data = JSON.parse((await fetchFile(`https://api.github.com/repos/${REPOSITORY}/security-advisories?state=published&per_page=100`, 10 * 1048576)).toString());
+    return Array.isArray(data) ? data.filter((item) => /^GHSA-[\w-]+$/.test(item?.ghsa_id) && !item.withdrawn_at).map(readAdvisory) : null;
+  } catch (error) {
+    console.error('[updates]', (error as Error).message);
+    return null;
+  }
+}
+/** Writes to the owner once about every flaw of the installed version. */
+export async function tellOfFlaws(): Promise<void> {
+  const told = option<string[]>('update_flaws_told', []);
+  const fresh = knownFlaws().filter((item) => !told.includes(item.id));
+  if (!fresh.length || !option('admin_email')) return;
+  const url = siteUrl('/admin/updates');
+  const { fix } = updateOffers();
+  await sendMail({
+    to: option('admin_email'), subject: t('Ważne: znana luka w Pressie {version} na {site}', { version: VERSION, site: option('site_title') }),
+    html: `<ul>${fresh.map((item) => `<li><a href="${escapeHtml(item.url)}">${escapeHtml(item.title || item.id)}</a></li>`).join('')}</ul><p>${escapeHtml(fix ? t('Poprawka {version} już jest. Zainstaluj ją jak najszybciej:', { version: fix.version }) : t('Poprawki jeszcze nie ma. W opisie luki sprawdź, jak ograniczyć ryzyko, i zaglądaj tutaj:'))} <a href="${url}">${url}</a></p>`,
+  });
+  await setOption('update_flaws_told', [...told, ...fresh.map((item) => item.id)]);
+}
 /** Asks the official repository for its releases and remembers those above the installed version. */
 export async function checkUpdates(): Promise<UpdateState> {
   let state: UpdateState = { ...updateState(), checked: new Date().toISOString(), error: '' };
@@ -102,6 +142,7 @@ export async function checkUpdates(): Promise<UpdateState> {
   } catch (error) {
     state.error = t((error as Error).message);
   }
+  state.advisories = (await fetchAdvisories()) ?? state.advisories;
   await setOption('update_state', state);
   return state;
 }
@@ -160,7 +201,9 @@ async function alone<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 /** Files that start the application; they belong to a version as much as the application itself. The .htaccess and config.php of the owner do not. */
-const LAUNCHER = ['server.mjs', 'node.json', 'version.json'];
+const LAUNCHER = ['server.mjs', 'node.json', 'version.json', 'files.json', 'files.json.sig'];
+/** Versions from before the list of files come without it, and a list of another version would be wrong. */
+const dropList = (root: string, from: string): void => { for (const name of LAUNCHER) if (name.startsWith('files.json') && !existsSync(path.join(from, name))) rmSync(path.join(root, name), { force: true }); };
 /** What the version that steps aside needs to come back. `schema` is the database it knows. */
 interface Kept { version: string; schema: number }
 /** Puts `app` in place of the running one, which stays next to it as `previous` with everything that starts it. */
@@ -185,6 +228,7 @@ export function exchange(root: string, app: string, files: string, page: string,
   // The place of the files may have been inside of the folder that has just moved.
   const from = files.startsWith(app) ? at('app') + files.slice(app.length) : files;
   for (const name of LAUNCHER) if (existsSync(path.join(from, name))) copyFileSync(path.join(from, name), at(name));
+  dropList(root, from);
   const start = page.startsWith(app) ? at('app') + page.slice(app.length) : page;
   if (existsSync(start)) copyFileSync(start, at('..', 'index.php'));
   // From here the other version is whole, and only the way back is still being made.
@@ -249,6 +293,8 @@ export const installsItself = (version: string, date = new Date()): boolean => v
 /** Daily task: checks for releases, installs fixes when the owner agreed to it, and announces everything else once. */
 export async function dailyUpdate(): Promise<string> {
   const state = await checkUpdates();
+  // A mail server out of order must not stop the fix itself.
+  await tellOfFlaws().catch((error) => console.error('[mail]', (error as Error).message));
   if (state.error) throw new Error(state.error);
   const { fix, next } = updateOffers();
   if (fix && option('auto_update') && !isTestVersion(fix.version) && canInstall() && installsItself(fix.version)) return installUpdate(fix.version);
