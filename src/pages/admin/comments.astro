@@ -6,6 +6,7 @@ import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { addComment, COMMENT_STATUS, deleteComment, listComments, setCommentStatus, type CommentStatus } from '@/core/comments';
 import { findPost, formatDate, permalink } from '@/core/posts';
+import { guardText, reasonsFor, reasonText } from '@/core/spam';
 import { can } from '@/core/users';
 
 const user = Astro.locals.user!;
@@ -31,9 +32,13 @@ const { response, notice } = await handle(Astro, {
 });
 if (response) return response;
 const { items, pages } = await listComments(status, page);
+const reasons = await reasonsFor(items.filter((item) => item.status === 'spam').map((item) => `comment:${item.id}`));
+const guard = guardText();
 const urls = await Promise.all(items.map((item) => (item.post ? permalink(item.post) : '')));
 ---
 <Layout title={t('Komentarze')} notice={notice}>
+  {guard && <p class="notice warning">{guard}</p>}
+  {status === 'spam' && <p class="muted">{t('Zatwierdź to, co trafiło tu przez pomyłkę. Filtr na Twoim serwerze uczy się na każdej takiej decyzji.')}</p>}
   <nav class="tabs" aria-label={t('Status')}>{[['all', t('Wszystkie')], ...Object.entries(COMMENT_STATUS)].map(([key, label]) => <a href={`?status=${key}`} aria-current={status === key ? 'page' : undefined}>{label}</a>)}</nav>
   {items.length ? (
     <>
@@ -47,7 +52,7 @@ const urls = await Promise.all(items.map((item) => (item.post ? permalink(item.p
             <td class="said">{item.content}
               <details><summary><small>{t('Odpowiedz')}</small></summary><form method="post" class="fields"><input type="hidden" name="post_id" value={item.post_id} /><input type="hidden" name="parent_id" value={item.id} /><textarea name="content" rows="3" required aria-label={t('Odpowiedź dla: {author}', { author: item.author })}></textarea><div><button name="_action" value="reply">{t('Zatwierdź i odpowiedz')}</button></div></form></details>
             </td>
-            <td><span class={`status ${item.status}`}>{COMMENT_STATUS[item.status]}</span></td>
+            <td><span class={`status ${item.status}`}>{COMMENT_STATUS[item.status]}</span>{reasons.has(`comment:${item.id}`) && <><br /><small>{reasonText(reasons.get(`comment:${item.id}`)!)}</small></>}</td>
             <td><a href={`${urls[index]}#komentarz-${item.id}`}>{item.post?.title}</a><br /><small>{formatDate(item.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></td>
           </tr>
         ))}</tbody>

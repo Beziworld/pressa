@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -165,6 +165,15 @@ export function schema(dialect: Dialect): Step[][] {
       `ALTER TABLE {posts} ADD COLUMN expires_at ${date} NULL`,
       table('jobs', [`id ${id}`, `kind ${key} NOT NULL`, `owner ${key} NOT NULL`, `label ${short} NOT NULL`, `data ${long} NOT NULL`, `state ${long} NOT NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `done ${ref} NOT NULL`, `total ${ref} NOT NULL`, `attempts ${ref} NOT NULL`, `note ${long} NOT NULL`, `user_id ${ref} NULL`, `run_at ${date} NOT NULL`, `locked_until ${date} NULL`, `created_at ${date} NOT NULL`, `updated_at ${date} NOT NULL`, foreign('user_id', 'users', 'SET NULL')]),
       index('jobs_status', 'jobs', 'status, run_at'),
+    ],
+    [
+      // How often a sign was seen in spam and in good messages. Signs are keyed hashes, so nobody reads messages out of them.
+      table('spam_words', [`word ${mysql ? 'VARCHAR(24)' : 'TEXT'} NOT NULL PRIMARY KEY`, `spam ${ref} NOT NULL`, `good ${ref} NOT NULL`]),
+      // Used puzzles, and messages the filter has already learned from.
+      table('spam_marks', [`name ${key} NOT NULL PRIMARY KEY`, `value ${key} NOT NULL`, `created_at ${date} NOT NULL`]),
+      table('spam_log', [`id ${id}`, `ref ${key} NOT NULL`, `reasons ${short} NOT NULL`, `created_at ${date} NOT NULL`]),
+      index('spam_log_ref', 'spam_log', 'ref'),
+      index('spam_log_time', 'spam_log', 'created_at'),
     ],
   ];
 }

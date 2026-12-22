@@ -1,9 +1,10 @@
-import { isBlocked, visitorKey } from './antispam.ts';
+import { visitorKey } from './antispam.ts';
 import { labels, mainLanguage, t } from './i18n.ts';
 import { all, count, get, insert, now, run, transaction, update } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { sendMail } from './mail.ts';
 import { option } from './options.ts';
+import { learn, listed, noteHeld, type Reason } from './spam.ts';
 import { findPost, type Post } from './posts.ts';
 import { can, inTurn, type User } from './users.ts';
 import { escapeHtml, safeUrl } from './util.ts';
@@ -28,7 +29,7 @@ export async function commentTree(postId: number): Promise<Comment[]> {
 export const commentCount = (postId: number): Promise<number> => count("SELECT COUNT(*) FROM {comments} WHERE post_id = ? AND status = 'approved'", postId);
 
 export interface CommentInput { author: string; email: string; url: string; content: string; parent_id: number | null }
-export async function addComment(post: Post, input: CommentInput, user: User | null, address = ''): Promise<Comment> {
+export async function addComment(post: Post, input: CommentInput, user: User | null, address = '', held: Reason[] = []): Promise<Comment> {
   if (!commentsOpen(post)) throw new Error('Komentarze są wyłączone.');
   const author = user?.name ?? input.author.trim().slice(0, 100);
   const email = user?.email ?? input.email.trim().slice(0, 190);
@@ -37,7 +38,8 @@ export async function addComment(post: Post, input: CommentInput, user: User | n
   const moderator = can(user, 'moderate');
   const visitor = address ? visitorKey('comment', address) : '';
   const links = (content.match(/https?:\/\//g) ?? []).length;
-  const initial: CommentStatus = moderator ? 'approved' : links > 2 || isBlocked(option('comments_blocked'), [author, email, input.url, content], address) ? 'spam' : option('comments_moderation') ? 'pending' : 'approved';
+  const reasons = moderator ? [] : [...new Set<Reason>([...held, ...(links > 2 ? ['links' as const] : []), ...(listed({ author, email, url: input.url, text: content, address }) ? ['blocked' as const] : [])])];
+  const initial: CommentStatus = moderator ? 'approved' : reasons.length ? 'spam' : option('comments_moderation') ? 'pending' : 'approved';
   const status = await applyFilters('comment.status', initial, { author, email, content });
   const parent = input.parent_id && (await get('SELECT id FROM {comments} WHERE id = ? AND post_id = ?', input.parent_id, post.id)) ? input.parent_id : null;
   const limit = moderator || !visitor ? 0 : option('comments_per_hour');
@@ -47,6 +49,7 @@ export async function addComment(post: Post, input: CommentInput, user: User | n
     return insert('comments', { post_id: post.id, parent_id: parent, user_id: user?.id ?? null, author, email, url: safeUrl(input.url).slice(0, 400), content, status, visitor, trashed_at: status === 'trash' ? now() : null, created_at: now() });
   });
   const comment = (await get<Comment>('SELECT * FROM {comments} WHERE id = ?', id))!;
+  if (status === 'spam') await noteHeld(`comment:${id}`, reasons);
   await doAction('comment.created', comment);
   if (option('comments_notify') && status !== 'spam' && option('admin_email')) {
     sendMail({ to: option('admin_email'), subject: t('Nowy komentarz: {title}', { title: post.title }, mainLanguage()), html: `<p>${escapeHtml(t('{author} pisze:', { author }, mainLanguage()))}</p><p>${escapeHtml(content)}</p>` }).catch((error) => console.error('[mail]', error.message));
@@ -58,6 +61,8 @@ export async function setCommentStatus(id: number, status: CommentStatus): Promi
   const comment = await findComment(id);
   if (!comment || comment.status === status) return;
   await update('comments', id, { status, trashed_at: status === 'trash' ? now() : null });
+  // Only a decision about spam teaches the filter; the trash may mean anything.
+  if (status === 'spam' || status === 'approved') await learn(`comment:${id}`, { author: comment.author, email: comment.email, url: comment.url, text: comment.content }, status === 'spam');
   await doAction('comment.status', { ...comment, status }, comment.status);
 }
 /** Answers to a deleted comment move to the one above it. With `trashedBefore` it goes only if it is still in the trash since then. */

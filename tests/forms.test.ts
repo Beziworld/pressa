@@ -9,7 +9,7 @@ import { all, dataDir, insert } from '../src/core/db.ts';
 import { addFilter, doAction, removeFilter } from '../src/core/hooks.ts';
 import { mailTrouble, type Message } from '../src/core/mail.ts';
 import { setOption } from '../src/core/options.ts';
-import { pluginRoute, stopPlugin, syncPlugins } from '../src/core/plugins.ts';
+import { pluginRoute, screens, stopPlugin, syncPlugins } from '../src/core/plugins.ts';
 import type { User } from '../src/core/users.ts';
 import { account, freshSite } from './setup.ts';
 
@@ -155,4 +155,22 @@ it('stores a drawn signature as a picture and refuses anything else', async () =
   expect((await send({ ...base, 'f7-drawn': `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]).toString('base64')}` })).state).toBe('ok');
   const [entry] = await entries();
   expect(entry.Podpis).toMatchObject({ value: 'Ola Nowak', signature: true, file: expect.stringMatching(/^[0-9a-f]{32}\.png$/) });
+});
+it('holds a suspicious entry without telling anybody, and announces it once it is let through', async () => {
+  expect((await send({ f0: 'ola@example.com', f1: 'Praca', f2: cv(), f6: 'Tak', website_confirm: 'x' })).state).toBe('ok');
+  expect(await entries()).toEqual([]);
+  expect(attached()).toEqual([]);
+  expect(sent).toEqual([]);
+  const screen = screens().find((item) => item.slug === 'entries')!;
+  const context = { url: new URL('http://localhost/admin'), user: admin, params: new URLSearchParams('list=held') };
+  expect(await screen.render(context)).toContain('Wypełnione ukryte pole');
+  const [{ id }] = await all<{ id: number }>("SELECT id FROM {plugin_records} WHERE kind = 'held'");
+  const form = new FormData();
+  form.set('id', String(id));
+  await screen.actions!.release(form, context);
+  expect((await entries())[0]['E-mail'].value).toBe('ola@example.com');
+  await vi.waitFor(() => expect(sent.map((message) => message.to)).toEqual(['jobs@example.com', 'ola@example.com']));
+  await screen.actions!.spam(form, context);
+  expect(await entries()).toEqual([]);
+  await expect(screen.actions!.spam(form, context)).rejects.toThrow();
 });

@@ -14,7 +14,8 @@ const bar = !preview && isWriter(user);
 ---
 <Fragment set:html={await footerHtml(context)} />
 {!user && !preview && context.query.kind !== '404' && <Fragment set:html={vitalsScript(Astro.url.pathname)} />}
-<script>import './plugin-scripts';</script>
+<script>import './plugin-scripts';
+if (document.querySelector('input[name=work]')) void import('./proof');</script>
 {option('search_suggest') && <script>import './hints';</script>}
 {option('search_suggest') && (
   <style is:inline>
