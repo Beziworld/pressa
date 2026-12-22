@@ -189,5 +189,9 @@ export function schema(dialect: Dialect): Step[][] {
       table('passkeys', [`id ${id}`, `user_id ${ref} NOT NULL`, `mark ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL UNIQUE`, `credential ${long} NOT NULL`, `public_key ${long} NOT NULL`, `algorithm ${ref} NOT NULL`, `counter ${date} NOT NULL`, `name ${short} NOT NULL`, `created_at ${date} NOT NULL`, `used_at ${date} NULL`, foreign('user_id', 'users', 'CASCADE')]),
       table('passkey_challenges', [`token ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL PRIMARY KEY`, `user_id ${ref} NULL`, `expires_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
     ],
+    [
+      // When the file reached the outside storage; empty when it lies only on this server.
+      `ALTER TABLE {media} ADD COLUMN stored_at ${date} NULL`,
+    ],
   ];
 }

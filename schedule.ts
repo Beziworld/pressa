@@ -16,6 +16,10 @@ import { reindexLinks } from '@/core/seo/links';
 import { pruneSpam } from '@/core/spam';
 import { pruneParts } from '@/core/upload-parts';
 import { keepUses } from '@/core/plugin-use';
+import { freeFiles, returnFiles, sendFiles } from '@/core/file-store';
+import { handleJob, MORE } from '@/core/queue';
+import { tryUpdate } from '@/core/updates';
+import { t } from '@/core/i18n';
 import { pruneTrash } from '@/core/trash';
 import { dailyUpdate } from '@/core/updates';
 import { pruneAccess } from '@/core/users';
@@ -44,6 +48,8 @@ schedule.call('mail-log', 'Porządkowanie dziennika poczty', pruneMail).dailyAt(
 schedule.call('spam', 'Usuwanie starego spamu', pruneSpam).dailyAt('03:30');
 schedule.call('parts', 'Usuwanie porzuconych części plików', pruneParts).dailyAt('04:25');
 schedule.call('plugin-use', 'Notowanie, które wtyczki pracują', () => keepUses()).hourlyAt(45);
+schedule.call('media-store', 'Wysyłanie nowych plików do magazynu', async () => { await sendFiles(Date.now() + 40_000); }).everyMinute();
+schedule.call('media-free', 'Zwalnianie miejsca po plikach z magazynu', () => freeFiles()).dailyAt('04:35');
 schedule.call('trash', 'Opróżnianie kosza', pruneTrash).dailyAt('03:35');
 schedule.call('drafts', 'Usuwanie porzuconych kopii roboczych', pruneEditing).dailyAt('03:50');
 schedule.call('revisions', 'Usuwanie starych wersji treści', pruneRevisions).dailyAt('04:10');
@@ -53,3 +59,8 @@ schedule.call('vitals', 'Usuwanie starych pomiarów szybkości', pruneVitals).da
 schedule.call('missing', 'Usuwanie starych wpisów o brakujących stronach', pruneMissing).dailyAt('03:40');
 schedule.call('links', 'Sprawdzanie odnośników między treściami', reindexLinks).dailyAt('04:40');
 schedule.call('seo', 'Ocena treści bez wyniku SEO', rateMissing).hourlyAt(35);
+
+/** Long jobs of the site, started from the panel. */
+handleJob('media-store', async ({ until, report }) => ((await sendFiles(until, report)) ? MORE : t('Wszystkie pliki są w magazynie.')));
+handleJob('media-return', async ({ until, report }) => ((await returnFiles(until, report)) ? MORE : t('Wszystkie pliki są na serwerze.')));
+handleJob('update-trial', async ({ data, report }) => { const { error } = await tryUpdate(data.version, report); return error || t('Wynik jest na ekranie Aktualizacje.'); });

@@ -14,6 +14,7 @@ import { entryFields } from './entry-fields.ts';
 import type { Field } from './fields.ts';
 import { holdActions } from './hooks.ts';
 import { mainLanguage, siteLanguages, t } from './i18n.ts';
+import { localFile } from './file-store.ts';
 import { storeFile, type Media } from './media.ts';
 import { option } from './options.ts';
 import { field, link, meta, savePost, saveTerm, setMeta, STATUS, translationOf, type Post, type Status, type Term } from './posts.ts';
@@ -93,7 +94,7 @@ export async function exportContent(ids: number[]): Promise<Buffer> {
   };
   for (const uuid of uses('term')) await addTerm((await get('SELECT id FROM {terms} WHERE uuid = ?', uuid))?.id ?? null);
   const media: Media[] = [];
-  for (const uuid of uses('media')) { const item = await get<Media>('SELECT * FROM {media} WHERE uuid = ?', uuid); if (item && existsSync(path.join(dataDir('uploads'), item.file))) media.push(item); }
+  for (const uuid of uses('media')) { const item = await get<Media>('SELECT * FROM {media} WHERE uuid = ?', uuid); if (item && existsSync(await localFile(item).catch(() => ''))) media.push(item); }
   const content: Package = { format: FORMAT, created: now(), site: siteUrl(), since: option('cloned_at', ''), terms, media: media.map(({ uuid, file, name, alt, title, caption }) => ({ uuid, file, name, alt, title, caption })), posts };
   return gzipSync(tarFile([{ name: 'content.json', data: Buffer.from(JSON.stringify(content)) }, ...(await Promise.all(media.map(async (item) => ({ name: `media/${item.uuid}`, data: await readFile(path.join(dataDir('uploads'), item.file)) }))))]));
 }

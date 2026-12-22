@@ -98,6 +98,14 @@ export function settingsSections(user: User, address: string): Record<string, { 
     media: { title: t('Media'), fields: [
       { name: 'image_sizes', label: t('Szerokości obrazów w pikselach'), type: 'group', fields: [{ name: 'thumbnail', label: t('Miniatura'), type: 'number', min: 50, max: 4000, default: 320 }, { name: 'medium', label: t('Średni'), type: 'number', min: 50, max: 4000, default: 768 }, { name: 'large', label: t('Duży'), type: 'number', min: 50, max: 4000, default: 1280 }] },
       { name: 'strip_place', label: t('Usuwaj ze zdjęć miejsce ich wykonania'), type: 'toggle', help: t('Telefony zapisują w zdjęciu współrzędne. Dotyczy nowych plików.') },
+      { name: 'media_store', label: t('Gdzie trzymać pliki'), type: 'select', options: { '': t('Na tym serwerze'), s3: t('W magazynie zgodnym z S3') }, help: t('Amazon, Cloudflare R2, Backblaze B2, OVH, Hetzner, MinIO i inne. Adresy plików się nie zmienią.') },
+      { name: 'store_endpoint', label: t('Adres magazynu'), type: 'url', placeholder: 'https://s3.eu-central-1.amazonaws.com', when: { field: 'media_store', is: ['s3'] } },
+      { name: 'store_region', label: t('Region'), type: 'text', placeholder: 'eu-central-1', when: { field: 'media_store', is: ['s3'] } },
+      { name: 'store_bucket', label: t('Nazwa magazynu (bucket)'), type: 'text', when: { field: 'media_store', is: ['s3'] } },
+      { name: 'store_folder', label: t('Folder'), type: 'text', default: 'media', help: t('Każda witryna potrzebuje własnego folderu.'), when: { field: 'media_store', is: ['s3'] } },
+      { name: 'store_key', label: t('Identyfikator klucza'), type: 'text', when: { field: 'media_store', is: ['s3'] } },
+      { name: 'store_secret', label: t('Klucz'), type: 'secret', help: t('Zapisane w postaci zaszyfrowanej. Puste: bez zmian.'), when: { field: 'media_store', is: ['s3'] } },
+      { name: 'store_free', label: t('Zwalniaj miejsce na serwerze po (dni)'), type: 'number', min: 0, max: 3650, default: 0, help: t('Plik, który jest już w magazynie, znika wtedy z serwera i wraca, gdy ktoś o niego poprosi. Kopia zapasowa nie obejmie takich plików. 0: nigdy.'), when: { field: 'media_store', is: ['s3'] } },
       { name: 'upload_max_mb', label: t('Największy plik (MB)'), type: 'number', min: 1, max: 1024, default: 25 },
     ] },
     permalinks: { title: t('Adresy'), fields: [

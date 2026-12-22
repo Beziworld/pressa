@@ -290,8 +290,8 @@ export async function checkBackup(archive: Source): Promise<Checked> {
     if (trial.prepare('PRAGMA foreign_key_check').all().length) throw new Error('W kopii brakuje danych, do których odwołują się inne.');
     const count = (sql: string): number => Number(Object.values(trial.prepare(sql).get() ?? { n: 0 })[0]);
     if (!count("SELECT COUNT(*) FROM users WHERE role = 'administrator'")) throw new Error('W kopii nie ma konta administratora.');
-    const media = trial.prepare('SELECT file FROM media').all() as { file: string }[];
-    return { created: data.created ?? '', posts: count('SELECT COUNT(*) FROM posts'), users: count('SELECT COUNT(*) FROM users'), files: media.length, missing: media.filter(({ file }) => !names.has(`uploads/${file}`)).length };
+    const media = trial.prepare('SELECT file, stored_at FROM media').all() as { file: string; stored_at: string | null }[];
+    return { created: data.created ?? '', posts: count('SELECT COUNT(*) FROM posts'), users: count('SELECT COUNT(*) FROM users'), files: media.length, missing: media.filter(({ file, stored_at }) => !stored_at && !names.has(`uploads/${file}`)).length };
   } finally {
     trial.close();
   }
@@ -309,5 +309,7 @@ export function backupFile(name: string): string {
 }
 /** A copy read from the disk as it is needed. */
 export const backupStream = (name: string): AsyncIterable<Buffer> => createReadStream(backupFile(name)) as AsyncIterable<Buffer>;
+/** Content of an archive by its full path. */
+export const backupSource = (file: string): AsyncIterable<Buffer> => createReadStream(file) as AsyncIterable<Buffer>;
 export const readBackup = (name: string): Promise<Buffer> => readFile(backupFile(name));
 export const removeBackup = (name: string): void => rmSync(backupFile(name));

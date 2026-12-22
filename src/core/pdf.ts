@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { all, dataDir, run, upsert } from './db.ts';
+import { all, run, upsert } from './db.ts';
+import { localFile } from './file-store.ts';
 import type { Media } from './media.ts';
 
 /** Bounds of what one file may cost: a scan of a whole book must not hold the site. */
@@ -39,13 +39,13 @@ export const linkedPdfs = (html: string): string[] => [...new Set([...html.match
 export async function linkedTexts(html: string, read: boolean): Promise<{ text: string; complete: boolean }> {
   const files = linkedPdfs(html);
   if (!files.length) return { text: '', complete: true };
-  const rows = await all<Pick<Media, 'id' | 'file' | 'bytes'> & { text: string | null }>(`SELECT m.id, m.file, m.bytes, x.text FROM {media} m LEFT JOIN {media_texts} x ON x.media_id = m.id WHERE m.trashed_at IS NULL AND COALESCE(m.access, '') = '' AND m.file IN (${files.map(() => '?').join(', ')})`, ...files);
+  const rows = await all<Pick<Media, 'id' | 'file' | 'bytes' | 'stored_at'> & { text: string | null }>(`SELECT m.id, m.file, m.bytes, m.stored_at, x.text FROM {media} m LEFT JOIN {media_texts} x ON x.media_id = m.id WHERE m.trashed_at IS NULL AND COALESCE(m.access, '') = '' AND m.file IN (${files.map(() => '?').join(', ')})`, ...files);
   let complete = true;
   for (const row of rows) {
     if (row.text !== null) continue;
     if (!read) { complete = false; continue; }
     // A broken or locked file is remembered as empty, so nobody tries it every minute.
-    row.text = row.bytes > BYTES ? '' : await readFile(path.join(dataDir('uploads'), row.file)).then(pdfText).catch(() => '');
+    row.text = row.bytes > BYTES ? '' : await localFile(row).then((file) => readFile(file)).then(pdfText).catch(() => '');
     await upsert('media_texts', ['media_id'], { media_id: row.id, text: row.text });
   }
   return { text: rows.map((row) => row.text ?? '').join(' '), complete };

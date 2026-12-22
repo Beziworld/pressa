@@ -1,5 +1,5 @@
 import { watchPublications } from './confirm.ts';
-import { dbConfig } from './db.ts';
+import { configure, dbConfig } from './db.ts';
 import { doAction } from './hooks.ts';
 import { isSafe, loadOptions, option } from './options.ts';
 import { watchContent } from './page-cache.ts';
@@ -11,13 +11,22 @@ import { startSeo } from './seo/index.ts';
 import { startTheme } from './themes.ts';
 import { userCount } from './users.ts';
 
-const store = globalThis as unknown as { __pressaInstalled?: boolean; __pressaTheme?: string; __pressaTimer?: NodeJS.Timeout };
+const store = globalThis as unknown as { __pressaInstalled?: boolean; __pressaTheme?: string; __pressaTimer?: NodeJS.Timeout; __pressaCopying?: Promise<void> };
 
 /** The site counts as installed once the database answers and has at least one account. */
 export async function isInstalled(): Promise<boolean> {
   if (store.__pressaInstalled) return true;
+  if (process.env.PRESSA_COPY_FROM && !dbConfig()) await (store.__pressaCopying ??= becomeCopy(process.env.PRESSA_COPY_FROM));
   if (!dbConfig()) return false;
   return (store.__pressaInstalled = (await userCount()) > 0);
+}
+
+/** An empty installation started with a backup becomes a copy for tests, so another version can be tried on real content. */
+async function becomeCopy(archive: string): Promise<void> {
+  const { backupSource, restoreBackup } = await import('./archive.ts');
+  await configure({ driver: 'sqlite', prefix: 'pr_' });
+  await loadOptions();
+  await restoreBackup(backupSource(archive), { url: process.env.SITE_URL ?? '' });
 }
 
 /** Tasks of the site from `schedule.ts` in the root of the project. */

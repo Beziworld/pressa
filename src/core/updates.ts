@@ -5,7 +5,8 @@ import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
 import packed from '../../package.json' with { type: 'json' };
 import { createBackup, tarEntries } from './archive.ts';
-import { schemaVersion } from './db.ts';
+import { dataDir, schemaVersion } from './db.ts';
+import { tryVersion, type Trial } from './trial.ts';
 import { doAction } from './hooks.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
@@ -156,27 +157,12 @@ export const isAuthentic = (archive: Buffer, signature: string, key = KEY): bool
  * the next request and returns to the previous one when it does not start.
  */
 export async function installUpdate(version?: string): Promise<string> {
-  const { fix, next } = updateOffers();
-  const release = version === undefined ? fix : [fix, next].find((item) => item?.version === version);
-  if (!release) throw new Error(version === undefined ? 'Pressa jest aktualna.' : 'Tej wersji nie można teraz zainstalować. Sprawdź aktualizacje ponownie.');
-  // The way to a higher line is tested from the last fix of the one below it.
-  if (fix && release !== fix) throw new Error('Najpierw zainstaluj najnowszą poprawkę obecnej wersji.');
-  if (!canInstall()) throw new Error(isPackage() ? 'Na Windows zatrzymaj Pressę i rozpakuj nową paczkę na obecne pliki.' : 'Ta instalacja aktualizuje się przez git.');
-  if (!release.archive || !release.signature) throw new Error('Wydanie nie zawiera paczki do aktualizacji.');
+  const release = offered(version);
   return alone(async () => {
-    const [archive, signature] = await Promise.all([fetchFile(release.archive, LIMIT), fetchFile(release.signature, 1024)]);
-    if (!isAuthentic(archive, signature.toString())) throw new Error('Podpis paczki jest nieprawidłowy. Nic nie zmieniono.');
-    const files = [...tarEntries(await promisify(gunzip)(archive, { maxOutputLength: LIMIT * 4 }))].filter((entry) => !entry.name.endsWith('/'));
-    const manifest = files.find((entry) => entry.name === 'pressa-app/version.json');
-    if (!manifest || JSON.parse(manifest.data.toString()).version !== release.version) throw new Error('Paczka zawiera inną wersję, niż zapowiada wydanie. Nic nie zmieniono.');
+    const files = await fetchPackage(release);
     await createBackup();
     const next = path.join(home(), 'next');
-    for (const { name, data } of files) {
-      const target = path.resolve(next, name);
-      if (!target.startsWith(next + path.sep)) throw new Error('Archiwum jest uszkodzone.');
-      mkdirSync(path.dirname(target), { recursive: true });
-      writeFileSync(target, data);
-    }
+    unpack(files, next);
     await swap(next);
     await setOption('update_skipped', '');
     await doAction('update.installed', release.version, VERSION);
@@ -184,6 +170,47 @@ export async function installUpdate(version?: string): Promise<string> {
     return release.version;
   });
 }
+/** The release that may be installed now, or the reason why none can. */
+function offered(version?: string): Release {
+  const { fix, next } = updateOffers();
+  const release = version === undefined ? fix : [fix, next].find((item) => item?.version === version);
+  if (!release) throw new Error(version === undefined ? 'Pressa jest aktualna.' : 'Tej wersji nie można teraz zainstalować. Sprawdź aktualizacje ponownie.');
+  // The way to a higher line is tested from the last fix of the one below it.
+  if (fix && release !== fix) throw new Error('Najpierw zainstaluj najnowszą poprawkę obecnej wersji.');
+  if (!canInstall()) throw new Error(isPackage() ? 'Na Windows zatrzymaj Pressę i rozpakuj nową paczkę na obecne pliki.' : 'Ta instalacja aktualizuje się przez git.');
+  if (!release.archive || !release.signature) throw new Error('Wydanie nie zawiera paczki do aktualizacji.');
+  return release;
+}
+type Entry = { name: string; data: Buffer };
+/** Downloads a release and hands its files over only when the signature and the version are right. */
+async function fetchPackage(release: Release): Promise<Entry[]> {
+  const [archive, signature] = await Promise.all([fetchFile(release.archive, LIMIT), fetchFile(release.signature, 1024)]);
+  if (!isAuthentic(archive, signature.toString())) throw new Error('Podpis paczki jest nieprawidłowy. Nic nie zmieniono.');
+  const files = [...tarEntries(await promisify(gunzip)(archive, { maxOutputLength: LIMIT * 4 }))].filter((entry) => !entry.name.endsWith('/'));
+  const manifest = files.find((entry) => entry.name === 'pressa-app/version.json');
+  if (!manifest || JSON.parse(manifest.data.toString()).version !== release.version) throw new Error('Paczka zawiera inną wersję, niż zapowiada wydanie. Nic nie zmieniono.');
+  return files;
+}
+function unpack(files: Entry[], folder: string): void {
+  for (const { name, data } of files) {
+    const target = path.resolve(folder, name);
+    if (!target.startsWith(folder + path.sep)) throw new Error('Archiwum jest uszkodzone.');
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, data);
+  }
+}
+/** Tries an offered release on a copy of the site and remembers what has changed on the main pages. */
+export async function tryUpdate(version: string, report?: (done: number, total: number) => Promise<void>): Promise<Trial> {
+  const release = offered(version);
+  const place = dataDir('trial');
+  try {
+    unpack(await fetchPackage(release), path.join(place, 'version'));
+    const trial = await tryVersion(path.join(place, 'version', 'pressa-app', 'server.mjs'), path.join(place, 'data'), release.version, report);
+    await setOption('update_trial', trial);
+    return trial;
+  } finally { rmSync(place, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+}
+export const lastTrial = (): Trial | null => option<Trial | null>('update_trial', null);
 /** One change of files at a time. */
 async function alone<T>(work: () => Promise<T>): Promise<T> {
   const lock = path.join(home(), 'updating');
