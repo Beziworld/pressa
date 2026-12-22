@@ -1,9 +1,13 @@
-import { parseDocument } from 'htmlparser2';
+import { DomUtils, parseDocument } from 'htmlparser2';
+import { convert } from '../../../plugins/import-wordpress/convert.ts';
 import { escapeHtml, safeUrl } from '@/core/links';
 
 type Nodes = ReturnType<typeof parseDocument>['children'];
 type Tag = Extract<Nodes[number], { attribs: Record<string, string> }>;
-export interface Pasted { html: string; /** Addresses of pictures to bring into the library. */ pictures: string[]; /** Pictures the clipboard only mentions, without giving them. */ missing: number }
+/** `pictures` are the addresses in the text as the program gave them; some lead to the disk of the person and cannot be read. */
+export interface Pasted { html: string; pictures: string[] }
+/** A stretch of a sentence with the same emphasis, or a picture in the middle of it. */
+type Run = { text: string; marks: string[]; href: string } | { picture: string };
 
 const isTag = (node: Nodes[number]): node is Tag => 'attribs' in node;
 const styleOf = (tag: Tag): string => (tag.attribs.style ?? '').toLowerCase().replace(/\s*([:;])\s*/g, '$1');
@@ -20,13 +24,11 @@ const textOf = (nodes: Nodes): string => nodes.map((node) => (isTag(node) ? text
 /** Brings a text from Word, Google Docs or LibreOffice down to what it says: headings, lists, tables, links, pictures and emphasis. */
 export function cleanOffice(source: string): Pasted {
   const pictures: string[] = [];
-  let missing = 0;
   const part = /<!--\s*StartFragment\s*-->([\s\S]*?)<!--\s*EndFragment\s*-->/i.exec(source)?.[1] ?? source;
   // Word hides pictures for old programs in conditional comments; the parser leaves out the comments themselves.
   const document = parseDocument(part.replace(/<!\[(?:if|endif)[^>]*>/gi, ''), { lowerCaseTags: true });
   const top = /<h1[\s>]/i.test(part) ? 1 : 0;
 
-  const wrap = (html: string, marks: string[]): string => (html.trim() ? marks.reduceRight((inner, name) => `<${name}>${inner}</${name}>`, html) : html);
   /** Emphasis a tag adds. Google wraps everything in a bold tag that says it is not bold. */
   function emphasis(tag: Tag, on: Set<string>): string[] {
     const style = styleOf(tag);
@@ -39,31 +41,46 @@ export function cleanOffice(source: string): Pasted {
     ];
     return found.filter((name) => !on.has(name));
   }
-  function inline(nodes: Nodes, on = new Set<string>()): string {
-    return nodes.map((node) => {
-      if (!isTag(node)) return node.type === 'text' ? escapeHtml(node.data.replace(/\s*\r?\n\s*/g, ' ')).replace(/\u00a0/g, ' ') : '';
+  function runs(nodes: Nodes, marks: string[] = [], href = ''): Run[] {
+    return nodes.flatMap((node): Run[] => {
+      if (!isTag(node)) return node.type === 'text' ? [{ text: escapeHtml(node.data.replace(/\s*\r?\n\s*/g, ' ')).replace(/\u00a0/g, ' '), marks, href }] : [];
       const { name } = node;
-      if (DROPPED.has(name) || /mso-list:ignore/.test(styleOf(node)) || /display:none|mso-hide:all/.test(styleOf(node))) return '';
-      if (name === 'br') return '<br>';
+      if (DROPPED.has(name) || /mso-list:ignore/.test(styleOf(node)) || /display:none|mso-hide:all/.test(styleOf(node))) return [];
+      if (name === 'br') return [{ text: '<br>', marks: [], href: '' }];
       if (name === 'img') return picture(node);
-      const added = name === 'a' && address(node.attribs.href ?? '') ? [] : emphasis(node, on);
-      const inner = inline(node.children, new Set([...on, ...added, ...(name === 'a' && node.attribs.href ? ['a'] : [])]));
-      if (name === 'a' && inner.trim() && address(node.attribs.href ?? '')) return `<a href="${escapeHtml(address(node.attribs.href))}">${inner}</a>`;
-      return wrap(inner, added);
-    }).join('');
+      const target = name === 'a' ? address(node.attribs.href ?? '') : '';
+      const added = target ? [] : emphasis(node, new Set([...marks, ...(href || name === 'a' ? ['a'] : [])]));
+      return runs(node.children, MARKS.filter((mark) => marks.includes(mark) || added.includes(mark)), target || href);
+    });
   }
-  function picture(tag: Tag): string {
+  function picture(tag: Tag): Run[] {
     const src = tag.attribs.src ?? '';
-    if (!/^(https?:|data:image\/(png|jpe?g|gif|webp);)/i.test(src)) { if (src) missing++; return ''; }
+    if (!src) return [];
     if (!pictures.includes(src)) pictures.push(src);
-    return `<img src="${escapeHtml(src)}" alt="${escapeHtml(tag.attribs.alt ?? '')}">`;
+    return [{ picture: `<figure class="block-image"><img src="${escapeHtml(src)}" alt="${escapeHtml(tag.attribs.alt ?? '')}"><figcaption></figcaption></figure>` }];
+  }
+  /** Writes runs with every tag closed again, joining neighbours that look the same. */
+  function sentence(list: Exclude<Run, { picture: string }>[]): string {
+    const joined: typeof list = [];
+    for (const run of list) {
+      const last = joined.at(-1);
+      if (last && last.href === run.href && last.marks.join() === run.marks.join()) last.text += run.text; else joined.push({ ...run });
+    }
+    return joined.map(({ text, marks, href }) => { const inner = text.trim() ? marks.reduceRight((html, mark) => `<${mark}>${html}</${mark}>`, text) : text; return href && text.trim() ? `<a href="${escapeHtml(href)}">${inner}</a>` : inner; }).join('').replace(/^(?:\s|<br>)+|(?:\s|<br>)+$/g, '');
   }
   /** Paragraphs keep their pictures as blocks of their own, because here a picture is never a part of a sentence. */
   function block(name: string, tag: Tag): string {
-    const heading = /^h/.test(name);
-    const html = inline(tag.children, heading ? new Set(['strong']) : new Set()).trim();
     const align = /text-align:(center|right)/.exec(styleOf(tag))?.[1] ?? (/^(center|right)$/i.test(tag.attribs.align ?? '') ? tag.attribs.align.toLowerCase() : '');
-    return html.split(/(<img [^>]*>)/).map((piece) => (piece.startsWith('<img ') ? `<figure class="block-image">${piece}<figcaption></figcaption></figure>` : piece.replace(/<(\w+)>\s*<\/\1>/g, '').replace(/^(\s|<br>)+|(\s|<br>)+$/g, '') ? `<${name}${align ? ` class="align-${align}"` : ''}>${piece.trim().replace(/^(<br>)+|(<br>)+$/g, '')}</${name}>` : '')).join('');
+    let html = '';
+    let words: Exclude<Run, { picture: string }>[] = [];
+    const settle = (): void => { const text = sentence(words); words = []; if (text) html += `<${name}${align ? ` class="align-${align}"` : ''}>${text}</${name}>`; };
+    for (const run of runs(tag.children)) {
+      if ('picture' in run) { settle(); html += run.picture; }
+      // A heading is strong already.
+      else words.push(/^h/.test(name) ? { ...run, marks: run.marks.filter((mark) => mark !== 'strong') } : run);
+    }
+    settle();
+    return html;
   }
   /** Word writes lists as paragraphs with a sign in front and the depth in the style. */
   function wordList(items: Tag[]): string {
@@ -76,8 +93,8 @@ export function cleanOffice(source: string): Pasted {
       while (open.length > level) html += `</li></${open.pop()}>`;
       if (open.length === level && open.at(-1) !== kind) html += `</li></${open.pop()}>`;
       if (open.length === level) html += '</li>';
-      else while (open.length < level) { html += `<${kind}>`; open.push(kind); if (open.length < level) html += '<li>'; }
-      html += `<li><p>${inline(item.children).trim()}</p>`;
+      else while (open.length < level) { html += `<${kind}${kind === 'ol' && open.length === level - 1 && Number.parseInt(sign, 10) > 1 ? ` start="${Number.parseInt(sign, 10)}"` : ''}>`; open.push(kind); if (open.length < level) html += '<li>'; }
+      html += `<li>${block('p', { ...item, attribs: {} } as unknown as Tag) || '<p></p>'}`;
     }
     while (open.length) html += `</li></${open.pop()}>`;
     return html;
@@ -121,7 +138,8 @@ export function cleanOffice(source: string): Pasted {
       if (node.name === 'ul' || node.name === 'ol') { const inner = lists(node); html = html.endsWith('</li>') ? `${html.slice(0, -5)}${inner}</li>` : `${html}<li><p></p>${inner}</li>`; }
       else if (node.name === 'li') html += `<li>${flow(node.children) || '<p></p>'}</li>`;
     }
-    return html ? `<${tag.name}>${html}</${tag.name}>` : '';
+    const from = Number(tag.attribs.start);
+    return html ? `<${tag.name}${tag.name === 'ol' && Number.isInteger(from) && from > 1 ? ` start="${from}"` : ''}>${html}</${tag.name}>` : '';
   }
   function table(tag: Tag): string {
     const rows = (nodes: Nodes): Tag[] => nodes.flatMap((node) => (isTag(node) ? (node.name === 'tr' ? [node] : ['tbody', 'thead', 'tfoot'].includes(node.name) ? rows(node.children) : []) : []));
@@ -129,5 +147,12 @@ export function cleanOffice(source: string): Pasted {
     const html = rows(tag.children).map((row) => `<tr>${row.children.filter(isTag).filter((node) => ['td', 'th'].includes(node.name)).map(cell).join('')}</tr>`).join('');
     return html ? `<table><tbody>${html}</tbody></table>` : '';
   }
-  return { html: flow(document.children), pictures, missing };
+  return { html: flow(document.children), pictures };
+}
+
+/** Blocks copied from the editor of WordPress, turned into blocks used here. */
+export function fromWordPress(source: string): Pasted {
+  const html = convert(source);
+  const images = DomUtils.getElementsByTagName('img', parseDocument(html).children, true);
+  return { html, pictures: [...new Set(images.map((image) => image.attribs.src).filter(Boolean))] };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanOffice } from '../src/admin/blocks/paste.ts';
+import { cleanOffice, fromWordPress } from '../src/admin/blocks/paste.ts';
 import { sourceOf } from '../src/admin/blocks/paste-source.ts';
 
 const clean = (html: string): string => cleanOffice(html).html;
@@ -40,9 +40,13 @@ describe('text from Word', () => {
     expect(clean(word(`${item(1, '·', 'a')}${item(2, 'o', 'b')}${item(1, '·', 'c')}<p class=MsoNormal>dalej</p>${item(1, '1.', 'raz')}${item(1, '2.', 'dwa')}`)))
       .toBe('<ul><li><p>a</p><ul><li><p>b</p></li></ul></li><li><p>c</p></li></ul><p>dalej</p><ol><li><p>raz</p></li><li><p>dwa</p></li></ol>');
   });
-  it('counts pictures it was not given', () => {
-    expect(cleanOffice(word('<p class=MsoNormal>x<img width=100 src="file:///C:/Users/a/clip_image001.png"></p>'))).toEqual({ html: '<p>x</p>', pictures: [], missing: 1 });
-    expect(cleanOffice(word('<p><img src="data:image/svg+xml;base64,PHN2Zz4="></p>')).pictures).toEqual([]);
+  it('names pictures it was not given', () => {
+    expect(cleanOffice(word('<p class=MsoNormal>x<img width=100 src="file:///C:/Users/a/clip_image001.png"></p>'))).toEqual({ html: '<p>x</p><figure class="block-image"><img src="file:///C:/Users/a/clip_image001.png" alt=""><figcaption></figcaption></figure>', pictures: ['file:///C:/Users/a/clip_image001.png'] });
+  });
+  it('closes emphasis around a picture and keeps lists with pictures whole', () => {
+    expect(clean(word('<p><b>przed <img src="https://x/a.png"> po</b> dalej</p>'))).toBe('<p><strong>przed </strong></p><figure class="block-image"><img src="https://x/a.png" alt=""><figcaption></figcaption></figure><p><strong> po</strong> dalej</p>');
+    expect(clean(word(`<p>a</p>${item(1, '5.', 'x<img src="https://x/b.png">')}<p>b</p>`))).toBe('<p>a</p><ol start="5"><li><p>x</p><figure class="block-image"><img src="https://x/b.png" alt=""><figcaption></figcaption></figure></li></ol><p>b</p>');
+    expect(clean('<ol start="3" data-x="docs-internal-guid"><li>c</li></ol>')).toBe('<ol start="3"><li><p>c</p></li></ol>');
   });
   it('lets no code through', () => {
     expect(clean(word('<p onclick="a()">x<script>alert(1)</script></p><iframe src="https://x"></iframe><p>&lt;b&gt;y</p>'))).toBe('<p>x</p><p>&lt;b&gt;y</p>');
@@ -52,4 +56,9 @@ it('recognises blocks of WordPress and leaves ordinary pages to the editor', () 
   expect(sourceOf('<!-- wp:paragraph -->\n<p>x</p>\n<!-- /wp:paragraph -->')).toBe('wordpress');
   expect(sourceOf('<p>x</p>', '<!-- wp:core/image {"id":1} -->')).toBe('wordpress');
   expect(sourceOf('<p style="color:red">x</p>')).toBeNull();
+});
+it('names pictures of WordPress blocks too', () => {
+  const { html, pictures } = fromWordPress('<!-- wp:image {"id":5} --><figure class="wp-block-image"><img src="https://old.example/a.jpg" alt="A"/><figcaption>Cap</figcaption></figure><!-- /wp:image -->');
+  expect(pictures).toEqual(['https://old.example/a.jpg']);
+  expect(html).toContain('Cap');
 });
