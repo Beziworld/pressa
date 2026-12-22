@@ -1,7 +1,7 @@
 import { labels, t } from './i18n.ts';
 import { count, run, transaction } from './db.ts';
 import { option, setOption } from './options.ts';
-import { contentTypes } from './types.ts';
+import { allTypes } from './types.ts';
 import { slugify } from './util.ts';
 
 /**
@@ -58,7 +58,7 @@ export const isSensitive = (capability: Capability): boolean =>
 /** Whether a role can manage the site or its accounts. */
 export const isPowerful = (role: string): boolean => (roles()[role]?.caps ?? []).some(isSensitive);
 const known = (): Set<Capability> => new Set([
-  ...['*', ...contentTypes().map((type) => type.name)].flatMap((type) => Object.keys(CONTENT_ACTIONS).map((action) => `${action}.${type}`)),
+  ...['*', ...allTypes().map((type) => type.name)].flatMap((type) => Object.keys(CONTENT_ACTIONS).map((action) => `${action}.${type}`)),
   ...capabilityGroups().flatMap((group) => group.items.map((item) => item.name)),
 ]);
 

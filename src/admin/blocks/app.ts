@@ -361,7 +361,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
       parts.push(cells);
     }
     const more = h('button', { type: 'button', className: 'tool', icon: 'more', 'aria-label': t('Więcej'), 'data-tip': t('Więcej'), onclick: () => openMenu(more, [
-      entry('copy', t('Powiel'), duplicate), entry('up', t('Dodaj przed'), () => addNear(true)), entry('down', t('Dodaj po'), () => addNear(false)),
+      entry('copy', t('Powiel'), duplicate), entry('up', t('Dodaj przed'), () => addNear(true)), entry('down', t('Dodaj po'), () => addNear(false)), ...(name in PARTS ? [] : unit.node.attrs.block === 'pattern' ? [entry('blocks', t('Zamień na zwykłe bloki'), () => void detachPattern(unit))] : [entry('blocks', t('Zapisz jako wzór'), () => savePattern(more))]),
       ...(['group', 'callout', 'cover', 'howto'].includes(name) ? [entry('group', t('Rozgrupuj'), ungroup)] : name in PARTS ? [] : [entry('group', t('Zgrupuj'), group)]), entry('trash', t('Usuń'), remove, true),
     ]) });
     parts.push(divider(), more);
@@ -480,6 +480,46 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     drawLeft();
     if (mode === 'add') left.querySelector('input')?.focus();
   }
+  interface Pattern { id: number; label: string; html: string }
+  const shared = (id: number): string => `<div class="block-dynamic" data-block="pattern" data-attrs="{&quot;id&quot;:${id}}"></div>`;
+  const loadPatterns = async (): Promise<Pattern[]> => { try { const response = await fetch(at('/admin/api/patterns')); return response.ok ? (await response.json()).items : []; } catch { return []; } };
+  function sampleOf(html: string): HTMLElement {
+    const sample = h('div', { className: 'canvas-sample entry-content', inert: true });
+    sample.style.cssText = $('.canvas').style.cssText;
+    sample.innerHTML = html.replace(/<div class="block-dynamic[^>]*><\/div>/g, '<div class="block-spacer"></div>');
+    return h('span', { className: 'ed-pattern-view' }, sample);
+  }
+  /** A saved pattern goes in as a copy with a life of its own, or as a place that always shows the pattern. */
+  const ownPattern = ({ id, label, html }: Pattern): HTMLElement => h('div', { className: 'ed-pattern' }, sampleOf(html), label,
+    h('span', { className: 'inline' }, h('button', { type: 'button', onclick: () => insert(html) }, t('Wstaw kopię')), h('button', { type: 'button', 'data-tip': t('Zmiana wzoru zmieni też to miejsce'), onclick: () => insert(shared(id)) }, t('Wstaw wspólny'))));
+  /** Asks for a name and saves the chosen block. The block itself stays as it is. */
+  function savePattern(button: Element): void {
+    const unit = current(editor.state);
+    if (!unit) return;
+    const input = h('input', { type: 'text', maxlength: 200, placeholder: t('Nazwa wzoru'), 'aria-label': t('Nazwa wzoru') });
+    const save = async (): Promise<void> => {
+      if (!input.value.trim()) return input.focus();
+      const body = new FormData();
+      body.set('title', input.value);
+      body.set('html', tidy(getHTMLFromFragment(Fragment.from(unit.node), editor.schema)));
+      const response = await fetch(at('/admin/api/pattern'), { method: 'POST', body }).catch(() => null);
+      const data = await response?.json().catch(() => null);
+      closeMenu();
+      if (!response?.ok) return tools.toast(data?.error ?? t('Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.'));
+      tools.toast(data.ready ? t('Wzór jest w bibliotece, w zakładce Wzory.') : t('Wzór czeka na zatwierdzenie.'), true);
+      if (mode === 'patterns') drawLeft();
+    };
+    input.onkeydown = (event) => { if (event.key === 'Enter') { event.preventDefault(); void save(); } };
+    openMenu(button, [h('div', { className: 'ed-link' }, input, h('button', { type: 'button', className: 'primary', onclick: () => void save() }, t('Zapisz wzór')))]);
+    input.focus();
+  }
+  /** Turns a place that shows a pattern into ordinary blocks. */
+  async function detachPattern(unit: Unit): Promise<void> {
+    const found = (await loadPatterns()).find((item) => item.id === Number(unit.node.attrs.data?.id));
+    if (!found) return tools.toast(t('Tego wzoru nie ma w bibliotece.'));
+    const now = editor.state.doc.nodeAt(unit.pos);
+    if (now?.eq(unit.node)) editor.chain().focus().insertContentAt({ from: unit.pos, to: unit.pos + now.nodeSize }, found.html).run();
+  }
   const matches = (info: { label: string; keywords?: string }, query: string): boolean => `${info.label} ${info.keywords ?? ''}`.toLowerCase().includes(query.toLowerCase().trim());
   function drawLeft(): void {
     if (!mode) return;
@@ -498,13 +538,12 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
       left.replaceChildren(h('h2', {}, t('Struktura')), h('p', { className: 'muted' }, t('Słowa: {words}. Czytanie: około {minutes} min.', { words, minutes: Math.max(1, Math.round(words / 200)) })), h('ul', { className: 'ed-tree' }, ...items));
       return;
     }
-    const tabs = h('div', { className: 'ed-tabs', role: 'group', 'aria-label': t('Biblioteka') }, h('button', { type: 'button', 'aria-pressed': String(mode === 'add'), onclick: () => { mode = 'add'; drawLeft(); } }, t('Bloki')), h('button', { type: 'button', 'aria-pressed': String(mode === 'patterns'), onclick: () => { mode = 'patterns'; drawLeft(); } }, t('Wzorce')));
+    const tabs = h('div', { className: 'ed-tabs', role: 'group', 'aria-label': t('Biblioteka') }, h('button', { type: 'button', 'aria-pressed': String(mode === 'add'), onclick: () => { mode = 'add'; drawLeft(); } }, t('Bloki')), h('button', { type: 'button', 'aria-pressed': String(mode === 'patterns'), onclick: () => { mode = 'patterns'; drawLeft(); } }, t('Wzory')));
     if (mode === 'patterns') {
-      left.replaceChildren(tabs, ...[...new Set(PATTERNS.map((item) => item.category))].flatMap((category) => [h('h3', {}, category), ...PATTERNS.filter((item) => item.category === category).map((item) => {
-        const sample = h('div', { className: 'canvas-sample entry-content', inert: true });
-        sample.style.cssText = $('.canvas').style.cssText;
-        sample.innerHTML = item.html.replace(/<div class="block-dynamic[^>]*><\/div>/, '<div class="block-spacer"></div>');
-        return h('button', { type: 'button', className: 'ed-pattern', onclick: () => insert(item.html) }, h('span', { className: 'ed-pattern-view' }, sample), item.label);
+      const own = h('div', {});
+      void loadPatterns().then((items) => own.replaceChildren(...(items.length ? [h('h3', {}, t('Własne')), ...items.map(ownPattern)] : [h('p', { className: 'muted' }, t('Własny wzór zapiszesz z menu bloku: „Zapisz jako wzór”.'))])));
+      left.replaceChildren(tabs, own, ...[...new Set(PATTERNS.map((item) => item.category))].flatMap((category) => [h('h3', {}, category), ...PATTERNS.filter((item) => item.category === category).map((item) => {
+        return h('button', { type: 'button', className: 'ed-pattern', onclick: () => insert(item.html) }, sampleOf(item.html), item.label);
       })]));
       return;
     }

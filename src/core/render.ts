@@ -24,8 +24,11 @@ export function visitedUrl(request: Request): string {
 }
 
 /** Body of an entry with shortcodes and plugin filters applied. */
-export const contentHtml = async (post: Post): Promise<string> => applyFilters('content', await doShortcodes(await renderBlocks(flowAround(await expandEmbeds(forVisitors(post.content))), post), post), post);
+export const contentHtml = async (post: Post): Promise<string> => applyFilters('content', await doShortcodes(await renderBlocks(await prepareText(post.content), post), post), post);
 export const titleHtml = (post: Post): Promise<string> => applyFilters('title', escapeHtml(post.title || t('(bez tytułu)')), post);
+
+/** Text of an entry before its blocks are filled in. */
+export const prepareText = async (html: string): Promise<string> => flowAround(await expandEmbeds(forVisitors(html)));
 
 /** A paragraph holding only a YouTube or Vimeo address becomes a player. */
 async function expandEmbeds(html: string): Promise<string> {

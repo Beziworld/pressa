@@ -19,7 +19,7 @@ import { option } from '@/core/options';
 import { isActive, postBoxes } from '@/core/plugins';
 import { findPost, formatDate, meta, permalink, postTerms, restoreRevision, revisions, savePost, STATUS, termIds, terms, translationOf, translations, trashPost, workingText, type PostInput, type Status } from '@/core/posts';
 import { activeTheme, editorStyle, themeOptions } from '@/core/themes';
-import { contentType, taxonomies } from '@/core/types';
+import { contentType, isPublicType, taxonomies } from '@/core/types';
 import { can, listUsers } from '@/core/users';
 import { parseForm } from '@/core/util';
 import { isReady } from '@/core/ai';
@@ -193,7 +193,7 @@ const visual = type.supports.includes('editor');
         <p class="ed-name">{type.singular}{post && `, ${STATUS[post.status].toLowerCase()}`} <span data-state></span></p>
         <p class="ed-people" data-people role="status"></p>
         <div class="ed-actions">
-          {post && <a class="button plain hide-small" href={post.status === 'publish' ? url : `/?preview=${post.id}`} target="_blank"><Fragment set:html={icon('external', 16)} />{post.status === 'publish' ? t('Zobacz') : t('Podgląd')}</a>}
+          {post && <a class="button plain hide-small" href={post.status === 'publish' && isPublicType(type.name) ? url : `/?preview=${post.id}`} target="_blank"><Fragment set:html={icon('external', 16)} />{post.status === 'publish' && isPublicType(type.name) ? t('Zobacz') : t('Podgląd')}</a>}
           <button class:list={{ primary: live }} name="_action" value="save">{live ? t('Zapisz zmiany') : t('Zapisz szkic')}</button>
           {!live && <button class="primary" name="_action" value="publish">{publishes ? t('Opublikuj') : t('Do przeglądu')}</button>}
           <button type="button" class="tool" data-panel aria-pressed="true" aria-label={t('Panel ustawień')} data-tip={t('Ustawienia')} set:html={icon('panel')} />
@@ -227,7 +227,7 @@ const visual = type.supports.includes('editor');
           <details class="ed-section" open><summary>{t('Publikacja')}</summary><div class="fields">
             {publishes && <div><label class="label" for="status">{t('Status')}</label><select id="status" name="status">{(['draft', 'pending', 'revise', 'publish', 'private'] as Status[]).map((status) => <option value={status} selected={shown.status === status || (status === 'publish' && shown.status === 'future')}>{STATUS[status]}</option>)}</select></div>}
             {publishes && <div><label class="label" for="published_at">{t('Data publikacji')}</label><input id="published_at" type="datetime-local" name="published_at" value={shown.published_at} aria-describedby="date-help" /><small id="date-help">{t('Data w przyszłości zaplanuje publikację.')}</small></div>}
-            <div><label class="label" for="slug">{t('Adres')}</label><input id="slug" name="slug" value={shown.slug} placeholder={t('z tytułu')} />{url && <small>{url}</small>}</div>
+            <div><label class="label" for="slug">{t('Adres')}</label><input id="slug" name="slug" value={shown.slug} placeholder={t('z tytułu')} />{url && isPublicType(type.name) && <small>{url}</small>}</div>
             {authors.length > 1 && <div><label class="label" for="author">{t('Autor')}</label><select id="author" name="author_id">{authors.map((item) => <option value={item.id} selected={item.id === (Number(values?.author_id) || (post?.author_id ?? user.id))}>{item.name}</option>)}</select></div>}
             <div><label class="label" for="password">{t('Hasło do treści')}</label><input id="password" name="password" value={shown.password} placeholder={t('bez hasła')} autocomplete="off" /></div>
             {type.name === 'post' && allows(user, 'others', type!.name) && <label class="toggle"><input type="checkbox" name="sticky" value="1" checked={values ? !!values.sticky : !!post?.sticky} />{t('Przypnij na górze listy')}</label>}

@@ -11,14 +11,14 @@ import { shareEntry, shareItems, stopSharing } from '@/core/share';
 import { beHere, isPlace, keepDraft, leave } from '@/core/editing';
 import { noteItems } from '@/admin/note-items';
 import { addNote, deleteNote, listNotes, notesMark, resolveNote, returnPost } from '@/core/notes';
-import { findPost, formatDate, permalink, queryPosts } from '@/core/posts';
+import { findPost, formatDate, permalink, queryPosts, savePost } from '@/core/posts';
 import { findTheme, activeTheme, optionFields } from '@/core/themes';
 import { contentType, contentTypes } from '@/core/types';
 import { suggestMeta } from '@/core/ai';
 import { phraseUsers, suggestLinks } from '@/core/seo/links';
 import { allows, canCreate, canEdit, isWriter } from '@/core/access';
 import { can } from '@/core/users';
-import { parseForm } from '@/core/util';
+import { forVisitors, parseForm } from '@/core/util';
 
 const mediaItem = (media: Media) => ({ id: media.id, label: media.alt || media.title || media.name, url: mediaUrl(media, 'large'), image: media.mime.startsWith('image/') ? mediaUrl(media, 'thumbnail') : '' });
 const refuse = (error: string, status = 403): Response => Response.json({ error: t(error) }, { status });
@@ -39,6 +39,10 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
     const titled = (post: { title: string }): number => Number(!post.title.toLowerCase().includes(search.toLowerCase()));
     result.posts.sort((a, b) => titled(a) - titled(b));
     return Response.json({ items: await Promise.all(result.posts.map(async (post) => ({ id: post.id, type: post.type, link: await permalink(post), label: post.title || t('(bez tytułu)'), detail: `${contentType(post.type)?.singular}, ${formatDate(post.published_at ?? post.updated_at, { dateStyle: 'short' })}` }))), pages: result.pages });
+  }
+  if (params.name === 'patterns') {
+    const result = await queryPosts({ type: 'pattern', language: null, perPage: 200, order: 'title', search });
+    return Response.json({ items: result.posts.filter((post) => !post.password).map((post) => ({ id: post.id, label: post.title || t('(bez tytułu)'), html: post.content })) });
   }
   return refuse('Nie znaleziono.', 404);
 };
@@ -129,6 +133,16 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     } catch (error) {
       return refuse((error as Error).message, 422);
     }
+  }
+  if (params.name === 'pattern') {
+    const user = locals.user!;
+    if (!canCreate(user, 'pattern')) return refuse('Nie masz prawa dodawać wzorów.');
+    const title = String(form.get('title') ?? '').trim();
+    if (!title) return refuse('Podaj nazwę wzoru.', 422);
+    // Whoever may not publish leaves the pattern for somebody who may.
+    const saved = await savePost({ type: 'pattern', title, content: forVisitors(String(form.get('html') ?? '')), status: allows(user, 'publish', 'pattern') ? 'publish' : 'pending' }, undefined, user.id);
+    await record(user, t('Nowy wzór: {title}', { title: saved.title }), `/admin/content/pattern/${saved.id}`, locals.address);
+    return Response.json({ id: saved.id, ready: saved.status === 'publish' });
   }
   if (params.name === 'notice') {
     if (locals.user) await dismissNotice(locals.user, String(form.get('plugin') ?? ''));

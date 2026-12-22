@@ -4,7 +4,7 @@ import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { option, setOption } from '@/core/options';
 import { capabilityGroups, CONTENT_ACTIONS, deleteRole, holds, isChanged, outranks, resetRole, roles, roleUsers, saveRole } from '@/core/roles';
-import { contentTypes } from '@/core/types';
+import { allTypes } from '@/core/types';
 import { can } from '@/core/users';
 
 const me = Astro.locals.user!;
@@ -28,7 +28,7 @@ const { response, notice, values } = await handle(Astro, {
 if (response) return response;
 const caps: string[] = values ? [values.caps ?? []].flat() : ((role ?? source)?.caps.filter((cap) => cap !== '*') ?? []);
 const has = (cap: string) => (role?.caps.includes('*') ?? false) || caps.includes(cap);
-const types = [{ name: '*', label: t('Wszystkie, także dodane później') }, ...contentTypes()];
+const types = [{ name: '*', label: t('Wszystkie, także dodane później') }, ...allTypes()];
 const users = key ? await roleUsers(key) : 0;
 const heirs = Object.entries(all).filter(([other]) => other !== key && outranks(me.role, other));
 ---
