@@ -78,7 +78,8 @@ export default {
       if (!form) return '';
       const id = `form-${form.slug}`;
       const inputs = form.inputs.map((input, index) => {
-        const attributes = `id="${id}-${index}" name="f${index}"${input.required ? ' required' : ''}`;
+        // A browser without scripts cannot know whether a dependent field applies, so there only the server asks for it.
+        const attributes = `id="${id}-${index}" name="f${index}"${input.required ? (input.show_if ? ' data-required' : ' required') : ''}`;
         const label = `${say(input.label)}${input.required || input.type === 'calc' ? '' : ` <small>(${say('opcjonalnie')})</small>`}`;
         const mark = `data-input="${index}"`;
         if (input.type === 'checkbox') return `<p class="form-check" ${mark}><input type="checkbox" value="Tak" ${attributes}><label for="${id}-${index}">${label}</label></p>`;

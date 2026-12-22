@@ -28,6 +28,7 @@ function start(form: HTMLFormElement): void {
   };
   // Disabled fields are not in the data, and a field may appear because of one that has just appeared.
   const settle = (): void => { refresh(); refresh(); };
+  form.querySelectorAll<HTMLInputElement>('[data-required]').forEach((control) => { control.required = true; });
   form.addEventListener('input', settle);
   form.addEventListener('change', settle);
   settle();
