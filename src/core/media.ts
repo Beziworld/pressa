@@ -1,13 +1,13 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
-import { rename, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { all, count, dataDir, get, insert, now, run, update } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { t } from './i18n.ts';
 import { withoutPlace } from './place.ts';
-import { option } from './options.ts';
+import { option, setOption } from './options.ts';
 import { escapeHtml, slugify } from './util.ts';
 
 // Cached handles would keep replaced files open.
@@ -35,22 +35,73 @@ export async function listMedia({ search = '', kind = '', folder, trashed = fals
   return { items: await all<Media>(`SELECT * FROM {media} WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, ...params, perPage, (page - 1) * perPage), pages: Math.ceil(total / perPage), total };
 }
 
+/** Size of an image as people see it, with the rotation from its notes applied. */
+async function sizeOf(bytes: Buffer): Promise<{ width: number; height: number }> {
+  const info = await sharp(bytes).metadata().catch(() => null);
+  if (!info?.width) throw new Error('To nie jest poprawny obraz.');
+  return (info.orientation ?? 1) >= 5 ? { width: info.height!, height: info.width } : { width: info.width, height: info.height! };
+}
+const cleaned = (bytes: Buffer, mime: string): Buffer => (mime.startsWith('image/') && option('strip_place') ? withoutPlace(bytes) : bytes);
+const digest = (data: Buffer): string => createHash('sha256').update(data).digest('hex');
+/** The same file, when the library already has it. */
+export async function findTwin(name: string, content: Buffer): Promise<Media | undefined> {
+  const mime = MIME[path.extname(name).slice(1).toLowerCase()];
+  if (!mime) return undefined;
+  const bytes = cleaned(content, mime);
+  const mark = digest(bytes);
+  for (const media of await all<Media>('SELECT * FROM {media} WHERE bytes = ? AND mime = ? AND trashed_at IS NULL ORDER BY id', bytes.length, mime)) {
+    const data = await readFile(path.join(dataDir('uploads'), media.file)).catch(() => null);
+    if (data && digest(data) === mark) return media;
+  }
+  return undefined;
+}
+const dropRenditions = (id: number): void => { for (const name of readdirSync(dataDir('cache'))) if (name.startsWith(`${id}-`)) rmSync(path.join(dataDir('cache'), name), { force: true }); };
+
+const REPLACED = 'media_replaced';
+/** Files whose content has changed under the same address, with the moment of the change. */
+const replaced = (): Record<string, string> => option(REPLACED, {});
+/**
+ * Browsers keep files for a year, so a replaced file gets a number in the address on the way to a
+ * visitor. Texts in the database keep the plain address.
+ */
+export function freshAddresses(html: string): string {
+  const files = replaced();
+  if (!html.includes('/uploads/') || !Object.keys(files).length) return html;
+  return html.replace(/\/uploads\/([\w./-]+)(\?size=\w+)?/g, (whole, file: string, size?: string) => (Object.hasOwn(files, file) ? `${whole}${size ? '&amp;' : '?'}v=${files[file]}` : whole));
+}
+/** Puts a new file in the place of an old one, under the same address. An image in another format is converted. */
+export async function replaceFile(media: Media, original: string, content: Buffer): Promise<Media> {
+  const { name, bytes: given } = await applyFilters('upload', { name: original, bytes: content });
+  const mime = MIME[path.extname(name).slice(1).toLowerCase()];
+  if (given.length > option('upload_max_mb') * 1024 * 1024) throw new Error(t('Plik przekracza {value} MB.', { value: option('upload_max_mb') }));
+  let bytes = given;
+  if (mime !== media.mime) {
+    if (!mime || !RESIZABLE.includes(mime) || !RESIZABLE.includes(media.mime)) throw new Error(t('Wybierz plik tego samego typu: {value}.', { value: path.extname(media.file).slice(1) }));
+    await sizeOf(given);
+    bytes = await sharp(given).rotate().toFormat(media.mime.slice(6) as 'jpeg' | 'png' | 'webp' | 'avif', media.mime === 'image/png' ? {} : { quality: 88 }).toBuffer();
+  }
+  bytes = cleaned(bytes, media.mime);
+  const size = media.mime.startsWith('image/') ? await sizeOf(bytes) : { width: null, height: null };
+  const target = path.join(dataDir('uploads'), media.file);
+  const draft = `${target}.${randomBytes(4).toString('hex')}`;
+  await writeFile(draft, bytes);
+  await rename(draft, target);
+  dropRenditions(media.id);
+  await update('media', media.id, { bytes: bytes.length, ...size });
+  await setOption(REPLACED, { ...replaced(), [media.file]: Date.now().toString(36) });
+  const next = (await findMedia(media.id))!;
+  await doAction('media.replaced', next);
+  return next;
+}
+
 export async function storeFile(original: string, content: Buffer, userId: number | null, extra: { alt?: string; title?: string; caption?: string; source_url?: string; folder_id?: number | null } = {}): Promise<Media> {
   const { name, bytes: given } = await applyFilters('upload', { name: original, bytes: content });
   const extension = path.extname(name).slice(1).toLowerCase();
   const mime = MIME[extension];
   if (!mime) throw new Error(t('Pliki .{value} są niedozwolone.', { value: extension || '?' }));
   if (given.length > option('upload_max_mb') * 1024 * 1024) throw new Error(t('Plik przekracza {value} MB.', { value: option('upload_max_mb') }));
-  const bytes = mime.startsWith('image/') && option('strip_place') ? withoutPlace(given) : given;
-  let width: number | null = null;
-  let height: number | null = null;
-  if (mime.startsWith('image/')) {
-    const info = await sharp(bytes).metadata().catch(() => null);
-    if (!info?.width) throw new Error('To nie jest poprawny obraz.');
-    const turned = (info.orientation ?? 1) >= 5;
-    width = turned ? info.height! : info.width;
-    height = turned ? info.width : info.height!;
-  }
+  const bytes = cleaned(given, mime);
+  const { width, height } = mime.startsWith('image/') ? await sizeOf(bytes) : { width: null, height: null };
   const folder = now().slice(0, 7).replace('-', '/');
   const title = path.basename(name, path.extname(name)).slice(0, 200);
   const file = `${folder}/${slugify(title).slice(0, 80) || 'plik'}-${randomBytes(3).toString('hex')}.${extension}`;
@@ -72,7 +123,8 @@ export async function deleteMedia(id: number, trashedBefore?: string): Promise<b
   if (!changes) return false;
   await run('UPDATE {posts} SET featured_id = NULL WHERE featured_id = ?', id);
   rmSync(path.join(dataDir('uploads'), media.file), { force: true });
-  for (const name of readdirSync(dataDir('cache'))) if (name.startsWith(`${id}-`)) rmSync(path.join(dataDir('cache'), name), { force: true });
+  dropRenditions(id);
+  if (Object.hasOwn(replaced(), media.file)) { const { [media.file]: _, ...rest } = replaced(); await setOption(REPLACED, rest); }
   await doAction('media.deleted', media);
   return true;
 }

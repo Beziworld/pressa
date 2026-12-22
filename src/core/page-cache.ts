@@ -23,7 +23,7 @@ export async function touchContent(): Promise<void> {
   await upsert('options', ['name'], { name: 'content_version', value: JSON.stringify(value) });
   pages().clear();
 }
-const CHANGES = ['post.saved', 'post.published', 'post.trashed', 'post.deleted', 'term.saved', 'term.deleted', 'comment.created', 'comment.status', 'comment.deleted', 'media.added', 'media.deleted', 'menu.saved', 'user.updated', 'user.deleted', 'plugin.activated', 'plugin.deactivated', 'theme.switched'] as const satisfies (keyof Actions)[];
+const CHANGES = ['post.saved', 'post.published', 'post.trashed', 'post.deleted', 'term.saved', 'term.deleted', 'comment.created', 'comment.status', 'comment.deleted', 'media.added', 'media.replaced', 'media.deleted', 'menu.saved', 'user.updated', 'user.deleted', 'plugin.activated', 'plugin.deactivated', 'theme.switched'] as const satisfies (keyof Actions)[];
 export function watchContent(): void {
   if (store.__pressaWatching) return;
   store.__pressaWatching = true;
