@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { all } from '../src/core/db.ts';
+import { readFindings } from '../plugins/consent/plugin.ts';
+import { vendorOf } from '../plugins/consent/vendors.ts';
+import { all, insert } from '../src/core/db.ts';
 import { applyFilters, type PageContext } from '../src/core/hooks.ts';
 import { withLanguage } from '../src/core/i18n.ts';
 import { setOption } from '../src/core/options.ts';
 import { pluginRoute, stopPlugin, syncPlugins } from '../src/core/plugins.ts';
+import { pruneContacts } from '../src/core/privacy.ts';
 import { draftPolicy, policyText } from '../src/core/policy.ts';
 import { savePost } from '../src/core/posts.ts';
 import { contentHtml } from '../src/core/render.ts';
@@ -68,4 +71,24 @@ it('drafts a policy from what the site does', async () => {
   expect(full).toContain('po 77 dniach');
   expect(full).toContain('dopiero po Twojej zgodzie');
   expect(await draftPolicy(boss.id)).toMatchObject({ type: 'page', status: 'draft', title: 'Polityka prywatności' });
+});
+it('sorts what a scan has found and keeps nothing it did not expect', () => {
+  const page = ['/'];
+  const text = JSON.stringify({ none: { hosts: { 'fonts.googleapis.com': page, '<b>': page }, traces: { _ga: page } }, all: { hosts: { 'fonts.googleapis.com': page, 'www.youtube.com': ['/film/'] }, traces: { _ga: page, _fbp: page } }, before: ['_ga'], pages: 4 });
+  expect(readFindings(text)).toEqual({ pages: 4, found: [
+    { name: '_ga', kind: 'trace', vendor: 'Google Analytics', early: true, known: true, pages: page }, { name: 'fonts.googleapis.com', kind: 'host', vendor: 'Google Fonts', early: true, known: false, pages: page },
+    { name: '_fbp', kind: 'trace', vendor: 'Meta (Facebook)', early: false, known: false, pages: page }, { name: 'www.youtube.com', kind: 'host', vendor: 'YouTube', early: false, known: false, pages: ['/film/'] },
+  ] });
+  expect(() => readFindings('x')).toThrow();
+  expect(vendorOf('www.youtube.com')).toEqual({ name: 'YouTube', purpose: 'media' });
+  expect(vendorOf('notyoutube.com').name).toBe('');
+});
+it('forgets how to reach people who commented long ago, only when asked to', async () => {
+  const boss = await account('boss', 'administrator');
+  const post = await savePost({ type: 'post', title: 'A' }, undefined, boss.id);
+  for (const created_at of ['2020-01-01T00:00:00.000Z', new Date().toISOString()]) await insert('comments', { post_id: post.id, parent_id: null, user_id: null, author: 'Ola', email: 'ola@example.com', url: '', content: 'x', status: 'approved', created_at });
+  expect(await pruneContacts()).toBe(0);
+  await setOption('contact_days', 365);
+  expect(await pruneContacts()).toBe(1);
+  expect((await all('SELECT author, email FROM {comments} ORDER BY id')).map((row) => [row.author, row.email])).toEqual([['Ola', ''], ['Ola', 'ola@example.com']]);
 });

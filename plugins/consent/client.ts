@@ -2,6 +2,8 @@ export {};
 /** Holds code and frames back until the visitor agrees, and remembers the answer in this browser only. */
 interface Answer { id: string; version: string; choices: Record<string, boolean>; at: string }
 const KEY = 'consent';
+/** The scan of the panel opens pages in a frame of this name and never touches the answer of the person who runs it. */
+const scan = window.top !== window && /^pressa-scan-(all|none)$/.exec(window.name)?.[1];
 const banner = document.querySelector<HTMLElement>('section.consent');
 const version = banner?.dataset.version ?? '';
 const waiting = (): HTMLTemplateElement[] => [...document.querySelectorAll<HTMLTemplateElement>('template[data-consent]')];
@@ -63,7 +65,10 @@ document.addEventListener('click', (event) => {
   if (item) open(item);
 });
 
-const answer = saved();
-if (answer) { apply(answer.choices); if (reopen) reopen.hidden = false; }
+const answer = scan ? null : saved();
+if (scan) { if (scan === 'all') waiting().forEach(open); }
+else if (answer) { apply(answer.choices); if (reopen) reopen.hidden = false; }
 else if (asked.some((purpose) => purpose !== 'media')) ask(false);
 else if (asked.length && reopen) reopen.hidden = false;
+const scanner = document.querySelector<HTMLElement>('[data-consent-scan]');
+if (scanner) void import('./scan').then(({ startScan }) => startScan(scanner));

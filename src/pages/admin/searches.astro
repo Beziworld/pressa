@@ -36,5 +36,5 @@ const { items, pages } = await listSearches(!all, page);
   ) : <Empty icon="search" text={all ? t('Nikt jeszcze niczego nie szukał.') : t('Każde pytanie miało dotąd odpowiedź.')} />}
   <Pager page={page} pages={pages} link={(to) => `?${new URLSearchParams({ ...(all ? { show: 'all' } : {}), page: String(to) })}`} />
   <form method="post" class="panel" data-guard><Fields fields={[FIELD]} values={{ search_pins: option('search_pins') }} /><div class="form-foot"><button name="_action" value="pins">{t('Zapisz')}</button></div></form>
-  <p class="muted">{t('Nie zapisujemy, kto pytał. Adresy e-mail i długie numery pomijamy, a pytania znikają po 180 dniach.')}</p>
+  <p class="muted">{t('Nie zapisujemy, kto pytał. Adresy e-mail i długie numery pomijamy, a pytania znikają po {days} dniach.', { days: option('search_days') })}</p>
 </Layout>

@@ -195,4 +195,4 @@ export async function noteMissing(pathname: string): Promise<void> {
 }
 export const listMissing = (limit = 200): Promise<Missing[]> => all<Missing>('SELECT * FROM {not_found} ORDER BY hits DESC, last_at DESC LIMIT ?', limit);
 export const forgetMissing = async (path?: string): Promise<void> => { await (path ? run('DELETE FROM {not_found} WHERE path = ?', path) : run('DELETE FROM {not_found}')); };
-export const pruneMissing = async (): Promise<number> => (await run('DELETE FROM {not_found} WHERE last_at < ?', new Date(Date.now() - 30 * 864e5).toISOString())).changes;
+export const pruneMissing = async (): Promise<number> => (await run('DELETE FROM {not_found} WHERE last_at < ?', new Date(Date.now() - option('missing_days') * 864e5).toISOString())).changes;

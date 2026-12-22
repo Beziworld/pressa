@@ -1,6 +1,7 @@
 import { all, json, run } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { mainLanguage, t } from './i18n.ts';
+import { option } from './options.ts';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const checkEmail = (value: unknown): string => {
@@ -43,3 +44,8 @@ async function eraseMail(email: string): Promise<number> {
   }
   return removed;
 }
+
+const before = (days: number): string => new Date(Date.now() - days * 864e5).toISOString();
+/** Ways to reach people who commented long ago; what they said stays. */
+export const pruneContacts = async (): Promise<number> => (option('contact_days') > 0 ? (await run("UPDATE {comments} SET email = '', url = '' WHERE user_id IS NULL AND created_at < ? AND (email != '' OR url != '')", before(option('contact_days')))).changes : 0);
+export const pruneRevisions = async (): Promise<number> => (option('revision_days') > 0 ? (await run('DELETE FROM {revisions} WHERE created_at < ?', before(option('revision_days')))).changes : 0);

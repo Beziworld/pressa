@@ -1,9 +1,16 @@
-import { all, count } from './db.ts';
+import { all, count, json } from './db.ts';
 import { mainLanguage, t } from './i18n.ts';
 import { option } from './options.ts';
 import { isActive, pluginSettings } from './plugins.ts';
 import { savePost, type Post } from './posts.ts';
 import { escapeHtml } from './util.ts';
+
+/** Companies whose servers the last scan of the site has met. */
+async function vendors(): Promise<string[]> {
+  const [row] = await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'consent' AND kind = 'scan' ORDER BY id DESC LIMIT 1");
+  const { found } = json<{ found: { name: string; kind: string; vendor?: string }[] }>(row?.data, { found: [] });
+  return [...new Set(found.filter((item) => item.kind === 'host').map((item) => item.vendor || item.name))].slice(0, 30);
+}
 
 /**
  * A draft of the privacy policy that describes what this site really does: only the functions
@@ -15,11 +22,15 @@ export async function policyText(): Promise<string> {
   const parts: [string, string[]][] = [];
   parts.push([say('Kto odpowiada za dane'), [say('Administratorem danych jest [nazwa firmy lub imię i nazwisko, adres]. W sprawach danych napisz na adres {email}.', { email: option('admin_email') || '[e-mail]' })]]);
   if (isActive('forms')) parts.push([say('Formularze'), [say('Gdy wysyłasz formularz, zapisujemy podane w nim odpowiedzi, żeby na nie odpowiedzieć. Usuwamy je po {days} dniach. Adres IP przechowujemy tylko jako skrót, który chroni przed nadużyciami.', { days: pluginSettings('forms').keep_days ?? 365 })]]);
-  if (option('comments_enabled')) parts.push([say('Komentarze'), [say('Przy komentarzu zapisujemy podpis, adres e-mail i treść. Adresu e-mail nie pokazujemy. Komentarz zostaje, dopóki nie poprosisz o jego usunięcie.')]]);
+  if (option('comments_enabled')) parts.push([say('Komentarze'), [say('Przy komentarzu zapisujemy podpis, adres e-mail i treść. Adresu e-mail nie pokazujemy. Komentarz zostaje, dopóki nie poprosisz o jego usunięcie.'), ...(option('contact_days') > 0 ? [say('Adres e-mail z komentarza usuwamy po {days} dniach.', { days: option('contact_days') })] : [])]]);
   if (option('registration_open') || (await count("SELECT COUNT(*) FROM {users} WHERE role NOT IN ('administrator')")) > 0) parts.push([say('Konta'), [say('Dla posiadaczy kont przechowujemy login, adres e-mail i skrót hasła, a przy logowaniu adres IP i nazwę przeglądarki. Dziennik zdarzeń usuwamy po {days} dniach.', { days: option('activity_days') })]]);
   const notes = [say('Do zalogowania i zapamiętania ustawień używamy tylko własnych plików cookie. Zwykły odwiedzający nie dostaje żadnego.')];
   const code_ = isActive('insert-code') ? pluginSettings('insert-code') : {};
-  if (['head', 'body', 'footer'].some((name) => String(code_[name] ?? '').trim())) notes.push(isActive('consent') ? say('Dodatkowe skrypty, na przykład statystyki, działają dopiero po Twojej zgodzie. Możesz ją wycofać w każdej chwili przyciskiem „Ustawienia prywatności”. [Wymień dostawców i cel.]') : say('Strona używa skryptów innych firm. [Wymień dostawców, cel i podstawę prawną.]'));
+  if (['head', 'body', 'footer'].some((name) => String(code_[name] ?? '').trim())) notes.push(isActive('consent') ? say('Dodatkowe skrypty, na przykład statystyki, działają dopiero po Twojej zgodzie. Możesz ją wycofać w każdej chwili przyciskiem „Ustawienia prywatności”.') : say('Strona używa skryptów innych firm. [Wymień dostawców, cel i podstawę prawną.]'));
+  if (isActive('consent')) {
+    const names = await vendors();
+    notes.push(names.length ? say('Ich dostawcy to: {names}. [Sprawdź listę i dopisz cel.]', { names: names.join(', ') }) : say('[Wymień dostawców skryptów i cel.]'));
+  }
   if (isActive('consent')) notes.push(say('Twoją decyzję zapisujemy z losowym numerem, bez adresu IP, i usuwamy po {days} dniach.', { days: pluginSettings('consent').keep_days ?? 1095 }));
   parts.push([say('Pliki cookie i skrypty'), notes]);
   const framed = (await all("SELECT id FROM {posts} WHERE status = 'publish' AND (content LIKE '%<iframe%' OR content LIKE '%youtu%' OR content LIKE '%vimeo.com%') LIMIT 1")).length > 0;
