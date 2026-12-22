@@ -1,10 +1,11 @@
 ---
+import { filterParams } from '@/core/search';
 import { part, t } from '@/core/i18n';
 import type { SiteQuery } from '@/core/query';
 interface Props { query: SiteQuery }
 const { query } = Astro.props;
 const { pages } = query.result;
-const link = (page: number) => `${query.path}${page > 1 ? `${part('page')}/${page}/` : ''}${query.search ? `?q=${encodeURIComponent(query.search)}` : ''}`;
+const link = (page: number) => `${query.path}${page > 1 ? `${part('page')}/${page}/` : ''}${query.search ? `?${new URLSearchParams([['q', query.search], ...filterParams(query.filters ?? {})])}` : ''}`;
 const shown = [...new Set([1, query.page - 1, query.page, query.page + 1, pages])].filter((page) => page >= 1 && page <= pages).sort((a, b) => a - b);
 ---
 {pages > 1 && (

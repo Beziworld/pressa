@@ -308,10 +308,10 @@ if (palette) {
     clearTimeout(timer);
     const turn = ++request;
     if (query.length > 1) timer = window.setTimeout(async () => {
-      const response = await fetch(at(`/admin/api/posts?${new URLSearchParams({ q: query })}`));
+      const response = await fetch(at(`/admin/api/find?${new URLSearchParams({ q: query })}`));
       if (!response.ok || turn !== request) return;
-      const { items } = (await response.json()) as { items: { id: number; type: string; label: string; detail: string }[] };
-      draw([...found, ...items.slice(0, 8).map((item) => ({ label: item.label, url: `/admin/content/${item.type}/${item.id}`, detail: item.detail }))]);
+      const { items } = (await response.json()) as { items: { label: string; url: string; detail: string }[] };
+      draw([...found, ...items.map((item) => ({ ...item, url: at(item.url) }))]);
     }, 200);
   };
   const open = (): void => { input.value = ''; search(); palette.showModal(); };

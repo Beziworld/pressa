@@ -2,7 +2,7 @@ import { all, get, json } from './db.ts';
 import { archivePath, authorPath, baseSlug, homePath, isMultilingual, language, mainLanguage, LANGUAGES, localPath, own, part, searchPath, siteLanguages, splitPath, t } from './i18n.ts';
 import { option } from './options.ts';
 import { findPost, findTerm, inLanguage, permalink, queryPosts, termLink, translationOf, translations, type Post, type QueryResult, type Term } from './posts.ts';
-import { recordSearch, searchPosts } from './search.ts';
+import { hasFilters, readFilters, recordSearch, searchPosts, type Facet, type SearchFilters } from './search.ts';
 import { contentTypes, taxonomies, type ContentType, type Taxonomy } from './types.ts';
 import { userBySlug, type User } from './users.ts';
 
@@ -10,7 +10,7 @@ export type QueryKind = 'front' | 'home' | 'single' | 'page' | 'archive' | 'term
 export interface SiteQuery {
   /** `path` is the full address with the language prefix; `root` marks the start page of a language. */
   kind: QueryKind; title: string; path: string; root: boolean; result: QueryResult; page: number;
-  post?: Post; term?: Term; taxonomy?: Taxonomy; type?: ContentType; author?: User; search?: string; period?: string; redirect?: string;
+  post?: Post; term?: Term; taxonomy?: Taxonomy; type?: ContentType; author?: User; search?: string; /** What narrows the results of a search, and what is there to choose from. */ filters?: SearchFilters; facets?: Facet[]; period?: string; redirect?: string;
 }
 
 const EMPTY: QueryResult = { posts: [], total: 0, pages: 0, page: 1 };
@@ -43,9 +43,10 @@ export async function resolve(url: URL, staff = false): Promise<SiteQuery> {
   }
   if (first === part('search') && segments.length === 1) {
     const search = (url.searchParams.get('q') ?? '').trim().slice(0, 200);
-    const result = search ? await searchPosts(search, { page }) : EMPTY;
-    if (search && page === 1) void recordSearch(search, result.total).catch((error) => console.error('[search]', error));
-    return listing({ kind: 'search', title: search ? t('Wyniki wyszukiwania: {search}', { search }) : t('Szukaj'), path, search, result }, page);
+    const filters = readFilters(url.searchParams);
+    const result = search ? await searchPosts(search, { page, filters, facets: true }) : { ...EMPTY, facets: [] };
+    if (search && page === 1 && !hasFilters(filters)) void recordSearch(search, result.total).catch((error) => console.error('[search]', error));
+    return listing({ kind: 'search', title: search ? t('Wyniki wyszukiwania: {search}', { search }) : t('Szukaj'), path, search, filters, facets: result.facets, result }, page);
   }
   if (first === part('author') && segments.length === 2) {
     const author = await userBySlug(second);

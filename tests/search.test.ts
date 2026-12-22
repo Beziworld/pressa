@@ -2,8 +2,9 @@ import { beforeEach, expect, it } from 'vitest';
 import { count } from '../src/core/db.ts';
 import { withLanguage } from '../src/core/i18n.ts';
 import { setOption } from '../src/core/options.ts';
-import { savePost, type PostInput } from '../src/core/posts.ts';
-import { isSlip, listSearches, recordSearch, searchPosts, updateIndex } from '../src/core/search.ts';
+import { savePost, saveTerm, type PostInput } from '../src/core/posts.ts';
+import { filterParams, isSlip, listSearches, readFilters, recordSearch, searchOwn, searchPosts, updateIndex } from '../src/core/search.ts';
+import { findAnything } from '../src/admin/find.ts';
 import { account, freshSite } from './setup.ts';
 
 let author = 0;
@@ -88,4 +89,54 @@ it('remembers questions, not people', async () => {
 it('tells a slip from another word', () => {
   for (const [a, b] of [['ogrod', 'ogord'], ['rower', 'roower'], ['rower', 'rwer'], ['rower', 'rower'], ['rower', 'rowek'], ['kot', 'kto']]) expect(isSlip(a, b), `${a} ${b}`).toBe(true);
   for (const [a, b] of [['rower', 'wrore'], ['rower', 'ro'], ['abcd', 'badc'], ['okno', 'kino']]) expect(isSlip(a, b), `${a} ${b}`).toBe(false);
+});
+
+it('narrows results and offers only what they have', async () => {
+  const garden = await saveTerm({ taxonomy: 'category', name: 'Narzędzia' });
+  const inner = await saveTerm({ taxonomy: 'category', name: 'Ręczne', parent_id: garden });
+  await setOption('search_filters', 'kolor');
+  const add = (title: string, year: number, color: string, term?: number, more: Partial<PostInput> = {}) => write(title, 'łopata', { published_at: `${year}-05-05T10:00:00.000Z`, meta: { kolor: color }, ...(term ? { terms: { category: [term] } } : {}), ...more });
+  await add('Łopata A', 2024, 'zielona', garden);
+  await add('Łopata B', 2025, 'czarna', inner);
+  await add('Łopata C', 2025, 'zielona', undefined, { type: 'page' });
+  await add('Łopata D', 2025, 'sekretna', undefined, { password: 'x' });
+  await updateIndex();
+  const all = await searchPosts('łopaty', { facets: true });
+  expect(all.total).toBe(4);
+  const facet = (name: string) => all.facets.find((item) => item.name === name)?.choices.map((choice) => `${choice.label} ${choice.count}`);
+  expect([facet('year'), facet('f_kolor'), facet('term')]).toEqual([['2025 3', '2024 1'], ['czarna 1', 'zielona 2'], ['Narzędzia 1', 'Ręczne 1']]);
+  const only = async (address: string) => (await searchPosts('łopaty', { filters: readFilters(new URLSearchParams(address)) })).posts.map((post) => post.title.slice(-1)).sort().join('');
+  expect(await Promise.all([`term=${garden}`, `term=${inner}`, 'year=2025', 'type=page', 'f_kolor=zielona', 'f_kolor=zielona&year=2024', 'f_kolor=sekretna'].map(only))).toEqual(['AB', 'B', 'BCD', 'C', 'AC', 'A', '']);
+});
+it('reads filters from an address and drops what it does not know', async () => {
+  await setOption('search_filters', 'kolor');
+  expect(readFilters(new URLSearchParams('type=nothing&year=20x&term=-1&f_other=1'))).toEqual({});
+  const filters = readFilters(new URLSearchParams('f_kolor=a&year=2024&type=page&term=3'));
+  expect(filterParams(filters)).toEqual([['type', 'page'], ['term', '3'], ['year', '2024'], ['f_kolor', 'a']]);
+});
+it('puts a pinned entry first for any form of the phrase', async () => {
+  const price = await write('Oferta', 'Wszystko w jednym miejscu.');
+  await write('Cennik usług', 'cennik');
+  const draft = await write('Szkic', '', { status: 'draft' });
+  await setOption('search_pins', [{ query: 'cennik, ile kosztuje', post: price.id }, { query: 'oferta', post: draft.id }]);
+  await updateIndex();
+  expect(await titles('cenniki')).toEqual(['Oferta', 'Cennik usług']);
+  expect(await titles('ile kosztuje')).toEqual(['Oferta']);
+  expect(await titles('cennik usług')).toEqual(['Cennik usług']);
+  expect(await titles('oferta')).toEqual(['Oferta']);
+});
+it('searches the panel within what an account may open', async () => {
+  const writer = await account('writer', 'author');
+  const boss = await account('chief', 'administrator');
+  await write('Tajny szkic', '', { status: 'draft' });
+  await savePost({ type: 'post', status: 'draft', title: 'Mój szkic' }, undefined, writer.id);
+  for (const ready of [false, true]) {
+    if (ready) await updateIndex();
+    expect((await searchOwn('szkice', boss)).length, String(ready)).toBe(ready ? 2 : 0);
+    expect((await searchOwn('szkic', writer)).map((post) => post.title), String(ready)).toEqual(['Mój szkic']);
+  }
+  expect(await titles('szkic')).toEqual([]);
+  expect((await findAnything('strefa czasowa', boss, '')).map((item) => item.url)).toContain('/admin/settings/general#f-timezone');
+  expect((await findAnything('writer', boss, '')).map((item) => item.url)).toContain(`/admin/users/${writer.id}`);
+  expect((await findAnything('strefa czasowa', writer, '')).concat(await findAnything('chief', writer, ''))).toEqual([]);
 });

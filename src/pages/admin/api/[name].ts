@@ -9,6 +9,7 @@ import { renderBlock } from '@/core/blocks';
 import { record } from '@/core/activity';
 import { shareEntry, shareItems, stopSharing } from '@/core/share';
 import { beHere, isPlace, keepDraft, leave } from '@/core/editing';
+import { findAnything } from '@/admin/find';
 import { noteItems } from '@/admin/note-items';
 import { addNote, deleteNote, listNotes, notesMark, resolveNote, returnPost } from '@/core/notes';
 import { findPost, formatDate, permalink, queryPosts, savePost, type Post } from '@/core/posts';
@@ -26,7 +27,8 @@ const refuse = (error: string, status = 403): Response => Response.json({ error:
 
 /** Lists for the picker dialog. */
 export const GET: APIRoute = async ({ params, url, locals }) => {
-  if (!isWriter(locals.user)) return refuse('Brak uprawnień.');
+  // People who only look after settings search as well, each within what they may open.
+  if (!isWriter(locals.user) && params.name !== 'find') return refuse('Brak uprawnień.');
   const search = url.searchParams.get('q') ?? '';
   const kind = url.searchParams.get('kind') ?? '';
   const folder = url.searchParams.get('folder') ?? '';
@@ -35,6 +37,7 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
     const result = await listMedia({ search, kind, page, ...(folder ? { folder: Number(folder) || null } : {}) });
     return Response.json({ items: result.items.map(mediaItem), pages: result.pages });
   }
+  if (params.name === 'find') return Response.json({ items: await findAnything(search, locals.user!, locals.address) });
   if (params.name === 'posts') {
     // Patterns are offered to everybody who writes, but only finished ones.
     if (kind === PATTERN) { const found = await queryPosts({ type: PATTERN, language: null, open: true, search, page, perPage: 20, order: 'title' }); return Response.json({ items: found.posts.map((post) => ({ id: post.id, type: post.type, link: '', label: post.title || t('(bez tytułu)'), detail: t('Wzór') })), pages: found.pages }); }

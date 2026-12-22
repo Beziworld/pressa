@@ -477,6 +477,8 @@ export interface SiteQuery {
     type?: ContentType;
     author?: User;
     search?: string;
+    filters?: SearchFilters;
+    facets?: Facet[];
     period?: string;
     redirect?: string;
 }

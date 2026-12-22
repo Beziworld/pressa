@@ -2363,5 +2363,18 @@
  "Usuwanie starych wyszukiwań": "Removing old searches",
  "Szukaj też w polach własnych": "Search custom fields too",
  "Nazwy techniczne pól, po przecinku. Ich treść pojawi się w wynikach wyszukiwania, więc nie podawaj pól z danymi poufnymi.": "Technical names of fields, separated by commas. What they hold can be found by anybody, so leave out fields with confidential data.",
- "sku, producent": "sku, brand"
+ "sku, producent": "sku, brand",
+ "Zawęź wyniki": "Narrow the results",
+ "Zawęź": "Narrow",
+ "Pokaż wszystkie wyniki": "Show all results",
+ "Przypięte wyniki": "Pinned results",
+ "Przypnij wynik": "Pin a result",
+ "Wskazana treść będzie pierwsza, gdy ktoś zapyta o tę frazę, także w innej odmianie.": "The chosen entry comes first when somebody asks for this phrase, also in another form.",
+ "Pytania": "Questions",
+ "cennik, ile kosztuje": "prices, how much",
+ "Kilka pytań oddziel przecinkami.": "Separate several questions with commas.",
+ "Filtruj wyniki po polach własnych": "Filter results by custom fields",
+ "kolor, rozmiar": "colour, size",
+ "Nazwy techniczne pól, najwyżej sześć. Wyniki zawsze można zawęzić do rodzaju treści, kategorii i roku.": "Technical names of fields, six at most. Results can always be narrowed to a kind of content, a category and a year.",
+ "Podpowiadaj wyniki w trakcie pisania": "Suggest results while typing"
 }

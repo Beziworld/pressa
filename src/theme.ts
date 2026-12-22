@@ -10,6 +10,7 @@ export { default as Foot } from './components/Foot.astro';
 export { default as Image } from './components/Image.astro';
 export { default as Menu } from './components/Menu.astro';
 export { default as Pagination } from './components/Pagination.astro';
+export { default as SearchFilters } from './components/SearchFilters.astro';
 export { default as Widgets } from './components/Widgets.astro';
 export { commentCount } from './core/comments.ts';
 export { imageTag, findMedia, mediaUrl } from './core/media.ts';

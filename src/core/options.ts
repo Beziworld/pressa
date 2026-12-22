@@ -11,7 +11,7 @@ export interface WidgetInstance { type: string; settings: Record<string, any> }
 export const DEFAULTS = {
   site_title: 'Pressa', tagline: 'Nowa strona na Pressie', admin_email: '', language: 'pl', languages: [] as string[], timezone: 'Europe/Warsaw', date_format: 'long',
   site_icon: null as number | null, front_page: null as number | null, posts_page: null as number | null,
-  posts_per_page: 10, search_fields: '', feed_items: 10, discourage_search: false,
+  posts_per_page: 10, search_fields: '', search_filters: '', search_suggest: true, search_pins: [] as { query: string; post: number | null }[], feed_items: 10, discourage_search: false,
   permalink: '/%slug%/', category_base: 'kategoria', tag_base: 'tag',
   comments_enabled: true, comments_moderation: true, comments_notify: true, comments_close_days: 0, comments_per_hour: 10, comments_blocked: '',
   image_sizes: { thumbnail: 320, medium: 768, large: 1280 } as Record<string, number>, upload_max_mb: 25, strip_place: true, panel_addresses: '', safe_mode: false, update_days: ['1', '2', '3', '4', '5'], update_hour: 4, update_skipped: '', device_alerts: true, leak_check: false,
