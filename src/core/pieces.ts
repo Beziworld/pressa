@@ -73,7 +73,8 @@ const filled = (fields: Row): string => plain(Object.fromEntries(Object.entries(
 const place = (file: string): string => path.join(dataDir('uploads'), file);
 function stateOfFile(here: Row | undefined): State {
   if (!here) return 'gone';
-  if (!existsSync(place(here.file))) return 'gone';
+  // A file that lies only in the outside storage comes back when it is asked for.
+  if (!existsSync(place(here.file))) return here.stored_at ? (here.trashed_at ? 'trashed' : 'same') : 'gone';
   if (statSync(place(here.file)).size !== Number(here.bytes)) return 'damaged';
   return here.trashed_at ? 'trashed' : 'same';
 }

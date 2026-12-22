@@ -7,7 +7,9 @@ import { record } from '@/core/activity';
 import { readFields, type Field } from '@/core/fields';
 import { option, setOption } from '@/core/options';
 import { formatDate } from '@/core/posts';
-import { availableUpdate, canInstall, checkUpdates, goBack, installUpdate, isDeclined, isPackage, isTestVersion, knownFlaws, lineOf, notesFor, previousVersion, REPOSITORY, updateOffers, updateState, VERSION, type Release } from '@/core/updates';
+import { availableUpdate, canInstall, checkUpdates, goBack, installUpdate, isDeclined, isPackage, isTestVersion, knownFlaws, lastTrial, lineOf, notesFor, previousVersion, REPOSITORY, updateOffers, updateState, VERSION, type Release } from '@/core/updates';
+import { jobList } from '@/admin/jobs';
+import { addJob, isBusy, listJobs } from '@/core/queue';
 import { can, checkPassword } from '@/core/users';
 
 const user = Astro.locals.user!;
@@ -35,6 +37,11 @@ const { response, notice } = await handle(Astro, {
     await record(user, t('Przywrócono wersję {version}.', { version }), Astro.url.pathname, Astro.locals.address);
     return { text: t('Wróciła wersja {version}. Poprawka {current} nie zainstaluje się sama.', { version, current: VERSION }) };
   },
+  trial: async (input) => {
+    if (await isBusy('update-trial')) throw new Error('Sprawdzanie na kopii już trwa.');
+    await addJob('update-trial', 'Sprawdzanie nowej wersji na kopii', { version: String(input.version ?? '') }, { user: user.id });
+    return { text: t('Sprawdzamy na kopii. Witryna działa w tym czasie bez zmian.') };
+  },
   install: async () => finish(await installUpdate()),
   upgrade: async (input) => {
     if (input.understood !== '1') throw new Error('Zaznacz, że wiesz, co się zmieni.');
@@ -52,6 +59,10 @@ const declined = isDeclined(next);
 const direct = canInstall();
 const linesOf = (release: Release): string[] => notesFor(release.notes, language()).split('\n').map((line) => line.replace(/^[-*]\s+/, '').replace(/\*\*|`/g, '').trim()).filter((line) => line && !line.startsWith('Full Changelog'));
 const commands = (version: string): string => `npm run pressa backup\ngit fetch --tags\ngit checkout v${version}\nnpm ci\nnpm run build`;
+const offer = direct ? fix ?? (declined ? null : next) : null;
+const trialJobs = (await listJobs('site', 20)).filter((job) => job.kind === 'update-trial').slice(0, 1);
+const trial = lastTrial();
+const VERDICT = { same: ['ok', t('Bez zmian')], changed: ['pending', t('Zmieniona')], broken: ['bad', t('Nie działa')], unknown: ['', t('Nie wiadomo')] };
 const previous = await previousVersion();
 const flaws = knownFlaws();
 const SEVERITY: Record<string, string> = { low: t('Niska waga'), medium: t('Średnia waga'), high: t('Wysoka waga'), critical: t('Krytyczna') };
@@ -79,6 +90,12 @@ const early = VERSION.startsWith('0.');
     {fix && !direct && isPackage() && <p>{t('Na Windows zatrzymaj proces node.exe, a potem rozpakuj nową paczkę na obecne pliki. Ustawienia i treści zostaną. Wcześniej zrób kopię w Narzędziach.')}</p>}
     {fix && !isPackage() && <><p>{t('Ta instalacja pochodzi z repozytorium. Zaktualizuj ją w terminalu:')}</p><pre class="notes">{commands(fix.version)}</pre></>}
   </section>
+  {offer && <section class="panel" id="trial"><h2>{t('Sprawdź na kopii')}</h2>
+    <p class="muted">{t('Uruchomimy wersję {version} na kopii witryny, otworzymy najważniejsze strony i pokażemy, co się zmieniło. Odwiedzający nic nie zauważą. Trwa to kilka minut i wymaga wolnej pamięci na drugą Pressę.', { version: offer.version })}</p>
+    <Fragment set:html={jobList(trialJobs.filter((job) => job.status !== 'done'))} />
+    {trial?.version === offer.version && (trial.error ? <p class="notice error">{trial.error}</p> : <><p class={`notice ${trial.pages.some((page) => page.state === 'broken') ? 'error' : trial.pages.some((page) => page.state !== 'same') ? 'warning' : 'ok'}`}>{trial.pages.some((page) => page.state === 'broken') ? t('Część stron nie działa w nowej wersji.') : trial.pages.some((page) => page.state !== 'same') ? t('Strony działają. Przejrzyj, co się na nich zmieniło.') : t('Wszystkie sprawdzone strony wyglądają tak samo.')}</p>
+      <ul class="plain-list">{trial.pages.map((page) => <li><span><code>{page.path}</code>{page.notes.map((note) => <><br /><small>{note}</small></>)}</span><span class={`status ${VERDICT[page.state][0]}`}>{VERDICT[page.state][1]}</span></li>)}</ul><p class="muted">{t('Sprawdzono: {date}.', { date: formatDate(trial.at, { dateStyle: 'medium', timeStyle: 'short' }) })} {t('Porównujemy tekst i budowę stron, a nie ich wygląd.')}</p></>)}
+    <form method="post" class="form-foot"><input type="hidden" name="version" value={offer.version} /><button name="_action" value="trial">{t('Sprawdź na kopii')}</button></form></section>}
   {next && declined && <section class="panel"><form method="post" class="inline"><p class="muted">{t('Dostępna jest wersja {version}. Zostajesz na {line}.', { version: next.version, line: lineOf(VERSION) })}</p><button class="plain" name="_action" value="reconsider">{t('Pokaż, co się zmieni')}</button></form></section>}
   {next && !declined && <section class="panel" id="new-version">
     <h2>{t('Dostępna nowa wersja {version}', { version: next.version })}</h2>

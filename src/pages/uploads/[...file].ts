@@ -1,9 +1,9 @@
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import path from 'node:path';
 import { Readable } from 'node:stream';
 import type { APIRoute } from 'astro';
-import { dataDir, get } from '@/core/db';
+import { get } from '@/core/db';
+import { localFile } from '@/core/file-store';
 import { errorResponse } from '@/core/error-page';
 import { mayOpen, rendition, type Media } from '@/core/media';
 
@@ -13,7 +13,7 @@ export const GET: APIRoute = async ({ params, url, request, locals }) => {
   if (!media) return errorResponse(404, { request, title: 'Nie ma takiego pliku', text: 'Został usunięty albo adres zawiera literówkę.' });
   if (!mayOpen(media, !!locals.user, url.searchParams)) return errorResponse(403, { request, title: 'Ten plik nie jest dla wszystkich', text: media.access === 'members' ? 'Zaloguj się, aby go otworzyć.' : 'Link wygasł albo jest niepełny. Poproś o nowy.' });
   const resized = await rendition(media, url.searchParams.get('size') ?? '').catch(() => null);
-  const file = resized ?? path.join(dataDir('uploads'), media.file);
+  const file = resized ?? await localFile(media).catch((error) => { console.error('[store]', error.message); return ''; });
   const size = (await stat(file).catch(() => null))?.size;
   if (size === undefined) return errorResponse(404, { request, title: 'Nie ma takiego pliku', text: 'Został usunięty albo adres zawiera literówkę.' });
   const headers = new Headers({

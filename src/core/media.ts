@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { all, count, dataDir, get, insert, now, run, update } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { t } from './i18n.ts';
+import { dropStored, localFile } from './file-store.ts';
 import { checkContent, cleanSvg, scanFile } from './file-check.ts';
 import { withoutPlace } from './place.ts';
 import { sign, signedEquals } from './render.ts';
@@ -15,7 +16,7 @@ import { escapeHtml, slugify } from './util.ts';
 // Cached handles would keep replaced files open.
 sharp.cache({ files: 0 });
 
-export interface Media { id: number; file: string; name: string; mime: string; bytes: number; width: number | null; height: number | null; alt: string; title: string; caption: string; source_url: string | null; user_id: number | null; folder_id: number | null; trashed_at: string | null; created_at: string; uuid: string; focus_x: number | null; focus_y: number | null; credit: string | null; license: string | null; access: string | null }
+export interface Media { id: number; file: string; name: string; mime: string; bytes: number; width: number | null; height: number | null; alt: string; title: string; caption: string; source_url: string | null; user_id: number | null; folder_id: number | null; trashed_at: string | null; created_at: string; uuid: string; focus_x: number | null; focus_y: number | null; credit: string | null; license: string | null; access: string | null; stored_at: string | null }
 
 /** Formats a browser does not execute. A drawing in SVG is stripped of scripts before it is stored; HTML is left out. */
 export const MIME: Record<string, string> = {
@@ -54,7 +55,7 @@ export async function findTwin(name: string, content: Buffer): Promise<Media | u
   try { bytes = cleaned(content, mime); } catch { return undefined; }
   const mark = digest(bytes);
   for (const media of await all<Media>('SELECT * FROM {media} WHERE bytes = ? AND mime = ? AND trashed_at IS NULL ORDER BY id', bytes.length, mime)) {
-    const data = await readFile(path.join(dataDir('uploads'), media.file)).catch(() => null);
+    const data = await localFile(media).then((file) => readFile(file)).catch(() => null);
     if (data && digest(data) === mark) return media;
   }
   return undefined;
@@ -93,7 +94,7 @@ export async function replaceFile(media: Media, original: string, content: Buffe
   await writeFile(draft, bytes);
   await rename(draft, target);
   dropRenditions(media.id);
-  await update('media', media.id, { bytes: bytes.length, ...size });
+  await update('media', media.id, { bytes: bytes.length, ...size, stored_at: null });
   await setOption(REPLACED, { ...replaced(), [media.file]: Date.now().toString(36) });
   const next = (await findMedia(media.id))!;
   await doAction('media.replaced', next);
@@ -132,6 +133,7 @@ export async function deleteMedia(id: number, trashedBefore?: string): Promise<b
   await run('UPDATE {posts} SET featured_id = NULL WHERE featured_id = ?', id);
   rmSync(path.join(dataDir('uploads'), media.file), { force: true });
   dropRenditions(id);
+  await dropStored(media);
   if (Object.hasOwn(replaced(), media.file)) { const { [media.file]: _, ...rest } = replaced(); await setOption(REPLACED, rest); }
   await doAction('media.deleted', media);
   return true;
@@ -149,7 +151,7 @@ export async function rendition(media: Media, size: string): Promise<string | nu
   const target = path.join(dataDir('cache'), `${media.id}-${width}.webp`);
   if (!existsSync(target)) {
     const draft = `${target}.${randomBytes(4).toString('hex')}`;
-    await sharp(path.join(dataDir('uploads'), media.file)).rotate().resize({ width, withoutEnlargement: true }).webp({ quality: 82 }).toFile(draft);
+    await sharp(await localFile(media)).rotate().resize({ width, withoutEnlargement: true }).webp({ quality: 82 }).toFile(draft);
     await rename(draft, target);
   }
   return target;
@@ -169,7 +171,7 @@ export async function cropImage(media: Media, area: { left: number; top: number;
   const [left, top] = [Math.round((area.left / 100) * media.width), Math.round((area.top / 100) * media.height)];
   const [width, height] = [Math.min(media.width - left, Math.round((area.width / 100) * media.width)), Math.min(media.height - top, Math.round((area.height / 100) * media.height))];
   if (![left, top, width, height].every(Number.isFinite) || left < 0 || top < 0 || width < 10 || height < 10) throw new Error('Zaznacz większy fragment obrazu.');
-  const turned = await sharp(path.join(dataDir('uploads'), media.file)).rotate().toBuffer();
+  const turned = await sharp(await localFile(media)).rotate().toBuffer();
   const bytes = await sharp(turned).extract({ left, top, width, height }).toFormat(media.mime.slice(6) as 'jpeg' | 'png' | 'webp' | 'avif', media.mime === 'image/png' ? {} : { quality: 90 }).toBuffer();
   if (!fresh) { await update('media', media.id, { focus_x: null, focus_y: null }); return replaceFile(media, media.file, bytes); }
   const made = await storeFile(media.name, bytes, userId, { alt: media.alt, title: media.title, caption: media.caption, source_url: media.source_url ?? undefined, folder_id: media.folder_id });

@@ -60,6 +60,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A file can be open to everybody, only to signed-in people or only from a link with an expiry date. Large files are sent in parts and go on after a break. Drawings in SVG are accepted once everything active is taken out of them, and every file is checked against its extension, with ClamAV as well when it is set up.
 - You can sign in with a passkey: a finger, a face or the PIN of a device in place of the password and the code. It also confirms risky operations.
 - The Plugins screen points out plugins that do the same or have done nothing for two months, and one can be switched off only for you, to find the cause of a problem while visitors see no change.
+- A new version can be tried on a copy of the site first: the panel opens the main pages in both versions and says what has changed. Visitors notice nothing.
+- Files of the library can be kept in a storage compatible with S3, under the same addresses, and free the disk of the server after a chosen time.
 - Safe mode runs the site without plugins and with the plain theme, so a broken site can be repaired. You reach it from Tools, from /admin/login?safe=1 or from the command line.
 - You can go back to the version from before an update with one button, and fixes install themselves only on the days and at the hour you choose.
 - The place where a photo was taken is removed from new files, without touching the picture.
@@ -121,6 +123,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Plik może być dostępny dla każdego, tylko dla zalogowanych albo tylko z linku z datą ważności. Duże pliki wysyłają się w częściach i ruszają dalej po przerwie. Rysunki SVG przyjmujemy po usunięciu wszystkiego, co aktywne, a zawartość każdego pliku porównujemy z rozszerzeniem, także przez ClamAV, jeśli go ustawisz.
 - Zalogujesz się kluczem dostępu: palcem, twarzą albo PIN-em urządzenia zamiast hasłem i kodem. Klucz potwierdza też ryzykowne operacje.
 - Ekran Wtyczki wskazuje wtyczki, które robią to samo albo od dwóch miesięcy nic nie zrobiły. Wtyczkę możesz wyłączyć tylko dla siebie i znaleźć przyczynę kłopotu, a odwiedzający nie zobaczą zmian.
+- Nową wersję sprawdzisz najpierw na kopii witryny: panel otworzy najważniejsze strony w obu wersjach i powie, co się zmieniło. Odwiedzający nic nie zauważą.
+- Pliki z biblioteki można trzymać w magazynie zgodnym z S3, pod tymi samymi adresami, i po wybranym czasie zwalniać miejsce na serwerze.
 - Tryb awaryjny uruchamia witrynę bez wtyczek i z prostym motywem, żeby można było ją naprawić. Włączysz go w Narzędziach, pod adresem /admin/login?safe=1 albo z wiersza poleceń.
 - Jednym przyciskiem wrócisz do wersji sprzed aktualizacji, a poprawki instalują się same tylko w wybrane dni i o wybranej godzinie.
 - Z nowych zdjęć znika miejsce ich wykonania, a sam obraz pozostaje nietknięty.
@@ -182,6 +186,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Eine Datei ist für alle, nur für Angemeldete oder nur über einen Link mit Ablaufdatum offen. Große Dateien gehen in Teilen hoch und laufen nach einer Unterbrechung weiter. SVG-Zeichnungen werden angenommen, nachdem alles Aktive entfernt ist, und jede Datei wird mit ihrer Endung verglichen, auf Wunsch auch mit ClamAV.
 - Du kannst dich mit einem Passkey anmelden: mit Finger, Gesicht oder der PIN des Geräts statt Passwort und Code. Er bestätigt auch riskante Vorgänge.
 - Die Seite Plugins zeigt Plugins, die dasselbe tun oder seit zwei Monaten nichts getan haben. Ein Plugin lässt sich nur für dich abschalten, um die Ursache eines Problems zu finden, ohne dass Besucher etwas merken.
+- Eine neue Version lässt sich zuerst auf einer Kopie der Website prüfen: Die Verwaltung öffnet die wichtigsten Seiten in beiden Versionen und sagt, was sich geändert hat. Besucher merken nichts.
+- Dateien der Mediathek können in einem S3-kompatiblen Speicher liegen, unter denselben Adressen, und nach einer gewählten Zeit den Platz auf dem Server freigeben.
 - Der abgesicherte Modus startet die Website ohne Plugins und mit dem einfachen Theme, damit sie repariert werden kann. Du erreichst ihn über Werkzeuge, unter /admin/login?safe=1 oder über die Befehlszeile.
 - Mit einem Knopf kehrst du zur Version vor dem Update zurück, und Korrekturen installieren sich nur an den Tagen und zu der Stunde, die du wählst.
 - Aus neuen Fotos verschwindet der Aufnahmeort, das Bild selbst bleibt unverändert.

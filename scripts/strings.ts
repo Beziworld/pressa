@@ -52,9 +52,9 @@ for (const path of globSync('{src,themes,plugins}/**/*.{ts,astro}').concat('sche
       if (['t', 'say', 'tell'].includes(name) && node.arguments[0]) add(node.arguments[0], area);
       if (name === 'refuse') node.arguments.forEach((argument) => add(argument, 'panel'));
       if (name === 'labels' && node.arguments[0]) add(node.arguments[0], 'panel');
-      if (name.endsWith('.schedule') || name === 'schedule.call') { if (node.arguments[1]) add(node.arguments[1], 'panel'); }
+      if (name.endsWith('.schedule') || name === 'schedule.call' || name === 'addJob' || name.endsWith('.addJob')) { if (node.arguments[1]) add(node.arguments[1], 'panel'); }
     }
-    if (ts.isNewExpression(node) && node.expression.getText(tree) === 'Error' && node.arguments?.[0]) add(node.arguments[0], area === 'client' ? 'client' : file.endsWith('comments.ts') ? 'site' : 'panel');
+    if (ts.isNewExpression(node) && ['Error', 'JobStop'].includes(node.expression.getText(tree)) && node.arguments?.[0]) add(node.arguments[0], area === 'client' ? 'client' : file.endsWith('comments.ts') ? 'site' : 'panel');
     if (ts.isNewExpression(node) && node.expression.getText(tree) === 'Refusal' && node.arguments?.[1]) add(node.arguments[1], 'panel');
     // Messages that actions of screens return, and those kept under a name.
     if (file.startsWith('plugins/') && ts.isReturnStatement(node) && node.expression && ts.isStringLiteral(node.expression) && /^\p{Lu}.*\.$/u.test(node.expression.text)) add(node.expression, 'panel');
