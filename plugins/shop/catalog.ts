@@ -14,6 +14,7 @@ export const REASONS: Record<string, string> = labels({ sale: 'Sprzedaż', back:
 export interface Item {
   id: number; post_id: number; code: string; name: string; sku: string; ean: string; price: number; sale_price: number | null; sale_from: string; sale_to: string;
   rate: string; /** Pieces left; null when nobody counts them. */ stock: number | null; low_stock: number; weight: number; image_id: number | null; active: number; position: number;
+  /** What one piece costs the shop, without tax. */ cost: number | null;
 }
 export interface Price { now: number; regular: number; onSale: boolean }
 
@@ -32,7 +33,7 @@ export async function originOf(post: Post): Promise<Post> {
 export const itemsOf = (postId: number, active = true): Promise<Item[]> => all<Item>(`SELECT * FROM {shop_items} WHERE post_id = ? ${active ? 'AND active = 1' : ''} ORDER BY position, id`, postId);
 export const findItem = (id: number): Promise<Item | undefined> => get<Item>('SELECT * FROM {shop_items} WHERE id = ?', id);
 
-type Wanted = Pick<Item, 'code' | 'name' | 'sku' | 'ean' | 'price' | 'sale_price' | 'sale_from' | 'sale_to' | 'rate' | 'low_stock' | 'weight' | 'image_id' | 'active' | 'position'>;
+type Wanted = Pick<Item, 'code' | 'name' | 'sku' | 'ean' | 'price' | 'sale_price' | 'sale_from' | 'sale_to' | 'rate' | 'low_stock' | 'weight' | 'image_id' | 'active' | 'position' | 'cost'>;
 /** What the fields of a product say should be on sale. */
 export function wantedItems(fields: Record<string, any>): Wanted[] {
   const day = (value: unknown): string => (/^\d{4}-\d\d-\d\d$/.test(String(value ?? '')) ? String(value) : '');
@@ -42,7 +43,7 @@ export function wantedItems(fields: Record<string, any>): Wanted[] {
     const own = toCents(row[`${prefix}price`]);
     const price = own ?? toCents(fields.shop_price);
     const sale = toCents(row[`${prefix}sale_price`]) ?? (own === null ? toCents(fields.shop_sale_price) : null);
-    return { ...shared, code, name, position, price: price ?? 0, sale_price: sale, active: Number(price !== null), sku: String(row[`${prefix}sku`] ?? '').trim().slice(0, 100), ean: String(row[`${prefix}ean`] ?? '').replace(/\D/g, '').slice(0, 14), weight: Math.max(0, Math.round(Number(row[`${prefix}weight`] ?? fields.shop_weight) || 0)), image_id: Number(row[`${prefix}image`]) || null };
+    return { ...shared, code, name, position, cost: toCents(row[`${prefix}cost`]) ?? toCents(fields.shop_cost), price: price ?? 0, sale_price: sale, active: Number(price !== null), sku: String(row[`${prefix}sku`] ?? '').trim().slice(0, 100), ean: String(row[`${prefix}ean`] ?? '').replace(/\D/g, '').slice(0, 14), weight: Math.max(0, Math.round(Number(row[`${prefix}weight`] ?? fields.shop_weight) || 0)), image_id: Number(row[`${prefix}image`]) || null };
   };
   const variants = (Array.isArray(fields.shop_variants) ? fields.shop_variants : []).filter((row: any) => String(row?.name ?? '').trim()).slice(0, 100);
   if (fields.shop_kind !== 'variants') return [read(fields, 'shop_', '', '', 0)];

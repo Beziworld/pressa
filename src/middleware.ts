@@ -134,7 +134,7 @@ function secure(response: Response, personal: boolean): Response {
   headers.set('X-Content-Type-Options', 'nosniff');
   if (!headers.has('Referrer-Policy')) headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set('X-Frame-Options', 'SAMEORIGIN');
-  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  headers.set('Permissions-Policy', `camera=(${personal ? 'self' : ''}), microphone=(), geolocation=()`);
   if (!headers.has('Content-Security-Policy')) headers.set('Content-Security-Policy', personal ? `${POLICY}; form-action 'self'` : POLICY);
   if (siteUrl().startsWith('https:')) headers.set('Strict-Transport-Security', 'max-age=31536000');
   if (personal && !headers.has('Cache-Control')) headers.set('Cache-Control', 'private, no-store');

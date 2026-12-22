@@ -15,6 +15,8 @@ import { can } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import { addScreens } from './admin';
+import { addWorkScreens, reportSheet } from './admin-work';
+import { remindCarts, resumeCart } from './reminders';
 import { addInvoiceScreen, invoiceSheet } from './admin-invoices';
 import { addParcelScreen } from './admin-parcels';
 import { changeCart, MOST, openCart, pruneCarts, putInto } from './cart';
@@ -41,7 +43,7 @@ const ON = (name: string): { field: string; is: string[] } => ({ field: `${name}
 const RATE = labels({ 23: '23%', 8: '8%', 5: '5%', 0: '0%', zw: 'Zwolniony z VAT' });
 
 export default {
-  slug: 'shop', name: 'Sklep', version: '1.5.0', author: 'Beziworld Custom Development',
+  slug: 'shop', name: 'Sklep', version: '1.6.0', author: 'Beziworld Custom Development',
   description: 'Produkty z wariantami i stanami, koszyk, kasa na jednej stronie i zamówienia. Ostatniej sztuki nikt nie kupi dwa razy.',
   needs: { mail: true, schedule: true, network: ['api.stripe.com', 'secure.payu.com', 'secure.snd.payu.com', 'secure.przelewy24.pl', 'sandbox.przelewy24.pl', 'api.ksef.mf.gov.pl', 'api-demo.ksef.mf.gov.pl', 'api-test.ksef.mf.gov.pl', 'api-shipx-pl.easypack24.net', 'sandbox-api-shipx-pl.easypack24.net', 'dpdservices.dpd.com.pl', 'dpdservicesdemo.dpd.com.pl', 'dhl24.com.pl', 'sandbox.dhl24.com.pl', 'api.orlenpaczka.pl', 'api-test.orlenpaczka.pl', 'e-nadawca.api.poczta-polska.pl', 'int-e-nadawca.api.poczta-polska.pl'] },
   settings: [
@@ -100,6 +102,9 @@ export default {
       { name: 'reviews', label: 'Kto może dodać opinię', type: 'select', default: 'buyers', options: { buyers: 'Tylko kupujący', all: 'Każdy', off: 'Nikt, wyłącz opinie' } },
       { name: 'review_ask', label: 'Proś o opinię po doręczeniu', type: 'toggle', help: 'Jedna wiadomość do zakończonego zamówienia. Napisz o tym w polityce prywatności.', when: { field: 'reviews', is: ['buyers', 'all'] } }, { name: 'review_days', label: 'Po ilu dniach', type: 'number', default: 7, min: 1, max: 60, when: { field: 'review_ask', is: ['1'] } },
     ] },
+    { title: 'Niedokończone zamówienia', fields: [
+      { name: 'remind', label: 'Przypominaj o koszyku', type: 'toggle', help: 'Tylko osobom, które w kasie zaznaczą, że tego chcą. Jedna wiadomość.' }, { name: 'remind_hours', label: 'Po ilu godzinach', type: 'number', default: 4, min: 1, max: 72, when: { field: 'remind', is: ['1'] } },
+    ] },
     { title: 'Porównywarki cen', help: 'Pliki dla Google Merchant Center, katalogu Meta (ten sam co dla Google) i Ceneo. Zawierają wszystko, co jest w sprzedaży, bez produktów dla zalogowanych i pełnoletnich.', fields: [
       { name: 'feeds', label: 'Udostępniaj pliki', type: 'checkbox', options: { google: 'Google i Meta: /pressa/shop/feed?for=google', ceneo: 'Ceneo: /pressa/shop/feed?for=ceneo' } },
     ] },
@@ -128,7 +133,7 @@ export default {
       ] },
     ] },
     { title: 'Wiadomości do klienta', help: 'Puste: nasza treść. Numer zamówienia jest w temacie.', fields: [
-      { name: 'text_paid', label: 'Po otrzymaniu płatności', type: 'textarea' }, { name: 'text_sent', label: 'Po wysłaniu', type: 'textarea' }, { name: 'text_cancelled', label: 'Po anulowaniu', type: 'textarea' }, { name: 'text_refunded', label: 'Po zwrocie pieniędzy', type: 'textarea' },
+      { name: 'text_paid', label: 'Po otrzymaniu płatności', type: 'textarea' }, { name: 'text_packing', label: 'Gdy pakujemy', type: 'textarea', help: 'Puste: nie piszemy.' }, { name: 'text_sent', label: 'Po wysłaniu', type: 'textarea' }, { name: 'text_done', label: 'Po zakończeniu', type: 'textarea', help: 'Puste: nie piszemy.' }, { name: 'text_cancelled', label: 'Po anulowaniu', type: 'textarea' }, { name: 'text_refunded', label: 'Po zwrocie pieniędzy', type: 'textarea' },
     ] },
   ],
   register(api) {
@@ -137,14 +142,16 @@ export default {
     api.addTaxonomy({ name: 'product_category', label: t('Kategorie produktów'), singular: t('Kategoria produktów'), slug: 'kategoria-produktow', hierarchical: true });
     api.addCapability({ name: 'shop_orders', label: 'Zamówienia', help: 'Dane klientów i zmiana stanu zamówień.' });
     api.addCapability({ name: 'shop_invoices', label: 'Faktury', help: 'Wystawianie, korekty i pobieranie dokumentów sprzedaży.' });
+    api.addCapability({ name: 'shop_reports', label: 'Raporty sprzedaży', help: 'Obroty, marża i najczęściej kupowane produkty.' });
     api.addCapability({ name: 'shop_stock', label: 'Magazyn', help: 'Liczba sztuk i jej historia.' });
     api.addPostFields('Sprzedaż', [
       { name: 'shop_kind', label: 'Rodzaj', type: 'select', required: true, default: 'simple', options: { simple: 'Zwykły produkt', variants: 'Z wariantami', digital: 'Pliki do pobrania', service: 'Usługa' } },
       { name: 'shop_price', label: 'Cena brutto (zł)', type: 'text', placeholder: '49,99', help: 'Bez ceny produktu nie da się kupić.' },
       { name: 'shop_sale_price', label: 'Cena promocyjna (zł)', type: 'text', help: 'Najniższą cenę z 30 dni przed obniżką pokażemy sami.' }, { name: 'shop_sale_from', label: 'Promocja od', type: 'date' }, { name: 'shop_sale_to', label: 'Promocja do', type: 'date', help: 'Ten dzień jeszcze się liczy.' },
+      { name: 'shop_cost', label: 'Koszt zakupu netto (zł)', type: 'text', help: 'Widoczny tylko tutaj i w raportach. Z niego liczymy marżę.' },
       { name: 'shop_rate', label: 'VAT', type: 'select', required: true, default: '23', options: RATE },
       { name: 'shop_variants', label: 'Warianty', type: 'repeater', button: 'Dodaj wariant', max: 100, when: { field: 'shop_kind', is: ['variants'] }, help: 'Zmiana nazwy tworzy nowy wariant ze stanem od zera.', fields: [
-        { name: 'name', label: 'Nazwa', type: 'text', required: true, placeholder: 'Rozmiar M, czarny' }, { name: 'price', label: 'Cena brutto (zł)', type: 'text', help: 'Pusta: jak produktu.' }, { name: 'sale_price', label: 'Cena promocyjna (zł)', type: 'text' },
+        { name: 'name', label: 'Nazwa', type: 'text', required: true, placeholder: 'Rozmiar M, czarny' }, { name: 'price', label: 'Cena brutto (zł)', type: 'text', help: 'Pusta: jak produktu.' }, { name: 'sale_price', label: 'Cena promocyjna (zł)', type: 'text' }, { name: 'cost', label: 'Koszt netto (zł)', type: 'text' },
         { name: 'sku', label: 'Kod', type: 'text' }, { name: 'ean', label: 'EAN', type: 'text' }, { name: 'weight', label: 'Waga (g)', type: 'number', min: 0 }, { name: 'image', label: 'Zdjęcie', type: 'image' },
       ] },
       { name: 'shop_sku', label: 'Kod', type: 'text', when: { field: 'shop_kind', is: ['simple', 'digital', 'service'] } }, { name: 'shop_ean', label: 'EAN', type: 'text', when: { field: 'shop_kind', is: ['simple'] } },
@@ -158,10 +165,11 @@ export default {
       { name: 'shop_producer', label: 'Producent (GPSR)', type: 'textarea', placeholder: 'Nazwa, adres pocztowy i e-mail producenta lub osoby odpowiedzialnej w UE' }, { name: 'shop_warnings', label: 'Ostrzeżenia i bezpieczeństwo', type: 'textarea' },
       { name: 'shop_size', label: 'Wymiary paczki (cm)', type: 'text', placeholder: '30 x 20 x 10', when: { field: 'shop_kind', is: ['simple', 'variants'] } },
     ], { types: [TYPE] });
-    api.addStrings(() => { const own = settings(); return [...(own.shipping ?? []).flatMap((way: any) => [way.name, way.about]), ...extraFields(own).flatMap((field) => [field.label, ...field.options]), ...(own.promos ?? []).map((promo: any) => promo.name), own.invoice_note, own.text_paid, own.text_sent, own.text_cancelled, own.text_refunded].filter(Boolean); });
+    api.addStrings(() => { const own = settings(); return [...(own.shipping ?? []).flatMap((way: any) => [way.name, way.about]), ...extraFields(own).flatMap((field) => [field.label, ...field.options]), ...(own.promos ?? []).map((promo: any) => promo.name), own.invoice_note, own.text_paid, own.text_packing, own.text_done, own.text_sent, own.text_cancelled, own.text_refunded].filter(Boolean); });
     addScreens(api);
     addParcelScreen(api);
     addInvoiceScreen(api);
+    addWorkScreens(api);
     api.addFilter('shop:payments' as `${string}:${string}`, (list: Payment[], own: Record<string, any>) => [...onlinePayments(own, async () => (await pageOf(own, 'checkout_page'))?.path ?? '/'), ...list]);
 
     const makePages = async (missing: (name: string) => Promise<boolean>): Promise<void> => {
@@ -484,6 +492,27 @@ export default {
       const bytes = /^[a-f0-9]{32}\.webp$/.test(name) && (can(user, 'shop_orders') || (await all("SELECT id FROM {shop_reviews} WHERE status = 'approved' AND photos LIKE ?", `%${name}%`)).length) ? readPhoto(name) : null;
       return bytes ? new Response(new Uint8Array(bytes), { headers: { 'content-type': 'image/webp', 'cache-control': user ? 'private, max-age=60' : 'public, max-age=86400', 'x-content-type-options': 'nosniff' } }) : errorResponse(404, { request });
     });
+    api.addRoute('report', async ({ url, user, request }) => {
+      const [from, to] = [url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''];
+      if (!can(user, 'shop_reports') || ![from, to].every((day) => /^\d{4}-\d\d-\d\d$/.test(day)) || from > to) return errorResponse(404, { request });
+      return new Response(await reportSheet(from, to), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="sprzedaz-${from}-${to}.csv"`, 'cache-control': 'private, no-store' } });
+    });
+    /** Keeps the address of somebody who wants to be reminded, or forgets it. */
+    api.addRoute('remind', async ({ request, user }) => {
+      if (request.method !== 'POST' || !settings().remind) return new Response(null, { status: 404 });
+      const form = await request.formData();
+      const [email, code] = [String(form.get('email') ?? '').trim().toLowerCase().slice(0, 190), String(form.get('language') ?? '')];
+      if (!(await openCart(request, user))) return new Response(null, { status: 204 });
+      await changeCart(request, user, ({ remind, ...data }) => (form.has('on') && EMAIL.test(email) ? { ...data, remind: { email, language: isLanguage(code) ? code : mainLanguage() } } : data));
+      return new Response(null, { status: 204 });
+    });
+    api.addRoute('resume', async ({ url }) => {
+      const to = url.searchParams.get('to') ?? '/';
+      const target = to.startsWith('/') && !to.startsWith('//') && !to.includes('\\') ? to : '/';
+      const token = await resumeCart(url.searchParams.get('cart') ?? '');
+      return go(target, token ? [`shop_cart=${token}; Path=/; Max-Age=5184000; SameSite=Lax; HttpOnly${siteUrl().startsWith('https:') ? '; Secure' : ''}`] : []);
+    });
+    api.schedule('remind', 'Przypomnienia o niedokończonych zamówieniach', () => remindCarts(async (code) => (await pageOf(settings(), 'cart_page', code))?.path ?? '/')).everyMinutes(15);
     api.addRoute('feed', async ({ url, request }) => {
       const kind = url.searchParams.get('for') as Feed;
       if (!FEEDS.includes(kind) || !(settings().feeds ?? []).includes(kind)) return errorResponse(404, { request });

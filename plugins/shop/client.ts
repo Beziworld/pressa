@@ -90,6 +90,15 @@ if (checkout) {
     const sum = total + Number(way?.dataset.price ?? 0) + Number(chosen('payment')?.dataset.price ?? 0);
     checkout.querySelector('[data-shop-total]')!.textContent = money(sum, 'PLN', language);
   };
+  // Without scripts nobody could be asked before the form is sent, so the wish is only shown here.
+  const wish = checkout.querySelector<HTMLElement>('[data-shop-remind]');
+  if (wish) {
+    const [box, email] = [wish.querySelector('input')!, checkout.querySelector<HTMLInputElement>('[name=email]')!];
+    wish.hidden = false;
+    const tell = (): void => { if (box.checked && !email.checkValidity()) return; const body = new FormData(); body.set('email', email.value); body.set('language', language); if (box.checked) body.set('on', '1'); void fetch(`${base}/pressa/shop/remind`, { method: 'POST', body }).catch(() => undefined); };
+    box.addEventListener('change', tell);
+    email.addEventListener('change', () => { if (box.checked) tell(); });
+  }
   const postcode = (): string => (checkout.querySelector<HTMLInputElement>('[name=other]')?.checked && checkout.querySelector<HTMLInputElement>('[name=to_postcode]')?.value) || checkout.querySelector<HTMLInputElement>('[name=postcode]')?.value || '';
   checkout.querySelectorAll<HTMLElement>('[data-shop-point]').forEach((box) => pick(box, postcode));
   checkout.addEventListener('change', (event) => { settle(); if ((event.target as HTMLInputElement).name === 'postcode') checkout.querySelector('[data-shop-point]:not([hidden])')?.dispatchEvent(new Event('shop:open')); });

@@ -129,7 +129,7 @@ export async function placeOrder(input: Placing): Promise<{ order: Order; token:
         payment: input.payment.id, shipping: input.shipping?.id ?? '', data: JSON.stringify(input.data), visitor: input.visitor, paid_at: items + shipping ? null : at, expires_at: input.payment.hold && items + shipping ? new Date(Date.now() + input.payment.hold * 6e4).toISOString() : null, created_at: at, updated_at: at,
       });
       await run('UPDATE {shop_orders} SET number = ? WHERE id = ?', `${at.slice(0, 4)}/${String(made).padStart(5, '0')}`, made);
-      for (const line of input.lines) await insert('shop_lines', { order_id: made, item_id: line.item.id, post_id: line.post.id, name: nameOf(line).slice(0, 480), sku: line.item.sku, quantity: line.quantity, price: line.price.now, discount: line.discount ?? 0, total: line.total - (line.discount ?? 0), rate: line.item.rate, counted: Number(line.item.stock !== null) });
+      for (const line of input.lines) await insert('shop_lines', { order_id: made, item_id: line.item.id, post_id: line.post.id, name: nameOf(line).slice(0, 480), sku: line.item.sku, quantity: line.quantity, price: line.price.now, discount: line.discount ?? 0, total: line.total - (line.discount ?? 0), rate: line.item.rate, cost: line.item.cost ?? null, counted: Number(line.item.stock !== null) });
       for (const [item, { quantity }] of counted) await insert('shop_moves', { item_id: item, change_by: -quantity, after_stock: Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock), reason: 'sale', order_id: made, user_id: null, created_at: at });
       await insert('shop_events', { order_id: made, kind: 'status', text: 'Zamówienie złożone.', user_id: null, created_at: at });
       return made;
@@ -209,9 +209,10 @@ const NEWS: Partial<Record<OrderStatus, string>> = labels({ paid: 'Mamy Twoją p
 /** Numbers or addresses of parcels, divided by spaces. */
 export const trackingHtml = (tracking: string): string => (/https?:\/\//.test(tracking) ? tracking.split(/\s+/).map((part) => (/^https?:\/\//.test(part) ? `<a href="${escapeHtml(part)}" rel="noopener">${escapeHtml(part)}</a>` : escapeHtml(part))).join('<br>') : escapeHtml(tracking));
 export async function announceStatus(order: Order): Promise<void> {
-  if (!(order.status in NEWS)) return;
   const code = order.data.language || mainLanguage();
   const own = String(option<Record<string, any>>('plugin_shop', {})[`text_${order.status}`] ?? '').trim();
+  // About packing and finishing people hear only when the shop has something to say.
+  if (!own && !(order.status in NEWS)) return;
   // Names of states come in the language of the place, which here is the one of the customer and not of the panel.
   await withLanguage(code, true, async () => sendMail({ to: order.email, subject: t('Zamówienie {number}: {status}', { number: order.number, status: ORDER_STATUS[order.status] }, code), html: `<p>${escapeHtml(own ? t(own, {}, code) : NEWS[order.status]!).replace(/\n/g, '<br>')}</p>${order.status === 'sent' && order.data.tracking ? `<p>${escapeHtml(t('Śledzenie przesyłki:', {}, code))} ${trackingHtml(order.data.tracking)}</p>` : ''}` })).catch((error) => console.error('[shop]', error.message));
 }

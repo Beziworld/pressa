@@ -7,7 +7,7 @@ import { offerOf, type Offer } from './catalog';
 
 export interface CartLine { item: number; quantity: number }
 /** `form` holds the answers of a checkout that did not succeed, so nobody has to type them again. */
-export interface CartData { lines: CartLine[]; code?: string; form?: Record<string, string>; problem?: string; /** Products put aside for later, and those to be compared side by side. */ wishes?: number[]; compare?: number[] }
+export interface CartData { lines: CartLine[]; code?: string; form?: Record<string, string>; problem?: string; /** Products put aside for later, and those to be compared side by side. */ wishes?: number[]; compare?: number[]; /** Asked to be reminded when the order is not finished. */ remind?: { email: string; language: string } }
 interface Row { id: number; token: string; user_id: number | null; data: string }
 /** Without the prefix of the panel, so people with a basket still get finished pages from memory. */
 const COOKIE = 'shop_cart';
