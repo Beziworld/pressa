@@ -617,7 +617,8 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration-line: line
   button.finder { margin-left: 0; }
   .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 41; width: min(290px, 84vw); visibility: hidden; translate: -100%; box-shadow: var(--lift); transition: translate 0.18s ease-out, visibility 0.18s; }
   .sidebar .nav-close { position: absolute; right: 8px; top: 8px; display: inline-flex; }
-  .nav-open .sidebar { visibility: visible; translate: 0; }
+  /* Visible from the first moment, because hidden links cannot take the focus */
+  .nav-open .sidebar { visibility: visible; translate: 0; transition: translate 0.18s ease-out; }
   .nav-open::before { position: fixed; inset: 0; z-index: 40; background: light-dark(rgb(21 26 40 / 0.4), rgb(4 6 10 / 0.6)); content: ''; }
   .shell > main { padding: 20px 14px 60px; }
   .customizer, .library, .sections, .fields.rows > * { grid-template-columns: minmax(0, 1fr); }
