@@ -8,7 +8,7 @@ export async function townsOf(postcode: string): Promise<string[]> {
   const code = postcode.replace(/\D/g, '');
   if (code.length !== 5) return [];
   if (!towns) {
-    const text = gunzipSync(Buffer.from((await import('./data/postcodes.gz?inline')).default.split(',')[1], 'base64')).toString();
+    const text = gunzipSync(Buffer.from((await import('./lists/postcodes.gz?inline')).default.split(',')[1], 'base64')).toString();
     const [names, codes] = text.split('\n\n').map((part) => part.split('\n'));
     towns = new Map(codes.map((line) => { const [key, ...list] = line.split(' '); return [key, list.map((one) => names[Number.parseInt(one, 16)])]; }));
   }
