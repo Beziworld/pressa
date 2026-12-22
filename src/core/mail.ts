@@ -2,6 +2,7 @@ import nodemailer from 'nodemailer';
 import { all, count, get, insert, json, now, run, update } from './db.ts';
 import { applyFilters } from './hooks.ts';
 import { labels, t } from './i18n.ts';
+import { dress } from './mail-look.ts';
 import { isTest, option } from './options.ts';
 import { demand } from './permissions.ts';
 
@@ -58,7 +59,8 @@ async function attempt(id: number, message: Message, attempts: number, again: bo
   if (await isHeld(message.to)) { await update('mail_log', id, { status: 'held', next_at: null, updated_at: now() }); return 'held'; }
   try {
     const transport = (await applyFilters('mail.transport', null)) ?? sendmail;
-    await transport.send(message);
+    // The log keeps the bare text, so a repeated message gets the look the site has then.
+    await transport.send({ ...message, html: await dress(message.html) });
   } catch (error) {
     const next = again && isPassing(error) ? nextAttempt(attempts) : null;
     await update('mail_log', id, { status: next ? 'retry' : 'failed', error: String((error as Error)?.message ?? error).slice(0, 1000), attempts, next_at: next, updated_at: now() });

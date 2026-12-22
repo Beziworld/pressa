@@ -66,6 +66,8 @@ export function settingsSections(user: User, address: string): Record<string, { 
       { name: 'trash_days', label: t('Usuwaj z kosza po tylu dniach'), type: 'number', min: 0, max: 3650, default: 30, help: t('Dotyczy treści, komentarzy i plików. 0: nigdy.') },
     ] },
     mail: { title: t('Poczta'), fields: [
+      { name: 'mail_logo', label: t('Logo w wiadomościach'), type: 'image', help: t('PNG albo JPG, wysokość co najmniej 88 px. Puste: nazwa witryny. Kolor bierzemy z motywu.') },
+      { name: 'mail_footer', label: t('Stopka wiadomości'), type: 'textarea', placeholder: t('Nazwa firmy, adres, telefon') },
       { name: 'mail_log_days', label: t('Przechowuj dziennik poczty (dni)'), type: 'number', min: 1, max: 365, default: 30, help: t('Dziennik ma treść powiadomień, ale nigdy treści wiadomości z odnośnikami do logowania.') },
     ] },
     ai: { title: t('Tłumaczenie AI'), fields: [

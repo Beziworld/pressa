@@ -142,6 +142,10 @@ figcaption:empty { display: none; }
 .form-steps { margin: 0; font-weight: 650; }
 .form-sum { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; justify-content: space-between; padding: 14px 18px; border: 1px solid var(--line, currentcolor); border-radius: var(--radius); }
 .form-sum output { font-size: 1.25em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.form-signature canvas { width: 100%; height: auto; aspect-ratio: 3; border: 1px dashed #8a90a0; border-radius: var(--radius); background: #fff; cursor: crosshair; touch-action: none; }
+.form-saved { display: grid; gap: 10px; width: 100%; padding: 16px 18px; border: 1px solid var(--line, currentcolor); border-radius: var(--radius); }
+.form-saved p { margin: 0; }
+.form-saved label { display: grid; gap: 7px; }
 .pressa-form [hidden] { display: none !important; }
 .form-message.is-ok { background: #dff4e9; color: #0b5539; }
 .form-message.is-error { background: #fde9e7; color: #a01f18; }

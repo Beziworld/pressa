@@ -1,3 +1,4 @@
+import type { Maker } from './forms';
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { embedSource } from '@/core/embed';
 import { escapeHtml, safeUrl } from '@/core/links';
@@ -11,7 +12,7 @@ export interface Context {
   /** Pictures of a gallery: those with the given numbers, or all that belong to the entry. */
   pictures: (ids: string[]) => Picture[];
   /** Identifier a form of the old site has here. */
-  form?: (id: string, title: string) => string | undefined;
+  form?: (id: string, title: string, maker: Maker) => string | undefined;
   /** Told about elements that have no counterpart. */
   missing: (name: string) => void;
 }
@@ -25,7 +26,7 @@ const every = (tag: Tag, name: string): Tag[] => DomUtils.getElementsByTagName(n
 const write = (name: string, attributes: Record<string, string | undefined>, content = ''): string =>
   `<${name}${Object.entries(attributes).map(([key, value]) => (value === undefined ? '' : ` ${key}="${escapeHtml(value)}"`)).join('')}>${['img', 'br', 'hr'].includes(name) ? '' : `${content}</${name}>`}`;
 const image = (tag: Tag): string => write('img', { src: tag.attribs.src ?? '', alt: tag.attribs.alt ?? '', loading: 'lazy' });
-const dynamic = (block: string, data: object): string => write('div', { class: 'block-dynamic', 'data-block': block, 'data-attrs': JSON.stringify(data) });
+export const dynamic = (block: string, data: object): string => write('div', { class: 'block-dynamic', 'data-block': block, 'data-attrs': JSON.stringify(data) });
 
 /** Smileys and other pictures as big as a letter stay in the text. */
 const small = (tag: Tag): boolean => /\b(wp-smiley|emoji)\b/.test(tag.attribs.class ?? '') || (Number(tag.attribs.height) || 99) <= 32;
@@ -147,7 +148,7 @@ function convertTag(tag: Tag, context: Context): string {
       return html;
     }
   }
-  if (/^wp-block-(contact-form-7|wpforms)/.test(tag.attribs.class ?? '')) return inside();
+  if (/^wp-block-(contact-form-7|wpforms|gravityforms|fluentfom)/.test(tag.attribs.class ?? '')) return inside();
   if (has(tag, 'wp-block-social-links')) {
     const links = every(tag, 'a').map((item) => item.attribs.href).filter((href) => /^https?:/.test(href ?? ''));
     return links.length ? dynamic('social', { links: links.join('\n') }) : '';
@@ -161,6 +162,10 @@ function convertTag(tag: Tag, context: Context): string {
 const button = (link: Tag, context: Context): string => write('a', { class: `block-button${/is-style-outline/.test(`${(link.parent as Tag | null)?.attribs?.class ?? ''} ${link.attribs.class ?? ''}`) ? ' is-outline' : ''}`, href: link.attribs.href || '#', target: link.attribs.target === '_blank' ? '_blank' : undefined }, escapeHtml(DomUtils.textContent(link).trim()));
 const convertAll = (nodes: Child[], context: Context): string => nodes.map((node) => (isTag(node) ? convertTag(node, context) : node.type === 'text' ? node.data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\u00a0/g, '&nbsp;') : '')).join('');
 
+/** Blocks of form plugins, by their namespace, with the short code each of them stands for. */
+const BLOCKS: Record<string, [Maker, string]> = { wpforms: ['wpforms', 'wpforms'], gravityforms: ['gravity', 'gravityform'], fluentfom: ['fluent', 'fluentform'] };
+const makerOf = (code: string): Maker => (/^gravity/i.test(code) ? 'gravity' : /^fluent/i.test(code) ? 'fluent' : code.toLowerCase() as Maker);
+
 /** Blocks that hold no text of their own, only an instruction what to show. */
 function instruction(name: string, data: Record<string, any>, context: Context): string {
   if (name === 'latest-posts' || name === 'query') return dynamic('posts', { count: Math.max(1, Math.min(24, Number(data.postsToShow ?? data.query?.perPage) || 3)) });
@@ -169,7 +174,8 @@ function instruction(name: string, data: Record<string, any>, context: Context):
   if (name === 'page-list') return dynamic('pages', { scope: 'all' });
   if (name === 'archives' || name === 'calendar') return dynamic('archives', {});
   if (name === 'latest-comments') return dynamic('comments', { count: Math.max(1, Math.min(20, Number(data.commentsToShow) || 5)) });
-  if (name.startsWith('wpforms/')) { const form = context.form?.(String(data.formId ?? ''), ''); if (form) return dynamic('form', { form }); context.missing('[wpforms]'); return dynamic('shortcode', { code: `[wpforms id="${String(data.formId ?? '').replace(/\W/g, '')}"]` }); }
+  const maker = BLOCKS[name.split('/')[0]];
+  if (maker) { const id = String(data.formId ?? '').replace(/\W/g, ''); const form = context.form?.(id, '', maker[0]); if (form) return dynamic('form', { form }); context.missing(`[${maker[1]}]`); return dynamic('shortcode', { code: `[${maker[1]} id="${id}"]` }); }
   if (!['more', 'nextpage', 'spacer', 'separator', 'site-title', 'page-break', 'group', 'column', 'columns'].includes(name)) context.missing(`wp:${name}`);
   return '';
 }
@@ -179,7 +185,7 @@ function shortcodes(source: string, context: Context): string {
   const read = (text: string): Record<string, string> => Object.fromEntries([...text.replace(/&#8221;|&#8243;|[”″]/g, '"').matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)'|(\S+))/g)].map((match) => [match[1].toLowerCase(), match[2] ?? match[3] ?? match[4]]));
   const place = (html: string): string => `\n\n${html}\n\n`;
   return source
-    .replace(/\[(contact-form-7|wpforms)([^\]]*)\]/gi, (whole, _, text: string) => { const data = read(text); const form = context.form?.(data.id ?? '', data.title ?? ''); return form ? place(dynamic('form', { form })) : whole; })
+    .replace(/\[(contact-form-7|wpforms|gravityforms?|fluentform)\b([^\]]*)\]/gi, (whole, code: string, text: string) => { const data = read(text); const form = context.form?.(data.id ?? '', data.title ?? '', makerOf(code)); return form ? place(dynamic('form', { form })) : whole; })
     .replace(/\[caption([^\]]*)\]([\s\S]*?)\[\/caption\]/gi, (_, data: string, body: string) => {
       const picture = /^\s*((?:<a\b[^>]*>\s*)?<img\b[^>]*>(?:\s*<\/a>)?)([\s\S]*)$/i.exec(body);
       return picture ? place(`<figure class="${/^align(left|right|center)$/.test(read(data).align ?? '') ? read(data).align : ''}">${picture[1]}<figcaption>${(picture[2].trim() || read(data).caption) ?? ''}</figcaption></figure>`) : body;
@@ -213,7 +219,7 @@ export function convert(source: string, context: Context = NOBODY): string {
     ? text.replace(/<!-- wp:query (\{[\s\S]*?\}) -->[\s\S]*?<!-- \/wp:query -->/g, (_, data: string) => instruction('query', parse(data), context))
       // Every link of a group of profiles is a block of its own, and only together they make a list.
       .replace(/<!-- wp:social-links[\s\S]*?<!-- \/wp:social-links -->/g, (group) => { const links = [...group.matchAll(/<!-- wp:social-link (\{[\s\S]*?\}) \/-->/g)].map((match) => parse(match[1]).url).filter((url) => typeof url === 'string' && /^(https?:)?\/\//.test(url)); return links.length ? dynamic('social', { links: links.map((url) => url.replace(/^\/\//, 'https://')).join('\n') }) : group.replace(/<!-- wp:social-link [\s\S]*?\/-->/g, ''); })
-      .replace(/<!-- wp:shortcode -->([\s\S]*?)<!-- \/wp:shortcode -->/g, (_, code: string) => (/^\s*\[(gallery|caption|embed|video|audio|contact-form-7|wpforms)\b/i.test(code) ? code : dynamic('shortcode', { code: code.trim() })))
+      .replace(/<!-- wp:shortcode -->([\s\S]*?)<!-- \/wp:shortcode -->/g, (_, code: string) => (/^\s*\[(gallery|caption|embed|video|audio|contact-form-7|wpforms|gravityforms?|fluentform)\b/i.test(code) ? code : dynamic('shortcode', { code: code.trim() })))
       .replace(/<!-- wp:([\w/-]+) (?:(\{[\s\S]*?\}) )?\/-->/g, (_, name: string, data: string) => instruction(name, parse(data), context))
     : text;
   const clean = shortcodes(prepared, context).replace(/<!--[\s\S]*?-->/g, '').trim();
@@ -222,9 +228,9 @@ export function convert(source: string, context: Context = NOBODY): string {
   return html.trim();
 }
 /** Puts forms into a text brought before they were known. */
-export const placeForms = (html: string, form: (id: string) => string | undefined): string =>
-  html.replace(/<div class="block-dynamic" data-block="shortcode" data-attrs="\{&quot;code&quot;:&quot;\[(?:contact-form-7|wpforms)\b([^\]]*)\]&quot;\}"><\/div>|<p>\s*\[(?:contact-form-7|wpforms)\b([^\]]*)\]\s*<\/p>/g, (whole, first?: string, second?: string) => {
-    const slug = form(/\bid=(?:\\|&quot;|")*(\w+)/.exec(first ?? second ?? '')?.[1] ?? '');
+export const placeForms = (html: string, form: (id: string, maker: Maker) => string | undefined): string =>
+  html.replace(/<div class="block-dynamic" data-block="shortcode" data-attrs="\{&quot;code&quot;:&quot;\[(contact-form-7|wpforms|gravityforms?|fluentform)\b([^\]]*)\]&quot;\}"><\/div>|<p>\s*\[(contact-form-7|wpforms|gravityforms?|fluentform)\b([^\]]*)\]\s*<\/p>/g, (whole, code?: string, first?: string, other?: string, second?: string) => {
+    const slug = form(/\bid=(?:\\|&quot;|")*(\w+)/.exec(first ?? second ?? '')?.[1] ?? '', makerOf((code ?? other)!));
     return slug ? dynamic('form', { form: slug }) : whole;
   });
 const parse = (data?: string): Record<string, any> => { try { return data ? JSON.parse(data) : {}; } catch { return {}; } };

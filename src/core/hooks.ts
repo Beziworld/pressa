@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Comment } from './comments.ts';
+import type { MailLook } from './mail-look.ts';
 import type { Message, Transport } from './mail.ts';
 import type { Post } from './posts.ts';
 import type { Media } from './media.ts';
@@ -71,6 +72,8 @@ export interface Filters {
   request: [value: Response | null, url: URL];
   template: [value: string[], context: PageContext];
   mail: [value: Message];
+  /** Logo, colour and footer of the frame around every message. */
+  'mail.look': [value: MailLook];
   'mail.transport': [value: Transport | null];
   'login.allowed': [value: string | null, login: string, address: string];
   'comment.status': [value: Comment['status'], comment: { author: string; email: string; content: string }];

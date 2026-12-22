@@ -67,6 +67,7 @@ export function startTheme(): void {
   stopPlugin('theme');
   const theme = activeTheme();
   const api = apiFor('theme');
+  api.addFilter('mail.look', (look) => ({ ...look, color: look.color || String(themeOptions().accent ?? '') }));
   if (theme.parent) findTheme(theme.parent)?.setup?.(api);
   findTheme(theme.slug)?.setup?.(api);
 }

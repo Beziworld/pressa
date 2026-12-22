@@ -18,9 +18,19 @@ import { escapeHtml, slugify } from '@/core/util';
 import { choices, keyOf, lines, nameOf, numbers, sumText, visible, type Input, type Values } from './logic';
 
 interface Route { field: string; value: string; recipient: string }
-interface Form { title: string; slug: string; recipient: string; routes?: Route[]; button: string; thanks: string; confirm?: boolean; confirm_text?: string; inputs: Input[] }
-interface Answer { label: string; value: string; /** Name of the stored attachment. */ file?: string; /** Exact text somebody agreed to, with its mark. */ consent?: string; version?: string }
+interface Form { title: string; slug: string; recipient: string; routes?: Route[]; button: string; thanks: string; confirm?: boolean; confirm_text?: string; /** Whether a started form can be finished later. */ save?: boolean; inputs: Input[] }
+interface Answer { label: string; value: string; /** Name of the stored attachment. */ file?: string; /** Exact text somebody agreed to, with its mark. */ consent?: string; version?: string; /** The stored file is a signature drawn by hand. */ signature?: boolean }
 interface Entry { form: string; slug?: string; values: Answer[] }
+/** A form somebody has begun. It is found only by the hash of the token in the link. */
+interface Draft { slug: string; form: string; values: Values }
+const DRAFT_DAYS = 30;
+const TOKEN = /^[0-9a-f]{48}$/;
+const hashOf = (token: string): string => createHash('sha256').update(token).digest('hex');
+/** Answers that have to be given at the moment of sending. */
+const FRESH = ['file', 'signature', 'consent', 'checkbox', 'calc', 'step'];
+const DRAWING = 'data:image/png;base64,';
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const DRAWING_LIMIT = 300_000;
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const THANKS = 'Dziękujemy. Odpowiemy najszybciej, jak to możliwe.';
 /** The form every site starts with, in the language of whoever looks at it. */
@@ -40,7 +50,7 @@ export function toCsv(rows: { at: string; values: Answer[] }[]): string {
 }
 
 export default {
-  slug: 'forms', name: 'Formularze', version: '2.0.0', author: 'Beziworld Custom Development',
+  slug: 'forms', name: 'Formularze', version: '2.1.0', author: 'Beziworld Custom Development',
   description: 'Formularze składane z pól, w krokach, z załącznikami i wyceną. Zgłoszenia w panelu, powiadomienia e-mail i ochrona przed spamem.',
   needs: { mail: true, schedule: true, files: true },
   settings: [{ title: 'Formularze', help: 'Formularz wstawisz blokiem „Formularz” albo kodem [formularz id="kontakt"].', fields: [
@@ -50,11 +60,12 @@ export default {
       { name: 'routes', label: 'Inni odbiorcy zależnie od odpowiedzi', type: 'repeater', button: 'Dodaj odbiorcę', fields: [{ name: 'field', label: 'Pole', type: 'text', required: true, help: 'Etykieta pola.' }, { name: 'value', label: 'Odpowiedź', type: 'text', required: true }, { name: 'recipient', label: 'Powiadomienie na adres', type: 'email', required: true }] },
       { name: 'confirm', label: 'Wyślij potwierdzenie osobie, która wypełniła formularz', type: 'toggle', help: 'Na adres z pierwszego pola E-mail.' },
       { name: 'confirm_text', label: 'Treść potwierdzenia', type: 'textarea', when: { field: 'confirm', is: ['1'] }, help: 'Puste: komunikat po wysłaniu.' },
+      { name: 'save', label: 'Pozwól zapisać zaczęty formularz', type: 'toggle', help: 'Osoba dostanie link, pod którym dokończy go w ciągu 30 dni. Zgód, podpisów i załączników nie zapisujemy.' },
       { name: 'thanks', label: 'Komunikat po wysłaniu', type: 'textarea', get default() { return t(THANKS); } },
       { name: 'inputs', label: 'Pola formularza', type: 'repeater', button: 'Dodaj pole', fields: [
         { name: 'label', label: 'Etykieta', type: 'text', required: true },
-        { name: 'type', label: 'Rodzaj', type: 'select', required: true, default: 'text', options: { text: 'Krótki tekst', textarea: 'Dłuższy tekst', email: 'E-mail', tel: 'Telefon', number: 'Liczba', date: 'Data', select: 'Lista wyboru', checkboxes: 'Wybór kilku opcji', checkbox: 'Zgoda (pole do zaznaczenia)', file: 'Załącznik', consent: 'Zgoda', calc: 'Wynik obliczenia', step: 'Początek kroku' } },
-        { name: 'required', label: 'Wymagane', type: 'toggle', when: { field: 'type', is: ['text', 'textarea', 'email', 'tel', 'number', 'date', 'select', 'checkbox', 'checkboxes', 'file', 'consent'] } },
+        { name: 'type', label: 'Rodzaj', type: 'select', required: true, default: 'text', options: { text: 'Krótki tekst', textarea: 'Dłuższy tekst', email: 'E-mail', tel: 'Telefon', number: 'Liczba', date: 'Data', select: 'Lista wyboru', checkboxes: 'Wybór kilku opcji', checkbox: 'Zgoda (pole do zaznaczenia)', file: 'Załącznik', consent: 'Zgoda', signature: 'Podpis', calc: 'Wynik obliczenia', step: 'Początek kroku' } },
+        { name: 'required', label: 'Wymagane', type: 'toggle', when: { field: 'type', is: ['text', 'textarea', 'email', 'tel', 'number', 'date', 'select', 'checkbox', 'checkboxes', 'file', 'consent', 'signature'] } },
         { name: 'options', label: 'Opcje', type: 'textarea', help: 'Jedna w wierszu. Do obliczeń dopisz liczbę: Duży = 120.', when: { field: 'type', is: ['select', 'checkboxes'] } },
         { name: 'consent', label: 'Treść zgody', type: 'textarea', help: 'Przy zgłoszeniu zapiszemy dokładnie ten tekst, jego wersję i datę.', when: { field: 'type', is: ['consent'] } },
         { name: 'max_mb', label: 'Największy plik (MB)', type: 'number', default: 5, min: 1, max: 25, when: { field: 'type', is: ['file'] } },
@@ -86,6 +97,7 @@ export default {
         if (input.type === 'consent') return `<div class="form-check" ${mark}><input type="checkbox" value="Tak" ${attributes}${input.consent ? ` aria-describedby="${id}-${index}-text"` : ''}><label for="${id}-${index}">${label}</label>${input.consent ? `<small id="${id}-${index}-text">${say(input.consent).replace(/\n/g, '<br>')}</small>` : ''}</div>`;
         if (input.type === 'checkboxes') return `<fieldset class="form-choices" ${mark}><legend>${label}</legend>${choices(input).map((item, at) => `<p class="form-check"><input type="checkbox" id="${id}-${index}-${at}" name="f${index}" value="${escapeHtml(item.label)}"><label for="${id}-${index}-${at}">${say(item.label)}</label></p>`).join('')}</fieldset>`;
         if (input.type === 'calc') return `<div class="form-field form-sum" ${mark}><span id="${id}-${index}">${say(input.label)}</span> <output aria-labelledby="${id}-${index}">${say('Policzymy po wysłaniu.')}</output></div>`;
+        if (input.type === 'signature') return `<div class="form-field form-signature" ${mark}><label for="${id}-${index}">${label}</label><input type="text" maxlength="150" autocomplete="name" placeholder="${say('Imię i nazwisko')}" ${attributes}><input type="hidden" name="f${index}-drawn"></div>`;
         const control = input.type === 'textarea' ? `<textarea rows="6" maxlength="10000" ${attributes}></textarea>`
           : input.type === 'select' ? `<select ${attributes}><option value="">${say('Wybierz')}</option>${choices(input).map((item) => `<option value="${escapeHtml(item.label)}">${say(item.label)}</option>`).join('')}</select>`
             : input.type === 'file' ? `<input type="file" accept="${Object.keys(MIME).map((ending) => `.${ending}`).join(',')}" ${attributes} aria-describedby="${id}-${index}-help"><small id="${id}-${index}-help">${escapeHtml(t('Najwyżej {size} MB.', { size: input.max_mb || 5 }))}</small>`
@@ -98,7 +110,7 @@ export default {
       const parts = steps.filter((step) => step.html);
       const body = parts.length > 1 ? parts.map((step) => `<fieldset class="form-step" data-step="${escapeHtml(step.title)}">${step.title ? `<legend>${escapeHtml(step.title)}</legend>` : ''}${step.html}</fieldset>`).join('') : parts.map((step) => step.html).join('');
       // The browser learns only what it needs to follow the rules, never who gets the message.
-      const setup = { inputs: form.inputs.map(({ label, type, key, options, show_if, show_value, formula, unit }) => ({ label, type, key, options: type === 'select' || type === 'checkboxes' ? options : '', show_if, show_value, formula, unit })), words: { next: t('Dalej'), back: t('Wstecz'), step: t('Krok {page} z {pages}'), failed: t(FAILED) } };
+      const setup = { inputs: form.inputs.map(({ label, type, key, options, show_if, show_value, formula, unit }) => ({ label, type, key, options: type === 'select' || type === 'checkboxes' ? options : '', show_if, show_value, formula, unit })), words: { next: t('Dalej'), back: t('Wstecz'), step: t('Krok {page} z {pages}'), failed: t(FAILED), sign: t('Podpisz się palcem albo myszą (opcjonalnie)'), clear: t('Wyczyść podpis'), ...(form.save ? { save: t('Zapisz i dokończ później'), saved: t('Zapisane. Pod tym linkiem dokończysz formularz w ciągu 30 dni:'), copy: t('Kopiuj'), copied: t('Skopiowane'), mail: t('Wyślij link na adres'), send: t('Wyślij link'), loaded: t('Wczytaliśmy zapisane odpowiedzi. Zgody, podpis i załączniki dodaj ponownie.'), gone: t('Ten zapis wygasł albo formularz został już wysłany.') } : {}) } };
       return `<form class="pressa-form" id="${id}" method="post" action="/pressa/forms/send"${form.inputs.some((input) => input.type === 'file') ? ' enctype="multipart/form-data"' : ''} data-plugin="forms" data-form="${escapeHtml(JSON.stringify(setup))}"><p class="form-message is-ok" id="${id}-ok" role="status">${say(form.thanks || THANKS)}</p><p class="form-message is-error" id="${id}-error" role="alert">${say(FAILED)}</p>${body}${trapHtml('form')}<input type="hidden" name="form" value="${escapeHtml(form.slug)}"><input type="hidden" name="language" value="${language()}"><button data-send>${say(form.button || 'Wyślij')}</button></form>`;
     };
     api.addShortcode('formularz', ({ id = 'kontakt' }) => render(id));
@@ -107,7 +119,7 @@ export default {
     api.addRoute('send', async ({ request, url, address }) => {
       if (request.method !== 'POST') return new Response(null, { status: 302, headers: { Location: '/' } });
       // Refused before it is read, so nobody fills the memory of the server with one request.
-      const most = Math.max(1, ...forms().map((form) => 1 + form.inputs.reduce((sum, input) => sum + (input.type === 'file' ? input.max_mb || 5 : 0), 0)));
+      const most = Math.max(1, ...forms().map((form) => 1 + form.inputs.reduce((sum, input) => sum + (input.type === 'file' ? input.max_mb || 5 : input.type === 'signature' ? 0.4 : 0), 0)));
       if (Number(request.headers.get('content-length') ?? 0) > most * 1048576) return errorResponse(413, { request });
       const data = await request.formData();
       const read = (name: string): string => { const value = data.get(name); return typeof value === 'string' ? value.trim() : ''; };
@@ -151,6 +163,12 @@ export default {
           if (file.size > (input.max_mb || 5) * 1048576) return finish('error', t('Plik w polu „{label}” jest za duży. Najwyżej {size} MB.', named, code));
           if (!MIME[path.extname(value).slice(1).toLowerCase()]) return finish('error', t('Pliku tego rodzaju nie przyjmujemy w polu „{label}”.', named, code));
         }
+        const drawn = input.type === 'signature' && value ? read(`f${index}-drawn`) : '';
+        if (drawn) {
+          const picture = drawn.length <= DRAWING_LIMIT && drawn.startsWith(DRAWING) ? Buffer.from(drawn.slice(DRAWING.length), 'base64') : Buffer.alloc(0);
+          if (!picture.subarray(0, 8).equals(PNG)) return finish('error', t('Popraw pole „{label}”.', named, code));
+          uploads.set(index, new File([new Uint8Array(picture)], 'signature.png'));
+        }
         const text = input.type === 'consent' && value ? t(input.consent || input.label, {}, code) : '';
         values.push({ label: input.label, value, ...(text ? { consent: text, version: createHash('sha256').update(text).digest('hex').slice(0, 8) } : {}) });
         if (file) uploads.set(index, file);
@@ -161,10 +179,12 @@ export default {
         if (!shown[index] || input.type === 'step') continue;
         const answer = values[place++];
         const file = uploads.get(index);
-        if (!file || input.type !== 'file') continue;
-        answer.file = `${randomBytes(16).toString('hex')}${path.extname(answer.value).toLowerCase()}`;
+        if (!file || !['file', 'signature'].includes(input.type)) continue;
+        if (input.type === 'signature') answer.signature = true;
+        answer.file = `${randomBytes(16).toString('hex')}${path.extname(input.type === 'signature' ? file.name : answer.value).toLowerCase()}`;
         writeFileSync(path.join(attachments(), answer.file), Buffer.from(await file.arrayBuffer()), { mode: 0o600 });
       }
+      if (TOKEN.test(read('draft'))) await dropDraft(read('draft'));
       await api.records.add('entry', { form: form.title, slug: form.slug, values } satisfies Entry, ref);
       const chosen = (form.routes ?? []).filter((route) => { const index = form.inputs.findIndex((input) => keyOf(input) === nameOf(route.field)); return index >= 0 && shown[index] && (given[keyOf(form.inputs[index])] ?? []).some((value) => value.toLowerCase() === route.value.trim().toLowerCase()); }).map((route) => route.recipient).filter(Boolean);
       const sender = values.find((item) => EMAIL.test(item.value) && form.inputs.some((input) => input.type === 'email' && input.label === item.label))?.value;
@@ -176,12 +196,51 @@ export default {
       if (form.confirm && sender) deliver({ to: sender, subject: t('Mamy Twoje zgłoszenie: {site}', { site: option('site_title') }, code), html: `<p>${escapeHtml(t(form.confirm_text || form.thanks || THANKS, {}, code)).replace(/\n/g, '<br>')}</p>` });
       return finish('ok');
     });
+    const findDraft = async (token: string) => (TOKEN.test(token) ? (await api.records.list<Draft>('draft', { ref: hashOf(token), since: new Date(Date.now() - DRAFT_DAYS * 864e5).toISOString(), perPage: 1 }))[0] : undefined);
+    const dropDraft = async (token: string): Promise<void> => { const draft = await findDraft(token); if (draft) await api.records.remove(draft.id); };
+    api.addRoute('draft', async ({ request, url, address }) => {
+      if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+      if (Number(request.headers.get('content-length') ?? 0) > 1048576) return errorResponse(413, { request });
+      const data = await request.formData();
+      const read = (name: string): string => { const value = data.get(name); return typeof value === 'string' ? value.trim() : ''; };
+      const answer = (body: Record<string, unknown>): Response => Response.json(body, { headers: { 'Cache-Control': 'no-store' } });
+      const code = isLanguage(read('language')) ? read('language') : mainLanguage();
+      const form = find(read('form'));
+      if (!form?.save) return answer({ state: 'error', text: t(FAILED, {}, code) });
+      const known = await findDraft(read('draft'));
+      if (read('step') === 'read') return known?.data.slug === form.slug ? answer({ state: 'ok', values: known.data.values }) : answer({ state: 'error' });
+      // Every link and every message counts, so nobody can fill the database or write to strangers without end.
+      const ref = visitorKey('draft', address);
+      const count = await api.records.count('link', { ref, since: new Date(Date.now() - 6e5).toISOString() });
+      if (count >= 10 || judge('form', read) === 'bot') return answer({ state: 'error', text: t('Za dużo zgłoszeń naraz. Spróbuj ponownie za kilka minut.', {}, code) });
+      if (read('step') === 'mail') {
+        const to = read('to');
+        const referer = request.headers.get('referer') ?? '';
+        if (!known || !EMAIL.test(to) || !URL.canParse(referer) || new URL(referer).host !== (request.headers.get('host') ?? url.host)) return answer({ state: 'error', text: t('Podaj poprawny adres e-mail.', {}, code) });
+        await api.records.add('link', {}, ref);
+        const link = new URL(`${new URL(referer).pathname}#form-${form.slug}-draft-${read('draft')}`, siteUrl('/')).href;
+        try {
+          await sendMail({ to, private: true, subject: t('Dokończ formularz: {site}', { site: option('site_title') }, code), html: `<p>${escapeHtml(t('Pod tym linkiem czekają zapisane odpowiedzi. Kto go ma, zobaczy je, więc nie przekazuj go dalej.', {}, code))}</p><p><a href="${escapeHtml(link)}">${escapeHtml(t('Dokończ formularz', {}, code))}</a></p>` });
+        } catch (error) {
+          console.error('[forms]', (error as Error).message);
+          return answer({ state: 'error', text: t('Nie udało się wysłać wiadomości. Skopiuj link.', {}, code) });
+        }
+        return answer({ state: 'ok', text: t('Wysłane na {to}.', { to }, code) });
+      }
+      const values: Values = {};
+      form.inputs.forEach((input, index) => { if (!FRESH.includes(input.type)) values[keyOf(input)] ??= data.getAll(`f${index}`).filter((value) => typeof value === 'string').slice(0, 100).map((value) => String(value).slice(0, input.type === 'textarea' ? 10_000 : 500)); });
+      const token = known ? read('draft') : randomBytes(24).toString('hex');
+      if (known) await api.records.remove(known.id); else await api.records.add('link', {}, ref);
+      await api.records.add('draft', { slug: form.slug, form: form.title, values } satisfies Draft, hashOf(token));
+      return answer({ state: 'ok', token });
+    });
     api.addRoute('file', async ({ request, url, user }) => {
       if (!can(user, 'view_entries')) return errorResponse(403, { request });
       const [row] = await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry' AND id = ?", Number(url.searchParams.get('entry')) || 0);
       const answer = json<Entry | null>(row?.data, null)?.values.find((item) => item.file && item.file === url.searchParams.get('name'));
       if (!answer?.file) return errorResponse(404, { request });
-      return new Response(Readable.toWeb(createReadStream(path.join(attachments(), path.basename(answer.file)))) as ReadableStream, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(answer.value)}`, 'Cache-Control': 'private, no-store' } });
+      const shown = answer.signature && url.searchParams.has('view');
+      return new Response(Readable.toWeb(createReadStream(path.join(attachments(), path.basename(answer.file)))) as ReadableStream, { headers: { 'Content-Type': shown ? 'image/png' : 'application/octet-stream', 'Content-Disposition': `${shown ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(answer.signature ? `${answer.value}.png` : answer.value)}`, 'Cache-Control': 'private, no-store' } });
     });
     api.addRoute('export', async ({ request, url, user, sure }) => {
       if (!can(user, 'view_entries')) return errorResponse(403, { request });
@@ -202,10 +261,15 @@ export default {
         if (list.length < 200) return found;
       }
     };
-    api.addFilter('personal.export', async (data, email) => ({ ...data, forms: (await ofPerson(email)).map((entry) => ({ ...entry.data, created_at: entry.created_at })) }));
-    api.addAction('personal.erase', async (email, removed) => { const list = await ofPerson(email); await drop(list.map((entry) => entry.id)); removed(list.length); });
+    const draftsOf = async (email: string) => (await all<{ id: number; data: string; created_at: string }>("SELECT id, data, created_at FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'draft'")).map((row) => ({ id: Number(row.id), created_at: row.created_at, ...json<Draft>(row.data, { slug: '', form: '', values: {} }) })).filter((draft) => Object.values(draft.values).flat().some((value) => value.toLowerCase() === email));
+    api.addFilter('personal.export', async (data, email) => ({ ...data, started_forms: (await draftsOf(email)).map(({ form, values, created_at }) => ({ form, values, created_at })), forms: (await ofPerson(email)).map((entry) => ({ ...entry.data, created_at: entry.created_at })) }));
+    api.addAction('personal.erase', async (email, removed) => { const list = await ofPerson(email); await drop(list.map((entry) => entry.id)); const drafts = await draftsOf(email); for (const draft of drafts) await api.records.remove(draft.id); removed(list.length + drafts.length); });
     api.addCapability({ name: 'view_entries', label: 'Zgłoszenia z formularzy' });
-    api.schedule('prune', 'Usuwanie starych zgłoszeń', async () => drop((await all<{ id: number }>("SELECT id FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry' AND created_at < ?", new Date(Date.now() - api.settings().keep_days * 864e5).toISOString())).map((row) => Number(row.id)))).dailyAt('03:20');
+    api.schedule('prune', 'Usuwanie starych zgłoszeń', async () => {
+      await api.records.prune('link', new Date(Date.now() - 864e5).toISOString());
+      await api.records.prune('draft', new Date(Date.now() - DRAFT_DAYS * 864e5).toISOString());
+      await drop((await all<{ id: number }>("SELECT id FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry' AND created_at < ?", new Date(Date.now() - api.settings().keep_days * 864e5).toISOString())).map((row) => Number(row.id)));
+    }).dailyAt('03:20');
     api.addScreen({
       slug: 'entries', label: 'Zgłoszenia', icon: 'form', capability: 'view_entries', group: 'content',
       actions: { remove: async (form) => { await drop([Number(form.get('id'))]); return 'Zgłoszenie usunięte.'; } },
@@ -214,7 +278,7 @@ export default {
         const page = Math.max(1, Number(params.get('page')) || 1);
         const entries = await api.records.list<Entry>('entry', { page, perPage: 25 });
         if (!entries.length) return `<div class="panel empty">${t('Nikt nie wysłał jeszcze formularza.')}</div>`;
-        const cards = entries.map((entry) => `<section class="panel"><div class="panel-head"><h2>${escapeHtml(entry.data.form)}</h2><small>${formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></div><dl class="answers">${entry.data.values.map((item) => `<div><dt>${escapeHtml(item.label)}</dt><dd>${item.file ? `<a href="/pressa/forms/file?entry=${entry.id}&amp;name=${escapeHtml(item.file)}">${escapeHtml(item.value)}</a>` : EMAIL.test(item.value) ? `<a href="mailto:${escapeHtml(item.value)}">${escapeHtml(item.value)}</a>` : escapeHtml(item.value || t('bez odpowiedzi')).replace(/\n/g, '<br>')}${item.consent ? `<br><small>${escapeHtml(item.consent)} (${t('wersja {version}', { version: item.version ?? '' })})</small>` : ''}</dd></div>`).join('')}</dl><form method="post" class="form-foot"><input type="hidden" name="id" value="${entry.id}"><button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć zgłoszenie na stałe?')}">${t('Usuń')}</button></form></section>`).join('');
+        const cards = entries.map((entry) => `<section class="panel"><div class="panel-head"><h2>${escapeHtml(entry.data.form)}</h2><small>${formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></div><dl class="answers">${entry.data.values.map((item) => `<div><dt>${escapeHtml(item.label)}</dt><dd>${item.signature ? `${escapeHtml(item.value)}<br><img class="signature" src="/pressa/forms/file?entry=${entry.id}&amp;name=${escapeHtml(item.file!)}&amp;view=1" alt="${escapeHtml(t('Podpis: {name}', { name: item.value }))}" width="300" height="100">` : item.file ? `<a href="/pressa/forms/file?entry=${entry.id}&amp;name=${escapeHtml(item.file)}">${escapeHtml(item.value)}</a>` : EMAIL.test(item.value) ? `<a href="mailto:${escapeHtml(item.value)}">${escapeHtml(item.value)}</a>` : escapeHtml(item.value || t('bez odpowiedzi')).replace(/\n/g, '<br>')}${item.consent ? `<br><small>${escapeHtml(item.consent)} (${t('wersja {version}', { version: item.version ?? '' })})</small>` : ''}</dd></div>`).join('')}</dl><form method="post" class="form-foot"><input type="hidden" name="id" value="${entry.id}"><button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć zgłoszenie na stałe?')}">${t('Usuń')}</button></form></section>`).join('');
         const pages = Math.ceil(total / 25);
         const titles = [...new Set((await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry'")).map((row) => json<Entry>(row.data, { form: '', values: [] }).form))].filter(Boolean).sort();
         const exports = `<div class="filters"><p class="muted">${t('Pobierz zgłoszenia jako arkusz (CSV):')} ${titles.map((title) => `<a data-sure href="/pressa/forms/export?form=${encodeURIComponent(title)}">${escapeHtml(title)}</a>`).join(', ')}</p></div>`;

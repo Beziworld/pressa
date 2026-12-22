@@ -18,8 +18,8 @@ import { resolve } from '@/core/query';
 import { saveUser } from '@/core/users';
 import { guard } from '@/core/archive';
 import { plain, slugify } from '@/core/util';
-import { convert, placeForms, type Picture } from './convert';
-import { readContactForm, readWpForms, type OldForm } from './forms';
+import { convert, dynamic, placeForms, type Picture } from './convert';
+import { readContactForm, readElementorForms, readForms, type Maker, type OldForm } from './forms';
 
 /** `waiting` counts files left for the next run, and `review` tells what a person should look at. */
 export interface Report { posts: number; pages: number; terms: number; comments: number; files: number; authors: number; forms: number; menus: number; redirects: number; skipped: number; waiting: number; problems: string[]; review: string[] }
@@ -73,7 +73,7 @@ async function download(source: string, limit: number, signal: AbortSignal): Pro
 }
 
 /** What an export file may carry besides the entries, and how far a move has got. */
-export interface Options { files: boolean; authors: boolean; /** Content of the file WPForms exports, because WordPress leaves its forms out. */ wpforms?: string; /** Milliseconds for downloads in one go; a hosting cuts longer requests off. */ budget?: number }
+export interface Options { files: boolean; authors: boolean; /** Contents of the files form plugins export, because WordPress leaves their forms out. */ forms?: string[]; /** Milliseconds for downloads in one go; a hosting cuts longer requests off. */ budget?: number }
 const PATH = /^https?:\/\/[^/]+/i;
 /** Path of an address of the old site without its folder, or null for an address elsewhere. */
 export function oldPath(address: string, roots: string[]): string | null {
@@ -118,7 +118,7 @@ export async function importFile(xml: string, author: number, options: Options):
   const channel = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', parseTagValue: false }).parse(xml)?.rss?.channel;
   if (!channel?.item && !channel?.['wp:category']) throw new Error('To nie jest plik eksportu WordPressa.');
   await guard();
-  const wpforms = options.wpforms ? readWpForms(options.wpforms) : [];
+  const separate = (options.forms ?? []).flatMap(readForms);
   const report: Report = { posts: 0, pages: 0, terms: 0, comments: 0, files: 0, authors: 0, forms: 0, menus: 0, redirects: 0, skipped: 0, waiting: 0, problems: [], review: [] };
   const problem = (label: string, error: unknown): void => { if (report.problems.length < 30) report.problems.push(`${label}: ${t((error as Error).message)}`); };
   const roots = [...new Set([channel['wp:base_blog_url'], channel['wp:base_site_url'], channel.link].map((address) => text(address).replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '')).filter(Boolean))];
@@ -219,16 +219,18 @@ export async function importFile(xml: string, author: number, options: Options):
       const data = metaOf(item);
       const label = plain(text(item.title)) || 'Formularz';
       const number = text(item['wp:post_id']);
-      return { source: text(item.guid) || `contact-form-7:${number}`, keys: [number, (data.get('_hash') ?? '').slice(0, 7), `title:${label}`], form: readContactForm(label, data.get('_form') ?? '', data.get('_mail') ?? '') };
+      return { source: text(item.guid) || `contact-form-7:${number}`, keys: [number, (data.get('_hash') ?? '').slice(0, 7), `title:${label}`].filter(Boolean).map((key) => `contact-form-7:${key}`), form: readContactForm(label, data.get('_form') ?? '', data.get('_mail') ?? '') };
     }),
-    ...wpforms.map(({ id, form }) => ({ source: `wpforms:${roots[0] ?? ''}:${id}`, keys: [id], form })),
+    ...separate.map(({ maker, id, form }) => ({ source: `${maker}:${roots[0] ?? ''}:${id}`, keys: id ? [`${maker}:${id}`] : [], form })),
+    ...items.filter((item) => STATUSES[text(item['wp:status'])] && contentType(kind(item))).flatMap((item) => readElementorForms(metaOf(item).get('_elementor_data') ?? '').map(({ id, form }) => ({ source: `elementor:${roots[0] ?? ''}:${text(item['wp:post_id'])}:${id}`, keys: [`elementor:${text(item['wp:post_id'])}:${id}`], form }))),
   ];
   for (const { source, keys, form } of old) {
     if (!form.inputs.length) { problem(form.title, new Error('formularz nie ma pól, które potrafimy odczytać')); continue; }
     const { slug, made } = await keepForm(source, form);
     if (made) { report.forms++; rough.push(...form.lost.map((line) => `${form.title}: ${line}`)); }
-    for (const key of keys) if (key) forms.set(key, slug);
+    for (const key of keys) forms.set(key, slug);
   }
+  const formOf = (id: string, maker: Maker): string | undefined => forms.get(`${maker}:${id}`) ?? (maker === 'contact-form-7' ? forms.get(`${maker}:${id.slice(0, 7)}`) : undefined);
   if (report.forms && !isActive('forms')) report.review.push(t('Włącz wtyczkę Formularze, aby przeniesione formularze pojawiły się na stronach.'));
   if (rough.length) report.review.push(t('Pola formularzy bez odpowiednika: {list}.', { list: rough.slice(0, 20).join(', ') }));
 
@@ -262,7 +264,10 @@ export async function importFile(xml: string, author: number, options: Options):
         const url = stored ? mediaUrl(stored) : text(source?.['wp:attachment_url']);
         return url && /\.(jpe?g|png|gif|webp|avif)$/i.test(url) ? [{ url, alt: stored?.alt ?? '', caption: stored?.caption ?? '' }] : [];
       });
-      const html = convert(text(item['content:encoded']), { pictures, form: (id, title) => forms.get(id) ?? forms.get(id.slice(0, 7)) ?? forms.get(`title:${plain(title)}`), missing: (name) => absent.set(name, (absent.get(name) ?? 0) + 1) });
+      const html = convert(text(item['content:encoded']), { pictures, form: (id, title, maker) => formOf(id, maker) ?? forms.get(`${maker}:title:${plain(title)}`), missing: (name) => absent.set(name, (absent.get(name) ?? 0) + 1) });
+      // Elementor keeps the place of a form apart from the text, so its forms close the page.
+      const built = [...forms].filter(([key]) => key.startsWith(`elementor:${old}:`)).map(([, form]) => dynamic('form', { form })).join('\n');
+      if (built) report.review.push(t('Formularz ze strony „{title}” jest na jej końcu. Przesuń go we właściwe miejsce.', { title: plain(text(item.title)) }));
       const date = text(item['wp:post_date_gmt']);
       const search = seoFields((key) => data.get(key) ?? '', (id) => numbers.get(id));
       const canonical = oldPath(String(search.seo_canonical ?? ''), roots);
@@ -271,7 +276,7 @@ export async function importFile(xml: string, author: number, options: Options):
       // An entry and its comments come together or not at all, and are marked until the last phase is done.
       await holdActions(() => transaction(async () => {
       const post = await savePost({
-        type, status, title: plain(text(item.title)), slug: decodeURIComponent(text(item['wp:post_name'])), content: localise(html), excerpt: plain(text(item['excerpt:encoded'])),
+        type, status, title: plain(text(item.title)), slug: decodeURIComponent(text(item['wp:post_name'])), content: localise(built ? `${html}\n${built}` : html), excerpt: plain(text(item['excerpt:encoded'])),
         author_id: people.get(text(item['dc:creator'])) ?? author, featured_id: media.get(data.get('_thumbnail_id') ?? '')?.id ?? null, published_at: /^[1-9]/.test(date) ? new Date(`${date.replace(' ', 'T')}Z`).toISOString() : null,
         comments_open: Number(text(item['wp:comment_status']) === 'open'), sticky: Number(text(item['wp:is_sticky'])) || 0,
         password: text(item['wp:post_password']) || null, position: Number(text(item['wp:menu_order'])) || 0,
@@ -303,7 +308,6 @@ export async function importFile(xml: string, author: number, options: Options):
     if (parent) await savePost({ parent_id: parent }, id, author).catch((error) => problem(plain(text(item.title)), error));
   }
   // Pictures and forms that came only now are put into entries that were waiting for them.
-  const formOf = (id: string): string | undefined => forms.get(id) ?? forms.get(id.slice(0, 7));
   if (media.size || forms.size) for (const { item, id } of entries.filter((entry) => !pending.has(entry.id))) {
     const post = await findPost(id);
     const cover = media.get(metaOf(item).get('_thumbnail_id') ?? '')?.id;
