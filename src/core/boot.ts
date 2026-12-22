@@ -5,6 +5,7 @@ import { watchContent } from './page-cache.ts';
 import { countVisit } from './permissions.ts';
 import { syncPlugins } from './plugins.ts';
 import { runDue } from './schedule.ts';
+import { watchSearch } from './search.ts';
 import { startSeo } from './seo/index.ts';
 import { startTheme } from './themes.ts';
 import { userCount } from './users.ts';
@@ -27,6 +28,7 @@ export async function prepare(): Promise<void> {
   await loadOptions();
   startSeo();
   watchContent();
+  watchSearch();
   syncPlugins();
   const theme = `${option('theme')}${isSafe() ? ':safe' : ''}`;
   if (store.__pressaTheme !== theme) {

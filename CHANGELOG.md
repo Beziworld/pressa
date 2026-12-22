@@ -41,6 +41,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - When your version has a known flaw, the panel says so on every screen and sends a message, apart from news about versions. Every day the site also compares its files with the signed list of the release and warns about a replaced, missing or added file.
 - The Plugins screen shows how much each plugin keeps and how much time it takes. Data of a plugin that is switched off, or no longer installed, can be removed for good; a backup is made first.
 - A file in the library shows where it is used. It can be replaced under the same address, so the new one appears everywhere at once, and a list shows files nothing uses. Adding a file that is already there points to the existing one.
+- The search of the site puts the best answers first. It finds other forms of words and forgives a typing mistake in Polish, English and German, and can look into custom fields. A new screen shows what people looked for and did not find.
 - Safe mode runs the site without plugins and with the plain theme, so a broken site can be repaired. You reach it from Tools, from /admin/login?safe=1 or from the command line.
 - You can go back to the version from before an update with one button, and fixes install themselves only on the days and at the hour you choose.
 - The place where a photo was taken is removed from new files, without touching the picture.
@@ -83,6 +84,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Gdy Twoja wersja ma znaną lukę, panel mówi o tym na każdym ekranie i wysyła wiadomość, osobno od nowości o wersjach. Witryna codziennie porównuje też swoje pliki z podpisaną listą wydania i ostrzega o pliku podmienionym, brakującym lub dodanym.
 - Ekran Wtyczki pokazuje, ile danych trzyma każda wtyczka i ile czasu zajmuje jej praca. Dane wtyczki wyłączonej albo już niezainstalowanej można usunąć na stałe, a wcześniej powstaje kopia.
 - Przy pliku w bibliotece widać, gdzie jest użyty. Można go podmienić pod tym samym adresem, więc nowy pojawia się od razu wszędzie, a osobna lista pokazuje pliki, których nic nie używa. Dodanie pliku, który już jest, wskazuje istniejący.
+- Wyszukiwarka w witrynie pokazuje najpierw najtrafniejsze wyniki. Rozumie odmianę słów i wybacza literówkę po polsku, angielsku i niemiecku, a może też szukać w polach własnych. Nowy ekran pokazuje, czego ludzie szukali i nie znaleźli.
 - Tryb awaryjny uruchamia witrynę bez wtyczek i z prostym motywem, żeby można było ją naprawić. Włączysz go w Narzędziach, pod adresem /admin/login?safe=1 albo z wiersza poleceń.
 - Jednym przyciskiem wrócisz do wersji sprzed aktualizacji, a poprawki instalują się same tylko w wybrane dni i o wybranej godzinie.
 - Z nowych zdjęć znika miejsce ich wykonania, a sam obraz pozostaje nietknięty.
@@ -125,6 +127,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Hat deine Version eine bekannte Sicherheitslücke, zeigt das Panel dies auf jeder Seite an und schickt eine Nachricht, getrennt von Neuigkeiten über Versionen. Täglich vergleicht die Website außerdem ihre Dateien mit der signierten Liste der Veröffentlichung und warnt vor ersetzten, fehlenden oder hinzugefügten Dateien.
 - Die Seite Plugins zeigt, wie viele Daten jedes Plugin speichert und wie viel Zeit es braucht. Daten eines ausgeschalteten oder nicht mehr vorhandenen Plugins lassen sich endgültig löschen; vorher entsteht eine Sicherung.
 - Bei jeder Datei der Mediathek steht, wo sie verwendet wird. Sie lässt sich unter derselben Adresse ersetzen, sodass die neue sofort überall erscheint, und eine Liste zeigt ungenutzte Dateien. Wer eine vorhandene Datei erneut hinzufügt, wird auf sie hingewiesen.
+- Die Suche der Website zeigt die besten Treffer zuerst. Sie erkennt andere Wortformen, verzeiht Tippfehler auf Polnisch, Englisch und Deutsch und kann auch eigene Felder durchsuchen. Eine neue Seite zeigt, was gesucht und nicht gefunden wurde.
 - Der abgesicherte Modus startet die Website ohne Plugins und mit dem einfachen Theme, damit sie repariert werden kann. Du erreichst ihn über Werkzeuge, unter /admin/login?safe=1 oder über die Befehlszeile.
 - Mit einem Knopf kehrst du zur Version vor dem Update zurück, und Korrekturen installieren sich nur an den Tagen und zu der Stunde, die du wählst.
 - Aus neuen Fotos verschwindet der Aufnahmeort, das Bild selbst bleibt unverändert.

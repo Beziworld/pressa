@@ -49,6 +49,8 @@ export function sameWord(a: string, b: string, code: string): boolean {
   }
   return false;
 }
+/** What may be left of a word without its ending, the word itself first. */
+export const ending = (word: string, code: string): string[] => of(code).tails.filter((tail) => tail.length <= 3 && word.endsWith(tail)).map((tail) => word.slice(0, word.length - tail.length));
 /** Words that carry the meaning of a phrase; when there are none, all of them count. */
 export function meaning(phrase: string, code: string): string[] {
   const all = words(fold(phrase));

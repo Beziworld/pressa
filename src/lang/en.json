@@ -2349,5 +2349,19 @@
  "Nowy plik": "New file",
  "Podmień": "Replace",
  "Ten plik jest używany. Po usunięciu zniknie z tych miejsc:": "This file is in use. Once deleted, it disappears from:",
- "Usunąć plik na stałe?": "Delete the file for good?"
+ "Usunąć plik na stałe?": "Delete the file for good?",
+ "Wyszukiwania": "Searches",
+ "Czego ludzie szukają w Twojej witrynie. To podpowiedź, o czym jeszcze napisać.": "What people look for on your site. It hints at what else to write about.",
+ "Bez wyniku": "Without a result",
+ "Wyczyścić całą listę wyszukiwań?": "Clear the whole list of searches?",
+ "Ile razy": "Times",
+ "Wyniki": "Results",
+ "Nikt jeszcze niczego nie szukał.": "Nobody has searched yet.",
+ "Każde pytanie miało dotąd odpowiedź.": "Every question has had an answer so far.",
+ "Nie zapisujemy, kto pytał. Adresy e-mail i długie numery pomijamy, a pytania znikają po 180 dniach.": "Who asked is not recorded. E-mail addresses and long numbers are left out, and questions disappear after 180 days.",
+ "Uzupełnianie indeksu wyszukiwarki": "Updating the index of the search",
+ "Usuwanie starych wyszukiwań": "Removing old searches",
+ "Szukaj też w polach własnych": "Search custom fields too",
+ "Nazwy techniczne pól, po przecinku. Ich treść pojawi się w wynikach wyszukiwania, więc nie podawaj pól z danymi poufnymi.": "Technical names of fields, separated by commas. What they hold can be found by anybody, so leave out fields with confidential data.",
+ "sku, producent": "sku, brand"
 }
