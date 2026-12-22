@@ -5,18 +5,19 @@ import { Readable } from 'node:stream';
 import type { APIRoute } from 'astro';
 import { dataDir, get } from '@/core/db';
 import { errorResponse } from '@/core/error-page';
-import { rendition, type Media } from '@/core/media';
+import { mayOpen, rendition, type Media } from '@/core/media';
 
 /** Serves only files known to the media library, with range support for audio and video. */
-export const GET: APIRoute = async ({ params, url, request }) => {
+export const GET: APIRoute = async ({ params, url, request, locals }) => {
   const media = await get<Media>('SELECT * FROM {media} WHERE file = ?', params.file ?? '');
   if (!media) return errorResponse(404, { request, title: 'Nie ma takiego pliku', text: 'Został usunięty albo adres zawiera literówkę.' });
+  if (!mayOpen(media, !!locals.user, url.searchParams)) return errorResponse(403, { request, title: 'Ten plik nie jest dla wszystkich', text: media.access === 'members' ? 'Zaloguj się, aby go otworzyć.' : 'Link wygasł albo jest niepełny. Poproś o nowy.' });
   const resized = await rendition(media, url.searchParams.get('size') ?? '').catch(() => null);
   const file = resized ?? path.join(dataDir('uploads'), media.file);
   const size = (await stat(file).catch(() => null))?.size;
   if (size === undefined) return errorResponse(404, { request, title: 'Nie ma takiego pliku', text: 'Został usunięty albo adres zawiera literówkę.' });
   const headers = new Headers({
-    'Content-Type': resized ? 'image/webp' : media.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'Accept-Ranges': 'bytes',
+    'Content-Type': resized ? 'image/webp' : media.mime, 'Cache-Control': media.access ? 'private, no-store' : 'public, max-age=31536000, immutable', 'Accept-Ranges': 'bytes',
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; media-src 'self'; img-src 'self'",
   });
   if (!/^(image|video|audio)\//.test(media.mime) && media.mime !== 'application/pdf') headers.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(media.name)}`);

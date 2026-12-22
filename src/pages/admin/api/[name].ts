@@ -1,9 +1,9 @@
 import type { APIRoute } from 'astro';
 import { readFields } from '@/core/fields';
 import { folderExists } from '@/core/folders';
-import { t } from '@/core/i18n';
+import { mainLanguage, t } from '@/core/i18n';
 import { dismissNotice } from '@/core/notices';
-import { findTwin, listMedia, mediaUrl, storeFile, type Media } from '@/core/media';
+import { findMedia, findTwin, listMedia, mediaUrl, rendition, storeFile, type Media } from '@/core/media';
 import { setOption } from '@/core/options';
 import { renderBlock } from '@/core/blocks';
 import { record } from '@/core/activity';
@@ -16,7 +16,9 @@ import { findPost, formatDate, permalink, queryPosts, savePost, type Post } from
 import { findTheme, activeTheme, optionFields } from '@/core/themes';
 import { plainPattern, visiblePattern } from '@/core/patterns';
 import { contentType, contentTypes, PATTERN } from '@/core/types';
-import { suggestMeta } from '@/core/ai';
+import { describeImage, suggestMeta } from '@/core/ai';
+import { addPart, received, takeWhole } from '@/core/upload-parts';
+import { readFile } from 'node:fs/promises';
 import { phraseUsers, suggestLinks } from '@/core/seo/links';
 import { allows, canCreate, canEdit, isWriter } from '@/core/access';
 import { can } from '@/core/users';
@@ -37,6 +39,7 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
     const result = await listMedia({ search, kind, page, ...(folder ? { folder: Number(folder) || null } : {}) });
     return Response.json({ items: result.items.map(mediaItem), pages: result.pages });
   }
+  if (params.name === 'part' && can(locals.user, 'upload')) try { return Response.json({ size: received(locals.user!.id, url.searchParams.get('id') ?? '') }); } catch (error) { return refuse((error as Error).message, 422); }
   if (params.name === 'find') return Response.json({ items: await findAnything(search, locals.user!, locals.address) });
   if (params.name === 'posts') {
     // Patterns are offered to everybody who writes, but only finished ones.
@@ -68,6 +71,31 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
       const content = Buffer.from(await file.arrayBuffer());
       // The same picture added again is the one that is already here.
       return Response.json(mediaItem((await findTwin(file.name, content)) ?? await storeFile(file.name, content, locals.user!.id, { folder_id: (await folderExists(folder)) ? folder : null })));
+    } catch (error) {
+      return refuse(t((error as Error).message), 422);
+    }
+  }
+  if (params.name === 'part') {
+    if (!can(locals.user, 'upload')) return refuse('Nie masz prawa dodawać plików.');
+    const [part, id, total] = [form.get('part'), String(form.get('id') ?? ''), Number(form.get('total'))];
+    const folder = Number(form.get('folder')) || null;
+    if (!(part instanceof File)) return refuse('Nie wybrano pliku.', 422);
+    try {
+      const size = addPart(locals.user!.id, id, Number(form.get('start')), Buffer.from(await part.arrayBuffer()), total);
+      if (size < total) return Response.json({ size });
+      const [name, content] = [String(form.get('name') ?? ''), await takeWhole(locals.user!.id, id)];
+      return Response.json(mediaItem((await findTwin(name, content)) ?? await storeFile(name, content, locals.user!.id, { folder_id: (await folderExists(folder)) ? folder : null })));
+    } catch (error) {
+      return refuse(t((error as Error).message), 422);
+    }
+  }
+  if (params.name === 'describe') {
+    if (!can(locals.user, 'use_ai')) return refuse('Brak uprawnień.');
+    const media = await findMedia(Number(form.get('id')));
+    if (!media?.mime.startsWith('image/') || media.mime === 'image/svg+xml') return refuse('Tego pliku nie da się opisać.', 422);
+    try {
+      const small = await rendition(media, 'large');
+      return Response.json({ alt: await describeImage({ type: 'image/webp', data: (await readFile(small!)).toString('base64') }, { name: media.title || media.name, language: mainLanguage() }, locals.user!) });
     } catch (error) {
       return refuse(t((error as Error).message), 422);
     }

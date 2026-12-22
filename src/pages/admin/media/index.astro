@@ -80,8 +80,8 @@ const indent = (depth: number, name: string) => `${'\u00a0\u00a0'.repeat(depth)}
     </aside>
     <div>
       {unused && <p class="muted">{t('Tych plików nie ma w żadnej treści, polu, menu ani ustawieniu. Nie widzimy odnośników z innych witryn i z wysłanych wiadomości.')}</p>}
-      {!trash && !unused && <form method="post" enctype="multipart/form-data" class="uploader">
-        <input type="file" name="files[]" multiple required aria-label={t('Pliki do dodania')} /><button class="primary" name="_action" value="upload">{t('Dodaj pliki')}</button>
+      {!trash && !unused && <form method="post" enctype="multipart/form-data" class="uploader" data-folder={folder?.id ?? ''}>
+        <input type="file" name="files[]" multiple required aria-label={t('Pliki do dodania')} /><button class="primary" name="_action" value="upload">{t('Dodaj pliki')}</button><progress max="1" value="0" hidden aria-label={t('Postęp wysyłania')}></progress><span role="status"></span>
       </form>}
       {trash && <p class="muted">{option('trash_days') > 0 ? t('Pliki znikają z kosza po {days} dniach. Do tego czasu działają w treściach, w których są użyte.', { days: option('trash_days') }) : t('Pliki w koszu działają w treściach, w których są użyte, dopóki nie usuniesz ich na stałe.')}</p>}
       <div class="filters">

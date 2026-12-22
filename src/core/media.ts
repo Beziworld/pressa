@@ -6,18 +6,20 @@ import sharp from 'sharp';
 import { all, count, dataDir, get, insert, now, run, update } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { t } from './i18n.ts';
+import { checkContent, cleanSvg, scanFile } from './file-check.ts';
 import { withoutPlace } from './place.ts';
+import { sign, signedEquals } from './render.ts';
 import { option, setOption } from './options.ts';
 import { escapeHtml, slugify } from './util.ts';
 
 // Cached handles would keep replaced files open.
 sharp.cache({ files: 0 });
 
-export interface Media { id: number; file: string; name: string; mime: string; bytes: number; width: number | null; height: number | null; alt: string; title: string; caption: string; source_url: string | null; user_id: number | null; folder_id: number | null; trashed_at: string | null; created_at: string; uuid: string }
+export interface Media { id: number; file: string; name: string; mime: string; bytes: number; width: number | null; height: number | null; alt: string; title: string; caption: string; source_url: string | null; user_id: number | null; folder_id: number | null; trashed_at: string | null; created_at: string; uuid: string; focus_x: number | null; focus_y: number | null; credit: string | null; license: string | null; access: string | null }
 
-/** Formats a browser does not execute. SVG and HTML are left out, because they can carry scripts. */
+/** Formats a browser does not execute. A drawing in SVG is stripped of scripts before it is stored; HTML is left out. */
 export const MIME: Record<string, string> = {
-  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml',
   pdf: 'application/pdf', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav', zip: 'application/zip', csv: 'text/csv', txt: 'text/plain',
   doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
@@ -41,13 +43,15 @@ async function sizeOf(bytes: Buffer): Promise<{ width: number; height: number }>
   if (!info?.width) throw new Error('To nie jest poprawny obraz.');
   return (info.orientation ?? 1) >= 5 ? { width: info.height!, height: info.width } : { width: info.width, height: info.height! };
 }
-const cleaned = (bytes: Buffer, mime: string): Buffer => (mime.startsWith('image/') && option('strip_place') ? withoutPlace(bytes) : bytes);
+const cleaned = (bytes: Buffer, mime: string): Buffer => (mime === 'image/svg+xml' ? cleanSvg(bytes) : mime.startsWith('image/') && option('strip_place') ? withoutPlace(bytes) : bytes);
 const digest = (data: Buffer): string => createHash('sha256').update(data).digest('hex');
 /** The same file, when the library already has it. */
 export async function findTwin(name: string, content: Buffer): Promise<Media | undefined> {
   const mime = MIME[path.extname(name).slice(1).toLowerCase()];
   if (!mime) return undefined;
-  const bytes = cleaned(content, mime);
+  let bytes: Buffer;
+  // A file nobody can read has no twin; the reason is told when it is stored.
+  try { bytes = cleaned(content, mime); } catch { return undefined; }
   const mark = digest(bytes);
   for (const media of await all<Media>('SELECT * FROM {media} WHERE bytes = ? AND mime = ? AND trashed_at IS NULL ORDER BY id', bytes.length, mime)) {
     const data = await readFile(path.join(dataDir('uploads'), media.file)).catch(() => null);
@@ -82,6 +86,8 @@ export async function replaceFile(media: Media, original: string, content: Buffe
   }
   bytes = cleaned(bytes, media.mime);
   const size = media.mime.startsWith('image/') ? await sizeOf(bytes) : { width: null, height: null };
+  checkContent(given, mime!);
+  await scanFile(given);
   const target = path.join(dataDir('uploads'), media.file);
   const draft = `${target}.${randomBytes(4).toString('hex')}`;
   await writeFile(draft, bytes);
@@ -100,6 +106,8 @@ export async function storeFile(original: string, content: Buffer, userId: numbe
   const mime = MIME[extension];
   if (!mime) throw new Error(t('Pliki .{value} są niedozwolone.', { value: extension || '?' }));
   if (given.length > option('upload_max_mb') * 1024 * 1024) throw new Error(t('Plik przekracza {value} MB.', { value: option('upload_max_mb') }));
+  checkContent(given, mime);
+  await scanFile(given);
   const bytes = cleaned(given, mime);
   const { width, height } = mime.startsWith('image/') ? await sizeOf(bytes) : { width: null, height: null };
   const folder = now().slice(0, 7).replace('-', '/');
@@ -111,7 +119,7 @@ export async function storeFile(original: string, content: Buffer, userId: numbe
   await doAction('media.added', media);
   return media;
 }
-export const updateMedia = (id: number, data: Pick<Media, 'alt' | 'title' | 'caption'>): Promise<void> => update('media', id, data);
+export const updateMedia = (id: number, data: Pick<Media, 'alt' | 'title' | 'caption'> & Partial<Pick<Media, 'focus_x' | 'focus_y' | 'credit' | 'license' | 'access' | 'source_url'>>): Promise<void> => update('media', id, data);
 /** The file stays on the disk and in the content until the trash is emptied. */
 export const trashMedia = (id: number): Promise<void> => update('media', id, { trashed_at: now() });
 export const restoreMedia = (id: number): Promise<void> => update('media', id, { trashed_at: null });
@@ -152,5 +160,47 @@ export async function imageTag(id: number | null | undefined, { size = 'large', 
   if (!media?.mime.startsWith('image/')) return '';
   const candidates = RESIZABLE.includes(media.mime) ? Object.entries(option('image_sizes')).filter(([, width]) => width < (media.width ?? 0)).map(([name, width]) => `${mediaUrl(media, name)} ${width}w`) : [];
   const srcset = candidates.length ? ` srcset="${escapeHtml([...candidates, `${mediaUrl(media)} ${media.width}w`].join(', '))}" sizes="${escapeHtml(sizes)}"` : '';
-  return `<img src="${escapeHtml(mediaUrl(media, size))}"${srcset} alt="${escapeHtml(alt ?? media.alt)}" width="${media.width}" height="${media.height}"${className ? ` class="${escapeHtml(className)}"` : ''} ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">`;
+  return `<img src="${escapeHtml(mediaUrl(media, size))}"${srcset} alt="${escapeHtml(alt ?? media.alt)}" width="${media.width}" height="${media.height}"${className ? ` class="${escapeHtml(className)}"` : ''}${media.focus_x === null || media.focus_y === null || media.focus_x === undefined ? '' : ` style="object-position:${media.focus_x}% ${media.focus_y}%"`} ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">`;
+}
+
+/** A part of a picture, given in percent of its sides, as a new file or in the place of the old one. */
+export async function cropImage(media: Media, area: { left: number; top: number; width: number; height: number }, userId: number | null, fresh: boolean): Promise<Media> {
+  if (!RESIZABLE.includes(media.mime) || !media.width || !media.height) throw new Error('Tego pliku nie da się przyciąć.');
+  const [left, top] = [Math.round((area.left / 100) * media.width), Math.round((area.top / 100) * media.height)];
+  const [width, height] = [Math.min(media.width - left, Math.round((area.width / 100) * media.width)), Math.min(media.height - top, Math.round((area.height / 100) * media.height))];
+  if (![left, top, width, height].every(Number.isFinite) || left < 0 || top < 0 || width < 10 || height < 10) throw new Error('Zaznacz większy fragment obrazu.');
+  const turned = await sharp(path.join(dataDir('uploads'), media.file)).rotate().toBuffer();
+  const bytes = await sharp(turned).extract({ left, top, width, height }).toFormat(media.mime.slice(6) as 'jpeg' | 'png' | 'webp' | 'avif', media.mime === 'image/png' ? {} : { quality: 90 }).toBuffer();
+  if (!fresh) { await update('media', media.id, { focus_x: null, focus_y: null }); return replaceFile(media, media.file, bytes); }
+  const made = await storeFile(media.name, bytes, userId, { alt: media.alt, title: media.title, caption: media.caption, source_url: media.source_url ?? undefined, folder_id: media.folder_id });
+  await update('media', made.id, { credit: media.credit, license: media.license, access: media.access });
+  return (await findMedia(made.id))!;
+}
+
+export type FileAccess = '' | 'members' | 'link';
+const linkMark = (media: Media, until: number): string => sign(`file:${media.id}:${media.file}:${until}`);
+/** Address that opens a protected file until the given moment. */
+export const timedUrl = (media: Media, until: Date): string => `${mediaUrl(media)}?until=${until.getTime()}&key=${linkMark(media, until.getTime())}`;
+export function mayOpen(media: Media, signedIn: boolean, params: URLSearchParams): boolean {
+  if (!media.access) return true;
+  if (media.access === 'members' && signedIn) return true;
+  const until = Number(params.get('until'));
+  return until > Date.now() && signedEquals(`file:${media.id}:${media.file}:${until}`, params.get('key') ?? '');
+}
+
+/** Names the author and the licence under pictures that have them. */
+export async function withCredits(html: string): Promise<string> {
+  const files = [...new Set([...html.matchAll(/<img\b[^>]*\ssrc="[^"]*\/uploads\/([\w./-]+)/g)].map((match) => match[1]))].slice(0, 200);
+  if (!files.length) return html;
+  const known = new Map((await all<Media>(`SELECT * FROM {media} WHERE credit != '' AND file IN (${files.map(() => '?').join(', ')})`, ...files)).map((media) => [media.file, media]));
+  if (!known.size) return html;
+  const line = (media: Media): string => {
+    const words = escapeHtml([media.credit, media.license].filter(Boolean).join(', '));
+    return `<small class="image-credit">${escapeHtml(t('Fot.'))} ${/^https?:\/\//.test(media.source_url ?? '') ? `<a href="${escapeHtml(media.source_url!)}" rel="noopener nofollow">${words}</a>` : words}</small>`;
+  };
+  return html.replace(/<figure\b[^>]*>(?:(?!<\/?figure\b)[\s\S])*<\/figure>/g, (figure) => {
+    const media = known.get(/<img\b[^>]*\ssrc="[^"]*\/uploads\/([\w./-]+)/.exec(figure)?.[1] ?? '');
+    if (!media) return figure;
+    return /<\/figcaption>/.test(figure) ? figure.replace('</figcaption>', ` ${line(media)}</figcaption>`) : figure.replace('</figure>', `<figcaption>${line(media)}</figcaption></figure>`);
+  });
 }

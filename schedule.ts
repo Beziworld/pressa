@@ -14,6 +14,7 @@ import { rateMissing } from '@/core/seo';
 import { pruneSearches, updateIndex } from '@/core/search';
 import { reindexLinks } from '@/core/seo/links';
 import { pruneSpam } from '@/core/spam';
+import { pruneParts } from '@/core/upload-parts';
 import { pruneTrash } from '@/core/trash';
 import { dailyUpdate } from '@/core/updates';
 import { pruneAccess } from '@/core/users';
@@ -40,6 +41,7 @@ schedule.call('access', 'Usuwanie wygasłych sesji i linków', pruneAccess).hour
 schedule.call('mail', 'Ponawianie nieudanych wiadomości', retryMail).everyMinutes(5);
 schedule.call('mail-log', 'Porządkowanie dziennika poczty', pruneMail).dailyAt('03:25');
 schedule.call('spam', 'Usuwanie starego spamu', pruneSpam).dailyAt('03:30');
+schedule.call('parts', 'Usuwanie porzuconych części plików', pruneParts).dailyAt('04:25');
 schedule.call('trash', 'Opróżnianie kosza', pruneTrash).dailyAt('03:35');
 schedule.call('drafts', 'Usuwanie porzuconych kopii roboczych', pruneEditing).dailyAt('03:50');
 schedule.call('revisions', 'Usuwanie starych wersji treści', pruneRevisions).dailyAt('04:10');

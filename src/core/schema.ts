@@ -175,5 +175,14 @@ export function schema(dialect: Dialect): Step[][] {
       index('spam_log_ref', 'spam_log', 'ref'),
       index('spam_log_time', 'spam_log', 'created_at'),
     ],
+    [
+      // The point of a picture that stays in sight when it is cut, in percent.
+      `ALTER TABLE {media} ADD COLUMN focus_x ${ref} NULL`,
+      `ALTER TABLE {media} ADD COLUMN focus_y ${ref} NULL`,
+      `ALTER TABLE {media} ADD COLUMN credit ${short} NULL`,
+      `ALTER TABLE {media} ADD COLUMN license ${short} NULL`,
+      // Who may open the file: everybody when empty, `members` or `link`.
+      `ALTER TABLE {media} ADD COLUMN access ${mysql ? 'VARCHAR(20)' : 'TEXT'} NULL`,
+    ],
   ];
 }

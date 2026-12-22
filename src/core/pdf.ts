@@ -39,7 +39,7 @@ export const linkedPdfs = (html: string): string[] => [...new Set([...html.match
 export async function linkedTexts(html: string, read: boolean): Promise<{ text: string; complete: boolean }> {
   const files = linkedPdfs(html);
   if (!files.length) return { text: '', complete: true };
-  const rows = await all<Pick<Media, 'id' | 'file' | 'bytes'> & { text: string | null }>(`SELECT m.id, m.file, m.bytes, x.text FROM {media} m LEFT JOIN {media_texts} x ON x.media_id = m.id WHERE m.trashed_at IS NULL AND m.file IN (${files.map(() => '?').join(', ')})`, ...files);
+  const rows = await all<Pick<Media, 'id' | 'file' | 'bytes'> & { text: string | null }>(`SELECT m.id, m.file, m.bytes, x.text FROM {media} m LEFT JOIN {media_texts} x ON x.media_id = m.id WHERE m.trashed_at IS NULL AND COALESCE(m.access, '') = '' AND m.file IN (${files.map(() => '?').join(', ')})`, ...files);
   let complete = true;
   for (const row of rows) {
     if (row.text !== null) continue;
