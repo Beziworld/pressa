@@ -1,4 +1,5 @@
 ---
+import { plansOf } from '@/core/planned';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { allows, canCreate, canDelete, canEdit } from '@/core/access';
@@ -57,6 +58,7 @@ const own = allows(user, 'others', type.name) ? undefined : user.id;
 const tallies = await all(`SELECT status, COUNT(*) AS total FROM {posts} WHERE type = ? ${own ? 'AND author_id = ?' : ''} GROUP BY status`, type.name, ...(own ? [own] : []));
 const live = (Object.keys(STATUS) as Status[]).filter((item) => item !== 'trash');
 const result = await queryPosts({ type: type.name, status: status in STATUS ? (status as Status) : live, search, author: own, language: code || null, term, page, perPage: 25, order: type.hierarchical ? 'position' : 'date' });
+const plans = await plansOf(result.posts.map((post) => post.id));
 const rows = await Promise.all(result.posts.map(async (post) => ({ post, author: await findUser(post.author_id), url: await permalink(post), image: await findMedia(post.featured_id), versions: isMultilingual() ? await translations(post) : [], terms: (await Promise.all(type.taxonomies.map((name) => postTerms(post.id, name)))).flat() })));
 const scores = type.supports.includes('editor') ? await scoresOf(rows.map(({ post }) => post.id)) : null;
 const GRADE = { good: t('Dobrze'), ok: t('Do poprawy'), bad: t('Słabo'), info: t('Brak oceny') };
@@ -82,7 +84,7 @@ const link = (values: Record<string, string | number>) => `?${new URLSearchParam
                 <td class="check"><input type="checkbox" name="ids[]" value={post.id} aria-label={t('Zaznacz: {title}', { title: post.title })} /></td>
                 <td><div class="title-cell">{type.supports.includes('thumbnail') && (image ? <img src={mediaUrl(image, 'thumbnail')} alt="" loading="lazy" /> : <span class="no-thumb"></span>)}<div>
                   {canEdit(user, post) ? <a href={`/admin/content/${type.name}/${post.id}`}>{post.title || t('(bez tytułu)')}</a> : <strong>{post.title}</strong>}
-                  <div class="actions">{post.sticky ? <small>{t('Przypięty')}</small> : null}{post.status === 'publish' && <small><a href={url}>{t('Zobacz')}</a></small>}{canEdit(user, post) && post.status !== 'trash' && postActions().map(([key, action]) => <button class="row-action" name="row" value={`${key}:${post.id}`} aria-label={`${t(action.label)}: ${post.title}`}>{t(action.label)}</button>)}</div>
+                  <div class="actions">{post.sticky ? <small>{t('Przypięty')}</small> : null}{plans.has(post.id) && <small class:list={{ danger: !!plans.get(post.id)!.error }}>{plans.get(post.id)!.error ? t('Zaplanowane zmiany nie weszły') : t('Zmiany {date}', { date: formatDate(plans.get(post.id)!.due_at, { dateStyle: 'medium', timeStyle: 'short' }) })}</small>}{post.status === 'publish' && <small><a href={url}>{t('Zobacz')}</a></small>}{canEdit(user, post) && post.status !== 'trash' && postActions().map(([key, action]) => <button class="row-action" name="row" value={`${key}:${post.id}`} aria-label={`${t(action.label)}: ${post.title}`}>{t(action.label)}</button>)}</div>
                 </div></div></td>
                 <td><span class={`status ${post.status}`}>{STATUS[post.status]}</span></td>
                 <td>{author?.name}</td>

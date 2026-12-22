@@ -378,7 +378,7 @@ if (desk) {
   desk.addEventListener('submit', async (event) => {
     const button = event.submitter as HTMLButtonElement | null;
     const action = button?.value || 'save';
-    if (action === 'trash') return void localStorage.removeItem(key);
+    if (action === 'trash' || action === 'unplan') return void localStorage.removeItem(key);
     event.preventDefault();
     const visible = button?.hidden ? $<HTMLButtonElement>('.ed-actions [value=save]', desk)! : button!;
     if (visible.classList.contains('busy')) return;
@@ -396,7 +396,7 @@ if (desk) {
         if (source) body.set('live', source);
         body.set('_action', action);
         if (answers.version) { body.set('against', String(answers.version)); body.set('choices', JSON.stringify(answers.choices)); }
-        const response = await fetch(location.pathname + location.search.replace(/([?&])draft=\w+/, '$1'), { method: 'POST', body, headers: { 'X-Requested-With': 'pressa-editor' } });
+        const response = await fetch(location.pathname + location.search.replace(/([?&])(draft|plan)=\w+/, '$1'), { method: 'POST', body, headers: { 'X-Requested-With': 'pressa-editor' } });
         result = (await response.json()) as SaveResult;
         if (!result.conflict) break;
         const choices = await askAbout(result.conflict);
@@ -425,7 +425,7 @@ if (desk) {
       const status = $<HTMLSelectElement>('#status', desk);
       if (action === 'publish' && status) status.value = 'publish';
       if (result.merged || desk.dataset.reopened !== undefined) sessionStorage.setItem('pressa:say', result.text);
-      if (!typed && (result.merged || desk.dataset.reopened !== undefined || action === 'publish' || changed || fresh)) return location.assign(at(result.url!));
+      if (!typed && (result.merged || desk.dataset.reopened !== undefined || action === 'publish' || action === 'plan' || changed || fresh)) return location.assign(at(result.url!));
       $<HTMLInputElement>('[name=version]', desk)!.value = String(result.version);
       state.textContent = typed ? `- ${t('niezapisane zmiany')}` : `- ${t('zapisano')}`;
       desk.dataset.saved = '';
