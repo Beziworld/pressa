@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { jobList } from '@/admin/jobs';
 import { t } from '@/core/i18n';
 import { isBusy, JobStop, listJobs, MORE } from '@/core/queue';
@@ -19,7 +20,7 @@ export default {
       return address ? new Response(null, { status: 301, headers: { Location: address } }) : response;
     });
     api.handleJob('import', async ({ data, state, until, report }) => {
-      const file = api.dataDir(data.file);
+      const file = path.join(api.dataDir(), data.file);
       if (!existsSync(file)) throw new JobStop('Pliku eksportu już nie ma. Wgraj go jeszcze raz.');
       const { xml, forms } = JSON.parse(readFileSync(file, 'utf8')) as { xml: string; forms: string[] };
       const part = await importFile(xml, data.author, { files: data.files, forms, authors: data.authors, budget: Math.max(5000, until - Date.now()) });
@@ -46,7 +47,7 @@ export default {
           const [xml, forms] = [await file.text(), await Promise.all(extra.map((item) => item.text()))];
           checkFiles(xml, forms);
           const name = `${randomUUID()}.json`;
-          writeFileSync(api.dataDir(name), JSON.stringify({ xml, forms }), { mode: 0o600 });
+          writeFileSync(path.join(api.dataDir(), name), JSON.stringify({ xml, forms }), { mode: 0o600 });
           await api.addJob('import', 'Import z WordPressa', { file: name, author: user.id, files: form.get('files') === '1', authors: form.get('authors') === '1' && can(user, 'manage_users') }, user.id);
           return 'Import ruszył. Możesz zamknąć tę stronę, praca toczy się dalej na serwerze.';
         },

@@ -1,15 +1,12 @@
 import { JobStop } from '@/core/queue';
 import { XMLParser } from 'fast-xml-parser';
 import { randomBytes } from 'node:crypto';
-import { lookup } from 'node:dns/promises';
-import http, { type IncomingMessage } from 'node:http';
-import https from 'node:https';
-import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { all, get, insert, json, now, run, transaction } from '@/core/db';
 import { holdActions } from '@/core/hooks';
 import { mediaUrl, MIME, storeFile, type Media } from '@/core/media';
 import { menus, saveMenu } from '@/core/menus';
 import { field, findPost, findTerm, permalink, savePost, saveTerm, termLink, type Status } from '@/core/posts';
+import { download } from '@/core/outside';
 import { cleanPath, followMoves } from '@/core/redirects';
 import { contentType, taxonomy } from '@/core/types';
 import { splitPath, t, withLanguage } from '@/core/i18n';
@@ -28,50 +25,6 @@ const list = (value: any): any[] => (value === undefined || value === '' ? [] : 
 const text = (value: any): string => String(value && typeof value === 'object' ? (value['#text'] ?? '') : (value ?? ''));
 const STATUSES: Record<string, Status> = { publish: 'publish', draft: 'draft', pending: 'pending', private: 'private', future: 'future' };
 const TAXONOMIES: Record<string, string> = { category: 'category', post_tag: 'tag' };
-
-const LOCAL = new BlockList();
-for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]] as const) LOCAL.addSubnet(net, bits);
-for (const [net, bits] of [['::', 127], ['64:ff9b::', 96], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8]] as const) LOCAL.addSubnet(net, bits, 'ipv6');
-
-/** Address to connect to, or null when it belongs to the server itself or its private network. */
-export async function publicAddress(address: URL): Promise<{ address: string; family: number } | null> {
-  if (!/^https?:$/.test(address.protocol) || !/^(|80|443)$/.test(address.port)) return null;
-  const host = address.hostname.replace(/^\[|\]$/g, '');
-  const found = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true });
-  return found.every((item) => !/^::ffff:/i.test(item.address) && !LOCAL.check(item.address, item.family === 6 ? 'ipv6' : 'ipv4')) ? (found[0] ?? null) : null;
-}
-/** Connects to the checked address, because a second lookup of the name could give another one. */
-function open(address: URL, target: { address: string; family: number }, signal: AbortSignal): Promise<IncomingMessage> {
-  return new Promise((resolve, reject) => {
-    const lookup: LookupFunction = (_, options, done) => (options.all ? done(null, [target]) : done(null, target.address, target.family));
-    (address.protocol === 'https:' ? https : http).get(address, { lookup, agent: false, signal, headers: { 'User-Agent': 'Pressa' } }, resolve).on('error', reject);
-  });
-}
-async function download(source: string, limit: number, signal: AbortSignal): Promise<Buffer> {
-  let address = new URL(source);
-  for (let hop = 0; hop < 4; hop++) {
-    const target = await publicAddress(address);
-    if (!target) throw new Error('adres jest niedozwolony');
-    const response = await open(address, target, signal);
-    const status = response.statusCode ?? 0;
-    const next = response.headers.location;
-    if (status >= 300 && status < 400 && next) {
-      response.destroy();
-      address = new URL(next, address);
-      continue;
-    }
-    if (status !== 200) { response.destroy(); throw new Error(t('serwer odpowiedział {status}', { status })); }
-    const parts: Uint8Array[] = [];
-    let size = 0;
-    for await (const part of response) {
-      size += part.length;
-      if (size > limit) throw new Error('plik jest za duży');
-      parts.push(part);
-    }
-    return Buffer.concat(parts);
-  }
-  throw new Error('za dużo przekierowań');
-}
 
 /** What an export file may carry besides the entries, and how far a move has got. */
 export interface Options { files: boolean; authors: boolean; /** Contents of the files form plugins export, because WordPress leaves their forms out. */ forms?: string[]; /** Milliseconds for downloads in one go; a hosting cuts longer requests off. */ budget?: number }
