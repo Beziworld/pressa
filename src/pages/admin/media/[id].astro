@@ -47,18 +47,18 @@ const shown = (size?: string): string => freshAddresses(mediaUrl(media, size)).r
 ---
 <Layout title={media.title || media.name} notice={notice}>
   <div class="two">
-    <section class="panel">
+    <div><section class="panel">
       {media.mime.startsWith('image/') ? <img src={shown('large')} alt={media.alt} class="whole" /> : media.mime.startsWith('video/') ? <video src={shown()} controls class="whole"></video> : media.mime.startsWith('audio/') ? <audio src={shown()} controls></audio> : <a class="button" href={mediaUrl(media)}>{t('Pobierz plik')}</a>}
       <ul class="plain-list">
         <li><span>{t('Typ')}</span><span>{media.mime}</span></li>
         <li><span>{t('Rozmiar')}</span><span>{t('{value} KB', { value: (media.bytes / 1024).toLocaleString('pl-PL', { maximumFractionDigits: 0 }) })}{media.width && `, ${media.width} × ${media.height} px`}</span></li>
         <li><span>{t('Dodano')}</span><span>{formatDate(media.created_at)}</span></li>
       </ul>
-      <h2>{t('Gdzie użyto')}</h2>
-      {uses.length ? <ul class="plain-list">{uses.map((use) => <li><a href={use.url}>{use.label}</a><small>{use.detail}</small></li>)}</ul> : <p class="muted">{t('Nigdzie w tej witrynie.')}</p>}
-      {allowed && <form method="post" enctype="multipart/form-data"><h2>{t('Podmień plik')}</h2><p class="muted">{t('Adres zostanie ten sam, więc nowy plik pojawi się od razu we wszystkich miejscach. Starego nie da się potem odzyskać.')}</p>
-        <div class="inline"><input type="file" name="file" required aria-label={t('Nowy plik')} accept={media.mime.startsWith('image/') ? 'image/*' : `.${media.file.split('.').pop()}`} /><button name="_action" value="replace" data-busy>{t('Podmień')}</button></div></form>}
     </section>
+    <section class="panel"><h2>{t('Gdzie użyto')}</h2>
+      {uses.length ? <ul class="plain-list">{uses.map((use) => <li><a href={use.url}>{use.label}</a><small>{use.detail}</small></li>)}</ul> : <p class="muted">{t('Nigdzie w tej witrynie.')}</p>}</section>
+    {allowed && <form class="panel" method="post" enctype="multipart/form-data"><h2>{t('Podmień plik')}</h2><p class="muted">{t('Adres zostanie ten sam, więc nowy plik pojawi się od razu we wszystkich miejscach. Starego nie da się potem odzyskać.')}</p>
+        <div class="inline"><input type="file" name="file" required aria-label={t('Nowy plik')} accept={media.mime.startsWith('image/') ? 'image/*' : `.${media.file.split('.').pop()}`} /><button name="_action" value="replace" data-busy>{t('Podmień')}</button></div></form>}</div>
     <form method="post" class="panel" data-guard>
       <div class="fields">
         <div><label class="label" for="alt">{t('Opis alternatywny')}</label><input id="alt" name="alt" value={media.alt} aria-describedby="alt-help" /><small id="alt-help">{t('Co widać na obrazie. Zostaw puste tylko przy ozdobnikach.')}</small></div>
