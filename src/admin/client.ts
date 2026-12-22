@@ -1,5 +1,6 @@
 import { at, watchAddresses } from './base';
 import { askAbout, startTogether, type Answers, type SaveResult } from './together';
+import type { Writing } from './blocks/app';
 import { t } from './t';
 const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T | null => root.querySelector<T>(selector);
 const $$ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T[] => [...root.querySelectorAll<T>(selector)];
@@ -7,7 +8,8 @@ const $$ = <T extends Element = HTMLElement>(selector: string, root: ParentNode 
 watchAddresses();
 
 let dirty = false;
-const touch = (): void => { dirty = true; document.dispatchEvent(new CustomEvent('pressa:change')); };
+/** Changes of a text written together are kept on the server at once, so only the others make the form unsaved. */
+const touch = (live = false): void => { if (!live) dirty = true; document.dispatchEvent(new CustomEvent('pressa:change', { detail: { live } })); };
 
 /** Prepares fields in a freshly added part of the page as well as on the first load. */
 function enhance(root: ParentNode): void {
@@ -335,7 +337,9 @@ if (desk) {
   const say = sessionStorage.getItem('pressa:say');
   if (say) { sessionStorage.removeItem('pressa:say'); toast(say, true); }
   const together = startTogether(desk, toast);
-  document.addEventListener('pressa:change', () => {
+  let writing: Promise<Writing> | null = null;
+  document.addEventListener('pressa:change', (event) => {
+    if ((event as CustomEvent).detail?.live) return;
     edits++;
     state.textContent = `- ${t('niezapisane zmiany')}`;
     clearTimeout(timer);
@@ -379,8 +383,11 @@ if (desk) {
       let result: SaveResult;
       let sent: number;
       for (;;) {
+        const source = await (await writing)?.settle();
+        if (source === null) { dirty = true; return toast(t('Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.')); }
         sent = edits;
         const body = new FormData(desk);
+        if (source) body.set('live', source);
         body.set('_action', action);
         if (answers.version) { body.set('against', String(answers.version)); body.set('choices', JSON.stringify(answers.choices)); }
         const response = await fetch(location.pathname + location.search.replace(/([?&])draft=\w+/, '$1'), { method: 'POST', body, headers: { 'X-Requested-With': 'pressa-editor' } });
@@ -436,7 +443,8 @@ if (desk) {
     $('#tab-entry')!.hidden = tab.dataset.tab !== 'entry';
     $('#tab-block')!.hidden = tab.dataset.tab !== 'block';
   }));
-  if (area) void import('./blocks/app').then(({ start }) => start(area, { touch, toast, pickMedia: (kind, many = false) => openPicker('media', kind, many) }));
+  const live = desk.dataset.live && desk.dataset.reopened === undefined ? { ...(JSON.parse(desk.dataset.live) as { build: string; user: { id: number; name: string } }), post: desk.dataset.entry! } : undefined;
+  if (area) writing = import('./blocks/app').then(({ start }) => start(area, { touch, live, toast, pickMedia: (kind, many = false) => openPicker('media', kind, many) }));
 }
 
 enhance(document);

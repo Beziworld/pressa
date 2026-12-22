@@ -42,6 +42,7 @@ Three rules decide what goes in:
 ### Writing
 
 - Block editor: columns, covers, galleries with captions, tables, buttons, questions and answers, step by step instructions, sound, films, text around pictures.
+- Several people in one entry at once, with coloured marks, on ordinary PHP hosting too.
 - Markdown mode, keyboard shortcuts, revisions, scheduled posts, password protection and preview.
 - Remarks with mentions, entries given back for changes, and a list of what waits for each person.
 - Media library with folders, smaller versions of images made on your own server, and a trash.
@@ -150,7 +151,7 @@ docs          guides
 
 Pressa is young: the first public version appeared in December 2026. It is tested automatically on three databases, but it has not yet proven itself on many real sites over a long time. Keep backups outside of the server, and try it on a copy before you trust it with something important.
 
-The next public version is **1.0.0**. Work towards it happens on the branch `dev`: writing together in one entry in real time, better search, a shop and more. Protection against overwriting and encrypted backups outside of the server are already there. It will be published when it is stable, not on a date chosen in advance.
+The next public version is **1.0.0**. Work towards it happens on the branch `dev`: comments and suggestions in the text, better search, a shop and more. Writing together in one entry, protection against overwriting and encrypted backups outside of the server are already there. It will be published when it is stable, not on a date chosen in advance.
 
 What each version brought is in the [changelog](CHANGELOG.md), in English, Polish and German.
 

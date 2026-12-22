@@ -46,6 +46,8 @@ export function startTogether(desk: HTMLFormElement, toast: (text: string, ok?: 
   const people = desk.querySelector<HTMLElement>('[data-people]')!;
   const state = desk.querySelector<HTMLElement>('[data-state]')!;
   const version = desk.querySelector<HTMLInputElement>('[name=version]')!;
+  // People who write together see each other's words anyway, so a save by one of them is no news.
+  const live = !!desk.dataset.live && desk.dataset.reopened === undefined;
   let edits = 0;
   let kept = 0;
   let paused = false;
@@ -67,9 +69,9 @@ export function startTogether(desk: HTMLFormElement, toast: (text: string, ok?: 
   function show(here: { people?: { name: string }[]; version?: number; by?: string; at?: string }): void {
     const names = (here.people ?? []).map((person) => person.name).join(', ');
     const newer = here.version && here.version > Number(version.value) ? t('Nowsza wersja: {name}, {time}. Przy zapisie połączymy zmiany.', { name: here.by || t('Ty, w innym oknie'), time: here.at ?? '' }) : '';
-    const text = [names && t('Edytuje też: {names}', { names }), newer && t('jest nowsza wersja')].filter(Boolean).join(', ');
+    const text = [names && t('Edytuje też: {names}', { names }), newer && !live && t('jest nowsza wersja')].filter(Boolean).join(', ');
     if (people.textContent !== text) people.textContent = text;
-    if (newer && told !== here.version) { told = here.version!; toast(newer, true); }
+    if (newer && !live && told !== here.version) { told = here.version!; toast(newer, true); }
   }
   async function send(): Promise<void> {
     const now = edits;
@@ -89,7 +91,7 @@ export function startTogether(desk: HTMLFormElement, toast: (text: string, ok?: 
   const beat = (): Promise<void> => (going ??= send().finally(() => { going = null; }));
   const plan = (wait: number): void => { clearTimeout(timer); timer = window.setTimeout(async () => { if (!paused && (!document.hidden || edits !== kept)) await beat(); plan(EVERY); }, wait); };
 
-  document.addEventListener('pressa:change', () => { edits++; if (!paused && !offline) plan(4000); });
+  document.addEventListener('pressa:change', (event) => { if ((event as CustomEvent).detail?.live) return; edits++; if (!paused && !offline) plan(4000); });
   addEventListener('online', () => plan(0));
   document.addEventListener('visibilitychange', () => { if (!paused) plan(0); });
   addEventListener('pagehide', () => { if (paused) return; const data = body(); data.set('leave', '1'); navigator.sendBeacon(at('/admin/api/editing'), data); });

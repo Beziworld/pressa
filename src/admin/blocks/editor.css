@@ -148,3 +148,8 @@
 .ed-section .notes-team small, .ed-section .notes-answer small { display: inline; }
 [data-notes] .inline { margin-top: 10px; }
 [data-notes] summary .badge:empty { display: none; }
+
+/* People who write in the same text */
+.live-caret { position: relative; margin-inline: -1px; border-inline: 1px solid var(--person); pointer-events: none; }
+.live-name { position: absolute; bottom: 100%; left: -1px; padding: 1px 6px; border-radius: 4px 4px 4px 0; background: var(--person); color: #fff; font: 600 11px/1.5 var(--font, sans-serif); white-space: nowrap; user-select: none; }
+.live-selection { background: color-mix(in srgb, var(--person) 24%, transparent); }

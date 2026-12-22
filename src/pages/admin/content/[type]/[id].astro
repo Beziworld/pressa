@@ -24,6 +24,7 @@ import { can, listUsers } from '@/core/users';
 import { parseForm } from '@/core/util';
 import { isReady } from '@/core/ai';
 import { dropDraft, EditConflict, findDraft, isPlace, placeOf, reconcile, windowKey } from '@/core/editing';
+import { BUILD, savedLive, sourceOf, textVersion } from '@/core/live';
 import type { Choice } from '@/core/merge';
 import { noteItems } from '@/admin/note-items';
 import { listNotes, teamOf } from '@/core/notes';
@@ -86,15 +87,21 @@ async function store(input: Values, status?: Status) {
   for (const item of attached) data.terms![item.name] = item.hierarchical ? [input.terms?.[item.name] ?? []].flat().map(Number) : await termIds(item.name, String(input.terms?.[item.name] ?? '').split(','), data.language);
   if (post?.status === 'trash') throw new Error('Ta treść jest w koszu. Najpierw ją przywróć.');
   const seen = Number(input.version) || post?.version || 0;
-  if (post && seen !== post.version) {
-    try { data = await reconcile(data, post, seen, { choices: choicesOf(input), against: Number(input.against) || 0, fields: extra }); } catch (error) { if (error instanceof EditConflict) conflict = error; throw error; }
-    merged = true;
+  // The text may come from a document written together, which can be newer than the other fields of the form.
+  const origin = post ? sourceOf(input.live) : null;
+  const text = post && origin ? await textVersion(post, origin) : seen;
+  const taken: string[] = [];
+  if (post && (seen !== post.version || text !== post.version)) {
+    try { data = await reconcile(data, post, seen, { text, taken, choices: choicesOf(input), against: Number(input.against) || 0, fields: extra }); } catch (error) { if (error instanceof EditConflict) conflict = error; throw error; }
+    // The page has to be loaded again only when something else came back than was sent.
+    merged = text !== post.version || taken.length > 0;
   }
   if (['publish', 'future'].includes(data.status!)) {
     const empty = [...(data.title?.trim() ? [] : [t('Tytuł')]), ...missing(extra, data.meta!)];
     if (empty.length) throw new Error(t('Przed publikacją uzupełnij: {empty}.', { empty: empty.join(', ') }));
   }
   const saved = await savePost(data, post?.id, user.id, post?.version);
+  if (origin) await savedLive(saved, origin, text !== post!.version);
   stored_version = saved.version;
   const own = String(input.place ?? '');
   if (isPlace(own) && own.startsWith(`${place}/`)) await dropDraft(user, own);
@@ -166,7 +173,7 @@ const visual = type.supports.includes('editor');
     <title>{shown.title || t('{singular}: nowa pozycja', { singular: type.singular })} - {option('site_title')}</title>
   </head>
   <body>
-    <form method="post" class="ed" data-guard data-type={type.name} data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} data-place={own} data-draft={draft && !reopened ? draft.updated_at : undefined} data-draft-date={draft && formatDate(draft.updated_at, { dateStyle: 'medium', timeStyle: 'short' })} data-reopened={reopened ? '' : undefined} style={`--theme-accent:${accent}`}>
+    <form method="post" class="ed" data-guard data-type={type.name} data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} data-place={own} data-draft={draft && !reopened ? draft.updated_at : undefined} data-draft-date={draft && formatDate(draft.updated_at, { dateStyle: 'medium', timeStyle: 'short' })} data-reopened={reopened ? '' : undefined} data-live={post && post.status !== 'trash' && visual ? JSON.stringify({ build: BUILD, user: { id: user.id, name: user.name } }) : undefined} style={`--theme-accent:${accent}`}>
       <button name="_action" value="save" tabindex="-1" aria-hidden="true" hidden></button>
       <input type="hidden" name="place" value={own} />
       <input type="hidden" name="version" value={values?.version ?? post?.version ?? 0} />
