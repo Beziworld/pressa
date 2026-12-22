@@ -90,6 +90,7 @@ export async function askForReviews(): Promise<number> {
   return sent;
 }
 async function askOne(order: Order): Promise<boolean> {
+  if (order.data.market) return false;
   return withLanguage(order.data.language || mainLanguage(), true, async () => {
     const links: string[] = [];
     for (const id of new Set((await linesOf(order.id)).map((line) => line.post_id))) {

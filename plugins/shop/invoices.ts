@@ -95,6 +95,7 @@ export function checkBuyer(buyer: Buyer): Buyer {
 export async function issue(order: Order, kind: 'invoice' | 'receipt', userId: number | null, buyer = buyerOf(order)): Promise<{ invoice: Invoice; fresh: boolean }> {
   const settings = settingsOf();
   if (!canInvoice(settings)) throw new Error('Uzupełnij dane sprzedawcy w ustawieniach sklepu.');
+  if (order.currency !== 'PLN') throw new Error('Faktury wystawiamy tylko w złotych. Do tego zamówienia wystaw ją w programie księgowym.');
   if (order.status === 'cancelled' || order.total <= 0) throw new Error('Do tego zamówienia nie wystawimy dokumentu.');
   const mine = (await invoicesOf(order.id)).filter((one) => one.kind === kind);
   for (const one of mine) if (kind === 'receipt' || (await linesNow(one)).some((line) => line.total > 0)) return { invoice: one, fresh: false };
@@ -161,6 +162,7 @@ export const verifyUrl = (invoice: Invoice): string => (invoice.ksef_env && invo
 export async function mailInvoice(id: number, again = false): Promise<void> {
   if (!(await run(`UPDATE {shop_invoices} SET mailed_at = ? WHERE id = ?${again ? '' : ' AND mailed_at IS NULL'}`, now(), id)).changes) return;
   const invoice = (await findInvoice(id))!;
+  if (!invoice.data.email) return;
   await withLanguage(invoice.data.language, true, () => sendMail({ to: invoice.data.email, subject: `${INVOICE_KIND[invoice.kind]} ${invoice.number}`, html: `<p>${escapeHtml(t('Dokument {number} do zamówienia {order} jest gotowy.', { number: invoice.number, order: invoice.data.order }))}</p><p><a href="${escapeHtml(invoiceUrl(id))}">${escapeHtml(t('Pobierz PDF'))}</a></p>${invoice.ksef_number ? `<p>${escapeHtml(t('Numer w KSeF: {number}', { number: invoice.ksef_number }))}</p>` : ''}` })).catch((error) => console.error('[shop]', error.message));
 }
 /** Issues what the settings say when an order reaches the state they name. */

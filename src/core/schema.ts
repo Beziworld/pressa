@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots'];
+export const TABLES = ['shop_links', 'options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -289,6 +289,18 @@ export function schema(dialect: Dialect): Step[][] {
       table('shop_lots', [`id ${id}`, `item_id ${ref} NOT NULL`, `place ${mysql ? 'VARCHAR(100)' : 'TEXT'} NOT NULL`, `batch ${mysql ? 'VARCHAR(60)' : 'TEXT'} NOT NULL`, `expires_on ${date} NOT NULL`, `quantity ${ref} NOT NULL`, `expired ${ref} NOT NULL DEFAULT 0`, foreign('item_id', 'shop_items', 'CASCADE')]),
       index('shop_lots_item', 'shop_lots', 'item_id'),
       `ALTER TABLE {shop_moves} ADD COLUMN lot_id ${ref} NULL`,
+    ],
+    [
+      // Without these a list sorted by sales reads every line of every order for each product.
+      index('shop_lines_post', 'shop_lines', 'post_id, order_id'),
+      index('shop_lines_item', 'shop_lines', 'item_id'),
+      index('shop_moves_order', 'shop_moves', 'order_id, item_id'),
+      index('shop_orders_created', 'shop_orders', 'created_at'),
+      index('shop_orders_user', 'shop_orders', 'user_id'),
+      // What other systems know about the shop. `ref` is an order, an invoice or an item, `known` the stock they were told last.
+      table('shop_links', [`id ${id}`, `make_key ${mysql ? 'VARCHAR(150)' : 'TEXT'} NOT NULL UNIQUE`, `target ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `kind ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `ref ${ref} NOT NULL`, `outside_id ${key} NOT NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `known ${ref} NULL`, `tries ${ref} NOT NULL DEFAULT 0`, `note ${short} NOT NULL`, `next_at ${date} NOT NULL`, `created_at ${date} NOT NULL`]),
+      index('shop_links_work', 'shop_links', 'target, kind, status, next_at'),
+      index('shop_links_ref', 'shop_links', 'target, kind, ref'),
     ],
   ];
 }

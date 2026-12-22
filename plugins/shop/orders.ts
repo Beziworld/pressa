@@ -38,6 +38,8 @@ export interface OrderData {
   shippingRate?: string; taxing?: Taxing;
   /** Where the parcel waits, when the customer chose a point. */
   point?: { carrier: string; code: string; name: string; address: string };
+  /** The marketplace the order comes from. It talks to the customer itself, so the shop sends no messages. */
+  market?: { name: string; id: string; login?: string };
   /** When the parcel was promised to come. */
   expected?: { from: string; to: string };
 }
@@ -91,7 +93,7 @@ export async function paymentsFor(settings: Record<string, any>, shipping: Shipp
   return applyFilters('shop:payments', list, settings) as Promise<Payment[]>;
 }
 
-export interface Placing { key: string; email: string; userId: number | null; visitor: string; lines: FullLine[]; shipping: Shipping | null; payment: Payment; data: OrderData; currency: string; /** Code of a promotion to be used up. */ code?: string; limit?: number; voucher?: { id: number; balance: number } | null; points?: number; firmId?: number | null; /** Somebody else in the firm has to agree first. */ held?: boolean; /** An offer of the shop that this order takes up. */ offerId?: number }
+export interface Placing { key: string; email: string; userId: number | null; visitor: string; lines: FullLine[]; shipping: Shipping | null; payment: Payment; data: OrderData; currency: string; /** Code of a promotion to be used up. */ code?: string; limit?: number; voucher?: { id: number; balance: number } | null; points?: number; firmId?: number | null; /** Somebody else in the firm has to agree first. */ held?: boolean; /** An offer of the shop that this order takes up. */ offerId?: number; /** Sold already somewhere else, so it is taken in even when pieces are missing. */ sold?: { paid: boolean; /** Things the shop does not know. */ loose: { name: string; sku: string; quantity: number; total: number; rate: string }[] } }
 /** Another attempt may succeed: the database could not put two sales at once in order. */
 const CROSSED = ['ER_LOCK_DEADLOCK', 'ER_CHECKREAD', 'ER_LOCK_WAIT_TIMEOUT', '40P01', '40001'];
 export async function patiently<T>(work: () => Promise<T>): Promise<T> {
@@ -122,7 +124,8 @@ export async function placeOrder(input: Placing): Promise<{ order: Order; token:
   for (const line of input.lines) for (const part of line.parts ?? [{ item: line.item.id, quantity: 1, name: nameOf(line) }]) if (counts.has(Number(part.item))) want(Number(part.item), part.quantity * line.quantity, line.parts ? `${nameOf(line)}: ${part.name}` : part.name);
   const depots = placesOf(option('plugin_shop', {}));
   const discount = input.lines.reduce((sum, line) => sum + (line.discount ?? 0), 0);
-  const items = input.lines.reduce((sum, line) => sum + line.total, 0) - discount;
+  const loose = input.sold?.loose ?? [];
+  const items = [...input.lines, ...loose].reduce((sum, line) => sum + line.total, 0) - discount;
   if (input.code) await prepareCode(input.code);
   const shipping = (input.shipping?.price ?? 0) + input.payment.fee;
   const card = input.voucher ? Math.min(input.voucher.balance, items + shipping) : 0;
@@ -133,20 +136,32 @@ export async function placeOrder(input: Placing): Promise<{ order: Order; token:
       const short: number[] = [];
       // Always in the same order, so two orders never wait for each other.
       const counted = [...wanted].sort(([a], [b]) => a - b);
-      for (const [item, { quantity }] of counted) if (!(await run('UPDATE {shop_items} SET stock = stock - ? WHERE id = ? AND active = 1 AND stock >= ?', quantity, item, quantity)).changes) short.push(item);
+      const missing: string[] = [];
+      for (const entry of counted) {
+        const [item, { quantity, name }] = entry;
+        if ((await run(`UPDATE {shop_items} SET stock = stock - ? WHERE id = ?${input.sold ? '' : ' AND active = 1'} AND stock >= ?`, quantity, item, quantity)).changes) continue;
+        if (!input.sold) { short.push(item); continue; }
+        const left = Math.min(quantity, Math.max(0, Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', item))?.stock ?? 0)));
+        if (!(await run('UPDATE {shop_items} SET stock = stock - ? WHERE id = ? AND stock >= ?', left, item, left)).changes) throw new Error('Stan zmienił się w międzyczasie. Otwórz ekran ponownie.');
+        missing.push(`${name}: ${quantity - left}`);
+        entry[1] = { quantity: left, name };
+      }
       if (short.length) throw new SoldOut(short.map((item) => wanted.get(item)!.name), short);
       if (input.code && !(await takeCode(input.code, input.limit ?? 0))) throw new CodeGone(t('Ten kod został już wykorzystany.'));
       const made = await insert('shop_orders', {
         number: '', token: digest(token), place_key: key, status: input.held ? 'held' : input.payment.later || !due ? 'paid' : 'new', firm_id: input.firmId ?? null, email: input.email, user_id: input.userId, currency: input.currency, items_total: items, shipping_total: shipping, discount_total: discount, code: input.code || null, total: items + shipping, voucher_id: card ? input.voucher!.id : null, voucher_total: card, points_used: input.points ?? 0,
-        payment: input.payment.id, shipping: input.shipping?.id ?? '', data: JSON.stringify(input.data), visitor: input.visitor, paid_at: due ? null : at, expires_at: input.held ? new Date(Date.now() + 7 * 864e5).toISOString() : input.payment.hold && due ? new Date(Date.now() + input.payment.hold * 6e4).toISOString() : null, created_at: at, updated_at: at,
+        payment: input.payment.id, shipping: input.shipping?.id ?? '', data: JSON.stringify(input.data), visitor: input.visitor, paid_at: due && !input.sold?.paid ? null : at, expires_at: input.held ? new Date(Date.now() + 7 * 864e5).toISOString() : input.payment.hold && due ? new Date(Date.now() + input.payment.hold * 6e4).toISOString() : null, created_at: at, updated_at: at,
       });
       await run('UPDATE {shop_orders} SET number = ? WHERE id = ?', `${at.slice(0, 4)}/${String(made).padStart(5, '0')}`, made);
       for (const line of input.lines) await insert('shop_lines', { order_id: made, item_id: line.item.id, post_id: line.post.id, name: nameOf(line).slice(0, 480), sku: line.item.sku, quantity: line.quantity, price: line.price.now, discount: line.discount ?? 0, total: line.total - (line.discount ?? 0), rate: line.item.rate, cost: line.item.cost ?? null, counted: Number(!line.parts && line.item.stock !== null), parts: line.parts ? JSON.stringify(line.parts) : null, custom: line.custom?.length ? JSON.stringify(line.custom) : null });
+      for (const line of loose) await insert('shop_lines', { order_id: made, item_id: null, post_id: null, name: line.name.slice(0, 480), sku: line.sku.slice(0, 100), quantity: line.quantity, price: Math.round(line.total / line.quantity), discount: 0, total: line.total, rate: line.rate, counted: 0 });
+      if (missing.length) await insert('shop_events', { order_id: made, kind: 'note', text: t('W magazynie zabrakło: {names}.', { names: missing.join(', ') }, mainLanguage()), user_id: null, created_at: at });
       if (card && !(await spend(input.voucher!.id, card, made))) throw new CodeGone(t('Na karcie jest już mniej pieniędzy. Sprawdź koszyk jeszcze raz.'));
       if (input.offerId && !(await run("UPDATE {shop_offers} SET status = 'used' WHERE id = ? AND status = 'sent'", input.offerId)).changes) throw new CodeGone(t('Ta oferta jest już wykorzystana.'));
       if (input.points && (!input.userId || !(await movePoints(input.userId, -input.points, `spent:${made}`, made)))) throw new CodeGone(t('Masz już mniej punktów. Sprawdź koszyk jeszcze raz.'));
       for (const [item, { quantity }] of counted) {
         // One row for each lot, with the number of pieces going down step by step.
+        if (!quantity) continue;
         let after = Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock) + quantity;
         for (const part of await takeLots(item, quantity, depots)) { after -= part.quantity; await insert('shop_moves', { item_id: item, lot_id: part.lot || null, change_by: -part.quantity, after_stock: after, reason: 'sale', order_id: made, user_id: null, created_at: at }); }
       }
@@ -234,6 +249,7 @@ const NEWS: Partial<Record<OrderStatus, string>> = labels({ paid: 'Mamy Twoją p
 /** Numbers or addresses of parcels, divided by spaces. */
 export const trackingHtml = (tracking: string): string => (/https?:\/\//.test(tracking) ? tracking.split(/\s+/).map((part) => (/^https?:\/\//.test(part) ? `<a href="${escapeHtml(part)}" rel="noopener">${escapeHtml(part)}</a>` : escapeHtml(part))).join('<br>') : escapeHtml(tracking));
 export async function announceStatus(order: Order): Promise<void> {
+  if (order.data.market) return;
   const code = order.data.language || mainLanguage();
   const own = String(option<Record<string, any>>('plugin_shop', {})[`text_${order.status}`] ?? '').trim();
   // About packing and finishing people hear only when the shop has something to say.
