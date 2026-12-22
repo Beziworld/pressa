@@ -1,5 +1,6 @@
 import { at, watchAddresses } from './base';
 import './shell';
+import './sure';
 import { askAbout, startTogether, type Answers, type SaveResult } from './together';
 import type { Writing } from './blocks/app';
 import { t } from './t';

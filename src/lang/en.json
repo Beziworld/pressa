@@ -2286,5 +2286,11 @@
  "Zwykły tekst (Markdown)": "Plain text (Markdown)",
  "Żaden opis obrazu nie nawiązuje do frazy.": "No image description refers to the phrase.",
  "Żaden śródtytuł nie nawiązuje do frazy.": "No subheading refers to the phrase.",
- "Żółte": "Yellow"
+ "Żółte": "Yellow",
+ "Podaj hasło, a potem powtórz operację.": "Enter your password, then repeat the operation.",
+ "Nieudane potwierdzenie hasłem.": "Failed confirmation with a password.",
+ "Potwierdź, że to Ty": "Confirm it's you",
+ "Ta operacja dużo zmienia. Po podaniu hasła nie zapytamy o nie przez 15 minut.": "This operation changes a lot. Once you enter your password, you will not be asked again for 15 minutes.",
+ "Potwierdź": "Confirm",
+ "Brak połączenia. Spróbuj ponownie.": "No connection. Try again."
 }

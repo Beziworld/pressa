@@ -5,6 +5,7 @@ import { backupFile, isGuard, listBackups, backupStream, openArchive, removeBack
 import { errorResponse } from '@/core/error-page';
 import type { Plugin } from '@/core/plugins';
 import { formatDate } from '@/core/posts';
+import { sureAddress } from '@/core/sure';
 import { can, checkPassword } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { decrypt } from '@/core/options';
@@ -54,8 +55,9 @@ export default {
     api.schedule('daily', 'Kopia zapasowa', () => create(false)).follow(() => RHYTHMS[String(settings().rhythm)] ?? RHYTHMS.daily).when(() => !!settings().daily).timeout(180);
     api.schedule('check', 'Próbne przywracanie kopii', () => told(() => tryOut(settings()))).weeklyOn(0, '03:30').when(() => settings().check !== false).timeout(120);
     api.schedule('watch', 'Pilnowanie kopii zapasowych', async () => { if (!state().since) await remember({ since: new Date().toISOString() }); warn(); }).hourlyAt(50);
-    api.addRoute('download', ({ request, url, user }) => {
+    api.addRoute('download', ({ request, url, user, sure }) => {
       if (!can(user, 'manage_backups')) return errorResponse(403, { request });
+      if (!sure) return new Response(null, { status: 302, headers: { Location: sureAddress(url.pathname + url.search), 'Cache-Control': 'private, no-store' } });
       const name = url.searchParams.get('file') ?? '';
       try {
         const file = backupFile(name);
@@ -65,7 +67,7 @@ export default {
       }
     });
     api.addScreen({
-      slug: 'list', label: 'Kopie zapasowe', icon: 'folder', capability: 'manage_backups', group: 'system',
+      slug: 'list', label: 'Kopie zapasowe', icon: 'folder', capability: 'manage_backups', group: 'system', guarded: ['remove', 'piece', 'trust'],
       actions: {
         create: async () => t('Kopia {value} jest gotowa.', { value: await create(true) }),
         check: async () => {
@@ -106,7 +108,7 @@ export default {
           </tbody></table></div><form method="post" class="inline form-foot"><button name="_action" value="check" data-busy>${t('Sprawdź teraz')}</button>${offsite ? `<button name="_action" value="connect" data-busy>${t('Sprawdź połączenie')}</button>${met ? `<input type="hidden" name="print" value="${escapeHtml(met)}"><button class="danger" name="_action" value="trust" data-confirm-text="${escapeHtml(t('Zaakceptować ten klucz serwera? {print}', { print: met }))}">${t('Zaakceptuj klucz serwera')}</button>` : ''}` : `<a class="button" href="/admin/plugins/backup">${t('Włącz kopie poza serwerem')}</a>`}</form></section>`;
         const away = remote.length ? `<section class="panel"><h2>${t('W magazynie')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Plik')}</th><th>${t('Rozmiar')}</th><th>${t('Utworzono')}</th><th></th></tr></thead><tbody>${remote.slice(0, 50).map((copy) => `<tr><td>${escapeHtml(copy.name)}</td><td>${size(copy.size)}</td><td class="num">${when(copy.at)}</td><td><a class="button plain" href="?file=${encodeURIComponent(copy.name)}">${t('Przywróć wybrane')}</a></td></tr>`).join('')}</tbody></table></div><p class="muted">${t('Tych kopii nie da się usunąć przyciskiem w panelu. Pełną ochronę daje klucz bez prawa do usuwania albo blokada plików w magazynie.')}</p></section>` : '';
         const names = new Set(remote.map((copy) => copy.name));
-        const rows = copies.map((copy) => `<tr><td><a href="/pressa/backup/download?file=${encodeURIComponent(copy.name)}">${escapeHtml(copy.name)}</a>${isGuard(copy.name) ? `<br><small class="muted">${t('Przed dużą zmianą, bez pozostałych plików')}</small>` : ''}</td><td>${size(copy.size)}</td><td class="num">${formatDate(copy.created, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="actions"><a class="button plain" href="?file=${encodeURIComponent(copy.name)}">${t('Przywróć wybrane')}</a><input type="hidden" name="file" value="${escapeHtml(copy.name)}">${sends(settings()) && !isGuard(copy.name) && !names.has(`${copy.name}.enc`) ? `<button class="plain" name="_action" value="send" data-busy>${t('Wyślij poza serwer')}</button>` : ''}<button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć tę kopię?')}">${t('Usuń')}</button></form></td></tr>`).join('');
+        const rows = copies.map((copy) => `<tr><td><a data-sure href="/pressa/backup/download?file=${encodeURIComponent(copy.name)}">${escapeHtml(copy.name)}</a>${isGuard(copy.name) ? `<br><small class="muted">${t('Przed dużą zmianą, bez pozostałych plików')}</small>` : ''}</td><td>${size(copy.size)}</td><td class="num">${formatDate(copy.created, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="actions"><a class="button plain" href="?file=${encodeURIComponent(copy.name)}">${t('Przywróć wybrane')}</a><input type="hidden" name="file" value="${escapeHtml(copy.name)}">${sends(settings()) && !isGuard(copy.name) && !names.has(`${copy.name}.enc`) ? `<button class="plain" name="_action" value="send" data-busy>${t('Wyślij poza serwer')}</button>` : ''}<button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć tę kopię?')}">${t('Usuń')}</button></form></td></tr>`).join('');
         return `${status}<div class="filters"><p class="muted">${t('Archiwum zawiera bazę i wgrane pliki. Są w nim skróty haseł i dane z formularzy, więc trzymaj je w bezpiecznym miejscu, także poza tym serwerem.')}</p><form method="post"><button class="primary" name="_action" value="create">${t('Utwórz kopię')}</button></form></div>
           ${rows ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Plik')}</th><th>${t('Rozmiar')}</th><th>${t('Utworzono')}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="panel empty">${t('Nie ma jeszcze żadnej kopii.')}</div>`}
           ${away}

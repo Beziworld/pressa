@@ -292,8 +292,13 @@ describe('another server', () => {
   const { STATUS_CODE: { OK, NO_SUCH_FILE, EOF } } = ssh2.utils.sftp;
   let server: InstanceType<typeof ssh2.Server> | null = null;
   let port = 0;
+  /** The library makes a key that it cannot read itself about once in two hundred times. */
+  const hostKey = (): string => {
+    const key = ssh2.utils.generateKeyPairSync('ed25519').private;
+    return ssh2.utils.parseKey(key) instanceof Error ? hostKey() : key;
+  };
   const start = async (): Promise<void> => {
-    server = new ssh2.Server({ hostKeys: [ssh2.utils.generateKeyPairSync('ed25519').private] }, (client) => {
+    server = new ssh2.Server({ hostKeys: [hostKey()] }, (client) => {
       (client as unknown as { setNoDelay(on: boolean): void }).setNoDelay(true);
       client.on('error', () => undefined).on('authentication', (context) => (context.method === 'password' && context.username === 'copies' && context.password === 'pass' ? context.accept() : context.reject(['password'])));
       client.on('session', (accept) => accept().on('sftp', (open) => {
