@@ -12,6 +12,7 @@ import { itemsOf, lowestPrice, needsShipping, originOf, priceOf, TYPE, type Item
 import { CASE_KIND, CASE_STATUS, casesOf, findCase, returnable, WANTS, type CaseKind } from './cases';
 import { promosOf, quoteCart, type Quote } from './discounts';
 import { gatewayOf } from './gateways';
+import { INVOICE_KIND, invoicesOf, invoiceUrl } from './invoices';
 import { money, toCents } from './money';
 import { refreshPayments } from './payments';
 import { findOrder, linesOf, newKey, orderByToken, orderTable, ORDER_STATUS, paymentsFor, shippingsFor, type Order } from './orders';
@@ -187,7 +188,8 @@ async function casesHtml(order: Order, secret: string): Promise<string> {
   const page = await pageOf(option('plugin_shop', {}), 'withdraw_page');
   const cases = await casesOf(order.id);
   const items = cases.map((item) => `<li>${escapeHtml(CASE_KIND[item.kind])}: <strong>${escapeHtml(CASE_STATUS[item.status])}</strong>${item.data.answer ? `<br>${escapeHtml(item.data.answer).replace(/\n/g, '<br>')}` : ''}</li>`).join('');
-  return `${items ? `<fieldset><legend>${say('Twoje zgłoszenia')}</legend><ul>${items}</ul></fieldset>` : ''}${page && order.status !== 'cancelled' ? `<p><a href="${escapeHtml(page.path)}?order=${encodeURIComponent(secret)}">${say('Odstąp od umowy, zwróć lub zareklamuj')}</a></p>` : ''}`;
+  const papers = (await invoicesOf(order.id)).filter((one) => one.mailed_at).map((one) => `<li><a href="${escapeHtml(invoiceUrl(one.id))}">${escapeHtml(INVOICE_KIND[one.kind])} ${escapeHtml(one.number)}</a> (PDF)</li>`).join('');
+  return `${papers ? `<fieldset><legend>${say('Dokumenty')}</legend><ul>${papers}</ul></fieldset>` : ''}${items ? `<fieldset><legend>${say('Twoje zgłoszenia')}</legend><ul>${items}</ul></fieldset>` : ''}${page && order.status !== 'cancelled' ? `<p><a href="${escapeHtml(page.path)}?order=${encodeURIComponent(secret)}">${say('Odstąp od umowy, zwróć lub zareklamuj')}</a></p>` : ''}`;
 }
 /** Lets somebody who knows the number and the email of an order fill in the form for it, for an hour. */
 export const grantFor = (orderId: number): string => { const until = Date.now() + 36e5; return `${orderId}.${until}.${sign(`case:${orderId}:${until}`)}`; };

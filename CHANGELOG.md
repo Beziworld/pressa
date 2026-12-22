@@ -66,6 +66,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - The shop takes online payments through Przelewy24, PayU and Stripe: BLIK, fast transfers, cards, Apple Pay and Google Pay. Card data never reaches the site, a failed payment can be tried again, and a whole payment or a part of it can be refunded from the panel.
 - Customers can withdraw from a contract, return and complain on a page linked from every page of the shop, without an account. They confirm in a second step and get a message with the content and the exact time at once. The panel watches the 14 days for an answer and puts returned goods back in stock.
 - The shop has discount codes with a limit of uses, and promotions that work by themselves: a percent, an amount, free delivery and “buy two, get the third free”.
+- The shop issues invoices, corrections and confirmations of sale as PDF, by hand or by itself, with numbers that have no gaps. Invoices for companies go to KSeF with a token or a certificate, wait out its breaks and carry the QR code; the panel keeps the official receipt and gives a monthly sheet for accounting.
 - The side menu of the panel stays where it was when you go to another screen.
 - Safe mode runs the site without plugins and with the plain theme, so a broken site can be repaired. You reach it from Tools, from /admin/login?safe=1 or from the command line.
 - You can go back to the version from before an update with one button, and fixes install themselves only on the days and at the hour you choose.
@@ -134,6 +135,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Sklep przyjmuje płatności online przez Przelewy24, PayU i Stripe: BLIK, szybkie przelewy, karty, Apple Pay i Google Pay. Dane karty nigdy nie trafiają na witrynę, nieudaną płatność można powtórzyć, a całość lub część zwrócić z panelu.
 - Klient odstąpi od umowy, zwróci lub zareklamuje towar na stronie, do której link jest w całym sklepie, także bez konta. Potwierdza w drugim kroku i od razu dostaje wiadomość z treścią i dokładną godziną. Panel pilnuje 14 dni na odpowiedź i przyjmuje zwrócony towar na stan.
 - Sklep ma kody rabatowe z limitem użyć oraz promocje, które działają same: procent, kwota, dostawa gratis i „kup dwie, trzecia gratis”.
+- Sklep wystawia faktury, korekty i potwierdzenia sprzedaży w PDF, ręcznie albo sam, z numerami bez luk. Faktury dla firm trafiają do KSeF z tokenem albo certyfikatem, przeczekują jego przerwy i mają kod QR, a panel przechowuje UPO i daje miesięczne zestawienie dla księgowości.
 - Menu boczne panelu zostaje w tym samym miejscu, gdy przechodzisz na inny ekran.
 - Tryb awaryjny uruchamia witrynę bez wtyczek i z prostym motywem, żeby można było ją naprawić. Włączysz go w Narzędziach, pod adresem /admin/login?safe=1 albo z wiersza poleceń.
 - Jednym przyciskiem wrócisz do wersji sprzed aktualizacji, a poprawki instalują się same tylko w wybrane dni i o wybranej godzinie.
@@ -202,6 +204,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Der Shop nimmt Online-Zahlungen über Przelewy24, PayU und Stripe an: BLIK, Sofortüberweisungen, Karten, Apple Pay und Google Pay. Kartendaten erreichen die Website nie, eine fehlgeschlagene Zahlung lässt sich wiederholen, und ganze oder teilweise Erstattungen gehen aus der Verwaltung.
 - Kunden können auf einer im ganzen Shop verlinkten Seite vom Vertrag zurücktreten, zurückgeben und reklamieren, auch ohne Konto. Sie bestätigen in einem zweiten Schritt und bekommen sofort eine Nachricht mit Inhalt und genauer Uhrzeit. Die Verwaltung achtet auf die 14 Tage für die Antwort und nimmt Rückgaben in den Bestand.
 - Der Shop hat Rabattcodes mit begrenzter Nutzung und Aktionen, die von selbst wirken: Prozent, Betrag, kostenloser Versand und „kauf zwei, das dritte gratis“.
+- Der Shop stellt Rechnungen, Korrekturen und Verkaufsbestätigungen als PDF aus, von Hand oder von selbst, mit lückenlosen Nummern. Rechnungen für Firmen gehen mit Token oder Zertifikat an KSeF, überstehen dessen Ausfälle und tragen den QR-Code; die Verwaltung bewahrt die amtliche Bestätigung auf und liefert eine Monatsübersicht für die Buchhaltung.
 - Das Seitenmenü der Verwaltung bleibt an seiner Stelle, wenn du die Seite wechselst.
 - Der abgesicherte Modus startet die Website ohne Plugins und mit dem einfachen Theme, damit sie repariert werden kann. Du erreichst ihn über Werkzeuge, unter /admin/login?safe=1 oder über die Befehlszeile.
 - Mit einem Knopf kehrst du zur Version vor dem Update zurück, und Korrekturen installieren sich nur an den Tagen und zu der Stunde, die du wählst.

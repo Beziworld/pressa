@@ -70,7 +70,7 @@ export async function paymentsFor(settings: Record<string, any>, shipping: Shipp
 export interface Placing { key: string; email: string; userId: number | null; visitor: string; lines: FullLine[]; shipping: Shipping | null; payment: Payment; data: OrderData; currency: string; /** Code of a promotion to be used up. */ code?: string; limit?: number }
 /** Another attempt may succeed: the database could not put two sales at once in order. */
 const CROSSED = ['ER_LOCK_DEADLOCK', 'ER_CHECKREAD', 'ER_LOCK_WAIT_TIMEOUT', '40P01', '40001'];
-async function patiently<T>(work: () => Promise<T>): Promise<T> {
+export async function patiently<T>(work: () => Promise<T>): Promise<T> {
   for (let turn = 0; ; turn++) {
     try { return await work(); } catch (error) {
       if (turn >= 8 || !CROSSED.includes((error as { code?: string }).code ?? '')) throw error;
@@ -165,7 +165,9 @@ export async function expireOrders(): Promise<number> {
 }
 export const recentOrders = (visitor: string, minutes: number): Promise<number> => count('SELECT COUNT(*) FROM {shop_orders} WHERE visitor = ? AND created_at >= ?', visitor, new Date(Date.now() - minutes * 6e4).toISOString());
 
-export const taxLines = (order: Order, lines: OrderLine[]): Line[] => [...lines.map(({ total, rate }) => ({ total, rate })), ...(order.shipping_total ? [{ total: order.shipping_total, rate: '23' }] : [])];
+/** Tax rate of the delivery; a shop that is exempt from VAT adds none. */
+export const shippingRate = (): string => (option<Record<string, any>>('plugin_shop', {}).seller_exempt ? 'zw' : '23');
+export const taxLines = (order: Order, lines: OrderLine[]): Line[] => [...lines.map(({ total, rate }) => ({ total, rate })), ...(order.shipping_total ? [{ total: order.shipping_total, rate: shippingRate() }] : [])];
 /** The order as a table, for messages, the page of the customer and the panel. */
 export function orderTable(order: Order, lines: OrderLine[], language: string): string {
   const say = (text: string, values?: Record<string, string>): string => escapeHtml(t(text, values, language));
