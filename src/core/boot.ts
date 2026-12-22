@@ -2,6 +2,7 @@ import { dbConfig } from './db.ts';
 import { doAction } from './hooks.ts';
 import { isSafe, loadOptions, option } from './options.ts';
 import { watchContent } from './page-cache.ts';
+import { countVisit } from './permissions.ts';
 import { syncPlugins } from './plugins.ts';
 import { runDue } from './schedule.ts';
 import { startSeo } from './seo/index.ts';
@@ -22,6 +23,7 @@ import.meta.glob('/schedule.ts', { eager: true });
 
 /** Prepares options, plugins and the theme for a request. */
 export async function prepare(): Promise<void> {
+  countVisit();
   await loadOptions();
   startSeo();
   watchContent();

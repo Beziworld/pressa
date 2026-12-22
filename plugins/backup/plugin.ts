@@ -18,6 +18,7 @@ export default {
   slug: 'backup', name: 'Kopie zapasowe', version: '2.0.0', author: 'Beziworld Custom Development',
   description: 'Kopia bazy i plików: codziennie albo na żądanie, także zaszyfrowana poza serwerem. Co tydzień próbne przywracanie.',
   needs: { files: true, schedule: true, network: ['*'] },
+  options: ['backup_state', 'backup_place', 'backup_met', 'backup_server'],
   settings: [{ title: 'Kopie automatyczne', fields: [
     { name: 'daily', label: 'Twórz kopie automatycznie', type: 'toggle', default: true },
     { name: 'rhythm', label: 'Jak często', type: 'select', required: true, default: 'daily', options: { hourly: 'Co godzinę', six: 'Co 6 godzin', daily: 'Codziennie w nocy', weekly: 'Co tydzień, w nocy z niedzieli na poniedziałek' }, help: 'Kopia ma też wszystkie pliki, więc przy dużej bibliotece rzadszy rytm oszczędza miejsce na dysku.', when: { field: 'daily', is: ['1'] } },

@@ -39,6 +39,8 @@ export interface Plugin {
   /** Talks to other systems on behalf of the live site, so it rests in a test copy. */
   liveOnly?: boolean;
   settings?: { title: string; help?: string; fields: Field[] }[];
+  /** Names of options the plugin keeps besides its settings, so that they can be removed with its data. */
+  options?: string[];
   register: (api: PluginApi) => void;
 }
 export interface PluginRecord<T = any> { id: number; kind: string; ref: string; data: T; created_at: string }

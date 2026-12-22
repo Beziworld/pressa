@@ -2,16 +2,25 @@
 import { t } from '@/core/i18n';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
-import { describeNeeds } from '@/core/permissions';
+import { language } from '@/core/i18n';
+import { describeNeeds, timeOf } from '@/core/permissions';
+import { pluginData, removePluginData } from '@/core/plugin-data';
 import { isActive, pluginProblem, plugins, screens, togglePlugin } from '@/core/plugins';
 import { isTest } from '@/core/options';
 import { can } from '@/core/users';
+import { sizeText } from '@/core/util';
 if (!can(Astro.locals.user, 'manage_plugins')) return denied();
 const { response, notice } = await handle(Astro, {
   on: async (_, form) => { const slug = String(form.get('slug')); await togglePlugin(slug, true); if (pluginProblem(slug) && !isTest()) throw new Error(t('Wtyczka nie wystartowała: {problem}', { problem: pluginProblem(slug) })); return { text: t('Wtyczka włączona.') }; },
   off: async (_, form) => { await togglePlugin(String(form.get('slug')), false); return { text: t('Wtyczka wyłączona. Jej dane i ustawienia zostają.') }; },
+  purge: async (_, form) => { await removePluginData(String(form.get('slug'))); return { text: t('Dane wtyczki usunięte.') }; },
 });
 if (response) return response;
+const data = new Map((await pluginData()).map((item) => [item.slug, item]));
+/** What is left of plugins whose code is no longer here. */
+const orphans = [...data.values()].filter((item) => !plugins().some((plugin) => plugin.slug === item.slug));
+const kept = (slug: string): string => { const item = data.get(slug); return item ? item.records ? t('Dane: {size}, zapisów: {count}.', { size: sizeText(item.bytes), count: item.records }) : t('Dane: {size}.', { size: sizeText(item.bytes) }) : ''; };
+const pace = (slug: string): string => { const time = timeOf(slug); return time === null ? '' : t('Czas pracy: średnio {time} ms na żądanie.', { time: new Intl.NumberFormat(language(), { maximumFractionDigits: time < 1 ? 2 : 0 }).format(time) }); };
 const running = plugins().filter((plugin) => isActive(plugin.slug));
 const groups = [{ title: t('Włączone'), list: running }, { title: t('Dostępne'), list: plugins().filter((plugin) => !running.includes(plugin)) }].filter((group) => group.list.length);
 ---
@@ -25,12 +34,17 @@ const groups = [{ title: t('Włączone'), list: running }, { title: t('Dostępne
             <div class="card-head"><div><h2>{t(plugin.name)}</h2><small>{plugin.version}, {plugin.author}</small></div><form method="post"><input type="hidden" name="slug" value={plugin.slug} /><button class:list={['switch', { 'is-on': on }]} name="_action" value={on ? 'off' : 'on'} aria-label={`${on ? t('Wyłącz') : t('Włącz')}: ${t(plugin.name)}`} data-tip={on ? t('Wyłącz') : t('Włącz')}></button></form></div>
             <p>{t(plugin.description)}</p>
             {describeNeeds(plugin.needs).length > 0 && <small>{t('Potrzebuje: {list}.', { list: describeNeeds(plugin.needs).join(', ') })}</small>}
+            {(kept(plugin.slug) || on) && <small>{[kept(plugin.slug), on ? pace(plugin.slug) : ''].filter(Boolean).join(' ')}</small>}
             {pluginProblem(plugin.slug) && <p><span class="status bad">{t('Błąd')}</span> <small class="danger">{t('Nie działa: {problem}', { problem: pluginProblem(plugin.slug) })}</small></p>}
           </div>
           {(own.length > 0 || (on && plugin.settings)) && <footer class="card-foot">{on && plugin.settings && <a href={`/admin/plugins/${plugin.slug}`}>{t('Ustawienia')}</a>}{own.map((screen) => <a href={`/admin/x/${plugin.slug}/${screen.slug}`}>{t(screen.label)}</a>)}</footer>}
+          {!on && data.has(plugin.slug) && <footer class="card-foot"><form method="post"><input type="hidden" name="slug" value={plugin.slug} /><button class="plain danger" name="_action" value="purge" data-confirm-text={t('Usunąć na stałe ustawienia, zapisy i pliki wtyczki {name}?', { name: t(plugin.name) })}>{t('Usuń dane')}</button></form></footer>}
         </article>
       ); })}</div>
     </section>
   ))}
+  {orphans.length > 0 && <section class="panel"><h2>{t('Dane po usuniętych wtyczkach')}</h2><p class="muted">{t('Kodu tych wtyczek już nie ma. Zostały po nich ustawienia, zapisy albo pliki.')}</p>
+    <ul class="plain-list">{orphans.map((item) => <li><span><code>{item.slug}</code><br /><small>{kept(item.slug)}</small></span><form method="post"><input type="hidden" name="slug" value={item.slug} /><button class="plain danger" name="_action" value="purge" data-confirm-text={t('Usunąć na stałe ustawienia, zapisy i pliki wtyczki {name}?', { name: item.slug })}>{t('Usuń dane')}</button></form></li>)}</ul>
+  </section>}
   <p class="muted">{t('Nową wtyczkę dodaj do katalogu')} <code>plugins/</code> {t('i zbuduj projekt ponownie. Szkielet utworzy polecenie')} <code>npm run pressa make:plugin nazwa</code>.</p>
 </Layout>

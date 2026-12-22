@@ -5,7 +5,7 @@ import type { Field } from './fields.ts';
 import { readFields, withDefaults } from './fields.ts';
 import { language, searchPath, t } from './i18n.ts';
 import { imageTag } from './media.ts';
-import { asOwner } from './permissions.ts';
+import { timed } from './permissions.ts';
 import { busyTerms, excerpt, formatDate, permalink, queryPosts, termLink, type Post } from './posts.ts';
 import { doShortcodes } from './shortcodes.ts';
 import { visiblePattern } from './patterns.ts';
@@ -154,7 +154,7 @@ export async function renderBlock(name: string, attributes: Record<string, any>,
   const block = registry().get(name);
   if (!block) return '';
   try {
-    return await applyFilters('block.html', await asOwner(block.owner ?? 'core', () => block.render(withDefaults(block.fields, readFields(block.fields, attributes)), post)), name, post);
+    return await applyFilters('block.html', await timed(block.owner ?? 'core', () => block.render(withDefaults(block.fields, readFields(block.fields, attributes)), post)), name, post);
   } catch (error) {
     console.error(`[block] ${name}`, error);
     return '';
