@@ -6,6 +6,8 @@ import { dismissNotice } from '@/core/notices';
 import { listMedia, mediaUrl, storeFile, type Media } from '@/core/media';
 import { setOption } from '@/core/options';
 import { renderBlock } from '@/core/blocks';
+import { record } from '@/core/activity';
+import { shareEntry, shareItems, stopSharing } from '@/core/share';
 import { beHere, isPlace, keepDraft, leave } from '@/core/editing';
 import { noteItems } from '@/admin/note-items';
 import { addNote, deleteNote, listNotes, notesMark, resolveNote, returnPost } from '@/core/notes';
@@ -107,6 +109,25 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
       return Response.json({ saved, ...(here ? { ...here, at: formatDate(here.at, { timeStyle: 'short' }), notes: await notesMark(post.id) } : {}) });
     } catch (error) {
       return refuse(error instanceof SyntaxError ? 'Nieprawidłowe dane.' : (error as Error).message, 422);
+    }
+  }
+  if (params.name === 'share') {
+    const user = locals.user!;
+    const post = await findPost(Number(form.get('post')));
+    if (!post || !canEdit(user, post)) return refuse('Nie masz uprawnień do tej operacji.');
+    try {
+      const id = Number(form.get('id'));
+      const note = (text: string): Promise<void> => record(user, text, `/admin/content/${post.type}/${post.id}`, locals.address);
+      if (form.get('action') === 'create') {
+        const fresh = await shareEntry(user, post, Number(form.get('days')));
+        await note(t('Link do podglądu: {title}', { title: post.title }));
+        return Response.json({ fresh, links: await shareItems(post.id) });
+      }
+      if (form.get('action') !== 'stop') return refuse('Nieznana operacja.', 422);
+      if (await stopSharing(post.id, id)) await note(t('Wyłączony link do podglądu: {title}', { title: post.title }));
+      return Response.json({ links: await shareItems(post.id) });
+    } catch (error) {
+      return refuse((error as Error).message, 422);
     }
   }
   if (params.name === 'notice') {

@@ -13,7 +13,7 @@ import { isSealed, unseal } from './vault.ts';
 
 const FORMAT = 1;
 /** Sessions and unfinished sign-ins never leave the site. */
-const PRIVATE = ['sessions', 'password_resets', 'login_challenges', 'presence', 'live_people'];
+const PRIVATE = ['sessions', 'password_resets', 'login_challenges', 'presence', 'live_people', 'share_links'];
 export const NAME = /^pressa-[\w-]+\.tar\.gz$/;
 
 function header(name: string, size: number): Buffer {

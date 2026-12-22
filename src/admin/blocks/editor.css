@@ -171,3 +171,6 @@
 #blocks .suggest-block.is-added { outline-color: #0b6644; }
 #blocks .suggest-block.is-removed { outline: 2px dashed #b3261e; opacity: 0.6; }
 @media (max-width: 1000px) { .suggest-switch { width: 36px; padding: 0; overflow: hidden; font-size: 0; } }
+.share-fresh { margin-top: 10px; }
+.share-fresh[hidden] { display: none; }
+.share-fresh input { flex: 1; min-width: 0; }

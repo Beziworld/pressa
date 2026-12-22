@@ -92,7 +92,7 @@ async function serve(context: APIContext, next: MiddlewareNext, path: string, ad
   }
   if (!admin) {
     if (indexKey() && path === `/${indexKey()}.txt`) return new Response(indexKey(), { headers: { 'Content-Type': 'text/plain' } });
-    const moved = SIGNED.includes(path) || path.startsWith('/uploads/') || path.startsWith('/api/') ? null : await findRedirect(url.pathname, url.search);
+    const moved = SIGNED.includes(path) || path.startsWith('/uploads/') || path.startsWith('/api/') || path.startsWith('/pressa/share/') || url.searchParams.has('shared') ? null : await findRedirect(url.pathname, url.search);
     if (moved) {
       void countRedirect(moved.rule.id).catch((error) => console.error('[redirect]', error));
       if (moved.rule.code === 410) return errorResponse(410, { request: context.request });
@@ -120,7 +120,7 @@ const POLICY = "object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
 function secure(response: Response, personal: boolean): Response {
   const { headers } = response;
   headers.set('X-Content-Type-Options', 'nosniff');
-  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (!headers.has('Referrer-Policy')) headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set('X-Frame-Options', 'SAMEORIGIN');
   headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   if (!headers.has('Content-Security-Policy')) headers.set('Content-Security-Policy', personal ? `${POLICY}; form-action 'self'` : POLICY);

@@ -135,6 +135,8 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
     const postId = id ?? (await insert('posts', { ...values, created_at: now() }));
     if (id) await update('posts', id, values);
     else if (input.translates) await link('posts', input.translates, postId, code);
+    // Links given out before an entry was closed to others do not open it any more.
+    if (previous && ((values.password && values.password !== previous.password) || (values.status === 'private' && previous.status !== 'private'))) await run('DELETE FROM {share_links} WHERE post_id = ?', postId);
     for (const [name, value] of Object.entries(input.meta ?? {})) await setMeta(postId, name, value);
     for (const [name, list] of Object.entries(input.terms ?? {})) if (definition.taxonomies.includes(name)) await setTerms(postId, name, list);
     if (previous?.status === 'publish' && previous.slug !== values.slug) await setMeta(postId, '_old_slugs', [...new Set([...(await field<string[]>('_old_slugs', postId, [])), previous.slug])]);
