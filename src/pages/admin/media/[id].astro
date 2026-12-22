@@ -4,23 +4,39 @@ import Layout from '@/admin/Layout.astro';
 import { denied, handle, requireCap } from '@/admin/page';
 import { folderTree, moveToFolder } from '@/core/folders';
 import { usesOf } from '@/core/media-uses';
-import { deleteMedia, findMedia, freshAddresses, mediaUrl, replaceFile, restoreMedia, trashMedia, updateMedia } from '@/core/media';
+import { isReady } from '@/core/ai';
+import { icon } from '@/icons';
+import { cropImage, deleteMedia, findMedia, timedUrl, freshAddresses, mediaUrl, replaceFile, restoreMedia, trashMedia, updateMedia } from '@/core/media';
 import { formatDate } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { can } from '@/core/users';
-import { formFiles } from '@/core/util';
+import { formFiles, safeUrl } from '@/core/util';
 
 const user = Astro.locals.user!;
 if (!can(user, 'upload')) return denied();
 const media = await findMedia(Number(Astro.params.id));
 if (!media) return Astro.redirect('/admin/media');
 const allowed = can(user, 'edit_media') || media.user_id === user.id;
+const percent = (value: unknown): number => Math.min(100, Math.max(0, Math.round(Number(value) * 100) / 100 || 0));
+let timed = '';
 const { response, notice } = await handle(Astro, {
   save: async (input) => {
     if (!allowed) requireCap(user, 'edit_media');
-    await updateMedia(media.id, { alt: String(input.alt ?? '').slice(0, 500), title: String(input.title ?? '').slice(0, 500), caption: String(input.caption ?? '') });
+    await updateMedia(media.id, { alt: String(input.alt ?? '').slice(0, 500), title: String(input.title ?? '').slice(0, 500), caption: String(input.caption ?? ''), credit: String(input.credit ?? '').trim().slice(0, 200), license: String(input.license ?? '').trim().slice(0, 200), source_url: safeUrl(String(input.source_url ?? '').trim()).slice(0, 1000) || null, access: ['members', 'link'].includes(String(input.access)) ? String(input.access) : '', ...(input.focus_x ? { focus_x: percent(input.focus_x), focus_y: percent(input.focus_y) } : { focus_x: null, focus_y: null }) });
     if (input.folder !== undefined) await moveToFolder([media.id], Number(input.folder) || null);
     return { text: t('Zapisano.') };
+  },
+  crop: async (input) => {
+    if (!allowed) requireCap(user, 'edit_media');
+    const [left, top] = [percent(input.left), percent(input.top)];
+    const fresh = input.fresh === '1';
+    const made = await cropImage(media, { left, top, width: Math.min(100 - left, percent(input.width)), height: Math.min(100 - top, percent(input.height)) }, user.id, fresh);
+    return { to: `/admin/media/${made.id}`, text: fresh ? t('Przycięty obraz jest osobnym plikiem.') : t('Obraz przycięty.') };
+  },
+  link: async (input) => {
+    if (!allowed) requireCap(user, 'edit_media');
+    if (!media.access) throw new Error('Ten plik może otworzyć każdy, więc nie potrzebuje linku.');
+    timed = siteUrl(timedUrl(media, new Date(Date.now() + Math.min(365, Math.max(1, Number(input.days) || 7)) * 864e5)));
   },
   replace: async (_, form) => {
     if (!allowed) requireCap(user, 'edit_media');
@@ -37,8 +53,9 @@ const { response, notice } = await handle(Astro, {
     return { to: '/admin/media', text: t('Plik usunięty.') };
   },
 });
-if (response) return response;
+if (response && !timed) return response;
 const url = siteUrl(mediaUrl(media));
+const editable = /^image\/(jpeg|png|webp|avif)$/.test(media.mime);
 const folders = await folderTree();
 const uses = await usesOf(media);
 const names = uses.slice(0, 8).map((use) => `• ${use.label} (${use.detail})`).join('\n') + (uses.length > 8 ? `\n${t('i {count} innych', { count: uses.length - 8 })}` : '');
@@ -55,15 +72,28 @@ const shown = (size?: string): string => freshAddresses(mediaUrl(media, size)).r
         <li><span>{t('Dodano')}</span><span>{formatDate(media.created_at)}</span></li>
       </ul>
     </section>
+    {allowed && editable && <form class="panel" method="post" data-crop><h2>{t('Przytnij')}</h2><p class="muted">{t('Zaznacz fragment na obrazie myszą lub palcem albo ustaw go suwakami.')}</p>
+      <div class="crop"><img src={shown('large')} alt="" draggable="false" /><i class="crop-area" hidden></i></div>
+      <div class="crop-sides">{[['left', t('Od lewej'), 0], ['top', t('Od góry'), 0], ['width', t('Szerokość'), 100], ['height', t('Wysokość'), 100]].map(([name, label, value]) => <label>{label}<input type="range" name={name as string} min="0" max="100" step="0.5" value={value} /></label>)}</div>
+      <div><label class="toggle"><input type="checkbox" name="fresh" value="1" checked />{t('Zapisz jako nowy plik')}</label></div><small>{t('Bez tego przycięty obraz zastąpi obecny we wszystkich miejscach, a całości nie da się odzyskać.')}</small>
+      <div class="form-foot"><button name="_action" value="crop" data-busy>{t('Przytnij')}</button></div></form>}
+    {allowed && media.access && <form class="panel" method="post"><h2>{t('Link z datą ważności')}</h2><p class="muted">{t('Otworzy plik bez logowania. Kto go ma, może go przekazać dalej.')}</p>
+      <div class="inline"><label for="days">{t('Ważny przez (dni)')}</label><input id="days" type="number" name="days" min="1" max="365" value="7" /><button name="_action" value="link">{t('Utwórz link')}</button></div>{timed && <input value={timed} readonly aria-label={t('Link z datą ważności')} class="timed" />}</form>}
     <section class="panel"><h2>{t('Gdzie użyto')}</h2>
       {uses.length ? <ul class="plain-list">{uses.map((use) => <li><a href={use.url}>{use.label}</a><small>{use.detail}</small></li>)}</ul> : <p class="muted">{t('Nigdzie w tej witrynie.')}</p>}</section>
     {allowed && <form class="panel" method="post" enctype="multipart/form-data"><h2>{t('Podmień plik')}</h2><p class="muted">{t('Adres zostanie ten sam, więc nowy plik pojawi się od razu we wszystkich miejscach. Starego nie da się potem odzyskać.')}</p>
         <div class="inline"><input type="file" name="file" required aria-label={t('Nowy plik')} accept={media.mime.startsWith('image/') ? 'image/*' : `.${media.file.split('.').pop()}`} /><button name="_action" value="replace" data-busy>{t('Podmień')}</button></div></form>}</div>
     <form method="post" class="panel" data-guard>
       <div class="fields">
-        <div><label class="label" for="alt">{t('Opis alternatywny')}</label><input id="alt" name="alt" value={media.alt} aria-describedby="alt-help" /><small id="alt-help">{t('Co widać na obrazie. Zostaw puste tylko przy ozdobnikach.')}</small></div>
+        <div><label class="label" for="alt">{t('Opis alternatywny')}</label><input id="alt" name="alt" value={media.alt} aria-describedby="alt-help" /><small id="alt-help">{t('Co widać na obrazie. Zostaw puste tylko przy ozdobnikach.')}</small>{editable && isReady() && can(user, 'use_ai') && <div><button type="button" class="plain" data-describe={media.id}><Fragment set:html={icon('sparkles', 16)} />{t('Zaproponuj opis (AI)')}</button> <small role="status"></small></div>}</div>
         <div><label class="label" for="title">{t('Tytuł')}</label><input id="title" name="title" value={media.title} /></div>
         <div><label class="label" for="caption">{t('Podpis')}</label><textarea id="caption" name="caption" rows="3">{media.caption}</textarea></div>
+        {editable && <div data-focus><span class="label" id="focus-label">{t('Najważniejszy punkt')}</span><div class="crop"><img src={shown('medium')} alt="" draggable="false" /><i class="crop-point" hidden></i></div><small>{t('Kliknij miejsce, które ma zostać w kadrze, gdy motyw przytnie obraz.')}</small>
+          <div class="crop-sides"><label>{t('W poziomie')}<input type="range" name="focus_x" min="1" max="100" value={media.focus_x ?? 50} disabled={media.focus_x === null} /></label><label>{t('W pionie')}<input type="range" name="focus_y" min="1" max="100" value={media.focus_y ?? 50} disabled={media.focus_x === null} /></label></div><label class="toggle"><input type="checkbox" data-focus-on checked={media.focus_x !== null} />{t('Używaj tego punktu')}</label></div>}
+        <div><label class="label" for="credit">{t('Autor')}</label><input id="credit" name="credit" value={media.credit ?? ''} aria-describedby="credit-help" /><small id="credit-help">{t('Pokażemy go pod obrazem w treści, razem z licencją.')}</small></div>
+        <div><label class="label" for="license">{t('Licencja')}</label><input id="license" name="license" value={media.license ?? ''} placeholder="CC BY 4.0" list="licenses" /><datalist id="licenses">{['CC0', 'CC BY 4.0', 'CC BY-SA 4.0', 'CC BY-NC 4.0', 'CC BY-ND 4.0', 'Unsplash', 'Pexels'].map((name) => <option value={name} />)}</datalist></div>
+        <div><label class="label" for="source_url">{t('Skąd pochodzi')}</label><input id="source_url" type="url" name="source_url" value={media.source_url ?? ''} placeholder="https://" /></div>
+        <div><label class="label" for="access">{t('Kto może otworzyć')}</label><select id="access" name="access" aria-describedby="access-help">{[['', t('Każdy')], ['members', t('Zalogowani')], ['link', t('Tylko z linku z datą ważności')]].map(([value, label]) => <option value={value} selected={(media.access ?? '') === value}>{label}</option>)}</select><small id="access-help">{t('Zmiana nie cofnie plików, które ktoś już pobrał albo ma w pamięci przeglądarki.')}</small></div>
         {folders.length > 0 && <div><label class="label" for="folder">{t('Folder')}</label><select id="folder" name="folder"><option value="">{t('Poza folderami')}</option>{folders.map((item) => <option value={item.id} selected={item.id === media.folder_id}>{'\u00a0\u00a0'.repeat(item.depth)}{item.name}</option>)}</select></div>}
         <div><label class="label" for="url">{t('Adres pliku')}</label><input id="url" value={url} readonly /></div>
       </div>
@@ -71,3 +101,68 @@ const shown = (size?: string): string => freshAddresses(mediaUrl(media, size)).r
     </form>
   </div>
 </Layout>
+<script>
+  import { at } from '@/admin/base';
+
+  const share = (event: PointerEvent, picture: Element): [number, number] => {
+    const place = picture.getBoundingClientRect();
+    const keep = (value: number): number => Math.min(100, Math.max(0, value * 100));
+    return [keep((event.clientX - place.left) / place.width), keep((event.clientY - place.top) / place.height)];
+  };
+  const crop = document.querySelector<HTMLFormElement>('[data-crop]');
+  if (crop) {
+    const picture = crop.querySelector<HTMLElement>('.crop')!;
+    const area = crop.querySelector<HTMLElement>('.crop-area')!;
+    const side = (name: string): HTMLInputElement => crop.querySelector<HTMLInputElement>(`[name=${name}]`)!;
+    const draw = (): void => {
+      const [left, top] = [side('left').valueAsNumber, side('top').valueAsNumber];
+      Object.assign(area.style, { left: `${left}%`, top: `${top}%`, width: `${Math.min(100 - left, side('width').valueAsNumber)}%`, height: `${Math.min(100 - top, side('height').valueAsNumber)}%` });
+      area.hidden = false;
+    };
+    crop.addEventListener('input', draw);
+    let begin: [number, number] | null = null;
+    picture.addEventListener('pointerdown', (event) => { begin = share(event, picture); picture.setPointerCapture(event.pointerId); });
+    picture.addEventListener('pointermove', (event) => {
+      if (!begin) return;
+      const [x, y] = share(event, picture);
+      side('left').valueAsNumber = Math.min(x, begin[0]); side('top').valueAsNumber = Math.min(y, begin[1]);
+      side('width').valueAsNumber = Math.abs(x - begin[0]); side('height').valueAsNumber = Math.abs(y - begin[1]);
+      draw();
+    });
+    for (const name of ['pointerup', 'pointercancel']) picture.addEventListener(name, () => { begin = null; });
+  }
+  const focus = document.querySelector<HTMLElement>('[data-focus]');
+  if (focus) {
+    const [x, y] = ['focus_x', 'focus_y'].map((name) => focus.querySelector<HTMLInputElement>(`[name=${name}]`)!);
+    const use = focus.querySelector<HTMLInputElement>('[data-focus-on]')!;
+    const point = focus.querySelector<HTMLElement>('.crop-point')!;
+    const draw = (): void => { x.disabled = y.disabled = !use.checked; point.hidden = !use.checked; Object.assign(point.style, { left: `${x.value}%`, top: `${y.value}%` }); };
+    focus.addEventListener('input', draw);
+    focus.querySelector('.crop')!.addEventListener('pointerdown', (event) => { const [left, top] = share(event as PointerEvent, focus.querySelector('.crop')!); use.checked = true; x.valueAsNumber = left; y.valueAsNumber = top; draw(); x.dispatchEvent(new Event('change', { bubbles: true })); });
+    draw();
+  }
+  document.querySelector<HTMLButtonElement>('[data-describe]')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    const word = button.parentElement!.querySelector<HTMLElement>('[role=status]')!;
+    button.disabled = true;
+    word.textContent = '';
+    const body = new FormData();
+    body.set('id', button.dataset.describe!);
+    const answer = await fetch(at('/admin/api/describe'), { method: 'POST', body }).then((response) => response.json()).catch(() => ({ error: '' })) as { alt?: string; error?: string };
+    button.disabled = false;
+    if (!answer.alt) { word.textContent = answer.error ?? ''; return; }
+    const field = document.querySelector<HTMLInputElement>('#alt')!;
+    field.value = answer.alt;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.focus();
+  });
+</script>
+<style>
+  .crop { position: relative; width: fit-content; max-width: 100%; overflow: hidden; border-radius: 6px; cursor: crosshair; touch-action: none; user-select: none; }
+  .crop img { display: block; max-width: 100%; max-height: 420px; }
+  .crop-area { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.5); pointer-events: none; }
+  .crop-point { position: absolute; width: 22px; height: 22px; translate: -50% -50%; border: 3px solid #fff; border-radius: 50%; background: rgb(33 69 214 / 0.7); box-shadow: 0 0 0 2px rgb(0 0 0 / 0.6); pointer-events: none; }
+  .crop-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 18px; margin: 12px 0; }
+  .crop-sides label { display: grid; gap: 4px; font-size: 13px; }
+  .timed { width: 100%; margin-top: 12px; }
+</style>

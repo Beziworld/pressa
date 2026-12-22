@@ -4,6 +4,7 @@ import './sure';
 import { askAbout, startTogether, type Answers, type SaveResult } from './together';
 import type { Writing } from './blocks/app';
 import { t } from './t';
+import { sendFile } from './upload';
 const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T | null => root.querySelector<T>(selector);
 const $$ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T[] => [...root.querySelectorAll<T>(selector)];
 
@@ -123,12 +124,11 @@ function openPicker(source: 'media' | 'posts', kind: string, many: boolean): Pro
     confirm.onclick = () => finish([...chosen.values()]);
     file.onchange = async () => {
       for (const item of file.files ?? []) {
-        const body = new FormData();
-        body.append('file', item);
-        if (folder) body.append('folder', folder.value);
-        const response = await fetch(at('/admin/api/media'), { method: 'POST', body });
-        const data = await response.json();
-        if (response.ok) { if (!list.querySelector('button')) list.textContent = ''; add(data, true); } else toast(data.error);
+        try {
+          const data = await sendFile<Choice>(item, folder?.value ?? '');
+          if (!list.querySelector('button')) list.textContent = '';
+          add(data, true);
+        } catch (error) { toast((error as Error).message); }
       }
       file.value = '';
     };
@@ -173,6 +173,11 @@ document.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
   const button = target.closest<HTMLElement>('button');
   if (!button) return;
+  // Pictures in the text that say nothing to people who do not see them; one that only decorates may stay so.
+  if (button.matches('[name=_action][value=publish]:not([hidden])')) {
+    const silent = $$('.ProseMirror img').filter((image) => !image.getAttribute('alt')?.trim()).length;
+    if (silent && !window.confirm(t('Obrazy bez opisu: {count}. Osoby niewidome nie dowiedzą się, co na nich jest. Opublikować mimo to?', { count: silent }))) return event.preventDefault();
+  }
   if (button.dataset.confirmText && !window.confirm(button.dataset.confirmText)) return event.preventDefault();
   if ('close' in button.dataset) picker?.close();
   if ('add' in button.dataset) addRow(button.closest<HTMLElement>('[data-repeater]')!, button.dataset.add!);
@@ -501,3 +506,24 @@ if (jobs) {
   };
   setTimeout(() => void look(), 1500);
 }
+
+/** Files chosen on the library screen go one by one, large ones in parts, with the progress in sight. */
+const uploader = document.querySelector<HTMLFormElement>('form.uploader');
+uploader?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const files = [...(uploader.querySelector<HTMLInputElement>('input[type=file]')!.files ?? [])];
+  const button = uploader.querySelector('button')!;
+  const bar = uploader.querySelector('progress')!;
+  const word = uploader.querySelector<HTMLElement>('[role=status]')!;
+  button.disabled = true;
+  bar.hidden = false;
+  const failed: string[] = [];
+  for (const [index, file] of files.entries()) {
+    word.textContent = `${index + 1} / ${files.length}: ${file.name}`;
+    await sendFile(file, uploader.dataset.folder ?? '', (share) => { bar.value = (index + share) / files.length; }).catch((error: Error) => failed.push(`${file.name}: ${error.message}`));
+  }
+  if (!failed.length) { location.reload(); return; }
+  bar.hidden = true;
+  button.disabled = false;
+  word.textContent = failed.join(' ');
+});

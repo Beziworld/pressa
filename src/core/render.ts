@@ -2,7 +2,7 @@ import { embedSource } from './embed.ts';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { flowAround, renderBlocks } from './blocks.ts';
 import { applyFilters, type PageContext } from './hooks.ts';
-import { findMedia, mediaUrl } from './media.ts';
+import { findMedia, mediaUrl, withCredits } from './media.ts';
 import { localPath, own, part, t } from './i18n.ts';
 import { encryptionKey, isTest, option, siteAddress } from './options.ts';
 import { languageLinks, type LanguageLink } from './query.ts';
@@ -24,7 +24,7 @@ export function visitedUrl(request: Request): string {
 }
 
 /** Body of an entry with shortcodes and plugin filters applied. */
-export const contentHtml = async (post: Post): Promise<string> => applyFilters('content', await doShortcodes(await renderBlocks(await prepareText(post.content), post), post), post);
+export const contentHtml = async (post: Post): Promise<string> => applyFilters('content', await withCredits(await doShortcodes(await renderBlocks(await prepareText(post.content), post), post)), post);
 export const titleHtml = (post: Post): Promise<string> => applyFilters('title', escapeHtml(post.title || t('(bez tytułu)')), post);
 
 /** Text of an entry before its blocks are filled in. */

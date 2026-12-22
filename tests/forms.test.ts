@@ -62,9 +62,11 @@ it('asks only for what applies and works out the sum itself', async () => {
   expect(Object.keys(entry)).toEqual(['E-mail', 'Temat', 'Okna', 'Montaż', 'Razem', 'Zgoda', 'Podpis']);
   expect(entry.Razem.value).toBe('451,50 zł');
   expect(entry.Zgoda).toMatchObject({ value: 'Tak', consent: 'Zgadzam się na kontakt.', version: expect.stringMatching(/^[0-9a-f]{8}$/) });
-  await vi.waitFor(() => expect(sent.map((message) => message.to)).toEqual(['office@example.com', 'ola@example.com']));
-  expect(sent[1].html).toContain('Odezwiemy się.');
-  expect(sent[1].html).not.toContain('Wycena');
+  await vi.waitFor(() => expect(sent.map((message) => message.to).sort()).toEqual(['office@example.com', 'ola@example.com']));
+  // The two messages go out side by side, in any order.
+  const confirmation = sent.find((message) => message.to === 'ola@example.com')!;
+  expect(confirmation.html).toContain('Odezwiemy się.');
+  expect(confirmation.html).not.toContain('Wycena');
 });
 it('keeps an attachment out of reach and sends the message to the right person', async () => {
   expect(await send({ f0: 'jan@example.com', f1: 'Praca', f2: cv(), f3: '9', f6: 'Tak' })).toEqual({ state: 'ok' });
@@ -169,7 +171,7 @@ it('holds a suspicious entry without telling anybody, and announces it once it i
   form.set('id', String(id));
   await screen.actions!.release(form, context);
   expect((await entries())[0]['E-mail'].value).toBe('ola@example.com');
-  await vi.waitFor(() => expect(sent.map((message) => message.to)).toEqual(['jobs@example.com', 'ola@example.com']));
+  await vi.waitFor(() => expect(sent.map((message) => message.to).sort()).toEqual(['jobs@example.com', 'ola@example.com']));
   await screen.actions!.spam(form, context);
   expect(await entries()).toEqual([]);
   await expect(screen.actions!.spam(form, context)).rejects.toThrow();
