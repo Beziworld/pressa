@@ -57,7 +57,7 @@ async function buy(prices: [price: string, quantity: number, meta?: object][], m
     posts.push(post);
     lines.push({ item: (await itemsOf(post.id))[0], post, fields: {}, price: priceOf(item), quantity, total: priceOf(item).now * quantity, problem: '' as const });
   }
-  const { order } = await placeOrder({ key, email: 'ola@example.com', userId: null, visitor: '', lines, shipping: { id: 's', name: 'Kurier', price: 1500, rate: '23', about: '', cod: true, pickup: false }, currency: 'PLN', payment: { id: 'cod', name: '', about: '', text: '', fee: 0, later: true, hold: 0 }, data: { address: { name: 'Ola', street: '', postcode: '', city: '', country: 'PL' }, phone: '', company: '', nip: '', note: '', language: 'pl', shippingName: '', paymentName: '', paymentText: '', extra: [], consents: [] }, ...more });
+  const { order } = await placeOrder({ key, email: 'ola@example.com', userId: null, visitor: '', lines, shipping: { id: 's', name: 'Kurier', price: 1500, rate: '23', about: '', cod: true, pickup: false, carrier: '', point: false, places: '', days: { from: 0, to: 0 } }, currency: 'PLN', payment: { id: 'cod', name: '', about: '', text: '', fee: 0, later: true, hold: 0 }, data: { address: { name: 'Ola', street: '', postcode: '', city: '', country: 'PL' }, phone: '', company: '', nip: '', note: '', language: 'pl', shippingName: '', paymentName: '', paymentText: '', extra: [], consents: [] }, ...more });
   return { order, posts };
 }
 it('lets a code be used as many times as it says, also by many people at once', async () => {

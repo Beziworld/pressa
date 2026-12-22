@@ -41,7 +41,7 @@ async function buy(prices: [price: string, quantity: number, rate?: string, disc
     await setStock(item.id, 10, '', null);
     lines.push({ item: (await itemsOf(post.id))[0], post, fields: {}, price: priceOf(item), quantity, total: priceOf(item).now * quantity, discount, problem: '' as const });
   }
-  return (await placeOrder({ key, email: 'ola@example.com', userId: null, visitor: '', lines, shipping: { id: 's', name: 'Kurier', price: shipping, rate: '23', about: '', cod: true, pickup: false }, currency: 'PLN', payment: { id: 'cod', name: '', about: '', text: '', fee: 0, later: true, hold: 0 }, data: { address: { name: 'Ola Nowak', street: 'Krótka 2', postcode: '00-002', city: 'Warszawa', country: 'PL' }, phone: '', company: 'Firma Oli', nip: '5260250274', note: '', language: 'pl', shippingName: 'Kurier', paymentName: 'Za pobraniem', paymentText: '', extra: [], consents: [], ...data } })).order;
+  return (await placeOrder({ key, email: 'ola@example.com', userId: null, visitor: '', lines, shipping: { id: 's', name: 'Kurier', price: shipping, rate: '23', about: '', cod: true, pickup: false, carrier: '', point: false, places: '', days: { from: 0, to: 0 } }, currency: 'PLN', payment: { id: 'cod', name: '', about: '', text: '', fee: 0, later: true, hold: 0 }, data: { address: { name: 'Ola Nowak', street: 'Krótka 2', postcode: '00-002', city: 'Warszawa', country: 'PL' }, phone: '', company: 'Firma Oli', nip: '5260250274', note: '', language: 'pl', shippingName: 'Kurier', paymentName: 'Za pobraniem', paymentText: '', extra: [], consents: [], ...data } })).order;
 }
 const parsed = (invoice: Invoice): any => { expect(XMLValidator.validate(invoice.xml!)).toBe(true); return new XMLParser({ parseTagValue: false }).parse(invoice.xml!).Faktura; };
 

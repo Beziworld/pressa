@@ -29,6 +29,10 @@ export interface OrderData {
   /** Documents the customer agreed to, with the exact version. */
   consents: { text: string; version: string; at: string }[];
   tracking?: string;
+  /** Where the parcel waits, when the customer chose a point. */
+  point?: { carrier: string; code: string; name: string; address: string };
+  /** When the parcel was promised to come. */
+  expected?: { from: string; to: string };
 }
 export interface Order {
   id: number; number: string; status: OrderStatus; email: string; user_id: number | null; currency: string; items_total: number; shipping_total: number; discount_total: number; code: string | null; total: number;
@@ -41,21 +45,34 @@ export const findOrder = async (id: number): Promise<Order | null> => { const ro
 export const orderByToken = async (token: string): Promise<Order | null> => { const row = /^[\w-]{30,60}$/.test(token) ? await get('SELECT * FROM {shop_orders} WHERE token = ?', digest(token)) : undefined; return row ? hydrate(row) : null; };
 export const linesOf = (orderId: number): Promise<OrderLine[]> => all<OrderLine>('SELECT * FROM {shop_lines} WHERE order_id = ? ORDER BY id', orderId);
 
-export interface Shipping { id: string; name: string; price: number; /** Tax rate of the delivery. */ rate: string; about: string; cod: boolean; pickup: boolean }
+export interface Shipping { id: string; name: string; price: number; /** Tax rate of the delivery. */ rate: string; about: string; cod: boolean; pickup: boolean; carrier: string; /** The customer chooses a point. */ point: boolean; places: string; days: { from: number; to: number } }
 const lineRows = (text: unknown): string[] => String(text ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
 /** Price of a parcel by weight, from lines such as `2000 = 15,99`; null when it is too heavy. */
 export function rateFor(table: { upTo: number; price: number }[], weight: number): number | null { return [...table].sort((a, b) => a.upTo - b.upTo).find((row) => weight <= row.upTo)?.price ?? null; }
+/** Three sides in centimetres from text such as "30 x 20 x 10", the longest first. */
+export function sidesOf(text: unknown): number[] | null { const sides = (String(text ?? '').replace(/,/g, '.').match(/\d+(\.\d+)?/g) ?? []).map(Number); return sides.length === 3 && sides.every((side) => side > 0) ? sides.sort((a, b) => b - a) : null; }
+/** A box that surely holds all pieces laid one on another. Empty when the size of some piece is not known. */
+export function boxOf(lines: FullLine[]): number[] {
+  const goods = lines.filter((line) => needsShipping(line.fields));
+  const all_ = goods.map((line) => ({ sides: sidesOf(line.fields.shop_size), quantity: line.quantity }));
+  if (!goods.length || all_.some(({ sides }) => !sides)) return [];
+  return [Math.max(...all_.map(({ sides }) => sides![0])), Math.max(...all_.map(({ sides }) => sides![1])), all_.reduce((sum, { sides, quantity }) => sum + sides![2] * quantity, 0)].sort((a, b) => b - a);
+}
 /** Ways of delivery for a basket, with what each costs in this case. */
-export function shippingsFor(methods: Record<string, any>[], cart: { total: number; weight: number; /** A promotion pays for the delivery. */ free?: boolean }, country: string, cents: (value: unknown) => number | null): Shipping[] {
+export function shippingsFor(methods: Record<string, any>[], cart: { total: number; weight: number; /** Centimetres of a box that holds everything, the longest side first. */ sides?: number[]; /** A promotion pays for the delivery. */ free?: boolean }, country: string, cents: (value: unknown) => number | null): Shipping[] {
   return methods.flatMap((method, index) => {
     const countries: string[] = String(method.countries ?? '').toUpperCase().match(/[A-Z]{2}/g) ?? [];
     if (!String(method.name ?? '').trim() || (countries.length && !countries.includes(country))) return [];
     const table = lineRows(method.weights).flatMap((line) => { const [upTo, price] = line.split('='); const cost = cents(price); return Number(upTo) > 0 && cost !== null ? [{ upTo: Number(upTo), price: cost }] : []; });
-    const base = table.length ? rateFor(table, cart.weight) : cents(method.price) ?? 0;
-    if (base === null) return [];
+    const boxes = lineRows(method.sizes).flatMap((line) => { const [size, price] = line.split('='); const most = sidesOf(size); const cost = cents(price ?? ''); return most ? [{ most, price: cost }] : []; });
+    const heavy = table.length ? rateFor(table, cart.weight) : cents(method.price) ?? 0;
+    const box = boxes.length && cart.sides?.length ? boxes.find(({ most }) => cart.sides!.every((side, index) => side <= most[index])) : undefined;
+    // Both limits have to hold. The dearer of the two prices counts, as carriers do it.
+    if (heavy === null || (boxes.length && cart.sides?.length && !box)) return [];
+    const base = Math.max(heavy, box?.price ?? 0);
     const free = cents(method.free_from);
     // The place in the list and the name together, so an old form does not choose another method after a change of settings.
-    return [{ id: `${index}-${createHash('sha256').update(String(method.name)).digest('hex').slice(0, 8)}`, name: String(method.name), price: cart.free || (free !== null && cart.total >= free) ? 0 : base, rate: String(method.rate || '23'), about: String(method.about ?? ''), cod: !!method.cod, pickup: method.kind === 'pickup' }];
+    return [{ id: `${index}-${createHash('sha256').update(String(method.name)).digest('hex').slice(0, 8)}`, name: String(method.name), price: cart.free || (free !== null && cart.total >= free) ? 0 : base, rate: String(method.rate || '23'), about: String(method.about ?? ''), cod: !!method.cod, pickup: method.kind === 'pickup', carrier: method.kind === 'pickup' ? 'own' : String(method.carrier || ''), point: method.kind === 'point' || (method.kind === 'pickup' && lineRows(method.places).length > 0), places: String(method.places ?? ''), days: { from: Number(method.days_from) || 0, to: Number(method.days_to) || 0 } }];
   });
 }
 /** A way of paying. `start` leads to a page of the operator; without it the order only waits. */
@@ -189,14 +206,16 @@ export async function announceOrder(order: Order, link: string, documents: strin
   if (to) await sendMail({ to, replyTo: order.email, subject: say('Nowe zamówienie {number}, {total}', { number: order.number, total: money(order.total, order.currency, mainLanguage()) }, mainLanguage()), html: `${orderTable(order, lines, mainLanguage())}<p><a href="${siteUrl(`/admin/x/shop/orders?id=${order.id}`)}">${escapeHtml(say('Otwórz w panelu', {}, mainLanguage()))}</a></p>` }).catch((error) => console.error('[shop]', error.message));
 }
 const NEWS: Partial<Record<OrderStatus, string>> = labels({ paid: 'Mamy Twoją płatność. Przygotowujemy zamówienie.', sent: 'Zamówienie jest w drodze.', cancelled: 'Zamówienie zostało anulowane.', refunded: 'Zwróciliśmy pieniądze za zamówienie.' });
+/** Numbers or addresses of parcels, divided by spaces. */
+export const trackingHtml = (tracking: string): string => (/https?:\/\//.test(tracking) ? tracking.split(/\s+/).map((part) => (/^https?:\/\//.test(part) ? `<a href="${escapeHtml(part)}" rel="noopener">${escapeHtml(part)}</a>` : escapeHtml(part))).join('<br>') : escapeHtml(tracking));
 export async function announceStatus(order: Order): Promise<void> {
   if (!(order.status in NEWS)) return;
   const code = order.data.language || mainLanguage();
   const own = String(option<Record<string, any>>('plugin_shop', {})[`text_${order.status}`] ?? '').trim();
   // Names of states come in the language of the place, which here is the one of the customer and not of the panel.
-  await withLanguage(code, true, async () => sendMail({ to: order.email, subject: t('Zamówienie {number}: {status}', { number: order.number, status: ORDER_STATUS[order.status] }, code), html: `<p>${escapeHtml(own ? t(own, {}, code) : NEWS[order.status]!).replace(/\n/g, '<br>')}</p>${order.status === 'sent' && order.data.tracking ? `<p>${escapeHtml(t('Śledzenie przesyłki:', {}, code))} ${/^https?:\/\//.test(order.data.tracking) ? `<a href="${escapeHtml(order.data.tracking)}">${escapeHtml(order.data.tracking)}</a>` : escapeHtml(order.data.tracking)}</p>` : ''}` })).catch((error) => console.error('[shop]', error.message));
+  await withLanguage(code, true, async () => sendMail({ to: order.email, subject: t('Zamówienie {number}: {status}', { number: order.number, status: ORDER_STATUS[order.status] }, code), html: `<p>${escapeHtml(own ? t(own, {}, code) : NEWS[order.status]!).replace(/\n/g, '<br>')}</p>${order.status === 'sent' && order.data.tracking ? `<p>${escapeHtml(t('Śledzenie przesyłki:', {}, code))} ${trackingHtml(order.data.tracking)}</p>` : ''}` })).catch((error) => console.error('[shop]', error.message));
 }
-export const setTracking = async (order: Order, tracking: string): Promise<void> => { await run('UPDATE {shop_orders} SET data = ?, updated_at = ? WHERE id = ?', JSON.stringify({ ...order.data, tracking: tracking.trim().slice(0, 300) }), now(), order.id); };
+export const setTracking = async (order: Order, tracking: string): Promise<void> => { await run('UPDATE {shop_orders} SET data = ?, updated_at = ? WHERE id = ?', JSON.stringify({ ...order.data, tracking: tracking.trim().slice(0, 1500) }), now(), order.id); };
 /** Whether a sale has left so few pieces that finished pages would say something untrue. */
 export const runsLow = async (orderId: number): Promise<boolean> => (await count('SELECT COUNT(*) FROM {shop_items} WHERE stock IS NOT NULL AND (stock <= 3 OR stock <= low_stock) AND id IN (SELECT item_id FROM {shop_lines} WHERE order_id = ?)', orderId)) > 0;
 export const newKey = (): string => randomBytes(24).toString('base64url');

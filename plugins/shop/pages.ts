@@ -8,14 +8,17 @@ import { sign, signedEquals, siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import { MOST, openCart, type FullLine } from './cart';
-import { itemsOf, lowestPrice, needsShipping, originOf, priceOf, TYPE, type Item } from './catalog';
+import { itemsOf, lowestPrice, needsShipping, originOf, priceOf, today, TYPE, type Item } from './catalog';
 import { CASE_KIND, CASE_STATUS, casesOf, findCase, returnable, WANTS, type CaseKind } from './cases';
 import { promosOf, quoteCart, type Quote } from './discounts';
+import { expected } from './delivery-date';
 import { gatewayOf } from './gateways';
+import { linkOf, PARCEL_STATUS, parcelsOf } from './parcels';
+import { ownPoints } from './points';
 import { INVOICE_KIND, invoicesOf, invoiceUrl } from './invoices';
 import { money, toCents } from './money';
 import { refreshPayments } from './payments';
-import { findOrder, linesOf, newKey, orderByToken, orderTable, ORDER_STATUS, paymentsFor, shippingsFor, type Order } from './orders';
+import { findOrder, linesOf, newKey, orderByToken, boxOf, orderTable, ORDER_STATUS, trackingHtml, paymentsFor, shippingsFor, type Order, type Shipping } from './orders';
 
 type Settings = Record<string, any>;
 const say = (text: string, values?: Record<string, string | number>): string => escapeHtml(t(text, values as Record<string, string>));
@@ -121,7 +124,7 @@ export async function checkoutHtml(settings: Settings): Promise<string> {
   const weight = lines.reduce((all, line) => all + line.item.weight * line.quantity, 0);
   const countries = countriesOf(settings);
   // Every country has its own list; the browser shows the one that fits and the server checks again.
-  const ways = goods ? countries.flatMap((country) => shippingsFor(settings.shipping ?? [], { total, weight, free: quote.freeShipping }, country, toCents).map((way) => ({ ...way, country }))) : [];
+  const ways = goods ? countries.flatMap((country) => shippingsFor(settings.shipping ?? [], { total, weight, sides: boxOf(lines), free: quote.freeShipping }, country, toCents).map((way) => ({ ...way, country }))) : [];
   const seen = new Map<string, { way: (typeof ways)[number]; countries: string[] }>();
   for (const way of ways) { const same = seen.get(way.id); if (same) same.countries.push(way.country); else seen.set(way.id, { way, countries: [way.country] }); }
   if (goods && !seen.size) return `<div class="shop-checkout"><p class="shop-message">${say('Tego zamówienia nie możemy dostarczyć żadnym sposobem. Napisz do nas.')}</p></div>`;
@@ -130,7 +133,7 @@ export async function checkoutHtml(settings: Settings): Promise<string> {
   if (!everyWay.length) return `<div class="shop-checkout"><p class="shop-message">${say('Sklep nie ma jeszcze ustawionych płatności.')}</p></div>`;
   const address = (prefix: string, required: boolean): string => `${input(`${prefix}street`, t('Ulica i numer'), `autocomplete="${prefix ? 'shipping' : 'billing'} street-address"${required ? ' required' : ''}`)}<div class="shop-two">${input(`${prefix}postcode`, t('Kod pocztowy'), `autocomplete="${prefix ? 'shipping' : 'billing'} postal-code"${required ? ' required' : ''}`)}${input(`${prefix}city`, t('Miejscowość'), `autocomplete="${prefix ? 'shipping' : 'billing'} address-level2"${required ? ' required' : ''}`)}</div>`;
   const country = countries.length > 1 ? `<label>${say('Kraj')}<select name="country" autocomplete="country" data-shop-country>${countries.map((code) => `<option value="${code}"${(form.country ?? countries[0]) === code ? ' selected' : ''}>${escapeHtml(countryName(code))}</option>`).join('')}</select></label>` : `<input type="hidden" name="country" value="${countries[0]}">`;
-  const shipping = [...seen.values()].map(({ way, countries: list }, index) => `<div class="shop-choice" data-countries="${list.join(' ')}"><label><input type="radio" name="shipping" value="${way.id}:${way.price}" data-price="${way.price}" data-cod="${Number(way.cod)}" required${form.shipping === `${way.id}:${way.price}` || (!form.shipping && !index) ? ' checked' : ''}><span>${escapeHtml(t(way.name))}${way.about ? `<br><small>${escapeHtml(t(way.about))}</small>` : ''}</span></label><b>${way.price ? sum(way.price) : say('bezpłatnie')}</b></div>`).join('');
+  const shipping = [...seen.values()].map(({ way, countries: list }, index) => `<div class="shop-choice" data-countries="${list.join(' ')}"><label><input type="radio" name="shipping" value="${way.id}:${way.price}" data-price="${way.price}" data-cod="${Number(way.cod)}" required${form.shipping === `${way.id}:${way.price}` || (!form.shipping && !index) ? ' checked' : ''}><span>${escapeHtml(t(way.name))}${way.about ? `<br><small>${escapeHtml(t(way.about))}</small>` : ''}${promised(settings, way, lines) ? `<br><small>${say('Dostawa:')} ${escapeHtml(daysText(promised(settings, way, lines)!))}</small>` : ''}</span></label><b>${way.price ? sum(way.price) : say('bezpłatnie')}</b></div>`).join('');
   const payment = everyWay.map((way, index) => `<div class="shop-choice"${way.id === 'cod' ? ' data-only-cod' : ''}><label><input type="radio" name="payment" value="${escapeHtml(way.id)}" data-price="${way.fee}" required${form.payment === way.id || (!form.payment && !index) ? ' checked' : ''}><span>${escapeHtml(way.name)}${way.about ? `<br><small>${escapeHtml(way.about)}</small>` : ''}</span></label>${way.fee ? `<b>${sum(way.fee)}</b>` : ''}</div>`).join('');
   const link = async (name: 'terms_page' | 'privacy_page', label: string): Promise<string> => { const page = await pageOf(settings, name); return page ? `<a href="${escapeHtml(page.path)}" target="_blank">${escapeHtml(label)}</a>` : ''; };
   const terms = await link('terms_page', t('regulamin sklepu'));
@@ -149,13 +152,40 @@ export async function checkoutHtml(settings: Settings): Promise<string> {
     <fieldset><legend>${say('Twoje dane')}</legend><div class="shop-two">${input('email', t('E-mail'), 'type="email" autocomplete="email" required', visit.user?.email)}${input('phone', t('Telefon'), `type="tel" autocomplete="tel"${goods ? ' required' : ''}`)}</div>${input('name', t('Imię i nazwisko'), 'autocomplete="name" required', visit.user?.name)}${country}${address('', true)}
       <label class="shop-agree"><input type="checkbox" name="invoice" value="1" data-shop-open="company"${form.invoice ? ' checked' : ''}><span>${say('Kupuję na firmę')}</span></label><div class="shop-two" id="company">${input('company', t('Nazwa firmy'), 'autocomplete="organization"')}${input('nip', t('NIP'), 'inputmode="numeric"')}</div>
       ${goods ? `<label class="shop-agree"><input type="checkbox" name="other" value="1" data-shop-open="other"${form.other ? ' checked' : ''}><span>${say('Wyślij na inny adres')}</span></label><div id="other" class="shop-checkout">${input('to_name', t('Imię i nazwisko odbiorcy'), 'autocomplete="shipping name"')}${address('to_', false)}</div>` : ''}</fieldset>
-    ${goods ? `<fieldset><legend>${say('Dostawa')}</legend>${shipping}</fieldset>` : ''}
+    ${goods ? `<fieldset><legend>${say('Dostawa')}</legend>${shipping}${[...seen.values()].map(({ way }) => pointField(way, form)).join('')}</fieldset>` : ''}
     <fieldset><legend>${say('Płatność')}</legend>${payment}</fieldset>
     <fieldset><legend>${say('Podsumowanie')}</legend><table class="shop-facts"><thead><tr><th scope="col">${say('Produkt')}</th><th scope="col">${say('Liczba')}</th><th scope="col">${say('Razem')}</th></tr></thead><tbody>${rows}</tbody></table>${discountRow(quote)}
       ${extra}<label>${say('Uwagi do zamówienia')}<textarea name="note" rows="3" maxlength="2000">${value('note')}</textarea></label>
       ${terms ? agree('terms', `${say('Akceptuję')} ${terms}.`) : ''}${digital ? agree('digital', say('Chcę dostać pliki od razu i wiem, że wtedy tracę prawo odstąpienia od umowy.')) : ''}${lines.some((line) => line.fields.shop_adult) ? agree('adult', say('Mam ukończone 18 lat.')) : ''}${privacy ? `<p class="shop-note">${say('Dane przetwarzamy, aby zrealizować zamówienie. Szczegóły:')} ${privacy}.</p>` : ''}
       <p class="shop-sum" aria-live="polite"><span>${say('Do zapłaty')}</span><span data-shop-total>${sum(total + (open?.way.price ?? 0) + (everyWay[0]?.fee ?? 0))}</span></p>
       ${trapHtml('shop')}<input type="hidden" name="seen" value="${total}"><input type="hidden" name="key" value="${newKey()}"><input type="hidden" name="language" value="${language()}"><button>${say('Zamawiam z obowiązkiem zapłaty')}</button></fieldset></form>`;
+}
+
+/** When a parcel sent this way should come, or null when the shop does not say. */
+export function promised(settings: Settings, way: Shipping, lines: FullLine[]): { from: string; to: string } | null {
+  const hour = Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: option('timezone') }));
+  return expected({ today: today(), hour, cutoff: Number(settings.cutoff ?? 12) || 24, packing: Math.max(0, Number(settings.packing_days) || 0), ...way.days, release: lines.map((line) => String(line.fields.shop_release ?? '')).sort().at(-1) ?? '' });
+}
+export function daysText({ from, to }: { from: string; to: string }): string {
+  const say_ = (day: string): string => new Date(`${day}T12:00:00Z`).toLocaleDateString(language(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return from === to ? say_(from) : `${say_(from)} - ${say_(to)}`;
+}
+/** A field for the point, which the script turns into a search. */
+function pointField(way: Shipping, form: Record<string, string>): string {
+  if (!way.point) return '';
+  const name = `point_${way.id}`;
+  const value = form[name] ?? '';
+  if (way.carrier === 'own') return `<div class="shop-point" data-for-way="${way.id}"><label>${say('Punkt odbioru')}<select name="${name}"><option value="">${say('Wybierz')}</option>${ownPoints(way.places).map((point) => `<option value="${point.code}"${point.code === value ? ' selected' : ''}>${escapeHtml([point.name, point.address].filter(Boolean).join(', '))}</option>`).join('')}</select></label></div>`;
+  const words = { carrier: way.carrier, search: t('Kod pocztowy albo miejscowość'), find: t('Szukaj'), map: t('Pokaż na mapie'), none: t('Nic tu nie ma. Wpisz inny kod albo większą miejscowość.'), failed: t('Lista punktów teraz nie odpowiada. Wpisz kod punktu ręcznie.'), chosen: t('Wybrano:') };
+  return `<div class="shop-point" data-for-way="${way.id}" data-shop-point="${attribute(words)}"><label>${way.carrier === 'inpost' ? say('Kod paczkomatu') : say('Kod punktu')}<input name="${name}" value="${escapeHtml(value)}" maxlength="30" autocomplete="off" autocapitalize="characters" placeholder="${way.carrier === 'inpost' ? 'WAW01A' : ''}"></label></div>`;
+}
+/** Parcels of an order with the way to follow each of them. */
+async function parcelsHtml(order: Order): Promise<string> {
+  const parcels = (await parcelsOf(order.id)).filter((one) => !['new', 'unsure', 'cancelled'].includes(one.status));
+  const { point, expected: days, tracking } = order.data;
+  const where = `${point ? `<p>${say('Punkt odbioru')}: <strong>${escapeHtml(point.name)}</strong>${point.address ? `, ${escapeHtml(point.address)}` : ''}</p>` : ''}${days && ['new', 'paid', 'packing', 'sent'].includes(order.status) ? `<p>${say('Dostawa:')} <strong>${escapeHtml(daysText(days))}</strong></p>` : ''}`;
+  if (!parcels.length) return `${where}${tracking ? `<p>${say('Śledzenie przesyłki:')} ${trackingHtml(tracking)}</p>` : ''}`;
+  return `${where}<fieldset><legend>${say('Przesyłki')}</legend><ul>${parcels.map((one) => `<li>${linkOf(one) ? `<a href="${escapeHtml(linkOf(one))}" rel="noopener">${escapeHtml(one.tracking || t('Śledź'))}</a>` : escapeHtml(one.tracking)}: <strong>${escapeHtml(PARCEL_STATUS[one.status])}</strong>${parcels.length > 1 ? `<br><small>${one.data.lines.map((line) => `${escapeHtml(line.name)} × ${line.quantity}`).join(', ')}</small>` : ''}</li>`).join('')}</ul></fieldset>`;
 }
 
 /** Page of an order for its customer. */
@@ -173,7 +203,7 @@ async function orderHtml(order: Order | null, secret: string): Promise<string> {
     ${online ? `<form method="post" action="/pressa/shop/pay"><fieldset><legend>${say('Płatność')}</legend>${failed ? `<p class="shop-message" role="alert">${say('Nie udało się otworzyć strony płatności. Spróbuj ponownie za chwilę.')}</p>` : `<p role="status">${say('Jeszcze nie mamy potwierdzenia płatności. Jeśli właśnie płacisz, odśwież stronę za chwilę.')}</p>`}<input type="hidden" name="order" value="${escapeHtml(secret)}"><p><button>${say('Zapłać {total}', { total: money(order.total, order.currency, language()) })}</button></p><p class="shop-note">${say('Dane karty podajesz na stronie operatora. Sklep ich nie widzi.')}</p></fieldset></form>` : ''}
     ${order.status === 'new' && order.data.paymentText ? `<fieldset><legend>${say('Dane do płatności')}</legend><p>${escapeHtml(order.data.paymentText).replace(/\n/g, '<br>')}</p><p>${say('Tytuł: {number}', { number: order.number })}<br>${say('Kwota: {total}', { total: money(order.total, order.currency, language()) })}</p>${order.expires_at ? `<p class="shop-note">${say('Czekamy na wpłatę do {date}.', { date: new Date(order.expires_at).toLocaleDateString(language(), { dateStyle: 'long' }) })}</p>` : ''}</fieldset>` : ''}
     ${files.length ? `<fieldset><legend>${say('Twoje pliki')}</legend><ul>${files.map((file) => `<li><a href="/pressa/shop/file?order=${encodeURIComponent(secret)}&amp;file=${file.id}">${escapeHtml(file.title || file.name)}</a></li>`).join('')}</ul></fieldset>` : ''}
-    ${order.data.tracking ? `<p>${say('Śledzenie przesyłki:')} ${/^https?:\/\//.test(order.data.tracking) ? `<a href="${escapeHtml(order.data.tracking)}" rel="noopener">${escapeHtml(order.data.tracking)}</a>` : escapeHtml(order.data.tracking)}</p>` : ''}
+    ${await parcelsHtml(order)}
     ${orderTable(order, lines, language())}<div class="shop-two"><p><strong>${say('Adres')}</strong><br>${place(address)}</p>${delivery ? `<p><strong>${say('Dostawa pod adres')}</strong><br>${place(delivery)}</p>` : ''}</div>${await casesHtml(order, secret)}<p class="shop-note">${say('Zapisz ten adres strony. Wysłaliśmy go też na {email}.', { email: order.email })}</p></div>`;
 }
 /** Files people get with digital products. */
