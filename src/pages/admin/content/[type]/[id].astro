@@ -10,6 +10,7 @@ import FieldInput from '@/admin/FieldInput.astro';
 import Fields from '@/admin/Fields.astro';
 import Texts from '@/admin/Texts.astro';
 import Picker from '@/admin/Picker.astro';
+import { lookOf } from '@/admin/look';
 import { denied, fromLocalDate, handle, localDate, takeNotice, type Values } from '@/admin/page';
 import { allows, canCreate, canDelete, canEdit } from '@/core/access';
 import { blockTypes } from '@/core/blocks';
@@ -207,7 +208,7 @@ const machine = isMultilingual() && isReady() && can(user, 'use_ai');
 const visual = type.supports.includes('editor');
 ---
 <!doctype html>
-<html lang={language()} class="admin">
+<html lang={language()} class="admin" {...lookOf(Astro.cookies)}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -278,7 +279,7 @@ const visual = type.supports.includes('editor');
             <div><label class="label" for="password">{t('Hasło do treści')}</label><input id="password" name="password" value={shown.password} placeholder={t('bez hasła')} autocomplete="off" /></div>
             {type.name === 'post' && allows(user, 'others', type!.name) && <label class="toggle"><input type="checkbox" name="sticky" value="1" checked={values ? !!values.sticky : !!post?.sticky} />{t('Przypnij na górze listy')}</label>}
             {type.supports.includes('comments') && <label class="toggle"><input type="checkbox" name="comments_open" value="1" checked={values ? !!values.comments_open : post ? !!post.comments_open : type.name === 'post'} />{t('Pozwól komentować')}</label>}
-            {post && canDelete(user, post) && <button class="plain danger" name="_action" value="trash" data-confirm-text={t('Przenieść do kosza?')} style="justify-self:start">{t('Przenieś do kosza')}</button>}
+            {post && canDelete(user, post) && <button class="plain danger" name="_action" value="trash" data-confirm-text={t('Przenieść do kosza?')}>{t('Przenieś do kosza')}</button>}
           </div></details>
           {checking && <details class="ed-section" open><summary>{t('Przed publikacją')}</summary><div class="before-publishing">{checks.map((item) => <label class="toggle"><input type="checkbox" name="checklist[]" value={markOf(item)} checked={ticked.includes(markOf(item))} /><span>{item.text}{item.required && <small> {t('wymagane')}</small>}</span></label>)}</div></details>}
           {searchFields.length > 0 && <div class="ed-section seo-side"><button type="button" class="plain" data-open-seo>SEO</button><span class="score info" data-score="seo"></span><button type="button" class="plain" data-open-seo tabindex="-1">{t('Czytelność')}</button><span class="score info" data-score="reading"></span></div>}

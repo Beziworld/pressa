@@ -1,0 +1,7 @@
+---
+import { icon } from '@/icons';
+/** An empty place: what belongs here and, in the slot, the next step. */
+interface Props { icon: string; text: string }
+const { icon: name, text } = Astro.props;
+---
+<div class="panel empty"><Fragment set:html={icon(name, 28)} /><p>{text}</p><slot /></div>

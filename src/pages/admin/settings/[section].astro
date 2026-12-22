@@ -2,6 +2,7 @@
 import { contentTypes, PATTERN } from '@/core/types';
 import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
+import { icon } from '@/icons';
 import { denied, handle } from '@/admin/page';
 import { DEFAULT_MODEL, listUsage, PROVIDERS, usedCharacters } from '@/core/ai';
 import { missing, readFields, type Field } from '@/core/fields';
@@ -110,12 +111,27 @@ const { response, notice, values } = await handle(Astro, {
   },
 });
 if (response) return response;
+/** Sections by what people come to change, each with an icon and a sentence about what it is for. */
+const MAP: { title: string; items: Record<string, [icon: string, about: string]> }[] = [
+  { title: t('Witryna'), items: {
+    general: ['settings', t('Nazwa witryny, kontakt i sposób zapisu daty.')], reading: ['post', t('Co widać na stronie głównej i ile wpisów mieści jedna strona.')], permalinks: ['link', t('Jak powstają adresy wpisów, kategorii i tagów.')],
+    languages: ['languages', t('W jakich językach prowadzisz witrynę.')], maintenance: ['construction', t('Zamknij witrynę na czas większych zmian.')],
+  } },
+  { title: t('Treść'), items: { discussion: ['comments', t('Kto może komentować i co trafia do sprawdzenia.')], media: ['image', t('Rozmiary obrazów i wielkość wgrywanych plików.')], trash: ['trash', t('Jak długo usunięte rzeczy czekają w koszu.')] } },
+  { title: t('Działanie'), items: { speed: ['gauge', t('Szybsze otwieranie stron i pomiar u odwiedzających.')], security: ['shield', t('Logowanie do panelu i dziennik zdarzeń.')], mail: ['mail', t('Jak długo przechowujemy wysłane wiadomości.')] } },
+  { title: t('Połączenia'), items: { ai: ['sparkles', t('Usługa, która przygotowuje tłumaczenia i opisy.')], api: ['api', t('Dostęp do treści dla innych aplikacji.')] } },
+];
+const about = MAP.find((group) => key in group.items)?.items[key][1];
 const usage = key === 'ai' ? await listUsage() : [];
 const used = key === 'ai' ? await usedCharacters() : 0;
 const shown = values ? readFields(section.fields, values) : Object.fromEntries(section.fields.map((field) => [field.name, option(field.name as 'site_title')]));
 ---
 <Layout title={t('Ustawienia')} notice={notice}>
-  <nav class="tabs" aria-label={t('Sekcje ustawień')} style="margin-bottom:16px">{Object.entries(sections).map(([name, item]) => <a href={`/admin/settings/${name}`} aria-current={name === key ? 'page' : undefined}>{item.title}</a>)}</nav>
-  <form method="post" class="panel" data-guard><Fields fields={section.fields} values={shown} rows /><div class="form-foot"><button class="primary">{t('Zapisz ustawienia')}</button></div></form>
-  {usage.length > 0 && <section style="margin-top:20px"><div class="filters"><h2>{t('Zużycie')}</h2><span class="muted">{t('W tym miesiącu: {used} znaków', { used: used.toLocaleString(language()) })}</span></div><div class="table-wrap"><table class="list"><thead><tr><th>{t('Treść')}</th><th>{t('Język')}</th><th>{t('Znaki')}</th><th>{t('Tokeny')}</th><th>{t('Kto')}</th><th>{t('Data')}</th></tr></thead><tbody>{usage.map((row) => <tr><td>{row.subject}<br /><small>{row.model}</small></td><td>{LANGUAGES[row.language] ?? row.language}</td><td class="num">{row.characters.toLocaleString(language())}</td><td class="num">{row.input_tokens.toLocaleString(language())} + {row.output_tokens.toLocaleString(language())}</td><td>{row.name}</td><td class="num">{formatDate(row.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>)}</tbody></table></div></section>}
+  <div class="sections">
+    <nav aria-label={t('Sekcje ustawień')}>{MAP.map((group) => <div><b>{group.title}</b>{Object.entries(group.items).map(([name, [symbol]]) => <a href={`/admin/settings/${name}`} aria-current={name === key ? 'page' : undefined}><Fragment set:html={icon(symbol, 17)} />{sections[name].title}</a>)}</div>)}</nav>
+    <div>
+      <form method="post" class="panel" data-guard><h2>{section.title}</h2>{about && <p class="muted">{about}</p>}<Fields fields={section.fields} values={shown} rows /><div class="form-foot"><button class="primary">{t('Zapisz ustawienia')}</button></div></form>
+      {usage.length > 0 && <section><div class="filters"><h2>{t('Zużycie')}</h2><span class="muted">{t('W tym miesiącu: {used} znaków', { used: used.toLocaleString(language()) })}</span></div><div class="table-wrap"><table class="list"><thead><tr><th>{t('Treść')}</th><th>{t('Język')}</th><th>{t('Znaki')}</th><th>{t('Tokeny')}</th><th>{t('Kto')}</th><th>{t('Data')}</th></tr></thead><tbody>{usage.map((row) => <tr><td>{row.subject}<br /><small>{row.model}</small></td><td>{LANGUAGES[row.language] ?? row.language}</td><td class="num">{row.characters.toLocaleString(language())}</td><td class="num">{row.input_tokens.toLocaleString(language())} + {row.output_tokens.toLocaleString(language())}</td><td>{row.name}</td><td class="num">{formatDate(row.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>)}</tbody></table></div></section>}
+    </div>
+  </div>
 </Layout>

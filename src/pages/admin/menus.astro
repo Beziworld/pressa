@@ -43,7 +43,7 @@ const places = option('menu_locations');
 ---
 <Layout title={t('Menu')} notice={notice}>
   <a slot="actions" class="button" href="?new">{t('Nowe menu')}</a>
-  {list.length > 0 && <nav class="tabs" aria-label={t('Menu')} style="margin-bottom:14px">{list.map((menu) => <a href={`?id=${menu.id}`} aria-current={menu.id === current?.id ? 'page' : undefined}>{menu.name} <small>{t('nr {id}', { id: menu.id })}</small></a>)}</nav>}
+  {list.length > 0 && <nav class="tabs" aria-label={t('Menu')}>{list.map((menu) => <a href={`?id=${menu.id}`} aria-current={menu.id === current?.id ? 'page' : undefined}>{menu.name} <small>{t('nr {id}', { id: menu.id })}</small></a>)}</nav>}
   <form method="post" class="stack" data-guard>
     <section class="panel fields">
       <div><label class="label" for="name">{t('Nazwa')}</label><input id="name" name="name" value={current?.name} required /></div>

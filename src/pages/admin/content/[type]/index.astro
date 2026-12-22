@@ -1,6 +1,8 @@
 ---
 import { demandChecklist } from '@/core/checklist';
 import { plansOf } from '@/core/planned';
+import Pager from '@/admin/Pager.astro';
+import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { allows, canCreate, canDelete, canEdit } from '@/core/access';
@@ -9,7 +11,8 @@ import { isMultilingual, LANGUAGES, mainLanguage, siteLanguages, t } from '@/cor
 import { findMedia, mediaUrl } from '@/core/media';
 import { deletePost, findPost, formatDate, permalink, postTerms, queryPosts, restorePost, savePost, STATUS, translations, trashPost, type Post, type Status } from '@/core/posts';
 import { postActions } from '@/core/plugins';
-import { contentType } from '@/core/types';
+import { contentType, PATTERN } from '@/core/types';
+import { icon } from '@/icons';
 import '@/admin/seo.css';
 import { scoresOf } from '@/core/seo';
 import { gradeOf } from '@/core/seo/analysis';
@@ -68,11 +71,11 @@ const GRADE = { good: t('Dobrze'), ok: t('Do poprawy'), bad: t('Słabo'), info: 
 const link = (values: Record<string, string | number>) => `?${new URLSearchParams(Object.entries({ status, q: search, language: code, ...values }).filter(([, value]) => value !== '').map(([key, value]) => [key, String(value)]))}`;
 ---
 <Layout title={type.label} notice={notice}>
-  <a slot="actions" class="button primary" href={`/admin/content/${type.name}/new`}>{t('Dodaj: {singular}', { singular: type.singular.toLowerCase() })}</a>
+  <a slot="actions" class="button primary" href={`/admin/content/${type.name}/new`}><Fragment set:html={icon('plus', 16)} />{t('Dodaj: {singular}', { singular: type.singular.toLowerCase() })}</a>
   <div class="filters">
     <nav class="tabs" aria-label={t('Status')}>
       <a href={link({ status: '', page: '' })} aria-current={!status ? 'page' : undefined}>{t('Wszystkie')}</a>
-      {(Object.keys(STATUS) as Status[]).filter((item) => tallies.some((row) => row.status === item)).map((item) => <a href={link({ status: item, page: '' })} aria-current={status === item ? 'page' : undefined}>{STATUS[item]} ({tallies.find((row) => row.status === item)!.total})</a>)}
+      {(Object.keys(STATUS) as Status[]).filter((item) => tallies.some((row) => row.status === item)).map((item) => <a href={link({ status: item, page: '' })} aria-current={status === item ? 'page' : undefined}>{STATUS[item]}<span class="count">{tallies.find((row) => row.status === item)!.total}</span></a>)}
     </nav>
     <form class="inline"><input type="hidden" name="status" value={status} />{isMultilingual() && <select name="language" aria-label={t('Język')}><option value="">{t('Wszystkie języki')}</option>{siteLanguages().map((item) => <option value={item} selected={item === code}>{LANGUAGES[item]}</option>)}</select>}<input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Szukaj')}</button></form>
   </div>
@@ -85,7 +88,7 @@ const link = (values: Record<string, string | number>) => `?${new URLSearchParam
             {rows.map(({ post, author, url, image, terms, versions }) => (
               <tr>
                 <td class="check"><input type="checkbox" name="ids[]" value={post.id} aria-label={t('Zaznacz: {title}', { title: post.title })} /></td>
-                <td><div class="title-cell">{type.supports.includes('thumbnail') && (image ? <img src={mediaUrl(image, 'thumbnail')} alt="" loading="lazy" /> : <span class="no-thumb"></span>)}<div>
+                <td><div class="title-cell">{type.supports.includes('thumbnail') && (image ? <img src={mediaUrl(image, 'thumbnail')} alt="" loading="lazy" /> : <span class="no-thumb" set:html={icon('image', 16)} />)}<div>
                   {canEdit(user, post) ? <a href={`/admin/content/${type.name}/${post.id}`}>{post.title || t('(bez tytułu)')}</a> : <strong>{post.title}</strong>}
                   <div class="actions">{post.sticky ? <small>{t('Przypięty')}</small> : null}{plans.has(post.id) && <small class:list={{ danger: !!plans.get(post.id)!.error }}>{plans.get(post.id)!.error ? t('Zaplanowane zmiany nie weszły') : t('Zmiany {date}', { date: formatDate(plans.get(post.id)!.due_at, { dateStyle: 'medium', timeStyle: 'short' }) })}</small>}{post.status === 'publish' && <small><a href={url}>{t('Zobacz')}</a></small>}{canEdit(user, post) && post.status !== 'trash' && postActions().map(([key, action]) => <button class="row-action" name="row" value={`${key}:${post.id}`} aria-label={`${t(action.label)}: ${post.title}`}>{t(action.label)}</button>)}</div>
                 </div></div></td>
@@ -100,14 +103,14 @@ const link = (values: Record<string, string | number>) => `?${new URLSearchParam
           </tbody>
         </table>
       </div>
-      <div class="form-foot">
-        <select name="operation" aria-label={t('Operacja na zaznaczonych')} style="width:auto">
+      <div class="form-foot bulk-bar">
+        <select name="operation" aria-label={t('Operacja na zaznaczonych')}>
           <option value="">{t('Z zaznaczonymi')}</option>
           {status === 'trash' ? <><option value="restore">{t('Przywróć')}</option><option value="delete">{t('Usuń na stałe')}</option></> : <><option value="publish">{t('Opublikuj')}</option><option value="draft">{t('Zmień w szkic')}</option><option value="trash">{t('Przenieś do kosza')}</option></>}
         </select>
         <button name="_action" value="bulk">{t('Wykonaj')}</button>
       </div>
     </form>
-  ) : <div class="panel empty">{search || status ? t('Nic nie pasuje do tych filtrów.') : t('Nie ma tu jeszcze żadnych treści.')}<br />{!search && !status && <a class="button" href={`/admin/content/${type.name}/new`}>{t('Dodaj pierwszą')}</a>}</div>}
-  {result.pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link({ page: page - 1 })}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages: result.pages })}</span>{page < result.pages && <a href={link({ page: page + 1 })}>{t('Następna')}</a>}</nav>}
+  ) : <Empty icon={search || status ? 'search' : type.name === 'page' ? 'page' : type.name === PATTERN ? 'blocks' : 'post'} text={search || status ? t('Nic nie pasuje do tych filtrów.') : t('Nie ma tu jeszcze żadnych treści.')}>{search || status ? <a class="button" href="?">{t('Wyczyść filtry')}</a> : <a class="button" href={`/admin/content/${type.name}/new`}>{t('Dodaj pierwszą')}</a>}</Empty>}
+  <Pager page={page} pages={result.pages} link={(to) => link({ page: to })} />
 </Layout>

@@ -23,8 +23,7 @@ const time = (value: string | null) => formatDate(value, { dateStyle: 'medium', 
 const LABEL = { '': t('Jeszcze nie było'), running: t('Trwa'), ok: t('Wykonane'), failed: t('Błąd') };
 const rows = tasks().map((task) => ({ task, state: states.get(task.name), paused: isPaused(task.name) }));
 ---
-<Layout title={t('Zadania')} notice={notice}>
-  <p class="muted" style="margin-bottom:14px">{t('Zadania witryny opisuje plik {file}, a zadania wtyczek dochodzą same. Uruchomienie pominięte, gdy serwer nie działał, wykona się raz po jego starcie.', { file: 'schedule.ts' })}</p>
+<Layout title={t('Zadania')} notice={notice} intro={t('Zadania witryny opisuje plik {file}, a zadania wtyczek dochodzą same. Uruchomienie pominięte, gdy serwer nie działał, wykona się raz po jego starcie.', { file: 'schedule.ts' })}>
   <div class="table-wrap"><table class="list"><thead><tr><th>{t('Zadanie')}</th><th>{t('Harmonogram')}</th><th>{t('Ostatnio')}</th><th>{t('Wynik')}</th><th>{t('Następne')}</th><th></th></tr></thead><tbody>
     {rows.map(({ task, state, paused }) => (
       <tr>

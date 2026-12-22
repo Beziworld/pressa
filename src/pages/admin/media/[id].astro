@@ -35,8 +35,8 @@ const folders = await folderTree();
 <Layout title={media.title || media.name} notice={notice}>
   <div class="two">
     <section class="panel">
-      {media.mime.startsWith('image/') ? <img src={mediaUrl(media, 'large')} alt={media.alt} style="max-width:100%;height:auto;border-radius:6px" /> : media.mime.startsWith('video/') ? <video src={mediaUrl(media)} controls style="max-width:100%"></video> : media.mime.startsWith('audio/') ? <audio src={mediaUrl(media)} controls></audio> : <a class="button" href={mediaUrl(media)}>{t('Pobierz plik')}</a>}
-      <ul class="plain-list" style="margin-top:16px">
+      {media.mime.startsWith('image/') ? <img src={mediaUrl(media, 'large')} alt={media.alt} class="whole" /> : media.mime.startsWith('video/') ? <video src={mediaUrl(media)} controls class="whole"></video> : media.mime.startsWith('audio/') ? <audio src={mediaUrl(media)} controls></audio> : <a class="button" href={mediaUrl(media)}>{t('Pobierz plik')}</a>}
+      <ul class="plain-list">
         <li><span>{t('Typ')}</span><span>{media.mime}</span></li>
         <li><span>{t('Rozmiar')}</span><span>{t('{value} KB', { value: (media.bytes / 1024).toLocaleString('pl-PL', { maximumFractionDigits: 0 }) })}{media.width && `, ${media.width} × ${media.height} px`}</span></li>
         <li><span>{t('Dodano')}</span><span>{formatDate(media.created_at)}</span></li>

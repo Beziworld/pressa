@@ -76,7 +76,7 @@ const waiting = await findChallenge(Astro.cookies.get(PENDING)?.value);
     <div class="fields">
       <div class="field"><label class="label" for="login">{t('Login lub e-mail')}</label><input id="login" name="login" autocomplete="username" value={values?.login} required autofocus /></div>
       <div class="field"><label class="label" for="password">{t('Hasło')}</label><input id="password" type="password" name="password" autocomplete="current-password" required /></div>
-      <label class="toggle"><input type="checkbox" name="remember" value="1" />{t('Zapamiętaj mnie na 30 dni')}</label>
+      <label class="toggle tick"><input type="checkbox" name="remember" value="1" />{t('Zapamiętaj mnie na 30 dni')}</label>
     </div>
     <div class="form-foot"><button class="primary" name="_action" value="login">{t('Zaloguj się')}</button><a href="/admin/reset">{t('Nie pamiętam hasła')}</a></div>
   </form>

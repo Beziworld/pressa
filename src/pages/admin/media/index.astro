@@ -1,5 +1,7 @@
 ---
 import { t } from '@/core/i18n';
+import Pager from '@/admin/Pager.astro';
+import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle, requireCap } from '@/admin/page';
 import { count } from '@/core/db';
@@ -59,17 +61,17 @@ const indent = (depth: number, name: string) => `${'\u00a0\u00a0'.repeat(depth)}
     <aside>
       <nav aria-label={t('Foldery')}><ul class="folders" data-folders={manages || undefined}>
         {places.map((item) => <li><a href={link({ folder: item.key, page: '' })} aria-current={place === item.key ? 'page' : undefined} data-drop={item.key === 'none' ? '' : undefined}><Fragment set:html={icon(item.icon, 17)} /><span>{item.label}</span><small>{item.files}</small></a></li>)}
-        {folders.map((item) => <li><a href={link({ folder: String(item.id), page: '' })} aria-current={folder?.id === item.id ? 'page' : undefined} style={`padding-left:${10 + item.depth * 16}px`} data-drop={item.id} data-folder={manages ? item.id : undefined} draggable={manages ? 'true' : undefined}><Fragment set:html={icon('folder', 17)} /><span>{item.name}</span><small>{item.files}</small></a></li>)}
+        {folders.map((item) => <li><a href={link({ folder: String(item.id), page: '' })} aria-current={folder?.id === item.id ? 'page' : undefined} style={`--depth:${item.depth}`} data-drop={item.id} data-folder={manages ? item.id : undefined} draggable={manages ? 'true' : undefined}><Fragment set:html={icon('folder', 17)} /><span>{item.name}</span><small>{item.files}</small></a></li>)}
         {(trashed > 0 || trash) && <li><a href={link({ folder: 'trash', page: '' })} aria-current={trash ? 'page' : undefined}><Fragment set:html={icon('trash', 17)} /><span>{t('Kosz')}</span><small>{trashed}</small></a></li>}
       </ul></nav>
       {manages && !trash && <form method="post" class="inline folder-new"><input name="name" maxlength="120" required placeholder={folder ? t('Nowy podfolder') : t('Nowy folder')} aria-label={folder ? t('Nowy podfolder') : t('Nowy folder')} /><button class="icon-only" name="_action" value="folder-add" aria-label={t('Utwórz folder')} set:html={icon('folder-plus')} /></form>}
       {manages && folder && <details><summary>{t('Ustawienia folderu')}</summary><form method="post" class="fields"><div><label class="label" for="folder-name">{t('Nazwa')}</label><input id="folder-name" name="name" value={folder.name} maxlength="120" required /></div><div><label class="label" for="folder-parent">{t('W folderze')}</label><select id="folder-parent" name="parent"><option value="">{t('Na najwyższym poziomie')}</option>{folders.filter((item) => item.id !== folder.id).map((item) => <option value={item.id} selected={item.id === folder.parent_id}>{indent(item.depth, item.name)}</option>)}</select></div><div class="inline"><button name="_action" value="folder-save">{t('Zapisz')}</button><button class="plain danger" name="_action" value="folder-delete" data-confirm-text={t('Usunąć folder? Pliki zostaną, poziom wyżej.')}>{t('Usuń folder')}</button></div></form></details>}
     </aside>
     <div>
-      {!trash && <form method="post" enctype="multipart/form-data" class="panel inline" style="margin-bottom:16px">
+      {!trash && <form method="post" enctype="multipart/form-data" class="uploader">
         <input type="file" name="files[]" multiple required aria-label={t('Pliki do dodania')} /><button class="primary" name="_action" value="upload">{t('Dodaj pliki')}</button>
       </form>}
-      {trash && <p class="muted" style="margin-bottom:14px">{option('trash_days') > 0 ? t('Pliki znikają z kosza po {days} dniach. Do tego czasu działają w treściach, w których są użyte.', { days: option('trash_days') }) : t('Pliki w koszu działają w treściach, w których są użyte, dopóki nie usuniesz ich na stałe.')}</p>}
+      {trash && <p class="muted">{option('trash_days') > 0 ? t('Pliki znikają z kosza po {days} dniach. Do tego czasu działają w treściach, w których są użyte.', { days: option('trash_days') }) : t('Pliki w koszu działają w treściach, w których są użyte, dopóki nie usuniesz ich na stałe.')}</p>}
       <div class="filters">
         <nav class="tabs" aria-label={t('Rodzaj')}>{kinds.map(([value, label]) => <a href={link({ kind: value, page: '' })} aria-current={kind === value ? 'page' : undefined}>{label}</a>)}</nav>
         <form class="inline"><input type="hidden" name="folder" value={place} /><input type="hidden" name="kind" value={kind} /><input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Szukaj')}</button></form>
@@ -77,13 +79,13 @@ const indent = (depth: number, name: string) => `${'\u00a0\u00a0'.repeat(depth)}
       {result.items.length ? (
         <form method="post" id="files">
           <div class="media-grid" data-library>{result.items.map((item) => <div class="tile"><input type="checkbox" name="ids[]" value={item.id} aria-label={t('Zaznacz: {title}', { title: item.title || item.name })} /><a href={`/admin/media/${item.id}`} draggable="true" data-media={item.id}>{item.mime.startsWith('image/') ? <img src={mediaUrl(item, 'thumbnail')} alt={item.alt} loading="lazy" draggable="false" /> : <div class="file">{item.name.split('.').pop()}</div>}<span>{item.title || item.name}</span></a></div>)}</div>
-          <div class="form-foot"><label class="toggle"><input type="checkbox" data-check-all />{t('Zaznacz wszystkie')}</label>
+          <div class="form-foot bulk-bar"><label class="toggle tick"><input type="checkbox" data-check-all />{t('Zaznacz wszystkie')}</label>
             {trash ? <><button name="_action" value="restore">{t('Przywróć')}</button><button class="plain danger" name="_action" value="delete" data-confirm-text={t('Usunąć zaznaczone pliki na stałe? Znikną też z treści, w których są użyte.')}>{t('Usuń na stałe')}</button></>
-              : <>{folders.length > 0 && <><select name="target" aria-label={t('Folder docelowy')} style="width:auto"><option value="">{t('Poza folderami')}</option>{folders.map((item) => <option value={item.id}>{indent(item.depth, item.name)}</option>)}</select><button name="_action" value="move">{t('Przenieś zaznaczone')}</button></>}<button class="plain danger" name="_action" value="trash">{t('Do kosza')}</button></>}
+              : <>{folders.length > 0 && <><select name="target" aria-label={t('Folder docelowy')}><option value="">{t('Poza folderami')}</option>{folders.map((item) => <option value={item.id}>{indent(item.depth, item.name)}</option>)}</select><button name="_action" value="move">{t('Przenieś zaznaczone')}</button></>}<button class="plain danger" name="_action" value="trash">{t('Do kosza')}</button></>}
           </div>
         </form>
-      ) : <div class="panel empty">{search || kind ? t('Nic nie pasuje do filtrów.') : trash ? t('Kosz jest pusty.') : folder ? t('Folder jest pusty. Dodaj pliki albo przeciągnij je tu z biblioteki.') : t('Biblioteka jest pusta. Dodaj pierwszy plik.')}</div>}
-      {result.pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link({ page: String(page - 1) })}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages: result.pages })}</span>{page < result.pages && <a href={link({ page: String(page + 1) })}>{t('Następna')}</a>}</nav>}
+      ) : <Empty icon="gallery" text={search || kind ? t('Nic nie pasuje do filtrów.') : trash ? t('Kosz jest pusty.') : folder ? t('Folder jest pusty. Dodaj pliki albo przeciągnij je tu z biblioteki.') : t('Biblioteka jest pusta. Dodaj pierwszy plik.')} />}
+      <Pager page={page} pages={result.pages} link={(to) => link({ page: String(to) })} />
     </div>
   </div>
 </Layout>

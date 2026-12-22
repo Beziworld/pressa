@@ -15,7 +15,7 @@ const own = screens().filter((screen) => screen.plugin === plugin.slug);
 <Layout title={t('Ustawienia: {name}', { name: plugin.name })} notice={notice}>
   <Fragment slot="actions">{own.map((screen) => <a class="button" href={`/admin/x/${plugin.slug}/${screen.slug}`}>{t(screen.label)}</a>)}</Fragment>
   <form method="post" class="stack" data-guard>
-    {plugin.settings.map((section) => <section class="panel"><h2>{t(section.title)}</h2>{section.help && <p class="muted" style="margin-bottom:16px">{t(section.help)}</p>}<Fields fields={section.fields} values={pluginSettings(plugin.slug)} rows /></section>)}
+    {plugin.settings.map((section) => <section class="panel"><h2>{t(section.title)}</h2>{section.help && <p class="muted">{t(section.help)}</p>}<Fields fields={section.fields} values={pluginSettings(plugin.slug)} rows /></section>)}
     <div class="form-foot"><button class="primary">{t('Zapisz ustawienia')}</button></div>
   </form>
 </Layout>
