@@ -25,7 +25,7 @@ import { addParcelScreen } from './admin-parcels';
 import { changeCart, MOST, openCart, pruneCarts, putInto } from './cart';
 import { offerOf, originOf, syncProduct, trackPrices, TYPE, type Item } from './catalog';
 import { isNip, toCents } from './money';
-import { CodeGone, announceOrder, announceStatus, boxOf, findOrder, linesOf, orderByToken, orderUrl, paymentsFor, placeOrder, recentOrders, shipped, shippingsFor, SoldOut, type Address, type Order, type OrderData, type Payment } from './orders';
+import { CodeGone, announceOrder, announceStatus, boxOf, findOrder, linesOf, orderByToken, orderUrl, paymentsFor, placeOrder, recentOrders, shipped, shippingsFor, shippingRate, SoldOut, type Address, type Order, type OrderData, type Payment } from './orders';
 import { draftCase, sendCase, WANTS, watchCases, type CaseKind } from './cases';
 import { cleanCode, quoteCart } from './discounts';
 import { gatewayOf } from './gateways';
@@ -36,6 +36,8 @@ import { addReview, askForReviews, orderOfKey, readPhoto, reviewsOn } from './re
 import { lineKey, pruneCustomFiles, questionsOf, readAnswers, readCustomFile, type Answer } from './custom';
 import { settlePoints } from './loyalty';
 import { deliverVouchers, dropVouchers, findVoucher, usable } from './vouchers';
+import { expireLots, soonExpired } from './lots';
+import { amountUnder, linesUnder, RATES_NOW, rateUnder, taxingOf } from './taxes';
 import { tellWatchers, watchItem } from './wishes';
 import { findParcel, followParcels, labelOf, pruneLabels } from './parcels';
 import { findPoint, refreshPoints, searchPoints } from './points';
@@ -49,7 +51,7 @@ const ON = (name: string): { field: string; is: string[] } => ({ field: `${name}
 const RATE = labels({ 23: '23%', 8: '8%', 5: '5%', 0: '0%', zw: 'Zwolniony z VAT' });
 
 export default {
-  slug: 'shop', name: 'Sklep', version: '1.8.0', author: 'Beziworld Custom Development',
+  slug: 'shop', name: 'Sklep', version: '1.9.0', author: 'Beziworld Custom Development',
   description: 'Produkty z wariantami i stanami, koszyk, kasa na jednej stronie i zamówienia. Ostatniej sztuki nikt nie kupi dwa razy.',
   needs: { mail: true, schedule: true, network: ['api.stripe.com', 'secure.payu.com', 'secure.snd.payu.com', 'secure.przelewy24.pl', 'sandbox.przelewy24.pl', 'api.ksef.mf.gov.pl', 'api-demo.ksef.mf.gov.pl', 'api-test.ksef.mf.gov.pl', 'api-shipx-pl.easypack24.net', 'sandbox-api-shipx-pl.easypack24.net', 'dpdservices.dpd.com.pl', 'dpdservicesdemo.dpd.com.pl', 'dhl24.com.pl', 'sandbox.dhl24.com.pl', 'api.orlenpaczka.pl', 'api-test.orlenpaczka.pl', 'e-nadawca.api.poczta-polska.pl', 'int-e-nadawca.api.poczta-polska.pl', 'wl-api.mf.gov.pl', 'ec.europa.eu'] },
   settings: [
@@ -70,6 +72,9 @@ export default {
         { name: 'parcel', label: 'Rozmiar automatu', type: 'select', default: 'S', options: { S: 'S', M: 'M', L: 'L' }, help: 'Od tego zaczniesz przy nadawaniu.', when: { field: 'kind', is: ['point'] } }, { name: 'days_from', label: 'Dostawa od (dni robocze)', type: 'number', min: 0, max: 60 }, { name: 'days_to', label: 'Dostawa do (dni robocze)', type: 'number', min: 0, max: 60, help: 'Klient zobaczy dzień dostawy. Puste: nie pokazujemy.' },
         { name: 'countries', label: 'Tylko do krajów', type: 'text', placeholder: 'PL', help: 'Puste: do wszystkich.' }, { name: 'about', label: 'Opis', type: 'text', placeholder: '1-2 dni robocze' }, { name: 'cod', label: 'Można zapłacić przy odbiorze', type: 'toggle' },
       ] },
+    ] },
+    { title: 'Magazyny', help: 'Potrzebne, gdy towar leży w kilku miejscach. Sztuki rozłożysz na ekranie Magazyn, przy produkcie. Najpierw sprzedajemy to, co ma najbliższą datę ważności, potem według kolejności miejsc.', fields: [
+      { name: 'depots', label: 'Miejsca', type: 'repeater', button: 'Dodaj miejsce', fields: [{ name: 'name', label: 'Nazwa', type: 'text', required: true, placeholder: 'Magazyn główny' }] }, { name: 'expiry_days', label: 'Ostrzegaj przed końcem ważności (dni)', type: 'number', default: 30, min: 0, max: 365 },
     ] },
     { title: 'Nadawanie paczek', help: 'Połącz przewoźników, z którymi masz umowę. Etykietę wydrukujesz z zamówienia, a stan przesyłki sprawdzimy sami. Zacznij od środowiska testowego.', fields: [
       { name: 'cutoff', label: 'Zamówienia do godziny wysyłamy tego samego dnia', type: 'number', default: 12, min: 0, max: 24 }, { name: 'packing_days', label: 'Dni robocze na przygotowanie', type: 'number', default: 0, min: 0, max: 60 },
@@ -129,6 +134,7 @@ export default {
       { name: 'invoices', label: 'Wystawiaj automatycznie', type: 'select', default: 'off', options: { off: 'Nie, wystawię ręcznie', companies: 'Faktury dla firm', receipts: 'Faktury dla firm, innym potwierdzenie sprzedaży', all: 'Faktury dla wszystkich' } },
       { name: 'invoice_when', label: 'Kiedy', type: 'select', default: 'sent', options: { sent: 'Po wysłaniu zamówienia', paid: 'Po zapłacie' }, when: { field: 'invoices', is: ['companies', 'receipts', 'all'] } },
       { name: 'seller_name', label: 'Nazwa sprzedawcy', type: 'text' }, { name: 'seller_nip', label: 'NIP sprzedawcy', type: 'text' }, { name: 'seller_street', label: 'Ulica i numer', type: 'text' }, { name: 'seller_city', label: 'Kod pocztowy i miejscowość', type: 'text', placeholder: '00-001 Warszawa' },
+      { name: 'oss', label: 'Jestem w procedurze OSS', type: 'toggle', help: 'Klienci prywatni z innych krajów Unii zapłacą VAT według stawki swojego kraju. Cena brutto się nie zmieni.' }, { name: 'oss_rates', label: 'Stawki VAT w krajach Unii', type: 'textarea', default: RATES_NOW, help: 'Kraj = stawka podstawowa. Trzy liczby po średniku zastąpią nasze 23, 8 i 5%. Stawki się zmieniają, więc sprawdź je z księgowością przed włączeniem.', when: { field: 'oss', is: ['1'] } }, { name: 'wdt', label: 'Sprzedaję firmom w Unii bez VAT (WDT)', type: 'toggle', help: 'Tylko gdy masz numer VAT-UE. Numer kupującego sprawdzamy w VIES przy każdym zamówieniu, a bez potwierdzenia doliczamy VAT.' },
       { name: 'seller_exempt', label: 'Sklep zwolniony z VAT', type: 'toggle', help: 'Wszystkie pozycje, także dostawa, będą bez VAT.' }, { name: 'exemption', label: 'Podstawa zwolnienia z VAT', type: 'text', placeholder: 'art. 113 ust. 1 i 9 ustawy o VAT', help: 'Potrzebna, gdy sprzedajesz coś ze stawką „zwolniony”.' },
       { name: 'number_invoice', label: 'Wzór numeru faktury', type: 'text', placeholder: 'FV/{nr}/{rok}', help: 'Musi zawierać {nr} i {rok}. Z {miesiac} numery zaczynają się co miesiąc od nowa.' }, { name: 'number_correction', label: 'Wzór numeru korekty', type: 'text', placeholder: 'KOR/{nr}/{rok}' }, { name: 'number_receipt', label: 'Wzór numeru potwierdzenia', type: 'text', placeholder: 'PS/{nr}/{rok}' },
       { name: 'invoice_note', label: 'Uwagi na dokumentach', type: 'textarea' },
@@ -377,6 +383,10 @@ export default {
           point = { carrier: found.carrier, code: found.code, name: found.name, address: found.address };
         }
         const days = shipping && promised(settings(), shipping, lines);
+        const vat = read('invoice') ? read('nip', 20) : '';
+        const taxing = await taxingOf(settings(), country, vat);
+        const taxed = linesUnder(taxing, lines, settings());
+        const way = shipping && { ...shipping, price: amountUnder(taxing, shipping.price, shippingRate()) };
         const payment = (await paymentsFor(settings(), shipping, toCents)).find((way) => way.id === read('payment'));
         if (!payment) return fail(t('Wybierz sposób płatności, który pasuje do dostawy.'));
         const client = currentClient();
@@ -400,8 +410,8 @@ export default {
 
         try {
           const { order, token: secret, fresh } = await placeOrder({
-            key: read('key'), email: read('email').toLowerCase(), userId: user?.id ?? null, visitor, lines, shipping, payment, currency: 'PLN', code: quote.code, limit: quote.limit, voucher: quote.voucher, points: quote.pointsUsed, firmId: client?.firm.id ?? null, held, offerId: quote.offer || undefined,
-            data: { address: home, ...(other ? { delivery: other } : {}), ...(point ? { point } : {}), ...(days ? { expected: days } : {}), phone: read('phone', 40), company: company ? read('company') : '', nip: company ? read('nip', 20).replace(/[\s-]/g, '') : '', note: read('note', 2000), language: code, shippingName: shipping ? t(shipping.name) : '', paymentName: payment.name, paymentText: total || shipping?.price ? payment.text : '', promos: [...quote.names.map((name) => t(name)), ...(quote.pointsUsed ? [t('punkty: {count}', { count: quote.pointsUsed })] : [])], extra: own.filter((field) => field.value).map((field) => ({ label: field.label, value: field.value })), consents },
+            key: read('key'), email: read('email').toLowerCase(), userId: user?.id ?? null, visitor, lines: taxed, shipping: way, payment, currency: 'PLN', code: quote.code, limit: quote.limit, voucher: quote.voucher, points: quote.pointsUsed, firmId: client?.firm.id ?? null, held, offerId: quote.offer || undefined,
+            data: { address: home, ...(other ? { delivery: other } : {}), ...(point ? { point } : {}), ...(days ? { expected: days } : {}), ...(taxing.kind === 'home' ? {} : { taxing, shippingRate: rateUnder(taxing, shippingRate(), settings()) }), phone: read('phone', 40), company: company ? read('company') : '', nip: company ? read('nip', 20).replace(/[\s-]/g, '') : '', note: read('note', 2000), language: code, shippingName: shipping ? t(shipping.name) : '', paymentName: payment.name, paymentText: total || shipping?.price ? payment.text : '', promos: [...quote.names.map((name) => t(name)), ...(quote.pointsUsed ? [t('punkty: {count}', { count: quote.pointsUsed })] : [])], extra: own.filter((field) => field.value).map((field) => ({ label: field.label, value: field.value })), consents },
           });
           const cookies = await changeCart(request, user, ({ wishes, compare, points }) => ({ lines: [], wishes, compare, points }));
           const target = orderPath(page, secret);
@@ -578,6 +588,14 @@ export default {
     addFirmRoutes(api, { go, backTo, page: async (name) => (await pageOf(settings(), name))?.path ?? '/' });
     api.addAction('shop:order' as `${string}:${string}`, async (order: Order) => { if (order.status === 'held') await askConsent(order); });
     api.schedule('debts', 'Przypomnienia o terminie płatności firm', remindDebts).dailyAt('09:00');
+    api.schedule('lots', 'Zdejmowanie przeterminowanych partii', expireLots).dailyAt('00:20');
+    api.schedule('expiry', 'Ostrzeżenia o kończącej się ważności', async () => {
+      const days = Number(settings().expiry_days ?? 30);
+      const lots = days ? await soonExpired(days) : [];
+      const to = settings().notify || option('admin_email');
+      if (lots.length && to) await withLanguage(mainLanguage(), true, () => sendMail({ to, subject: t('Kończy się ważność partii: {count}', { count: lots.length }), html: `<ul>${lots.map((lot) => `<li>${escapeHtml([lot.title, lot.name].filter(Boolean).join(', '))}: ${escapeHtml([lot.batch, lot.place].filter(Boolean).join(', '))}, ${lot.quantity}, ${lot.expires_on}</li>`).join('')}</ul>` })).catch((error) => console.error('[shop]', error.message));
+      return lots.length;
+    }).weeklyOn(1, '08:00');
     api.schedule('custom', 'Usuwanie plików z porzuconych koszyków', pruneCustomFiles).dailyAt('04:50');
     api.schedule('watch', 'Powiadomienia o powrocie produktów', tellWatchers).everyMinutes(5);
     api.schedule('reviews', 'Prośby o opinie po doręczeniu', async () => { for (const kind of ['watch', 'review', 'voucher', 'lookup']) await api.records.prune(kind, new Date(Date.now() - 864e5).toISOString()); return askForReviews(); }).dailyAt('10:15');

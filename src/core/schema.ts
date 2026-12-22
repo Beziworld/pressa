@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers'];
+export const TABLES = ['options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -283,6 +283,12 @@ export function schema(dialect: Dialect): Step[][] {
       table('shop_offers', [`id ${id}`, `email ${key} NOT NULL`, `user_id ${ref} NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `data ${long} NOT NULL`, `valid_to ${date} NOT NULL`, `created_at ${date} NOT NULL`, foreign('user_id', 'users', 'SET NULL')]),
       `ALTER TABLE {shop_orders} ADD COLUMN firm_id ${ref} NULL`,
       index('shop_orders_firm', 'shop_orders', 'firm_id'),
+    ],
+    [
+      // Pieces by place and batch. `expired` marks a lot already taken off the pieces for sale.
+      table('shop_lots', [`id ${id}`, `item_id ${ref} NOT NULL`, `place ${mysql ? 'VARCHAR(100)' : 'TEXT'} NOT NULL`, `batch ${mysql ? 'VARCHAR(60)' : 'TEXT'} NOT NULL`, `expires_on ${date} NOT NULL`, `quantity ${ref} NOT NULL`, `expired ${ref} NOT NULL DEFAULT 0`, foreign('item_id', 'shop_items', 'CASCADE')]),
+      index('shop_lots_item', 'shop_lots', 'item_id'),
+      `ALTER TABLE {shop_moves} ADD COLUMN lot_id ${ref} NULL`,
     ],
   ];
 }

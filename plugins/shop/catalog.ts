@@ -10,7 +10,7 @@ import { toCents } from './money';
 
 export const TYPE = 'product';
 /** Why the number of pieces has changed, by the words kept with the change; anything else was typed by a person. */
-export const REASONS: Record<string, string> = labels({ sale: 'Sprzedaż', back: 'Anulowane zamówienie', hand: 'Zmiana ręczna', returned: 'Zwrot od klienta' });
+export const REASONS: Record<string, string> = labels({ sale: 'Sprzedaż', back: 'Anulowane zamówienie', hand: 'Zmiana ręczna', returned: 'Zwrot od klienta', delivery: 'Dostawa', expired: 'Minęła data ważności' });
 /** One thing that can be put into a basket: a product, or one of its variants. */
 export interface Item {
   id: number; post_id: number; code: string; name: string; sku: string; ean: string; price: number; sale_price: number | null; sale_from: string; sale_to: string;

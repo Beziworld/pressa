@@ -4,6 +4,7 @@ import { t, withLanguage } from '@/core/i18n';
 import { fa3Sums } from './fa3';
 import { INVOICE_KIND, verifyUrl, type Buyer, type Invoice, type InvoiceLine } from './invoices';
 import { money } from './money';
+import { rateLabel } from './taxes';
 
 const [LEFT, RIGHT, BOTTOM] = [42, 553, 780];
 const INK = '#14182a';
@@ -48,7 +49,7 @@ async function draw(invoice: Invoice, parent: Invoice | null, regular: Buffer, b
       doc.font('regular').fontSize(9.5);
       const tall = doc.heightOfString(one.name, { width: COLUMNS[1][1] });
       if (y + tall + 8 > BOTTOM) { doc.addPage(); y = 44; head(); }
-      [String(index + 1), one.name, String(one.quantity), cash(one.price), one.discount ? cash(one.discount) : '', one.rate === 'zw' ? t('zw.') : `${one.rate}%`, cash(one.total)].forEach((text, column) => write(text, COLUMNS[column][0], y, { width: COLUMNS[column][1], align: column > 1 ? 'right' : 'left' }));
+      [String(index + 1), one.name, String(one.quantity), cash(one.price), one.discount ? cash(one.discount) : '', rateLabel(one.rate), cash(one.total)].forEach((text, column) => write(text, COLUMNS[column][0], y, { width: COLUMNS[column][1], align: column > 1 ? 'right' : 'left' }));
       y += tall + 5; line(y); y += 5;
     });
     y += 10;
@@ -60,13 +61,13 @@ async function draw(invoice: Invoice, parent: Invoice | null, regular: Buffer, b
     room(40 + sums.length * 16);
     const row = (cells: string[], look = {}): void => { let tall = 0; cells.forEach((text, index) => { tall = Math.max(tall, write(text, 290 + index * 66, y, { width: 63, align: 'right', ...look })); }); y += tall + 4; };
     row([data.before ? t('Zmiana, VAT') : t('Stawka VAT'), t('Netto'), t('VAT'), t('Brutto')], { size: 8, color: PALE });
-    for (const one of sums) row([one.rate === 'zw' ? t('zw.') : `${one.rate}%`, cash(one.gross - one.tax), cash(one.tax), cash(one.gross)]);
+    for (const one of sums) row([rateLabel(one.rate), cash(one.gross - one.tax), cash(one.tax), cash(one.gross)]);
     y += 6;
   }
   room(70);
   write(data.before ? t('Zmiana kwoty należności') : t('Razem'), 230, y + 2, { width: 180, align: 'right', size: 11 });
   y += write(cash(invoice.total), 415, y, { width: 138, align: 'right', size: 14, font: 'bold' }) + 10;
-  const notes = [data.payment && !data.before ? `${t('Sposób płatności')}: ${data.payment}` : '', data.paidOn && !data.before ? `${t('Zapłacono')}: ${data.paidOn}` : '', data.exemption && [...data.lines, ...(data.before ?? [])].some((one) => one.rate === 'zw') ? `${t('Podstawa zwolnienia z VAT')}: ${data.exemption}` : '', invoice.kind === 'receipt' ? t('Ten dokument potwierdza zakup. Nie jest paragonem fiskalnym ani fakturą.') : '', data.note];
+  const notes = [data.payment && !data.before ? `${t('Sposób płatności')}: ${data.payment}` : '', data.paidOn && !data.before ? `${t('Zapłacono')}: ${data.paidOn}` : '', data.exemption && [...data.lines, ...(data.before ?? [])].some((one) => one.rate === 'zw') ? `${t('Podstawa zwolnienia z VAT')}: ${data.exemption}` : '', invoice.kind === 'receipt' ? t('Ten dokument potwierdza zakup. Nie jest paragonem fiskalnym ani fakturą.') : '', data.lines.some((one) => one.rate === 'wdt') ? t('Wewnątrzwspólnotowa dostawa towarów, stawka 0%.') : '', data.note];
   for (const text of notes) if (text) { room(24); y += write(text, LEFT, y) + 3; }
 
   const link = verifyUrl(invoice);
