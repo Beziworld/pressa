@@ -8,6 +8,7 @@ import { denied, handle } from '@/admin/page';
 import { emptyTrashNow } from '@/core/trash';
 import { count, dataDir, dbConfig, get, run } from '@/core/db';
 import { isActive, plugins } from '@/core/plugins';
+import { draftPolicy } from '@/core/policy';
 import { checkEmail, erasePerson, exportPerson } from '@/core/privacy';
 import { fileReport, isTampered, tellFiles, watchFiles } from '@/core/integrity';
 import { formatDate } from '@/core/posts';
@@ -29,6 +30,7 @@ const { response, notice, values } = await handle(Astro, {
     await setOption('safe_mode', input.on === '1');
     return { text: input.on === '1' ? t('Tryb awaryjny działa. Wtyczki stoją.') : t('Koniec trybu awaryjnego. Wtyczki i motyw działają jak wcześniej.') };
   },
+  policy: async () => { const page = await draftPolicy(Astro.locals.user!.id); return { to: `/admin/content/page/${page.id}`, text: t('Szkic jest gotowy. Uzupełnij miejsca w nawiasach i pokaż go prawnikowi.') }; },
   files: async () => { const report = await watchFiles(); if (isTampered(report)) throw new Error(tellFiles(report)); return { text: tellFiles(report) }; },
   trash: async () => ({ text: t('Usunięte z kosza: {changes}.', { changes: await emptyTrashNow() }) }),
 });
@@ -69,5 +71,7 @@ const jobs = [
   </section>
   <section class="panel"><h2>{t('Dane osobowe')}</h2><p class="muted">{t('Odpowiedz na prośbę o wgląd albo usunięcie danych. Szukamy w kontach, komentarzach i zgłoszeniach z formularzy. Konto z panelu usuniesz na ekranie Użytkownicy.')}</p>
     <form method="post" class="inline"><label for="person">{t('E-mail')}</label><input id="person" type="email" name="email" value={values?.email} required /><button name="_action" value="export">{t('Pobierz dane')}</button><button class="plain danger" name="_action" value="erase" data-confirm-text={t('Usunąć dane tej osoby? Komentarze zostaną bez podpisu, a zgłoszenia znikną.')}>{t('Usuń dane')}</button></form>
+    <h3>{t('Polityka prywatności')}</h3><p class="muted">{t('Przygotujemy szkic strony na podstawie tego, co ta witryna naprawdę robi: włączonych funkcji i czasu przechowywania danych.')}</p>
+    <form method="post"><button name="_action" value="policy">{t('Przygotuj szkic polityki')}</button></form>
   </section>
 </Layout>
