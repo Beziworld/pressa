@@ -1,15 +1,27 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { createReadStream, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { Readable } from 'node:stream';
 import { judge, trapHtml, visitorKey } from '@/core/antispam';
-import { mainLanguage, t } from '@/core/i18n';
+import { all, dataDir, json } from '@/core/db';
+import { errorResponse } from '@/core/error-page';
+import { isLanguage, language, mainLanguage, t } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
+import { MIME } from '@/core/media';
 import { option } from '@/core/options';
 import { formatDate } from '@/core/posts';
 import { pluginSettings, type Plugin } from '@/core/plugins';
+import { siteUrl } from '@/core/render';
+import { sureAddress } from '@/core/sure';
+import { can } from '@/core/users';
 import { escapeHtml, slugify } from '@/core/util';
+import { choices, keyOf, lines, nameOf, numbers, sumText, visible, type Input, type Values } from './logic';
 
-interface Input { label: string; type: string; required: boolean; options: string }
-interface Form { title: string; slug: string; recipient: string; button: string; thanks: string; inputs: Input[] }
+interface Route { field: string; value: string; recipient: string }
+interface Form { title: string; slug: string; recipient: string; routes?: Route[]; button: string; thanks: string; confirm?: boolean; confirm_text?: string; inputs: Input[] }
+interface Answer { label: string; value: string; /** Name of the stored attachment. */ file?: string; /** Exact text somebody agreed to, with its mark. */ consent?: string; version?: string }
+interface Entry { form: string; slug?: string; values: Answer[] }
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
-const lines = (value: string): string[] => String(value ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
 const THANKS = 'Dziękujemy. Odpowiemy najszybciej, jak to możliwe.';
 /** The form every site starts with, in the language of whoever looks at it. */
 const contact = (): Form => ({
@@ -17,19 +29,39 @@ const contact = (): Form => ({
   inputs: [{ label: t('Imię i nazwisko'), type: 'text', required: true, options: '' }, { label: t('E-mail'), type: 'email', required: true, options: '' }, { label: t('Wiadomość'), type: 'textarea', required: true, options: '' }],
 });
 
+const FAILED = 'Nie udało się wysłać. Sprawdź pola i spróbuj ponownie.';
+/** Attachments lie among the uploads, so backups hold them, but no address leads there: only files of the library are served. */
+const attachments = (): string => dataDir('uploads', 'private', 'forms');
+/** A sheet that opens in Excel and Calc as it is. A cell never starts a formula, because the answers come from strangers. */
+export function toCsv(rows: { at: string; values: Answer[] }[]): string {
+  const labels = [...new Set(rows.flatMap((row) => row.values.map((item) => item.label)))];
+  const cell = (value: string): string => `"${(/^[=+\-@\t\r]/.test(value) && !/^[+-]?[\d\s.,()-]+$/.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
+  return `\ufeff${[[t('Data'), ...labels], ...rows.map((row) => [formatDate(row.at, { dateStyle: 'short', timeStyle: 'short' }), ...labels.map((label) => row.values.filter((item) => item.label === label).map((item) => item.value).join(', '))])].map((line) => line.map(cell).join(',')).join('\r\n')}\r\n`;
+}
+
 export default {
-  slug: 'forms', name: 'Formularze', version: '1.0.0', author: 'Beziworld Custom Development',
-  description: 'Formularze składane z pól, zgłoszenia w panelu, powiadomienia e-mail i ochrona przed spamem.',
-  needs: { mail: true, schedule: true },
+  slug: 'forms', name: 'Formularze', version: '2.0.0', author: 'Beziworld Custom Development',
+  description: 'Formularze składane z pól, w krokach, z załącznikami i wyceną. Zgłoszenia w panelu, powiadomienia e-mail i ochrona przed spamem.',
+  needs: { mail: true, schedule: true, files: true },
   settings: [{ title: 'Formularze', help: 'Formularz wstawisz blokiem „Formularz” albo kodem [formularz id="kontakt"].', fields: [
     { name: 'forms', label: 'Formularze', type: 'repeater', button: 'Dodaj formularz', get default() { return [contact()]; }, fields: [
       { name: 'title', label: 'Nazwa', type: 'text', required: true }, { name: 'slug', label: 'Identyfikator', type: 'text', help: 'Puste: utworzymy z nazwy.' },
       { name: 'recipient', label: 'Powiadomienia na adres', type: 'email', help: 'Puste: adres administracyjny.' }, { name: 'button', label: 'Tekst przycisku', type: 'text', get default() { return t('Wyślij'); } },
+      { name: 'routes', label: 'Inni odbiorcy zależnie od odpowiedzi', type: 'repeater', button: 'Dodaj odbiorcę', fields: [{ name: 'field', label: 'Pole', type: 'text', required: true, help: 'Etykieta pola.' }, { name: 'value', label: 'Odpowiedź', type: 'text', required: true }, { name: 'recipient', label: 'Powiadomienie na adres', type: 'email', required: true }] },
+      { name: 'confirm', label: 'Wyślij potwierdzenie osobie, która wypełniła formularz', type: 'toggle', help: 'Na adres z pierwszego pola E-mail.' },
+      { name: 'confirm_text', label: 'Treść potwierdzenia', type: 'textarea', when: { field: 'confirm', is: ['1'] }, help: 'Puste: komunikat po wysłaniu.' },
       { name: 'thanks', label: 'Komunikat po wysłaniu', type: 'textarea', get default() { return t(THANKS); } },
       { name: 'inputs', label: 'Pola formularza', type: 'repeater', button: 'Dodaj pole', fields: [
         { name: 'label', label: 'Etykieta', type: 'text', required: true },
-        { name: 'type', label: 'Rodzaj', type: 'select', required: true, default: 'text', options: { text: 'Krótki tekst', textarea: 'Dłuższy tekst', email: 'E-mail', tel: 'Telefon', number: 'Liczba', date: 'Data', select: 'Lista wyboru', checkboxes: 'Wybór kilku opcji', checkbox: 'Zgoda (pole do zaznaczenia)' } },
-        { name: 'required', label: 'Wymagane', type: 'toggle' }, { name: 'options', label: 'Opcje', type: 'textarea', help: 'Jedna w wierszu.', when: { field: 'type', is: ['select', 'checkboxes'] } },
+        { name: 'type', label: 'Rodzaj', type: 'select', required: true, default: 'text', options: { text: 'Krótki tekst', textarea: 'Dłuższy tekst', email: 'E-mail', tel: 'Telefon', number: 'Liczba', date: 'Data', select: 'Lista wyboru', checkboxes: 'Wybór kilku opcji', checkbox: 'Zgoda (pole do zaznaczenia)', file: 'Załącznik', consent: 'Zgoda', calc: 'Wynik obliczenia', step: 'Początek kroku' } },
+        { name: 'required', label: 'Wymagane', type: 'toggle', when: { field: 'type', is: ['text', 'textarea', 'email', 'tel', 'number', 'date', 'select', 'checkbox', 'checkboxes', 'file', 'consent'] } },
+        { name: 'options', label: 'Opcje', type: 'textarea', help: 'Jedna w wierszu. Do obliczeń dopisz liczbę: Duży = 120.', when: { field: 'type', is: ['select', 'checkboxes'] } },
+        { name: 'consent', label: 'Treść zgody', type: 'textarea', help: 'Przy zgłoszeniu zapiszemy dokładnie ten tekst, jego wersję i datę.', when: { field: 'type', is: ['consent'] } },
+        { name: 'max_mb', label: 'Największy plik (MB)', type: 'number', default: 5, min: 1, max: 25, when: { field: 'type', is: ['file'] } },
+        { name: 'formula', label: 'Wzór', type: 'text', placeholder: 'round(metry * stawka; 2)', help: 'Nazwy pól, liczby, + - * / i nawiasy, także min(a; b), max(a; b) i round(a; miejsca). Nazwa powstaje z etykiety: „Liczba okien” to liczba_okien.', when: { field: 'type', is: ['calc'] } },
+        { name: 'unit', label: 'Jednostka', type: 'text', placeholder: 'zł', when: { field: 'type', is: ['calc'] } },
+        { name: 'show_if', label: 'Pokaż zależnie od pola', type: 'text', help: 'Etykieta wcześniejszego pola. Puste: pokazuj zawsze.' },
+        { name: 'show_value', label: 'Gdy odpowiedź to', type: 'textarea', help: 'Każda możliwa odpowiedź w osobnym wierszu. Puste: jakakolwiek.' },
       ] },
     ] },
     { name: 'keep_days', label: 'Usuwaj zgłoszenia po (dni)', type: 'number', default: 365, min: 1, max: 3650 },
@@ -39,74 +71,154 @@ export default {
     const find = (slug: string): Form | undefined => forms().find((form) => form.slug === slug);
     const tell = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
     const say = (text: string): string => escapeHtml(t(text));
-    api.addStrings(() => forms().flatMap((form) => [form.button, form.thanks, ...form.inputs.flatMap((input) => [input.label, ...lines(input.options)])]));
+    api.addStrings(() => forms().flatMap((form) => [form.button, form.thanks, form.confirm_text ?? '', ...form.inputs.flatMap((input) => [input.label, input.consent ?? '', ...choices(input).map((item) => item.label)])]));
 
     const render = (slug: string): string => {
       const form = find(slug);
       if (!form) return '';
       const id = `form-${form.slug}`;
       const inputs = form.inputs.map((input, index) => {
-        const attributes = `id="${id}-${index}" name="f${index}"${input.required ? ' required' : ''}`;
-        const label = `${say(input.label)}${input.required ? '' : ` <small>(${say('opcjonalnie')})</small>`}`;
-        if (input.type === 'checkbox') return `<p class="form-check"><input type="checkbox" value="Tak" ${attributes}><label for="${id}-${index}">${label}</label></p>`;
-        if (input.type === 'checkboxes') return `<fieldset class="form-choices"><legend>${label}</legend>${lines(input.options).map((line, at) => `<p class="form-check"><input type="checkbox" id="${id}-${index}-${at}" name="f${index}" value="${escapeHtml(line)}"><label for="${id}-${index}-${at}">${say(line)}</label></p>`).join('')}</fieldset>`;
+        // A browser without scripts cannot know whether a dependent field applies, so there only the server asks for it.
+        const attributes = `id="${id}-${index}" name="f${index}"${input.required ? (input.show_if ? ' data-required' : ' required') : ''}`;
+        const label = `${say(input.label)}${input.required || input.type === 'calc' ? '' : ` <small>(${say('opcjonalnie')})</small>`}`;
+        const mark = `data-input="${index}"`;
+        if (input.type === 'checkbox') return `<p class="form-check" ${mark}><input type="checkbox" value="Tak" ${attributes}><label for="${id}-${index}">${label}</label></p>`;
+        if (input.type === 'consent') return `<div class="form-check" ${mark}><input type="checkbox" value="Tak" ${attributes}${input.consent ? ` aria-describedby="${id}-${index}-text"` : ''}><label for="${id}-${index}">${label}</label>${input.consent ? `<small id="${id}-${index}-text">${say(input.consent).replace(/\n/g, '<br>')}</small>` : ''}</div>`;
+        if (input.type === 'checkboxes') return `<fieldset class="form-choices" ${mark}><legend>${label}</legend>${choices(input).map((item, at) => `<p class="form-check"><input type="checkbox" id="${id}-${index}-${at}" name="f${index}" value="${escapeHtml(item.label)}"><label for="${id}-${index}-${at}">${say(item.label)}</label></p>`).join('')}</fieldset>`;
+        if (input.type === 'calc') return `<div class="form-field form-sum" ${mark}><span id="${id}-${index}">${say(input.label)}</span> <output aria-labelledby="${id}-${index}">${say('Policzymy po wysłaniu.')}</output></div>`;
         const control = input.type === 'textarea' ? `<textarea rows="6" maxlength="10000" ${attributes}></textarea>`
-          : input.type === 'select' ? `<select ${attributes}><option value="">${say('Wybierz')}</option>${lines(input.options).map((line) => `<option value="${escapeHtml(line)}">${say(line)}</option>`).join('')}</select>`
-            : `<input type="${escapeHtml(input.type)}" maxlength="500" ${attributes}${input.type === 'email' ? ' autocomplete="email"' : input.type === 'tel' ? ' autocomplete="tel"' : ''}>`;
-        return `<div class="form-field"><label for="${id}-${index}">${label}</label>${control}</div>`;
-      }).join('');
-      return `<form class="pressa-form" id="${id}" method="post" action="/pressa/forms/send"><p class="form-message is-ok" id="${id}-ok" role="status">${say(form.thanks || THANKS)}</p><p class="form-message is-error" id="${id}-error" role="alert">${say('Nie udało się wysłać formularza. Sprawdź pola i spróbuj ponownie za chwilę.')}</p>${inputs}${trapHtml('form')}<input type="hidden" name="form" value="${form.slug}"><button>${say(form.button || 'Wyślij')}</button></form>`;
+          : input.type === 'select' ? `<select ${attributes}><option value="">${say('Wybierz')}</option>${choices(input).map((item) => `<option value="${escapeHtml(item.label)}">${say(item.label)}</option>`).join('')}</select>`
+            : input.type === 'file' ? `<input type="file" accept="${Object.keys(MIME).map((ending) => `.${ending}`).join(',')}" ${attributes} aria-describedby="${id}-${index}-help"><small id="${id}-${index}-help">${escapeHtml(t('Najwyżej {size} MB.', { size: input.max_mb || 5 }))}</small>`
+              : `<input type="${escapeHtml(input.type)}" maxlength="500" ${attributes}${input.type === 'number' ? ' step="any"' : ''}${input.type === 'email' ? ' autocomplete="email"' : input.type === 'tel' ? ' autocomplete="tel"' : ''}>`;
+        return `<div class="form-field" ${mark}><label for="${id}-${index}">${label}</label>${control}</div>`;
+      });
+      // Without scripts the steps follow one another, each under its title.
+      const steps: { title: string; html: string }[] = [{ title: '', html: '' }];
+      form.inputs.forEach((input, index) => { if (input.type === 'step') steps.push({ title: t(input.label), html: '' }); else steps.at(-1)!.html += inputs[index]; });
+      const parts = steps.filter((step) => step.html);
+      const body = parts.length > 1 ? parts.map((step) => `<fieldset class="form-step" data-step="${escapeHtml(step.title)}">${step.title ? `<legend>${escapeHtml(step.title)}</legend>` : ''}${step.html}</fieldset>`).join('') : parts.map((step) => step.html).join('');
+      // The browser learns only what it needs to follow the rules, never who gets the message.
+      const setup = { inputs: form.inputs.map(({ label, type, key, options, show_if, show_value, formula, unit }) => ({ label, type, key, options: type === 'select' || type === 'checkboxes' ? options : '', show_if, show_value, formula, unit })), words: { next: t('Dalej'), back: t('Wstecz'), step: t('Krok {page} z {pages}'), failed: t(FAILED) } };
+      return `<form class="pressa-form" id="${id}" method="post" action="/pressa/forms/send"${form.inputs.some((input) => input.type === 'file') ? ' enctype="multipart/form-data"' : ''} data-plugin="forms" data-form="${escapeHtml(JSON.stringify(setup))}"><p class="form-message is-ok" id="${id}-ok" role="status">${say(form.thanks || THANKS)}</p><p class="form-message is-error" id="${id}-error" role="alert">${say(FAILED)}</p>${body}${trapHtml('form')}<input type="hidden" name="form" value="${escapeHtml(form.slug)}"><input type="hidden" name="language" value="${language()}"><button data-send>${say(form.button || 'Wyślij')}</button></form>`;
     };
     api.addShortcode('formularz', ({ id = 'kontakt' }) => render(id));
     api.addBlock({ name: 'form', label: 'Formularz', icon: 'form', category: 'dynamic', description: 'Formularz utworzony w ustawieniach wtyczki.', keywords: 'kontakt zapytanie', fields: [{ name: 'form', label: 'Identyfikator formularza', type: 'text', default: 'kontakt' }], render: (attributes) => render(attributes.form) });
 
     api.addRoute('send', async ({ request, url, address }) => {
       if (request.method !== 'POST') return new Response(null, { status: 302, headers: { Location: '/' } });
+      // Refused before it is read, so nobody fills the memory of the server with one request.
+      const most = Math.max(1, ...forms().map((form) => 1 + form.inputs.reduce((sum, input) => sum + (input.type === 'file' ? input.max_mb || 5 : 0), 0)));
+      if (Number(request.headers.get('content-length') ?? 0) > most * 1048576) return errorResponse(413, { request });
       const data = await request.formData();
       const read = (name: string): string => { const value = data.get(name); return typeof value === 'string' ? value.trim() : ''; };
       const form = find(read('form'));
       const referer = request.headers.get('referer') ?? '';
       const back = URL.canParse(referer) && new URL(referer).host === (request.headers.get('host') ?? url.host) ? new URL(referer).pathname + new URL(referer).search : '/';
-      const finish = (state: string): Response => new Response(null, { status: 303, headers: { Location: `${back}#form-${form?.slug ?? ''}-${state}` } });
+      const script = request.headers.get('accept') === 'application/json';
+      const finish = (state: 'ok' | 'error', text?: string): Response => (script
+        ? Response.json({ state, text: text ?? (state === 'ok' ? undefined : t(FAILED)) })
+        : new Response(null, { status: 303, headers: { Location: `${back}#form-${form?.slug ?? ''}-${state}` } }));
+      const code = isLanguage(read('language')) ? read('language') : mainLanguage();
       if (!form) return finish('error');
       const verdict = judge('form', read);
-      if (verdict !== 'human') return finish(verdict === 'bot' ? 'ok' : 'error');
-      const values = form.inputs.map((input, index) => ({ label: input.label, value: input.type === 'checkboxes' ? lines(input.options).filter((line) => data.getAll(`f${index}`).includes(line)).join(', ') : read(`f${index}`).slice(0, input.type === 'textarea' ? 10_000 : 500) }));
-      const invalid = form.inputs.some((input, index) => {
-        const { value } = values[index];
-        return value ? (input.type === 'email' && !EMAIL.test(value)) || (input.type === 'select' && !lines(input.options).includes(value)) : input.required;
-      });
+      if (verdict === 'bot') return finish('ok');
+      // Somebody whose browser fills in fields can be quick, and a page can stay open overnight.
+      if (verdict === 'time') return finish('error', t('Formularz był otwarty bardzo krótko albo bardzo długo. Odczekaj chwilę i wyślij ponownie. Jeśli to nie pomoże, odśwież stronę.', {}, code));
       const ref = visitorKey('form', address);
-      if (invalid || (await api.records.count('entry', { ref, since: new Date(Date.now() - 6e5).toISOString() })) >= 5) return finish('error');
-      await api.records.add('entry', { form: form.title, values }, ref);
-      const to = form.recipient || option('admin_email');
-      const sender = values[form.inputs.findIndex((input) => input.type === 'email')]?.value;
-      if (to) sendMail({ to, subject: tell('{title}: nowe zgłoszenie', { title: form.title }), replyTo: sender || undefined, html: `<p>${escapeHtml(tell('Nowe zgłoszenie z formularza „{title}”.', { title: form.title }))}</p>${values.map((item) => `<p><strong>${escapeHtml(item.label)}</strong><br>${escapeHtml(item.value || tell('bez odpowiedzi')).replace(/\n/g, '<br>')}</p>`).join('')}` }).catch((error) => console.error('[mail]', error.message));
+      if ((await api.records.count('entry', { ref, since: new Date(Date.now() - 6e5).toISOString() })) >= 5) return finish('error', t('Za dużo zgłoszeń naraz. Spróbuj ponownie za kilka minut.', {}, code));
+      const given: Values = {};
+      const uploads = new Map<number, File>();
+      form.inputs.forEach((input, index) => {
+        const names = choices(input).map((item) => item.label);
+        const file = input.type === 'file' ? data.get(`f${index}`) : null;
+        if (file instanceof File && file.size) uploads.set(index, file);
+        given[keyOf(input)] ??= input.type === 'checkboxes' ? names.filter((name) => data.getAll(`f${index}`).includes(name))
+          : file instanceof File && file.size ? [file.name] : [read(`f${index}`).slice(0, input.type === 'textarea' ? 10_000 : 500)];
+      });
+      // The browser only suggests which fields apply; the answer is worked out here again.
+      const shown = visible(form.inputs, given);
+      const sums = numbers(form.inputs, given, shown);
+      const values: Answer[] = [];
+      for (const [index, input] of form.inputs.entries()) {
+        if (!shown[index] || input.type === 'step') continue;
+        const named = { label: t(input.label, {}, code), size: input.max_mb || 5 };
+        if (input.type === 'calc') { values.push({ label: input.label, value: sumText(sums[keyOf(input)], input.unit, mainLanguage()) }); continue; }
+        const file = uploads.get(index);
+        const value = input.type === 'file' ? (file?.name ?? '').replace(/[\\/\x00-\x1f]/g, '_').slice(-150) : input.type === 'checkboxes' ? choices(input).map((item) => item.label).filter((name) => data.getAll(`f${index}`).includes(name)).join(', ') : read(`f${index}`).slice(0, input.type === 'textarea' ? 10_000 : 500);
+        if (!value && input.required) return finish('error', t('Uzupełnij pole „{label}”.', named, code));
+        if (value && ((input.type === 'email' && !EMAIL.test(value)) || (input.type === 'select' && !choices(input).some((item) => item.label === value)) || (input.type === 'number' && !Number.isFinite(Number(value.replace(',', '.')))))) return finish('error', t('Popraw pole „{label}”.', named, code));
+        if (file) {
+          if (file.size > (input.max_mb || 5) * 1048576) return finish('error', t('Plik w polu „{label}” jest za duży. Najwyżej {size} MB.', named, code));
+          if (!MIME[path.extname(value).slice(1).toLowerCase()]) return finish('error', t('Pliku tego rodzaju nie przyjmujemy w polu „{label}”.', named, code));
+        }
+        const text = input.type === 'consent' && value ? t(input.consent || input.label, {}, code) : '';
+        values.push({ label: input.label, value, ...(text ? { consent: text, version: createHash('sha256').update(text).digest('hex').slice(0, 8) } : {}) });
+        if (file) uploads.set(index, file);
+      }
+      // Files are written only once the whole form is right.
+      let place = 0;
+      for (const [index, input] of form.inputs.entries()) {
+        if (!shown[index] || input.type === 'step') continue;
+        const answer = values[place++];
+        const file = uploads.get(index);
+        if (!file || input.type !== 'file') continue;
+        answer.file = `${randomBytes(16).toString('hex')}${path.extname(answer.value).toLowerCase()}`;
+        writeFileSync(path.join(attachments(), answer.file), Buffer.from(await file.arrayBuffer()), { mode: 0o600 });
+      }
+      await api.records.add('entry', { form: form.title, slug: form.slug, values } satisfies Entry, ref);
+      const chosen = (form.routes ?? []).filter((route) => { const index = form.inputs.findIndex((input) => keyOf(input) === nameOf(route.field)); return index >= 0 && shown[index] && (given[keyOf(form.inputs[index])] ?? []).some((value) => value.toLowerCase() === route.value.trim().toLowerCase()); }).map((route) => route.recipient).filter(Boolean);
+      const sender = values.find((item) => EMAIL.test(item.value) && form.inputs.some((input) => input.type === 'email' && input.label === item.label))?.value;
+      const files = values.filter((item) => item.file).length;
+      const html = `<p>${escapeHtml(tell('Nowe zgłoszenie z formularza „{title}”.', { title: form.title }))}</p>${values.map((item) => `<p><strong>${escapeHtml(item.label)}</strong><br>${escapeHtml(item.value || '-').replace(/\n/g, '<br>')}</p>`).join('')}${files ? `<p>${escapeHtml(tell('Załączniki pobierzesz w panelu:'))} <a href="${siteUrl('/admin/x/forms/entries')}">${siteUrl('/admin/x/forms/entries')}</a></p>` : ''}`;
+      const deliver = (message: Parameters<typeof sendMail>[0]): void => void sendMail(message).catch((error) => console.error('[forms]', error.message));
+      for (const to of new Set(chosen.length ? chosen : [form.recipient || option('admin_email')])) if (to) deliver({ to, subject: tell('{title}: nowe zgłoszenie', { title: form.title }), replyTo: sender || undefined, html });
+      // The answers are left out, so nobody can use the form to send own words to a stranger.
+      if (form.confirm && sender) deliver({ to: sender, subject: t('Mamy Twoje zgłoszenie: {site}', { site: option('site_title') }, code), html: `<p>${escapeHtml(t(form.confirm_text || form.thanks || THANKS, {}, code)).replace(/\n/g, '<br>')}</p>` });
       return finish('ok');
     });
+    api.addRoute('file', async ({ request, url, user }) => {
+      if (!can(user, 'view_entries')) return errorResponse(403, { request });
+      const [row] = await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry' AND id = ?", Number(url.searchParams.get('entry')) || 0);
+      const answer = json<Entry | null>(row?.data, null)?.values.find((item) => item.file && item.file === url.searchParams.get('name'));
+      if (!answer?.file) return errorResponse(404, { request });
+      return new Response(Readable.toWeb(createReadStream(path.join(attachments(), path.basename(answer.file)))) as ReadableStream, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(answer.value)}`, 'Cache-Control': 'private, no-store' } });
+    });
+    api.addRoute('export', async ({ request, url, user, sure }) => {
+      if (!can(user, 'view_entries')) return errorResponse(403, { request });
+      if (!sure) return new Response(null, { status: 302, headers: { Location: sureAddress(url.pathname + url.search), 'Cache-Control': 'private, no-store' } });
+      const title = url.searchParams.get('form') ?? '';
+      const rows = (await all<{ data: string; created_at: string }>("SELECT data, created_at FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry' ORDER BY id")).map((row) => ({ at: row.created_at, ...json<Entry>(row.data, { form: '', values: [] }) })).filter((row) => row.form === title);
+      return new Response(toCsv(rows), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${slugify(title) || 'form'}.csv"`, 'Cache-Control': 'private, no-store' } });
+    });
+    const forget = (entry: Entry | null): void => { for (const item of entry?.values ?? []) if (item.file) rmSync(path.join(attachments(), path.basename(item.file)), { force: true }); };
+    const drop = async (ids: number[]): Promise<void> => {
+      for (const id of ids) { const [row] = await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry' AND id = ?", id); forget(json<Entry | null>(row?.data, null)); await api.records.remove(id); }
+    };
     const ofPerson = async (email: string) => {
       const found = [];
       for (let page = 1; ; page++) {
-        const list = await api.records.list<{ form: string; values: { label: string; value: string }[] }>('entry', { page, perPage: 200 });
+        const list = await api.records.list<Entry>('entry', { page, perPage: 200 });
         found.push(...list.filter((entry) => entry.data.values.some((item) => item.value.toLowerCase() === email)));
         if (list.length < 200) return found;
       }
     };
     api.addFilter('personal.export', async (data, email) => ({ ...data, forms: (await ofPerson(email)).map((entry) => ({ ...entry.data, created_at: entry.created_at })) }));
-    api.addAction('personal.erase', async (email, removed) => { const list = await ofPerson(email); for (const entry of list) await api.records.remove(entry.id); removed(list.length); });
+    api.addAction('personal.erase', async (email, removed) => { const list = await ofPerson(email); await drop(list.map((entry) => entry.id)); removed(list.length); });
     api.addCapability({ name: 'view_entries', label: 'Zgłoszenia z formularzy' });
-    api.schedule('prune', 'Usuwanie starych zgłoszeń', () => api.records.prune('entry', new Date(Date.now() - api.settings().keep_days * 864e5).toISOString())).dailyAt('03:20');
+    api.schedule('prune', 'Usuwanie starych zgłoszeń', async () => drop((await all<{ id: number }>("SELECT id FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry' AND created_at < ?", new Date(Date.now() - api.settings().keep_days * 864e5).toISOString())).map((row) => Number(row.id)))).dailyAt('03:20');
     api.addScreen({
       slug: 'entries', label: 'Zgłoszenia', icon: 'form', capability: 'view_entries', group: 'content',
-      actions: { remove: async (form) => { await api.records.remove(Number(form.get('id'))); return 'Zgłoszenie usunięte.'; } },
+      actions: { remove: async (form) => { await drop([Number(form.get('id'))]); return 'Zgłoszenie usunięte.'; } },
       render: async ({ params }) => {
         const total = await api.records.count('entry');
         const page = Math.max(1, Number(params.get('page')) || 1);
-        const entries = await api.records.list<{ form: string; values: { label: string; value: string }[] }>('entry', { page, perPage: 25 });
+        const entries = await api.records.list<Entry>('entry', { page, perPage: 25 });
         if (!entries.length) return `<div class="panel empty">${t('Nikt nie wysłał jeszcze formularza.')}</div>`;
-        const cards = entries.map((entry) => `<section class="panel"><div class="panel-head"><h2>${escapeHtml(entry.data.form)}</h2><small>${formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></div><dl class="answers">${entry.data.values.map((item) => `<div><dt>${escapeHtml(item.label)}</dt><dd>${EMAIL.test(item.value) ? `<a href="mailto:${escapeHtml(item.value)}">${escapeHtml(item.value)}</a>` : escapeHtml(item.value || t('bez odpowiedzi')).replace(/\n/g, '<br>')}</dd></div>`).join('')}</dl><form method="post" class="form-foot"><input type="hidden" name="id" value="${entry.id}"><button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć zgłoszenie na stałe?')}">${t('Usuń')}</button></form></section>`).join('');
+        const cards = entries.map((entry) => `<section class="panel"><div class="panel-head"><h2>${escapeHtml(entry.data.form)}</h2><small>${formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></div><dl class="answers">${entry.data.values.map((item) => `<div><dt>${escapeHtml(item.label)}</dt><dd>${item.file ? `<a href="/pressa/forms/file?entry=${entry.id}&amp;name=${escapeHtml(item.file)}">${escapeHtml(item.value)}</a>` : EMAIL.test(item.value) ? `<a href="mailto:${escapeHtml(item.value)}">${escapeHtml(item.value)}</a>` : escapeHtml(item.value || t('bez odpowiedzi')).replace(/\n/g, '<br>')}${item.consent ? `<br><small>${escapeHtml(item.consent)} (${t('wersja {version}', { version: item.version ?? '' })})</small>` : ''}</dd></div>`).join('')}</dl><form method="post" class="form-foot"><input type="hidden" name="id" value="${entry.id}"><button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć zgłoszenie na stałe?')}">${t('Usuń')}</button></form></section>`).join('');
         const pages = Math.ceil(total / 25);
-        return `<div class="stack">${cards}</div>${pages > 1 ? `<nav class="pager" aria-label="${t('Strony')}">${page > 1 ? `<a href="?page=${page - 1}">${t('Poprzednia')}</a>` : ''}<span>${t('Strona {page} z {pages}', { page, pages })}</span>${page < pages ? `<a href="?page=${page + 1}">${t('Następna')}</a>` : ''}</nav>` : ''}`;
+        const titles = [...new Set((await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry'")).map((row) => json<Entry>(row.data, { form: '', values: [] }).form))].filter(Boolean).sort();
+        const exports = `<div class="filters"><p class="muted">${t('Pobierz zgłoszenia jako arkusz (CSV):')} ${titles.map((title) => `<a data-sure href="/pressa/forms/export?form=${encodeURIComponent(title)}">${escapeHtml(title)}</a>`).join(', ')}</p></div>`;
+        return `${exports}<div class="stack">${cards}</div>${pages > 1 ? `<nav class="pager" aria-label="${t('Strony')}">${page > 1 ? `<a href="?page=${page - 1}">${t('Poprzednia')}</a>` : ''}<span>${t('Strona {page} z {pages}', { page, pages })}</span>${page < pages ? `<a href="?page=${page + 1}">${t('Następna')}</a>` : ''}</nav>` : ''}`;
       },
     });
   },

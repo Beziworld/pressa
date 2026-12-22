@@ -189,16 +189,17 @@ describe('elements that used to be lost', () => {
   it('reads forms of Contact Form 7 and WPForms', () => {
     const form = readContactForm('Ask', '<label> Your name (required)\n [text* your-name autocomplete:name] </label>\n\n<label>E-mail: [email* your-email]</label>\n<p>Topic<br />\n[select topic include_blank "Sales|a@b.pl" "Help"]</p>\n[radio size default:1 "S" "M"]\n[checkbox* extras "A" "B"]\n[textarea your-message placeholder "Tell us"]\n[acceptance terms] I agree to <a href="/p/">rules</a>. [/acceptance]\nYour CV [file cv limit:2mb]\n[quiz q "1+1|2"]\n[submit "Send it"]', 'a:2:{s:9:"recipient";s:13:"box@old.pl.eu";s:4:"body";s:1:"x";}');
     expect(form).toEqual({
-      title: 'Ask', recipient: 'box@old.pl.eu', button: 'Send it', lost: ['Your CV [file]'],
+      title: 'Ask', recipient: 'box@old.pl.eu', button: 'Send it', lost: [],
       inputs: [
         { label: 'Your name', type: 'text', required: true, options: '' }, { label: 'E-mail', type: 'email', required: true, options: '' }, { label: 'Topic', type: 'select', required: false, options: 'Sales\nHelp' },
         { label: 'Size', type: 'select', required: false, options: 'S\nM' }, { label: 'Extras', type: 'checkboxes', required: true, options: 'A\nB' },
         { label: 'Tell us', type: 'textarea', required: false, options: '' }, { label: 'I agree to rules.', type: 'checkbox', required: true, options: '' },
+        { label: 'Your CV', type: 'file', required: false, options: '' },
       ],
     });
     expect(readContactForm('A', '[text x]', 's:9:"recipient";s:19:"[_site_admin_email]";').recipient).toBe('');
     expect(readWpForms(JSON.stringify([{ id: 5, fields: { 0: { type: 'name', label: 'Name', required: '1' }, 1: { type: 'radio', label: 'Pick', choices: { 1: { label: 'a' }, 2: { label: 'b' } } }, 2: { type: 'file-upload', label: 'CV' } }, settings: { form_title: 'Quote', submit_text: 'Go', notifications: { 1: { email: '{admin_email}' } } } }]))).toEqual([{ id: '5', form: {
-      title: 'Quote', recipient: '', button: 'Go', lost: ['CV [file-upload]'], inputs: [{ label: 'Name', type: 'text', required: true, options: '' }, { label: 'Pick', type: 'select', required: false, options: 'a\nb' }],
+      title: 'Quote', recipient: '', button: 'Go', lost: [], inputs: [{ label: 'Name', type: 'text', required: true, options: '' }, { label: 'Pick', type: 'select', required: false, options: 'a\nb' }, { label: 'CV', type: 'file', required: false, options: '' }],
     } }]);
     for (const bad of ['no', '{}', '[1]']) expect(() => readWpForms(bad)).toThrow();
   });

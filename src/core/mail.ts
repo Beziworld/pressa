@@ -30,6 +30,14 @@ async function prepare(message: Message): Promise<Message> {
   const from = option('admin_email') ? `"${option('site_title').replace(/["\r\n]/g, '')}" <${option('admin_email')}>` : undefined;
   return applyFilters('mail', { from, text: message.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), ...message, subject: message.subject.replace(/[\r\n]+/g, ' ') });
 }
+/**
+ * Why messages do not get through, or an empty string: the last two that came to an end within
+ * three days failed, or keep being put off. One wrong address alone is no trouble of the site.
+ */
+export async function mailTrouble(): Promise<string> {
+  const last = await all<MailEntry>("SELECT * FROM {mail_log} WHERE updated_at >= ? AND (status IN ('sent', 'failed') OR (status = 'retry' AND attempts >= 2)) ORDER BY updated_at DESC, id DESC LIMIT 2", new Date(Date.now() - 3 * 864e5).toISOString());
+  return last.length && last.every((entry) => entry.status !== 'sent') && (last.length > 1 || last[0].status === 'retry') ? last[0].error || t('Nieznany błąd.') : '';
+}
 /** Address the site writes from, after the changes made by plugins. */
 export const senderAddress = async (): Promise<string> => { const { from = '' } = await prepare({ to: '', subject: '', html: '' }); return (from.match(/<([^>]+)>/)?.[1] ?? from).trim(); };
 
