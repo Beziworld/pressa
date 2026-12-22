@@ -38,6 +38,8 @@ export interface OrderData {
   shippingRate?: string; taxing?: Taxing;
   /** Where the parcel waits, when the customer chose a point. */
   point?: { carrier: string; code: string; name: string; address: string };
+  /** The subscription this order was made for. */
+  subscription?: number;
   /** The marketplace the order comes from. It talks to the customer itself, so the shop sends no messages. */
   market?: { name: string; id: string; login?: string };
   /** When the parcel was promised to come. */

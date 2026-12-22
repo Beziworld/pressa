@@ -7,7 +7,7 @@ import { isTest } from '@/core/options';
 type Settings = Record<string, any>;
 /** One attempt to pay, as the operator should see it. `reference` is ours and unique. */
 export interface Attempt { reference: string; outside_id: string; amount: number; currency: string }
-export interface Start extends Attempt { number: string; email: string; name: string; language: string; /** Where the person comes back, whatever happened. */ back: string; /** Where the operator reports. */ notify: string; address: string; /** Minutes the person has. */ minutes: number; /** A way chosen in the shop already, such as instalments. */ way?: string }
+export interface Start extends Attempt { number: string; email: string; name: string; language: string; /** Where the person comes back, whatever happened. */ back: string; /** Where the operator reports. */ notify: string; address: string; /** Minutes the person has. */ minutes: number; /** A way chosen in the shop already, such as instalments. */ way?: string; /** Later payments will be taken without the customer, who has agreed to it. */ keep?: boolean }
 /** Paying later or in parts, as the operator offers it to this shop. */
 export interface Way { id: string; name: string; kind: 'parts' | 'later'; range?: [number, number] }
 export interface PayoutRow { kind: 'payment' | 'refund'; reference: string; outside: string; amount: number }
@@ -25,6 +25,8 @@ export interface Gateway {
   /** Asks about an attempt, for the case when a report got lost. */
   check: (settings: Settings, attempt: Attempt) => Promise<Said>;
   refund: (settings: Settings, attempt: Attempt, amount: number, reference: string, notify: string) => Promise<{ state: PayState; outside: string }>;
+  /** Takes money again with the card of an earlier attempt, when the customer has let the operator keep it. */
+  again?: (settings: Settings, earlier: Attempt, input: Pick<Start, 'reference' | 'amount' | 'currency' | 'number'>) => Promise<Said>;
   ways?: (settings: Settings) => Promise<Way[]>;
   /** Payouts since a day, except for those known already. */
   payouts?: (settings: Settings, since: Date, known: (id: string) => boolean) => Promise<Payout[]>;
@@ -55,6 +57,8 @@ const STRIPE = 'https://api.stripe.com/v1';
 const stripeCall = (settings: Settings, path: string, body?: URLSearchParams, key = ''): Promise<{ data: any }> => ask(`${STRIPE}${path}`, { method: body ? 'POST' : 'GET', body, headers: { Authorization: `Bearer ${secret(settings.stripe_key)}`, 'Stripe-Version': '2026-12-16.endive', ...(key ? { 'Idempotency-Key': key } : {}) } }, 'Stripe');
 /** The money is there only when `payment_status` says so; a finished session alone may still wait for a bank. */
 const stripeSaid = (session: any): Said => ({ reference: String(session?.client_reference_id ?? ''), outside: String(session?.payment_intent?.id ?? session?.payment_intent ?? session?.id ?? ''), state: session?.payment_status === 'paid' ? 'paid' : session?.status === 'expired' ? 'failed' : 'waiting', amount: Number(session?.amount_total), currency: String(session?.currency ?? '').toUpperCase() });
+/** A payment made without a page of the operator. One that needs the customer has not succeeded. */
+const intentSaid = (intent: any, reference: string): Said => ({ reference, outside: String(intent?.id ?? ''), state: intent?.status === 'succeeded' ? 'paid' : intent?.status === 'processing' ? 'waiting' : 'failed', amount: Number(intent?.amount_received || intent?.amount), currency: String(intent?.currency ?? '').toUpperCase() });
 const refundState = (status: string): PayState => (status === 'succeeded' ? 'paid' : ['failed', 'canceled'].includes(status) ? 'failed' : 'waiting');
 const LEEWAY = 300;
 export function stripeSigned(body: string, header: string, key: string, now = Date.now()): boolean {
@@ -71,6 +75,7 @@ const stripe: Gateway = {
     const body = new URLSearchParams({
       mode: 'payment', success_url: input.back, cancel_url: input.back, client_reference_id: input.reference, customer_email: input.email, locale: input.language === 'pl' || input.language === 'de' || input.language === 'en' ? input.language : 'auto', expires_at: String(Math.floor(Date.now() / 1000) + Math.max(31, input.minutes) * 60),
       'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': input.currency.toLowerCase(), 'line_items[0][price_data][unit_amount]': String(input.amount), 'line_items[0][price_data][product_data][name]': t('Zamówienie {number}', { number: input.number }), 'metadata[order]': input.number,
+      ...(input.keep ? { customer_creation: 'always', 'payment_intent_data[setup_future_usage]': 'off_session' } : {}),
     });
     const { data } = await stripeCall(settings, '/checkout/sessions', body, input.reference);
     if (!/^https:\/\//.test(data?.url ?? '')) throw new Error(t('{name} nie odpowiada.', { name: 'Stripe' }));
@@ -85,7 +90,13 @@ const stripe: Gateway = {
     if (['refund.updated', 'refund.failed'].includes(event?.type)) return { refund: String(item?.metadata?.reference ?? ''), outside: String(item?.id ?? ''), state: refundState(String(item?.status)) };
     return null;
   },
-  check: async (settings, attempt) => (attempt.outside_id.startsWith('cs_') ? stripeSaid((await stripeCall(settings, `/checkout/sessions/${encodeURIComponent(attempt.outside_id)}`)).data) : { reference: attempt.reference, outside: attempt.outside_id, state: 'waiting' }),
+  again: async (settings, earlier, input) => {
+    const { data: before } = await stripeCall(settings, `/payment_intents/${encodeURIComponent(earlier.outside_id)}`);
+    if (!before?.customer || !before.payment_method) return { reference: input.reference, outside: '', state: 'failed' };
+    const { data } = await stripeCall(settings, '/payment_intents', new URLSearchParams({ amount: String(input.amount), currency: input.currency.toLowerCase(), customer: String(before.customer), payment_method: String(before.payment_method), off_session: 'true', confirm: 'true', description: t('Zamówienie {number}', { number: input.number }), 'metadata[reference]': input.reference, 'metadata[order]': input.number }), input.reference);
+    return intentSaid(data, input.reference);
+  },
+  check: async (settings, attempt) => (attempt.outside_id.startsWith('pi_') ? intentSaid((await stripeCall(settings, `/payment_intents/${encodeURIComponent(attempt.outside_id)}`)).data, attempt.reference) : attempt.outside_id.startsWith('cs_') ? stripeSaid((await stripeCall(settings, `/checkout/sessions/${encodeURIComponent(attempt.outside_id)}`)).data) : { reference: attempt.reference, outside: attempt.outside_id, state: 'waiting' }),
   payouts: async (settings, since, known) => {
     const { data } = await stripeCall(settings, `/payouts?limit=100&status=paid&arrival_date[gte]=${Math.floor(since.getTime() / 1000)}`);
     const made: Payout[] = [];

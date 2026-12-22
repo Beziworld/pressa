@@ -75,6 +75,10 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Companies get their own prices, also shown net, a credit limit with a payment term, orders that wait for the consent of a colleague, smallest quantities and quick orders by code. Customers may ask for a price and order from the offer. The checkout fills in a company from its tax number and a town from the postcode.
 - A shop moves from WooCommerce, PrestaShop or Shopify with products, pictures, variants, stock, customers, orders and redirects from old addresses; a repeated move goes on where it stopped. Customers can keep their old passwords, which are stored safely at once.
 - The shop charges people in other countries of the Union the rate of their country (OSS), sells to companies there without VAT once the VIES register confirms their number, and sums it up in reports. Stock can lie in several places and batches with dates; what expires first is sold first, and packing shows where to find it.
+- The shop hands invoices over to Fakturownia, wFirma and Subiekt, works with BaseLinker, and sells on Allegro and Amazon from one stock.
+- Customers can pay in instalments or later through PayU and Przelewy24, and order a delivery every week, month or year, which they change or end themselves.
+- Payouts of payment operators are compared with orders, and differences are pointed out.
+- A test copy brought to the live site replaces content and products, and never orders, accounts or invoices. Lists of products stay quick with 50,000 products and 100,000 orders.
 - The side menu of the panel stays where it was when you go to another screen.
 - Safe mode runs the site without plugins and with the plain theme, so a broken site can be repaired. You reach it from Tools, from /admin/login?safe=1 or from the command line.
 - You can go back to the version from before an update with one button, and fixes install themselves only on the days and at the hour you choose.
@@ -152,6 +156,10 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Firmy mają własne ceny, także pokazywane netto, limit kupiecki z terminem płatności, zamówienia czekające na zgodę kogoś z firmy, minimalne ilości i szybkie zamawianie po kodach. Klient może poprosić o wycenę i zamówić z oferty. Kasa uzupełnia dane firmy z NIP, a miejscowość z kodu pocztowego.
 - Sklep przeniesiesz z WooCommerce, PrestaShop albo Shopify: produkty ze zdjęciami, wariantami i stanami, klientów, zamówienia i przekierowania ze starych adresów; powtórzone przenoszenie zaczyna tam, gdzie się przerwało. Klienci mogą zachować stare hasła, które od razu zapisujemy bezpiecznie.
 - Sklep nalicza klientom z innych krajów Unii VAT według stawki ich kraju (OSS), a tamtejszym firmom sprzedaje bez VAT, gdy rejestr VIES potwierdzi ich numer, i zbiera to w raportach. Towar może leżeć w kilku miejscach i partiach z datą ważności; najpierw schodzi to, co najszybciej traci ważność, a pakujący widzi, skąd to wziąć.
+- Sklep przekazuje faktury do Fakturowni, wFirmy i Subiekta, współpracuje z BaseLinkerem i sprzedaje na Allegro i Amazon z jednego stanu.
+- Klient zapłaci w ratach albo później przez PayU i Przelewy24, a produkt może zamówić cyklicznie, co tydzień, miesiąc lub rok. Sam to zmieni albo zakończy.
+- Wypłaty od operatorów płatności porównujemy z zamówieniami i wskazujemy różnice.
+- Wersja testowa przeniesiona na żywą witrynę zastępuje treść i produkty, a nigdy zamówienia, konta ani faktury. Listy produktów są szybkie także przy 50 tysiącach produktów i 100 tysiącach zamówień.
 - Menu boczne panelu zostaje w tym samym miejscu, gdy przechodzisz na inny ekran.
 - Tryb awaryjny uruchamia witrynę bez wtyczek i z prostym motywem, żeby można było ją naprawić. Włączysz go w Narzędziach, pod adresem /admin/login?safe=1 albo z wiersza poleceń.
 - Jednym przyciskiem wrócisz do wersji sprzed aktualizacji, a poprawki instalują się same tylko w wybrane dni i o wybranej godzinie.
@@ -229,6 +237,10 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Firmen haben eigene Preise, auch netto gezeigt, ein Kreditlimit mit Zahlungsziel, Bestellungen mit Freigabe durch Kollegen, Mindestmengen und Schnellbestellung per Code. Kunden können ein Angebot anfordern und daraus bestellen. Die Kasse ergänzt Firmendaten aus der Steuernummer und den Ort aus der Postleitzahl.
 - Ein Shop zieht aus WooCommerce, PrestaShop oder Shopify um: Produkte mit Bildern, Varianten und Beständen, Kunden, Bestellungen und Weiterleitungen alter Adressen; eine Wiederholung setzt dort fort, wo sie endete. Kunden können ihre alten Passwörter behalten, die sofort sicher gespeichert werden.
 - Der Shop berechnet Kunden in anderen EU-Ländern den Satz ihres Landes (OSS), verkauft an dortige Firmen ohne Umsatzsteuer, sobald VIES ihre Nummer bestätigt, und fasst dies in Berichten zusammen. Ware darf an mehreren Orten und in Chargen mit Ablaufdatum liegen; was zuerst abläuft, geht zuerst, und beim Packen steht der Fundort.
+- Der Shop übergibt Rechnungen an Fakturownia, wFirma und Subiekt, arbeitet mit BaseLinker zusammen und verkauft auf Allegro und Amazon aus einem Bestand.
+- Kunden zahlen über PayU und Przelewy24 in Raten oder später und bestellen ein Produkt wöchentlich, monatlich oder jährlich. Sie ändern oder beenden das selbst.
+- Auszahlungen der Zahlungsanbieter werden mit Bestellungen verglichen, Abweichungen werden angezeigt.
+- Eine Testkopie ersetzt auf der Live-Website Inhalte und Produkte, aber nie Bestellungen, Konten oder Rechnungen. Produktlisten bleiben auch bei 50.000 Produkten und 100.000 Bestellungen schnell.
 - Das Seitenmenü der Verwaltung bleibt an seiner Stelle, wenn du die Seite wechselst.
 - Der abgesicherte Modus startet die Website ohne Plugins und mit dem einfachen Theme, damit sie repariert werden kann. Du erreichst ihn über Werkzeuge, unter /admin/login?safe=1 oder über die Befehlszeile.
 - Mit einem Knopf kehrst du zur Version vor dem Update zurück, und Korrekturen installieren sich nur an den Tagen und zu der Stunde, die du wählst.

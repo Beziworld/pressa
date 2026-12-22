@@ -1,3 +1,4 @@
+import { answersOf } from './custom';
 import { all, get, insert, json, now, run, transaction } from '@/core/db';
 import { labels, mainLanguage, t, withLanguage } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
@@ -29,7 +30,7 @@ export async function returnable(order: Order): Promise<Returnable[]> {
   for (const item of await casesOf(order.id)) if (item.kind !== 'complaint' && item.status !== 'rejected') for (const line of item.data.lines) taken.set(line.line, (taken.get(line.line) ?? 0) + line.quantity);
   return Promise.all((await linesOf(order.id)).map(async (line) => {
     const fields = line.post_id ? await meta(line.post_id) : {};
-    return { ...line, left: Math.max(0, line.quantity - (taken.get(Number(line.id)) ?? 0)), final: fields.shop_kind === 'digital' || !!fields.shop_final || !!line.custom };
+    return { ...line, left: Math.max(0, line.quantity - (taken.get(Number(line.id)) ?? 0)), final: fields.shop_kind === 'digital' || !!fields.shop_final || answersOf(line.custom).some((one) => one.key !== 'every') };
   }));
 }
 /** Part of what was paid for a line that falls to some of its pieces; the last ones get what is left, so nothing is lost by rounding. */

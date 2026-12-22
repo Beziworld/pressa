@@ -47,18 +47,42 @@ export async function startPayment(order: Order, back: string): Promise<string> 
   const gateway = gatewayOf(order.payment);
   if (!gateway?.ready(settings)) throw new Error('Ta płatność jest teraz wyłączona. Napisz do nas.');
   if ((await count('SELECT COUNT(*) FROM {shop_payments} WHERE order_id = ?', order.id)) >= ATTEMPTS) throw new Error('Za dużo prób płatności tego zamówienia. Napisz do nas.');
+  const until = new Date(Date.now() + HOLD * 6e4).toISOString();
   // The pieces wait as long as the new attempt may take; an order that is no longer waiting cannot be paid.
-  if (!(await run("UPDATE {shop_orders} SET expires_at = ? WHERE id = ? AND status = 'new'", new Date(Date.now() + HOLD * 6e4).toISOString(), order.id)).changes) throw new Error('Tego zamówienia nie można już opłacić.');
+  if (!(await run("UPDATE {shop_orders} SET expires_at = CASE WHEN expires_at > ? THEN expires_at ELSE ? END WHERE id = ? AND status = 'new'", until, until, order.id)).changes) throw new Error('Tego zamówienia nie można już opłacić.');
   const attempt = { reference: `${order.id}-${randomBytes(12).toString('hex')}`, outside_id: '', amount: dueOf(order), currency: order.currency };
   const id = await insert('shop_payments', { ...attempt, order_id: order.id, operator: gateway.id, status: 'started', refunded: 0, checked_at: null, created_at: now() });
   try {
-    const { url, outside } = await gateway.start(settings, { ...attempt, number: order.number, email: order.email, name: order.data.address.name, language: order.data.language, back, notify: notifyUrl(gateway.id), address: currentVisit()?.address ?? '', minutes: MINUTES, way: order.payment.split('.')[1] });
+    const { url, outside } = await gateway.start(settings, { ...attempt, number: order.number, email: order.email, name: order.data.address.name, language: order.data.language, back, notify: notifyUrl(gateway.id), address: currentVisit()?.address ?? '', minutes: MINUTES, way: order.payment.split('.')[1], keep: (await count('SELECT COUNT(*) FROM {shop_subscriptions} WHERE order_id = ?', order.id)) > 0 });
     // The report may be quicker than this answer, and what it said must stay.
     if (outside) await run("UPDATE {shop_payments} SET outside_id = ? WHERE id = ? AND outside_id = ''", outside, id);
     return url;
   } catch (error) {
     if (error instanceof Refused) await run("UPDATE {shop_payments} SET status = 'failed' WHERE id = ? AND status = 'started'", id);
     throw error;
+  }
+}
+
+/** Pays an order with the card used for an earlier one. False when the customer has to do it. */
+export async function chargeAgain(order: Order, earlier: number): Promise<boolean> {
+  const settings = settingsOf();
+  const gateway = gatewayOf(order.payment);
+  const before = await get<PaymentRow>("SELECT * FROM {shop_payments} WHERE order_id = ? AND operator = ? AND status = 'paid' ORDER BY id DESC LIMIT 1", earlier, gateway?.id ?? '');
+  if (!gateway?.again || !gateway.ready(settings) || !before) return false;
+  const attempt = { reference: `${order.id}-${randomBytes(12).toString('hex')}`, outside_id: '', amount: dueOf(order), currency: order.currency };
+  const id = await insert('shop_payments', { ...attempt, order_id: order.id, operator: gateway.id, status: 'started', refunded: 0, checked_at: null, created_at: now() });
+  try {
+    const ask = (): Promise<Said> => gateway.again!(settings, before, { ...attempt, number: order.number });
+    // After a lost answer the same question is safe, because the operator knows it by its reference.
+    const said = await ask().catch((error) => { if (error instanceof Refused) throw error; return ask(); });
+    if (said.outside) await run("UPDATE {shop_payments} SET outside_id = ? WHERE id = ? AND outside_id = ''", said.outside, id);
+    await settle(gateway.id, { ...said, reference: attempt.reference });
+    // Money on its way needs nothing from the customer either.
+    return said.state !== 'failed';
+  } catch (error) {
+    if (error instanceof Refused) await run("UPDATE {shop_payments} SET status = 'failed' WHERE id = ? AND status = 'started'", id);
+    console.error('[shop]', (error as Error).message);
+    return false;
   }
 }
 
