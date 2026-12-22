@@ -101,7 +101,7 @@ export async function freeTimes(post: Post, fields: Record<string, any>, from: s
   const [soonest, latest] = customer ? [Date.now() + service.lead * 36e5, Date.now() + service.ahead * DAY] : [0, Infinity];
   const people: (Source | null)[] = crew.people.length ? crew.people.filter((one) => !options.source || one.id === options.source) : [null];
   const starts = new Map<string, Free>();
-  const sessions = service.seats > 1 ? await usedOf((await all<{ name: string }>('SELECT name FROM {bk_counts} WHERE name >= ? AND name < ? AND used > 0', `v${post.id}|`, `v${post.id}}`)).map((row) => row.name)) : new Map<string, number>();
+  const sessions = service.seats > 1 ? await usedOf((await all<{ name: string }>('SELECT name FROM {bk_counts} WHERE name LIKE ? AND used > 0', `v${post.id}|%`)).map((row) => row.name)) : new Map<string, number>();
   const own: Hours = readable(fields.bk_hours_read);
   for (let day = from; day <= to; day = addDays(day, 1)) {
     for (const person of people) {
@@ -219,13 +219,20 @@ export const dueNow = (plans: { price: number; deposit: number }[]): number => p
  * gives the same booking.
  */
 export async function book(wish: Wish): Promise<{ bookings: Booking[]; fresh: boolean; due: number }> {
-  const known = await bookingsWhere('make_key = ? OR series = ? ORDER BY id', `${wish.key}:0`, wish.key);
+  const twins = (): Promise<Booking[]> => bookingsWhere('make_key = ? OR series = ? ORDER BY id', `${wish.key}:0`, wish.key);
+  const known = await twins();
   if (known.length) return { bookings: known, fresh: false, due: 0 };
   if (!Number.isInteger(wish.people) || wish.people < 1 || wish.people > 1000) throw new Error('Podaj liczbę osób.');
   const { post, fields } = await about(wish.post);
   const hours = await openHours();
   const make = async (): Promise<Plan[]> => (post.type === EVENT ? planEvent(wish, post, fields) : post.type === STAY ? planStay(wish, post, fields) : planVisit(wish, post, fields, hours));
-  let plans = await make();
+  let plans: Plan[];
+  try { plans = await make(); } catch (error) {
+    // The time may be taken by this very form, sent a moment earlier.
+    const twin = error instanceof Taken ? await twins() : [];
+    if (twin.length) return { bookings: twin, fresh: false, due: 0 };
+    throw error;
+  }
   // Paid bookings wait for the money, when there is a shop to take it.
   const due = wish.by === 'shop' || !isActive('shop') ? 0 : dueNow(plans);
   for (let turn = 0; ; turn++) {
@@ -247,7 +254,7 @@ export async function book(wish: Wish): Promise<{ bookings: Booking[]; fresh: bo
       for (const one of bookings) await doAction('booking:made', one);
       return { bookings, fresh: true, due };
     } catch (error) {
-      const twin = await bookingsWhere('make_key = ? OR series = ? ORDER BY id', `${wish.key}:0`, wish.key);
+      const twin = await twins();
       if (twin.length) return { bookings: twin, fresh: false, due: 0 };
       if (!(error instanceof Taken)) throw error;
       // Another person, room or place in the group may still be free at the same time.
