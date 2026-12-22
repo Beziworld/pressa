@@ -17,11 +17,11 @@ import { groupsFor, missing, readFields, type Field } from '@/core/fields';
 import { language, isMultilingual, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
 import { option } from '@/core/options';
 import { isActive, postBoxes } from '@/core/plugins';
-import { findPost, formatDate, meta, permalink, postTerms, restoreRevision, revisions, savePost, STATUS, termIds, terms, translationOf, translations, trashPost, type PostInput, type Status } from '@/core/posts';
+import { findPost, formatDate, meta, permalink, postTerms, restoreRevision, revisions, savePost, STATUS, termIds, terms, translationOf, translations, trashPost, workingText, type PostInput, type Status } from '@/core/posts';
 import { activeTheme, editorStyle, themeOptions } from '@/core/themes';
 import { contentType, taxonomies } from '@/core/types';
 import { can, listUsers } from '@/core/users';
-import { parseForm, withoutNotes } from '@/core/util';
+import { parseForm } from '@/core/util';
 import { isReady } from '@/core/ai';
 import { dropDraft, EditConflict, findDraft, isPlace, placeOf, reconcile, windowKey } from '@/core/editing';
 import { BUILD, savedLive, sourceOf, textVersion } from '@/core/live';
@@ -137,7 +137,7 @@ for (const [name, value] of reopened?.form ?? []) form.append(name, value);
 const values: Values | undefined = sent ?? (reopened ? { ...parseForm(form), version: reopened.version } : undefined);
 
 const shown = {
-  title: values?.title ?? post?.title ?? source?.title ?? '', slug: values?.slug ?? post?.slug ?? '', content: values?.content ?? post?.content ?? withoutNotes(source?.content ?? ''), excerpt: values?.excerpt ?? post?.excerpt ?? source?.excerpt ?? '',
+  title: values?.title ?? post?.title ?? source?.title ?? '', slug: values?.slug ?? post?.slug ?? '', content: values?.content ?? (post ? workingText(post) : source?.content ?? ''), excerpt: values?.excerpt ?? post?.excerpt ?? source?.excerpt ?? '',
   featured_id: values ? Number(values.featured_id) || null : (post ?? source)?.featured_id, fields: values ? readFields(extra, values.fields, stored) : stored, status: (values?.status ?? post?.status ?? 'draft') as Status,
   published_at: values?.published_at ?? localDate(post?.published_at ?? null, zone), password: values?.password ?? post?.password ?? '',
 };
@@ -187,6 +187,7 @@ const visual = type.supports.includes('editor');
             <button type="button" class="tool hide-small" data-left="outline" aria-label={t('Struktura')} data-tip={t('Struktura')} set:html={icon('tree')} />
           </>
         )}
+        {visual && post && <button type="button" class="suggest-switch" data-run="suggest" aria-pressed="false" data-tip={t('Twoje zmiany będą propozycjami do przyjęcia')}><Fragment set:html={icon('suggest', 16)} />{t('Sugeruj')}</button>}
         <p class="ed-name">{type.singular}{post && `, ${STATUS[post.status].toLowerCase()}`} <span data-state></span></p>
         <p class="ed-people" data-people role="status"></p>
         <div class="ed-actions">
@@ -232,6 +233,7 @@ const visual = type.supports.includes('editor');
             {post && canDelete(user, post) && <button class="plain danger" name="_action" value="trash" data-confirm-text={t('Przenieść do kosza?')} style="justify-self:start">{t('Przenieś do kosza')}</button>}
           </div></details>
           {searchFields.length > 0 && <div class="ed-section seo-side"><button type="button" class="plain" data-open-seo>SEO</button><span class="score info" data-score="seo"></span><button type="button" class="plain" data-open-seo tabindex="-1">{t('Czytelność')}</button><span class="score info" data-score="reading"></span></div>}
+          {post && visual && <details class="ed-section" data-suggestions open hidden><summary><span>{t('Sugestie')} <b class="badge"></b></span></summary><div><ul class="notes-list"></ul><div class="inline"><button type="button" data-all="accept">{t('Przyjmij wszystkie')}</button><button type="button" data-all="reject">{t('Odrzuć wszystkie')}</button></div></div></details>}
           {post && <details class="ed-section" data-notes={post.id} open={post.status === 'revise' || notes.some((note) => !note.resolved)}><summary><span>{t('Uwagi redakcji')} <b class="badge"></b></span></summary><div>
             <ul class="notes-list"></ul>
             <p class="notes-answer" hidden><small></small> <button type="button" class="plain" data-note="cancel">{t('Anuluj')}</button></p>

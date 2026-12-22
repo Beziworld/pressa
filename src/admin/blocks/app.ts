@@ -12,6 +12,8 @@ import StarterKit from '@tiptap/starter-kit';
 import type { Field } from '@/core/fields';
 import { icon } from '@/icons';
 import { CATALOG, CATEGORIES, PARTS, PATTERNS, type BlockInfo } from './catalog';
+import { startSuggesting } from './suggest-panel';
+import { suggestions } from './suggest';
 import { startRemarks } from './remarks';
 import type { Notes } from '../notes';
 import { BlockStyles, blockNodes, Remark, TextColor, BLOCKS, type Tools as NodeTools } from './nodes';
@@ -94,7 +96,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   let passed = false;
   let base = '';
   const extensions = (together: boolean): AnyExtension[] => [
-      StarterKit.configure({ ...(together ? { undoRedo: false as const } : {}), link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, Remark, highlight, ...blockNodes({ ...tools, preview, describe }),
+      StarterKit.configure({ ...(together ? { undoRedo: false as const } : {}), link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, Remark, ...suggestions(BLOCKS), highlight, ...blockNodes({ ...tools, preview, describe }),
       Placeholder.configure({
         includeChildren: true, showOnlyCurrent: false,
         placeholder: ({ node, hasAnchor }) => (({ heading: t('Nagłówek'), detailsSummary: t('Pytanie'), button: t('Tekst przycisku'), codeBlock: t('Wklej kod') }) as Record<string, string>)[node.type.name]
@@ -372,6 +374,8 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     else chain.setLink({ href }).run();
   });
   const remarks = tools.notes && startRemarks(editor, tools.notes, { stage: $('.ed-stage'), scroller, mount, toast: tools.toast });
+  const panel = document.querySelector<HTMLElement>('[data-suggestions]');
+  const suggest = panel && startSuggesting(editor, panel, { stage: $('.ed-stage'), mount, toast: tools.toast, author: tools.live?.user.name ?? '' });
   let used = false;
   function place(): void {
     const unit = current(editor.state);
@@ -591,6 +595,8 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   }
   live?.onChange(({ remote }) => { if (remote && writing !== 'visual') passed = true; });
   async function write(mode: Mode): Promise<void> {
+    // Text written by hand comes back as a whole, so nothing could tell which part of it is a suggestion.
+    if (mode !== 'visual' && suggest?.busy()) return tools.toast(t('Najpierw wyłącz sugerowanie i zdecyduj o sugestiach, które czekają.'));
     if (mode === 'markdown') converter ??= await import('./markdown');
     // Going through the editor brings the HTML of the other modes to one form.
     if (writing !== 'visual') await takeBack();
@@ -615,6 +621,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   const help = h('dialog', { className: 'ed-help', 'aria-label': t('Skróty i znaki') }, h('h2', {}, t('Skróty i znaki')), h('dl', {}, ...KEYS.map(([keys, label]) => h('div', {}, h('dt', {}, h('kbd', {}, keys)), h('dd', {}, label)))), h('button', { type: 'button', className: 'primary', onclick: () => help.close() }, t('Zamknij')));
   document.body.append(help);
   const commands: Record<string, (button: HTMLElement) => void> = {
+    suggest: () => { if (writing !== 'visual') return tools.toast(t('Sugestie działają w edytorze wizualnym.')); suggest?.toggle(); },
     undo: () => editor.chain().focus().undo().run(), redo: () => editor.chain().focus().redo().run(),
     more: (button) => openMenu(button, [
       ...([['visual', 'blocks', t('Edytor wizualny')], ['markdown', 'markdown', t('Zwykły tekst (Markdown)')], ['html', 'html', t('Edytor kodu')]] as const).filter(([mode]) => mode !== writing).map(([mode, picture, label]) => entry(picture, label, () => void write(mode))), entry('copy', t('Kopiuj całą treść'), () => { void navigator.clipboard.writeText(writing === 'visual' ? output() : writing === 'html' ? area.value : notes.value).then(() => tools.toast(t('Skopiowano treść.'), true)); }),

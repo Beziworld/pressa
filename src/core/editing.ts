@@ -4,11 +4,11 @@ import type { Field } from './fields.ts';
 import { LANGUAGES, t } from './i18n.ts';
 import { findMedia } from './media.ts';
 import { compareText, mergeFields, mergeText, type Choice, type Clash } from './merge.ts';
-import { findPost, formatDate, meta, revision, revisions, SETTINGS, settingsOf, STATUS, type Post, type PostInput, type Status } from './posts.ts';
+import { findPost, formatDate, meta, revision, revisions, SETTINGS, settingsOf, STATUS, workingText, type Post, type PostInput, type Status } from './posts.ts';
 import { siteAddress } from './options.ts';
 import { contentType, taxonomy } from './types.ts';
 import { findUser, type User } from './users.ts';
-import { cleanHtml, localLinks, plain, withoutNotes } from './util.ts';
+import { cleanHtml, localLinks, plain, forVisitors } from './util.ts';
 
 const NAMES = (): Record<string, string> => ({
   title: t('Tytuł'), excerpt: t('Zajawka'), slug: t('Adres'), status: t('Status'), published_at: t('Data publikacji'), featured_id: t('Obraz wyróżniający'), template: t('Szablon'), password: t('Hasło do treści'),
@@ -72,7 +72,7 @@ const sorted = (list: number[]): number[] => [...new Set(list.map(Number))].sort
  */
 export async function reconcile(data: PostInput, post: Post, seen: number, { choices = {}, against = 0, fields = [], text: textSeen = seen, taken }: { choices?: Record<string, Choice>; against?: number; fields?: Field[]; text?: number; taken?: string[] } = {}): Promise<PostInput> {
   if (seen === post.version && textSeen === post.version) return data;
-  const at = async (version: number): Promise<Row | undefined> => (version === post.version ? { ...post, settings: JSON.stringify(await settingsOf(post)), meta: JSON.stringify(await meta(post.id)) } : get('SELECT * FROM {revisions} WHERE post_id = ? AND version = ? ORDER BY id DESC LIMIT 1', post.id, version));
+  const at = async (version: number): Promise<Row | undefined> => (version === post.version ? { ...post, content: workingText(post), settings: JSON.stringify(await settingsOf(post)), meta: JSON.stringify(await meta(post.id)) } : get('SELECT * FROM {revisions} WHERE post_id = ? AND version = ? ORDER BY id DESC LIMIT 1', post.id, version));
   const row = await at(seen);
   const begun = textSeen === seen ? row : await at(textSeen);
   // Without the common beginning every difference is left to the person, so nothing disappears unnoticed.
@@ -94,7 +94,7 @@ export async function reconcile(data: PostInput, post: Post, seen: number, { cho
   Object.assign(settings.value, heading.value);
   settings.clashes.unshift(...heading.clashes);
   const values = mergeFields(row ? json<Row>(row.meta, {}) : null, data.meta ?? {}, await meta(post.id), chosen, 'fields.');
-  const text = data.content === undefined ? null : mergeText(begun ? begun.content : null, localLinks(cleanHtml(data.content), siteAddress()), post.content, chosen);
+  const text = data.content === undefined ? null : mergeText(begun ? begun.content : null, localLinks(cleanHtml(data.content), siteAddress()), workingText(post), chosen);
   taken?.push(...(settings.taken ?? []), ...(heading.taken ?? []), ...(values.taken ?? []));
   const clashes: Clash[] = [...settings.clashes, ...values.clashes, ...(text?.clashes ?? [])];
   if (clashes.length) {
@@ -138,7 +138,7 @@ export async function compareVersions(post: Post, from: number, to: number, fiel
     const [was, is] = key === 'password' ? [a ? '••••••' : t('(puste)'), b ? '••••••' : t('(puste)')] : [await describe(key, a, fields), await describe(key, b, fields)];
     if (was !== is || key === 'password' || fields.some((field) => `fields.${field.name}` === key && field.type === 'secret')) settings.push({ name: nameOf(key, fields), before: was, after: is });
   }
-  return { ...compareText(withoutNotes(before.content), withoutNotes(after.content)), settings };
+  return { ...compareText(forVisitors(before.content), forVisitors(after.content)), settings };
 }
 const prefixed = (values: Row): Row => Object.fromEntries(Object.entries(values).map(([name, value]) => [`fields.${name}`, value]));
 

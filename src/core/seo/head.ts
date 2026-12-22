@@ -7,7 +7,7 @@ import { excerpt, findPost, formatDate, mainTerm, meta, permalink, termLink, typ
 import type { SiteQuery } from '../query.ts';
 import { taxonomy } from '../types.ts';
 import { findUser } from '../users.ts';
-import { escapeHtml, plain, withoutNotes } from '../util.ts';
+import { escapeHtml, plain } from '../util.ts';
 import { seoSettings, type TermSeo } from './settings.ts';
 
 const absolute = (address: string): string => (address.startsWith('/') ? siteAddress() + address : address);
@@ -148,7 +148,7 @@ async function schemaGraph(query: SiteQuery, post: Post | undefined, fields: Rec
         ...(image ? { image } : {}), ...(category ? { articleSection: category.name } : {}), ...(author ? { author: { '@type': 'Person', name: author.name, url: absolute(authorPath(author.slug)) } } : {}),
       });
     }
-    graph.push(...blockSchemas(withoutNotes(post.content), post.title));
+    graph.push(...blockSchemas(post.content, post.title));
   }
   return graph;
 }

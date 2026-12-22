@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core';
 import type { Note, Notes } from '../notes';
 import { t } from '../t';
+import { DIRECT } from './suggest';
 
 interface Box { stage: HTMLElement; scroller: HTMLElement; mount: HTMLElement; toast: (text: string, ok?: boolean) => void }
 /** Remarks next to the words they are about: adding one to a selection, and reading it after a click on the words. */
@@ -36,7 +37,7 @@ export function startRemarks(editor: Editor, notes: Notes, { stage, scroller, mo
   /** Takes the mark of a removed remark out of the text. */
   function forget(id: number): void {
     const type = editor.schema.marks.remark;
-    const { tr } = editor.state;
+    const tr = editor.state.tr.setMeta(DIRECT, true);
     editor.state.doc.descendants((node, position) => { for (const mark of node.marks) if (mark.type === type && mark.attrs.note === id) tr.removeMark(position, position + node.nodeSize, mark); });
     if (tr.docChanged) editor.view.dispatch(tr);
   }
@@ -81,7 +82,7 @@ export function startRemarks(editor: Editor, notes: Notes, { stage, scroller, mo
         const answer = await notes.send('add', { text: field.value, quote });
         if (!answer?.added) { range.sent = false; return; }
         const present = range.to > range.from && editor.state.doc.textBetween(range.from, range.to, ' ', ' ').trim() === quote;
-        if (present) editor.view.dispatch(editor.state.tr.addMark(range.from, range.to, editor.schema.marks.remark.create({ note: Number(answer.added) })));
+        if (present) editor.view.dispatch(editor.state.tr.setMeta(DIRECT, true).addMark(range.from, range.to, editor.schema.marks.remark.create({ note: Number(answer.added) })));
         if (asking === range) asking = null;
         if (words(answer.added)) return show(answer.added);
         // Somebody changed the words in the meantime, or they are code, which carries no marks.

@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import { all, count, get, now, run, transaction, type Row } from './db.ts';
-import { findPost, type Post } from './posts.ts';
+import { findPost, workingText, type Post } from './posts.ts';
 import type { User } from './users.ts';
 import { VERSION } from './updates.ts';
 
@@ -81,7 +81,7 @@ export async function exchange(user: User, id: number, message: Message): Promis
   const known = fresh.epoch === message.epoch ? Number(message.after) || 0 : 0;
   const updates = (await all('SELECT data FROM {live_updates} WHERE post_id = ? AND seq > ? AND seq <= ? ORDER BY seq', post.id, known, fresh.seq)).map((item) => item.data as string);
   const people = (await all('SELECT p.client, p.state, u.name FROM {live_people} p JOIN {users} u ON u.id = p.user_id WHERE p.post_id = ? AND p.client != ? AND p.seen_at > ?', post.id, client, new Date(Date.now() - PRESENT * 1000).toISOString())) as Person[];
-  const stored = fresh.seq === 0 && fresh.version === post.version ? { title: post.title, html: post.content } : null;
+  const stored = fresh.seq === 0 && fresh.version === post.version ? { title: post.title, html: workingText(post) } : null;
   return { ...(await describe(post, fresh)), updates, people, stored };
 }
 async function append(user: User, id: number, epoch: number, changes: Uint8Array, seed: number | null): Promise<void> {

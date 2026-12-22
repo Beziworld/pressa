@@ -139,5 +139,9 @@ export function schema(dialect: Dialect): Step[][] {
       // The words a remark is about, kept for the time when they are no longer in the text.
       `ALTER TABLE {editorial_notes} ADD COLUMN quote ${long} NULL`,
     ],
+    [
+      // The text with marks of remarks and suggestions, when it differs from what visitors get.
+      `ALTER TABLE {posts} ADD COLUMN working ${long} NULL`,
+    ],
   ];
 }

@@ -40,6 +40,8 @@ curl -X POST https://example.com/api/v1/content/post \
   -d '{"title": "New post", "content": "<p>Text</p>", "status": "draft"}'
 ```
 
+`source` is the text of the editor, for accounts that may edit the entry. It can hold remarks (`span data-note`) and suggestions (`ins` and `del` with `data-suggest`, or blocks with that attribute); `content` never has them. A changed `content` sent without these marks removes them.
+
 Every entry has a `version`, raised by each save. Send it back when you change an entry: if somebody saved in the meantime, the answer is `409` and nothing is stored. Without `version` the given properties replace the stored ones whatever happened in between, so leave it out only for single values that do not depend on what was there. The MCP tool `update_entry` always asks for it.
 
 Errors have a matching status code and the body `{"error": "message"}`.
