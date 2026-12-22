@@ -2,6 +2,38 @@
 
 Every version is described in English, Polish and German. The panel shows the part in the language of the account before an update.
 
+## 0.7.0 (2026-12-22)
+
+### English
+
+- New blocks: sound, social profiles, a list of pages, a monthly archive and the latest comments.
+- A picture can stand to the left or right with text flowing around it.
+- Forms made with Contact Form 7 and WPForms move from WordPress together with the pages that use them.
+- Pictures aligned left or right in WordPress keep their place, and sound, social icons and lists of pages become blocks.
+- Lists of categories and tags show at most 20 items, those with the most posts. You can change the number in the widget or block.
+- The library accepts M4A recordings.
+- Fixed: a click in the editor no longer counts as an unsaved change.
+
+### Polski
+
+- Nowe bloki: dźwięk, profile społecznościowe, lista stron, archiwum miesięczne i ostatnie komentarze.
+- Obraz może stać z lewej lub prawej strony, a tekst go opływa.
+- Formularze z Contact Form 7 i WPForms przechodzą z WordPressa razem ze stronami, na których są użyte.
+- Obrazy wyrównane w WordPressie do lewej lub prawej zostają na swoim miejscu, a dźwięk, ikony społecznościowe i listy stron stają się blokami.
+- Listy kategorii i tagów pokazują najwyżej 20 pozycji, te z największą liczbą wpisów. Liczbę zmienisz w widgecie albo bloku.
+- Biblioteka przyjmuje nagrania M4A.
+- Poprawka: kliknięcie w edytorze nie jest już liczone jako niezapisana zmiana.
+
+### Deutsch
+
+- Neue Blöcke: Audio, soziale Profile, Seitenliste, Monatsarchiv und letzte Kommentare.
+- Ein Bild kann links oder rechts stehen und wird vom Text umflossen.
+- Formulare aus Contact Form 7 und WPForms ziehen zusammen mit den Seiten um, auf denen sie verwendet werden.
+- In WordPress links oder rechts ausgerichtete Bilder behalten ihren Platz, und Audio, Social-Icons und Seitenlisten werden zu Blöcken.
+- Listen von Kategorien und Schlagwörtern zeigen höchstens 20 Einträge, die mit den meisten Beiträgen. Die Zahl lässt sich im Widget oder Block ändern.
+- Die Mediathek nimmt M4A-Aufnahmen an.
+- Behoben: Ein Klick im Editor gilt nicht mehr als ungespeicherte Änderung.
+
 ## 0.6.0 (2026-12-22)
 
 ### English

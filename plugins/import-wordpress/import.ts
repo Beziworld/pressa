@@ -4,7 +4,7 @@ import { lookup } from 'node:dns/promises';
 import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
-import { all, get, insert, run, transaction } from '@/core/db';
+import { all, get, insert, json, now, run, transaction } from '@/core/db';
 import { holdActions } from '@/core/hooks';
 import { mediaUrl, MIME, storeFile, type Media } from '@/core/media';
 import { menus, saveMenu } from '@/core/menus';
@@ -13,13 +13,15 @@ import { cleanPath, followMoves } from '@/core/redirects';
 import { contentType, taxonomy } from '@/core/types';
 import { splitPath, t, withLanguage } from '@/core/i18n';
 import { siteAddress } from '@/core/options';
+import { isActive, pluginSettings, savePluginSettings } from '@/core/plugins';
 import { resolve } from '@/core/query';
 import { saveUser } from '@/core/users';
 import { plain, slugify } from '@/core/util';
 import { convert, type Picture } from './convert';
+import { readContactForm, readWpForm, type OldForm } from './forms';
 
 /** `waiting` counts files left for the next run, and `review` tells what a person should look at. */
-export interface Report { posts: number; pages: number; terms: number; comments: number; files: number; authors: number; menus: number; redirects: number; skipped: number; waiting: number; problems: string[]; review: string[] }
+export interface Report { posts: number; pages: number; terms: number; comments: number; files: number; authors: number; forms: number; menus: number; redirects: number; skipped: number; waiting: number; problems: string[]; review: string[] }
 const list = (value: any): any[] => (value === undefined || value === '' ? [] : [value].flat());
 const text = (value: any): string => String(value && typeof value === 'object' ? (value['#text'] ?? '') : (value ?? ''));
 const STATUSES: Record<string, Status> = { publish: 'publish', draft: 'draft', pending: 'pending', private: 'private', future: 'future' };
@@ -114,7 +116,7 @@ export async function importFile(xml: string, author: number, options: Options):
   if (/<!DOCTYPE|<!ENTITY/i.test(xml.slice(0, 2000))) throw new Error('Plik zawiera niedozwolone deklaracje.');
   const channel = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', parseTagValue: false }).parse(xml)?.rss?.channel;
   if (!channel?.item && !channel?.['wp:category']) throw new Error('To nie jest plik eksportu WordPressa.');
-  const report: Report = { posts: 0, pages: 0, terms: 0, comments: 0, files: 0, authors: 0, menus: 0, redirects: 0, skipped: 0, waiting: 0, problems: [], review: [] };
+  const report: Report = { posts: 0, pages: 0, terms: 0, comments: 0, files: 0, authors: 0, forms: 0, menus: 0, redirects: 0, skipped: 0, waiting: 0, problems: [], review: [] };
   const problem = (label: string, error: unknown): void => { if (report.problems.length < 30) report.problems.push(`${label}: ${t((error as Error).message)}`); };
   const roots = [...new Set([channel['wp:base_blog_url'], channel['wp:base_site_url'], channel.link].map((address) => text(address).replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '')).filter(Boolean))];
   const items = list(channel.item);
@@ -201,18 +203,32 @@ export async function importFile(xml: string, author: number, options: Options):
     moves.push([`/${item.name}/${trail.join('/')}/`, termLink(term)]);
   }
 
-  const withMedia = (html: string): string => html.replace(/(?:https?:)?\/\/[^\s"'<>)\\]+/g, (address) => {
+  const withMedia = (html: string): string => html.replace(/(?:https?:)?\/\/(?:(?!&quot;|\\)[^\s"'<>)])+/g, (address) => {
     const file = stem(address);
     return addresses.get(file) ?? addresses.get(file.replace(/(-\d+x\d+|-scaled)$/, '')) ?? address;
   });
   const localise = (html: string): string => withMedia(html).replace(/(\shref=")([^"]+)"/g, (whole, before: string, address: string) => { const path = PATH.test(address) ? oldPath(address, roots) : null; return path === null || /^\/wp-(content|admin|includes)\//.test(path) ? whole : `${before}${path.replace(/&/g, '&amp;')}"`; });
+
+  const forms = new Map<string, string>();
+  const rough: string[] = [];
+  for (const item of items.filter((entry) => ['wpcf7_contact_form', 'wpforms'].includes(kind(entry)) && text(entry['wp:status']) === 'publish')) {
+    const data = metaOf(item);
+    const label = plain(text(item.title)) || 'Formularz';
+    const old = kind(item) === 'wpforms' ? readWpForm(label, text(item['content:encoded'])) : readContactForm(label, data.get('_form') ?? '', data.get('_mail') ?? '');
+    if (!old?.inputs.length) { problem(label, new Error('formularz nie ma pól, które potrafimy odczytać')); continue; }
+    const { slug, made } = await keepForm(text(item.guid) || `${kind(item)}:${text(item['wp:post_id'])}`, old);
+    if (made) { report.forms++; rough.push(...old.lost.map((line) => `${label}: ${line}`)); }
+    for (const key of [text(item['wp:post_id']), (data.get('_hash') ?? '').slice(0, 7), `title:${label}`]) if (key) forms.set(key, slug);
+  }
+  if (report.forms && !isActive('forms')) report.review.push(t('Włącz wtyczkę Formularze, aby przeniesione formularze pojawiły się na stronach.'));
+  if (rough.length) report.review.push(t('Pola formularzy bez odpowiednika: {list}.', { list: rough.slice(0, 20).join(', ') }));
 
   const imported = new Map<string, number>();
   const unknown = new Map<string, number>();
   const absent = new Map<string, number>();
   for (const item of items) {
     const type = kind(item);
-    if (type === 'attachment' || type === 'nav_menu_item') continue;
+    if (['attachment', 'nav_menu_item', 'wpcf7_contact_form', 'wpforms'].includes(type)) continue;
     const old = text(item['wp:post_id']);
     const status = STATUSES[text(item['wp:status'])];
     const link = text(item.guid) || `${text(channel.link)}#${old}`;
@@ -237,7 +253,7 @@ export async function importFile(xml: string, author: number, options: Options):
         const url = stored ? mediaUrl(stored) : text(source?.['wp:attachment_url']);
         return url && /\.(jpe?g|png|gif|webp|avif)$/i.test(url) ? [{ url, alt: stored?.alt ?? '', caption: stored?.caption ?? '' }] : [];
       });
-      const html = convert(text(item['content:encoded']), { pictures, missing: (name) => absent.set(name, (absent.get(name) ?? 0) + 1) });
+      const html = convert(text(item['content:encoded']), { pictures, form: (id, title) => forms.get(id) ?? forms.get(id.slice(0, 7)) ?? forms.get(`title:${plain(title)}`), missing: (name) => absent.set(name, (absent.get(name) ?? 0) + 1) });
       const date = text(item['wp:post_date_gmt']);
       const search = seoFields((key) => data.get(key) ?? '', (id) => numbers.get(id));
       const canonical = oldPath(String(search.seo_canonical ?? ''), roots);
@@ -338,6 +354,23 @@ export async function byOldNumber(number: string): Promise<string | null> {
   const row = await get("SELECT m.post_id FROM {post_meta} m JOIN {posts} p ON p.id = m.post_id AND p.status = 'publish' WHERE m.name = 'import_id' AND m.value = ?", JSON.stringify(number));
   const post = row && (await findPost(row.post_id));
   return post ? permalink(post) : null;
+}
+/** Adds a form to those of the forms plugin, once for every form of the old site. */
+async function keepForm(source: string, form: OldForm): Promise<{ slug: string; made: boolean }> {
+  const ref = source.slice(-190);
+  const earlier = await get("SELECT data FROM {plugin_records} WHERE plugin = 'import-wordpress' AND kind = 'form' AND ref = ?", ref);
+  const settings = pluginSettings('forms');
+  const present = (settings.forms as { title: string; slug: string }[]).map((item) => slugify(item.slug || item.title));
+  const known = json<string>(earlier?.data, '');
+  if (known && present.includes(known)) return { slug: known, made: false };
+  const base = slugify(form.title) || 'formularz';
+  let slug = base;
+  for (let suffix = 2; present.includes(slug); suffix++) slug = `${base}-${suffix}`;
+  const { lost: _, ...values } = form;
+  await savePluginSettings('forms', { ...settings, forms: [...settings.forms, { ...values, slug, thanks: '' }] });
+  if (earlier) await run("DELETE FROM {plugin_records} WHERE plugin = 'import-wordpress' AND kind = 'form' AND ref = ?", ref);
+  await insert('plugin_records', { plugin: 'import-wordpress', kind: 'form', ref, data: JSON.stringify(slug), created_at: now() });
+  return { slug, made: true };
 }
 /** Records WordPress keeps for itself. */
 const INTERNAL = /^(revision|custom_css|customize_changeset|oembed_cache|user_request|wp_|acf-|elementor_|e-|jp_|amp_)/;

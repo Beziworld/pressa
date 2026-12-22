@@ -33,6 +33,12 @@
 .block-image.align-center, .block-image.align-right { margin-left: auto; }
 .block-image.align-center { margin-right: auto; }
 figcaption:empty { display: none; }
+.block-flow { display: flow-root; }
+.block-flow > * + * { margin-top: 1em; }
+.block-flow > .block-image { width: min(46%, 340px); margin: 0.3em 0 0.8em; }
+.block-flow > .wrap-left { float: left; margin-right: 1.6em; }
+.block-flow > .wrap-right { float: right; margin-left: 1.6em; }
+.block-flow > .block-image + p { margin-top: 0; }
 .block-image figcaption { margin-top: 9px; color: var(--muted); font: 400 15px/1.45 var(--sans); }
 .block-gallery { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 12px; }
 .cols-2 { --cols: 2; } .cols-3 { --cols: 3; } .cols-4 { --cols: 4; }
@@ -83,6 +89,13 @@ figcaption:empty { display: none; }
 .block-spacer.is-s { height: 24px; }
 .block-spacer.is-l { height: 96px; }
 .block-file a { display: inline-flex; padding: 12px 18px; border: 1px solid var(--line); border-radius: var(--radius); font-family: var(--sans); font-weight: 580; }
+.block-audio audio { display: block; width: 100%; }
+.block-audio figcaption { margin-top: 9px; color: var(--muted); font: 400 15px/1.45 var(--sans); }
+.block-social { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0 !important; list-style: none; }
+.block-social li { margin: 0; }
+.block-social a { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 16px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: 580 16px/1.3 var(--sans); text-decoration: none; }
+.block-social a:hover { border-color: var(--accent); color: var(--accent); }
+.block-list { font-family: var(--sans); }
 .block-video video { width: 100%; border-radius: var(--radius); }
 .embed iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: var(--radius); }
 .block-posts { font-family: var(--sans); }
@@ -99,6 +112,7 @@ figcaption:empty { display: none; }
 .block-posts time { display: block; margin-top: 10px; color: var(--muted); font-size: 15px; }
 .block-terms { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 0 !important; font-family: var(--sans); list-style: none; }
 @media (max-width: 700px) {
+  .block-flow > .block-image:is(.wrap-left, .wrap-right) { float: none; width: auto; margin: 0 0 1em; }
   .block-columns, .block-columns[class*=ratio-], .block-media { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; }
   .block-media.is-right > div { order: 0; }
   .block-gallery { --cols: 2; }

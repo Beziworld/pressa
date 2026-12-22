@@ -5,7 +5,7 @@ import { findMenu, buildTree, type MenuNode } from './menus.ts';
 import { archivePath, language, ownFields, searchPath, t } from './i18n.ts';
 import { option } from './options.ts';
 import { asOwner } from './permissions.ts';
-import { formatDate, inLanguage, permalink, queryPosts, termLink, terms } from './posts.ts';
+import { busyTerms, formatDate, inLanguage, permalink, queryPosts, termLink } from './posts.ts';
 import { doShortcodes } from './shortcodes.ts';
 import { taxonomies } from './types.ts';
 import { escapeHtml } from './util.ts';
@@ -36,8 +36,8 @@ const BUILTIN: Widget[] = [
   },
   {
     type: 'terms', label: 'Kategorie i tagi',
-    fields: [title, { name: 'taxonomy', label: 'Taksonomia', type: 'text', default: 'category', help: 'Nazwa techniczna, np. category albo tag.' }, { name: 'count', label: 'Pokazuj liczbę wpisów', type: 'toggle' }],
-    render: async (settings) => (taxonomies().some((item) => item.name === settings.taxonomy) ? list((await terms(settings.taxonomy)).filter((term) => term.posts).map((term) => `${link(termLink(term), term.name)}${settings.count ? ` (${term.posts})` : ''}`)) : ''),
+    fields: [title, { name: 'taxonomy', label: 'Taksonomia', type: 'text', default: 'category', help: 'Nazwa techniczna, np. category albo tag.' }, { name: 'count', label: 'Pokazuj liczbę wpisów', type: 'toggle' }, { name: 'limit', label: 'Najwyżej', type: 'number', default: 20, min: 1, max: 500, help: 'Gdy jest ich więcej, zostaną te z największą liczbą wpisów.' }],
+    render: async (settings) => (taxonomies().some((item) => item.name === settings.taxonomy) ? list((await busyTerms(settings.taxonomy, settings.limit)).map((term) => `${link(termLink(term), term.name)}${settings.count ? ` (${term.posts})` : ''}`)) : ''),
   },
   {
     type: 'archives', label: 'Archiwum miesięczne', fields: [title, { name: 'limit', label: 'Liczba miesięcy', type: 'number', default: 12, min: 1, max: 120 }],

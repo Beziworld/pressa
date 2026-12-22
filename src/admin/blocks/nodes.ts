@@ -16,7 +16,7 @@ export const STYLES: Record<string, { prefix: string; values: string[] }> = {
   width: { prefix: 'is', values: ['wide', 'full'] }, align: { prefix: 'align', values: ['center', 'right'] }, size: { prefix: 'size', values: ['sm', 'lg', 'xl'] },
   ink: { prefix: 'ink', values: ['muted', 'accent', 'light', 'dark'] }, bg: { prefix: 'bg', values: ['band', 'accent', 'dark', 'sun', 'coral', 'mint'] }, pad: { prefix: 'pad', values: ['s', 'm', 'l'] },
 };
-const OWN = /^(is|align|size|ink|bg|pad|cols|ratio|dim|block|has)-|^(embed|is-current|ProseMirror.*)$/;
+const OWN = /^(is|align|size|ink|bg|pad|cols|ratio|dim|block|has|wrap)-|^(embed|is-current|ProseMirror.*)$/;
 const flag = (prefix: string, values: string[], fallback: string | null) => ({
   default: fallback, parseHTML: (element: HTMLElement) => values.find((value) => element.classList.contains(`${prefix}-${value}`)) ?? fallback,
 });
@@ -101,7 +101,7 @@ export function blockNodes(tools: Tools) {
   return [
     Node.create({
       name: 'image', group: 'block', content: 'inline*', isolating: true, draggable: true,
-      addAttributes: () => ({ ...picture, href: plain(null, (element) => element.querySelector(':scope > a')?.getAttribute('href') ?? null), ...classed('shape', 'is', ['small', 'medium']) }),
+      addAttributes: () => ({ ...picture, href: plain(null, (element) => element.querySelector(':scope > a')?.getAttribute('href') ?? null), ...classed('shape', 'is', ['small', 'medium']), ...classed('wrap', 'wrap', ['left', 'right']) }),
       parseHTML: () => [{ tag: 'figure:not(.embed):not(.block-video)', getAttrs: (element) => (media(element as HTMLElement) ? null : false), contentElement: (element: any) => element.querySelector('figcaption') ?? document.createElement('figcaption') }, { tag: 'img[src]' }],
       renderHTML: ({ node, HTMLAttributes }) => ['figure', mergeAttributes({ class: 'block-image' }, HTMLAttributes), ...(node.attrs.src ? [node.attrs.href ? ['a', { href: node.attrs.href }, img(node.attrs)] : img(node.attrs)] : []), ['figcaption', 0]] as any,
       addNodeView: () => view((props) => {

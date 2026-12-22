@@ -1,13 +1,16 @@
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { convert, type Context } from '../plugins/import-wordpress/convert.ts';
+import { readContactForm, readWpForm } from '../plugins/import-wordpress/forms.ts';
 import { byOldNumber, importFile, oldPath, seoFields, variables } from '../plugins/import-wordpress/import.ts';
+import { flowAround, renderBlock } from '../src/core/blocks.ts';
 import { all, get, run as query } from '../src/core/db.ts';
 import { embedSource } from '../src/core/embed.ts';
 import { storeFile } from '../src/core/media.ts';
 import { menus, saveMenu } from '../src/core/menus.ts';
 import { setOption } from '../src/core/options.ts';
-import { field, findPost, permalink, savePost, setMeta, type Post } from '../src/core/posts.ts';
+import { field, findPost, permalink, savePost, saveTerm, setMeta, type Post } from '../src/core/posts.ts';
+import { pluginSettings } from '../src/core/plugins.ts';
 import { findRedirect, saveRedirect } from '../src/core/redirects.ts';
 import type { User } from '../src/core/users.ts';
 import { cleanHtml } from '../src/core/util.ts';
@@ -42,7 +45,7 @@ describe('texts from WordPress', () => {
     const missing = vi.fn();
     const context: Context = { pictures: (ids) => ids.map((id) => ({ url: `/${id}.jpg`, alt: '', caption: `c${id}` })), missing };
     expect(convert('One\ntwo\n\n<h2>Head</h2>\nThree\n<pre>a\n\nb</pre>\nFour')).toBe('<p>One<br>two</p>\n<h2>Head</h2>\n<p>Three</p>\n<pre>a\n\nb</pre>\n<p>Four</p>'.replace('a\n\nb', 'a\nb'));
-    expect(convert('[caption id="attachment_7" align="alignleft" width="150"]<a href="/x/"><img src="/a.jpg" alt="A" width="150" /></a> Words <b>bold</b>[/caption]')).toBe('<figure class="block-image is-small"><a href="/x/"><img src="/a.jpg" alt="A" loading="lazy"></a><figcaption>Words <b>bold</b></figcaption></figure>');
+    expect(convert('[caption id="attachment_7" align="alignleft" width="150"]<a href="/x/"><img src="/a.jpg" alt="A" width="150" /></a> Words <b>bold</b>[/caption]')).toBe('<figure class="block-image is-small wrap-left"><a href="/x/"><img src="/a.jpg" alt="A" loading="lazy"></a><figcaption>Words <b>bold</b></figcaption></figure>');
     expect(convert('Before\n\n[gallery ids="3,4" columns="2"]\n\nAfter [contact-form-7 id="1"]', context)).toBe('<p>Before</p>\n<div class="block-gallery cols-2"><figure><img src="/3.jpg" alt loading="lazy"><figcaption>c3</figcaption></figure><figure><img src="/4.jpg" alt loading="lazy"><figcaption>c4</figcaption></figure></div>\n<p>After [contact-form-7 id="1"]</p>');
     expect(missing.mock.calls).toEqual([['[contact-form-7]']]);
   });
@@ -161,6 +164,82 @@ describe('a move', () => {
     await run(file([['1', 'https://old.example/z/t1/'], ['2', 'https://old.example/z/t1/'], ['3', 'https://else.example/a/']].map(([id, canonical]) => item(Number(id), 'post', { link: `https://old.example/z/t${id}/` }, meta({ _yoast_wpseo_canonical: canonical }))).join('')));
     const read = async (slug: string) => field('seo_canonical', (await get('SELECT * FROM {posts} WHERE slug = ?', slug)) as Post, '');
     expect([await read('t1'), await read('t2'), await read('t3')]).toEqual(['', '/t1/', 'https://else.example/a/']);
+  });
+});
+
+describe('elements that used to be lost', () => {
+  it('become blocks', () => {
+    const block = (name: string, data: object): string => `<div class="block-dynamic" data-block="${name}" data-attrs="${JSON.stringify(data).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></div>`;
+    const missing = vi.fn();
+    const context: Context = { pictures: () => [], missing, form: (id, title) => (id === '7' || title === 'Ask' ? 'ask' : undefined) };
+    const cases: [string, string][] = [
+      ['<!-- wp:audio --><figure class="wp-block-audio"><audio controls src="/a.mp3"></audio><figcaption>One &amp; two</figcaption></figure>', block('audio', { src: '/a.mp3', caption: 'One & two' })],
+      ['[audio mp3="/b.mp3"][/audio]', block('audio', { src: '/b.mp3' })],
+      ['<!-- wp:social-links --><ul class="wp-block-social-links"><!-- wp:social-link {"url":"https://x.com/a","service":"x"} /--><!-- wp:social-link {"service":"mail"} /--></ul><!-- /wp:social-links -->', block('social', { links: 'https://x.com/a' })],
+      ['<!-- wp:page-list /--><!-- wp:latest-comments {"commentsToShow":3} /-->', block('pages', { scope: 'all' }) + block('comments', { count: 3 })],
+      ['Text\n\n[contact-form-7 id="7" title="x"]', `<p>Text</p>${block('form', { form: 'ask' })}`],
+      ['<!-- wp:contact-form-7/contact-form-selector {"id":9} --><div class="wp-block-contact-form-7-contact-form-selector">[contact-form-7 id="9" title="Ask"]</div>', block('form', { form: 'ask' })],
+      ['<!-- wp:wpforms/form-selector {"formId":"7"} /-->', block('form', { form: 'ask' })],
+      ['<img class="alignright" src="/c.jpg" alt="C" width="300">Words <img class="wp-smiley" src="/s.png" alt=":)">', '<figure class="block-image is-medium wrap-right"><img src="/c.jpg" alt="C" loading="lazy"><figcaption></figcaption></figure><p>Words <img src="/s.png" alt=":)" loading="lazy"></p>'],
+    ];
+    for (const [source, result] of cases) expect(convert(source, context).replace(/\n/g, '')).toBe(result);
+    expect(missing).not.toHaveBeenCalled();
+  });
+  it('reads forms of Contact Form 7 and WPForms', () => {
+    const form = readContactForm('Ask', '<label> Your name (required)\n [text* your-name autocomplete:name] </label>\n\n<label>E-mail: [email* your-email]</label>\n<p>Topic<br />\n[select topic include_blank "Sales|a@b.pl" "Help"]</p>\n[radio size default:1 "S" "M"]\n[checkbox extras "A" "B"]\n[textarea your-message placeholder "Tell us"]\n[acceptance terms] I agree to <a href="/p/">rules</a>. [/acceptance]\nYour CV [file cv limit:2mb]\n[quiz q "1+1|2"]\n[submit "Send it"]', 'a:2:{s:9:"recipient";s:13:"box@old.pl.eu";s:4:"body";s:1:"x";}');
+    expect(form).toEqual({
+      title: 'Ask', recipient: 'box@old.pl.eu', button: 'Send it', lost: ['Your CV [file]'],
+      inputs: [
+        { label: 'Your name', type: 'text', required: true, options: '' }, { label: 'E-mail', type: 'email', required: true, options: '' }, { label: 'Topic', type: 'select', required: false, options: 'Sales\nHelp' },
+        { label: 'Size', type: 'select', required: false, options: 'S\nM' }, { label: 'Extras: A', type: 'checkbox', required: false, options: '' }, { label: 'Extras: B', type: 'checkbox', required: false, options: '' },
+        { label: 'Tell us', type: 'textarea', required: false, options: '' }, { label: 'I agree to rules.', type: 'checkbox', required: true, options: '' },
+      ],
+    });
+    expect(readContactForm('A', '[text x]', 's:9:"recipient";s:19:"[_site_admin_email]";').recipient).toBe('');
+    expect(readWpForm('W', JSON.stringify({ fields: { 0: { type: 'name', label: 'Name', required: '1' }, 1: { type: 'radio', label: 'Pick', choices: { 1: { label: 'a' }, 2: { label: 'b' } } }, 2: { type: 'file-upload', label: 'CV' } }, settings: { form_title: 'Quote', submit_text: 'Go', notifications: { 1: { email: '{admin_email}' } } } }))).toEqual({
+      title: 'Quote', recipient: '', button: 'Go', lost: ['CV [file-upload]'], inputs: [{ label: 'Name', type: 'text', required: true, options: '' }, { label: 'Pick', type: 'select', required: false, options: 'a\nb' }],
+    });
+    expect(readWpForm('W', 'no')).toBeNull();
+  });
+  it('come with the entries that use them, once', async () => {
+    const xml = file(item(7, 'wpcf7_contact_form', { title: 'Kontakt' }, meta({ _form: '<label>Name [text* n]</label>[submit "Go"]', _mail: '', _hash: 'abcdef1234567' })) + item(8, 'page', { 'content:encoded': '[contact-form-7 id="abcdef1" title="Kontakt"]' }) + item(9, 'page', { 'content:encoded': '[contact-form-7 id="7"]' }));
+    expect(await run(xml)).toMatchObject({ forms: 1, pages: 2, problems: [] });
+    // The form every site starts with is called the same, and stays.
+    expect((pluginSettings('forms').forms as { slug: string }[]).map((form) => form.slug)).toEqual(['kontakt', 'kontakt-2']);
+    for (const row of await all("SELECT content FROM {posts} WHERE type = 'page'")) expect(row.content).toContain('&quot;kontakt-2&quot;');
+    expect(await run(xml)).toMatchObject({ forms: 0 });
+    expect(pluginSettings('forms').forms).toHaveLength(2);
+  });
+});
+
+describe('new blocks', () => {
+  it('show profiles, sound, pages and what happened lately', async () => {
+    const social = await renderBlock('social', { links: 'https://www.linkedin.com/company/a\nhttps://m.facebook.com/b Our page\njavascript:x()\n\nhttps://own.example/"><b>' }, null);
+    expect(social).toContain('>LinkedIn</a>');
+    expect(social).toContain('>Our page</a>');
+    expect(social).not.toMatch(/javascript|<b>/);
+    expect(await renderBlock('audio', { src: 'javascript:x()' }, null)).toBe('');
+    expect(await renderBlock('audio', { src: '/a.mp3', caption: '<i>' }, null)).toBe('<figure class="block-audio"><audio src="/a.mp3" controls preload="metadata"></audio><figcaption>&lt;i&gt;</figcaption></figure>');
+    const above = await savePost({ type: 'page', status: 'publish', title: 'Above', author_id: admin.id });
+    await savePost({ type: 'page', status: 'publish', title: 'Below', parent_id: above.id, author_id: admin.id });
+    await savePost({ type: 'page', status: 'draft', title: 'Hidden', author_id: admin.id });
+    const pages = await renderBlock('pages', {}, above);
+    expect(pages.replace(/<a [^>]*>/g, '<a>')).toBe('<div class="block-list"><ul><li><a>Above</a><ul><li><a>Below</a></li></ul></li></ul></div>');
+    expect(await renderBlock('pages', { scope: 'children' }, above)).not.toContain('Above');
+    await savePost({ type: 'post', status: 'publish', title: 'P', published_at: '2020-02-03T00:00:00.000Z', author_id: admin.id });
+    expect(await renderBlock('archives', {}, null)).toContain('2020');
+    expect(await renderBlock('comments', {}, null)).toBe('');
+    const [a, b, c] = await Promise.all(['Aa', 'Bb', 'Cc'].map((label) => saveTerm({ taxonomy: 'category', name: label })));
+    for (const list of [[a, c], [c], [b, c, a]]) await savePost({ type: 'post', status: 'publish', title: 'T', author_id: admin.id, terms: { category: list } });
+    expect((await renderBlock('terms', { taxonomy: 'category', limit: 2 }, null)).match(/>\w+<\/a>/g)).toEqual(['>Aa</a>', '>Cc</a>']);
+    expect((await renderBlock('terms', { taxonomy: 'category' }, null)).match(/>\w+<\/a>/g)).toHaveLength(3);
+  });
+  it('keep a picture together with the text that flows around it', () => {
+    const figure = '<figure class="block-image wrap-left"><img src="/a.jpg" alt="" /><figcaption></figcaption></figure>';
+    const long = `<p>${'a'.repeat(800)}</p>`;
+    expect(flowAround(`${figure}<p>a</p>\n<p>b</p><h2>c</h2>`)).toBe(`<div class="block-flow">${figure}<p>a</p>\n<p>b</p></div><h2>c</h2>`);
+    expect(flowAround(`${figure}${long}<p>next</p>`)).toBe(`<div class="block-flow">${figure}${long}</div><p>next</p>`);
+    expect(flowAround('<figure class="block-image"><img /></figure><p>a</p>')).not.toContain('block-flow');
   });
 });
 

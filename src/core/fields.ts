@@ -15,6 +15,8 @@ export interface Field {
   name: string; label: string; type: FieldType; help?: string; default?: any; required?: boolean; placeholder?: string;
   options?: Record<string, string>; min?: number; max?: number; step?: number; postType?: string; taxonomy?: string;
   fields?: Field[]; layouts?: Layout[]; button?: string;
+  /** Kind of library files, such as `audio/`, that the block editor offers next to an address. */
+  pick?: string;
   /** The field is shown only while another field of the same level has one of these values. */
   when?: { field: string; is: string[] };
 }

@@ -307,3 +307,10 @@ export const excerpt = (post: Post, words = 34): Promise<string> =>
   applyFilters('excerpt', post.password ? t('Ta treść jest chroniona hasłem.') : post.excerpt || trimWords(plain(post.content.replace(/\[[^\]]+\]/g, ' ')), words), post);
 export const formatDate = (value: string | null, options?: Intl.DateTimeFormatOptions): string =>
   value ? new Intl.DateTimeFormat(language(), { timeZone: option('timezone'), ...(options ?? { dateStyle: option('date_format') as 'long' }) }).format(new Date(value)) : '';
+/** Terms with published entries for a list on the site: the busiest ones when there are more than the limit, by name. */
+export async function busyTerms(name: string, limit: number): Promise<Term[]> {
+  const used = (await terms(name)).filter((term) => term.posts);
+  if (used.length <= limit) return used;
+  const chosen = new Set([...used].sort((a, b) => b.posts! - a.posts!).slice(0, limit));
+  return used.filter((term) => chosen.has(term));
+}

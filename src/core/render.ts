@@ -1,6 +1,6 @@
 import { embedSource } from './embed.ts';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { renderBlocks } from './blocks.ts';
+import { flowAround, renderBlocks } from './blocks.ts';
 import { applyFilters, type PageContext } from './hooks.ts';
 import { findMedia, mediaUrl } from './media.ts';
 import { localPath, own, part, t } from './i18n.ts';
@@ -24,7 +24,7 @@ export function visitedUrl(request: Request): string {
 }
 
 /** Body of an entry with shortcodes and plugin filters applied. */
-export const contentHtml = async (post: Post): Promise<string> => applyFilters('content', await doShortcodes(await renderBlocks(await expandEmbeds(post.content), post), post), post);
+export const contentHtml = async (post: Post): Promise<string> => applyFilters('content', await doShortcodes(await renderBlocks(flowAround(await expandEmbeds(post.content)), post), post), post);
 export const titleHtml = (post: Post): Promise<string> => applyFilters('title', escapeHtml(post.title || t('(bez tytułu)')), post);
 
 /** A paragraph holding only a YouTube or Vimeo address becomes a player. */

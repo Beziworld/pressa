@@ -77,6 +77,8 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     name: 'currentBlock',
     addProseMirrorPlugins: () => [new Plugin({ props: { decorations: (state) => { const unit = current(state); return unit ? DecorationSet.create(state.doc, [Decoration.node(unit.pos, unit.pos + unit.node.nodeSize, { class: 'is-current' })]) : null; } } })],
   });
+  /** Text as it was last handed over, to tell real changes from the housekeeping of the editor. */
+  let written = '';
   const editor = new Editor({
     element: mount,
     extensions: [
@@ -104,7 +106,15 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
         return upload([...event.dataTransfer.files]);
       },
     },
-    onUpdate: () => { if (writing !== 'visual') return; area.value = output(); tools.touch(); },
+    onUpdate: () => {
+      if (writing !== 'visual') return;
+      // The editor keeps an empty paragraph at the end for the cursor, which is not a change of the text.
+      const next = output();
+      if (next === written) return;
+      written = next;
+      area.value = next;
+      tools.touch();
+    },
   });
 
   /** HTML to store: empty media and the trailing blank paragraph are left out. */
@@ -116,6 +126,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     while (holder.content.lastElementChild?.matches('p:empty')) holder.content.lastElementChild.remove();
     return holder.innerHTML;
   }
+  written = output();
   function upload(files: File[]): boolean {
     const images = files.filter((file) => file.type.startsWith('image/'));
     if (!images.length) return false;
@@ -372,7 +383,9 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       : field.type === 'textarea' || field.type === 'code' ? h('textarea', { value: now, rows: 7, className: field.type === 'code' ? 'code' : '', spellcheck: field.type !== 'code' })
         : h('input', { type: field.type === 'number' ? 'number' : field.type === 'color' ? 'color' : 'text', value: now, min: field.min ?? '', max: field.max ?? '', placeholder: field.placeholder ?? '' });
     control.addEventListener('change', () => save(field.type === 'number' || field.type === 'term' ? Number(control.value) || null : control.value));
-    return row(field.label, control, field.help);
+    if (!field.pick) return row(field.label, control, field.help);
+    const choose = h('button', { type: 'button', onclick: async () => { const [item] = await tools.pickMedia(field.pick!); if (item?.url) { control.value = item.url; save(item.url); } } }, t('Wybierz z biblioteki'));
+    return h('div', { className: 'fields' }, row(field.label, control, field.help), choose);
   }
   const section = (title: string, ...items: HTMLElement[]): HTMLElement => h('details', { className: 'ed-section', open: title !== t('Zaawansowane') }, h('summary', {}, title), h('div', { className: 'fields' }, ...items));
   function drawSide(unit: Unit | undefined): void {
@@ -384,7 +397,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     const info = infos.find((item) => item.name === (name === 'dynamic' ? attrs.block : name));
     const own: HTMLElement[] = [];
     if (name === 'heading') own.push(choice(t('Poziom'), String(attrs.level), { 1: 'H1', 2: 'H2', 3: 'H3', 4: 'H4' }, (value) => set({ level: Number(value) })));
-    if (name === 'image') own.push(choice(t('Wielkość'), attrs.shape, { small: t('Mała'), medium: t('Średnia'), '': t('Pełna') }, (shape) => set({ shape })), text(t('Odnośnik obrazu'), attrs.href, (href) => set({ href: href || null }), { placeholder: t('https:// albo /strona/') }));
+    if (name === 'image') own.push(choice(t('Wielkość'), attrs.shape, { small: t('Mała'), medium: t('Średnia'), '': t('Pełna') }, (shape) => set({ shape })), choice(t('Tekst obok'), attrs.wrap, { '': t('Nie'), left: t('Obraz z lewej'), right: t('Obraz z prawej') }, (wrap) => set({ wrap, ...(wrap ? { width: null } : {}) })), text(t('Odnośnik obrazu'), attrs.href, (href) => set({ href: href || null }), { placeholder: t('https:// albo /strona/') }));
     if (['image', 'cover', 'mediaText'].includes(name) && attrs.src) own.push(text(t('Opis alternatywny'), attrs.alt, (alt) => set({ alt }), { help: t('Co widać na obrazie. Puste, gdy to ozdobnik.') }));
     if (name === 'cover') own.push(choice(t('Przyciemnienie obrazu'), attrs.dim, { '': t('Brak'), 30: '30%', 50: '50%', 70: '70%' }, (dim) => set({ dim })), choice(t('Wysokość'), attrs.height, { '': t('Zwykła'), tall: t('Wysoka') }, (height) => set({ height })), ...(attrs.src ? [h('button', { type: 'button', onclick: () => set({ src: null }) }, t('Usuń obraz'))] : []));
     if (name === 'mediaText') own.push(choice(t('Obraz po stronie'), attrs.side, { '': t('Lewej'), right: t('Prawej') }, (value) => set({ side: value })));
@@ -522,6 +535,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     // Going through the editor brings the HTML of the other modes to one form.
     if (writing !== 'visual') { editor.commands.setContent(area.value); }
     writing = mode;
+    written = output();
     // The tools of blocks work on the visual editor, which rests while the text is written by hand.
     if (mode !== 'visual' && !left.hidden) { left.hidden = true; }
     for (const button of document.querySelectorAll<HTMLButtonElement>('[data-left]')) { button.disabled = mode !== 'visual'; button.setAttribute('aria-pressed', 'false'); }

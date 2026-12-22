@@ -10,6 +10,8 @@ export interface Picture { url: string; alt: string; caption: string }
 export interface Context {
   /** Pictures of a gallery: those with the given numbers, or all that belong to the entry. */
   pictures: (ids: string[]) => Picture[];
+  /** Identifier a form of the old site has here. */
+  form?: (id: string, title: string) => string | undefined;
   /** Told about elements that have no counterpart. */
   missing: (name: string) => void;
 }
@@ -25,6 +27,9 @@ const write = (name: string, attributes: Record<string, string | undefined>, con
 const image = (tag: Tag): string => write('img', { src: tag.attribs.src ?? '', alt: tag.attribs.alt ?? '', loading: 'lazy' });
 const dynamic = (block: string, data: object): string => write('div', { class: 'block-dynamic', 'data-block': block, 'data-attrs': JSON.stringify(data) });
 
+/** Smileys and other pictures as big as a letter stay in the text. */
+const small = (tag: Tag): boolean => /\b(wp-smiley|emoji)\b/.test(tag.attribs.class ?? '') || (Number(tag.attribs.height) || 99) <= 32;
+
 /** Classes of the old editor that have a counterpart; the others mean nothing here. */
 function looks(tag: Tag, own = ''): string | undefined {
   const names = classes(tag);
@@ -34,7 +39,8 @@ function looks(tag: Tag, own = ''): string | undefined {
   const aligned = /text-align:\s*(center|right)/.exec(style)?.[1];
   const width = own === 'block-image' ? Number(tag.attribs.width ?? every(tag, 'img')[0]?.attribs.width) || 0 : 0;
   const shape = own !== 'block-image' ? '' : names.includes('size-thumbnail') || (width && width <= 200) ? 'is-small' : names.includes('size-medium') || (width && width <= 400) ? 'is-medium' : '';
-  return [...new Set([own, shape, ...names.map((name) => map[name]), aligned ? `align-${aligned}` : '', ...kept])].filter(Boolean).join(' ') || undefined;
+  const wrap = own !== 'block-image' || names.includes('alignwide') ? '' : names.includes('alignleft') ? 'wrap-left' : names.includes('alignright') ? 'wrap-right' : names.includes('aligncenter') ? 'align-center' : '';
+  return [...new Set([own, shape, wrap, ...names.map((name) => map[name]), aligned ? `align-${aligned}` : '', ...kept])].filter(Boolean).join(' ') || undefined;
 }
 
 const gallery = (pictures: { src: string; alt: string; caption?: string }[], columns: number, extra = ''): string =>
@@ -93,7 +99,7 @@ function convertTag(tag: Tag, context: Context): string {
   if (has(tag, 'wp-block-file')) { const link = every(tag, 'a')[0]; return link ? write('div', { class: 'block-file' }, write('a', { href: link.attribs.href, download: '' }, escapeHtml(DomUtils.textContent(link).trim() || link.attribs.href))) : ''; }
   if (has(tag, 'wp-block-spacer')) return write('div', { class: 'block-spacer' });
   if (tag.name === 'video') { const source = tag.attribs.src ?? every(tag, 'source')[0]?.attribs.src; return source ? write('figure', { class: 'block-video' }, write('video', { src: source, controls: '', preload: 'metadata' })) : ''; }
-  if (tag.name === 'audio') { const source = tag.attribs.src ?? every(tag, 'source')[0]?.attribs.src; return source ? dynamic('html', { code: write('audio', { src: source, controls: '', preload: 'metadata' }) }) : ''; }
+  if (tag.name === 'audio') { const source = tag.attribs.src ?? every(tag, 'source')[0]?.attribs.src; return safeUrl(source ?? '') ? dynamic('audio', { src: source }) : ''; }
   if (tag.name === 'hr') return '<hr>';
   if (tag.name === 'details') {
     const summary = tag.children.filter(isTag).find((item) => item.name === 'summary');
@@ -107,16 +113,31 @@ function convertTag(tag: Tag, context: Context): string {
     const below = caption ? write('p', { class: 'ink-muted size-sm' }, caption) : '';
     if (table) return DomUtils.getOuterHTML(table).replace(/ (class|style)="[^"]*"/g, '') + below;
     if (quote) return convertTag(quote, context);
+    if (player?.name === 'audio') { const source = player.attribs.src ?? every(player, 'source')[0]?.attribs.src; return safeUrl(source ?? '') ? dynamic('audio', { src: source, caption: DomUtils.textContent(find(tag, (item) => item.name === 'figcaption') ?? []).trim() }) : ''; }
     if (player) return convertTag(player, context) + below;
     const picture = every(tag, 'img')[0];
     if (!picture) return inside();
     const link = every(tag, 'a').find((item) => every(item, 'img').length);
     const inner = image(picture);
-    return write('figure', { class: looks(tag, 'block-image') }, (link?.attribs.href ? write('a', { href: link.attribs.href }, inner) : inner) + write('figcaption', {}, caption));
+    const frame = tag.name === 'div' ? (every(tag, 'figure')[0] ?? tag) : tag;
+    return write('figure', { class: looks(frame, 'block-image') }, (link?.attribs.href ? write('a', { href: link.attribs.href }, inner) : inner) + write('figcaption', {}, caption));
   }
   if (tag.name === 'blockquote' || tag.name === 'cite') {
     const body = inside();
     return tag.name === 'cite' ? write('p', { class: 'ink-muted' }, body) : write('blockquote', { class: looks(tag) }, filled(body));
+  }
+  if (tag.name === 'p' && every(tag, 'img').some((item) => !small(item))) {
+    // A picture is a block of its own here, so it leaves the paragraph it was typed into.
+    const pictures = tag.children.filter(isTag).filter((item) => (item.name === 'img' && !small(item)) || (item.name === 'a' && every(item, 'img').some((inner) => !small(inner)) && !DomUtils.textContent(item).trim()));
+    if (pictures.length) {
+      const rest = convertAll(tag.children.filter((item) => !pictures.includes(item as Tag)), context).replace(/^(\s|<br>)+|(\s|<br>)+$/g, '');
+      return pictures.map((item) => { const picture = item.name === 'img' ? item : every(item, 'img')[0]; const inner = image(picture); return write('figure', { class: looks(picture, 'block-image') }, (item.name === 'a' && item.attribs.href ? write('a', { href: item.attribs.href }, inner) : inner) + write('figcaption', {})); }).join('') + (rest ? write('p', { class: looks(tag) }, rest) : '');
+    }
+  }
+  if (/^wp-block-(contact-form-7|wpforms)/.test(tag.attribs.class ?? '')) return inside();
+  if (has(tag, 'wp-block-social-links')) {
+    const links = every(tag, 'a').map((item) => item.attribs.href).filter((href) => /^https?:/.test(href ?? ''));
+    return links.length ? dynamic('social', { links: links.join('\n') }) : '';
   }
   if (has(tag, 'wp-block-verse')) return write('pre', {}, inside());
   if (['script', 'style', 'noscript'].includes(tag.name)) return '';
@@ -132,6 +153,10 @@ function instruction(name: string, data: Record<string, any>, context: Context):
   if (name === 'latest-posts' || name === 'query') return dynamic('posts', { count: Math.max(1, Math.min(24, Number(data.postsToShow ?? data.query?.perPage) || 3)) });
   if (name === 'search') return dynamic('search', {});
   if (name === 'categories' || name === 'tag-cloud') return dynamic('terms', { taxonomy: name === 'categories' ? 'category' : 'tag' });
+  if (name === 'page-list') return dynamic('pages', { scope: 'all' });
+  if (name === 'archives' || name === 'calendar') return dynamic('archives', {});
+  if (name === 'latest-comments') return dynamic('comments', { count: Math.max(1, Math.min(20, Number(data.commentsToShow) || 5)) });
+  if (name.startsWith('wpforms/')) { const form = context.form?.(String(data.formId ?? ''), ''); if (form) return dynamic('form', { form }); }
   if (!['more', 'nextpage', 'spacer', 'separator', 'site-title', 'page-break', 'group', 'column', 'columns'].includes(name)) context.missing(`wp:${name}`);
   return '';
 }
@@ -141,9 +166,10 @@ function shortcodes(source: string, context: Context): string {
   const read = (text: string): Record<string, string> => Object.fromEntries([...text.replace(/&#8221;|&#8243;|[”″]/g, '"').matchAll(/([\w-]+)=(?:"([^"]*)"|'([^']*)'|(\S+))/g)].map((match) => [match[1].toLowerCase(), match[2] ?? match[3] ?? match[4]]));
   const place = (html: string): string => `\n\n${html}\n\n`;
   return source
+    .replace(/\[(contact-form-7|wpforms)([^\]]*)\]/gi, (whole, _, text: string) => { const data = read(text); const form = context.form?.(data.id ?? '', data.title ?? ''); return form ? place(dynamic('form', { form })) : whole; })
     .replace(/\[caption([^\]]*)\]([\s\S]*?)\[\/caption\]/gi, (_, data: string, body: string) => {
       const picture = /^\s*((?:<a\b[^>]*>\s*)?<img\b[^>]*>(?:\s*<\/a>)?)([\s\S]*)$/i.exec(body);
-      return picture ? place(`<figure>${picture[1]}<figcaption>${(picture[2].trim() || read(data).caption) ?? ''}</figcaption></figure>`) : body;
+      return picture ? place(`<figure class="${/^align(left|right|center)$/.test(read(data).align ?? '') ? read(data).align : ''}">${picture[1]}<figcaption>${(picture[2].trim() || read(data).caption) ?? ''}</figcaption></figure>`) : body;
     })
     .replace(/\[gallery([^\]]*)\]/gi, (_, text: string) => {
       const data = read(text);
@@ -158,7 +184,7 @@ const BLOCK = 'address|article|aside|blockquote|details|div|dl|fieldset|figure|f
 function paragraphs(source: string): string {
   const kept: string[] = [];
   // Inside of these elements a line break is a line break.
-  const html = source.replace(/<(?:(pre|table|figure|ul|ol|form)\b|(div) class="block-gallery[^"]*")[\s\S]*?<\/\1\2>/gi, (whole, name = 'div') => (/^(ul|ol|figure|table)$/i.test(name) && whole.slice(1).toLowerCase().includes(`<${name.toLowerCase()}`) ? whole : `\n\n\u0001${kept.push(whole) - 1}\u0001\n\n`));
+  const html = source.replace(/<(?:(pre|table|figure|ul|ol|form)\b|(div) class="block-(?:gallery|dynamic)[^"]*")[\s\S]*?<\/\1\2>/gi, (whole, name = 'div') => (/^(ul|ol|figure|table)$/i.test(name) && whole.slice(1).toLowerCase().includes(`<${name.toLowerCase()}`) ? whole : `\n\n\u0001${kept.push(whole) - 1}\u0001\n\n`));
   const apart = html.replace(new RegExp(`\\s*(<(?:${BLOCK})\\b[^>]*>)`, 'gi'), '\n\n$1').replace(new RegExp(`(</(?:${BLOCK})>|<hr\\b[^>]*>)\\s*`, 'gi'), '$1\n\n');
   return apart.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean)
     .map((part) => (/^\u0001\d+\u0001$/.test(part) || new RegExp(`^</?(?:${BLOCK}|li|dt|dd|t[dhr]|tbody|thead|summary)\\b`, 'i').test(part) ? part : `<p>${part.replace(/\n/g, '<br>')}</p>`))
@@ -172,7 +198,9 @@ export function convert(source: string, context: Context = NOBODY): string {
   // The inside of a list of entries is a pattern for each of them, not a text.
   const prepared = modern
     ? text.replace(/<!-- wp:query (\{[\s\S]*?\}) -->[\s\S]*?<!-- \/wp:query -->/g, (_, data: string) => instruction('query', parse(data), context))
-      .replace(/<!-- wp:shortcode -->([\s\S]*?)<!-- \/wp:shortcode -->/g, (_, code: string) => (/^\s*\[(gallery|caption|embed|video|audio)\b/i.test(code) ? code : dynamic('shortcode', { code: code.trim() })))
+      // Every link of a group of profiles is a block of its own, and only together they make a list.
+      .replace(/<!-- wp:social-links[\s\S]*?<!-- \/wp:social-links -->/g, (group) => { const links = [...group.matchAll(/<!-- wp:social-link (\{[\s\S]*?\}) \/-->/g)].map((match) => parse(match[1]).url).filter((url) => typeof url === 'string' && /^(https?:)?\/\//.test(url)); return links.length ? dynamic('social', { links: links.map((url) => url.replace(/^\/\//, 'https://')).join('\n') }) : group.replace(/<!-- wp:social-link [\s\S]*?\/-->/g, ''); })
+      .replace(/<!-- wp:shortcode -->([\s\S]*?)<!-- \/wp:shortcode -->/g, (_, code: string) => (/^\s*\[(gallery|caption|embed|video|audio|contact-form-7|wpforms)\b/i.test(code) ? code : dynamic('shortcode', { code: code.trim() })))
       .replace(/<!-- wp:([\w/-]+) (?:(\{[\s\S]*?\}) )?\/-->/g, (_, name: string, data: string) => instruction(name, parse(data), context))
     : text;
   const clean = shortcodes(prepared, context).replace(/<!--[\s\S]*?-->/g, '').trim();

@@ -4,10 +4,10 @@ import { readFields, withDefaults } from './fields.ts';
 import { searchPath, t } from './i18n.ts';
 import { imageTag } from './media.ts';
 import { asOwner } from './permissions.ts';
-import { excerpt, formatDate, permalink, queryPosts, termLink, terms, type Post } from './posts.ts';
+import { busyTerms, excerpt, formatDate, permalink, queryPosts, termLink, type Post } from './posts.ts';
 import { doShortcodes } from './shortcodes.ts';
 import { contentType, taxonomies } from './types.ts';
-import { cleanHtml, escapeHtml } from './util.ts';
+import { cleanHtml, escapeHtml, safeUrl } from './util.ts';
 
 /**
  * A block rendered on the server at every view. The entry stores only its name and settings,
@@ -23,6 +23,14 @@ const registry = (): Map<string, Block> => (store.__pressaBlocks ??= new Map(BUI
 export const registerBlock = (block: Block): void => void registry().set(block.name, block);
 export const removeBlocks = (owner: string): void => { for (const [name, block] of registry()) if (block.owner === owner) registry().delete(name); };
 export const blockTypes = (): Block[] => [...registry().values()];
+
+const SERVICES: Record<string, string> = { 'facebook.com': 'Facebook', 'instagram.com': 'Instagram', 'linkedin.com': 'LinkedIn', 'youtube.com': 'YouTube', 'x.com': 'X', 'twitter.com': 'X', 'tiktok.com': 'TikTok', 'pinterest.com': 'Pinterest', 'github.com': 'GitHub', 'bsky.app': 'Bluesky', 'threads.net': 'Threads', 'threads.com': 'Threads', 'wa.me': 'WhatsApp', 't.me': 'Telegram', 'discord.gg': 'Discord', 'vimeo.com': 'Vimeo', 'spotify.com': 'Spotify', 'behance.net': 'Behance', 'dribbble.com': 'Dribbble' };
+/** Name of the service behind an address; an unknown one is called by its domain. */
+function serviceOf(address: string): string {
+  if (/^mailto:/i.test(address)) return address.slice(7).split('?')[0];
+  const host = URL.canParse(address) ? new URL(address).hostname.replace(/^www\./, '') : '';
+  return Object.entries(SERVICES).find(([domain]) => host === domain || host.endsWith(`.${domain}`))?.[1] ?? host;
+}
 
 const BUILTIN: Block[] = [
   {
@@ -44,13 +52,48 @@ const BUILTIN: Block[] = [
   },
   {
     name: 'terms', label: 'Kategorie i tagi', icon: 'tag', category: 'dynamic', description: 'Odnośniki do kategorii albo tagów.', keywords: 'taksonomia',
-    fields: [{ name: 'taxonomy', label: 'Taksonomia', type: 'text', default: 'category', help: 'Nazwa techniczna, np. category albo tag.' }, { name: 'count', label: 'Liczba wpisów', type: 'toggle' }],
-    render: async (attributes) => taxonomies().some((item) => item.name === attributes.taxonomy) ? `<ul class="block-terms">${(await terms(attributes.taxonomy)).filter((term) => term.posts).map((term) => `<li><a href="${escapeHtml(termLink(term))}">${escapeHtml(term.name)}</a>${attributes.count ? ` (${term.posts})` : ''}</li>`).join('')}</ul>` : '',
+    fields: [{ name: 'taxonomy', label: 'Taksonomia', type: 'text', default: 'category', help: 'Nazwa techniczna, np. category albo tag.' }, { name: 'count', label: 'Liczba wpisów', type: 'toggle' }, { name: 'limit', label: 'Najwyżej', type: 'number', default: 20, min: 1, max: 500, help: 'Gdy jest ich więcej, zostaną te z największą liczbą wpisów.' }],
+    render: async (attributes) => taxonomies().some((item) => item.name === attributes.taxonomy) ? `<ul class="block-terms">${(await busyTerms(attributes.taxonomy, attributes.limit)).map((term) => `<li><a href="${escapeHtml(termLink(term))}">${escapeHtml(term.name)}</a>${attributes.count ? ` (${term.posts})` : ''}</li>`).join('')}</ul>` : '',
   },
   {
     name: 'search', label: 'Wyszukiwarka', icon: 'search', category: 'dynamic', description: 'Pole wyszukiwania w witrynie.', keywords: 'szukaj', fields: [{ name: 'button', label: 'Tekst przycisku', type: 'text', help: 'Puste: „Szukaj” w języku strony.' }],
     render: (attributes) => `<form action="${searchPath()}" role="search" class="search-form"><input type="search" name="q" aria-label="${escapeHtml(t('Szukaj'))}" required><button>${escapeHtml(attributes.button && attributes.button !== 'Szukaj' ? attributes.button : t('Szukaj'))}</button></form>`,
   },
+  {
+    name: 'audio', label: 'Dźwięk', icon: 'audio', category: 'media', description: 'Odtwarzacz nagrania z biblioteki albo z podanego adresu.', keywords: 'muzyka podcast nagranie mp3',
+    fields: [{ name: 'src', label: 'Adres nagrania', type: 'url', pick: 'audio/', placeholder: 'https://' }, { name: 'caption', label: 'Podpis', type: 'text' }],
+    render: ({ src, caption }) => (/^(https?:|\/)/.test(src) ? `<figure class="block-audio"><audio src="${escapeHtml(src)}" controls preload="metadata"></audio>${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ''}</figure>` : ''),
+  },
+  {
+    name: 'social', label: 'Profile społecznościowe', icon: 'users', category: 'dynamic', description: 'Odnośniki do profili w innych serwisach.', keywords: 'facebook instagram linkedin youtube',
+    fields: [{ name: 'links', label: 'Adresy profili', type: 'textarea', help: 'Jeden w wierszu. Nazwę serwisu rozpoznamy, a własną dopiszesz po spacji.', placeholder: 'https://www.linkedin.com/company/firma' }],
+    render: ({ links }) => {
+      const items = String(links ?? '').split('\n').map((line) => /^\s*(\S+)\s*(.*?)\s*$/.exec(line)).flatMap((match) => { const url = safeUrl(match?.[1] ?? ''); return /^(https?:|mailto:)/i.test(url) ? [{ url, label: match![2] || serviceOf(url) }] : []; });
+      return items.length ? `<ul class="block-social">${items.map(({ url, label }) => `<li><a href="${escapeHtml(url)}" rel="me noopener">${escapeHtml(label)}</a></li>`).join('')}</ul>` : '';
+    },
+  },
+  {
+    name: 'pages', label: 'Lista stron', icon: 'tree', category: 'dynamic', description: 'Odnośniki do stron, także podrzędnych.', keywords: 'mapa podstrony spis',
+    fields: [{ name: 'scope', label: 'Zakres', type: 'select', required: true, default: 'all', options: { all: 'Wszystkie strony', children: 'Podstrony tej strony' } }],
+    render: async ({ scope }, post) => {
+      const { posts } = await queryPosts({ type: 'page', perPage: 500, order: 'position' });
+      const known = new Set(posts.map((item) => item.id));
+      const branch = async (parent: number | null, depth = 0): Promise<string> => {
+        const items = posts.filter((item) => (parent === null ? !item.parent_id || !known.has(item.parent_id) : item.parent_id === parent));
+        return items.length && depth < 10 ? `<ul>${(await Promise.all(items.map(async (item) => `<li><a href="${escapeHtml(await permalink(item))}"${item.id === post?.id ? ' aria-current="page"' : ''}>${escapeHtml(item.title)}</a>${await branch(item.id, depth + 1)}</li>`))).join('')}</ul>` : '';
+      };
+      const html = await branch(scope === 'children' ? (post?.id ?? -1) : null);
+      return html && `<div class="block-list">${html}</div>`;
+    },
+  },
+  ...(['archives', 'comments'] as const).map((name): Block => ({
+    name, category: 'dynamic',
+    ...(name === 'archives'
+      ? { label: 'Archiwum miesięczne', icon: 'calendar', description: 'Odnośniki do wpisów z kolejnych miesięcy.', keywords: 'miesiące daty', fields: [{ name: 'limit', label: 'Liczba miesięcy', type: 'number', default: 12, min: 1, max: 120 }] }
+      : { label: 'Ostatnie komentarze', icon: 'comments', description: 'Kto i co ostatnio skomentował.', keywords: 'dyskusja', fields: [{ name: 'count', label: 'Liczba komentarzy', type: 'number', default: 5, min: 1, max: 20 }] }),
+    // The widget of the same name prints the list. Widgets are loaded late, because they use blocks as well.
+    render: async (settings) => { const html = await (await import('./widgets.ts')).widgetType(name)!.render(settings, '/'); return html && `<div class="block-list">${html}</div>`; },
+  })),
   {
     name: 'breadcrumbs', label: 'Okruszki', icon: 'route', category: 'dynamic', description: 'Droga od strony głównej do tej treści.', keywords: 'nawigacja ścieżka', fields: [],
     render: async (_, post) => {
@@ -65,6 +108,18 @@ const BUILTIN: Block[] = [
 ];
 
 export const decode = (value: string): string => value.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+/**
+ * Puts a picture that a text flows around together with the paragraphs next to it. Themes lay
+ * content out in a grid, where a floating element would not float on its own.
+ */
+export function flowAround(html: string): string {
+  return html.replace(/(<figure class="[^"]*\bwrap-(?:left|right)\b[^"]*"[^>]*>(?:(?!<\/figure>)[\s\S])*<\/figure>)((?:\s*<p(?:\s[^>]*)?>(?:(?!<\/p>)[\s\S])*<\/p>)+)/g, (_, figure: string, text: string) => {
+    let beside = '';
+    for (const [part] of text.matchAll(/\s*<p(?:\s[^>]*)?>[\s\S]*?<\/p>/g)) { if (beside.replace(/<[^>]*>/g, '').length > 700) break; beside += part; }
+    return `<div class="block-flow">${figure}${beside}</div>${text.slice(beside.length)}`;
+  });
+}
+
 export async function renderBlock(name: string, attributes: Record<string, any>, post: Post | null): Promise<string> {
   const block = registry().get(name);
   if (!block) return '';
