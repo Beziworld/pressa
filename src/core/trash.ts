@@ -1,3 +1,4 @@
+import { guard, MANY } from './archive.ts';
 import { all } from './db.ts';
 import { deleteComment } from './comments.ts';
 import { deleteMedia } from './media.ts';
@@ -17,6 +18,14 @@ export async function emptyTrash(before = new Date().toISOString()): Promise<num
   for (const { id } of comments) deleted += Number(await deleteComment(id, before));
   for (const { id } of media) deleted += Number(await deleteMedia(id, before));
   return deleted;
+}
+/** Emptied by a person, all at once, so there is a way back. */
+export async function emptyTrashNow(): Promise<number> {
+  const before = new Date().toISOString();
+  const media = await all('SELECT file FROM {media} WHERE trashed_at <= ?', before);
+  const others = await all("SELECT id FROM {posts} WHERE status = 'trash' UNION ALL SELECT id FROM {comments} WHERE status = 'trash'");
+  if (media.length + others.length >= MANY) await guard(media.map((row) => row.file));
+  return emptyTrash(before);
 }
 /** Daily task; zero days in the settings keep the trash until somebody empties it. */
 export const pruneTrash = async (): Promise<number> => (option('trash_days') > 0 ? emptyTrash(new Date(Date.now() - option('trash_days') * 864e5).toISOString()) : 0);

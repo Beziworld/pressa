@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { backupFile, checkBackup, createBackup, listBackups, NAME, backupStream, removeBackup, type Checked } from '@/core/archive';
+import { backupFile, checkBackup, createBackup, isGuard, listBackups, NAME, backupStream, removeBackup, type Checked } from '@/core/archive';
 import { now } from '@/core/db';
 import { t } from '@/core/i18n';
 import { decrypt, isTest, option, setOption, siteAddress } from '@/core/options';
@@ -8,7 +8,7 @@ import { deleteFile, listFiles, putFile, useFile, type Bucket, type StoredFile }
 import { deleteRemote,  listRemote, meetServer, putRemote, useRemote, type Server } from './sftp.ts';
 import { seal, SHORTEST_PASSWORD, unsealStream } from '@/core/vault';
 
-export interface Settings { keep: number; offsite?: string; host?: string; port?: number; user?: string; server_password?: string; directory?: string; endpoint?: string; region?: string; bucket?: string; folder?: string; key?: string; secret?: string; password?: string; keep_offsite?: number; [name: string]: unknown }
+export interface Settings { keep: number; rhythm?: string; guard?: boolean; keep_days?: number; keep_weeks?: number; keep_months?: number; offsite?: string; host?: string; port?: number; user?: string; server_password?: string; directory?: string; endpoint?: string; region?: string; bucket?: string; folder?: string; key?: string; secret?: string; password?: string; keep_offsite?: number; [name: string]: unknown }
 /** What happened last, kept so that the panel can tell without asking the storage. */
 export interface State {
   /** Start of watching, so a new site gets time for its first copy. */
@@ -83,8 +83,37 @@ export async function useCopy<T>(settings: Settings, name: string, use: (archive
   return placeOf(settings).use(`${await folderOf(settings)}/${name}`, (body) => use(unsealStream(body, password)));
 }
 
-/** Copies beyond the limit, without the last one known to be good. While the newest looks wrong nothing is removed. */
-const spare = <T extends { name: string }>(copies: T[], keep: number): T[] => (state().made?.small ? [] : copies.slice(keep).filter((copy) => copy.name.replace(/\.enc$/, '') !== state().good));
+/** When an automatic copy is made, as cron reads it. Each names its hours, so all of them follow the clock of the site and one can take over from another. */
+export const RHYTHMS: Record<string, string> = { hourly: '30 0-23 * * *', six: '30 0,6,12,18 * * *', daily: '30 2 * * *', weekly: '30 2 * * 1' };
+/** The moment is a part of the name, so copies here and in the storage are counted alike. Days are those of the site: the result reads its clock as if it were UTC. */
+const momentOf = (name: string): number => {
+  const [, day, hour, minute] = /^pressa-(\d{4}-\d\d-\d\d)-(\d\d)-(\d\d)/.exec(name) ?? [];
+  return day ? Date.parse(`${new Date(`${day}T${hour}:${minute}:00Z`).toLocaleString('sv-SE', { timeZone: option('timezone') }).replace(' ', 'T')}Z`) : NaN;
+};
+/** A second copy of the same second carries a number and is the later one. */
+const orderOf = (name: string): string => { const [, moment = '', turn = '1'] = /^pressa-(\d{4}(?:-\d\d){5})(?:-(\d+))?/.exec(name) ?? []; return `${moment}-${turn.padStart(3, '0')}`; };
+const PERIODS: [setting: 'keep_days' | 'keep_weeks' | 'keep_months', of: (at: number) => number | string][] = [
+  ['keep_days', (at) => Math.floor(at / 864e5)], ['keep_weeks', (at) => Math.floor((at / 864e5 + 3) / 7)], ['keep_months', (at) => new Date(at).toISOString().slice(0, 7)],
+];
+/**
+ * Copies nobody needs any more. The newest ones stay, then the last one of each day, week and month
+ * for as many of them as the settings say, and always the last one known to be good. While the newest
+ * looks wrong nothing is removed. Copies made before a big change have a limit of their own.
+ */
+export function spare<T extends { name: string }>(all: T[], keep: number, settings: Partial<Settings>): T[] {
+  if (state().made?.small) return [];
+  const copies = all.filter(({ name }) => !isGuard(name)).sort((a, b) => orderOf(b.name).localeCompare(orderOf(a.name)));
+  const stay = new Set(copies.slice(0, keep));
+  for (const [setting, of] of PERIODS) {
+    const seen = new Set<number | string>();
+    for (const copy of copies) {
+      const at = momentOf(copy.name);
+      if (seen.size >= (Number(settings[setting]) || 0) || Number.isNaN(at)) break;
+      if (!seen.has(of(at))) { seen.add(of(at)); stay.add(copy); }
+    }
+  }
+  return copies.filter((copy) => !stay.has(copy) && copy.name.replace(/\.enc$/, '') !== state().good);
+}
 
 /** Opens the file only when somebody starts to read, so a refused connection never leaves it open. */
 async function* contentOf(name: string): AsyncGenerator<Buffer> { yield* backupStream(name); }
@@ -98,24 +127,26 @@ export async function send(settings: Settings, name: string): Promise<void> {
     await place.put(`${folder}/${name}${ENDING}`, seal(contentOf(name), passwordOf(settings)));
     await remember({ sent: { name, at: now() } });
     // A key without the right to delete is a good idea, so a refusal here is not a failure.
-    for (const old of spare(await remoteCopies(settings).catch(() => []), Number(settings.keep_offsite) || 30)) await place.remove(`${folder}/${old.name}`).catch(() => undefined);
+    for (const old of spare(await remoteCopies(settings).catch(() => []), Number(settings.keep_offsite) || 30, settings)) await place.remove(`${folder}/${old.name}`).catch(() => undefined);
   } catch (error) {
     await remember({ sent: { name, at: state().sent?.at ?? '', error: t((error as Error).message) } });
     throw error;
   }
 }
 
+/** Copies with the files, the newest first. */
+const whole = () => listBackups().filter(({ name }) => !isGuard(name));
 /**
  * Makes a copy, removes the oldest ones and sends the new one away when that is switched on.
  * A copy much smaller than usual means that something may be missing; one made by hand is taken as the new usual size.
  */
 export async function make(settings: Settings, byHand = false): Promise<string> {
-  const usual = state().made?.usual ?? listBackups()[0]?.size ?? 0;
+  const usual = state().made?.usual ?? whole()[0]?.size ?? 0;
   const name = await createBackup();
   const { size } = listBackups().find((copy) => copy.name === name)!;
   const small = !byHand && usual > 200_000 && size < usual / 2;
   await remember({ made: { name, size, at: now(), small, usual: small ? usual : size } });
-  for (const old of spare(listBackups(), Number(settings.keep) || 7)) removeBackup(old.name);
+  for (const old of spare(listBackups(), Number(settings.keep) || 7, settings)) removeBackup(old.name);
   if (sends(settings)) await send(settings, name);
   return name;
 }
@@ -126,7 +157,7 @@ export async function tryOut(settings: Settings): Promise<Checked | null> {
   try {
     const remote = settings.offsite ? (await remoteCopies(settings))[0] : undefined;
     if (settings.offsite && !remote && (state().sent?.at || !isTest())) throw new Error('W magazynie nie ma żadnej kopii.');
-    const copy = remote ?? listBackups()[0];
+    const copy = remote ?? whole()[0];
     if (!copy) return null;
     name = copy.name;
     const found = await (remote ? useCopy(settings, name, checkBackup) : checkBackup(backupStream(name)));
@@ -178,8 +209,10 @@ export function alarm(settings: Settings, at = Date.now()): string | null {
   const { made, sent, checked, since } = state();
   const older = (moment: string | undefined, days: number): boolean => !!moment && at - Date.parse(moment) > days * 864e5;
   if (checked?.error) return 'Próbne przywrócenie kopii się nie udało. Sprawdź to, zanim kopia będzie potrzebna.';
-  if (settings.daily && older(made?.at ?? since, 2)) return 'Od ponad dwóch dni nie powstała nowa kopia.';
-  if (sends(settings) && (sent?.error || (settings.daily && older(sent?.at || since, 2)))) return 'Ostatnia kopia nie trafiła poza serwer.';
+  const weekly = settings.rhythm === 'weekly';
+  if (settings.daily && ['hourly', 'six'].includes(settings.rhythm ?? '') && older(made?.at ?? since, settings.rhythm === 'six' ? 0.75 : 0.25)) return 'Kopie nie powstają tak często, jak mówi plan.';
+  if (settings.daily && older(made?.at ?? since, weekly ? 9 : 2)) { if (weekly) return 'Od ponad tygodnia nie powstała nowa kopia.'; return 'Od ponad dwóch dni nie powstała nowa kopia.'; }
+  if (sends(settings) && (sent?.error || (settings.daily && older(sent?.at || since, weekly ? 9 : 2)))) return 'Ostatnia kopia nie trafiła poza serwer.';
   if (made?.small) return 'Ostatnia kopia jest dużo mniejsza niż zwykle. Starsze zostają. Jeśli to zamierzone, utwórz kopię ręcznie.';
   if (checked?.found?.missing) return 'W kopii brakuje plików z biblioteki.';
   if (settings.check !== false && older(checked?.at ?? since, 15)) return 'Od ponad dwóch tygodni nikt nie sprawdził, czy kopię da się przywrócić.';

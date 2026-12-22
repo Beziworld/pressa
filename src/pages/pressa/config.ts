@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { guard } from '@/core/archive';
 import { compareConfig, exportConfig, importConfig } from '@/core/config';
 import { errorResponse } from '@/core/error-page';
 import { isSigned } from '@/core/signed';
@@ -11,6 +12,7 @@ export const POST: APIRoute = async ({ request, url }) => {
     if (url.searchParams.get('mode') === 'export') return Response.json(await exportConfig());
     const files = JSON.parse(body);
     if (url.searchParams.get('mode') === 'compare') return Response.json({ changes: await compareConfig(files) });
+    await guard();
     return Response.json({ remarks: await importConfig(files) });
   } catch (error) {
     return Response.json({ error: (error as Error).message }, { status: 422 });

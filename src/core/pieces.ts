@@ -90,8 +90,9 @@ export async function piecesOf(archive: Source): Promise<{ created: string; piec
   const files = new Map(rows(data, 'media').map((row) => [Number(row.id), row]));
   const declared = new Map<string, Field[]>();
   for (const row of rows(data, 'posts')) {
-    if (row.status === 'trash' || !contentType(row.type)) continue;
     const id = Number(row.id);
+    // What was in the trash then matters only when it has been deleted for good since.
+    if (!contentType(row.type) || (row.status === 'trash' && links.post.has(id))) continue;
     const here = posts.get(links.post.get(id) ?? 0);
     let state: State = !here ? 'gone' : here.status === 'trash' ? 'trashed' : 'same';
     if (here && state === 'same') {
@@ -108,7 +109,7 @@ export async function piecesOf(archive: Source): Promise<{ created: string; piec
   }
   const library = new Map((await all('SELECT * FROM {media}')).map((row) => [Number(row.id), row]));
   for (const row of files.values()) {
-    if (row.trashed_at) continue;
+    if (row.trashed_at && links.media.has(Number(row.id))) continue;
     const here = library.get(links.media.get(Number(row.id)) ?? 0);
     pieces.push({ kind: 'media', id: Number(row.id), title: row.title || row.name, type: row.mime, at: row.created_at, state: stateOfFile(here), mark: markOf(here) });
   }

@@ -1,4 +1,5 @@
 ---
+import { guard, MANY } from '@/core/archive';
 import { t } from '@/core/i18n';
 import Pager from '@/admin/Pager.astro';
 import Empty from '@/admin/Empty.astro';
@@ -38,7 +39,7 @@ const { response, notice } = await handle(Astro, {
   move: async (input) => { const files = await chosen(input); await moveToFolder(files.map((item) => item.id), number(input.target)); return { text: t('Przeniesione pliki: {length}.', { length: files.length }) }; },
   trash: async (input) => { const files = await chosen(input); for (const item of files) await trashMedia(item.id); return { text: t('Pliki przeniesione do kosza: {length}.', { length: files.length }) }; },
   restore: async (input) => { const files = await chosen(input); for (const item of files) await restoreMedia(item.id); return { text: t('Przywrócone pliki: {length}.', { length: files.length }) }; },
-  delete: async (input) => { const files = await chosen(input); for (const item of files.filter((file) => file.trashed_at)) await deleteMedia(item.id); return { text: t('Pliki usunięte na stałe: {length}.', { length: files.length }) }; },
+  delete: async (input) => { const files = await chosen(input); const gone = files.filter((file) => file.trashed_at); if (gone.length >= MANY) await guard(gone.map((file) => file.file)); for (const item of gone) await deleteMedia(item.id); return { text: t('Pliki usunięte na stałe: {length}.', { length: files.length }) }; },
   'folder-add': async (input) => { requireCap(user, 'manage_folders'); const id = await createFolder(String(input.name ?? ''), folder?.id ?? null); return { to: `/admin/media?folder=${id}`, text: t('Folder utworzony.') }; },
   'folder-save': async (input) => { requireCap(user, 'manage_folders'); if (!folder) throw new Error('Nie ma takiego folderu.'); await changeFolder(folder.id, { name: String(input.name ?? ''), parent_id: number(input.parent) }); return { text: t('Folder zapisany.') }; },
   'folder-move': async (input) => { requireCap(user, 'manage_folders'); await changeFolder(Number(input.folder), { parent_id: number(input.target) }); return { text: t('Folder przeniesiony.') }; },

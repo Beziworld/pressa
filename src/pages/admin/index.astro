@@ -4,7 +4,7 @@ import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { handle } from '@/admin/page';
 import { canCreate, editable } from '@/core/access';
-import { listBackups } from '@/core/archive';
+import { isGuard, listBackups } from '@/core/archive';
 import { listComments } from '@/core/comments';
 import { all, count, dbConfig } from '@/core/db';
 import { isTest, option } from '@/core/options';
@@ -68,7 +68,7 @@ const written = (metric: Metric, value: number) => (metric === 'cls' ? (value / 
 function lastCopy(): { value: string; state: string } {
   if (!isActive('backup')) return { value: t('Wyłączona'), state: 'pending' };
   try {
-    const copy = listBackups()[0];
+    const copy = listBackups().find(({ name }) => !isGuard(name));
     return copy ? { value: ago(copy.created), state: Date.parse(copy.created) > Date.now() - 8 * 864e5 ? 'ok' : 'pending' } : { value: t('Jeszcze nie ma'), state: 'pending' };
   } catch (error) { console.error('[admin]', error); return { value: t('Nie udało się odczytać'), state: 'pending' }; }
 }

@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { closeSync, createReadStream, createWriteStream, existsSync, mkdirSync, openSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { copyFile, readFile, rename, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import { all, bind, dataDir, insert, moveOldData, now, run, syncIds, transaction } from './db.ts';
+import { t } from './i18n.ts';
+import { isActive, pluginSettings } from './plugins.ts';
 import { isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
 import { PORTABLE, schema, TABLES } from './schema.ts';
 import { isSealed, once, Reader, unsealStream } from './vault.ts';
@@ -116,8 +118,26 @@ const files = (dir: string, base = ''): string[] =>
     return item.isDirectory() ? files(dir, name) : [name];
   });
 
+/** Copies made just before a big change hold the database and only those files that the change replaces or deletes. */
+export const isGuard = (name: string): boolean => /-before\.tar\.gz(\.enc)?$/.test(name);
+const KEEP_GUARDS = 5;
+/** Deleting this many things for good counts as a big change. */
+export const MANY = 5;
+/**
+ * Makes a way back before an import or another change of many entries at once. `lost` names the
+ * uploaded files that will be replaced or deleted. A copy that cannot be made stops the change,
+ * because then nobody could take it back.
+ */
+export async function guard(lost: string[] = []): Promise<void> {
+  if (!isActive('backup') || pluginSettings('backup').guard === false) return;
+  try { await createBackup(lost); } catch (error) {
+    console.error('[backup]', error);
+    throw new Error(t('Nie udało się zrobić kopii przed zmianą, więc nic nie zmieniono: {reason}', { reason: t((error as Error).message) }));
+  }
+  for (const old of listBackups().filter(({ name }) => isGuard(name)).slice(KEEP_GUARDS)) rmSync(path.join(dataDir('backups'), old.name), { force: true });
+}
 /** Writes the whole database and the uploads into one archive and returns its file name. */
-export async function createBackup(): Promise<string> {
+export async function createBackup(before?: string[]): Promise<string> {
   // Taken before the data, because a copy compares later changes with this moment.
   const created = now();
   const tables = await transaction(async () => {
@@ -131,7 +151,7 @@ export async function createBackup(): Promise<string> {
     yield header('database.json', content.length);
     yield content;
     yield padding(content.length);
-    for (const name of files(uploads)) {
+    for (const name of before?.filter((file) => existsSync(path.join(uploads, file))) ?? files(uploads)) {
       const file = path.join(uploads, name);
       const { size } = await stat(file);
       yield header(`uploads/${name}`, size);
@@ -140,7 +160,14 @@ export async function createBackup(): Promise<string> {
     }
     yield Buffer.alloc(1024);
   }
-  const name = `pressa-${now().slice(0, 19).replace(/[T:]/g, '-')}.tar.gz`;
+  // Two copies of the same second never share a name, not even while they are being written, and the later one has the higher number, also after the earlier one is gone.
+  const moment = now().slice(0, 19).replace(/[T:]/g, '-');
+  let name = '';
+  const turns = readdirSync(dataDir('backups')).filter((file) => file.startsWith(`pressa-${moment}`)).map((file) => Number(/^-(\d+)/.exec(file.slice(7 + moment.length))?.[1] ?? 1));
+  for (let turn = Math.max(0, ...turns) + 1; !name; turn++) {
+    const free = `pressa-${moment}${turn > 1 ? `-${turn}` : ''}${before ? '-before' : ''}.tar.gz`;
+    try { closeSync(openSync(path.join(dataDir('backups'), `${free}.part`), 'wx', 0o600)); name = free; } catch (error) { if ((error as { code?: string }).code !== 'EEXIST' || turn > 999) throw error; }
+  }
   const target = path.join(dataDir('backups'), name);
   try {
     await pipeline(Readable.from(parts()), createGzip(), createWriteStream(`${target}.part`, { mode: 0o600 }));
@@ -176,6 +203,13 @@ export async function restoreBackup(archive: Source, copy?: { url: string }): Pr
       if (earlier) rmSync(earlier.place, { force: true });
       ready.set(target, { place, digest: hash.digest('hex') });
     });
+    if (!data.tables.users?.some((user) => user.role === 'administrator')) throw new Error('W kopii nie ma konta administratora.');
+    // Only now it is known that the archive is sound and which files it replaces. A new test copy has nothing to lose.
+    if (!copy) {
+      const replaced: string[] = [];
+      for (const [target, { digest }] of ready) if (existsSync(target) && (await digestOf(target)) !== digest) replaced.push(path.relative(dataDir('uploads'), target).replaceAll(path.sep, '/'));
+      await guard(replaced);
+    }
     await restoreData(data, copy);
     for (const [target, { place, digest }] of ready) {
       mkdirSync(path.dirname(target), { recursive: true });
@@ -191,7 +225,6 @@ export async function restoreBackup(archive: Source, copy?: { url: string }): Pr
   await loadOptions();
 }
 async function restoreData(data: Stored, copy?: { url: string }): Promise<void> {
-  if (!data.tables.users?.some((user) => user.role === 'administrator')) throw new Error('W kopii nie ma konta administratora.');
   const place = copy ?? (isTest() ? { url: option('site_url') } : null);
   const restore = (): Promise<void> => transaction(async () => {
     for (const table of [...TABLES].reverse()) await run(`DELETE FROM {${table}}`);

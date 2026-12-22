@@ -55,7 +55,8 @@ export function nearest(expression: string, from: Date, direction: -1 | 1): stri
 
 /** One entry of the schedule. Without a frequency it runs every minute. */
 export class Task {
-  expression = '* * * * *';
+  private read: () => string = () => '* * * * *';
+  get expression(): string { return this.read(); }
   /** After this many minutes a run counts as dead and the next one may start. */
   limit = 60;
   condition: () => boolean | Promise<boolean> = () => true;
@@ -71,7 +72,9 @@ export class Task {
     this.owner = owner;
   }
 
-  cron(expression: string): this { parseCron(expression); this.expression = expression; return this; }
+  cron(expression: string): this { parseCron(expression); this.read = () => expression; return this; }
+  /** The rhythm comes from settings that may change while the site runs. */
+  follow(read: () => string): this { this.read = read; return this; }
   everyMinute(): this { return this.cron('* * * * *'); }
   everyMinutes(count: number): this { return this.cron(`*/${count} * * * *`); }
   hourly(): this { return this.cron('0 * * * *'); }

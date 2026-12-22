@@ -16,6 +16,7 @@ import { loadOptions, siteAddress } from '@/core/options';
 import { isActive, pluginSettings, savePluginSettings } from '@/core/plugins';
 import { resolve } from '@/core/query';
 import { saveUser } from '@/core/users';
+import { guard } from '@/core/archive';
 import { plain, slugify } from '@/core/util';
 import { convert, placeForms, type Picture } from './convert';
 import { readContactForm, readWpForms, type OldForm } from './forms';
@@ -116,6 +117,7 @@ export async function importFile(xml: string, author: number, options: Options):
   if (/<!DOCTYPE|<!ENTITY/i.test(xml.slice(0, 2000))) throw new Error('Plik zawiera niedozwolone deklaracje.');
   const channel = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', parseTagValue: false }).parse(xml)?.rss?.channel;
   if (!channel?.item && !channel?.['wp:category']) throw new Error('To nie jest plik eksportu WordPressa.');
+  await guard();
   const wpforms = options.wpforms ? readWpForms(options.wpforms) : [];
   const report: Report = { posts: 0, pages: 0, terms: 0, comments: 0, files: 0, authors: 0, forms: 0, menus: 0, redirects: 0, skipped: 0, waiting: 0, problems: [], review: [] };
   const problem = (label: string, error: unknown): void => { if (report.problems.length < 30) report.problems.push(`${label}: ${t((error as Error).message)}`); };
