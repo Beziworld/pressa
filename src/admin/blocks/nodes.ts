@@ -56,7 +56,9 @@ const picture = {
   alt: { default: '', parseHTML: (element: HTMLElement) => media(element)?.getAttribute('alt') ?? '', renderHTML: () => ({}) },
 };
 const img = (attributes: Record<string, any>): [string, Record<string, any>] => ['img', { src: String(attributes.src ?? ''), alt: String(attributes.alt ?? ''), loading: 'lazy' }];
-const el = (tag: string, props: Record<string, any> = {}, ...children: (globalThis.Node | string)[]): HTMLElement => { const node = Object.assign(document.createElement(tag), typeof props.src === 'string' ? { ...props, src: at(props.src) } : typeof props.href === 'string' ? { ...props, href: at(props.href) } : props); node.append(...children); return node; };
+/** Attributes may come from the browser of another person, so their shape is not taken for granted. */
+const pictures = (value: unknown): any[] => (Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : []);
+const el = (tag: string, props: Record<string, any> = {}, ...children: (globalThis.Node | string)[]): HTMLElement => { const node = Object.assign(document.createElement(tag), typeof props.src === 'string' ? { ...props, src: at(String(props.src)) } : typeof props.href === 'string' ? { ...props, href: at(props.href) } : props); node.append(...children); return node; };
 const dress = (node: HTMLElement, attributes: Record<string, any>): HTMLElement => { for (const [name, value] of Object.entries(attributes)) if (value !== null && value !== undefined) node.setAttribute(name, String(value)); return node; };
 
 /** A view that is rebuilt whenever the attributes change and left alone while its text is edited. */
@@ -116,11 +118,11 @@ export function blockNodes(tools: Tools) {
     atom('gallery', {
       attributes: { images: plain([], (element) => [...element.querySelectorAll('img')].map((image) => ({ src: image.getAttribute('src'), alt: image.alt, caption: image.closest('figure')?.querySelector('figcaption')?.textContent ?? '' }))), ...classed('cols', 'cols', ['2', '3', '4'], '3') },
       parse: [{ tag: 'div.block-gallery' }],
-      html: (attributes, all) => ['div', mergeAttributes({ class: 'block-gallery' }, all), ...attributes.images.map((item: any) => (item.caption ? ['figure', {}, img(item), ['figcaption', {}, String(item.caption)]] : img(item)))],
+      html: (attributes, all) => ['div', mergeAttributes({ class: 'block-gallery' }, all), ...pictures(attributes.images).map((item: any) => (item.caption ? ['figure', {}, img(item), ['figcaption', {}, String(item.caption)]] : img(item)))],
       view: (props) => {
         const dom = dress(el('div'), mergeAttributes({ class: 'block-gallery' }, props.HTMLAttributes));
-        dom.append(...props.node.attrs.images.map((item: any) => { const picture = el('img', { src: item.src, alt: item.alt, draggable: false }); return item.caption ? el('figure', {}, picture, el('figcaption', { textContent: String(item.caption) })) : picture; }));
-        if (!props.node.attrs.images.length) { dom.classList.add('is-empty'); dom.append(chooser(props, 'gallery', t('Galeria'), async () => { const items = await tools.pickMedia('image/', true); return items.length ? { images: items.filter((item) => item.url).map((item) => ({ src: item.url, alt: item.label })) } : null; })); }
+        dom.append(...pictures(props.node.attrs.images).map((item: any) => { const picture = el('img', { src: item.src, alt: item.alt, draggable: false }); return item.caption ? el('figure', {}, picture, el('figcaption', { textContent: String(item.caption) })) : picture; }));
+        if (!pictures(props.node.attrs.images).length) { dom.classList.add('is-empty'); dom.append(chooser(props, 'gallery', t('Galeria'), async () => { const items = await tools.pickMedia('image/', true); return items.length ? { images: items.filter((item) => item.url).map((item) => ({ src: item.url, alt: item.label })) } : null; })); }
         return { dom };
       },
     }),
@@ -194,7 +196,8 @@ export function blockNodes(tools: Tools) {
       attributes: { block: plain('', (element) => element.dataset.block), data: plain({}, (element) => { try { return JSON.parse(element.dataset.attrs ?? '{}'); } catch { return {}; } }) }, parse: [{ tag: 'div[data-block]' }],
       html: (attributes, all) => ['div', mergeAttributes({ class: 'block-dynamic', 'data-block': attributes.block, 'data-attrs': JSON.stringify(attributes.data) }, all)],
       view: (props) => {
-        const { block, data } = props.node.attrs;
+        const block = String(props.node.attrs.block ?? '');
+        const data = props.node.attrs.data && typeof props.node.attrs.data === 'object' ? props.node.attrs.data : {};
         const dom = dress(el('div'), mergeAttributes({ class: 'block-dynamic' }, props.HTMLAttributes));
         const about = tools.describe(block);
         const body = el('div', { inert: true });

@@ -10,14 +10,12 @@ type Block = Y.XmlElement | Y.XmlText;
 interface Past { texts: string[]; own: number }
 const LIMIT = 300;
 const RECENT = 10_000;
-const PART = '\u0001';
 
 function leaves(block: Y.XmlElement | Y.XmlText | Y.XmlHook): Y.XmlText[] {
   if (block instanceof Y.XmlText) return [block];
   return block instanceof Y.XmlElement ? block.toArray().flatMap((item) => leaves(item as Block)) : [];
 }
 const letters = (text: Y.XmlText): string => text.toDelta().map((part: { insert: unknown }) => (typeof part.insert === 'string' ? part.insert : '\ufffc')).join('');
-const textOf = (block: Block): string => leaves(block).map(letters).join(PART);
 
 /** The one part in which two texts differ: from `from`, up to `end` letters before the end. */
 function difference(before: string, now: string): { from: number; end: number } {
@@ -44,47 +42,57 @@ function repeat(text: Y.XmlText, before: string, after: string): void {
 }
 
 export function lookAfter(doc: Y.Doc, fragment: Y.XmlFragment, lost: (words: string, bringBack: () => void) => void): void {
-  const past = new Map<Block, Past>();
+  const past = new Map<Y.XmlText, Past>();
   const blocks = (): Block[] => fragment.toArray() as Block[];
-  const note = (block: Block, own: boolean): void => {
-    const known = past.get(block) ?? { texts: [], own: 0 };
-    const text = textOf(block);
-    if (known.texts.at(-1) !== text) known.texts.push(text);
+  const note = (text: Y.XmlText, own: boolean): void => {
+    const known = past.get(text) ?? { texts: [], own: 0 };
+    const now = letters(text);
+    if (known.texts.at(-1) !== now) known.texts.push(now);
     if (known.texts.length > LIMIT) known.texts.shift();
     if (own) known.own = Date.now();
-    past.set(block, known);
+    past.set(text, known);
   };
-  for (const block of blocks()) note(block, false);
+  for (const text of blocks().flatMap(leaves)) note(text, false);
 
-  let before: { block: Block; index: number; copy: Block }[] = [];
+  /** Blocks this person wrote in a moment ago, as they were before a change by somebody else. */
+  let before: { block: Block; index: number; copy: Block; texts: Y.XmlText[] }[] = [];
   doc.on('beforeTransaction', (transaction: Y.Transaction) => {
-    before = transaction.origin === 'remote' ? blocks().flatMap((block, index) => (Date.now() - (past.get(block)?.own ?? 0) < RECENT ? [{ block, index, copy: block.clone() as Block }] : [])) : [];
+    before = transaction.origin !== 'remote' ? [] : blocks().flatMap((block, index) => {
+      const texts = leaves(block);
+      return texts.some((text) => Date.now() - (past.get(text)?.own ?? 0) < RECENT) ? [{ block, index, copy: block.clone() as Block, texts }] : [];
+    });
   });
   fragment.observeDeep((events, transaction) => {
-    const present = new Set(blocks());
     const own = transaction.local && transaction.origin !== 'remote';
-    const fresh = [...present].filter((block) => !past.has(block));
-    const gone = [...past].filter(([block]) => !present.has(block));
-    for (const [block] of gone) past.delete(block);
-    if (!own) for (const [block, { texts, own: written }] of gone) {
+    const tops = new Set(blocks());
+    const present = [...tops].flatMap(leaves);
+    const here = new Set(present);
+    const fresh = present.filter((text) => !past.has(text));
+    const gone = [...past].filter(([text]) => !here.has(text));
+    for (const [text] of gone) past.delete(text);
+    const missing = new Map<(typeof before)[number], string[]>();
+    if (!own) for (const [text, { texts, own: written }] of gone) {
       if (!written) continue;
       const last = texts.at(-1)!;
       // Its text may have gone on changing after the move, so the closest of the earlier versions counts.
-      const [best] = fresh.flatMap((item) => { const now = textOf(item); return texts.map((text, age) => ({ item, text, age, value: likeness(text, now) })); }).filter(({ value }) => value >= 0.5).sort((x, y) => y.value - x.value || y.age - x.age);
+      const [best] = fresh.flatMap((item) => { const now = letters(item); return texts.filter(Boolean).map((had, age) => ({ item, had, age, value: likeness(had, now) })); }).filter(({ value }) => value >= 0.5).sort((x, y) => y.value - x.value || y.age - x.age);
       if (best) {
-        const moved = best.item;
-        fresh.splice(fresh.indexOf(moved), 1);
-        note(moved, true);
-        if (best.text === last) continue;
-        const [had, wanted] = [best.text.split(PART), last.split(PART)];
+        fresh.splice(fresh.indexOf(best.item), 1);
+        note(best.item, true);
         // The document may not be changed while others are still being told about this change.
-        queueMicrotask(() => { const targets = leaves(moved); if (targets.length === wanted.length && had.length === wanted.length) doc.transact(() => targets.forEach((target, index) => repeat(target, had[index], wanted[index])), 'words'); });
+        if (best.had !== last) queueMicrotask(() => { if (fragment.doc) doc.transact(() => repeat(best.item, best.had, last), 'words'); });
         continue;
       }
-      const kept = before.find((item) => item.block === block);
-      if (kept && last.replaceAll(PART, '').trim()) lost(last.replaceAll(PART, ' ').trim(), () => doc.transact(() => fragment.insert(Math.min(kept.index, fragment.length), [kept.copy as Y.XmlElement]), 'words'));
+      const kept = before.find((item) => item.texts.includes(text));
+      if (kept && last.trim() && Date.now() - written < RECENT) missing.set(kept, [...(missing.get(kept) ?? []), last]);
     }
-    const touched = new Set(events.flatMap((event) => { let item: any = event.target; while (item && item.parent !== fragment) item = item.parent; return item ? [item as Block] : []; }));
-    for (const block of present) if (touched.has(block) || !past.has(block)) note(block, own && touched.has(block));
+    for (const [kept, words] of missing) lost(words.join(' ').trim(), () => doc.transact(() => {
+      const index = Math.min(kept.index, fragment.length);
+      if (!blocks().includes(kept.block)) return fragment.insert(index, [kept.copy as Y.XmlElement]);
+      // Only a part of the block was removed, so the words come back as paragraphs behind it.
+      fragment.insert(Math.min(blocks().indexOf(kept.block) + 1, fragment.length), words.map((text) => { const block = new Y.XmlElement('paragraph'); block.insert(0, [new Y.XmlText(text)]); return block; }));
+    }, 'words'));
+    const touched = new Set(events.map((event) => event.target as unknown));
+    for (const text of present) if (!past.has(text) || touched.has(text)) note(text, own);
   });
 }

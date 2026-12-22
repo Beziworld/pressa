@@ -109,7 +109,7 @@ export function mergeFields(base: Record<string, unknown> | null, mine: Record<s
     const key = `${prefix}${name}`;
     if (equal(mine[name], theirs[name]) || (base && equal(theirs[name], base[name]))) value[name] = mine[name];
     else if (base && equal(mine[name], base[name])) { value[name] = theirs[name]; taken.push(key); }
-    else if (Object.hasOwn(choices, key)) value[name] = choices[key] === 'theirs' ? theirs[name] : mine[name];
+    else if (Object.hasOwn(choices, key)) { value[name] = choices[key] === 'theirs' ? theirs[name] : mine[name]; if (choices[key] === 'theirs') taken.push(key); }
     else { value[name] = mine[name]; const show = (item: unknown): string => (typeof item === 'string' ? item : Array.isArray(item) || (item && typeof item === 'object') ? JSON.stringify(item) : String(item ?? '')); clashes.push({ key, mine: show(mine[name]), theirs: show(theirs[name]) }); }
   }
   return { value, clashes, taken };

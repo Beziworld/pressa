@@ -21,10 +21,10 @@ class Browser {
   user: User;
   constructor(user: User) { this.user = user; this.doc.on('update', (change: Uint8Array, origin: unknown) => { if (origin !== 'remote') this.waiting.push(change); }); }
   get text(): string { return this.doc.getText('text').toString(); }
-  async open(text = 'start'): Promise<Answer> {
+  async open(text?: string): Promise<Answer> {
     let answer = await exchange(this.user, post.id, { client: String(this.doc.clientID), build: BUILD });
     this.epoch = answer.epoch;
-    if (!answer.seq) { const seed = new Y.Doc(); seed.getText('text').insert(0, text); answer = await exchange(this.user, post.id, { epoch: this.epoch, after: 0, client: String(this.doc.clientID), update: encode(Y.encodeStateAsUpdate(seed)), seed: true }); }
+    if (!answer.seq) { const seed = new Y.Doc(); seed.getText('text').insert(0, text ?? answer.stored!.html.replace(/<[^>]+>/g, '')); answer = await exchange(this.user, post.id, { epoch: this.epoch, after: 0, client: String(this.doc.clientID), update: encode(Y.encodeStateAsUpdate(seed)), seed: true, from: answer.version }); }
     return this.take(answer);
   }
   take(answer: Answer): Answer { for (const change of answer.updates) Y.applyUpdate(this.doc, Buffer.from(change, 'base64'), 'remote'); this.after = answer.seq; this.version = answer.version; return answer; }
@@ -146,6 +146,44 @@ describe('saving a common text', () => {
     expect((await b.sync()).epoch).toBe(b.epoch);
     await dropLive((await findPost(post.id))!);
     expect((await b.sync()).epoch).toBe(b.epoch + 1);
+  });
+  it('never starts from a page older than the entry', async () => {
+    const first = await exchange(anna, post.id, {});
+    const seed = new Y.Doc();
+    seed.getText('text').insert(0, 'old page');
+    await savePost({ content: '<p>newer</p>' }, post.id, jan.id);
+    expect((await exchange(anna, post.id, { epoch: first.epoch, update: encode(Y.encodeStateAsUpdate(seed)), seed: true, from: first.version })).seq).toBe(0);
+    const b = new Browser(jan);
+    await b.open();
+    expect(b.text).toBe('newer');
+  });
+  it('keeps words that came while somebody was joining the text with a change from outside', async () => {
+    const [a, b] = [new Browser(anna), new Browser(jan)];
+    await a.open(); await b.open();
+    a.type(5, ' together'); await a.sync(); await b.sync();
+    await savePost({ content: '<p>start</p><p>API</p>' }, post.id, jan.id);
+    b.type(0, 'late '); await b.sync();
+    await save(a, 1);
+    const later = await a.sync();
+    expect(later.epoch).toBe(a.epoch);
+    expect(a.text).toBe('late start together');
+    // The paragraph now differs from the saved one, so a person decides; nothing disappears before that.
+    await expect(save(a, 1)).rejects.toMatchObject({ items: [{ mine: 'late start together', theirs: expect.stringMatching(/^start together\s*API$/) }] });
+    expect((await findPost(post.id))!.content).toBe('<p>start together</p><p>API</p>');
+  });
+  it('forgets its history when everybody has left and nothing waits', async () => {
+    const a = new Browser(anna);
+    await a.open(); a.type(0, 'x'); await a.sync();
+    await run('DELETE FROM {live_people}');
+    const b = new Browser(jan);
+    await b.open();
+    expect(b.epoch).toBe(a.epoch);
+    await b.sync(); await save(b, 1);
+    await run('DELETE FROM {live_people}');
+    const c = new Browser(jan);
+    await c.open();
+    expect(c.epoch).toBe(a.epoch + 1);
+    expect(c.text).toBe('xstart');
   });
   it('takes the document away together with the entry', async () => {
     await new Browser(anna).open();

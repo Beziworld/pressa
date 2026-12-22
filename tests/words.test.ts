@@ -76,6 +76,16 @@ describe('words in a block that somebody moves', () => {
     await meet();
     expect(read(a)).toEqual(['|one mine|', '|two|']);
   });
+  it('can be brought back when only their column was removed', async () => {
+    const { a, b, meet, lost } = pair(columns('left', 'right'), paragraph('two'));
+    (a.getXmlFragment('text').get(0) as Y.XmlElement).delete(1, 1);
+    inner(b, 0, 1).insert(5, ' side');
+    await meet();
+    expect(lost.map((item) => item.words)).toEqual(['right side']);
+    lost[0].bringBack();
+    await meet();
+    expect(read(a)).toEqual(['#|left|#', '|right side|', '|two|']);
+  });
   it('leave blocks of others and own removals in peace', async () => {
     const { a, b, meet, lost } = pair(paragraph('one'), paragraph('two'), paragraph('three'));
     inner(b, 0).insert(3, ' x');

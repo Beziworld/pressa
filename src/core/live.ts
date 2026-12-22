@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { all, get, now, run, transaction, type Row } from './db.ts';
+import { all, count, get, now, run, transaction, type Row } from './db.ts';
 import { findPost, type Post } from './posts.ts';
 import type { User } from './users.ts';
 import { VERSION } from './updates.ts';
@@ -12,7 +12,8 @@ import { VERSION } from './updates.ts';
  */
 export interface LiveState { epoch: number; seq: number; version: number; saved: number; outside: boolean; unsaved: { by: string; at: string } | null }
 export interface Person { client: string; name: string; state: string }
-export interface Answer extends LiveState { updates: string[]; people: Person[] }
+/** `stored` is the saved text that belongs to `version`, given while the document is still empty. */
+export interface Answer extends LiveState { updates: string[]; people: Person[]; stored: { title: string; html: string } | null }
 
 const LARGEST = 2_000_000;
 /** Beyond this many separate changes they are packed into one. */
@@ -30,8 +31,10 @@ async function restart(post: Post, epoch: number): Promise<void> {
   await run('DELETE FROM {live_updates} WHERE post_id = ?', post.id);
   await run('UPDATE {live_docs} SET epoch = ?, seq = 0, saved_seq = 0, version = ?, build = ? WHERE post_id = ?', epoch, post.version, BUILD, post.id);
 }
+/** A document nobody has had open for this long starts again from the saved text, so its history does not grow for ever. */
+const IDLE = 600;
 /** Brings the document in line with the entry; unsaved words written together are never thrown away here. */
-async function ready(id: number): Promise<{ post: Post; doc: Row }> {
+async function ready(id: number, joining: boolean): Promise<{ post: Post; doc: Row }> {
   return transaction(async () => {
     // The change of nothing keeps the row, so others wait until this is settled.
     await run('UPDATE {live_docs} SET seq = seq WHERE post_id = ?', id);
@@ -39,36 +42,36 @@ async function ready(id: number): Promise<{ post: Post; doc: Row }> {
     if (!post) throw new Error('Nie ma takiej treści.');
     const doc = await row(post);
     if (!doc) await run('INSERT INTO {live_docs} (post_id, epoch, version, build) VALUES (?, ?, ?, ?)', post.id, Math.floor(Date.now() / 1000), post.version, BUILD);
-    else if ((doc.version !== post.version || doc.build !== BUILD) && doc.seq <= doc.saved_seq) await restart(post, doc.epoch + 1);
+    else if (doc.seq <= doc.saved_seq && (doc.version !== post.version || doc.build !== BUILD || (joining && doc.seq > 1 && !(await get('SELECT 1 AS found FROM {live_people} WHERE post_id = ? AND seen_at > ?', id, new Date(Date.now() - IDLE * 1000).toISOString()))))) await restart(post, doc.epoch + 1);
     // A newer editor knows everything an older one could write; browsers with the older one are told to load the page again.
     else if (doc.build !== BUILD) await run('UPDATE {live_docs} SET build = ? WHERE post_id = ?', BUILD, post.id);
     return { post, doc: (await row(post))! };
   });
 }
-async function open(id: number): Promise<{ post: Post; doc: Row }> {
+async function open(id: number, joining: boolean): Promise<{ post: Post; doc: Row }> {
   // Two people may open an entry at the same moment, and only one of them can add the row.
-  try { return await ready(id); } catch (error) { if (await get('SELECT 1 AS found FROM {live_docs} WHERE post_id = ?', id)) return ready(id); throw error; }
+  try { return await ready(id, joining); } catch (error) { if (await get('SELECT 1 AS found FROM {live_docs} WHERE post_id = ?', id)) return ready(id, joining); throw error; }
 }
 async function describe(post: Post, doc: Row): Promise<LiveState> {
   const last = doc.seq > doc.saved_seq ? await get('SELECT l.created_at, u.name FROM {live_updates} l LEFT JOIN {users} u ON u.id = l.user_id WHERE l.post_id = ? ORDER BY l.seq DESC LIMIT 1', post.id) : null;
   return { epoch: doc.epoch, seq: doc.seq, version: doc.version, saved: doc.saved_seq, outside: doc.version !== post.version, unsaved: last ? { by: last.name ?? '', at: last.created_at } : null };
 }
 
-export interface Message { epoch?: number; after?: number; client?: string; update?: string; seed?: boolean; state?: string; leave?: boolean; build?: string }
+export interface Message { epoch?: number; after?: number; client?: string; update?: string; seed?: boolean; from?: number; state?: string; leave?: boolean; build?: string }
 /**
  * Takes the changes of one browser and gives back what it does not have yet. A seed is the stored
  * text turned into a document; only the first one counts, so the text never appears twice.
  */
 export async function exchange(user: User, id: number, message: Message): Promise<Answer> {
   if (message.build !== undefined && message.build !== BUILD) throw new Error('Pressa ma nowszą wersję. Odśwież stronę, zanim zaczniesz pisać dalej.');
-  const { post, doc } = await open(id);
+  const { post, doc } = await open(id, message.epoch === undefined);
   const client = /^\d{1,12}$/.test(String(message.client ?? '')) ? String(message.client) : '';
   const same = message.epoch === doc.epoch;
   if (message.update && same) {
     if (message.update.length > LARGEST) throw new Error('Zmiana jest za duża.');
     let changes: Uint8Array;
     try { changes = bytes(message.update); const { structs, ds } = Y.decodeUpdate(changes); if (!structs.length && !ds.clients.size) changes = new Uint8Array(); } catch { throw new Error('Nieprawidłowe dane.'); }
-    if (changes.length) await append(user, post.id, doc.epoch, changes, !!message.seed);
+    if (changes.length) await append(user, post.id, doc.epoch, changes, message.seed ? Number(message.from) || 0 : null);
   }
   if (client && message.leave) await run('DELETE FROM {live_people} WHERE post_id = ? AND client = ? AND user_id = ?', post.id, client, user.id);
   else if (client && same) await remember(user, post.id, client, message.state);
@@ -76,16 +79,17 @@ export async function exchange(user: User, id: number, message: Message): Promis
   const known = fresh.epoch === message.epoch ? Number(message.after) || 0 : 0;
   const updates = (await all('SELECT data FROM {live_updates} WHERE post_id = ? AND seq > ? AND seq <= ? ORDER BY seq', post.id, known, fresh.seq)).map((item) => item.data as string);
   const people = (await all('SELECT p.client, p.state, u.name FROM {live_people} p JOIN {users} u ON u.id = p.user_id WHERE p.post_id = ? AND p.client != ? AND p.seen_at > ?', post.id, client, new Date(Date.now() - PRESENT * 1000).toISOString())) as Person[];
-  return { ...(await describe(post, fresh)), updates, people };
+  const stored = fresh.seq === 0 && fresh.version === post.version ? { title: post.title, html: post.content } : null;
+  return { ...(await describe(post, fresh)), updates, people, stored };
 }
-async function append(user: User, id: number, epoch: number, changes: Uint8Array, seed: boolean): Promise<void> {
+async function append(user: User, id: number, epoch: number, changes: Uint8Array, seed: number | null): Promise<void> {
   await transaction(async () => {
-    const { changes: taken } = await run(`UPDATE {live_docs} SET seq = seq + 1${seed ? ', saved_seq = 1' : ''} WHERE post_id = ? AND epoch = ?${seed ? ' AND seq = 0' : ' AND seq > 0'}`, id, epoch);
+    const { changes: taken } = await run(`UPDATE {live_docs} SET seq = seq + 1${seed === null ? '' : ', saved_seq = 1'} WHERE post_id = ? AND epoch = ?${seed === null ? ' AND seq > 0' : ' AND seq = 0 AND version = ?'}`, id, epoch, ...(seed === null ? [] : [seed]));
     if (!taken) return;
     const { seq } = (await get('SELECT seq FROM {live_docs} WHERE post_id = ?', id))!;
     await run('INSERT INTO {live_updates} (post_id, seq, data, user_id, created_at) VALUES (?, ?, ?, ?, ?)', id, seq, text(changes), user.id, now());
-    const list = await all('SELECT seq, data FROM {live_updates} WHERE post_id = ? ORDER BY seq', id);
-    if (list.length <= PACK) return;
+    if ((await count('SELECT COUNT(*) FROM {live_updates} WHERE post_id = ?', id)) <= PACK) return;
+    const list = await all('SELECT data FROM {live_updates} WHERE post_id = ? ORDER BY seq', id);
     // The packed change takes the newest number: whoever has seen only a part gets all of it, and what is already known does no harm.
     await run('DELETE FROM {live_updates} WHERE post_id = ? AND seq < ?', id, seq);
     await run('UPDATE {live_updates} SET data = ? WHERE post_id = ? AND seq = ?', text(Y.mergeUpdates(list.map((item) => bytes(item.data)))), id, seq);
@@ -108,13 +112,17 @@ export async function textVersion(post: Post, source: Source): Promise<number> {
   const doc = await row(post);
   return doc && doc.epoch === source.epoch && doc.version === post.version && source.seq >= doc.saved_seq ? post.version : source.version;
 }
-/** Notes a save. When the entry was also changed in another way, the document starts again from the joined text. */
+/**
+ * Notes a save. When the entry was also changed in another way, the document starts again from the
+ * joined text, unless somebody has written more in the meantime: then it stays as it is, and the
+ * next save joins it again.
+ */
 export async function savedLive(post: Post, source: Source, joined: boolean): Promise<void> {
   await transaction(async () => {
     await run('UPDATE {live_docs} SET seq = seq WHERE post_id = ?', post.id);
     const doc = await row(post);
     if (!doc || doc.epoch !== source.epoch) return;
-    if (joined) await restart(post, doc.epoch + 1);
+    if (joined) { if (doc.seq <= source.seq) await restart(post, doc.epoch + 1); }
     else await run('UPDATE {live_docs} SET version = ?, saved_seq = ? WHERE post_id = ?', post.version, Math.min(source.seq, doc.seq), post.id);
   });
 }

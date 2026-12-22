@@ -100,7 +100,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
       }),
   ];
   const title = $<HTMLTextAreaElement>('#post-title');
-  const live = tools.live ? await openLive(tools.live.post, tools.live.build, tools.live.user, getSchema(extensions(true)), area.value, title.value) : null;
+  const live = tools.live ? await openLive(tools.live.post, tools.live.build, tools.live.user, getSchema(extensions(true)), area.value) : null;
   const stored = live ? tidy(getHTMLFromFragment(createDocument(area.value, getSchema(extensions(true))).content, getSchema(extensions(true)))) : '';
   const editor = new Editor({
     element: mount,
@@ -152,6 +152,12 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
       const box = h('div', { className: 'notice floating warning', role: 'alert' }, t('Ktoś usunął blok, w którym piszesz: „{words}”.', { words: words.length > 80 ? `${words.slice(0, 80)}…` : words }), h('button', { type: 'button', className: 'plain', onclick: () => { bringBack(); box.remove(); } }, t('Przywróć')), h('button', { type: 'button', className: 'plain', onclick: () => box.remove() }, t('Zamknij')));
       document.body.append(box);
     });
+    live.onRead(output);
+    for (const { base: from, html, forget } of live.left) {
+      const box = h('div', { className: 'notice floating warning', role: 'status' }, t('W tej przeglądarce został tekst napisany bez połączenia.'),
+        h('button', { type: 'button', className: 'plain', onclick: async () => { try { editor.commands.setContent(await joinHtml(tools.live!.post, from, html, output())); forget(); box.remove(); } catch (error) { tools.toast((error as Error).message); } } }, t('Dołącz do treści')), h('button', { type: 'button', className: 'plain', onclick: () => { forget(); box.remove(); } }, t('Odrzuć')));
+      document.body.append(box);
+    }
     // Words written together and not saved yet are what everybody sees here, so the form has to carry them as well.
     if (written !== stored || title.value !== shown) {
       area.value = written;
@@ -569,8 +575,14 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   const remember = (mode: Mode): void => { try { localStorage.setItem(REMEMBERED, mode); } catch { /* storage is disabled */ } };
   /** Brings text written by hand into the editor, together with what others changed there in the meantime. */
   async function takeBack(): Promise<void> {
-    if (live && passed) await joinHtml(tools.live!.post, base, area.value, editor, output());
-    else editor.commands.setContent(area.value);
+    for (;;) {
+      const [mine, theirs] = [area.value, output()];
+      const joined = live && passed ? await joinHtml(tools.live!.post, base, mine, theirs) : mine;
+      // Both sides may have gone on writing while the answer was on its way.
+      if (area.value !== mine || output() !== theirs) continue;
+      editor.commands.setContent(joined);
+      break;
+    }
     [base, passed] = [output(), false];
     area.value = base;
   }
@@ -634,11 +646,15 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   });
   return {
     async settle() {
-      if (writing !== 'visual') {
+      if (writing === 'visual') return (await live.flush()) || null;
+      // Others may write while the text is brought back, and the state has to describe exactly the text that is sent.
+      for (let attempt = 0; attempt < 5; attempt++) {
         await takeBack();
         if (writing === 'markdown') notes.value = converter!.toMarkdown(area.value);
+        const source = await live.flush();
+        if (!passed) return source || null;
       }
-      return (await live.flush()) || null;
+      return null;
     },
   };
 }
