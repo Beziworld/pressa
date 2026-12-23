@@ -37,7 +37,7 @@ export function builderFields(depth = 2): Field[] {
     { name: 'postType', label: 'Tylko typ treści', type: 'select', options: Object.fromEntries(contentTypes().map((type) => [type.name, type.label])), when: { field: 'type', is: ['post', 'relationship'] } },
     { name: 'taxonomy', label: 'Tylko taksonomia', type: 'select', options: Object.fromEntries(taxonomies().map((item) => [item.name, item.label])), when: { field: 'type', is: ['term'] } },
     { name: 'mirror', label: 'Pole po drugiej stronie', type: 'text', help: 'Nazwa techniczna pola w powiązanej treści. Oba pola będą się zmieniać razem, na przykład autor i jego książki.', when: { field: 'type', is: ['post', 'relationship'] } },
-    { name: 'formula', label: 'Wzór', type: 'text', placeholder: 'round(cena * 1,23; 2)', help: 'Nazwy pól, liczby, + - * / i nawiasy. Działają też sum, avg, min, max, count, round, if, join, days i today. Argumenty oddziel średnikiem, na przykład sum(pozycje.cena).', when: { field: 'type', is: ['computed'] } },
+    { name: 'formula', label: 'Wzór obliczenia', type: 'text', placeholder: 'round(cena * 1,23; 2)', help: 'Nazwy pól, liczby, + - * / i nawiasy. Działają też sum, avg, min, max, count, round, if, join, days i today. Argumenty oddziel średnikiem, na przykład sum(pozycje.cena).', when: { field: 'type', is: ['computed'] } },
     { name: 'unit', label: 'Jednostka', type: 'text', placeholder: 'zł', when: { field: 'type', is: ['computed', 'number'] } },
     { name: 'unique', label: 'Wartość ma być tylko raz', type: 'toggle', help: 'Na przykład numer katalogowy.', when: { field: 'type', is: UNIQUE } },
     { name: 'pattern', label: 'Postać wartości', type: 'select', options: SHAPES, when: { field: 'type', is: SHAPED } },

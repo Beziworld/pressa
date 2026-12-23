@@ -9,7 +9,7 @@ import { escapeHtml } from './util.ts';
 import { currentVisit } from './visit.ts';
 
 /** Places of a site that the owner can lay out in the editor instead of taking them from the theme. */
-export const PLACES = labels({ header: 'Nagłówek', footer: 'Stopka', list: 'Lista wpisów', single: 'Strona wpisu', card: 'Karta wpisu na listach', lost: 'Strona błędu 404', login: 'Logowanie', works: 'Prace techniczne', popup: 'Okno', bar: 'Pasek' });
+export const PLACES = labels({ header: 'Nagłówek strony', footer: 'Stopka', list: 'Lista wpisów', single: 'Strona wpisu', card: 'Karta wpisu na listach', lost: 'Strona błędu 404', login: 'Logowanie', works: 'Prace techniczne', popup: 'Okno', bar: 'Pasek' });
 export type Place = keyof typeof PLACES;
 /** Places where one part replaces what the theme would show. Windows and bars may be many at once. */
 export const isSingle = (place: Place): boolean => place !== 'popup' && place !== 'bar';
@@ -27,7 +27,7 @@ export const partFields = (): Field[] => {
   const open = { field: 'part_place', is: ['popup', 'bar'] };
   const somewhere = { field: 'part_place', is: (Object.keys(PLACES) as Place[]).filter((place) => !ALONE.includes(place)) };
   return [
-    { name: 'part_place', label: 'Miejsce', type: 'select', required: true, default: 'header', options: PLACES },
+    { name: 'part_place', label: 'Miejsce na stronie', type: 'select', required: true, default: 'header', options: PLACES },
     { name: 'part_rules', label: 'Gdzie pokazać', type: 'repeater', button: 'Dodaj miejsce', max: 30, fields: RULE, when: somewhere, help: 'Puste: wszędzie. Gdy pasuje kilka części, wygrywa ta, która mówi najdokładniej.' },
     { name: 'part_except', label: 'Gdzie nie pokazywać', type: 'repeater', button: 'Dodaj wyjątek', max: 30, fields: RULE, when: somewhere },
     { name: 'part_sticky', label: 'Przyklejony do góry', type: 'toggle', when: { field: 'part_place', is: ['header'] } }, { name: 'part_over', label: 'Nakładany na pierwszą sekcję', type: 'toggle', when: { field: 'part_place', is: ['header'] } },

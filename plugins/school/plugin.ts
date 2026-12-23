@@ -11,7 +11,7 @@ const CLASS = 'class_plan';
 const MEALS = 'school_meals';
 const DAYS: Record<string, string> = labels({ 1: 'Poniedziałek', 2: 'Wtorek', 3: 'Środa', 4: 'Czwartek', 5: 'Piątek', 6: 'Sobota' });
 const PLAN: Field[] = [
-  { name: 'sc_lessons', label: 'Lekcje', type: 'repeater', button: 'Dodaj lekcję', max: 80, fields: [{ name: 'day', label: 'Dzień', type: 'select', required: true, options: DAYS }, { name: 'from', label: 'Od', type: 'time', required: true }, { name: 'to', label: 'Do', type: 'time' }, { name: 'what', label: 'Przedmiot', type: 'text', required: true }, { name: 'who', label: 'Nauczyciel', type: 'text' }, { name: 'where', label: 'Sala', type: 'text' }] },
+  { name: 'sc_lessons', label: 'Godziny lekcyjne', type: 'repeater', button: 'Dodaj lekcję', max: 80, fields: [{ name: 'day', label: 'Dzień', type: 'select', required: true, options: DAYS }, { name: 'from', label: 'Od', type: 'time', required: true }, { name: 'to', label: 'Do', type: 'time' }, { name: 'what', label: 'Przedmiot', type: 'text', required: true }, { name: 'who', label: 'Nauczyciel', type: 'text' }, { name: 'where', label: 'Sala', type: 'text' }] },
   { name: 'sc_note', label: 'Zmiany i zastępstwa', type: 'textarea', help: 'Pokażemy je nad planem.' }, { name: 'sc_note_until', label: 'Pokazuj zmiany do dnia', type: 'date' },
 ];
 const MENU: Field[] = [
