@@ -233,7 +233,7 @@ const commands: Record<string, Command> = {
         // From here on this process works on the copy, which becomes a site of its own instead of a place for tests.
         const { loadOptions, setOption } = await import('../src/core/options.ts');
         await loadOptions();
-        await setOption('environment', 'live');
+        await setOption('environment', 'production');
         await setOption('site_url', url);
         if (text(flags, 'title')) await setOption('site_title', text(flags, 'title'));
         console.log(`Witryna jest gotowa w katalogu ${path.resolve(dir)}.`);

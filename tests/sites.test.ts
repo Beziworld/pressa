@@ -20,7 +20,7 @@ beforeEach(async () => {
   stopPlugin('sites');
   await setOption('active_plugins', []);
   await setOption('hub_tie', '');
-  await setOption('environment', 'live');
+  await setOption('environment', 'production');
   await setOption('plugin_sites', { emails: 'me@example.com', slack: encrypt('https://hooks.slack.com/x'), teams: encrypt('https://teams.example.com/y') });
   addFilter('mail.transport', () => ({ name: 'test', send: async (message) => { sent.push(message); } }), 10, 'test');
   await togglePlugin('sites', true);
