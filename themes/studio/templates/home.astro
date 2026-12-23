@@ -13,7 +13,7 @@ const intro = options.intro_text || own(option('tagline'));
 ---
 <Base context={context} options={{ ...options, intro_title: 'own' }}>
   {first ? (
-    <section class="wrap hero">
+    <section class="wrap hero" data-look="intro_title">
       <h1>{options.intro_title || own(option('site_title'))}</h1>
       <div>{intro && <p>{intro}</p>}{options.cta?.url && <a class="button" href={options.cta.url} target={options.cta.target || undefined}>{options.cta.label || t('Kontakt')}</a>}</div>
     </section>

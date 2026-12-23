@@ -544,6 +544,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     if (['group', 'cover'].includes(name)) look.push(choice(t('Odstęp wewnątrz'), attrs.pad, { '': t('Brak'), s: 'S', m: 'M', l: 'L' }, (pad) => set({ pad })));
     // A place of a pattern takes its look from the pattern.
     if (!placed && !(name in PARTS) && !['spacer', 'paragraph'].includes(name)) look.push(choice(t('Szerokość'), attrs.width, { '': t('Tekst'), wide: t('Szeroka'), full: t('Pełna') }, (width) => set({ width })));
+    if (!placed && !(name in PARTS) && name !== 'spacer') look.push(row(t('Pojawianie się przy przewijaniu'), (() => { const list = h('select', {}, ...Object.entries({ '': t('Bez ruchu'), fade: t('Rozjaśnienie'), up: t('Od dołu'), left: t('Z lewej'), right: t('Z prawej'), zoom: t('Powiększenie') }).map(([key, title]) => h('option', { value: key, selected: (attrs.move ?? '') === key }, title))); list.onchange = () => set({ move: list.value || null }); return list; })()));
     side.replaceChildren(
       h('div', { className: 'ed-about' }, h('span', { icon: about(node).icon }), h('div', {}, h('strong', {}, about(node).label), ...(info?.description ? [h('p', {}, info.description)] : []))),
       ...(own.length ? [section(t('Ustawienia'), ...own)] : []), ...(look.length ? [section(t('Wygląd'), ...look)] : []),

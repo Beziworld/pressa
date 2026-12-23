@@ -1,0 +1,53 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { isColor } from '@/core/colors';
+import { missingFonts, propose, readFigma, readTokens, type Design } from '@/core/figma';
+import { typefaces } from '@/core/fonts';
+import { t } from '@/core/i18n';
+import { option } from '@/core/options';
+import { activeTheme, optionFields, saveLook } from '@/core/themes';
+import { can } from '@/core/users';
+const user = Astro.locals.user;
+if (!can(user, 'manage_themes')) return denied();
+const theme = activeTheme();
+const names = ['accent', 'dark', 'look_bg', 'look_band', 'look_text', 'look_muted', 'look_line', 'dark_accent', 'dark_bg', 'dark_band', 'dark_text', 'dark_muted', 'dark_line'];
+const places = names.flatMap((name) => { const field = optionFields(theme).find((item) => item.name === name); return field ? [{ name, label: `${t(field.label)}${name.startsWith('dark_') ? ` (${t('tryb ciemny')})` : ''}` }] : []; });
+const faces: [string, string][] = [['look_head', t('Nagłówki')], ['look_sans', t('Menu, przyciski i strony')], ['look_serif', t('Tekst artykułów')]];
+let design: Design | undefined;
+const { response, notice } = await handle(Astro, {
+  read: async (_, form) => {
+    const file = form.get('file');
+    design = file instanceof File && file.size ? readTokens(await file.text()) : await readFigma(String(form.get('link') ?? ''), String(form.get('token') ?? ''));
+    // The answer is the same screen with what was found, so nothing has to be kept on the server.
+    throw new Error('');
+  },
+  save: async (input) => {
+    const chosen: Record<string, string> = {};
+    for (const { name } of places) if (isColor(input.use?.[name])) chosen[name] = input.use[name];
+    for (const [name] of faces) if (typefaces().some((face) => face.key === input.use?.[name])) chosen[name] = input.use[name];
+    if (!Object.keys(chosen).length) throw new Error('Wybierz przynajmniej jeden kolor albo krój.');
+    await saveLook(theme.slug, { ...option(`theme_${theme.slug}`, {}), ...chosen }, user!.name);
+    return { to: '/admin/customize', text: t('Kolory i kroje z projektu są już na stronie. Poprzedni wygląd czeka w wersjach.') };
+  },
+});
+if (response) return response;
+const guess = design ? propose(design) : {};
+const absent = design ? missingFonts(design) : [];
+---
+<Layout title={t('Kolory z Figmy')} notice={design ? null : notice} back={{ label: t('Dostosuj'), url: '/admin/customize' }}>
+  {design ? (
+    <form method="post" class="stack">
+      <p>{t('Sprawdź, co gdzie trafi. Znalezione kolory: {colors}, kroje: {fonts}.', { colors: design.colors.length, fonts: design.fonts.length })}</p>
+      {absent.length > 0 && <p class="notice warning">{t('Tych krojów nie ma jeszcze na stronie: {names}. Dodaj je na ekranie Czcionki.', { names: absent.join(', ') })}</p>}
+      <section class="panel fields rows">{places.map(({ name, label }) => <div><label class="label" for={name}>{label}</label><select id={name} name={`use[${name}]`}><option value="">{t('Zostaw jak jest')}</option>{design!.colors.map((color) => <option value={color.hex} selected={guess[name] === color.hex} style={`background:${color.hex}`}>{color.hex} {color.name}</option>)}</select></div>)}</section>
+      <section class="panel fields rows">{faces.map(([name, label]) => <div><label class="label" for={name}>{label}</label><select id={name} name={`use[${name}]`}><option value="">{t('Zostaw jak jest')}</option>{typefaces().map((face) => <option value={face.key} selected={guess[name] === face.key}>{face.name}</option>)}</select></div>)}</section>
+      <div class="form-foot"><button class="primary" name="_action" value="save">{t('Użyj na stronie')}</button><a class="button" href="/admin/figma">{t('Wróć')}</a></div>
+    </form>
+  ) : (
+    <div class="two">
+      <form method="post" enctype="multipart/form-data" class="panel fields"><h2>{t('Z pliku')}</h2><p>{t('Wyeksportuj zmienne z Figmy wtyczką, która zapisuje tokeny w JSON, na przykład Tokens Studio.')}</p><div><label class="label" for="file">{t('Plik JSON')}</label><input type="file" id="file" name="file" accept=".json,application/json" required /></div><div class="form-foot"><button class="primary" name="_action" value="read">{t('Wczytaj')}</button></div></form>
+      <form method="post" class="panel fields"><h2>{t('Prosto z Figmy')}</h2><p>{t('Odczytamy style kolorów i tekstu z pliku. Tokenu nie zapisujemy.')}</p><div><label class="label" for="link">{t('Link do pliku')}</label><input id="link" name="link" required placeholder="https://www.figma.com/design/…" /></div><div><label class="label" for="token">{t('Token dostępu')}</label><input id="token" name="token" type="password" required autocomplete="off" /><small>{t('W Figmie: Settings, Security, Personal access tokens. Wystarczy odczyt plików.')}</small></div><div class="form-foot"><button class="primary" name="_action" value="read">{t('Połącz i wczytaj')}</button></div></form>
+    </div>
+  )}
+</Layout>

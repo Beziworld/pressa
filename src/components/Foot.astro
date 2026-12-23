@@ -3,16 +3,22 @@ import { canEdit, isWriter } from '@/core/access';
 import { t } from '@/core/i18n';
 import type { PageContext } from '@/core/hooks';
 import { isTest, option } from '@/core/options';
-import { footerHtml } from '@/core/render';
+import { footerHtml, siteUrl } from '@/core/render';
+import { activeTheme, findTheme, themeOptions } from '@/core/themes';
 import { can } from '@/core/users';
 import { vitalsScript } from '@/core/vitals';
 interface Props { context: PageContext }
 const { context } = Astro.props;
 const { user, preview } = Astro.locals;
 const { post } = context.query;
+const look = themeOptions(preview?.values, activeTheme(findTheme(preview?.theme)?.slug));
 const bar = !preview && isWriter(user);
 ---
 <Fragment set:html={await footerHtml(context)} />
+<p class="print-end">{look.print_note && <>{look.print_note} </>}{siteUrl(Astro.url.pathname)}</p>
+{preview?.phone && <nav class="pressa-bar" aria-label={t('Podgląd wyglądu')}><span>{t('Podgląd wyglądu')}</span><a href="/?look=">{t('Zakończ')}</a></nav>}
+{preview && !preview.phone && <script>import './look-pick';</script>}
+{bar && can(user, 'manage_themes') && <script>import './look-here';</script>}
 {!user && !preview && context.query.kind !== '404' && <Fragment set:html={vitalsScript(Astro.url.pathname)} />}
 <script>import './plugin-scripts';
 if (document.querySelector('input[name=work]')) void import('./proof');</script>
@@ -31,10 +37,10 @@ if (document.querySelector('input[name=work]')) void import('./proof');</script>
     {isTest() && <span>{t('Środowisko testowe')}</span>}
     <a href="/admin">{t('Panel')}</a>
     {post && canEdit(user, post) && <a href={`/admin/content/${post.type}/${post.id}`}>{t('Edytuj')}</a>}
-    {can(user, 'manage_themes') && <a href="/admin/customize">{t('Dostosuj wygląd')}</a>}
+    {can(user, 'manage_themes') && <a href="/admin/customize" data-look-here>{t('Dostosuj wygląd')}</a>}
   </nav>
 )}
-{bar && (
+{(bar || preview?.phone) && (
   <style is:inline>
     .pressa-bar { position: fixed; bottom: 14px; left: 50%; translate: -50%; z-index: 9999; display: flex; gap: 2px; padding: 4px; border-radius: 10px; background: #14171f; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18); font: 500 13px/1 system-ui, sans-serif; }
     .pressa-bar a { padding: 9px 12px; border-radius: 7px; color: #fff; text-decoration: none; }

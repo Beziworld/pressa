@@ -1,3 +1,6 @@
+import { renderSVG } from 'uqr';
+import { phoneLook } from '@/core/look-phone';
+import { siteUrl } from '@/core/render';
 import type { APIRoute } from 'astro';
 import { readFields } from '@/core/fields';
 import { folderExists } from '@/core/folders';
@@ -201,6 +204,14 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     if (!theme) return refuse('Nie ma takiego motywu.', 404);
     await setOption(`customize_${locals.user!.id}`, readFields(optionFields(activeTheme(theme.slug)), parseForm(form).options));
     return Response.json({ ok: true });
+  }
+  if (params.name === 'customize-phone') {
+    if (!can(locals.user, 'manage_themes')) return refuse('Brak uprawnień.');
+    const theme = findTheme(String(form.get('theme') ?? ''));
+    if (!theme) return refuse('Nie ma takiego motywu.', 404);
+    await setOption(`customize_${locals.user!.id}`, readFields(optionFields(activeTheme(theme.slug)), parseForm(form).options));
+    const url = siteUrl(`/?look=${phoneLook(locals.user!.id, theme.slug)}`);
+    return Response.json({ url, code: renderSVG(url, { border: 2 }), local: /^(localhost|127\.|\[::1\])/.test(new URL(url).hostname) });
   }
   return refuse('Nie znaleziono.', 404);
 };

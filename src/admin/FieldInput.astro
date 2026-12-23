@@ -11,7 +11,7 @@ const { field, value, name, depth } = Astro.props;
 const { type } = field;
 const id = `f-${name.replace(/[^\w]+/g, '-')}`;
 const token = `r__${depth}__`;
-const native: Partial<Record<string, 'text' | 'number' | 'range' | 'email' | 'password' | 'date' | 'time' | 'color'>> = { text: 'text', number: 'number', range: 'range', email: 'email', url: 'text', secret: 'password', date: 'date', time: 'time', color: 'color' };
+const native: Partial<Record<string, 'text' | 'number' | 'range' | 'email' | 'password' | 'date' | 'time' | 'color'>> = { text: 'text', number: 'number', range: 'range', email: 'email', url: 'text', secret: 'password', date: 'date', time: 'time' };
 const composite = ['group', 'repeater', 'flexible', 'checkbox', 'radio', 'image', 'file', 'gallery', 'post', 'relationship', 'link'].includes(type);
 const rows: any[] = Array.isArray(value) ? value : [];
 
@@ -23,14 +23,22 @@ const choices: [string, string][] = type === 'term'
   : type === 'user' ? (await listUsers()).map((user) => [String(user.id), user.name]) : Object.entries(field.options ?? {}).map(([key, label]) => [key, t(label)]);
 const layouts = type === 'flexible' ? field.layouts ?? [] : [{ name: '', label: '', fields: field.fields ?? [] }];
 const many = type === 'gallery' || type === 'relationship';
-const common = { id, name, required: field.required, placeholder: field.placeholder && t(field.placeholder), 'aria-describedby': field.help ? `${id}-help` : undefined };
+const common = { id, name, required: field.required && !('' in (field.options ?? {})), placeholder: field.placeholder && t(field.placeholder), 'aria-describedby': field.help ? `${id}-help` : undefined };
 ---
 {type === 'tab' ? <h3 class="field-tab">{t(field.label)}</h3> : type === 'message' ? <p class="field-message">{t(field.help ?? field.label)}</p> : (
-  <div class:list={['field', `field-${type}`]} data-field={field.name} data-when={field.when && JSON.stringify(field.when)}>
+  <div class:list={['field', `field-${type}`]} data-field={field.name} data-devices={field.devices || undefined} data-device={field.device} data-when={field.when && JSON.stringify(field.when)}>
     {type === 'toggle' ? (
       <label class="toggle"><input type="checkbox" name={name} value="1" checked={!!value} aria-describedby={common['aria-describedby']} /><span>{t(field.label)}</span></label>
-    ) : composite ? <span class="label" id={`${id}-label`}>{t(field.label)}{field.required && <i aria-hidden="true"> *</i>}</span> : <label class="label" for={id}>{t(field.label)}{field.required && <i aria-hidden="true"> *</i>}</label>}
+    ) : composite ? <span class="label" id={`${id}-label`}>{t(field.label)}{field.required && <i aria-hidden="true"> *</i>}</span> : <label class="label" for={id}>{t(field.label)}{field.device && <span class="muted"> ({field.device === 'phone' ? t('na telefonie') : t('na tablecie')})</span>}{field.required && <i aria-hidden="true"> *</i>}</label>}
     {native[type] && <input {...common} type={native[type]} value={type === 'secret' ? '' : value ?? ''} min={field.min} max={field.max} step={type === 'number' || type === 'range' ? field.step ?? 1 : undefined} autocomplete={type === 'secret' ? 'new-password' : undefined} />}
+    {field.device && <small>{t('Puste: jak na większym ekranie.')}</small>}
+    {type === 'color' && (
+      <div class="color-field" data-color data-against={field.against?.join(',')} data-fallback={field.default || undefined}>
+        <input type="color" value={/^#[0-9a-f]{6}$/i.test(String(value ?? '')) ? value : '#808080'} aria-label={t('Wybierz kolor: {label}', { label: t(field.label) })} />
+        <input {...common} type="text" value={value ?? ''} maxlength="9" placeholder={field.optional ? t('Automatyczny') : '#2145d6'} spellcheck="false" autocomplete="off" />
+        {field.against && <p class="contrast" role="status" hidden></p>}
+      </div>
+    )}
     {type === 'secret' && value && <small>{t('Wartość jest zapisana. Zostaw puste, aby jej nie zmieniać.')}</small>}
     {type === 'textarea' && <textarea {...common} rows="4">{value ?? ''}</textarea>}
     {type === 'code' && <textarea {...common} rows="8" class="code" spellcheck="false">{value ?? ''}</textarea>}

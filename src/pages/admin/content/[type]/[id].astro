@@ -20,6 +20,8 @@ import { option } from '@/core/options';
 import { isActive, postBoxes } from '@/core/plugins';
 import { accessRules, cleanRules, rulesOf } from '@/core/closed';
 import { findPost, formatDate, meta, permalink, postTerms, restoreRevision, revisions, savePost, STATUS, termIds, terms, translationOf, translations, trashPost, workingText, type PostInput, type Status } from '@/core/posts';
+import { fontFaces, typeface } from '@/core/fonts';
+import { lookVariables } from '@/core/look';
 import { activeTheme, editorStyle, themeOptions } from '@/core/themes';
 import { contentType, isPublicType, taxonomies } from '@/core/types';
 import { can, listUsers } from '@/core/users';
@@ -202,7 +204,8 @@ const parentId = values && type.hierarchical ? Number(values.parent_id) || null 
 
 const theme = activeTheme();
 const look = themeOptions();
-const style = Object.entries(theme.editor?.(look) ?? {}).map(([name, value]) => `${name}:${value}`).join(';');
+const faces = [look.look_head, look.look_sans, look.look_serif].filter(Boolean).map(String);
+const style = Object.entries({ ...lookVariables(look, theme), ...theme.editor?.(look) }).map(([name, value]) => `${name}:${value}`).join(';');
 const accent = String(look.accent ?? '#2145d6');
 const editorCss = editorStyle(theme);
 const blocks = await Promise.all(blockTypes().map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), keywords: block.keywords && t(block.keywords), fields: await Promise.all(block.fields.map((field) => ({ ...field, label: t(field.label), help: field.help && t(field.help), options: field.options && Object.fromEntries(Object.entries(field.options).map(([key, label]) => [key, t(label)])) })).map(async (field) => (field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
@@ -221,6 +224,8 @@ const visual = type.supports.includes('editor');
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/favicon.svg" />
     {editorCss && <link rel="stylesheet" href={editorCss} />}
+    {faces.flatMap((key) => typeface(key)?.sheet ?? []).map((href) => <link rel="stylesheet" href={href} />)}
+    <Fragment set:html={`<style>${await fontFaces(faces)}</style>`} />
     <title>{shown.title || t('{singular}: nowa pozycja', { singular: type.singular })} - {option('site_title')}</title>
   </head>
   <body>

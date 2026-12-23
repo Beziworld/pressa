@@ -1,3 +1,4 @@
+import { contrast, fixed, isColor } from '@/core/colors';
 import { at, watchAddresses } from './base';
 import './shell';
 import './sure';
@@ -270,12 +271,14 @@ if (tree) {
 const frame = $<HTMLIFrameElement>('#customize-frame');
 if (frame) {
   const form = $<HTMLFormElement>('form[data-customize]')!;
+  const embedded = document.documentElement.classList.contains('embedded') && parent !== window;
   let timer = 0;
   const refresh = (): void => {
     clearTimeout(timer);
     timer = window.setTimeout(async () => {
       const response = await fetch(at('/admin/api/customize'), { method: 'POST', body: new FormData(form) });
-      if (response.ok) { const top = frame.contentWindow?.scrollY ?? 0; frame.onload = () => frame.contentWindow?.scrollTo(0, top); frame.contentWindow?.location.reload(); }
+      if (response.ok && embedded) parent.postMessage({ pressa: 'look', theme: new FormData(form).get('theme') }, location.origin);
+      else if (response.ok) { const top = frame.contentWindow?.scrollY ?? 0; frame.onload = () => frame.contentWindow?.scrollTo(0, top); frame.contentWindow?.location.reload(); }
     }, 350);
   };
   form.addEventListener('input', refresh);
@@ -283,7 +286,57 @@ if (frame) {
   $$<HTMLButtonElement>('[data-width]').forEach((button) => button.addEventListener('click', () => {
     frame.style.width = button.dataset.width!;
     $$('[data-width]').forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+    // Sizes that differ between devices are set for the one that is being looked at.
+    form.dataset.at = button.dataset.at;
   }));
+  /** Opens the setting of the part of the page that was clicked. */
+  addEventListener('message', (event) => {
+    if (event.origin !== location.origin || event.data?.pressa !== 'pick') return;
+    const field = $(`[data-field="${CSS.escape(String(event.data.field))}"]`, form);
+    if (!field) return;
+    $$<HTMLDetailsElement>('details.fold', form).forEach((fold) => { fold.open = fold.contains(field); });
+    field.scrollIntoView({ block: 'center' });
+    $<HTMLElement>('input:not([type=hidden]), button, textarea, select', field)?.focus({ preventScroll: true });
+  });
+  const phone = $<HTMLDialogElement>('#phone-view');
+  $('[data-phone]')?.addEventListener('click', async () => {
+    const response = await fetch(at('/admin/api/customize-phone'), { method: 'POST', body: new FormData(form) });
+    if (!response.ok || !phone) return toast(t('Nie udało się przygotować podglądu.'));
+    const { url, code, local } = await response.json();
+    $('.qr', phone)!.innerHTML = code;
+    $('code', phone)!.textContent = url;
+    $('[data-local]', phone)!.hidden = !local;
+    phone.showModal();
+  });
+}
+
+/** Colour fields: the picker and the code follow each other, and the contrast is counted with every change. */
+{
+  const boxes = $$<HTMLElement>('[data-color]');
+  const code = (box: HTMLElement): HTMLInputElement => $<HTMLInputElement>('input[type=text]', box)!;
+  const byName = (name: string): string => { if (name.startsWith('#')) return name; const box = $(`[data-field="${name}"] [data-color]`); return box ? code(box).value || box.dataset.fallback || '' : ''; };
+  const check = (box: HTMLElement): void => {
+    const note = $('.contrast', box);
+    if (!note) return;
+    const color = code(box).value.trim();
+    const backs = (box.dataset.against ?? '').split(',').map(byName).filter(isColor);
+    note.hidden = !isColor(color) || !backs.length;
+    if (note.hidden) return;
+    const worst = backs.map((back) => ({ back, value: contrast(color, back) })).sort((a, b) => a.value - b.value)[0];
+    const weak = worst.value < 4.5;
+    note.classList.toggle('weak', weak);
+    note.replaceChildren(weak ? t('Kontrast {value}:1, za słaby. Potrzeba 4,5:1.', { value: (Math.floor(worst.value * 10) / 10).toLocaleString() }) : t('Kontrast {value}:1, w porządku.', { value: (Math.floor(worst.value * 10) / 10).toLocaleString() }));
+    if (!weak) return;
+    const repair = Object.assign(document.createElement('button'), { type: 'button', textContent: t('Popraw') });
+    repair.onclick = () => { const input = code(box); input.value = backs.reduce((now, back) => fixed(now, back), color); input.dispatchEvent(new Event('input', { bubbles: true })); };
+    note.append(repair);
+  };
+  boxes.forEach((box) => {
+    const [picker, input] = [$<HTMLInputElement>('input[type=color]', box)!, code(box)];
+    picker.addEventListener('input', () => { input.value = picker.value; });
+    input.addEventListener('input', () => { if (/^#[0-9a-f]{6}$/i.test(input.value.trim())) picker.value = input.value.trim(); });
+  });
+  if (boxes.length) { boxes.forEach(check); document.addEventListener('input', (event) => { if ((event.target as HTMLElement).closest?.('[data-color]')) boxes.forEach(check); }); }
 }
 
 
