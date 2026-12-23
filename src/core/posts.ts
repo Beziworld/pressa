@@ -1,5 +1,5 @@
 import { can, findUser } from './users.ts';
-import { isLocked, LOCK, mayRearrange, sameLayout } from './layout-lock.ts';
+import { demandLayout, LOCK, mayRearrange } from './layout-lock.ts';
 import { entryFields } from './entry-fields.ts';
 import { isAgreed, needsApproval } from './approvals.ts';
 import { cleanRules, openPart } from './closed.ts';
@@ -130,7 +130,7 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
     }
     if (user && input.meta) for (const field of await entryFields(type, id ?? '', input.template ?? previous?.template ?? '')) if (field.roles?.length && field.name in input.meta && !can(user, '*') && !field.roles.includes(user.role)) delete input.meta[field.name];
     if (user && input.meta && LOCK in input.meta && !mayRearrange(user)) delete input.meta[LOCK];
-    if (user && previous && input.content !== undefined && !mayRearrange(user) && isLocked(type, await meta(previous.id)) && !sameLayout(forVisitors(workingText(previous)), forVisitors(cleanHtml(input.content)))) throw new Error('Układ tej strony jest zablokowany. Zmień teksty i zdjęcia, a budowę zostaw taką, jaka jest.');
+    if (user && previous && input.content !== undefined) demandLayout(user, type, await meta(previous.id), forVisitors(workingText(previous)), forVisitors(cleanHtml(input.content)));
   }
   const title = (input.title ?? previous?.title ?? '').trim().slice(0, 500);
   const working = localLinks(cleanHtml(input.content ?? (previous ? workingText(previous) : '')), siteAddress());

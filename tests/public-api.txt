@@ -254,6 +254,13 @@ export interface Filters {
         value: string,
         post: Post
     ];
+    'report.rows': [
+        rows: import('./client-report.ts').ReportRow[],
+        period: {
+            from: string;
+            to: string;
+        }
+    ];
     'list.before': [
         value: string,
         query: SiteQuery
@@ -400,6 +407,8 @@ export interface Field {
     button?: string;
     pick?: string;
     inner?: boolean;
+    roles?: string[];
+    video?: string;
     against?: string[];
     optional?: boolean;
     devices?: boolean;

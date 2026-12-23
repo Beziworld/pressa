@@ -25,4 +25,8 @@ export function layoutOf(html: string): string {
   for (let before = ''; before !== shape;) { before = shape; shape = shape.replace(/(<(p|li|tr|details)\b[^>]*>(?:(?!<\/?\2\b)[\s\S])*<\/\2>)\1+/g, '$1'); }
   return shape;
 }
+/** Refuses a text whose build differs from the stored one, when the entry is locked for this person. */
+export function demandLayout(user: User, type: string, meta: Record<string, unknown>, before: string, after: string): void {
+  if (!mayRearrange(user) && isLocked(type, meta) && !sameLayout(before, after)) throw new Error('Układ tej strony jest zablokowany. Zmień teksty i zdjęcia, a budowę zostaw taką, jaka jest.');
+}
 export const sameLayout = (before: string, after: string): boolean => before === after || layoutOf(before) === layoutOf(after);

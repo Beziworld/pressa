@@ -114,7 +114,7 @@ const store = globalThis as unknown as { __pressaParts?: boolean };
 export function watchParts(): void {
   if (store.__pressaParts) return;
   store.__pressaParts = true;
-  addFilter('entry.card', async (html, post) => { const page = currentVisit()?.page; return html || !page ? html : cardHtml(post, page.context, page.options); }, 5, 'parts');
+  addFilter('entry.card', async (html, post) => { const page = currentVisit()?.page; return html || !page ? html : cardHtml(post, page.context, page.options); }, 5, 'core');
 }
 
 /** Windows and bars of a page. They wait hidden, and a small script opens them when their time comes. */

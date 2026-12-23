@@ -91,5 +91,5 @@ const store = globalThis as unknown as { __pressaApprovals?: boolean };
 export function watchApprovals(): void {
   if (store.__pressaApprovals) return;
   store.__pressaApprovals = true;
-  addAction('post.saved', (post, previous) => { if (post.status === 'pending' && previous?.status !== 'pending' && stepsFor(post.type).length) void approvalOf(post).then((approval) => approval && tellNext(approval)).catch((error) => console.error('[approvals]', error)); }, 200, 'approvals');
+  addAction('post.saved', (post, previous) => { if (post.status === 'pending' && previous?.status !== 'pending' && stepsFor(post.type).length) void approvalOf(post).then((approval) => approval && tellNext(approval)).catch((error) => console.error('[approvals]', error)); }, 200, 'core');
 }

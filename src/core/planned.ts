@@ -5,10 +5,11 @@ import { all, get, insert, json, now, run, transaction } from './db.ts';
 import { reconcile } from './editing.ts';
 import { mainLanguage, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
-import { findPost, savePost, StaleVersion, termIds, type Post, type PostInput } from './posts.ts';
+import { demandLayout } from './layout-lock.ts';
+import { findPost, meta, savePost, StaleVersion, termIds, workingText, type Post, type PostInput } from './posts.ts';
 import { siteUrl } from './render.ts';
 import { findUser, type User } from './users.ts';
-import { escapeHtml } from './util.ts';
+import { cleanHtml, escapeHtml, forVisitors } from './util.ts';
 
 /**
  * Changes of a published entry that go live at a chosen moment. Until then visitors see the entry
@@ -33,6 +34,7 @@ export async function dropPlan(postId: number, revision: string): Promise<void> 
 export async function planChanges(user: User, post: Post, { input, tags }: PlanData, due: string | null, opened?: string): Promise<void> {
   if (post.status !== 'publish' || !allows(user, 'publish', post.type)) throw new Error('Zaplanować można zmiany opublikowanej treści.');
   if (!due || due <= now()) throw new Error('Podaj datę w przyszłości.');
+  if (input.content !== undefined) demandLayout(user, post.type, await meta(post.id), forVisitors(workingText(post)), forVisitors(cleanHtml(input.content)));
   // The plan has one date of its own, so the state and the date of the entry stay as they are.
   const { status: _, published_at: __, ...changes } = input;
   const values = { user_id: user.id, version: post.version, revision: randomUUID(), data: JSON.stringify({ input: changes, tags }), due_at: due, error: '', created_at: now() };
