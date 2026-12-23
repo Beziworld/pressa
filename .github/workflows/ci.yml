@@ -101,6 +101,18 @@ jobs:
       - name: Stop a change that makes pages slower
         working-directory: now
         run: node --no-warnings scripts/bench.ts --posts 5000 --against ../before --limit 25
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: The editor in Chrome
+        run: node --no-warnings scripts/browser.ts
   platforms:
     # The package promises to run on servers with ARM processors and on Windows Server as well.
     strategy:

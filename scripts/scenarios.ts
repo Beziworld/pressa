@@ -1,7 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
-import { createServer, type AddressInfo } from 'node:net';
-import path from 'node:path';
+import { startSite } from './site.ts';
 
 /**
  * Situations that have to end well on a site as visitors meet it, checked on a built server:
@@ -10,20 +7,8 @@ import path from 'node:path';
  *
  * What is not meant for everybody is looked for in every place that speaks to the outside.
  */
-const folder = path.resolve('.bench', 'scenarios');
-const PASSWORD = 'scenarios-password-long';
-rmSync(folder, { recursive: true, force: true });
-mkdirSync(folder, { recursive: true });
-const port = await new Promise<number>((resolve) => { const server = createServer().listen(0, '127.0.0.1', () => { const { port: found } = server.address() as AddressInfo; server.close(() => resolve(found)); }); });
-const B = `http://127.0.0.1:${port}`;
-const env = { ...process.env, DATA_DIR: folder, SITE_URL: B, HOST: '127.0.0.1', PORT: String(port) };
-const install = spawnSync(process.execPath, ['--no-warnings', 'scripts/cli.ts', 'install', '--driver', 'sqlite', '--title', 'Scenariusze', '--login', 'boss', '--email', 'boss@example.com', '--password', PASSWORD], { env, encoding: 'utf8' });
-if (install.status !== 0) throw new Error(install.stderr || install.stdout);
-const child = spawn(process.execPath, ['--no-warnings', 'dist/server/entry.mjs'], { env, stdio: ['ignore', 'ignore', 'pipe'] });
-let said = '';
-child.stderr.on('data', (data) => { said += data; });
-process.on('exit', () => child.kill('SIGKILL'));
-for (let turn = 0; ; turn++) { if (await fetch(`${B}/pressa/health`).then((answer) => answer.ok, () => false)) break; if (turn > 120) throw new Error('The server has not started.'); await new Promise((next) => { setTimeout(next, 250); }); }
+const site = await startSite('scenarios');
+const B = site.base;
 
 let failed = 0;
 const check = (name: string, good: boolean, more: unknown = ''): void => { if (!good) failed++; console.log(good ? 'ok  ' : 'FAIL', name, good ? '' : String(more).slice(0, 500)); };
@@ -32,7 +17,7 @@ let cookie = '';
 const ask = (address: string, init: RequestInit = {}): Promise<Response> => fetch(B + address, { redirect: 'manual', ...init, headers: { ...BROWSER, Origin: B, ...(cookie ? { cookie } : {}), ...(init.headers as Record<string, string>) } });
 const guest = (address: string, init: RequestInit = {}): Promise<Response> => fetch(B + address, { redirect: 'manual', ...init, headers: { ...BROWSER, ...(init.headers as Record<string, string>) } });
 const form = (values: Record<string, string>): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(values) });
-const signed = await ask('/admin/login', form({ _action: 'login', login: 'boss', password: PASSWORD }));
+const signed = await ask('/admin/login', form({ _action: 'login', login: site.login, password: site.password }));
 cookie = signed.headers.getSetCookie().map((item) => item.split(';')[0]).filter((item) => /^pressa_(session|sure)=/.test(item)).join('; ');
 async function save(type: string, values: Record<string, string>, id = 'new', action = 'save'): Promise<number> {
   const answer = await ask(`/admin/content/${type}/${id}`, form({ _action: action, content: '<p>Tekst</p>', ...values }));
@@ -96,7 +81,7 @@ for (const odd of ['/%E0%A4%A', '/..%2f..%2fetc/passwd', '/uploads/..%2f..%2fpre
 await save('page', { title: 'Czytelna', slug: 'czytelna', content: '<h2>Rozdział</h2><p>Akapit do czytania.</p>' }, 'new', 'publish');
 { const text = (await (await guest('/czytelna/')).text()).replace(/<(script|style)[\s\S]*?<\/\1>/g, ''); check('content is in the page itself', /<h1[^>]*>\s*Czytelna/.test(text) && /<h2[^>]*>Rozdział/.test(text) && text.includes('Akapit do czytania.')); }
 void locked;
-check('the server has reported no faults', !/\[500\]/.test(said), said.slice(0, 600));
+check('the server has reported no faults', !/\[500\]/.test(site.said()), site.said().slice(0, 600));
 console.log(failed ? `${failed} FAILED` : 'All scenarios passed.');
-child.kill('SIGKILL');
+site.stop();
 process.exit(failed ? 1 : 0);
