@@ -34,8 +34,8 @@ const person = async (login: string): Promise<User> => (await findUser(await sav
 const as = <T>(user: User | null, work: () => Promise<T>): Promise<T> => { const url = new URL('http://localhost:4321/'); return duringVisit({ request: new Request(url), url, user, address: '10.0.0.9' } as Parameters<typeof duringVisit>[0], async () => { await meetClient(); return work(); }) as Promise<T>; };
 const lines = (...list: [number, number][]): CartData => ({ lines: list.map(([item, quantity]) => ({ item, quantity })) });
 let keys = 0;
-async function buy(user: User, data: CartData, firmId: number, payment = 'credit', held = false): Promise<Order> {
-  const quote = await as(user, () => quoteCart(data, option<any>('plugin_shop', {}), user.id));
+async function buy(user: User, data: CartData, firmId: number, payment = 'credit', held = false, known?: Awaited<ReturnType<typeof quoteCart>>): Promise<Order> {
+  const quote = known ?? await as(user, () => quoteCart(data, option<any>('plugin_shop', {}), user.id));
   return (await placeOrder({ key: `f-${++keys}`, email: user.email, userId: user.id, visitor: '', lines: quote.lines, shipping: null, currency: 'PLN', firmId, held, offerId: quote.offer || undefined, payment: { id: payment, name: '', about: '', text: '', fee: 0, later: payment !== 'transfer', hold: payment === 'transfer' ? 60 : 0 }, data: { address: { name: 'O', street: '', postcode: '', city: '', country: 'PL' }, phone: '', company: '', nip: '', note: '', language: 'pl', shippingName: '', paymentName: '', paymentText: '', extra: [], consents: [] } })).order;
 }
 
@@ -112,7 +112,10 @@ it('makes an offer whose prices hold only for exactly what it was made for, and 
   const settings = option<any>('plugin_shop', {});
   expect((await quoteCart({ ...lines([a, 10]), offer: id }, settings)).total).toBe(60000);
   for (const data of [lines([a, 9]), lines([a, 10], [b, 1])]) expect((await quoteCart({ ...data, offer: id }, settings)).offer).toBe(0);
-  const results = await Promise.allSettled([buy(anna, { ...lines([a, 10]), offer: id }, 0), buy(anna, { ...lines([a, 10]), offer: id }, 0)]);
+  // Both orders start from the same summary, as two people who have it open; the form itself refuses a total that has changed.
+  const data = { ...lines([a, 10]), offer: id };
+  const known = await as(anna, () => quoteCart(data, settings, anna.id));
+  const results = await Promise.allSettled([1, 2].map(() => buy(anna, data, 0, 'credit', false, known)));
   expect([results.filter((one) => one.status === 'fulfilled').length, (await findQuotation(id))!.status]).toEqual([1, 'used']);
   expect((await quoteCart({ ...lines([a, 10]), offer: id }, settings)).total).toBe(100000);
 });
