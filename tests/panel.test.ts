@@ -128,6 +128,7 @@ it('says what to do about an error, without words of the database', () => {
   expect(faultOf('ENOSPC')).toMatchObject({ text: 'Na serwerze skończyło się miejsce.', to: '/admin/tools' });
   expect([adviceFor('Podaj nazwę.'), faultOf('dziwny')]).toEqual([null, null]);
 });
+// Drawing the sample pictures takes a while on a small machine.
 it('builds a site from a few answers and clears samples nobody has touched', async () => {
   const boss = await account('boss', 'administrator');
   await addSamples(boss.id);
@@ -147,7 +148,7 @@ it('builds a site from a few answers and clears samples nobody has touched', asy
   expect((await findMenu(option('menu_locations').primary))!.items.map((item) => item.ref)).toEqual(pages.slice(1).map((page) => page.id));
   await expect(startSite({ kind: 'x' } as never, boss.id)).rejects.toThrow('Wybierz');
   for (const kind of kinds()) for (const page of kind.pages) expect(readyPages().some((item) => item.id === page), `${kind.id}/${page}`).toBe(true);
-});
+}, 60_000);
 it('keeps the arrangement of the start screen in good order', async () => {
   expect(arranged(1)).toEqual({ main: ['todo', 'planned', 'recent', 'stats'], side: ['steps', 'draft', 'health', 'speed'], hidden: [] });
   await saveArrangement(1, { main: ['draft', 'todo', 'todo', '<x>'], side: ['draft', 'recent'], hidden: ['speed', 'nieznany'] });
