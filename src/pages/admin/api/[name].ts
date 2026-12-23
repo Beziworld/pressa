@@ -22,7 +22,7 @@ import { findPost, formatDate, permalink, queryPosts, savePost, type Post } from
 import { findTheme, activeTheme, optionFields } from '@/core/themes';
 import { plainPattern, visiblePattern } from '@/core/patterns';
 import { contentType, contentTypes, PATTERN } from '@/core/types';
-import { describeImage, suggestMeta } from '@/core/ai';
+import { describeImage, outline, REWRITES, rewrite, suggestMeta, summarise, type Rewrite } from '@/core/ai';
 import { addPart, received, takeWhole } from '@/core/upload-parts';
 import { readFile } from 'node:fs/promises';
 import { phraseUsers, suggestLinks } from '@/core/seo/links';
@@ -114,6 +114,22 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     } catch (error) {
       return refuse(t((error as Error).message), 422);
     }
+  }
+  if (params.name === 'writing') {
+    const user = locals.user!;
+    if (!can(user, 'use_ai')) return refuse('Brak uprawnień.');
+    const post = Number(form.get('post')) ? await findPost(Number(form.get('post'))) : undefined;
+    if (post ? !canEdit(user, post) : !canCreate(user, String(form.get('type') ?? ''))) return refuse('Brak uprawnień.');
+    const [title, language, html, what] = ['title', 'language', 'html', 'what'].map((name) => String(form.get(name) ?? ''));
+    const entry = { title: title.slice(0, 300), language: language || mainLanguage() };
+    try {
+      if (what === 'summary') return Response.json({ text: await summarise({ ...entry, html: html.slice(0, 500_000) }, user) });
+      if (what === 'outline') return Response.json({ parts: await outline({ ...entry, about: String(form.get('about') ?? '') }, user) });
+      if (Object.hasOwn(REWRITES, what)) return Response.json({ html: await rewrite(html.slice(0, 100_000), what as Rewrite, entry, user) });
+    } catch (error) {
+      return refuse((error as Error).message, 422);
+    }
+    return refuse('Brak uprawnień.');
   }
   if (params.name === 'seo') {
     const user = locals.user!;

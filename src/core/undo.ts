@@ -1,4 +1,4 @@
-import { all, get, insert, json, now, run } from './db.ts';
+import { all, count, get, insert, json, now, run } from './db.ts';
 import { t } from './i18n.ts';
 import type { MenuItem } from './menus.ts';
 import { option, setOption } from './options.ts';
@@ -58,14 +58,42 @@ async function goBack(step: Step, userId: number): Promise<boolean> {
 export const optionsNow = (names: string[]): Map<string, unknown> => new Map(names.map((name) => [name, structuredClone(option(name as 'site_title'))]));
 export const optionSteps = (before: Map<string, unknown>): Step[] => [...before].flatMap(([name, value]) => { const after = option(name as 'site_title') as unknown; return same(value, after) ? [] : [{ what: 'option' as const, name, value, after }]; });
 
+/** Takes steps back, the newest first, and says what has come of it. */
+async function takeBack(steps: Step[], userId: number): Promise<string> {
+  let done = 0;
+  for (const step of steps.toReversed()) if (await goBack(step, userId).catch((error) => { console.error('[undo]', error); return false; })) done++;
+  if (!done) throw new Error('Nic nie cofnęliśmy, bo ktoś zmienił to później.');
+  return done === steps.length ? t('Cofnięto.') : t('Cofnięto {done} z {all}. Resztę ktoś zmienił później.', { done, all: steps.length });
+}
 /** Takes an operation back once. Returns how many of its changes could be undone. */
 export async function undo(id: number, userId: number): Promise<string> {
   const row = await get("SELECT data FROM {plugin_records} WHERE id = ? AND plugin = 'core' AND kind = 'undo' AND ref = ?", id, String(userId));
   // Taken out first, so two clicks never undo twice.
   if (!row || !(await run('DELETE FROM {plugin_records} WHERE id = ?', id)).changes) throw new Error('Tej operacji nie da się już cofnąć.');
-  const { steps } = json<{ steps: Step[] }>(row.data, { steps: [] });
-  let done = 0;
-  for (const step of steps.reverse()) if (await goBack(step, userId).catch((error) => { console.error('[undo]', error); return false; })) done++;
-  if (!done) throw new Error('Nic nie cofnęliśmy, bo ktoś zmienił to później.');
-  return done === steps.length ? t('Cofnięto.') : t('Cofnięto {done} z {all}. Resztę ktoś zmienił później.', { done, all: steps.length });
+  return takeBack(json<{ steps: Step[] }>(row.data, { steps: [] }).steps, userId);
 }
+
+/**
+ * What assistants have done with the key of an account. The list belongs to the site and not to
+ * one person, and a step can be taken back as long as the log is kept.
+ */
+export interface AssistantAct { id: number; name: string; tool: string; label: string; at: string; /** Whether there is a way back; it is gone once it has been used. */ back: boolean; undone: string }
+interface ActData { name: string; tool: string; label: string; steps: Step[]; undone?: string }
+export async function noteAssistant(user: { id: number; name: string }, tool: string, label: string, steps: Step[]): Promise<void> {
+  await insert('plugin_records', { plugin: 'core', kind: 'assistant', ref: String(user.id), data: JSON.stringify({ name: user.name, tool, label: label.slice(0, 400), steps } satisfies ActData), created_at: now() });
+}
+export async function listAssistant(page = 1, perPage = 50): Promise<{ items: AssistantAct[]; pages: number }> {
+  const total = await count("SELECT COUNT(*) FROM {plugin_records} WHERE plugin = 'core' AND kind = 'assistant'");
+  const rows = await all("SELECT id, data, created_at FROM {plugin_records} WHERE plugin = 'core' AND kind = 'assistant' ORDER BY id DESC LIMIT ? OFFSET ?", perPage, (page - 1) * perPage);
+  return { pages: Math.ceil(total / perPage), items: rows.map((row) => { const data = json<Partial<ActData>>(row.data, {}); return { id: row.id, name: data.name ?? '', tool: data.tool ?? '', label: data.label ?? '', at: row.created_at, back: !data.undone && !!data.steps?.length, undone: data.undone ?? '' }; }) };
+}
+/** Takes back one act of an assistant. The entry in the log stays, with the name of the person who did it. */
+export async function undoAssistant(id: number, user: { id: number; name: string }): Promise<string> {
+  const row = await get("SELECT data FROM {plugin_records} WHERE id = ? AND plugin = 'core' AND kind = 'assistant'", id);
+  const data = json<ActData | null>(row?.data, null);
+  if (!data || data.undone || !data.steps.length) throw new Error('Tej operacji nie da się już cofnąć.');
+  const taken = await run('UPDATE {plugin_records} SET data = ? WHERE id = ? AND data = ?', JSON.stringify({ ...data, undone: user.name }), id, row!.data);
+  if (!taken.changes) throw new Error('Tej operacji nie da się już cofnąć.');
+  try { return await takeBack(data.steps, user.id); } catch (error) { await run('UPDATE {plugin_records} SET data = ? WHERE id = ?', row!.data, id); throw error; }
+}
+export const pruneAssistant = async (): Promise<number> => (await run("DELETE FROM {plugin_records} WHERE plugin = 'core' AND kind = 'assistant' AND created_at < ?", new Date(Date.now() - option('activity_days') * DAY).toISOString())).changes;

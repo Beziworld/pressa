@@ -43,6 +43,7 @@ import { Breadcrumbs } from '@/theme';
 ## For search engines and assistants
 
 - `/sitemap.xml` lists entries with their images and leaves out those with `noindex` or another canonical address.
+- Rules for bots of AI companies are in **Settings → Bots**. See [bots](ai.md).
 - `/llms.txt` is a short guide for AI assistants: key content, pages and the newest entries with their descriptions.
 - **IndexNow** tells Bing, Seznam, Yandex and Naver about changes at once. It is off until you turn it on, and never works in a test environment.
 

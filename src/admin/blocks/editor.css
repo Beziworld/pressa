@@ -54,6 +54,13 @@ div.ed-pattern .canvas-sample { width: 560px; padding: 20px; transform: scale(0.
 .ed-about { display: flex; gap: 12px; padding: 16px; border-bottom: 1px solid var(--line); }
 .ed-about > span { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent); }
 .ed-about p { margin-top: 2px; color: var(--muted); font-size: 13px; }
+.ed-section[data-busy] button { pointer-events: none; opacity: .6; }
+.ed-outline { display: grid; gap: 10px; padding-left: 18px; }
+.ed-outline ul { padding-left: 16px; color: var(--muted); font-size: 13px; }
+[data-result]:empty { display: none; }
+[data-result] .inline { margin-top: 12px; }
+.ed-proposal { z-index: 20; }
+.ed-proposal-text { display: grid; gap: 8px; max-height: 280px; overflow-y: auto; }
 .ed-none { padding: 40px 20px; color: var(--muted); text-align: center; }
 .term-list { display: grid; gap: 8px; max-height: 220px; overflow-y: auto; }
 .term-list label { display: flex; gap: 9px; align-items: center; }

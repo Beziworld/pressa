@@ -73,7 +73,7 @@ const MAP: { title: string; items: Record<string, [icon: string, about: string]>
   } },
   { title: t('Treść'), items: { writing: ['suggest', t('Od czego zaczyna się nowa treść i co sprawdzić przed publikacją.')], discussion: ['comments', t('Kto może komentować i co trafia do sprawdzenia.')], spam: ['shield', t('Co zatrzymujemy, zanim do Ciebie dotrze.')], pictures: ['image', t('Rozmiary, formaty, znak wodny i zdjęcia z telefonu.')], media: ['folder', t('Gdzie leżą pliki i jak duże mogą być.')], } },
   { title: t('Działanie'), items: { speed: ['gauge', t('Gotowe strony, sieć CDN, filmy po kliknięciu i pomiar u odwiedzających.')], security: ['shield', t('Kto i skąd może wejść do panelu.')], mail: ['mail', t('Logo i stopka wiadomości z witryny.')], retention: ['trash', t('Jak długo zostają dane każdego rodzaju. Starsze znikają same, każdej nocy.')] } },
-  { title: t('Połączenia'), items: { ai: ['sparkles', t('Usługa, która przygotowuje tłumaczenia i opisy.')], api: ['api', t('Dostęp do treści dla innych aplikacji.')] } },
+  { title: t('Połączenia'), items: { ai: ['sparkles', t('Usługa, która tłumaczy, opisuje i pomaga pisać.')], bots: ['shield', t('Które programy mogą czytać witrynę i jak często.')], api: ['api', t('Dostęp do treści dla innych aplikacji.')] } },
 ];
 // A section without a place of its own is still within reach.
 for (const name of Object.keys(sections)) if (!MAP.some((group) => name in group.items)) MAP[0].items[name] = ['settings', ''];

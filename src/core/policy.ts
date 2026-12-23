@@ -37,7 +37,7 @@ export async function policyText(): Promise<string> {
   if (framed) parts.push([say('Treści z innych witryn'), [say('Na stronach są filmy lub mapy innych firm. Po ich włączeniu te firmy dowiadują się o Twojej wizycie i stosują własne zasady.')]]);
   if (option('vitals')) parts.push([say('Pomiar szybkości'), [say('Przeglądarka przysyła nam czas wczytania strony. Nie łączymy go z osobą ani z adresem IP.')]]);
   parts.push([say('Wiadomości'), [say('Dziennik wysłanych wiadomości usuwamy po {days} dniach.', { days: option('mail_log_days') })]]);
-  if (option('ai_provider')) parts.push([say('Sztuczna inteligencja'), [say('Do tłumaczeń i opisów używamy zewnętrznej usługi AI. Trafiają do niej teksty witryny, a nie dane odwiedzających.')]]);
+  if (option('ai_provider') && !option('ai_off')) parts.push([say('Sztuczna inteligencja'), [say('Do tłumaczeń i opisów używamy zewnętrznej usługi AI. Trafiają do niej teksty witryny, a nie dane odwiedzających.')]]);
   parts.push([say('Twoje prawa'), [say('Możesz poprosić o wgląd w swoje dane, ich poprawienie, usunięcie lub ograniczenie, a także wnieść sprzeciw. Możesz też złożyć skargę do organu nadzorczego, w Polsce do Prezesa UODO.')]]);
   return parts.map(([title, texts]) => `<h2>${title}</h2>${texts.map((text) => `<p>${text}</p>`).join('')}`).join('');
 }

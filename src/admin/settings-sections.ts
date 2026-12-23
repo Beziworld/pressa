@@ -102,13 +102,21 @@ export function settingsSections(user: User, address: string, folders: { id: num
       { name: 'mail_logo', label: t('Logo w wiadomościach'), type: 'image', help: t('PNG albo JPG, wysokość co najmniej 88 px. Puste: nazwa witryny. Kolor bierzemy z motywu.') },
       { name: 'mail_footer', label: t('Stopka wiadomości'), type: 'textarea', placeholder: t('Nazwa firmy, adres, telefon') },
     ] },
-    ai: { title: t('Tłumaczenie AI'), fields: [
-      { name: 'ai_provider', label: t('Usługa'), type: 'select', options: { '': t('Wyłączone'), ...PROVIDERS }, help: t('Teksty wysyłamy do wybranej usługi dopiero wtedy, gdy ktoś naciśnie przycisk tłumaczenia. Wynik jest zawsze szkicem.') },
-      { name: 'ai_key', label: t('Klucz API'), type: 'secret', help: t('Zapisane w postaci zaszyfrowanej. Puste: bez zmian.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
+    ai: { title: t('Sztuczna inteligencja'), fields: [
+      { name: 'ai_off', label: t('Wyłącz całą sztuczną inteligencję'), type: 'toggle', help: t('Znikają tłumaczenia, podpowiedzi i pomoc w pisaniu, a asystenci tracą dostęp do witryny. Ustawienia zostają.') },
+      { name: 'ai_label', label: t('Informuj czytelników o tekstach przygotowanych z AI'), type: 'toggle', help: t('Pod treścią, którą tak oznaczysz w edytorze, pojawi się jedno zdanie.') },
+      { name: 'ai_provider', label: t('Usługa'), type: 'select', options: { '': t('Wyłączone'), ...PROVIDERS }, help: t('Teksty wysyłamy dopiero wtedy, gdy ktoś naciśnie przycisk. Wynik jest zawsze propozycją. Przy własnym modelu nic nie opuszcza Twojego serwera.') },
+      { name: 'ai_key', label: t('Klucz API'), type: 'secret', help: t('Zapisane w postaci zaszyfrowanej. Puste: bez zmian. Własny model zwykle go nie potrzebuje.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
       { name: 'ai_model', label: t('Model'), type: 'text', help: t('Puste przy Claude: {model}. Tańszy i szybszy jest claude-haiku-5-5. Przy OpenAI wpisz nazwę modelu.', { model: DEFAULT_MODEL }), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
-      { name: 'ai_url', label: t('Adres API'), type: 'url', help: t('Puste: adres wybranej usługi. Podaj własny dla serwera zgodnego z OpenAI, na przykład http://127.0.0.1:11434/v1.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
+      { name: 'ai_url', label: t('Adres API'), type: 'url', help: t('Puste: adres wybranej usługi. Dla własnego modelu podaj adres zgodny z API OpenAI, na przykład http://127.0.0.1:11434/v1 w Ollamie.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
       { name: 'ai_glossary', label: t('Słownik pojęć'), type: 'repeater', button: t('Dodaj pojęcie'), max: 500, help: t('Nazwy, które tłumaczenie ma zostawić albo oddawać zawsze tak samo.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) }, fields: [{ name: 'term', label: t('Pojęcie'), type: 'text', required: true }, { name: 'language', label: t('Język'), type: 'select', options: { '': t('Wszystkie'), ...Object.fromEntries(siteLanguages().slice(1).map((code) => [code, LANGUAGES[code]])) } }, { name: 'translation', label: t('Tłumaczenie'), type: 'text', help: t('Puste: nie tłumacz.') }] },
       { name: 'ai_limit', label: t('Miesięczny limit znaków'), type: 'number', min: 0, max: 100_000_000, default: 200_000, help: t('Liczymy znaki tekstu źródłowego. Po przekroczeniu tłumaczenie czeka do następnego miesiąca. 0: bez limitu.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
+    ] },
+    bots: { title: t('Boty'), fields: [
+      { name: 'bots_search', label: t('Wpuszczaj wyszukiwarki AI'), type: 'toggle', help: t('Na przykład OAI-SearchBot i PerplexityBot. Dzięki nim odpowiedzi asystentów mogą podawać odnośnik do Ciebie. Google i Bing to osobna sprawa, ich nie dotyczy.') },
+      { name: 'bots_assistants', label: t('Wpuszczaj asystentów, gdy ktoś poprosi ich o Twoją stronę'), type: 'toggle', help: t('Na przykład ChatGPT-User i Claude-User.') },
+      { name: 'bots_training', label: t('Pozwalaj uczyć modele na Twoich treściach'), type: 'toggle', help: t('Na przykład GPTBot, ClaudeBot i CCBot. Po wyłączeniu zastrzegamy to w robots.txt i w nagłówku TDM-Reservation, a boty, które podają swoją nazwę, dostają odmowę.') },
+      { name: 'bots_limit', label: t('Najwięcej stron na minutę dla jednego bota'), type: 'number', min: 0, max: 100_000, default: 120, help: t('Ludzi i prawdziwych wyszukiwarek nie ograniczamy. Pozostałe programy dostają też najwyżej dziesiątą część czasu serwera. 0: bez limitu.') },
     ] },
     speed: { title: t('Szybkość'), fields: [
       { name: 'cache_pages', label: t('Pamiętaj gotowe strony dla odwiedzających'), type: 'toggle', help: t('Strona powstaje raz, a potem trafia do kolejnych osób od razu. Zmiana treści odświeża od razu strony, na których ją widać.') },

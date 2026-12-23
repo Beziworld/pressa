@@ -11,7 +11,7 @@ import { contentTypes } from '@/core/types';
 
 /** A short guide to the site for assistants, in the format of llmstxt.org: key content first, then pages and the newest entries. */
 export const GET: APIRoute = ({ request }) => withLanguage(mainLanguage(), true, async () => {
-  if (isHidden() || !seoSettings().llms) return errorResponse(404, { request });
+  if (isHidden() || !seoSettings().llms || option('ai_off')) return errorResponse(404, { request });
   const line = async (post: Post): Promise<string> => { const fields = await meta(post.id); if (fields.seo_noindex || post.password) return ''; const { description } = await postTexts(post, fields); return `- [${post.title.replace(/[[\]]/g, '')}](${siteUrl(await permalink(post))})${description ? `: ${description}` : ''}`; };
   const section = async (title: string, posts: Post[]): Promise<string> => { const lines = (await Promise.all(posts.map(line))).filter(Boolean); return lines.length ? `\n## ${title}\n\n${lines.join('\n')}\n` : ''; };
   const key = new Set((await all("SELECT post_id FROM {post_meta} WHERE name = 'seo_cornerstone' AND value = 'true'")).map((row) => row.post_id as number));

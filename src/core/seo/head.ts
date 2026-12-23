@@ -1,3 +1,4 @@
+import { AI_USED, sourceType } from '../ai-used.ts';
 import { json } from '../db.ts';
 import type { PageContext } from '../hooks.ts';
 import { authorPath, homePath, language, localPath, own, t } from '../i18n.ts';
@@ -146,7 +147,7 @@ async function schemaGraph(query: SiteQuery, post: Post | undefined, fields: Rec
       const author = await findUser(post.author_id);
       const category = await mainTerm(post);
       graph.push({
-        '@type': /Article|BlogPosting/.test(kind) ? kind : 'Article', '@id': `${canonical}#article`, headline: post.title.slice(0, 110), ...free, description: texts.description || undefined, datePublished: post.published_at, dateModified: post.updated_at, inLanguage: language(), mainEntityOfPage: { '@id': canonical }, publisher: { '@id': organization['@id'] },
+        '@type': /Article|BlogPosting/.test(kind) ? kind : 'Article', '@id': `${canonical}#article`, headline: post.title.slice(0, 110), ...free, digitalSourceType: sourceType(fields[AI_USED]), description: texts.description || undefined, datePublished: post.published_at, dateModified: post.updated_at, inLanguage: language(), mainEntityOfPage: { '@id': canonical }, publisher: { '@id': organization['@id'] },
         ...(image ? { image } : {}), ...(category ? { articleSection: category.name } : {}), ...(author ? { author: { '@type': 'Person', name: author.name, url: absolute(authorPath(author.slug)) } } : {}),
       });
     }

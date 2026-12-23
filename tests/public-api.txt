@@ -255,6 +255,10 @@ export interface Filters {
         value: string,
         post: Post | null
     ];
+    'ai.note': [
+        html: string,
+        post: Post
+    ];
     'entry.card': [
         value: string,
         post: Post

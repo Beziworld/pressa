@@ -20,6 +20,7 @@ import { countRedirect, findRedirect } from '@/core/redirects';
 import { indexKey } from '@/core/seo';
 import { siteUrl } from '@/core/render';
 import { noteVisit } from '@/core/rest';
+import { guard, isWelcome, noteCost, type Guard } from '@/core/bots';
 import { rebaseHtml, requestBase } from '@/core/base';
 import { countHit, keepPage, keptPage, madeAgain, mayMake, pagePlace, startPage } from '@/core/page-cache';
 import { domainOf, hasDomains, inward, languageOfHost, outward, outwardHtml, ownMap, wholeAddresses } from '@/core/domains';
@@ -114,12 +115,19 @@ const handle: MiddlewareHandler = async (context, next) => {
   const off = can(locals.user, 'manage_plugins') ? (cookies.get('pressa_without')?.value ?? '').split('.').filter((slug) => /^[\w-]{1,60}$/.test(slug)).slice(0, 50) : [];
   const profile = cookies.get(DEV_COOKIE)?.value === '1' && can(locals.user, 'manage_plugins') ? newProfile() : null;
   return profiled(profile, () => withoutPlugins(off, () => duringVisit({ request, url, user: locals.user, address: locals.address }, () => withLanguage(code, !admin, async () => {
-    const page = await settle(await complete(await serve(context, go, url, path, admin, place.path), admin), admin, here, path);
+    const started = performance.now();
+    const visitor = admin || locals.user || SIGNED.includes(path) ? null : await guard(request, path, locals.address);
+    const page = await settle(await complete(visitor?.refuse ? turnedAway(visitor.refuse) : await serve(context, go, url, path, admin, place.path, visitor), admin), admin, here, path);
+    if (visitor) noteCost(visitor, performance.now() - started, page.status === 429 || !!visitor.refuse);
     const response = profile && page.headers.get('content-type')?.startsWith('text/html') ? await addBar(page, profile) : page;
     if (!admin && !SIGNED.includes(path)) void doAction('page.served', { request, url, user: locals.user, address: locals.address, status: response.status, type: response.headers.get('content-type') ?? '' }).catch((error) => console.error('[served]', error));
     return response;
   }))));
 };
+/** A short answer for programs, because a designed page would cost more than the one they asked for. */
+const turnedAway = (why: 'rules' | 'limit'): Response => (why === 'rules'
+  ? new Response('The owner of this site does not allow this program. See /robots.txt.\n', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+  : new Response('Too many requests. Please come back later.\n', { status: 429, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '60' } }));
 /** Shows the kept copy of a page to an administrator, with a line that says when it was made. */
 async function keptCopy(request: Request, url: URL): Promise<Response> {
   const kept = keptPage(`${request.headers.get('host')}${url.pathname}`);
@@ -163,7 +171,7 @@ async function settle(response: Response, admin: boolean, here: string, path: st
   const own = here ? domainOf(here) : '';
   return new Response(/^\/sitemap(-\d+)?\.xml$/.test(path) ? ownMap(body, here) : type.startsWith('text/html') ? outwardHtml(body, here) : path === '/robots.txt' && own ? body.replaceAll(siteUrl(), own) : wholeAddresses(body), response);
 }
-async function serve(context: APIContext, next: MiddlewareNext, url: URL, path: string, admin: boolean, inner: string): Promise<Response> {
+async function serve(context: APIContext, next: MiddlewareNext, url: URL, path: string, admin: boolean, inner: string, visitor: Guard | null): Promise<Response> {
   const { locals } = context;
   if (admin && !OPEN.includes(path) && !locals.user) return context.redirect(`/admin/login?next=${encodeURIComponent(url.pathname + url.search)}`, 302);
   // Until a required second step is set up, the account can only open the screen that sets it up.
@@ -215,6 +223,7 @@ async function serve(context: APIContext, next: MiddlewareNext, url: URL, path: 
     return keepPage(keep ? key : '', page, [...context.cookies.headers()].length > 0, start, url.pathname);
   };
   const kept = keptPage(key);
+  if (!kept && visitor?.onlyKept) return turnedAway('limit');
   // The visitor gets the copy at once, and the next one gets the page made behind it.
   if (kept?.old && mayMake(key)) void make().catch((error) => console.error('[cache]', error)).finally(() => madeAgain(key));
   const response = kept?.response ?? (key ? await make() : await (feed ? next('/feed') : next()));
@@ -222,6 +231,8 @@ async function serve(context: APIContext, next: MiddlewareNext, url: URL, path: 
   const seen = response.status === 200 && response.headers.get('content-type')?.startsWith('text/html');
   if (key && seen && !own_) { measure(url.pathname, 'server', performance.now() - started); countHit(context.request.headers.get('host') ?? '', context.url.pathname); }
   if (hasEdge() && !response.headers.has('Cache-Control') && seen) response.headers.set('Cache-Control', key && response.headers.has('X-Pressa-Made') ? EDGE_HEADER : 'private, no-store');
+  // Machine-readable reservation of the rights to text and data mining.
+  if (!isWelcome('training') && seen) response.headers.set('TDM-Reservation', '1');
   return secure(response, false);
 }
 

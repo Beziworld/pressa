@@ -19,6 +19,7 @@ import { sourceOf as sourceOfPaste } from './paste-source';
 import { escapeHtml } from '@/core/links';
 import { startFinding } from './find-panel';
 import { startSuggesting } from './suggest-panel';
+import { startWriting } from './writing';
 import { DIRECT, suggestions } from './suggest';
 import { carry } from './carry';
 import { Flow } from './flow';
@@ -486,6 +487,8 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   });
   const remarks = tools.notes && startRemarks(editor, tools.notes, { stage: $('.ed-stage'), scroller, mount, toast: tools.toast });
   const panel = document.querySelector<HTMLElement>('[data-suggestions]');
+  const helper = document.querySelector<HTMLElement>('[data-writing]');
+  const writer = helper && startWriting(editor, helper, { stage: $('.ed-stage'), toast: tools.toast, html: () => output() });
   const suggest = panel && startSuggesting(editor, panel, { stage: $('.ed-stage'), mount, toast: tools.toast, author: tools.live?.user.name ?? '' });
   let used = false;
   function place(): void {
@@ -521,7 +524,8 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     const current = editor.getAttributes('textColor').ink ?? '';
     const color = h('button', { type: 'button', className: 'tool', icon: 'theme', 'aria-label': t('Kolor tekstu'), 'data-tip': t('Kolor tekstu'), 'aria-pressed': String(!!current), onclick: () => openMenu(color, [h('div', { className: 'swatches', role: 'group', 'aria-label': t('Kolor tekstu') }, ...Object.entries(INKS).map(([key, title]) => h('button', { type: 'button', className: `swatch s-${key || 'none'}`, 'aria-label': title, 'data-tip': title, 'aria-pressed': String(current === key), onclick: () => { closeMenu(); const chain = editor.chain().focus(); if (key) chain.setMark('textColor', { ink: key }).run(); else chain.unsetMark('textColor').run(); } })))]) });
     const link = tool('link', t('Odnośnik (Ctrl+K)'), () => editLink(link), editor.isActive('link'));
-    bubble.replaceChildren(...(remarks ? [tool('note', t('Dodaj uwagę do fragmentu (Ctrl+Alt+M)'), () => { bubble.hidden = true; remarks.ask(); })] : []), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), link, color, tool('clear', t('Wyczyść formatowanie'), () => editor.chain().focus().unsetAllMarks().run()));
+    const again: HTMLButtonElement = tool('sparkles', t('Napisz inaczej'), () => openMenu(again, writer!.ways.map((way) => h('button', { type: 'button', onclick: () => { closeMenu(); way.run(); } }, way.label))));
+    bubble.replaceChildren(...(writer ? [again] : []), ...(remarks ? [tool('note', t('Dodaj uwagę do fragmentu (Ctrl+Alt+M)'), () => { bubble.hidden = true; remarks.ask(); })] : []), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), link, color, tool('clear', t('Wyczyść formatowanie'), () => editor.chain().focus().unsetAllMarks().run()));
     const base = $('.ed-stage').getBoundingClientRect();
     const start = editor.view.coordsAtPos(selection.from);
     const end = editor.view.coordsAtPos(selection.to);
