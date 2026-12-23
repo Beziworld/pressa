@@ -29,6 +29,9 @@ async function freshMysql(url: URL): Promise<void> {
   const database = `pressa_test_${process.env.VITEST_POOL_ID ?? '0'}`;
   const access = { host: url.hostname, port: Number(url.port || 3306), user: decodeURIComponent(url.username), password: decodeURIComponent(url.password) };
   const admin = await mysql.createConnection(access);
+  // Data of tests need not survive a loss of power, and waiting for the disk takes most of the time.
+  await admin.query('SET GLOBAL innodb_flush_log_at_trx_commit = 0').catch(() => undefined);
+  await admin.query('SET GLOBAL sync_binlog = 0').catch(() => undefined);
   await admin.query(`DROP DATABASE IF EXISTS ${database}`);
   await admin.query(`CREATE DATABASE ${database} CHARACTER SET utf8mb4`);
   await admin.end();
