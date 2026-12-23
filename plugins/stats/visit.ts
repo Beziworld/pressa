@@ -1,15 +1,9 @@
+import { botOf } from '@/core/bots';
+
 /** What can be told about a visit from the request alone. Nothing here is written down as it is. */
 export type Device = 'phone' | 'tablet' | 'computer';
-/** Programs that say what they are, and ones that people do not read pages with. */
-const BOTS = /bot\b|bot[/;_-]|crawl|spider|slurp|scrap|archiver|preview|facebookexternalhit|embedly|quora link|outbrain|pinterest\/|whatsapp|telegram|skypeuri|lighthouse|pagespeed|headless|phantom|puppeteer|playwright|selenium|python|curl|wget|libwww|httpclient|okhttp|axios|node-fetch|undici|go-http|java\/|ruby|perl|php\/|guzzle|postman|insomnia|monitor|uptime|pingdom|statuscake|feed|rss|validator|checker|dataprovider|chatgpt-user|gptbot|claude|anthropic|perplexity|ccbot|bytespider|amazonbot|applebot|semrush|ahrefs|mj12|dotbot|yandex|baidu|duckduckgo-fav|google-|googleother|apis-google|mediapartners|adsbot|storebot|bingpreview|nutch|scan|masscan|nmap|zgrab|censys|nikto|sqlmap/i;
-const NAMES: [RegExp, string][] = [[/googlebot|google-|googleother|storebot-google|apis-google|adsbot|mediapartners/i, 'Google'], [/bingbot|bingpreview|adidxbot/i, 'Bing'], [/yandex/i, 'Yandex'], [/baidu/i, 'Baidu'], [/duckduck/i, 'DuckDuckGo'], [/applebot/i, 'Apple'], [/gptbot|chatgpt|oai-search/i, 'OpenAI'], [/claude|anthropic/i, 'Anthropic'], [/perplexity/i, 'Perplexity'], [/ccbot/i, 'Common Crawl'], [/bytespider/i, 'ByteDance'], [/amazonbot/i, 'Amazon'], [/facebookexternalhit|meta-external|facebot/i, 'Meta'], [/ahrefs/i, 'Ahrefs'], [/semrush/i, 'Semrush'], [/mj12/i, 'Majestic'], [/uptime|pingdom|statuscake|monitor/i, 'Monitoring'], [/feed|rss/i, 'RSS'], [/python|curl|wget|httpclient|okhttp|axios|node|undici|go-http|java|ruby|perl|php|guzzle/i, 'Skrypty']];
 /** Name of a program, or an empty string for a person with a browser. */
-export function botName(headers: Headers): string {
-  const agent = headers.get('user-agent') ?? '';
-  if (BOTS.test(agent)) return NAMES.find(([test]) => test.test(agent))?.[1] ?? (/([\w.-]*(?:bot|crawler|spider)[\w.-]*)/i.exec(agent)?.[1] ?? 'Inne').slice(0, 60);
-  // Every browser says who it is and which languages its reader knows.
-  return agent.length < 20 || !headers.get('accept-language') || !/mozilla/i.test(agent) ? 'Bez nazwy' : '';
-}
+export const botName = (headers: Headers): string => botOf(headers)?.name ?? '';
 export const deviceOf = (agent: string): Device => (/ipad|tablet|kindle|silk|android(?!.*mobile)/i.test(agent) ? 'tablet' : /mobi|iphone|ipod|android/i.test(agent) ? 'phone' : 'computer');
 /** Pages opened ahead of a click were not read by anybody yet. */
 export const isAhead = (headers: Headers): boolean => /prefetch|preview|prerender/i.test(`${headers.get('sec-purpose') ?? ''} ${headers.get('purpose') ?? ''} ${headers.get('x-moz') ?? ''}`);

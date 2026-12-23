@@ -4,7 +4,7 @@ import { setCommentStatus, type CommentStatus } from './comments.ts';
 import { t } from './i18n.ts';
 import { option } from './options.ts';
 import { plain } from './util.ts';
-import { about, createEntry, deleteEntry, entryBase, entryJson, explain, findEntry, listEntries, listTerms, mediaFolders, note, Refusal, searchMedia, typeOf, updateEntry, writer, type Access } from './service.ts';
+import { about, createEntry, deleteEntry, entryBase, entryJson, explain, findEntry, keepAct, listEntries, listTerms, mediaFolders, note, Refusal, searchMedia, typeOf, updateEntry, writer, type Access } from './service.ts';
 import { contentTypes } from './types.ts';
 import { can, type User } from './users.ts';
 import { VERSION } from './updates.ts';
@@ -77,9 +77,10 @@ const TOOLS: Tool[] = [
     name: 'moderate_comment', title: 'Moderate a comment', description: 'Approves a comment or moves it to spam or trash.', writes: true, allowed: (user) => can(user, 'moderate'),
     input: { properties: { id: number('Number of the comment'), status: { type: 'string', enum: ['pending', 'approved', 'spam', 'trash'] } }, required: ['id', 'status'] },
     run: async (args, access) => {
-      const comment = await get('SELECT id, author FROM {comments} WHERE id = ?', args.id);
+      const comment = await get('SELECT id, author, status FROM {comments} WHERE id = ?', args.id);
       if (!comment) throw new Refusal(404, 'Nie znaleziono zasobu.');
       await setCommentStatus(comment.id, args.status as CommentStatus);
+      await keepAct(access, 'moderate_comment', t('zmieniono „{title}”', { title: `${t('Komentarz')}: ${comment.author}` }), comment.status === args.status ? [] : [{ what: 'comment', id: comment.id, status: comment.status, after: String(args.status) }]);
       await note(access, t('zmieniono „{title}”', { title: `${t('Komentarz')}: ${comment.author}` }));
       return { done: true };
     },
@@ -141,7 +142,10 @@ export async function answer(call: Call, access: Access): Promise<Record<string,
       try {
         if (tool.writes) writer(access);
         if (typeof args.type === 'string' && tool.input?.properties.type) typeOf(args.type);
-        return text(JSON.stringify(await tool.run(args, access), null, 1));
+        const result = await tool.run(args, access);
+        // Tools of plugins have no way back of their own, but what they did is written down as well.
+        if (tool.writes && !TOOLS.includes(tool)) await keepAct(access, tool.name, tool.title, []);
+        return text(JSON.stringify(result, null, 1));
       } catch (error) {
         return text(explain(error).message, true);
       }

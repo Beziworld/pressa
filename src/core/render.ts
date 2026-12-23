@@ -1,3 +1,4 @@
+import { usedNote } from './ai-used.ts';
 import { finishText } from './finish-text.ts';
 import { embedSource } from './embed.ts';
 import { laterFrames } from './frames.ts';
@@ -31,9 +32,10 @@ export function visitedUrl(request: Request): string {
 /** Body of an entry with shortcodes and plugin filters applied. */
 export async function contentHtml(post: Post, user: User | null = currentVisit()?.user ?? null): Promise<string> {
   const make = async (text: string): Promise<string> => withCredits(finishText(await doShortcodes(await renderBlocks(await prepareText(text), post), post)));
-  if (!post.closed) return dress(await applyFilters('content', await make(post.content), post));
+  const note = await usedNote(post);
+  if (!post.closed) return dress(await applyFilters('content', await make(post.content), post) + note);
   // Every way out of the site leads through here, so this is the one place that decides.
-  if (await mayRead(post, user)) return dress(await openFiles(await applyFilters('content', await make(post.content), post), !!user));
+  if (await mayRead(post, user)) return dress(await openFiles(await applyFilters('content', await make(post.content), post) + note, !!user));
   return dress(`${await make(openPart(post.content))}${await wallHtml(post, user)}`);
 }
 /** Touches meant for a browser that shows a page of this site; feeds, letters and other programs get the plain text. */

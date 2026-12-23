@@ -1,3 +1,5 @@
+import { AI_USED } from './ai-used.ts';
+import { noteAssistant, type Step } from './undo.ts';
 import { demandChecklist } from './checklist.ts';
 import { allows, canCreate, canDelete, canEdit } from './access.ts';
 import { record } from './activity.ts';
@@ -48,6 +50,20 @@ export function explain(error: unknown): { status: number; message: string } {
   return { status: 500, message: t('Coś poszło nie tak.') };
 }
 export const note = (access: Access, text: string): Promise<void> => record(access.user!, `${access.via}: ${text}`, `/api/${access.via.toLowerCase()}`, access.address);
+
+/** Keeps what an assistant has done, with the way back. Other programs work without a person watching and have the ordinary log. */
+export const keepAct = async (access: Access, tool: string, label: string, steps: Step[]): Promise<void> => { if (access.via === 'MCP' && access.user) await noteAssistant(access.user, tool, label, steps); };
+/** The present values of what an update is about to change. */
+async function valuesBefore(post: Post, data: PostInput): Promise<PostInput> {
+  const { terms: taxonomies_, meta: fields, translates: _, ...rest } = data;
+  const old = fields ? await meta(post.id) : {};
+  return {
+    ...Object.fromEntries(Object.keys(rest).map((name) => [name, post[name as keyof Post]])),
+    ...(data.status === undefined ? {} : { published_at: post.published_at }),
+    ...(taxonomies_ ? { terms: Object.fromEntries(await Promise.all(Object.keys(taxonomies_).map(async (name) => [name, (await postTerms(post.id, name)).map((term) => term.id)]))) } : {}),
+    ...(fields ? { meta: Object.fromEntries(Object.keys(fields).map((name) => [name, old[name] ?? null])) } : {}),
+  };
+}
 
 export const mediaJson = (media: Media) => ({ id: media.id, url: siteUrl(mediaUrl(media)), title: media.title, alt: media.alt, type: media.mime, width: media.width, height: media.height, folder: media.folder_id });
 export const termJson = (term: Term) => ({ id: term.id, name: term.name, slug: term.slug, description: term.description, parent: term.parent_id, taxonomy: term.taxonomy, language: term.language || mainLanguage(), url: siteUrl(termLink(term)), ...(term.posts === undefined ? {} : { entries: term.posts }) });
@@ -180,7 +196,9 @@ export async function createEntry(access: Access, name: string, body: Record<str
   }
   // The list is for people to tick in the panel, so a program can prepare an entry but not skip it.
   await demandChecklist(name, undefined, data.status);
+  if (access.via === 'MCP') data.meta = { [AI_USED]: 'made', ...data.meta };
   const post = await savePost({ author_id: user.id, ...data, type: name }, undefined, user.id);
+  await keepAct(access, 'create_entry', t('dodano „{title}”', { title: post.title }), [{ what: 'untrash', id: post.id }]);
   await note(access, t('dodano „{title}”', { title: post.title }));
   return post;
 }
@@ -191,7 +209,9 @@ export async function updateEntry(access: Access, name: string, id: string | num
   if (body.version !== undefined && !Number.isInteger(body.version)) throw new Refusal(422, t('Pole „{name}” ma nieprawidłową wartość.', { name: 'version' }));
   const data = entryInput(body, typeOf(name), user, post);
   await demandChecklist(name, post, data.status);
+  const before = await valuesBefore(post, data);
   const saved = await savePost(data, post.id, user.id, body.version as number | undefined).catch((error) => { throw error instanceof StaleVersion ? new Refusal(409, error.message) : error; });
+  await keepAct(access, 'update_entry', t('zmieniono „{title}”', { title: saved.title }), [{ what: 'post', id: post.id, version: saved.version, before }]);
   await note(access, t('zmieniono „{title}”', { title: saved.title }));
   return saved;
 }
@@ -200,6 +220,7 @@ export async function deleteEntry(access: Access, name: string, id: string | num
   const post = await findEntry(access, name, id);
   if (!canDelete(user, post)) throw new Refusal(403, 'Nie masz prawa usuwać tych treści.');
   await trashPost(post.id);
+  await keepAct(access, 'trash_entry', t('usunięto „{title}”', { title: post.title }), [{ what: 'trash', id: post.id }]);
   await note(access, t('usunięto „{title}”', { title: post.title }));
 }
 
