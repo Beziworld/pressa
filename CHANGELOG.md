@@ -128,6 +128,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Translations know when their original has changed, and ask only for the new sentences. A file for a translation agency (XLIFF), a glossary for automatic translation, domains of their own for languages and pages written from right to left.
 - The editor and a new screen point out what stops people who use a screen reader or a keyboard. Films have subtitles and transcripts, and a draft of an accessibility statement is made from what was found.
 - A whole site leaves for WordPress in one file, with pictures, menus, comments and search settings.
+- The import shows what will come before it saves anything. It reads WordPress from a file or straight from a working site, and also Joomla, Drupal, Ghost, Squarespace, Wix and any other site.
+- Pages made with Elementor, Divi and WPBakery become blocks. Fields of ACF, content types, languages of Polylang, redirects and settings of four search plugins come along.
+- After a move both sites are compared address by address.
 
 ### Polski
 
@@ -253,6 +256,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Tłumaczenia wiedzą, że oryginał się zmienił, i proszą tylko o nowe zdania. Do tego plik dla biura tłumaczeń (XLIFF), słownik pojęć dla automatycznego tłumaczenia, osobne domeny dla języków i strony pisane od prawej do lewej.
 - Edytor i nowy ekran wskazują, co utrudnia czytanie osobom z czytnikiem ekranu lub samą klawiaturą. Filmy mają napisy i transkrypcje, a szkic deklaracji dostępności powstaje z tego, co wykryliśmy.
 - Całą witrynę zabierzesz do WordPressa w jednym pliku: z obrazami, menu, komentarzami i ustawieniami wyszukiwarek.
+- Import pokazuje, co przejdzie, zanim cokolwiek zapisze. Czyta WordPressa z pliku albo wprost z działającej strony, a także Joomlę, Drupala, Ghosta, Squarespace, Wixa i każdą inną stronę.
+- Strony z Elementora, Divi i WPBakery stają się blokami. Przechodzą też pola ACF, typy treści, języki z Polylanga, przekierowania i ustawienia czterech wtyczek SEO.
+- Po przeprowadzce porównasz obie strony, adres po adresie.
 
 ### Deutsch
 
@@ -378,6 +384,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Übersetzungen wissen, wann sich ihr Original geändert hat, und fragen nur nach den neuen Sätzen. Dazu kommen eine Datei für Übersetzungsbüros (XLIFF), ein Glossar für die automatische Übersetzung, eigene Domains für Sprachen und Seiten von rechts nach links.
 - Der Editor und ein neuer Bildschirm zeigen, was Menschen mit Screenreader oder Tastatur aufhält. Filme haben Untertitel und Transkripte, und aus dem Gefundenen entsteht ein Entwurf der Erklärung zur Barrierefreiheit.
 - Eine ganze Website zieht mit einer Datei zu WordPress um, mit Bildern, Menüs, Kommentaren und Sucheinstellungen.
+- Der Import zeigt, was mitkommt, bevor er etwas speichert. Er liest WordPress aus einer Datei oder direkt von einer laufenden Website, dazu Joomla, Drupal, Ghost, Squarespace, Wix und jede andere Website.
+- Seiten aus Elementor, Divi und WPBakery werden zu Blöcken. ACF-Felder, Inhaltstypen, Polylang-Sprachen, Weiterleitungen und Einstellungen von vier SEO-Plugins kommen mit.
+- Nach dem Umzug werden beide Websites Adresse für Adresse verglichen.
 
 ## 0.7.0 (2026-12-22)
 
