@@ -42,6 +42,8 @@ export interface OrderData {
   booking?: { id: number; url: string };
   /** What the order opens for the customer: the number of an access of the members plugin. */
   access?: number;
+  /** The gift this order was made for. It is no sale: there are no invoices, points or messages of the shop. */
+  giving?: number;
   /** Later payments will come by themselves, so the operator is asked to keep the card. */
   keep?: boolean;
   /** The subscription this order was made for. */
@@ -259,7 +261,7 @@ const NEWS: Partial<Record<OrderStatus, string>> = labels({ paid: 'Mamy Twoją p
 /** Numbers or addresses of parcels, divided by spaces. */
 export const trackingHtml = (tracking: string): string => (/https?:\/\//.test(tracking) ? tracking.split(/\s+/).map((part) => (/^https?:\/\//.test(part) ? `<a href="${escapeHtml(part)}" rel="noopener">${escapeHtml(part)}</a>` : escapeHtml(part))).join('<br>') : escapeHtml(tracking));
 export async function announceStatus(order: Order): Promise<void> {
-  if (order.data.market) return;
+  if (order.data.market || order.data.giving) return;
   const code = order.data.language || mainLanguage();
   const own = String(option<Record<string, any>>('plugin_shop', {})[`text_${order.status}`] ?? '').trim();
   // About packing and finishing people hear only when the shop has something to say.

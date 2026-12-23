@@ -18,7 +18,7 @@ const dayAfter = (day: string): string => new Date(Date.parse(`${day}T12:00:00Z`
 export async function report(from: string, to: string): Promise<Report> {
   // Taken a day wider and cut by the local date below, because the database keeps universal time.
   const [first, last] = [new Date(Date.parse(`${from}T00:00:00Z`) - 864e5).toISOString(), new Date(Date.parse(`${to}T00:00:00Z`) + 2 * 864e5).toISOString()];
-  const orders = (await all<any>("SELECT id, email, total, shipping_total, discount_total, payment, data, created_at FROM {shop_orders} WHERE status NOT IN ('new', 'cancelled') AND created_at >= ? AND created_at < ? ORDER BY id", first, last)).map((order) => ({ ...order, id: Number(order.id), total: Number(order.total), day: today(new Date(order.created_at)) })).filter(({ day }) => day >= from && day <= to);
+  const orders = (await all<any>("SELECT id, email, total, shipping_total, discount_total, payment, data, created_at FROM {shop_orders} WHERE status NOT IN ('new', 'cancelled') AND created_at >= ? AND created_at < ? ORDER BY id", first, last)).map((order) => ({ ...order, id: Number(order.id), total: Number(order.total), day: today(new Date(order.created_at)) })).filter(({ day, data }) => day >= from && day <= to && !JSON.parse(data).giving);
   const days = new Map<string, { day: string; revenue: number; orders: number }>();
   for (let day = from; day <= to && days.size < 800; day = dayAfter(day)) days.set(day, { day, revenue: 0, orders: 0 });
   const result: Report = { orders: orders.length, pieces: 0, revenue: 0, goods: 0, shipping: 0, discounts: 0, tax: 0, refunded: 0, returns: 0, margin: 0, costed: 0, days: [], products: [], payments: [], fresh: 0, regular: 0, abroad: [] };

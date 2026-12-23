@@ -42,7 +42,8 @@ export default {
     const on = (name: string, work: (...values: any[]) => void): void => api.addAction(name as `${string}:${string}`, work);
     const inSite = (name: string): string => t(name, {}, mainLanguage());
     on('forms:sent', (form: string) => quietly(goal(`${inSite('Formularz')}: ${form}`, currentVisit())));
-    on('shop:order', (order: Order) => { if (!order.data.market && !order.data.subscription) quietly(goal(inSite('Zakup'), currentVisit(), order.currency === 'PLN' ? Number(order.total) : 0)); });
+    on('shop:order', (order: Order) => { if (!order.data.market && !order.data.subscription && !order.data.giving) quietly(goal(inSite('Zakup'), currentVisit(), order.currency === 'PLN' ? Number(order.total) : 0)); });
+    on('giving:paid', (gift: { amount: number }) => quietly(goal(inSite('Darowizna'), currentVisit(), gift.amount)));
     on('booking:made', () => quietly(goal(inSite('Rezerwacja'), currentVisit())));
     on('newsletter:joined', () => quietly(goal(inSite('Zapis na newsletter'), currentVisit())));
     api.addAction('comment.created', () => quietly(goal(inSite('Komentarz'), currentVisit())));

@@ -20,6 +20,7 @@ export function newsOf(event: EventName, data: Record<string, any>): News {
     case 'order.created': return { title: say('Nowe zamówienie {number}', { number: data.number }), lines: [money()], url: siteUrl('/admin/x/shop/orders') };
     case 'order.status': return { title: say('Zamówienie {number} zmieniło stan', { number: data.number }), lines: [`${data.before} → ${data.status}`], url: siteUrl('/admin/x/shop/orders') };
     case 'booking.made': return { title: say('Nowa rezerwacja: {name}', { name: data.service }), lines: [String(data.starts_at).slice(0, 16).replace('T', ' ')], url: siteUrl('/admin/x/booking/list') };
+    case 'gift.paid': return { title: say('Nowa wpłata: {amount} zł', { amount: data.amount }), lines: [data.title], url: siteUrl('/admin/x/giving/gifts') };
     case 'post.published': return { title: say('Opublikowano: {title}', { title: data.title }), lines: [], url: data.url };
     case 'post.updated': return { title: say('Zmieniono: {title}', { title: data.title }), lines: [], url: data.url };
     default: return { title: say('Zniknęło ze strony: {title}', { title: data.title }), lines: [], url: data.url };

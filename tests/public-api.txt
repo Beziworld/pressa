@@ -953,6 +953,8 @@ comment.created
 
 form.sent
 
+gift.paid
+
 order.created
 
 order.status

@@ -149,6 +149,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - People from forms and orders go to HubSpot, Pipedrive or Livespace. Google and Meta measure ads through the server, only after consent. Google opinions and opening hours come as blocks.
 - SEO shows positions from Google beside each entry, entries that lose readers or compete with each other, broken links to other sites and a drawing of links between texts.
 - Places of a company with hours and a map, a check of structured data in plain words, maps of films and news for search engines, and the analysis of texts in eight languages.
+- Donations: collections with an aim, single and regular gifts without a commission, confirmations in PDF, a public account, volunteer shifts and membership fees.
 
 ### Polski
 
@@ -295,6 +296,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Osoby z formularzy i zamówień trafiają do HubSpota, Pipedrive albo Livespace. Google i Meta mierzą reklamy przez serwer, dopiero po zgodzie. Opinie i godziny z Google są blokami.
 - SEO pokazuje pozycje z Google przy każdej treści, treści, które tracą czytelników albo ze sobą konkurują, zepsute odnośniki do innych stron i plan linkowania.
 - Oddziały firmy z godzinami i mapą, sprawdzanie danych strukturalnych zwykłym językiem, mapy filmów i wiadomości dla wyszukiwarek oraz ocena tekstu w ośmiu językach.
+- Darowizny: zbiórki z celem, wpłaty jednorazowe i cykliczne bez prowizji, potwierdzenia PDF, publiczne rozliczenie, dyżury wolontariuszy i składki członkowskie.
 
 ### Deutsch
 
@@ -441,6 +443,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Personen aus Formularen und Bestellungen gehen an HubSpot, Pipedrive oder Livespace. Google und Meta messen Anzeigen über den Server, erst nach Einwilligung. Google-Bewertungen und Öffnungszeiten gibt es als Blöcke.
 - SEO zeigt Google-Positionen bei jedem Inhalt, Inhalte, die Leser verlieren oder miteinander konkurrieren, defekte Links zu anderen Seiten und einen Plan der internen Links.
 - Standorte einer Firma mit Öffnungszeiten und Karte, verständliche Prüfung strukturierter Daten, Sitemaps für Videos und Nachrichten sowie Textanalyse in acht Sprachen.
+- Spenden: Sammlungen mit Ziel, einmalige und regelmäßige Spenden ohne Provision, Bestätigungen als PDF, öffentliche Abrechnung, Einsätze für Freiwillige und Mitgliedsbeiträge.
 
 ## 0.7.0 (2026-12-22)
 
