@@ -14,7 +14,7 @@ Runs on ordinary PHP hosting. Free, under the MIT licence.
 [![Release](https://img.shields.io/github/v/release/Beziworld/pressa)](https://github.com/Beziworld/pressa/releases/latest)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-[Install](#install) · [Features](#features) · [Compared with WordPress](#compared-with-wordpress) · [Documentation](#documentation) · [Support the project](#support-the-project)<br>
+[Website](https://pressacms.com) · [Install](#install) · [Features](#features) · [Compared with WordPress](#compared-with-wordpress) · [Documentation](#documentation) · [Support the project](#support-the-project)<br>
 [English](#why-pressa) · [Polski](#po-polsku) · [Deutsch](#auf-deutsch)
 
 ![The dashboard of Pressa in dark mode](docs/images/dashboard.webp)
@@ -308,7 +308,7 @@ npm run pressa  # lists the commands
 
 ## Support the project
 
-Pressa is free and stays free. There is no paid edition, and no feature waits behind a fee. If it saves you time, you can support its development with a voluntary bank transfer. It unlocks nothing.
+Pressa is free and stays free. There is no paid edition, and no feature waits behind a fee. If it saves you time, you can support its development with a voluntary bank transfer. It unlocks nothing. We are a company, not a charity, so we issue no donation receipts for tax purposes.
 
 | | |
 | --- | --- |
@@ -325,9 +325,10 @@ Pressa is made by **[Beziworld Custom Development](https://beziworld.eu)**, a so
 
 The code is written with the help of AI tools, and every change passes automatic tests before it is merged.
 
+- **Pressa:** [pressacms.com](https://pressacms.com)
 - **Website:** [beziworld.eu](https://beziworld.eu)
 - **Email:** [biuro@beziworld.eu](mailto:biuro@beziworld.eu)
-- **Company:** Beziworld Kamil Ćwiertnia, Mucharz 243, 34-106 Mucharz, Poland. NIP (tax number) 9452194786, REGON 364457565
+- **Company:** Beziworld Kamil Ćwiertnia, Mucharz 243, 34-106 Mucharz, Poland. NIP (tax number) 9452194786, EU VAT PL9452194786, REGON 364457565
 - **A site, a move or a custom plugin:** [ask for an estimate](https://beziworld.eu/estimate)
 
 ### Other open source from Beziworld
