@@ -13,6 +13,7 @@ import { seoEntryFields } from '@/core/seo/settings';
 import FieldInput from '@/admin/FieldInput.astro';
 import Fields from '@/admin/Fields.astro';
 import Texts from '@/admin/Texts.astro';
+import Tour from '@/admin/Tour.astro';
 import Picker from '@/admin/Picker.astro';
 import { lookOf } from '@/admin/look';
 import { denied, fromLocalDate, handle, localDate, takeNotice, type Values } from '@/admin/page';
@@ -365,7 +366,7 @@ const visual = type.supports.includes('editor');
     {history.map((row) => <form method="post" id={`rev-${row.id}`} hidden><input type="hidden" name="_action" value="restore" /><input type="hidden" name="revision" value={row.id} /></form>)}
     {machine && (post ?? source) && <form method="post" id="machine" action={`/admin/content/${type.name}/${(post ?? source)!.id}`} hidden></form>}
     <script type="application/json" id="block-types" set:html={JSON.stringify(blocks).replace(/</g, '\\u003c')} is:inline></script>
-    <Texts /><Picker />
+    <Tour /><Texts /><Picker />
     <script>import '@/admin/client';</script>
   </body>
 </html>

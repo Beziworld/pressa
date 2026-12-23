@@ -78,7 +78,9 @@ export function covers(caps: Capability[], capability: Capability): boolean {
   const [action, type] = capability.split('.');
   return !!type && caps.includes(`${action}.*`);
 }
-export const holds = (role: string | undefined, capability: Capability): boolean => covers(roles()[role ?? '']?.caps ?? [], capability);
+/** What somebody who only looks at the panel sees. The role is not on any list and no account can have it. */
+const GUEST_CAPS = ['edit.*', 'publish.*', 'others.*', 'delete.*', 'read_private', 'upload', 'edit_menus', 'manage_themes', 'manage_seo', 'manage_terms'];
+export const holds = (role: string | undefined, capability: Capability): boolean => covers(role === 'pressa__guest' ? GUEST_CAPS : roles()[role ?? '']?.caps ?? [], capability);
 /** Whether an account of one role may grant another role and manage the accounts that have it. */
 export const outranks = (actor: string, target: string): boolean => (roles()[target]?.caps ?? []).every((capability) => holds(actor, capability));
 

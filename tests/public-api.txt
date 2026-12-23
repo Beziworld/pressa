@@ -29,6 +29,7 @@ export interface PluginApi {
     addWidget: (widget: Omit<Widget, 'owner'>) => void;
     addBlock: (block: Omit<Block, 'owner'>) => void;
     addScreen: (screen: Screen) => void;
+    addTile: (tile: Tile) => void;
     addTool: (tool: Tool) => void;
     removeAction: <K extends keyof Actions & string>(name: K, run?: (...args: Actions[K]) => unknown) => void;
     removeFilter: <K extends keyof Filters & string>(name: K, run?: (...args: Filters[K]) => unknown) => void;

@@ -1,0 +1,16 @@
+---
+import { t } from '@/core/i18n';
+import { tourSteps } from './tour';
+const number = Number(Astro.url.searchParams.get('tour'));
+const steps = number > 0 ? await tourSteps(Astro.locals.user!) : [];
+const step = steps[number - 1];
+const next = steps[number];
+---
+{step && (
+  <aside class="tour" data-tour={step.at} role="dialog" aria-labelledby="tour-title">
+    <small>{t('{done} z {all}', { done: number, all: steps.length })}</small>
+    <h2 id="tour-title" tabindex="-1">{step.title}</h2>
+    <p>{step.text}</p>
+    <div class="inline">{next ? <a class="button primary" href={`${next.path}?tour=${number + 1}`}>{t('Dalej')}</a> : <a class="button primary" href="/admin">{t('Zakończ')}</a>}{number > 1 && <a class="button" href={`${steps[number - 2].path}?tour=${number - 1}`}>{t('Wstecz')}</a>}{next && <a class="button plain" href={Astro.url.pathname}>{t('Pomiń')}</a>}</div>
+  </aside>
+)}

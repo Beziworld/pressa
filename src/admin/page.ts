@@ -1,3 +1,4 @@
+import { adviceFor, faultOf, type Advice } from './advice';
 import type { APIContext } from 'astro';
 import { record } from '@/core/activity';
 import { errorResponse } from '@/core/error-page';
@@ -7,7 +8,7 @@ import { siteUrl } from '@/core/render';
 import { riskyActions, SURE, SURE_LIFE, sureAddress, sureFor, sureMark } from '@/core/sure';
 import { can, startSession, type Capability } from '@/core/users';
 
-export interface Notice { ok: boolean; text: string; /** Number of the operation that can be taken back. */ undo?: number }
+export interface Notice { ok: boolean; text: string; /** Number of the operation that can be taken back. */ undo?: number; /** For an error: why it has happened and the way out. */ advice?: Advice | null }
 export type Values = Record<string, any>;
 /** Returns where to go next and what to say; an address of null reloads the current screen. */
 export type Outcome = { to?: string; text?: string; ok?: boolean; undo?: number } | void;
@@ -49,7 +50,11 @@ export async function handle(page: Page, actions: Record<string, (values: Values
     return { response: page.redirect(outcome.to ?? page.url.pathname + page.url.search, 303) };
   } catch (error) {
     if (!(error instanceof Error) || 'code' in error) console.error('[admin]', error);
-    return { notice: { ok: false, text: t((error as Error).message || 'Coś poszło nie tak.') }, values };
+    const message = (error as Error).message || 'Coś poszło nie tak.';
+    const fault = typeof (error as { code?: unknown }).code === 'string' ? faultOf((error as { code: string }).code) : null;
+    // The words of a database or a disk help nobody in the panel; they stay in the log of the server.
+    if (fault || (error && typeof error === 'object' && 'code' in error)) return { notice: { ok: false, text: fault?.text ?? t('Coś poszło nie tak.'), advice: fault ?? adviceFor('Coś poszło nie tak.') }, values };
+    return { notice: { ok: false, text: t(message), advice: adviceFor(message) }, values };
   }
 }
 

@@ -56,6 +56,7 @@ export interface Plugin {
 }
 export interface PluginRecord<T = any> { id: number; kind: string; ref: string; data: T; created_at: string }
 
+export interface Tile { name: string; label: string; /** Column at the start; people can change it. */ column?: 'main' | 'side'; capability?: string; render: (context: { user: User }) => string | Promise<string> }
 export interface PluginApi {
   slug: string;
   /** Saved settings; on the public site texts come in the language of the page. */
@@ -68,6 +69,8 @@ export interface PluginApi {
   /** A server-rendered block in the content editor. */
   addBlock: (block: Omit<Block, 'owner'>) => void;
   addScreen: (screen: Screen) => void;
+  /** A tile on the start screen, which people can move and put away. */
+  addTile: (tile: Tile) => void;
   /** Tool for AI assistants; its name gets the slug of the plugin in front. */
   addTool: (tool: Tool) => void;
   removeAction: <K extends keyof Actions & string>(name: K, run?: (...args: Actions[K]) => unknown) => void;
@@ -109,11 +112,11 @@ export interface PluginApi {
 }
 
 interface Registry {
-  screens: Map<string, Screen & { plugin: string }>; routes: Map<string, (context: RequestContext) => Response | Promise<Response>>;
+  screens: Map<string, Screen & { plugin: string }>; tiles: Map<string, Tile & { plugin: string }>; routes: Map<string, (context: RequestContext) => Response | Promise<Response>>;
   boxes: { title: string; fields: Field[]; where: { types?: string[]; template?: string }; owner: string }[]; postActions: Map<string, PostAction>; started: Set<string>; problems: Map<string, string>; foreign: Set<string>;
 }
 const store = globalThis as unknown as { __pressaPlugins?: Registry };
-const registry = (): Registry => (store.__pressaPlugins ??= { screens: new Map(), routes: new Map(), boxes: [], postActions: new Map(), started: new Set(), problems: new Map(), foreign: new Set() });
+const registry = (): Registry => (store.__pressaPlugins ??= { screens: new Map(), tiles: new Map(), routes: new Map(), boxes: [], postActions: new Map(), started: new Set(), problems: new Map(), foreign: new Set() });
 
 // Command line tools load the core without the bundler, where there are no plugins.
 const modules: Record<string, { default: Plugin }> = import.meta.env ? import.meta.glob<{ default: Plugin }>('/plugins/*/plugin.ts', { eager: true }) : {};
@@ -127,6 +130,7 @@ export const settingsFields = (plugin: Plugin): Field[] => (plugin.settings ?? [
 export const pluginSettings = (slug: string): Record<string, any> => withDefaults(settingsFields(findPlugin(slug) ?? ({} as Plugin)), option(`plugin_${slug}`, {}));
 export const savePluginSettings = (slug: string, input: Record<string, any>): Promise<void> => setOption(`plugin_${slug}`, readFields(settingsFields(findPlugin(slug)!), input, option(`plugin_${slug}`, {})));
 
+export const dashboardTiles = (): (Tile & { plugin: string })[] => [...registry().tiles.values()].filter((tile) => !isMuted(tile.plugin));
 export const screens = (): (Screen & { plugin: string })[] => [...registry().screens.values()].filter((screen) => !isMuted(screen.plugin));
 export const postActions = (): [string, PostAction][] => [...registry().postActions].filter(([key]) => !isMuted(key.split('/')[0]));
 /** Whether a plugin takes data from other servers at an address. */
@@ -151,6 +155,7 @@ export function apiFor(slug: string): PluginApi {
     addShortcode: (name, run) => addShortcode(name, run, slug),
     addWidget: (widget) => registerWidget({ ...widget, owner: slug }),
     addBlock: (block) => registerBlock({ ...block, owner: slug }),
+    addTile: (tile) => void registry().tiles.set(`${slug}/${tile.name}`, { ...tile, plugin: slug, render: (context) => asOwner(slug, () => tile.render(context)) }),
     addScreen: (screen) => void registry().screens.set(`${slug}/${screen.slug}`, { ...screen, plugin: slug, render: (context) => { noteUse(slug); return asOwner(slug, () => screen.render(context)); }, actions: screen.actions && Object.fromEntries(Object.entries(screen.actions).map(([name, run]) => [name, (form, context) => asOwner(slug, () => run(form, context))])) }),
     addTool: (tool) => registerTool(slug, { ...tool, run: (args, access) => asOwner(slug, () => tool.run(args, access)) }),
     removeAction: (name, run) => removeAction(name, run),
@@ -202,8 +207,8 @@ export function stopPlugin(slug: string): void {
   removeStrings(slug);
   removeTools(slug);
   setNotice(slug, null);
-  const { screens: screenMap, routes, postActions: actions, started } = registry();
-  for (const map of [screenMap, routes, actions] as Map<string, unknown>[]) for (const key of map.keys()) if (key.startsWith(`${slug}/`)) map.delete(key);
+  const { screens: screenMap, tiles, routes, postActions: actions, started } = registry();
+  for (const map of [screenMap, tiles, routes, actions] as Map<string, unknown>[]) for (const key of map.keys()) if (key.startsWith(`${slug}/`)) map.delete(key);
   registry().boxes = registry().boxes.filter((box) => box.owner !== slug);
   for (const name of registry().foreign) if (name.startsWith(`${slug}/`)) registry().foreign.delete(name);
   started.delete(slug);

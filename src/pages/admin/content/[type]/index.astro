@@ -106,7 +106,7 @@ const { response, notice } = await handle(Astro, {
     if (!action || !post || post.type !== type.name || !canEdit(user, post)) throw new Error('Nie można wykonać tej operacji.');
     return { text: await action.run(post, user) };
   },
-  trash: async (_, form) => ({ text: (await each(form.get('id'), trash)) ? t('Przeniesiono do kosza.') : t('Nic nie zmieniono.') }),
+  trash: async (_, form) => { const id = Number(form.get('id')); if (!(await each(id, trash))) return { text: t('Nic nie zmieniono.') }; return { text: t('Przeniesiono do kosza.'), undo: await offerUndo(user.id, t('Przeniesiono do kosza.'), [{ what: 'trash', id }]) }; },
 });
 if (response) return response;
 

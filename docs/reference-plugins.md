@@ -101,6 +101,7 @@ What such a plugin may ask for in `needs`:
 | `addWidget` | `(widget: Omit<Widget, 'owner'>) => void` |  |
 | `addBlock` | `(block: Omit<Block, 'owner'>) => void` | A server-rendered block in the content editor. |
 | `addScreen` | `(screen: Screen) => void` |  |
+| `addTile` | `(tile: Tile) => void` | A tile on the start screen, which people can move and put away. |
 | `addTool` | `(tool: Tool) => void` | Tool for AI assistants; its name gets the slug of the plugin in front. |
 | `removeAction` | `<K extends keyof Actions & string>(name: K, run?: (...args: Actions[K]) => unknown) => void` |  |
 | `removeFilter` | `<K extends keyof Filters & string>(name: K, run?: (...args: Filters[K]) => unknown) => void` |  |

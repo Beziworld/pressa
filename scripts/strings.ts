@@ -7,7 +7,7 @@ type Area = 'site' | 'panel' | 'client';
 const SHOWN = new Set(['label', 'title', 'help', 'text', 'placeholder', 'singular', 'description', 'button', 'hint', 'notice', 'keywords']);
 /** Properties that hold a map of values and their names. */
 const MAPS = new Set(['options', 'pageTemplates', 'menus', 'areas', 'palette']);
-const DECLARING = /^(themes|plugins)\/|^src\/core\/(seo\/settings|options|roles|error-page|fields|field-builder|widgets|blocks|types|themes|look|parts|part-blocks|more-blocks|listing)\.ts$|^src\/admin\/|^src\/pages\/(admin|uploads|sitemap)|^schedule\.ts$|^src\/middleware\.ts$/;
+const DECLARING = /^(themes|plugins)\/|^src\/core\/(seo\/settings|options|roles|error-page|fields|field-builder|widgets|blocks|types|themes|look|parts|part-blocks|more-blocks|listing|site-start)\.ts$|^src\/admin\/|^src\/pages\/(admin|uploads|sitemap)|^schedule\.ts$|^src\/middleware\.ts$/;
 const PUBLIC = /^themes\/|^src\/components\/|^src\/pages\/(\[\.\.\.path\]|500|feed|pressa)|^src\/middleware\.ts$|^src\/core\/(antispam|blocks|comments|error-page|posts|query|render|widgets|parts|part-blocks|plain-site)\.ts$/;
 const isText = (value: string): boolean => /\p{L}{2}/u.test(value) && !/^[a-z0-9_./:#-]+$/.test(value) && !/^(https?:)?\/\/|[<>]/.test(value) && !/^[%\w\s]*%[%\w\s]*$/.test(value);
 

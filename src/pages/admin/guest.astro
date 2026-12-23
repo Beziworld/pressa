@@ -1,0 +1,33 @@
+---
+import type { APIContext } from 'astro';
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import { cookieOptions, denied, handle } from '@/admin/page';
+import { endPass, GUEST_COOKIE, inviteGuest, isGuestPass, listPasses } from '@/core/guest';
+import { t } from '@/core/i18n';
+import { formatDate } from '@/core/posts';
+import { siteUrl } from '@/core/render';
+import { can } from '@/core/users';
+
+const token = Astro.url.searchParams.get('pass');
+if (token) {
+  // The link is changed into a cookie at once, so it does not stay in the address and in the history.
+  if (!(await isGuestPass(token))) return Astro.redirect('/admin/login', 302);
+  Astro.cookies.set(GUEST_COOKIE, token, { ...cookieOptions(Astro), path: '/admin', maxAge: 30 * 86400 });
+  return Astro.redirect('/admin', 302);
+}
+if (Astro.url.searchParams.has('leave')) { Astro.cookies.delete(GUEST_COOKIE, { path: '/admin' }); return Astro.redirect('/admin/login', 302); }
+if (!can(Astro.locals.user, 'manage_users')) return denied();
+let link = '';
+const { response, notice } = await handle(Astro as unknown as APIContext, {
+  invite: async (input) => { link = siteUrl(`/admin/guest?pass=${await inviteGuest(String(input.name ?? ''), Number(input.hours))}`); return { text: '' }; },
+  end: async (input) => { await endPass(Number(input.id)); return { text: t('Link już nie działa.') }; },
+});
+if (response && !link) return response;
+const list = await listPasses();
+---
+<Layout title={t('Pokaż panel')} notice={notice} intro={t('Link otwiera panel do obejrzenia. Gość niczego nie zmieni i nie zobaczy danych ludzi: kont, komentarzy, zgłoszeń ani zamówień. Zobaczy treści, także szkice.')}>
+  {link && <div class="notice ok" role="status"><span><b>{t('Link jest gotowy.')}</b> {t('Skopiuj go teraz, bo pokazujemy go tylko raz.')}<br /><code>{link}</code></span><button type="button" data-copy={link}>{t('Kopiuj')}</button></div>}
+  <form method="post" class="panel fields"><h2>{t('Nowy link')}</h2><div class="two"><div><label class="label" for="name">{t('Dla kogo')}</label><input id="name" name="name" required maxlength="80" placeholder={t('Na przykład: klient z Łodzi')} /></div><div><label class="label" for="hours">{t('Jak długo działa')}</label><select id="hours" name="hours">{[[2, t('2 godziny')], [24, t('Dobę')], [168, t('Tydzień')], [720, t('30 dni')]].map(([hours, label]) => <option value={hours} selected={hours === 24}>{label}</option>)}</select></div></div><div class="form-foot"><button class="primary" name="_action" value="invite">{t('Utwórz link')}</button></div></form>
+  {list.length ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Dla kogo')}</th><th>{t('Działa do')}</th><th>{t('Ostatnio otwarty')}</th><th></th></tr></thead><tbody>{list.map((pass) => <tr><td>{pass.name}</td><td class="num">{formatDate(pass.until, { dateStyle: 'medium', timeStyle: 'short' })}</td><td class="num">{pass.seen ? formatDate(pass.seen, { dateStyle: 'medium', timeStyle: 'short' }) : t('Jeszcze nie')}</td><td><form method="post"><input type="hidden" name="id" value={pass.id} /><button class="plain danger" name="_action" value="end">{t('Wyłącz')}</button></form></td></tr>)}</tbody></table></div> : <Empty icon="eye" text={t('Nikomu nie pokazujesz teraz panelu.')} />}
+</Layout>

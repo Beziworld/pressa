@@ -1,3 +1,4 @@
+import { addDevice, devicesOf, pushTo } from '@/core/push';
 import { renderSVG } from 'uqr';
 import { phoneLook } from '@/core/look-phone';
 import { siteUrl } from '@/core/render';
@@ -197,6 +198,15 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     const saved = await savePost({ type: PATTERN, title, content: forVisitors(String(form.get('html') ?? '')), status: allows(user, 'publish', PATTERN) ? 'publish' : 'pending' }, undefined, user.id);
     await record(user, t('Nowy wzór: {title}', { title: saved.title }), `/admin/content/${PATTERN}/${saved.id}`, locals.address);
     return Response.json({ id: saved.id, ready: saved.status === 'publish' });
+  }
+  if (params.name === 'push') {
+    const user = locals.user!;
+    try {
+      if (form.get('do') === 'add') await addDevice(user.id, JSON.parse(String(form.get('device') ?? '{}')), String(form.get('name') ?? ''));
+      const devices = await devicesOf(user.id);
+      const sent = await Promise.allSettled(devices.map((device) => pushTo(device, { title: t('Powiadomienia działają'), body: t('Tak będzie wyglądać wiadomość z panelu.'), url: '/admin' })));
+      return sent.some((item) => item.status === 'fulfilled' && item.value) ? Response.json({ text: t('Wysłaliśmy próbne powiadomienie.') }) : refuse('Usługa powiadomień nie przyjęła wiadomości. Spróbuj ponownie za chwilę.', 502);
+    } catch (error) { return refuse(error instanceof SyntaxError ? 'Nieprawidłowe dane.' : (error as Error).message, 422); }
   }
   if (params.name === 'notice') {
     if (locals.user) await dismissNotice(locals.user, String(form.get('plugin') ?? ''));

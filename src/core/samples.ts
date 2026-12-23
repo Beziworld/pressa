@@ -1,8 +1,10 @@
 import sharp from 'sharp';
-import { findMedia, mediaUrl, storeFile } from './media.ts';
+import { all, get } from './db.ts';
+import { mediaUses } from './media-uses.ts';
+import { findMedia, mediaUrl, storeFile, trashMedia } from './media.ts';
 import { saveMenu } from './menus.ts';
-import { setOption } from './options.ts';
-import { savePost, saveTerm, termIds } from './posts.ts';
+import { option, setOption } from './options.ts';
+import { deleteTerm, findPost, savePost, saveTerm, termIds, trashPost, type Post } from './posts.ts';
 
 const INK = { blue: '#3f78ff', red: '#ff7396', yellow: '#ffd43d', dark: '#22305c', paper: '#eef2fb', mint: '#b4ecdc' };
 type Ink = keyof typeof INK;
@@ -27,7 +29,8 @@ const COVERS: string[] = [
   rect(0, 0, 1600, 1000, 'paper') + rect(150, 640, 230, 360, 'blue') + rect(430, 460, 230, 540, 'red') + rect(710, 290, 230, 710, 'yellow') + rect(990, 110, 230, 890, 'blue') + circle(1240, 330, 260, 'red') + halftone(80, 60, 520, 340, 'dark'),
   rect(0, 0, 1600, 1000, 'mint') + circle(420, 420, 300, 'yellow') + circle(780, 580, 300, 'blue') + circle(1140, 420, 300, 'red') + stripes(0, 830, 1600, 170, 'dark', 5),
 ];
-async function cover(index: number, author: number): Promise<number> {
+/** Artwork by its number, as a file of the library. */
+export async function cover(index: number, author: number): Promise<number> {
   const art = COVERS[index % COVERS.length].replace(/<(circle|rect|path) /g, '<$1 style="mix-blend-mode:multiply" ').replace('<rect style="mix-blend-mode:multiply" ', '<rect ');
   const image = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">${art}</svg>`)).webp({ quality: 90 }).toBuffer();
   return (await storeFile(`okladka-${index + 1}.webp`, image, author, { alt: 'Abstrakcyjna kompozycja z nakładających się kolorowych kształtów', title: `Okładka ${index + 1}` })).id;
@@ -67,6 +70,28 @@ const ENTRIES: Sample[] = [
 
 /** Fills a new site with posts, pages, menus and widgets that also explain the system. */
 export async function addSamples(author: number): Promise<void> {
+  const [post, media] = [await highest('posts'), await highest('media')];
+  await makeSamples(author);
+  // Written down, so that they can be cleared away with one button when the site has its own content.
+  await setOption('samples', { posts: await newer('posts', post), media: await newer('media', media), terms: (await all("SELECT id FROM {terms} WHERE taxonomy = 'category' OR taxonomy = 'tag'")).map((row) => row.id) });
+}
+interface Samples { posts: number[]; media: number[]; terms: number[] }
+const highest = async (table: 'posts' | 'media'): Promise<number> => Number((await get(`SELECT MAX(id) AS id FROM {${table}}`))?.id ?? 0);
+const newer = async (table: 'posts' | 'media', id: number): Promise<number[]> => (await all(`SELECT id FROM {${table}} WHERE id > ?`, id)).map((row) => row.id);
+/** Samples nobody has touched. An entry somebody has changed is theirs by now. */
+export async function untouched(): Promise<Post[]> { const { posts = [] } = option<Partial<Samples>>('samples', {}); return (await Promise.all(posts.map((id) => findPost(id)))).filter((post): post is Post => !!post && post.version === 1 && post.status !== 'trash'); }
+/** Clears the samples away: entries go to the trash, and pictures and categories only when nothing uses them any more. */
+export async function clearSamples(): Promise<number[]> {
+  const { media = [], terms: known = [] } = option<Partial<Samples>>('samples', {});
+  const gone = (await untouched()).map((post) => post.id);
+  for (const id of gone) await trashPost(id);
+  const uses = await mediaUses();
+  for (const id of media) if (![...(uses.get(id) ?? [])].some((use) => !gone.includes(Number(/(\d+)$/.exec(use.url ?? '')?.[1])))) await trashMedia(id);
+  for (const id of known) if (!(await get("SELECT 1 AS found FROM {term_links} l JOIN {posts} p ON p.id = l.post_id WHERE l.term_id = ? AND p.status != 'trash' LIMIT 1", id))) await deleteTerm(id);
+  await setOption('samples', {});
+  return gone;
+}
+async function makeSamples(author: number): Promise<void> {
   const categories = {
     guide: await saveTerm({ taxonomy: 'category', name: 'Poradnik', description: 'Pierwsze kroki z nową witryną, od ustawień po własne pola.' }),
     craft: await saveTerm({ taxonomy: 'category', name: 'Redakcja', description: 'Jak planować, pisać i poprawiać teksty.' }),

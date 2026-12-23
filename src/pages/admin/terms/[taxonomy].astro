@@ -1,4 +1,6 @@
 ---
+import { all, get } from '@/core/db';
+import { offerUndo } from '@/core/undo';
 import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
@@ -20,7 +22,7 @@ const { response, notice, values } = await handle(Astro, {
     await saveTerm({ taxonomy: kind.name, name: String(input.name ?? ''), slug: String(input.slug ?? ''), description: String(input.description ?? ''), parent_id: Number(input.parent_id) || null, ...(isMultilingual() ? { language: siteLanguages().includes(input.language) ? input.language : mainLanguage(), translates: Number(input.translates) || null } : {}), ...(can(Astro.locals.user, 'manage_seo') ? { seo: { title: String(input.seo_title ?? '').trim().slice(0, 300), description: String(input.seo_description ?? '').trim().slice(0, 500), noindex: input.seo_noindex === '1' } } : {}) }, editing?.id);
     return { to: here, text: t('Zapisano.') };
   },
-  delete: async (_, form) => { const term = await findTerm(Number(form.get('id'))); if (term?.taxonomy === kind.name) await deleteTerm(term.id); return { to: here, text: t('Usunięto.') }; },
+  delete: async (_, form) => { const term = await findTerm(Number(form.get('id'))); if (term?.taxonomy !== kind.name) return { to: here }; const row = await get('SELECT * FROM {terms} WHERE id = ?', term.id); const posts = (await all('SELECT post_id FROM {term_links} WHERE term_id = ?', term.id)).map((item) => item.post_id as number); await deleteTerm(term.id); return { to: here, text: t('Usunięto: {name}.', { name: term.name }), undo: await offerUndo(Astro.locals.user!.id, t('Usunięto: {name}.', { name: term.name }), [{ what: 'term', row: row!, posts }]) }; },
 });
 if (response) return response;
 const list = await terms(kind.name);

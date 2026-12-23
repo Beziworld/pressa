@@ -1,4 +1,5 @@
 ---
+import { offerUndo, optionsNow, optionSteps, type Step } from '@/core/undo';
 import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
@@ -27,11 +28,15 @@ const spots: [string, string][] = Object.entries(activeTheme().menus ?? {}).flat
 const { response, notice } = await handle(Astro, {
   save: async (input) => {
     const { items } = readFields(fields, input);
+    const before = id ? await findMenu(id) : undefined;
+    const spotsBefore = optionsNow(['menu_locations']);
     const saved = await saveMenu(String(input.name ?? ''), items.map((item: any) => ({ ...item, ref: item.kind === 'term' ? item.term : item.post })), id);
     const places = { ...option('menu_locations') };
     for (const [key] of spots) { if (input.places?.[key]) places[key] = saved; else if (places[key] === saved) delete places[key]; }
     await setOption('menu_locations', places);
-    return { to: `/admin/menus?id=${saved}`, text: t('Menu zapisane.') };
+    const after = (await findMenu(saved))!;
+    const steps: Step[] = before && JSON.stringify(before.items) !== JSON.stringify(after.items) ? [{ what: 'menu', id: saved, name: before.name, items: before.items, after: after.items }] : [];
+    return { to: `/admin/menus?id=${saved}`, text: t('Menu zapisane.'), undo: await offerUndo(Astro.locals.user!.id, `${t('Menu')}: ${after.name}`, [...steps, ...optionSteps(spotsBefore)]) };
   },
   delete: async () => { if (id) await deleteMenu(id); return { to: '/admin/menus', text: t('Menu usunięte.') }; },
 });
@@ -39,7 +44,7 @@ if (response) return response;
 const list = await menus();
 const creating = Astro.url.searchParams.has('new') || !list.length;
 const current = creating ? undefined : ((await findMenu(id)) ?? list[0]);
-if (current && current.id !== id) return Astro.redirect(`/admin/menus?id=${current.id}`);
+if (current && current.id !== id) return Astro.redirect(`/admin/menus?id=${current.id}${Astro.url.searchParams.has('tour') ? `&tour=${Number(Astro.url.searchParams.get('tour'))}` : ''}`);
 const items = (current?.items ?? []).map((item) => ({ ...item, post: item.kind === 'post' ? item.ref : null, term: item.kind === 'term' ? item.ref : null, depth: String(item.depth) }));
 const places = option('menu_locations');
 ---
