@@ -1,6 +1,6 @@
 import { registerLivePart, removeLiveParts } from './live-parts.ts';
 import type { TableDefinition } from '../box/package.ts';
-import { isOutdated, packagedPlugins, stopBox } from './packages.ts';
+import { isOutdated, isPackaged, packagedPlugins, stopBox } from './packages.ts';
 import { syncTables, tableApi, type TableApi } from './own-tables.ts';
 import { partFields } from './parts.ts';
 import { registerBlock, removeBlocks, type Block } from './blocks.ts';
@@ -234,6 +234,14 @@ export function stopPlugin(slug: string): void {
   registry().problems.delete(slug);
   forgetNeeds(slug);
   forgetOverrides(slug);
+}
+const OURS = 'Beziworld Custom Development';
+let asked = { list: '', foreign: false };
+/** Whether a plugin that does not come with Pressa runs inside of this process. Packages have processes of their own. */
+export function hasForeignPlugins(): boolean {
+  const list = option('active_plugins').join();
+  if (asked.list !== list) asked = { list, foreign: option('active_plugins').some((slug) => { const plugin = findPlugin(slug); return !!plugin && !isPackaged(slug) && plugin.author !== OURS; }) };
+  return asked.foreign;
 }
 /** Brings running plugins in line with the saved list; called on every request, so it must stay cheap. */
 export function syncPlugins(): void {

@@ -20,7 +20,7 @@ A version that does not start at all is replaced with the previous one at once.
 - A mistake of a plugin is logged and skipped, and the page goes on.
 - A page waits 10 seconds for a plugin at most (`PRESSA_PLUGIN_TIME`, in milliseconds).
 - A plugin that fails at least 20 times in ten minutes, and more often than it works, is switched off. Its data stays.
-- Code that never ends stops the whole process. A second thread notices it after 120 seconds (`PRESSA_WATCHDOG`, in seconds, 0 switches it off), ends the process and leaves the guilty plugin switched off. Your server has to start Pressa again after it ends; the hosting package, Docker with `--restart` and systemd do.
+- Code that never ends stops the whole process. A second thread notices it after 120 seconds (`PRESSA_WATCHDOG`, in seconds, 0 switches it off), ends the process and leaves the guilty plugin switched off. That thread takes about 13 MB, so on a server with a heap under 256 MB it runs only when a plugin that does not come with Pressa is active, or when you set `PRESSA_WATCHDOG`. Your server has to start Pressa again after it ends; the hosting package, Docker with `--restart` and systemd do.
 - A theme with a fault gives way to the plain one until it is repaired.
 
 ## Database

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { getHeapStatistics } from 'node:v8';
 import { Worker } from 'node:worker_threads';
 import { dataDir } from './db.ts';
 import { putAside } from './plugin-guard.ts';
@@ -33,14 +34,20 @@ setInterval(() => {
   process.kill(process.pid, 'SIGKILL');
 }, 1000);`;
 
-/** Starts watching. Off with PRESSA_WATCHDOG=0, in tests and during development. */
-export function startWatchdog(): void {
-  if (store.__pressaDog !== undefined) return;
+/** The second thread takes about 13 MB, which a server with little memory feels. */
+const SMALL = getHeapStatistics().heap_size_limit < 256 * 1048576;
+/**
+ * Starts watching. Off with PRESSA_WATCHDOG=0, in tests and during development. With little memory
+ * it starts only when `needed` says that code from outside of Pressa runs here, or when
+ * PRESSA_WATCHDOG is set.
+ */
+export function startWatchdog(needed: () => boolean = () => true): void {
+  if (store.__pressaDog !== undefined || (SMALL && !process.env.PRESSA_WATCHDOG && !needed())) return;
   store.__pressaDog = null;
   if (!(SILENCE > 0) || process.env.VITEST || import.meta.env?.DEV || !import.meta.env) return;
   const [beat, name] = [new SharedArrayBuffer(4), new SharedArrayBuffer(NAME)];
   try {
-    const worker = new Worker(WATCH, { eval: true, workerData: { beat, name, silence: SILENCE, file: file() }, resourceLimits: { maxOldGenerationSizeMb: 16 } });
+    const worker = new Worker(WATCH, { eval: true, workerData: { beat, name, silence: SILENCE, file: file() }, resourceLimits: { maxOldGenerationSizeMb: 16, maxYoungGenerationSizeMb: 1, stackSizeMb: 1 } });
     worker.unref();
     worker.on('error', (error) => { store.__pressaDog = null; console.error('[watchdog]', (error as Error).message); });
     store.__pressaDog = { beat: new Int32Array(beat), name: new Uint8Array(name) };
