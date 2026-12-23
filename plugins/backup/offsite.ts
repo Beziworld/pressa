@@ -1,14 +1,14 @@
 import { randomBytes } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { backupFile, checkBackup, createBackup, isGuard, listBackups, NAME, backupStream, removeBackup, type Checked } from '@/core/archive';
+import { statSync } from 'node:fs';
+import { backupFile, baseOf, checkBackup, completed, createBackup, isGuard, listBackups, NAME, backupStream, removeBackup, type Checked } from '@/core/archive';
 import { now } from '@/core/db';
 import { t } from '@/core/i18n';
 import { decrypt, isTest, option, setOption, siteAddress } from '@/core/options';
-import { deleteFile, listFiles, putFile, useFile, type Bucket, type StoredFile } from '@/core/s3';
+import { deleteFile, dropUpload, listFiles, putFile, useFile, type Bucket, type Sending, type StoredFile } from '@/core/s3';
 import { deleteRemote,  listRemote, meetServer, putRemote, useRemote, type Server } from './sftp.ts';
-import { seal, SHORTEST_PASSWORD, unsealStream } from '@/core/vault';
+import { freshSeal, seal, SHORTEST_PASSWORD, unsealStream } from '@/core/vault';
 
-export interface Settings { keep: number; rhythm?: string; guard?: boolean; keep_days?: number; keep_weeks?: number; keep_months?: number; offsite?: string; host?: string; port?: number; user?: string; server_password?: string; directory?: string; endpoint?: string; region?: string; bucket?: string; folder?: string; key?: string; secret?: string; password?: string; keep_offsite?: number; [name: string]: unknown }
+export interface Settings { keep: number; rhythm?: string; guard?: boolean; keep_days?: number; keep_weeks?: number; keep_months?: number; changes?: boolean; whole_days?: number; lock_days?: number; offsite?: string; host?: string; port?: number; user?: string; server_password?: string; directory?: string; endpoint?: string; region?: string; bucket?: string; folder?: string; key?: string; secret?: string; password?: string; keep_offsite?: number; [name: string]: unknown }
 /** What happened last, kept so that the panel can tell without asking the storage. */
 export interface State {
   /** Start of watching, so a new site gets time for its first copy. */
@@ -41,8 +41,11 @@ function serverOf(settings: Settings): Server {
   if (!server.host || !server.user || !server.password) throw new Error('Uzupełnij adres serwera, użytkownika i hasło.');
   return server;
 }
+/** State of a transfer in a form both kinds of places keep: parts of a file in a storage, or the name of an unfinished file on a server. */
+interface Kept { upload?: string; parts?: { tag: string; sum: string }[]; draft?: string }
+interface Going { known?: Kept; save?: (state: Kept) => Promise<void>; lock?: Date }
 /** What copies need from a place outside of the server, whichever kind it is. */
-interface Place { put(name: string, source: AsyncIterable<Buffer>): Promise<unknown>; use<T>(name: string, use: (body: AsyncIterable<Buffer>) => Promise<T>): Promise<T>; list(folder: string): Promise<StoredFile[]>; remove(name: string): Promise<void> }
+interface Place { put(name: string, source: AsyncIterable<Buffer>, going?: Going): Promise<unknown>; /** Removes what is left of a transfer nobody will finish. */ drop(name: string, going: Kept): Promise<void>; use<T>(name: string, use: (body: AsyncIterable<Buffer>) => Promise<T>): Promise<T>; list(folder: string): Promise<StoredFile[]>; remove(name: string): Promise<void> }
 function placeOf(settings: Settings): Place {
   if (settings.offsite === 'sftp') {
     const server = serverOf(settings);
@@ -51,12 +54,12 @@ function placeOf(settings: Settings): Place {
     const root = wanted ? `${wanted.replace(/\/+$/, '')}/` : '';
     const full = (name: string): string => `${root}${name}`;
     return {
-      put: (name, source) => putRemote(server, full(name), source), use: (name, use) => useRemote(server, full(name), use), remove: (name) => deleteRemote(server, full(name)),
+      put: (name, source, going) => putRemote(server, full(name), source, { known: going?.known?.draft, ...(going?.save ? { save: (draft) => going.save!({ draft }) } : {}) }), drop: async (_, { draft }) => { if (draft) await deleteRemote(server, draft).catch(() => undefined); }, use: (name, use) => useRemote(server, full(name), use), remove: (name) => deleteRemote(server, full(name)),
       list: async (folder) => (await listRemote(server, full(folder))).map((file) => ({ ...file, name: file.name.slice(root.length) })),
     };
   }
   const bucket = bucketOf(settings);
-  return { put: (name, source) => putFile(bucket, name, source), use: (name, use) => useFile(bucket, name, use), list: (folder) => listFiles(bucket, `${folder}/`), remove: (name) => deleteFile(bucket, name) };
+  return { put: (name, source, going) => putFile(bucket, name, source, { known: going?.known, save: going?.save as Sending['save'], lockUntil: going?.lock }), drop: async (name, { upload }) => { if (upload) await dropUpload(bucket, name, upload); }, use: (name, use) => useFile(bucket, name, use), list: (folder) => listFiles(bucket, `${folder}/`), remove: (name) => deleteFile(bucket, name) };
 }
 /** Folder of this installation. Without one in the settings it carries a random ending, so two sites never share it by accident. */
 export async function folderOf(settings: Settings): Promise<string> {
@@ -80,8 +83,12 @@ export async function remoteCopies(settings: Settings): Promise<StoredFile[]> {
 /** Opens a copy from the storage as it arrives. It has to be sealed with the password, so a file put there by somebody else is never taken for a copy. */
 export async function useCopy<T>(settings: Settings, name: string, use: (archive: AsyncIterable<Buffer>) => Promise<T>, password = passwordOf(settings)): Promise<T> {
   if (!name.endsWith(ENDING) || !NAME.test(name.slice(0, -ENDING.length))) throw new Error('Nie ma takiej kopii.');
-  return placeOf(settings).use(`${await folderOf(settings)}/${name}`, (body) => use(unsealStream(body, password)));
+  const open = async <R>(file: string, then: (archive: AsyncIterable<Buffer>) => Promise<R>): Promise<R> => placeOf(settings).use(`${await folderOf(settings)}/${file}`, (body) => then(unsealStream(body, password)));
+  // The whole copy may still lie on this server, which is quicker than bringing it back.
+  return open(name, (archive) => use(baseOf(name) ? completed(archive, (base, then) => (listBackups().some((copy) => copy.name === base) ? then(backupStream(base)) : open(`${base}${ENDING}`, then))) : archive));
 }
+/** Opens a copy that lies on this server, together with the one it is based on. */
+export const openHere = (name: string): AsyncIterable<Buffer> => (baseOf(name) ? completed(backupStream(name)) : backupStream(name));
 
 /** When an automatic copy is made, as cron reads it. Each names its hours, so all of them follow the clock of the site and one can take over from another. */
 export const RHYTHMS: Record<string, string> = { hourly: '30 0-23 * * *', six: '30 0,6,12,18 * * *', daily: '30 2 * * *', weekly: '30 2 * * 1' };
@@ -112,19 +119,48 @@ export function spare<T extends { name: string }>(all: T[], keep: number, settin
       if (!seen.has(of(at))) { seen.add(of(at)); stay.add(copy); }
     }
   }
-  return copies.filter((copy) => !stay.has(copy) && copy.name.replace(/\.enc$/, '') !== state().good);
+  // A copy of changes is worth nothing without the one it is based on.
+  const bases = new Set([...[...stay].map(({ name }) => baseOf(name)), baseOf(state().good ?? '')].filter(Boolean));
+  return copies.filter((copy) => !stay.has(copy) && !bases.has(copy.name.replace(/\.enc$/, '')) && copy.name.replace(/\.enc$/, '') !== state().good);
 }
 
 /** Opens the file only when somebody starts to read, so a refused connection never leaves it open. */
 async function* contentOf(name: string): AsyncGenerator<Buffer> { yield* backupStream(name); }
 
-/** Encrypts a copy on the way and sends it. Old ones go only after the new one has arrived. */
+/** A transfer that broke off. The same beginning seals the same file into the same bytes, so what has arrived still fits. */
+interface Unfinished extends Kept { name: string; mark: string; begin: string; at: string; place: string }
+export const unfinished = (): Unfinished | null => option<Unfinished | null>('backup_transfer', null);
+/** Encrypts a copy on the way and sends it. Old ones go only after the new one has arrived. A broken transfer goes on from where it stopped. */
 export async function send(settings: Settings, name: string): Promise<void> {
   if (!sends(settings)) throw new Error('Wysyłanie kopii jest wyłączone.');
   try {
     const place = placeOf(settings);
     const folder = await folderOf(settings);
-    await place.put(`${folder}/${name}${ENDING}`, seal(contentOf(name), passwordOf(settings)));
+    const target = `${folder}/${name}${ENDING}`;
+    const there = await remoteCopies(settings).catch(() => []);
+    // Without the copy it is based on, a copy of changes could never be opened out there.
+    const base = baseOf(name);
+    if (base && !there.some((copy) => copy.name === `${base}${ENDING}`)) await send(settings, base);
+    const { size, mtimeMs } = statSync(backupFile(name));
+    const mark = `${size}.${Math.round(mtimeMs)}`;
+    const where = `${settings.offsite}|${settings.offsite === 'sftp' ? `${address(settings)}|${settings.directory ?? ''}` : `${settings.endpoint}|${settings.bucket}`}|${folder}`;
+    const left = unfinished();
+    const known = left?.name === name && left.mark === mark && left.place === where ? left : null;
+    if (left && !known && left.place === where) await place.drop(`${folder}/${left.name}${ENDING}`, left);
+    const begin = known ? Buffer.from(known.begin, 'base64') : freshSeal();
+    const going: Going = {
+      known: known ?? undefined, lock: Number(settings.lock_days) > 0 ? new Date(Date.now() + Number(settings.lock_days) * 864e5) : undefined,
+      save: (kept) => setOption('backup_transfer', { ...kept, name, mark, begin: begin.toString('base64'), at: now(), place: where } satisfies Unfinished),
+    };
+    try { await place.put(target, seal(contentOf(name), passwordOf(settings), begin), going); } catch (error) {
+      if (!known) throw error;
+      // The place may have forgotten the parts, and then the file goes from the beginning.
+      await place.drop(target, known);
+      await setOption('backup_transfer', null);
+      const again = freshSeal();
+      await place.put(target, seal(contentOf(name), passwordOf(settings), again), { ...going, known: undefined, save: (kept) => setOption('backup_transfer', { ...kept, name, mark, begin: again.toString('base64'), at: now(), place: where } satisfies Unfinished) });
+    }
+    if (unfinished()) await setOption('backup_transfer', null);
     await remember({ sent: { name, at: now() } });
     // A key without the right to delete is a good idea, so a refusal here is not a failure.
     for (const old of spare(await remoteCopies(settings).catch(() => []), Number(settings.keep_offsite) || 30, settings)) await place.remove(`${folder}/${old.name}`).catch(() => undefined);
@@ -133,19 +169,40 @@ export async function send(settings: Settings, name: string): Promise<void> {
     throw error;
   }
 }
+/** Goes on with a transfer that broke off, for two days from its last part. Tells whether there was anything to do. */
+export async function finish(settings: Settings): Promise<boolean> {
+  const left = unfinished();
+  if (!left || !sends(settings)) return false;
+  // A part arrives every few minutes at worst, so a fresh one means that the transfer is still going.
+  if (Date.now() - Date.parse(left.at) < 20 * 6e4) return false;
+  if (Date.now() - Date.parse(left.at) > 2 * 864e5 || !listBackups().some((copy) => copy.name === left.name)) {
+    await placeOf(settings).drop(`${await folderOf(settings)}/${left.name}${ENDING}`, left);
+    await setOption('backup_transfer', null);
+    return false;
+  }
+  await send(settings, left.name);
+  return true;
+}
 
 /** Copies with the files, the newest first. */
 const whole = () => listBackups().filter(({ name }) => !isGuard(name));
+/** The whole copy new changes are counted from, or an empty string when it is time for the next one. */
+function baseFor(settings: Settings): string {
+  const last = whole().find(({ name }) => !baseOf(name));
+  return last && Date.now() - Date.parse(last.created) < (Number(settings.whole_days) || 7) * 864e5 ? last.name : '';
+}
 /**
  * Makes a copy, removes the oldest ones and sends the new one away when that is switched on.
  * A copy much smaller than usual means that something may be missing; one made by hand is taken as the new usual size.
  */
 export async function make(settings: Settings, byHand = false): Promise<string> {
-  const usual = state().made?.usual ?? whole()[0]?.size ?? 0;
-  const name = await createBackup();
+  const usual = state().made?.usual ?? whole().find((copy) => !baseOf(copy.name))?.size ?? 0;
+  const since = settings.changes && !byHand ? baseFor(settings) : '';
+  const name = await createBackup(undefined, since);
   const { size } = listBackups().find((copy) => copy.name === name)!;
-  const small = !byHand && usual > 200_000 && size < usual / 2;
-  await remember({ made: { name, size, at: now(), small, usual: small ? usual : size } });
+  // Only copies of the same kind can be compared.
+  const small = !byHand && !baseOf(name) && usual > 200_000 && size < usual / 2;
+  await remember({ made: { name, size, at: now(), small, usual: small || baseOf(name) ? usual : size } });
   for (const old of spare(listBackups(), Number(settings.keep) || 7, settings)) removeBackup(old.name);
   if (sends(settings)) await send(settings, name);
   return name;
@@ -160,7 +217,7 @@ export async function tryOut(settings: Settings): Promise<Checked | null> {
     const copy = remote ?? whole()[0];
     if (!copy) return null;
     name = copy.name;
-    const found = await (remote ? useCopy(settings, name, checkBackup) : checkBackup(backupStream(name)));
+    const found = await (remote ? useCopy(settings, name, checkBackup) : checkBackup(openHere(name)));
     await remember({ checked: { name, at: now(), found }, ...(found.missing ? {} : { good: name.replace(/\.enc$/, '') }) });
     return found;
   } catch (error) {

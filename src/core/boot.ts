@@ -1,6 +1,7 @@
 import { watchBulk } from './bulk.ts';
 import { watchImports } from './csv-import.ts';
 import { watchSources } from './sources.ts';
+import { watchOptions } from './option-log.ts';
 import { watchFacts } from './facts.ts';
 import { watchEvents } from './events.ts';
 import { watchHappenings } from './happenings.ts';
@@ -35,6 +36,7 @@ async function becomeCopy(archive: string): Promise<void> {
   await configure({ driver: 'sqlite', prefix: 'pr_' });
   await loadOptions();
   await restoreBackup(backupSource(archive), { url: process.env.SITE_URL ?? '' });
+  if (process.env.PRESSA_COPY_MASK === '1') await (await import('./mask.ts')).maskPeople();
 }
 
 /** Tasks of the site from `schedule.ts` in the root of the project. */
@@ -46,6 +48,7 @@ export async function prepare(): Promise<void> {
   await loadOptions();
   startSeo();
   watchContent();
+  watchOptions();
   watchParts();
   watchApprovals();
   watchSearch();

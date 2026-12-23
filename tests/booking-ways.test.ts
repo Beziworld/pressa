@@ -96,7 +96,7 @@ it('offers a freed place to the first who waits', async () => {
   const [first, second] = await bookingsWhere('id > 0 ORDER BY id');
   await send('change', { booking: markOf(first.id), do: 'cancel' });
   await settle();
-  expect([(await findBooking(second.id))!.status, sent.at(-1)!.subject]).toEqual(['held', 'Zwolniło się miejsce: Masaż']);
+  expect([(await findBooking(second.id))!.status, sent.map((message) => message.subject).includes('Zwolniło się miejsce: Masaż')]).toEqual(['held', true]);
   await send('change', { booking: markOf(second.id), do: 'accept' });
   expect((await findBooking(second.id))!.status).toBe('confirmed');
 });

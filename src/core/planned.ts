@@ -84,7 +84,7 @@ export async function applyPlans(): Promise<number> {
       if (user && post) {
         const say = (text: string, values?: Record<string, string>): string => t(text, values, user.language || mainLanguage());
         const url = siteUrl(`/admin/content/${post.type}/${post.id}`);
-        await sendMail({ to: user.email, subject: say('Zaplanowane zmiany nie weszły: {title}', { title: post.title }), html: `<p>${escapeHtml(say(reason))}</p><p>${escapeHtml(say('Zmiany czekają. Otwórz je, popraw i zapisz albo zaplanuj ponownie:'))} <a href="${url}">${url}</a></p>` }).catch((problem) => console.error('[planned]', problem));
+        await sendMail({ topic: 'content', to: user.email, subject: say('Zaplanowane zmiany nie weszły: {title}', { title: post.title }), html: `<p>${escapeHtml(say(reason))}</p><p>${escapeHtml(say('Zmiany czekają. Otwórz je, popraw i zapisz albo zaplanuj ponownie:'))} <a href="${url}">${url}</a></p>` }).catch((problem) => console.error('[planned]', problem));
       }
     }
   }

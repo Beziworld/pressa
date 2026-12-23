@@ -185,7 +185,8 @@ export interface Actions {
     ];
     'option.saved': [
         name: string,
-        value: unknown
+        value: unknown,
+        before?: unknown
     ];
     'plugin.activated': [
         slug: string
@@ -903,6 +904,8 @@ media.replaced
 backup
 
 backup:check <plik>
+
+backup:drill <plik> [--keep]
 
 clone <katalog-danych> [--url http://127.0.0.1:4322] [--driver sqlite|mysql|postgres] [--db-prefix test_]
 

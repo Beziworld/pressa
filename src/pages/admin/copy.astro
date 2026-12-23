@@ -1,0 +1,76 @@
+---
+import { randomBytes } from 'node:crypto';
+import FieldInput from '@/admin/FieldInput.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { tellProgress } from '@/admin/patient';
+import { changesOf, deploySettings, deployToLive, deployToTest, filesOf, newest, type Deploy, type Host } from '@/core/deploy';
+import { language, t } from '@/core/i18n';
+import { decrypt, encrypt, isTest, setOption } from '@/core/options';
+import { formatDate } from '@/core/posts';
+import { siteUrl } from '@/core/render';
+import { bringCopy, COPY_PATH, copyState, copyWeight, dropCopy, makeCopy } from '@/core/test-copy';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, '*')) return denied();
+const found: { changes?: Awaited<ReturnType<typeof changesOf>> } = {};
+const { response, notice, values } = await handle(Astro, {
+  make: async (input) => { if (isTest()) throw new Error('To już jest kopia testowa.'); await makeCopy(input.masked === '1', tellProgress); return { to: '/admin/copy', text: t('Kopia testowa działa. Zaloguj się w niej tak jak tutaj.') }; },
+  drop: async () => { await dropCopy(); return { text: t('Kopia testowa jest usunięta.') }; },
+  bring: async () => { await bringCopy(tellProgress); return { to: '/admin/copy', text: t('Zmiany z kopii są na stronie. Kopię sprzed tej operacji znajdziesz w Kopiach zapasowych.') }; },
+  repository: async (input) => {
+    const known = deploySettings();
+    const host = (['github', 'gitlab', 'gitea'].includes(input.host) ? input.host : 'github') as Host;
+    const next: Deploy = { ...known, host, url: String(input.url ?? '').trim(), branch: String(input.branch ?? '').trim() || 'main', token: input.token ? encrypt(String(input.token)) : known?.token ?? '', secret: known?.secret || encrypt(randomBytes(24).toString('hex')), on: input.on === '1', error: '' };
+    if (next.on) await newest(next);
+    await setOption('deploy', next);
+    if (next.on) await deployToTest().catch(() => undefined);
+    return { text: t('Zapisano.') };
+  },
+  fetch: async () => { const done = await deployToTest(true); return { text: done ? t('Zmiany są na kopii testowej.') : t('Najpierw utwórz kopię testową i włącz repozytorium.') }; },
+  compare: async () => { const deploy = deploySettings(); if (!deploy?.test) throw new Error('Najpierw utwórz kopię testową i włącz repozytorium.'); found.changes = await changesOf(await filesOf(deploy, deploy.test.sha)); },
+  live: async (input) => { const remarks = await deployToLive(String(input.sha ?? '')); return { to: '/admin/copy', text: [t('Zmiany z repozytorium są na stronie.'), ...remarks].join(' ') }; },
+});
+if (response && !found.changes) return response;
+const state = copyState();
+const weight = state ? copyWeight() : 0;
+const deploy = deploySettings();
+const secret = deploy ? decrypt(deploy.secret) : '';
+const when = (value: string) => formatDate(value, { dateStyle: 'medium', timeStyle: 'short' });
+---
+<Layout title={t('Kopia testowa')} notice={notice} intro={t('Druga, ukryta wersja strony, w której możesz wszystko sprawdzić, zanim zobaczą to goście.')}>
+  {isTest() ? <p class="notice info">{t('Ta instalacja służy do testów: jest ukryta przed wyszukiwarkami, a poczta wychodzi tylko do osób z kontem.')}</p> : <>
+  <section class="panel">
+    {state ? <>
+      <h2>{t('Kopia z {date}', { date: when(state.at) })}</h2>
+      <ul class="plain-list"><li><span>{t('Adres')}</span><a href={`${COPY_PATH}/`} target="_blank">{siteUrl(`${COPY_PATH}/`)}</a></li><li><span>{t('Dane klientów')}</span><span>{state.masked ? t('zamaskowane') : t('prawdziwe')}</span></li><li><span>{t('Miejsce na dysku')}</span><span>{(weight / 1048576).toLocaleString(language(), { maximumFractionDigits: 0 })} MB</span></li></ul>
+      <p class="muted">{t('Otworzą ją tylko osoby, które pracują na stronie. Po godzinie bez odwiedzin zasypia i budzi się przy następnych.')}</p>
+      <form method="post" class="inline form-foot"><a class="button primary" href={`${COPY_PATH}/admin`} target="_blank">{t('Otwórz panel kopii')}</a><button name="_action" value="bring" data-busy data-confirm-text={t('Przenieść treści, wygląd i ustawienia z kopii na stronę? Zamówienia, zgłoszenia, komentarze i konta zostaną takie, jakie są teraz na stronie. Treści napisane na stronie po utworzeniu kopii znikną.')}>{t('Przenieś zmiany na stronę')}</button><button class="plain danger" name="_action" value="drop" data-confirm-text={t('Usunąć kopię testową razem ze zmianami, których nie przeniesiono?')}>{t('Usuń kopię')}</button></form>
+    </> : <form method="post">
+      <h2>{t('Utwórz kopię')}</h2>
+      <p>{t('Skopiujemy treści, pliki i ustawienia. Kopia nie pisze do klientów i nie widzą jej wyszukiwarki.')}</p>
+      <FieldInput field={{ name: 'masked', label: t('Zamaskuj dane klientów'), type: 'toggle', help: t('Nazwiska, adresy, telefony i wiadomości zastąpimy zmyślonymi. Włącz, gdy na kopii pracuje ktoś z zewnątrz.') }} value={values ? values.masked === '1' : true} name="masked" depth={0} />
+      <p class="muted">{t('Kopia potrzebuje tyle miejsca, ile pliki strony, i około 200 MB pamięci, dopóki jest otwarta.')}</p>
+      <div class="form-foot"><button class="primary" name="_action" value="make" data-busy>{t('Utwórz kopię testową')}</button></div>
+    </form>}
+  </section>
+  <section class="panel"><h2>{t('Zmiany z repozytorium Git')}</h2>
+    <p class="muted">{t('Trzymasz ustawienia w repozytorium? Zmiana trafi najpierw na kopię testową, a po Twojej zgodzie na stronę. Czytamy pliki config/*.json i packages/*.pressa.')}</p>
+    {deploy?.error && <p class="notice error">{deploy.error}</p>}
+    {deploy?.test && <div class="planned"><b>{t('Na kopii: {message}', { message: deploy.test.message || deploy.test.sha.slice(0, 8) })}</b><p><small>{deploy.test.sha.slice(0, 10)}, {when(deploy.test.at)}</small>{deploy.test.remarks.map((text) => <><br />{text}</>)}</p>
+      {found.changes && <div class="table-wrap"><table class="list"><thead><tr><th>{t('Co')}</th><th>{t('Przed')}</th><th>{t('Po')}</th></tr></thead><tbody>{found.changes.slice(0, 200).map((item) => <tr><td>{item.file}<br /><small>{item.path}</small></td><td class="value"><del>{item.before}</del></td><td class="value"><ins>{item.after}</ins></td></tr>)}</tbody></table>{!found.changes.length && <p>{t('Strona ma już te ustawienia.')}</p>}</div>}
+      {deploy.live?.sha === deploy.test.sha ? <p>{t('Ta zmiana jest już na stronie od {date}.', { date: when(deploy.live.at) })}</p> : <form method="post" class="inline"><input type="hidden" name="sha" value={deploy.test.sha} /><button name="_action" value="compare" data-busy>{t('Co się zmieni na stronie')}</button><button class="primary" name="_action" value="live" data-busy data-confirm-text={t('Wprowadzić tę zmianę na stronie?')}>{t('Zatwierdź na stronę')}</button></form>}</div>}
+    <form method="post"><div class="fields rows">
+      <FieldInput field={{ name: 'on', label: t('Pobieraj zmiany'), type: 'toggle' }} value={values ? values.on === '1' : deploy?.on} name="on" depth={0} />
+      <FieldInput field={{ name: 'host', label: t('Serwis'), type: 'select', required: true, options: { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea, Forgejo' } }} value={values?.host ?? deploy?.host ?? 'github'} name="host" depth={0} />
+      <FieldInput field={{ name: 'url', label: t('Adres repozytorium'), type: 'url', placeholder: 'https://github.com/firma/strona' }} value={values?.url ?? deploy?.url} name="url" depth={0} />
+      <FieldInput field={{ name: 'branch', label: t('Gałąź'), type: 'text', placeholder: 'main' }} value={values?.branch ?? deploy?.branch} name="branch" depth={0} />
+      <div><label class="label" for="token">{t('Token do odczytu')}</label><div><input id="token" type="password" name="token" autocomplete="new-password" placeholder={deploy?.token ? t('zapisany, wpisz nowy, aby zmienić') : ''} /><small>{t('Potrzebny tylko do repozytorium prywatnego. Wystarczy prawo odczytu.')}</small></div></div>
+    </div><div class="form-foot"><button class="primary" name="_action" value="repository" data-busy>{t('Zapisz')}</button>{deploy?.on && state && <button name="_action" value="fetch" data-busy>{t('Pobierz teraz')}</button>}</div></form>
+    {deploy && <details><summary>{t('Od razu po zmianie, bez czekania')}</summary><p>{t('Sprawdzamy repozytorium co godzinę. Aby zmiany przychodziły od razu, dodaj w nim webhook dla zdarzenia push:')}</p><ul class="plain-list"><li><span>{t('Adres')}</span><code>{siteUrl('/pressa/deploy')}</code></li><li><span>{t('Sekret')}</span><code>{secret}</code></li><li><span>{t('Rodzaj treści')}</span><code>application/json</code></li></ul></details>}
+  </section></>}
+</Layout>
+<style>
+  .value { max-width: 320px; overflow-wrap: anywhere; }
+</style>

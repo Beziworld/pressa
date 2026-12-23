@@ -1,0 +1,31 @@
+---
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { t } from '@/core/i18n';
+import { optionLabels } from '@/admin/option-names';
+import { optionChanges, undoOption } from '@/core/option-log';
+import { formatDate } from '@/core/posts';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, '*')) return denied();
+const { searchParams } = Astro.url;
+const labels = optionLabels(user);
+const { response, notice } = await handle(Astro, { undo: async (input) => { const name = await undoOption(Number(input.id)); return { text: t('Zmiana cofnięta: {name}.', { name: labels.name(name) }) }; } });
+if (response) return response;
+const name = (searchParams.get('name') ?? '').slice(0, 190);
+const page = Math.max(1, Number(searchParams.get('page')) || 1);
+const list = await optionChanges({ name, page, size: 41 });
+const link = (to: number) => `?${new URLSearchParams({ ...(name ? { name } : {}), page: String(to) })}`;
+---
+<Layout title={t('Historia ustawień')} notice={notice} intro={t('Zmiany z ostatniego roku. Haseł i kluczy nie pokazujemy.')}>
+  {name && <p>{t('Tylko: {name}', { name: labels.name(name) })}. <a href="?">{t('Pokaż wszystkie')}</a></p>}
+  {list.length ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Ustawienie')}</th><th>{t('Przed')}</th><th>{t('Po')}</th><th>{t('Kto i kiedy')}</th><th><span class="sr-only">{t('Cofnij')}</span></th></tr></thead><tbody>
+    {list.slice(0, 40).map((item) => <tr><td><a href={`?name=${encodeURIComponent(item.name)}`}>{labels.name(item.name)}</a>{item.parts.map((part) => part.path && <><br /><small>{labels.part(item.name, part.path)}</small></>)}</td><td class="value">{item.parts.slice(0, 12).map((part) => <div><del>{part.before}</del></div>)}</td><td class="value">{item.parts.slice(0, 12).map((part) => <div><ins>{part.after}</ins></div>)}</td><td>{item.author || t('Pressa')}<br /><small>{formatDate(item.at, { dateStyle: 'medium', timeStyle: 'short' })}</small></td><td><form method="post"><input type="hidden" name="id" value={item.id} /><button name="_action" value="undo" data-confirm-text={t('Cofnąć tę zmianę?')}>{t('Cofnij')}</button></form></td></tr>)}
+  </tbody></table></div> : <Empty icon="clock" text={t('Nikt jeszcze nie zmieniał ustawień.')} />}
+  {(page > 1 || list.length > 40) && <nav class="inline" aria-label={t('Strony listy')}>{page > 1 && <a class="button" href={link(page - 1)}>{t('Nowsze')}</a>}{list.length > 40 && <a class="button" href={link(page + 1)}>{t('Starsze')}</a>}</nav>}
+</Layout>
+<style>
+  .value { max-width: 320px; overflow-wrap: anywhere; }
+</style>

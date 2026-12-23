@@ -74,7 +74,7 @@ it('keeps an attachment out of reach and sends the message to the right person',
   expect(entry.CV.value).toBe('cv.pdf');
   expect(entry.Okna).toBeUndefined();
   expect(attached()).toEqual([entry.CV.file]);
-  await vi.waitFor(() => expect(sent[0].to).toBe('jobs@example.com'));
+  await vi.waitFor(() => expect(sent.map((message) => message.to)).toContain('jobs@example.com'));
   const url = new URL(`http://localhost:4321/pressa/forms/file?entry=1&name=${entry.CV.file}`);
   const get = (user: User | null) => pluginRoute('forms/file')!({ request: new Request(url), url, user, address: '', sure: true });
   expect((await get(null)).status).toBe(403);

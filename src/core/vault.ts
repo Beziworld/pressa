@@ -38,9 +38,11 @@ export async function* chunks(source: AsyncIterable<Buffer>, size: number): Asyn
   if (length) yield Buffer.concat(waiting);
 }
 
-export async function* seal(source: AsyncIterable<Buffer>, password: string): AsyncGenerator<Buffer> {
+/** Random beginning of a sealed file. Kept only to seal the very same content once more, after a transfer that broke off. */
+export const freshSeal = (): Buffer => randomBytes(16 + 7);
+export async function* seal(source: AsyncIterable<Buffer>, password: string, begin = freshSeal()): AsyncGenerator<Buffer> {
   if (password.length < SHORTEST_PASSWORD) throw new Error('Hasło do kopii musi mieć co najmniej 12 znaków.');
-  const [salt, start] = [randomBytes(16), randomBytes(7)];
+  const [salt, start] = [begin.subarray(0, 16), begin.subarray(16, 23)];
   const key = await keyOf(password, salt);
   yield Buffer.concat([MARK, salt, start]);
   const close = (data: Buffer, number: number, last: boolean): Buffer => { const cipher = createCipheriv('aes-256-gcm', key, nonce(start, number, last)); return Buffer.concat([cipher.update(data), cipher.final(), cipher.getAuthTag()]); };

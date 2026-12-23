@@ -51,7 +51,7 @@ async function tellNote(post: Post, person: User, { id, author, content, quote, 
   const answer = siteUrl(`/pressa/reply/${id}-${person.id}-${markOf(id, person.id)}`);
   const box = await applyFilters('mail.answers', '');
   await sendMail({
-    to: person.email, subject: task ? say('Zadanie dla Ciebie: {title}', { title: post.title }) : say('Uwaga do treści: {title}', { title: post.title }), ...(box ? { replyTo: box } : {}),
+    topic: 'content', to: person.email, subject: task ? say('Zadanie dla Ciebie: {title}', { title: post.title }) : say('Uwaga do treści: {title}', { title: post.title }), ...(box ? { replyTo: box } : {}),
     headers: { 'Message-ID': `<note-${id}-${person.id}-${markOf(id, person.id)}-${randomBytes(6).toString('hex')}@${new URL(siteUrl('/')).hostname}>` },
     html: `<p>${escapeHtml(say('{author} pisze:', { author }))}</p>${quote ? `<blockquote>${escapeHtml(quote.slice(0, 500))}</blockquote>` : ''}<p>${escapeHtml(content).replace(/\n/g, '<br>')}</p><p><a href="${answer}">${escapeHtml(say('Odpowiedz'))}</a> &nbsp; <a href="${url}">${escapeHtml(say('Otwórz dokument'))}</a></p>${box ? `<p><small>${escapeHtml(say('Możesz też po prostu odpisać na tę wiadomość.'))}</small></p>` : ''}`,
   }).catch((error) => console.error('[mail]', error.message));

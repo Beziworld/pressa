@@ -89,7 +89,7 @@ describe('backup', () => {
     const archive = await readBackup(name);
     removeBackup(name);
     const { gunzipSync } = await import('node:zlib');
-    expect(JSON.parse([...tarEntries(gunzipSync(archive))][0].data.toString()).tables).not.toHaveProperty('sessions');
+    expect(JSON.parse([...tarEntries(gunzipSync(archive))].find((entry) => entry.name === 'database.json')!.data.toString()).tables).not.toHaveProperty('sessions');
     await run('DELETE FROM {posts}');
     await setOption('site_title', 'Changed');
     await restoreBackup(archive);
@@ -100,7 +100,7 @@ describe('backup', () => {
     const { id } = await savePost({ type: 'page', status: 'publish', title: 'Aged', author_id: admin.id }, undefined, admin.id);
     const name = await createBackup();
     const { gunzipSync, gzipSync } = await import('node:zlib');
-    const data = JSON.parse([...tarEntries(gunzipSync(await readBackup(name)))][0].data.toString());
+    const data = JSON.parse([...tarEntries(gunzipSync(await readBackup(name)))].find((entry) => entry.name === 'database.json')!.data.toString());
     removeBackup(name);
     for (const table of ['redirects', 'not_found', 'links', 'mail_log', 'media_folders', 'editorial_notes', 'vitals', 'ai_usage']) delete data.tables[table];
     for (const row of data.tables.posts) { delete row.uuid; row.published_at = null; }

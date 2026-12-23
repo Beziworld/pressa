@@ -168,6 +168,13 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A backup with data of several plugins is restored on SQLite without errors.
 - Ready solutions for fourteen kinds of sites: restaurant with takeaway orders, estate agency, practice, school, public office, parish, hotel, workshop, law firm, sports club, jobs, company directory with paid highlights, photographer with client galleries, and artist. The wizard switches on what is needed and adds examples.
 - Forms can be confidential: the content stays in the panel and never goes by e-mail. Every message shows the page it was sent from.
+- Test copy from the panel: made, opened and brought to the site without a terminal. Personal data of customers can be hidden in it, and orders, forms and comments that came in on the live site in the meantime stay.
+- Changes from a git repository go to the test copy first and, after your approval, to the site.
+- History of settings: who changed what, with a way back for each change.
+- Backups: only changed files between whole copies, a broken transfer goes on from where it stopped, copies nobody can delete for a chosen time (Object Lock), and a single setting can be brought back. `npm run pressa backup:drill` practises a failure and measures it.
+- One place for all messages to the team, under the bell. Each person chooses what comes by e-mail: at once, once a day or not at all.
+- Editor: spelling and style hints in Polish, English and German, dictation, reading aloud and shortcuts you can change.
+- Written rules for plugins that hold in every 1.x version.
 
 ### Polski
 
@@ -333,6 +340,13 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Kopia zapasowa z danymi kilku wtyczek przywraca się na SQLite bez błędów.
 - Gotowe rozwiązania dla czternastu rodzajów witryn: restauracja z zamówieniami na wynos, biuro nieruchomości, gabinet, szkoła, urząd, parafia, hotel, warsztat, kancelaria, klub sportowy, oferty pracy, katalog firm z płatnym wyróżnieniem, fotograf z galeriami dla klientów i twórca. Kreator włącza, co trzeba, i dodaje przykłady.
 - Formularz może być poufny: treść zostaje w panelu i nie wychodzi e-mailem. Każde zgłoszenie pokazuje stronę, z której przyszło.
+- Kopia testowa z panelu: tworzysz ją, otwierasz i przenosisz na stronę bez terminala. Dane klientów można w niej zamaskować, a zamówienia, zgłoszenia i komentarze, które w tym czasie przyszły na stronę, zostają.
+- Zmiany z repozytorium Git trafiają najpierw na kopię testową, a po Twojej zgodzie na stronę.
+- Historia ustawień: kto i co zmienił, z cofnięciem każdej zmiany.
+- Kopie zapasowe: między pełnymi tylko zmienione pliki, przerwana wysyłka rusza od miejsca, w którym stanęła, kopie, których przez wybrany czas nikt nie usunie (Object Lock), i przywracanie jednego ustawienia. `npm run pressa backup:drill` ćwiczy awarię i mierzy czas.
+- Jedno miejsce na wszystkie wiadomości do zespołu, pod dzwonkiem. Każdy wybiera, co przychodzi e-mailem: od razu, raz dziennie albo wcale.
+- Edytor: podpowiedzi pisowni i stylu po polsku, angielsku i niemiecku, dyktowanie, czytanie na głos i skróty, które możesz zmienić.
+- Spisane zasady dla wtyczek, które obowiązują w każdej wersji 1.x.
 
 ### Deutsch
 
@@ -498,6 +512,13 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Eine Sicherung mit Daten mehrerer Plugins wird unter SQLite fehlerfrei wiederhergestellt.
 - Fertige Lösungen für vierzehn Arten von Websites: Restaurant mit Bestellungen zum Mitnehmen, Immobilienbüro, Praxis, Schule, Behörde, Pfarrei, Hotel, Werkstatt, Kanzlei, Sportverein, Stellenangebote, Firmenverzeichnis mit bezahlter Hervorhebung, Fotograf mit Kundengalerien und Künstler. Der Assistent schaltet das Nötige ein und fügt Beispiele hinzu.
 - Formulare können vertraulich sein: Der Inhalt bleibt im Adminbereich und geht nie per E-Mail hinaus. Jede Nachricht zeigt die Seite, von der sie kam.
+- Testkopie aus dem Panel: ohne Terminal erstellt, geöffnet und auf die Website übernommen. Kundendaten lassen sich darin verbergen, und Bestellungen, Formulare und Kommentare, die inzwischen eingegangen sind, bleiben erhalten.
+- Änderungen aus einem Git-Repository kommen zuerst auf die Testkopie und nach Ihrer Freigabe auf die Website.
+- Verlauf der Einstellungen: wer was geändert hat, und jede Änderung lässt sich zurücknehmen.
+- Backups: zwischen vollständigen Kopien nur geänderte Dateien, eine abgebrochene Übertragung geht dort weiter, wo sie stehen blieb, Kopien, die eine gewählte Zeit lang niemand löschen kann (Object Lock), und das Zurückholen einer einzelnen Einstellung. `npm run pressa backup:drill` übt den Ausfall und misst die Zeit.
+- Ein Ort für alle Nachrichten an das Team, unter der Glocke. Jede Person wählt, was per E-Mail kommt: sofort, einmal am Tag oder gar nicht.
+- Editor: Hinweise zu Rechtschreibung und Stil auf Polnisch, Englisch und Deutsch, Diktieren, Vorlesen und änderbare Tastenkürzel.
+- Schriftliche Regeln für Plugins, die in jeder Version 1.x gelten.
 
 ## 0.7.0 (2026-12-22)
 

@@ -72,3 +72,10 @@ it('restores an ordinary copy as it is', async () => {
   expect(await all('SELECT id FROM {shop_orders}')).toEqual([]);
   removeBackup(name);
 });
+
+it('every table is known either as content of a test copy or as data born on the live site', async () => {
+  const { schema, TABLES } = await import('../src/core/schema.ts');
+  const { FROM_TEST, isKept } = await import('../src/core/keep.ts');
+  expect(TABLES.filter((table) => isKept(table) === FROM_TEST.includes(table))).toEqual([]);
+  expect(schema('sqlite').flat().length).toBeGreaterThan(100);
+});

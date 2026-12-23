@@ -39,7 +39,7 @@ async function put(post: Post, user: number, role: DocRole, state: 'given' | 'as
 }
 export const docUrl = (post: Pick<Post, 'type' | 'id'>): string => siteUrl(`/admin/content/${post.type}/${post.id}`);
 async function tell(person: User, subject: string, lines: string[], url: string): Promise<void> {
-  await sendMail({ to: person.email, subject, html: `${lines.filter(Boolean).map((line) => `<p>${escapeHtml(line)}</p>`).join('')}<p><a href="${escapeHtml(url)}">${escapeHtml(url)}</a></p>` }).catch((error) => console.error('[mail]', error.message));
+  await sendMail({ topic: 'content', to: person.email, subject, html: `${lines.filter(Boolean).map((line) => `<p>${escapeHtml(line)}</p>`).join('')}<p><a href="${escapeHtml(url)}">${escapeHtml(url)}</a></p>` }).catch((error) => console.error('[mail]', error.message));
 }
 const voice = (person: User) => (source: string, values: Record<string, string> = {}): string => t(source, values, person.language || mainLanguage());
 /** Gives a person access, or changes it. Whoever gives it must be able to edit the entry. */

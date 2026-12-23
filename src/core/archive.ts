@@ -9,7 +9,7 @@ import { dialect, all, bind, dataDir, insert, moveOldData, now, run, syncIds, tr
 import { t } from './i18n.ts';
 import { isActive, pluginSettings } from './plugins.ts';
 import { isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
-import { isFromTest, withLive, type Tables } from './keep.ts';
+import { isFromTest, isKept, withLive, type Tables } from './keep.ts';
 import { dumpTables, fillTables, makeTables, tablesIn } from './own-tables.ts';
 import { PORTABLE, schema, TABLES } from './schema.ts';
 import { isSealed, once, Reader, unsealStream } from './vault.ts';
@@ -84,10 +84,45 @@ async function* entriesOf(source: Source): AsyncGenerator<Entry> {
 export interface Stored { format: number; created?: string; tables: Record<string, Record<string, unknown>[]> }
 const gather = async (entry: Entry): Promise<Buffer> => { const parts: Buffer[] = []; for await (const part of entry.read()) parts.push(part); return Buffer.concat(parts); };
 /** Reads the data of an archive and hands the other files over. Returns only when the whole archive proved to be sound. */
+/** What an archive of changes needs: the earlier copy and the files that have to be taken from it. */
+interface Base { base: string; absent: string[] }
+export type OpenBase = <T>(name: string, use: (archive: Source) => Promise<T>) => Promise<T>;
+const openHere: OpenBase = (name, use) => { let file = ''; try { file = backupFile(name); } catch { throw new Error(t('Ta kopia zawiera tylko zmiany. Potrzebna jest do niej kopia {name}.', { name })); } return use(createReadStream(file) as AsyncIterable<Buffer>); };
+/** Name of the whole copy an archive of changes is based on, or an empty string. The name says it, so nothing has to be opened. */
+export const baseOf = (name: string): string => { const [, moment] = /-since-([\d-]+)\.tar\.gz(?:\.enc)?$/.exec(name) ?? []; return moment ? `pressa-${moment}.tar.gz` : ''; };
+/** An archive of changes put together with the files of the copy it is based on. Any other archive passes unchanged. */
+export async function* completed(source: Source, openBase: OpenBase = openHere): AsyncGenerator<Buffer> {
+  const pack = createGzip({ level: 0 });
+  const flow = pipeline(Readable.from(plain()), pack).catch((error) => { pack.destroy(error); });
+  try { yield* pack as AsyncIterable<Buffer>; await flow; } finally { pack.destroy(); }
+  async function* plain(): AsyncGenerator<Buffer> {
+    let wanted: Base | null = null;
+    for await (const entry of entriesOf(source)) if (entry.name === 'base.json') wanted = JSON.parse((await gather(entry)).toString()) as Base; else yield* packed(entry);
+    if (wanted) yield* fromBase(wanted);
+    yield Buffer.alloc(1024);
+  }
+  async function* packed(entry: Entry): AsyncGenerator<Buffer> { yield header(entry.name, entry.size); yield* entry.read(); yield padding(entry.size); }
+  async function* fromBase({ base, absent }: Base): AsyncGenerator<Buffer> {
+    if (!absent.length) return;
+    if (!NAME.test(base) || baseOf(base)) throw new Error('Archiwum jest uszkodzone.');
+    const left = new Set(absent);
+    // The place that holds the copy lends it only for the time of a call, so the call lasts until the last file is read.
+    const [lent, over] = [Promise.withResolvers<Source>(), Promise.withResolvers<void>()];
+    const loan = openBase(base, async (archive) => { lent.resolve(archive); await over.promise; }).catch((error) => { lent.reject(error); throw error; });
+    loan.catch(() => undefined);
+    try { for await (const entry of entriesOf(await lent.promise)) if (left.delete(entry.name)) yield* packed(entry); } finally { over.resolve(); await loan.catch(() => undefined); }
+    if (left.size) throw new Error('W kopii podstawowej brakuje plików tej kopii.');
+  }
+}
+/** Files of a copy with their sizes and times, written at its beginning, or null for a copy that does not say. */
+async function filesOfCopy(name: string): Promise<Map<string, string> | null> {
+  for await (const entry of entriesOf(backupStream(name))) return entry.name === 'files.json' ? new Map(Object.entries(JSON.parse((await gather(entry)).toString()) as Record<string, string>)) : null;
+  return null;
+}
 export async function readArchive(source: Source, file: (entry: Entry, data: Stored | null) => Promise<void> | void): Promise<Stored> {
   let data: Stored | null = null;
   try {
-    for await (const entry of entriesOf(source)) if (entry.name === 'database.json') data = JSON.parse((await gather(entry)).toString()) as Stored; else await file(entry, data);
+    for await (const entry of entriesOf(source)) if (entry.name === 'database.json') data = JSON.parse((await gather(entry)).toString()) as Stored; else if (entry.name === 'base.json') throw Object.assign(new Error('Ta kopia zawiera tylko zmiany i nie da się jej odczytać bez kopii podstawowej.'), { code: 'BASE' }); else if (entry.name !== 'files.json') await file(entry, data);
   } catch (error) {
     // Errors of the format speak the language of zlib; those of the storage and the password say what happened.
     if (error instanceof SyntaxError || /^(Z_|ERR_STREAM|ERR_BUFFER)/.test(String((error as { code?: string }).code ?? ''))) throw new Error('Archiwum jest uszkodzone.');
@@ -138,8 +173,12 @@ export async function guard(lost: string[] = []): Promise<void> {
   }
   for (const old of listBackups().filter(({ name }) => isGuard(name)).slice(KEEP_GUARDS)) rmSync(path.join(dataDir('backups'), old.name), { force: true });
 }
-/** Writes the whole database and the uploads into one archive and returns its file name. */
-export async function createBackup(before?: string[]): Promise<string> {
+/**
+ * Writes the whole database and the uploads into one archive and returns its file name. `since`
+ * names an earlier whole copy: files that have not changed from that time are then left out, and
+ * the archive needs that copy to be restored.
+ */
+export async function createBackup(before?: string[], since = ''): Promise<string> {
   // Taken before the data, because a copy compares later changes with this moment.
   const created = now();
   const tables = await transaction(async () => {
@@ -149,11 +188,20 @@ export async function createBackup(before?: string[]): Promise<string> {
   });
   const content = Buffer.from(JSON.stringify({ format: FORMAT, created, tables }));
   const uploads = dataDir('uploads');
+  const list = before?.filter((file) => existsSync(path.join(uploads, file))) ?? files(uploads);
+  const marks = new Map<string, string>();
+  if (!before) for (const file of list) { const info = await stat(path.join(uploads, file)).catch(() => null); if (info) marks.set(`uploads/${file}`, `${info.size}.${Math.round(info.mtimeMs)}`); }
+  const known = since && !before ? await filesOfCopy(since) : null;
+  const absent = known ? [...marks].filter(([file, mark]) => known.get(file) === mark).map(([file]) => file) : [];
+  const left = new Set(absent);
+  function* small(name: string, value: unknown): Generator<Buffer> { const data = Buffer.from(JSON.stringify(value)); yield header(name, data.length); yield data; yield padding(data.length); }
   async function* parts(): AsyncGenerator<Buffer> {
+    if (known) yield* small('base.json', { base: since, absent } satisfies Base);
+    else if (!before) yield* small('files.json', Object.fromEntries(marks));
     yield header('database.json', content.length);
     yield content;
     yield padding(content.length);
-    for (const name of before?.filter((file) => existsSync(path.join(uploads, file))) ?? files(uploads)) {
+    for (const name of list.filter((file) => !left.has(`uploads/${file}`))) {
       const file = path.join(uploads, name);
       const { size } = await stat(file);
       yield header(`uploads/${name}`, size);
@@ -167,7 +215,7 @@ export async function createBackup(before?: string[]): Promise<string> {
   let name = '';
   const turns = readdirSync(dataDir('backups')).filter((file) => file.startsWith(`pressa-${moment}`)).map((file) => Number(/^-(\d+)/.exec(file.slice(7 + moment.length))?.[1] ?? 1));
   for (let turn = Math.max(0, ...turns) + 1; !name; turn++) {
-    const free = `pressa-${moment}${turn > 1 ? `-${turn}` : ''}${before ? '-before' : ''}.tar.gz`;
+    const free = `pressa-${moment}${turn > 1 ? `-${turn}` : ''}${before ? '-before' : known ? `-since-${since.slice(7, -7)}` : ''}.tar.gz`;
     try { closeSync(openSync(path.join(dataDir('backups'), `${free}.part`), 'wx', 0o600)); name = free; } catch (error) { if ((error as { code?: string }).code !== 'EEXIST' || turn > 999) throw error; }
   }
   const target = path.join(dataDir('backups'), name);
@@ -234,14 +282,15 @@ async function restoreData(data: Stored, copy?: { url: string }): Promise<void> 
   const restore = (): Promise<void> => transaction(async () => {
     let tables = data.tables as Tables;
     // Orders, accounts and other things that came in on the live site are never replaced by those of a test copy.
-    if (!place && isFromTest(tables)) {
+    const merged = !place && isFromTest(tables);
+    if (merged) {
       const live: Tables = {};
-      for (const table of TABLES) if (!PRIVATE.includes(table)) live[table] = await all(`SELECT * FROM {${table}}`);
-      tables = withLive(tables, live, await dialect());
+      for (const table of TABLES) if (!PRIVATE.includes(table) || isKept(table)) live[table] = await all(`SELECT * FROM {${table}}`);
+      tables = { ...withLive(tables, live, await dialect()), ...(await dumpTables()) };
     }
     for (const table of [...TABLES].reverse()) await run(`DELETE FROM {${table}}`);
     for (const table of TABLES) {
-      if (PRIVATE.includes(table)) continue;
+      if (PRIVATE.includes(table) && !(merged && isKept(table))) continue;
       const rows = tables[table] ?? [];
       // Rows may point at others of the same table, so the links are set once all of them exist.
       for (const row of rows) {
@@ -250,7 +299,7 @@ async function restoreData(data: Stored, copy?: { url: string }): Promise<void> 
       }
       for (const row of rows) if (row.parent_id) await run(`UPDATE {${table}} SET parent_id = ? WHERE id = ?`, bind(row.parent_id), bind(row.id));
     }
-    await fillTables(own, data.tables);
+    await fillTables(own, tables);
     await syncIds([...TABLES, ...Object.keys(own)]);
     // An older version kept these as data of its plugins.
     await moveOldData([...(data.tables.media_folders ? [] : ['mailLog' as const]), ...(data.tables.redirects ? [] : ['seo' as const])]);

@@ -1,4 +1,5 @@
 import { comeBack, noteCost as noteCost_, noteKnown, noteRequest, sendWay, stopFor, stopPage, wakeShield, type Stop } from '@/core/shield';
+import { COPY_PATH, copyState, isLetIn, visitCopy } from '@/core/test-copy';
 import { waitPage } from '@/admin/patient';
 import { leaveNotice } from '@/admin/page';
 import { GUEST_COOKIE, guestUser, isGuestPass, isOpenToGuest } from '@/core/guest';
@@ -40,7 +41,7 @@ import { PHONE_COOKIE, readPhoneLook } from '@/core/look-phone';
 import { isRequired } from '@/core/two-factor';
 import { can, sessionUser } from '@/core/users';
 
-const SIGNED = ['/pressa/schedule', '/pressa/config', '/pressa/hub', '/pressa/move', '/pressa/hello'];
+const SIGNED = ['/pressa/schedule', '/pressa/config', '/pressa/hub', '/pressa/move', '/pressa/hello', '/pressa/copy', '/pressa/deploy'];
 const OPEN = ['/admin/guest', '/admin/sw.js', '/admin/login', '/admin/passkey', '/admin/reset', '/admin/register', '/admin/install'];
 
 /** Accepts state-changing requests only from pages of this site. */
@@ -81,6 +82,8 @@ const handle: MiddlewareHandler = async (context, next) => {
   let { url } = context;
   if (url.pathname.startsWith('/_')) return next();
   let path = url.pathname.replace(/\/+$/, '') || '/';
+  // A copy for tests answers only the site it belongs to.
+  if (!isLetIn(request)) return new Response(null, { status: 403 });
   if (path === '/pressa/health') return health();
   if (path === '/admin/wait') return waitPage(context, (notice) => leaveNotice(context, notice));
   watchLeaving();
@@ -99,6 +102,11 @@ const handle: MiddlewareHandler = async (context, next) => {
   const begun = performance.now();
   await wakeShield();
   const stop = stopFor(locals.address);
+  if (path === COPY_PATH || path.startsWith(`${COPY_PATH}/`)) {
+    const user = await sessionUser(cookies.get('pressa_session')?.value);
+    if (!user) return context.redirect(`/admin/login?next=${encodeURIComponent(url.pathname + url.search)}`, 302);
+    return isWriter(user) && copyState() ? visitCopy(request, url) : errorResponse(404, { request });
+  }
   if (path === '/pressa/unblock') return unblock(context, stop);
   if (stop && !(await isStaff(cookies.get('pressa_session')?.value))) return stopPage(request, stop, locals.address, false);
   const shieldTime = performance.now() - begun;
@@ -273,7 +281,7 @@ function secure(response: Response, personal: boolean, site = !personal): Respon
   headers.set('X-Content-Type-Options', 'nosniff');
   if (!headers.has('Referrer-Policy')) headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set('X-Frame-Options', 'SAMEORIGIN');
-  headers.set('Permissions-Policy', `camera=(${personal ? 'self' : ''}), microphone=(), geolocation=()`);
+  headers.set('Permissions-Policy', `camera=(${personal ? 'self' : ''}), microphone=(${personal ? 'self' : ''}), geolocation=()`);
   if (!headers.has('Content-Security-Policy')) headers.set('Content-Security-Policy', `${POLICY}${personal ? "; form-action 'self'" : ''}${site ? scriptPolicy() : ''}`);
   if (siteUrl().startsWith('https:')) headers.set('Strict-Transport-Security', 'max-age=31536000');
   if (personal && !headers.has('Cache-Control')) headers.set('Cache-Control', 'private, no-store');
