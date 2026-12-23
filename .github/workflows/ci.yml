@@ -23,6 +23,16 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+      - name: Make, test and pack a plugin with the kit alone
+        run: |
+          npm run kit
+          node release/kit/cli.js new "$RUNNER_TEMP/my-plugin"
+          cd "$RUNNER_TEMP/my-plugin"
+          npm pkg set devDependencies.pressa-kit="file:$GITHUB_WORKSPACE/release/pressa-kit.tgz"
+          npm install
+          npm test
+          npm run check
+          npm run pack
   postgres:
     runs-on: ubuntu-latest
     services:

@@ -48,6 +48,12 @@ Nobody makes tags by hand. `scripts/release-plan.ts` decides after every push, a
 
 Before it builds, the workflow goes through the checkout on the test systems of payment operators (`npm run test:checkout`). PayU has a public test account. Stripe and Przelewy24 take part when the repository has the secrets `TEST_STRIPE_KEY`, `TEST_P24_MERCHANT`, `TEST_P24_CRC` and `TEST_P24_REPORTS`, with keys of test accounts only.
 
+## Kit, clients and catalogue
+
+A release also carries `pressa-kit.tgz` for authors of plugins, `pressa-client.tgz` for JavaScript and `pressa-client-php.zip`. `npm run reference` writes the reference and the types of the clients from the code, and a test fails when they are out of date.
+
+The catalogue of plugins lives in `catalog/`. The workflow checks submissions in every pull request. After the merge to `dev` it signs the list with the key of releases and puts it on the branch `catalog`, once the repository variable `CATALOG_OPEN` is `1`.
+
 ## Fixing a published version
 
 1. Start from the oldest supported line that has the fault, with a test that shows it.

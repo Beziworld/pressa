@@ -1,5 +1,7 @@
 # REST, GraphQL and MCP
 
+Every request and answer is listed in the [REST reference](reference-api.md), made from the code. Clients for JavaScript and PHP, events and live preview are in [Sites made with other programs](headless.md).
+
 All three use the same operations and the same permissions. Each can be switched off in **Settings → API**.
 
 ## Keys

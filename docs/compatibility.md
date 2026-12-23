@@ -9,6 +9,8 @@ A plugin, a theme or a connected program made for 1.0.0 works without changes in
 | Covered | What it means |
 | --- | --- |
 | Plugins and themes | the types listed in `tests/public-api.txt`: what a plugin and a theme declare, `api`, actions, filters, fields, blocks and widgets |
+| Plugins installed in the panel | everything in `definePlugin` and its `api`, the format of the package and the way of signing |
+| Events and clients | names of events, the pass of a preview, functions of the clients for JavaScript and PHP |
 | REST, GraphQL and MCP | addresses, names of fields, arguments and tools. New ones may appear, so ignore those you do not know |
 | Webhooks | names of events, headers and the way of signing |
 | Commands | names and options of `npm run pressa` |

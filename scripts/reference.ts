@@ -3,6 +3,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import { ROUTES, SHAPES, type Property } from '../src/core/api-description.ts';
 import { FIELD_LABELS } from '../src/core/fields.ts';
+import { ACTIONS, FILTERS } from '../src/core/package-hooks.ts';
 
 /**
  * Writes everything that repeats the code: the reference of the API and of plugins, the types of
@@ -158,6 +159,10 @@ ${list('src/box/api.ts', 'BoxPlugin', 'Kind')}
 \`register\` gets \`api\`:
 
 ${list('src/box/api.ts', 'BoxApi', 'Kind')}
+
+Actions it can hear: ${Object.keys(ACTIONS).map((name) => `\`${name}\``).join(', ')}, and those of other plugins named \`plugin:event\`.
+
+Filters it can take part in: ${Object.entries(FILTERS).map(([name, { scripts }]) => `\`${name}\`${scripts ? ' (with \`scripts\`)' : ''}`).join(', ')}.
 
 What such a plugin may ask for in \`needs\`:
 

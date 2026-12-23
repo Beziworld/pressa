@@ -9,7 +9,7 @@ export interface Marks { security: number; speed: number; accessibility: number;
 export interface CatalogEntry { slug: string; name: string; description: string; author: string; version: string; pressa: string; key: string; url: string; hash: string; needs: string[]; homepage?: string; updated: string; marks: Marks; languages?: string[] }
 export interface Catalog { format: 1; made: string; plugins: CatalogEntry[]; themes: { slug: string; name: string; description: string; author: string; homepage: string; screenshot?: string }[] }
 /** The public catalogue. Another one, such as that of an agency, can be named in the settings. */
-export const PUBLIC = 'https://raw.githubusercontent.com/Beziworld/pressa/master/catalog/index.json';
+export const PUBLIC = 'https://raw.githubusercontent.com/Beziworld/pressa/catalog/index.json';
 export const catalogUrl = (): string => String(option('catalog_url', '') || PUBLIC);
 const memory: { url: string; at: number; value: Catalog | null } = { url: '', at: 0, value: null };
 const load = async (url: string, limit: number): Promise<Buffer> => { const response = await fetch(url, { signal: AbortSignal.timeout(20_000) }); if (!response.ok) throw new Error(`HTTP ${response.status}`); const data = Buffer.from(await response.arrayBuffer()); if (data.length > limit) throw new Error('size'); return data; };

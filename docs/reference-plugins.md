@@ -55,6 +55,10 @@ How to begin is in [Plugins](plugins.md) and [Themes](themes.md). What stays the
 | `t` | `(text: string, values?: Record<string, unknown>) => string` | The text in the language of the page, from the files `lang/xx.json` of the plugin. |
 | `escape` | `(text: unknown) => string` |  |
 
+Actions it can hear: `post.saved`, `post.published`, `post.trashed`, `post.deleted`, `term.saved`, `term.deleted`, `comment.created`, `comment.status`, `comment.deleted`, `media.added`, `media.deleted`, `menu.saved`, `theme.switched`, `update.installed`, `user.created`, `user.deleted`, `plugin.activated`, `plugin.deactivated`, and those of other plugins named `plugin:event`.
+
+Filters it can take part in: `content`, `title`, `block.html`, `entry.card`, `list.before`, `excerpt`, `document.title`, `robots`, `sitemap`, `comment.status`, `report.rows`, `head` (with `scripts`), `body.start` (with `scripts`), `footer` (with `scripts`).
+
 What such a plugin may ask for in `needs`:
 
 | Name | Kind | About |
