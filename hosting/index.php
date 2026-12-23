@@ -361,9 +361,14 @@ function launch($config)
         'PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin', 'HOME' => $config['data'], 'NODE_ENV' => 'production', 'DATA_DIR' => $config['data'], 'TRUST_PROXY' => '1',
         'PRESSA_HOME' => HOME, 'PRESSA_SECRET' => $config['secret'], 'PRESSA_LISTEN' => $windows ? (string) $config['port'] : socket_file($config),
     ), $windows ? array('SystemRoot' => getenv('SystemRoot'), 'TEMP' => sys_get_temp_dir()) : array(), $config['env']);
+    // Little memory: fewer threads, and what they have used goes back to the system at once.
+    $small = (int) $config['memory'] <= 160;
+    if ($small) {
+        $env += array('UV_THREADPOOL_SIZE' => '2', 'MALLOC_ARENA_MAX' => '1', 'MALLOC_MMAP_THRESHOLD_' => '65536', 'MALLOC_TRIM_THRESHOLD_' => '65536');
+    }
     $ended = $config['data'] . '/ended';
     @unlink($ended);
-    $node = escapeshellarg($config['node']) . ' --max-old-space-size=' . (int) $config['memory'] . ' ' . escapeshellarg(HOME . '/server.mjs');
+    $node = escapeshellarg($config['node']) . ' --max-old-space-size=' . (int) $config['memory'] . ($small ? ' --max-semi-space-size=2 --optimize-for-size' : '') . ' ' . escapeshellarg(HOME . '/server.mjs');
     if (runner() !== 'proc_open') {
         // Without proc_open the variables travel in the command itself.
         $variables = '';
