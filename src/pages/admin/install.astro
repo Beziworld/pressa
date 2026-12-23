@@ -6,8 +6,10 @@ import { handle } from '@/admin/page';
 import { dbConfig, defaultPort, driverName, type DbConfig } from '@/core/db';
 import type { Field } from '@/core/fields';
 import { install, setupDatabase } from '@/core/install';
+import { loadOptions } from '@/core/options';
+import { takeSite } from '@/core/relocate';
 import { siteUrl, visitedUrl } from '@/core/render';
-import { startSession } from '@/core/users';
+import { startSession, userCount } from '@/core/users';
 
 const mysql = { field: 'driver', is: ['mysql', 'postgres'] };
 const database: Field[] = [
@@ -40,6 +42,12 @@ const { response, notice, values } = await handle(Astro, {
     await setupDatabase(config);
     return { to: '/admin/install' };
   },
+  take: async (input) => {
+    await loadOptions();
+    if (await userCount()) throw new Error('Ta witryna jest już zainstalowana.');
+    const from = await takeSite(String(input.code ?? ''), visitedUrl(Astro.request));
+    return { to: '/admin/login', text: t('Strona przeniesiona z {address}. Zaloguj się tak jak tam.', { address: from }) };
+  },
   site: async (input) => {
     const id = await install({ site_title: String(input.site_title ?? ''), login: String(input.login ?? ''), email: String(input.email ?? ''), password: String(input.account_password ?? ''), samples: input.samples === '1', hidden: input.hidden === '1', url: visitedUrl(Astro.request) });
     Astro.cookies.set('pressa_session', await startSession(id), { path: '/', httpOnly: true, sameSite: 'lax', secure: siteUrl().startsWith('https:'), maxAge: 14 * 86400 });
@@ -55,4 +63,7 @@ const shown = values ? { ...values, samples: values.samples === '1', hidden: val
     <Fields fields={ready ? site : database} values={shown} />
     <div class="form-foot"><button class="primary" name="_action" value={ready ? 'site' : 'database'}>{ready ? t('Zainstaluj') : t('Połącz z bazą')}</button></div>
   </form>
+  {ready && <details class="fold" open={!!values?.code}><summary>{t('Przenoszę stronę z innego serwera')}</summary><form method="post"><p class="intro">{t('Na starej stronie otwórz System, Adres i serwer, utwórz kod i wklej go tutaj. Przy dużej stronie potrwa to kilka minut.')}</p>
+    <div class="field"><label class="label" for="code">{t('Kod ze starej strony')}</label><input id="code" name="code" value={values?.code} placeholder="https://example.com#…" autocomplete="off" required /></div>
+    <div class="form-foot"><button name="_action" value="take" data-busy>{t('Przenieś stronę')}</button></div></form></details>}
 </Gate>

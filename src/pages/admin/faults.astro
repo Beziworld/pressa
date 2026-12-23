@@ -1,0 +1,33 @@
+---
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import { adviceFor, faultOf } from '@/admin/advice';
+import { denied, handle } from '@/admin/page';
+import { areaName, dropFault, listFaults, type Fault } from '@/core/faults';
+import { t } from '@/core/i18n';
+import { setOption } from '@/core/options';
+import { formatDate } from '@/core/posts';
+import { can } from '@/core/users';
+
+if (!can(Astro.locals.user, 'manage_options')) return denied();
+const { response, notice } = await handle(Astro, {
+  drop: async (input) => { await dropFault(Number(input.id)); return { text: t('Błąd usunięty z listy.') }; },
+  clear: async () => { await dropFault(); return { text: t('Lista wyczyszczona.') }; },
+});
+if (response) return response;
+const list = await listFaults();
+if (list.length && Astro.request.method === 'GET') await setOption('faults_seen', new Date().toISOString());
+/** What it means for the owner, when it can be told from the message or from the code. */
+const meaning = (fault: Fault) => { const code = /^code: (\S+)/m.exec(fault.detail)?.[1]; const found = code ? faultOf(code) : null; return found ? found : { text: '', ...adviceFor(fault.message) }; };
+const moment = (value: string): string => formatDate(value, { dateStyle: 'medium', timeStyle: 'short' });
+---
+<Layout title={t('Dziennik błędów')} notice={notice} intro={t('Co poszło nie tak na stronie i w tle. Ten sam błąd widać raz, z liczbą wystąpień. Znika po 30 dniach.')}>
+  {list.length > 0 && <form slot="actions" method="post"><button name="_action" value="clear" data-confirm-text={t('Wyczyścić całą listę?')}>{t('Wyczyść')}</button></form>}
+  {list.length > 0 ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Co się stało')}</th><th>{t('Gdzie')}</th><th>{t('Ile razy')}</th><th>{t('Ostatnio')}</th><th></th></tr></thead><tbody>
+    {list.map((fault) => { const { text, why, to, label } = meaning(fault); return <tr>
+      <td><strong>{text || t(fault.message)}</strong>{why && <><br /><small>{why} {to && <a href={to}>{label}</a>}</small></>}{(text || fault.detail) && <details><summary><small>{t('Szczegóły dla pomocy technicznej')}</small></summary><pre class="fault">{text ? `${fault.message}\n` : ''}{fault.detail}</pre></details>}</td>
+      <td>{areaName(fault.area)}</td><td class="num">{fault.total}</td><td class="num">{moment(fault.last_at)}{fault.total > 1 && <><br /><small>{t('od {date}', { date: moment(fault.first_at) })}</small></>}</td>
+      <td><form method="post"><input type="hidden" name="id" value={fault.id} /><button name="_action" value="drop" aria-label={`${t('Załatwione')}: ${fault.message.slice(0, 80)}`}>{t('Załatwione')}</button></form></td></tr>; })}
+  </tbody></table></div> : <Empty icon="check" text={t('Nie ma żadnych błędów.')} />}
+</Layout>
+<style is:global>.fault { max-width: 70ch; margin: 8px 0 0; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }</style>

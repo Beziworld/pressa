@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { copyFile, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { isCalm, rest } from './calm.ts';
 import sharp, { type Sharp } from 'sharp';
 import { all, count, dataDir, run, update } from './db.ts';
 import { localFile } from './file-store.ts';
@@ -29,8 +30,11 @@ function later(name: string, work: () => Promise<unknown>): void {
   void (async () => {
     for (let next = current.line.entries().next(); !next.done; next = current.line.entries().next()) {
       const [key, run_] = next.value;
+      const started = performance.now();
+      if (isCalm()) sharp.concurrency(1);
       try { await run_(); } catch (error) { console.error('[pictures]', key, (error as Error).message); }
       current.line.delete(key);
+      await rest(performance.now() - started);
     }
     current.busy = false;
   })();

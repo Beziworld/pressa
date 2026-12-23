@@ -139,6 +139,7 @@ export function settingsSections(user: User, address: string, folders: { id: num
       { name: 'frames_later', label: t('Wczytuj filmy i mapy dopiero po kliknięciu'), type: 'toggle', help: t('Do tego czasu widać obraz z Twojego serwera, a YouTube, Vimeo i Google nie wiedzą o odwiedzającym.') },
       { name: 'weight_budget', label: t('Największa waga strony (KB)'), type: 'number', min: 0, max: 100_000, default: 1500, help: t('Cięższe strony pokażemy w kokpicie razem z winowajcą. 0: nie sprawdzaj.') },
       { name: 'quiet_hour', label: t('Spokojna pora'), type: 'select', options: { '': t('Znajdź sama na podstawie ruchu'), ...Object.fromEntries(Array.from({ length: 24 }, (_, hour) => [String(hour), `${hour}:00`])) }, help: t('Wtedy robimy kopie, porządki i inne długie prace.') },
+      { name: 'calm', label: t('Oszczędzaj procesor'), type: 'toggle', help: t('Na tanim hostingu, który ogranicza konta. Prace w tle, na przykład przygotowanie obrazów, będą odpoczywać po każdym kroku i potrwają około cztery razy dłużej.') },
       { name: 'vitals', label: t('Mierz szybkość u odwiedzających'), type: 'toggle', help: t('Przeglądarka przysyła czas wczytania strony, bez ciasteczek i bez danych o osobie. Wynik jest w kokpicie.') },
     ] },
     pictures: { title: t('Obrazy'), fields: [

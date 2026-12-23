@@ -1,3 +1,4 @@
+import { rest } from './calm.ts';
 import { all, count, get, insert, json, now, run, update } from './db.ts';
 import { labels, t } from './i18n.ts';
 import { asOwner, noteUse } from './permissions.ts';
@@ -81,9 +82,10 @@ async function work(row: any): Promise<boolean> {
   const close = async (values: Record<string, string | number | null>): Promise<boolean> => (await run(`UPDATE {jobs} SET ${Object.keys(values).map((name) => `${name} = ?`).join(', ')}, state = ?, locked_until = NULL, updated_at = ? WHERE id = ? AND status = 'running'`, ...Object.values(values), JSON.stringify(state), now(), row.id)).changes > 0;
   try {
     noteUse(owner);
+    let step = performance.now();
     const result = await asOwner(owner, () => handler({
       id: Number(row.id), data: json(row.data, {}), state, until: Date.now() + PART,
-      report: async (done: number, total: number) => { if (!(await run("UPDATE {jobs} SET done = ?, total = ?, updated_at = ? WHERE id = ? AND status = 'running'", Math.round(done), Math.round(total), now(), row.id)).changes) throw new JobStop('Zatrzymane.'); },
+      report: async (done: number, total: number) => { await rest(performance.now() - step); step = performance.now(); if (!(await run("UPDATE {jobs} SET done = ?, total = ?, updated_at = ? WHERE id = ? AND status = 'running'", Math.round(done), Math.round(total), now(), row.id)).changes) throw new JobStop('Zatrzymane.'); },
     }));
     // A part that went well clears the memory of earlier troubles.
     if (result === MORE) { await close({ status: 'waiting', attempts: 0, note: '', run_at: now() }); return false; }

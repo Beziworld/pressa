@@ -33,7 +33,7 @@ const state = (): State => (store.__pressaPages ??= { pages: new Map(), hits: ne
 export const version = (): string => option('content_version', '');
 
 /** Options that never reach a page for visitors. */
-const PRIVATE = /^(content_version|content_change_|cache_|edge_|update_|files_|customize_|look_versions_|scripts_|report_|hub_|packages_told|own_tables$|data_sources$|push_keys$|prefs_|geo_service$|notices_off_|schedule_off$|quiet_|weight_|a11y_|publish_|store_|media_store$|plugin_use$|ai_(?!label)|bots_|sso_|scim_|activity_|role_rules$|stats_|indexnow_|(mail_log|activity|search|missing|draft|revision|contact)_days$|backup_|trash_days$|two_factor_roles$)/;
+const PRIVATE = /^(content_version|content_change_|cache_|edge_|update_|files_|customize_|look_versions_|scripts_|report_|hub_|packages_told|own_tables$|data_sources$|push_keys$|prefs_|geo_service$|notices_off_|schedule_off$|quiet_|weight_|a11y_|publish_|store_|media_store$|plugin_use$|ai_(?!label)|bots_|expiry_|faults_|move_|watch_|calm$|sso_|scim_|activity_|role_rules$|stats_|indexnow_|(mail_log|activity|search|missing|draft|revision|contact)_days$|backup_|trash_days$|two_factor_roles$)/;
 
 /** Changes of single entries since the last change of everything, worked out once per request. */
 const known = new WeakMap<object, Map<string, string[]>>();

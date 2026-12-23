@@ -12,6 +12,7 @@ export const SURE = 'pressa_sure';
 export const SURE_LIFE = 15 * 6e4;
 
 const RISKY: [path: RegExp, actions: string[]][] = [
+  [/^\/admin\/server$/, ['move', 'offer']],
   [/^\/admin\/company$/, ['save', 'remove', 'only', 'scim', 'token']],
   [/^\/admin\/users\/\d+$/, ['delete']],
   [/^\/admin\/roles\/[^/]+$/, ['save', 'reset', 'delete']],

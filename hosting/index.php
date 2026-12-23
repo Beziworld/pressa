@@ -144,6 +144,14 @@ function find_node($data)
 {
     global $windows;
     $own = $data . ($windows ? '/node/node.exe' : '/node/bin/node');
+    // A package for servers without the internet carries its own copy.
+    $packed = HOME . ($windows ? '/node/node.exe' : '/node/bin/node');
+    if (is_file($packed)) {
+        @chmod($packed, 0755);
+        if (node_works($packed)) {
+            return $packed;
+        }
+    }
     $places = array_merge(array($own), array_reverse((array) @glob('/opt/alt/alt-nodejs*/root/usr/bin/node')), array_reverse((array) @glob('/opt/cpanel/ea-nodejs*/bin/node')), array('/usr/local/bin/node', '/usr/bin/node', 'node'));
     foreach (array_filter($places) as $place) {
         if (node_works($place)) {
@@ -158,16 +166,22 @@ function find_node($data)
     stop_with(say('Node.js nie działa na tym serwerze', 'Node.js does not run on this server'), say('System hostingu jest za stary albo blokuje uruchamianie programów. Poproś dostawcę o włączenie Node.js 24 lub nowszego.', 'The system of the hosting is too old or does not allow programs to run. Ask the provider to enable Node.js 24 or newer.'), $output);
 }
 
-/** Fetches the build of Node.js named in the package and checks it against the digest stored there. */
 function download_node($data)
+{
+    $problem = '';
+    if (!fetch_node($data, $problem)) {
+        stop_with(say('Nie udało się pobrać Node.js', 'Node.js could not be downloaded'), say('Odśwież stronę, aby spróbować ponownie, albo włącz Node.js 24 w panelu hostingu. Bez dostępu do internetu użyj paczki z Node.js w środku.', 'Refresh the page to try again, or enable Node.js 24 in the panel of the hosting. Without access to the internet use the package that includes Node.js.'), $problem);
+    }
+}
+/** Fetches the build of Node.js named in the package and checks it against the digest stored there. */
+function fetch_node($data, &$problem = '')
 {
     global $windows;
     $builds = json_decode((string) file_get_contents(HOME . '/node.json'), true);
     $key = ($windows ? 'win' : strtolower(PHP_OS_FAMILY === 'Darwin' ? 'darwin' : 'linux')) . '-' . (preg_match('/aarch64|arm64/i', php_uname('m')) ? 'arm64' : 'x64');
-    $title = say('Nie udało się pobrać Node.js', 'Node.js could not be downloaded');
-    $help = say('Odśwież stronę, aby spróbować ponownie, albo włącz Node.js 24 w panelu hostingu.', 'Refresh the page to try again, or enable Node.js 24 in the panel of the hosting.');
     if (!isset($builds['files'][$key])) {
-        stop_with($title, $help, $key);
+        $problem = $key;
+        return false;
     }
     list($name, $digest) = $builds['files'][$key];
     $archive = $data . '/' . $name;
@@ -175,24 +189,67 @@ function download_node($data)
     $curl = curl_init($builds['url'] . $name);
     curl_setopt_array($curl, array(CURLOPT_FILE => $target, CURLOPT_FOLLOWLOCATION => true, CURLOPT_FAILONERROR => true, CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_TIMEOUT => 240));
     $done = curl_exec($curl);
-    $error = curl_error($curl);
+    $problem = curl_error($curl);
     fclose($target);
     if (!$done || !hash_equals($digest, (string) hash_file('sha256', $archive))) {
         @unlink($archive);
-        stop_with($title, $help, $error);
+        return false;
     }
     $folder = preg_replace('/\.(tar\.gz|zip)$/', '', $name);
-    list($code, $output) = execute(($windows ? 'tar -xf ' : 'tar -xzf ') . escapeshellarg($archive) . ' -C ' . escapeshellarg($data) . ' ' . escapeshellarg($folder . ($windows ? '/node.exe' : '/bin/node')));
+    $file = $folder . ($windows ? '/node.exe' : '/bin/node');
+    list($code, $output) = execute(($windows ? 'tar -xf ' : 'tar -xzf ') . escapeshellarg($archive) . ' -C ' . escapeshellarg($data) . ' ' . escapeshellarg($file));
     if ($code !== 0) {
         try {
-            (new PharData($archive))->extractTo($data, $folder . ($windows ? '/node.exe' : '/bin/node'), true);
+            (new PharData($archive))->extractTo($data, $file, true);
         } catch (Exception $exception) {
-            stop_with($title, $help, $output . "\n" . $exception->getMessage());
+            $problem = $output . "\n" . $exception->getMessage();
+            return false;
         }
     }
     @unlink($archive);
     @rename($data . '/' . $folder, $data . '/node');
     @chmod($data . '/node/bin/node', 0755);
+    return true;
+}
+
+/** Whether the copy of Node.js fetched by this file is older than the one named in the package. */
+function node_outdated($config)
+{
+    global $windows;
+    $own = $config['data'] . ($windows ? '/node/node.exe' : '/node/bin/node');
+    if ($config['node'] !== $own || !is_file(HOME . '/node.json')) {
+        return false;
+    }
+    $builds = json_decode((string) file_get_contents(HOME . '/node.json'), true);
+    list(, $output) = execute(escapeshellarg($own) . ' -v');
+    return isset($builds['url']) && preg_match('#/v([\d.]+)/#', $builds['url'], $wanted) && preg_match('/^v([\d.]+)/', $output, $present) && version_compare($present[1], $wanted[1], '<');
+}
+/** Puts the newer Node.js in place of the older one, which comes back when the new one does not run. */
+function renew_node($config)
+{
+    $folder = $config['data'] . '/node';
+    $aside = $config['data'] . '/node-before';
+    remove_tree($aside);
+    if (!@rename($folder, $aside)) {
+        return;
+    }
+    if (!fetch_node($config['data']) || !node_works($config['node'])) {
+        remove_tree($folder);
+        @rename($aside, $folder);
+        return;
+    }
+    remove_tree($aside);
+}
+function remove_tree($folder)
+{
+    if (is_link($folder) || !is_dir($folder)) {
+        return;
+    }
+    foreach (array_diff((array) scandir($folder), array('.', '..')) as $name) {
+        $path = $folder . '/' . $name;
+        is_dir($path) && !is_link($path) ? remove_tree($path) : @unlink($path);
+    }
+    @rmdir($folder);
 }
 
 function configuration()
@@ -222,8 +279,12 @@ function start(&$config)
         keep_alive_page();
     }
     $lock = fopen($config['data'] . '/start.lock', 'c');
-    if (!$lock || !flock($lock, LOCK_EX)) {
+    if (!$lock) {
         stop_with(say('Brak prawa zapisu', 'No permission to write'), $config['data']);
+    }
+    // One visitor starts the application, and the others see a page that opens the site by itself.
+    if (!flock($lock, LOCK_EX | (PHP_SAPI === 'cli' ? 0 : LOCK_NB))) {
+        starting_page();
     }
     if (function_exists('opcache_invalidate')) {
         @opcache_invalidate(HOME . '/config.php', true);
@@ -232,6 +293,9 @@ function start(&$config)
     if (!answers($config)) {
         if ($config['node'] === '' || !node_works($config['node'])) {
             $config['node'] = find_node($config['data']);
+        }
+        if (node_outdated($config)) {
+            renew_node($config);
         }
         if ($windows) {
             $free = stream_socket_server('tcp://127.0.0.1:0');
@@ -267,6 +331,22 @@ function start(&$config)
     }
     flock($lock, LOCK_UN);
     fclose($lock);
+}
+
+/** For visitors who come while the application is starting. A page of the owner may take its place. */
+function starting_page()
+{
+    http_response_code(503);
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('Retry-After: 5');
+    $own = HOME . '/starting.html';
+    if (is_file($own)) {
+        readfile($own);
+        exit;
+    }
+    header('Refresh: 3');
+    stop_with(say('Zaraz wracamy', 'We will be right back'), say('Strona właśnie się uruchamia. Otworzy się sama za kilka sekund.', 'The site is starting. It will open by itself in a few seconds.'));
 }
 
 /** Returns null once the application answers. */
@@ -494,6 +574,6 @@ $config = configuration();
 if (!available('curl_init') || !forward($config)) {
     start($config);
     if (!forward($config)) {
-        stop_with(say('Pressa się uruchamia', 'Pressa is starting'), say('Odśwież stronę za chwilę.', 'Refresh the page in a moment.'));
+        starting_page();
     }
 }

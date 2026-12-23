@@ -1,5 +1,18 @@
 # Installation and updates
 
+## Check the hosting first
+
+Copy one file, `pressa-setup.php` from the [release](https://github.com/Beziworld/pressa/releases), to the web folder and open it in a browser. It lists what the hosting has and what is missing, and changes nothing. When everything is fine, a button fetches the package, checks its signature and opens the installer. The file then removes itself.
+
+On a server without the internet put `pressa-…-with-node-linux-x64.tar.gz` and its `.sig` beside that file. This package includes Node.js, and Pressa itself needs no connection to work.
+
+| Panel | How |
+| --- | --- |
+| DirectAdmin, cPanel | the file above, or the zip unpacked in `public_html` |
+| cPanel with "Setup Node.js App", Plesk with Node.js | unpack the zip and point the application at `pressa-app/server.mjs` |
+| Coolify, Portainer | `deploy/compose.yml` |
+| Own server | `deploy/pressa.service` with `deploy/nginx.conf` or `deploy/Caddyfile` |
+
 ## Hosting package
 
 Unpack the zip into the web root and open the address. The first visit starts the application, then the installer asks for the database, the site and the administrator account. Finish it right after unpacking, because whoever opens the site first can install it.
@@ -70,6 +83,33 @@ Sessions, settings, ready pages, scheduled tasks and writing together then work 
 `/pressa/health` answers `200` when a server works and `503` when it cannot reach the database or is about to stop. With `PRESSA_DRAIN=10` a server that gets `SIGTERM` reports `503` and serves people for ten more seconds.
 
 To update, stop all servers but one, update that one, and then start the others with the new version. `node scripts/servers.ts` starts two servers and checks that they behave like one.
+
+## Address, certificate and space
+
+**System → Address and server** shows free space and when the certificate and the domain expire. The owner gets an email about each of them once. The domain is asked about at the public register rdap.org, only when you switch that on.
+
+To change the domain or move to https, set the DNS, add the domain in the panel of the hosting and check the address on this screen. Pressa makes sure that it leads to this very installation. It then replaces the address in content, fields, menus and settings, and redirects from the old one. When `SITE_URL` is set on the server, change it there.
+
+## Moving to another server
+
+1. On the old site open **System → Address and server** and make a code. It works for a day.
+2. Install Pressa on the new server. After the database choose **I am moving a site from another server** and paste the code.
+
+The new server fetches content, files, accounts and settings, together with the key that protects passwords of services. The archive is encrypted with the code, so treat the code like a password. The old site is not changed. Point the domain at the new server afterwards, and set the address there.
+
+## Small servers
+
+Pressa fits in 256 MB of memory. Start it with `--max-old-space-size=128`, or set `'memory' => 128` in `pressa-app/config.php`. `node scripts/memory.ts` measures it.
+
+On a hosting that limits the processor switch on **Settings → Speed → Spare the processor**. Work in the background then rests after every step.
+
+While the application starts, visitors see a short page that opens the site by itself. Put your own in `pressa-app/starting.html`.
+
+The package fetches Node.js when the hosting has none, and replaces that copy when a release brings a newer one. Pressa runs on Linux with x64 and ARM processors and on Windows Server; both are tested with every change.
+
+## When something goes wrong
+
+**System → Fault log** lists faults of the site and of its background work, each of them once, with advice when Pressa knows the cause. Addresses of people are left out. The log is kept for 30 days.
 
 ## Schedule
 

@@ -20,6 +20,8 @@ import { countRedirect, findRedirect } from '@/core/redirects';
 import { indexKey } from '@/core/seo';
 import { siteUrl } from '@/core/render';
 import { noteVisit } from '@/core/rest';
+import { movedTo } from '@/core/address';
+import { watchFaults } from '@/core/faults';
 import { health, watchLeaving } from '@/core/health';
 import { guard, isWelcome, noteCost, type Guard } from '@/core/bots';
 import { rebaseHtml, requestBase } from '@/core/base';
@@ -36,7 +38,7 @@ import { PHONE_COOKIE, readPhoneLook } from '@/core/look-phone';
 import { isRequired } from '@/core/two-factor';
 import { can, sessionUser } from '@/core/users';
 
-const SIGNED = ['/pressa/schedule', '/pressa/config', '/pressa/hub'];
+const SIGNED = ['/pressa/schedule', '/pressa/config', '/pressa/hub', '/pressa/move', '/pressa/hello'];
 const OPEN = ['/admin/guest', '/admin/sw.js', '/admin/login', '/admin/passkey', '/admin/reset', '/admin/register', '/admin/install'];
 
 /** Accepts state-changing requests only from pages of this site. */
@@ -79,6 +81,7 @@ const handle: MiddlewareHandler = async (context, next) => {
   let path = url.pathname.replace(/\/+$/, '') || '/';
   if (path === '/pressa/health') return health();
   watchLeaving();
+  watchFaults();
   locals.user = null;
   const forwarded = process.env.TRUST_PROXY === '1' ? request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() : undefined;
   locals.address = forwarded || context.clientAddress;
@@ -89,6 +92,8 @@ const handle: MiddlewareHandler = async (context, next) => {
 
   if (!(await isInstalled())) return path === '/admin/install' ? secure(await next(), true) : context.redirect('/admin/install', 302);
   await prepare();
+  const moved = movedTo(request, url);
+  if (moved) return new Response(null, { status: 301, headers: { Location: moved } });
   if (!SIGNED.includes(path)) noteVisit();
   if (foreign && !isForeignRoute(path) && !(path === '/pressa/comment' && url.searchParams.has('stop')) && !/^\/pressa\/sso\/[\w-]+\/(acs|logout)$/.test(path)) return refused();
   // On the domain of a language its prefix is understood by itself.

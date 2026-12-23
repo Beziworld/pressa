@@ -839,3 +839,4 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration-line: line
 .media-grid .tile > input[type=checkbox] { width: 24px; height: 24px; }
 @media (max-width: 760px) { .choices input[type=checkbox], .choices input[type=radio] { width: 24px; height: 24px; } }
 .facts { overflow-x: auto; margin: 8px 0; padding: 12px; border-radius: 6px; background: var(--sunken); font-size: 12.5px; }
+.panel > .plain-list + form { margin-top: 16px; }
