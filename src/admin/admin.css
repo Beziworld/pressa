@@ -249,6 +249,8 @@ textarea.code { font: 13px/1.6 var(--mono); }
 .main-side { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--gap); align-items: start; }
 :is(.stack, .two, .main-side) > .panel + .panel { margin-top: 0; }
 .inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Fields with their names above stand on one line with the button next to them. */
+.inline:has(> * > :is(input:not([type=checkbox], [type=radio], [type=hidden]), select)) { align-items: end; }
 .inline > input:not([type=file], [type=checkbox]), .inline > select { width: auto; }
 .form-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; }
 .form-foot select { width: auto; }
