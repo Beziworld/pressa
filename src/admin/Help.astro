@@ -1,15 +1,20 @@
 ---
 import { t } from '@/core/i18n';
 import { icon } from '@/icons';
+import { chapterFor } from '@/core/manual';
 import { helpFor } from './help';
 /** Help about the present screen in a panel at the side, so the screen stays in sight. */
-const help = helpFor(Astro.url.pathname.replace(/\/$/, ''));
+const path = Astro.url.pathname.replace(/\/$/, '');
+const help = helpFor(path);
+const chapter = path.startsWith('/admin/manual') ? undefined : chapterFor(path);
 ---
 <aside id="help" class="help" aria-labelledby="help-title" hidden>
   <div class="panel-head"><h2 id="help-title" tabindex="-1">{t('Pomoc')}</h2><button type="button" class="plain icon-only" data-help-close aria-label={t('Zamknij pomoc')} set:html={icon('close', 18)} /></div>
   <p>{help.about}</p>
   <ul>{help.steps.map((step) => <li>{step}</li>)}</ul>
   {help.see && <><h3>{t('Zobacz też')}</h3><p class="inline">{help.see.map(([label, url]) => <a class="chip" href={url}>{label}</a>)}</p></>}
+  <h3>{t('Podręcznik')}</h3>
+  <p class="inline">{chapter && <a class="chip" href={`/admin/manual/${chapter.slug}`}>{chapter.title}</a>}<a class="chip" href="/admin/manual">{t('Wszystkie rozdziały')}</a></p>
   <h3>{t('Pierwsze kroki')}</h3>
   <p><a href="/admin?tour=1">{t('Przejdź samouczek')}</a></p>
   <p class="muted"><kbd>Ctrl K</kbd> {t('szuka i wykonuje polecenia')}<br /><kbd>Ctrl S</kbd> {t('zapisuje w edytorze')}<br /><kbd>?</kbd> {t('otwiera tę pomoc')}</p>

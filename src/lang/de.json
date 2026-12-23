@@ -9263,5 +9263,17 @@
  "Nagłówek Idempotency-Key ma od 8 do 200 liter, cyfr i znaków . : _ -": "Der Header Idempotency-Key hat 8 bis 200 Buchstaben, Ziffern und die Zeichen . : _ -",
  "Porządki w powtórzonych zapytaniach": "Aufräumen wiederholter Anfragen",
  "Ten Idempotency-Key należy do innego zapytania.": "Dieser Idempotency-Key gehört zu einer anderen Anfrage.",
- "To zapytanie jest właśnie wykonywane. Spróbuj ponownie za chwilę.": "Diese Anfrage wird gerade ausgeführt. Versuchen Sie es gleich noch einmal."
+ "To zapytanie jest właśnie wykonywane. Spróbuj ponownie za chwilę.": "Diese Anfrage wird gerade ausgeführt. Versuchen Sie es gleich noch einmal.",
+ "Dostępność cyfrowa": "Barrierefreiheit",
+ "Następny: {title}": "Weiter: {title}",
+ "Nie ma o tym rozdziału. Spróbuj innego słowa.": "Dazu gibt es kein Kapitel. Versuchen Sie ein anderes Wort.",
+ "Podręcznik": "Handbuch",
+ "Podręcznik do tej wersji Pressy. Działa też bez internetu.": "Das Handbuch zu dieser Version von Pressa. Es funktioniert auch ohne Internet.",
+ "Podręcznik, wersja {version}": "Handbuch, Version {version}",
+ "Poprzedni: {title}": "Zurück: {title}",
+ "Rozdział o ekranie, na którym jesteś, znajdziesz w tej pomocy.": "Das Kapitel zum aktuellen Bildschirm finden Sie in dieser Hilfe.",
+ "Rozdziały podręcznika": "Kapitel des Handbuchs",
+ "Szukaj swoimi słowami, na przykład „hasło” albo „kopia”.": "Suchen Sie mit eigenen Worten, zum Beispiel „Passwort“ oder „Sicherung“.",
+ "Szukaj w podręczniku": "Im Handbuch suchen",
+ "Wszystkie rozdziały": "Alle Kapitel"
 }

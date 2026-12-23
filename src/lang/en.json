@@ -9263,5 +9263,17 @@
  "Nagłówek Idempotency-Key ma od 8 do 200 liter, cyfr i znaków . : _ -": "The header Idempotency-Key has 8 to 200 letters, digits and the signs . : _ -",
  "Porządki w powtórzonych zapytaniach": "Tidying repeated requests",
  "Ten Idempotency-Key należy do innego zapytania.": "This Idempotency-Key belongs to another request.",
- "To zapytanie jest właśnie wykonywane. Spróbuj ponownie za chwilę.": "This request is still being carried out. Try again in a moment."
+ "To zapytanie jest właśnie wykonywane. Spróbuj ponownie za chwilę.": "This request is still being carried out. Try again in a moment.",
+ "Dostępność cyfrowa": "Accessibility",
+ "Następny: {title}": "Next: {title}",
+ "Nie ma o tym rozdziału. Spróbuj innego słowa.": "There is no chapter about this. Try another word.",
+ "Podręcznik": "Manual",
+ "Podręcznik do tej wersji Pressy. Działa też bez internetu.": "The manual of this version of Pressa. It works without the internet too.",
+ "Podręcznik, wersja {version}": "Manual, version {version}",
+ "Poprzedni: {title}": "Previous: {title}",
+ "Rozdział o ekranie, na którym jesteś, znajdziesz w tej pomocy.": "The chapter about the screen you are on is in this help.",
+ "Rozdziały podręcznika": "Chapters of the manual",
+ "Szukaj swoimi słowami, na przykład „hasło” albo „kopia”.": "Search in your own words, such as \"password\" or \"backup\".",
+ "Szukaj w podręczniku": "Search the manual",
+ "Wszystkie rozdziały": "All chapters"
 }

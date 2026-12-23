@@ -41,17 +41,19 @@ const at = <T>(address: string, run: () => T): T => { const url = new URL(`https
 const send = async (path: string, fields: Record<string, string | string[]>, address = '1.2.3.4'): Promise<Response> => { const url = new URL(`https://example.com/pressa/${path}`); const form = new FormData(); for (const [name, value] of Object.entries(fields)) for (const one of [value].flat()) form.append(name, one); return pluginRoute(path)!({ request: new Request(url, { method: 'POST', body: form }), url, user: null, address, sure: false }); };
 const schema = (post: Post): Promise<Record<string, any>[]> => applyFilters('seo.graph', [], post, '') as Promise<Record<string, any>[]>;
 
+/** Signatures of forms are random letters, and now and then they spell a word this looks for. */
+const shown = (html: string): string => html.replace(/<input type="hidden"[^>]*>/g, '');
 describe('the site wizard', () => {
   it('sets up every kind of site with its plugins, pages and examples', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     for (const kind of kinds()) {
       const { pages } = await startSite({ kind: kind.id, title: 'Firma', tagline: '', phone: '', email: '', address: '', color: '', theme: 'one', pages: kind.pages, blog: false, clear: false, closed: false }, boss.id);
-      for (const one of pages) { const html = await page((await findPost(one.id))!); expect(html, `${kind.id}: ${one.title}`).not.toMatch(/undefined|\[object|NaN/); }
+      for (const one of pages) { const html = await page((await findPost(one.id))!); expect(shown(html), `${kind.id}: ${one.title}`).not.toMatch(/undefined|\[object|NaN/); }
       const names = pages.map((one) => one.title);
       expect(new Set(names).size, `${kind.id}: ${names.join()}`).toBe(names.length);
     }
     // Examples open as well, each with what its plugin adds.
-    for (const row of await all("SELECT id FROM {posts} WHERE status = 'publish' AND type NOT IN ('page', 'post') AND password IS NULL")) { const post = (await findPost(row.id))!; expect(await page(post), `${post.type}: ${post.title}`).not.toMatch(/undefined|\[object|NaN/); await schema(post); }
+    for (const row of await all("SELECT id FROM {posts} WHERE status = 'publish' AND type NOT IN ('page', 'post') AND password IS NULL")) { const post = (await findPost(row.id))!; expect(shown(await page(post)), `${post.type}: ${post.title}`).not.toMatch(/undefined|\[object|NaN/); await schema(post); }
     expect(error.mock.calls.filter(([text]) => !String(text).startsWith('[mail]'))).toEqual([]);
   }, 120_000);
 });

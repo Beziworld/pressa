@@ -1,0 +1,34 @@
+# Schreiben und veröffentlichen
+
+Beiträge sind Inhalte mit Datum, zum Beispiel Neuigkeiten. Seiten bleiben: Angebot, Kontakt, Über uns. Beides schreiben Sie im selben Editor.
+
+## Der Editor
+
+Schreiben Sie wie in jedem Textprogramm. Jeder Absatz, jedes Bild und jede Schaltfläche ist ein eigener Block, den Sie verschieben, ändern und kopieren können.
+
+- Das Zeichen `/` in einer leeren Zeile öffnet die Liste der Blöcke, das Plus oben links die ganze Bibliothek mit fertigen Abschnitten.
+- Rechts stehen die Einstellungen: ein Reiter für den Inhalt und einer für den gewählten Block.
+- Das Aussehen eines Blocks lässt sich getrennt für Computer, Tablet und Handy festlegen.
+- Text aus Word und Google Docs fügen Sie direkt ein. Die Gliederung bleibt, überflüssige Formatierung verschwindet.
+
+## Speichern
+
+Pressa merkt sich Ihre Arbeit beim Schreiben. Wenn Sie den Tab schließen oder die Verbindung abbricht, bietet sie beim nächsten Öffnen den nicht gespeicherten Text an. Frühere Versionen stehen im Verlauf des Inhalts und kommen mit einem Klick zurück.
+
+## Veröffentlichen
+
+- **Entwurf speichern** zeigt Besuchern nichts.
+- **Veröffentlichen** zeigt den Inhalt sofort, mit einem Datum in der Zukunft erst dann.
+- Das **Datum der Rücknahme** nimmt den Inhalt von selbst von der Website.
+- Ein Passwort oder den Zugang für ausgewählte Personen stellen Sie in derselben Spalte ein.
+- Änderungen an einem veröffentlichten Inhalt lassen sich für einen bestimmten Tag planen.
+
+Was wann erscheint, zeigt der [Kalender](/admin/calendar).
+
+## Hilfe beim Schreiben
+
+Im Menü mit den drei Punkten finden Sie Rechtschreibung und Stil, Diktieren, Vorlesen, Suchen und Ersetzen sowie eine Liste der Tastenkürzel, die Sie ändern können. Der KI-Assistent erscheint, sobald Sie in den Einstellungen einen Schlüssel eintragen. Er schlägt nur vor, und Sie entscheiden.
+
+## Löschen
+
+Ein gelöschter Inhalt kommt in den Papierkorb und bleibt dort 30 Tage. Im Editor gelöschte Blöcke holen Sie aus der Liste **Entfernte Blöcke** zurück.

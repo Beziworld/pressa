@@ -1,0 +1,49 @@
+---
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import { t } from '@/core/i18n';
+import { chapters, searchManual } from '@/core/manual';
+import { VERSION } from '@/core/updates';
+
+const list = chapters();
+const slug = Astro.params.slug;
+const index = slug ? list.findIndex((item) => item.slug === slug) : 0;
+if (index < 0) return Astro.redirect('/admin/manual');
+const chapter = list[index];
+const question = (Astro.url.searchParams.get('q') ?? '').slice(0, 100);
+const hits = question ? searchManual(question) : null;
+const [before, after] = [list[index - 1], list[index + 1]];
+---
+<Layout title={hits ? t('Podręcznik') : chapter.title} intro={hits ? undefined : t('Podręcznik, wersja {version}', { version: VERSION })}>
+  <div class="manual">
+    <nav aria-label={t('Rozdziały podręcznika')}>
+      <form role="search" action="/admin/manual"><input type="search" name="q" value={question} placeholder={t('Szukaj w podręczniku')} aria-label={t('Szukaj w podręczniku')} /></form>
+      <ol>{list.map((item) => <li><a href={`/admin/manual/${item.slug}`} aria-current={!hits && item === chapter ? 'page' : undefined}>{item.title}</a>
+        {!hits && item === chapter && item.parts.length > 1 && <ul>{item.parts.map((part) => <li><a href={`#${part.id}`}>{part.title}</a></li>)}</ul>}</li>)}</ol>
+    </nav>
+    {hits ? <section class="panel">{hits.length ? <ul class="hits">{hits.map(({ chapter: found, html }) => <li><a href={`/admin/manual/${found.slug}`}>{found.title}</a><p class="muted" set:html={html} /></li>)}</ul> : <Empty icon="search" text={t('Nie ma o tym rozdziału. Spróbuj innego słowa.')} />}</section>
+      : <article class="panel text"><Fragment set:html={chapter.html} />
+        <p class="inline turn">{before && <a class="button" href={`/admin/manual/${before.slug}`}>{t('Poprzedni: {title}', { title: before.title })}</a>}{after && <a class="button" href={`/admin/manual/${after.slug}`}>{t('Następny: {title}', { title: after.title })}</a>}</p></article>}
+  </div>
+</Layout>
+<style is:global>
+  .manual { display: grid; grid-template-columns: 260px minmax(0, 1fr); align-items: start; gap: 24px; }
+  .manual > nav { position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow: auto; padding: 2px; }
+  .manual ol, .manual nav ul { margin: 12px 0 0; padding: 0; list-style: none; }
+  .manual nav a { display: block; padding: 7px 10px; border-radius: 7px; color: var(--text); text-decoration: none; }
+  .manual nav a:hover { background: var(--hover); }
+  .manual nav a[aria-current] { background: var(--accent-soft); color: var(--accent-deep); font-weight: 600; }
+  .manual nav ul { margin: 2px 0 8px 12px; border-left: 1px solid var(--line); }
+  .manual nav ul a { padding: 5px 12px; color: var(--muted); font-size: var(--small); }
+  .manual .text { max-width: 820px; padding: 28px 32px; font-size: 16px; line-height: 1.65; }
+  .manual .text h2 { margin: 34px 0 10px; font-size: 20px; scroll-margin-top: 80px; }
+  .manual .text h2:first-child { margin-top: 0; }
+  .manual .text p, .manual .text li { max-width: 70ch; }
+  .manual .text :is(ul, ol) { display: grid; gap: 8px; margin: 12px 0; padding-left: 22px; list-style: revert; }
+  .manual .text blockquote { margin: 18px 0; padding: 12px 18px; border-radius: 8px; background: var(--sunken); }
+  .manual .text blockquote p { margin: 0; }
+  .manual .turn { margin-top: 32px; }
+  .manual .hits { display: grid; gap: 18px; margin: 0; padding: 0; list-style: none; }
+  .manual .hits p { margin: 4px 0 0; }
+  @media (max-width: 900px) { .manual { grid-template-columns: minmax(0, 1fr); } .manual > nav { position: static; order: 2; max-height: none; } .manual .text { padding: 20px 18px; } }
+</style>
