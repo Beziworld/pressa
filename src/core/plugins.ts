@@ -8,7 +8,7 @@ import { all, count, dataDir, insert, json, now, run } from './db.ts';
 import { readFields, withDefaults, type Field } from './fields.ts';
 import { addAction, addFilter, applyFilters, doAction, removeAction, removeFilter, removeOwner, type Actions, type Filters } from './hooks.ts';
 import type { Post } from './posts.ts';
-import { addStrings, ownFields, removeStrings, t } from './i18n.ts';
+import { addStrings, inSource, ownFields, removeStrings, t } from './i18n.ts';
 import { setNotice, type PluginNotice } from './notices.ts';
 import { isSafe, isTest, option, setOption } from './options.ts';
 import { addTask, removeTasks, type Task } from './schedule.ts';
@@ -255,7 +255,7 @@ export function syncPlugins(): void {
     started.add(slug);
     try {
       declareNeeds(slug, plugin.needs);
-      asOwner(slug, () => plugin.register(apiFor(slug)));
+      asOwner(slug, () => inSource(() => plugin.register(apiFor(slug))));
     } catch (error) {
       console.error(`[plugin] ${slug} failed to start`, error);
       stopPlugin(slug);

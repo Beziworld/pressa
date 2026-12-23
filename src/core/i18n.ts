@@ -65,8 +65,14 @@ const known = (text: string, code: string): string | undefined => ownStrings(cod
 export const fallbackLanguage = (code: string): string => { const other = option('language_fallback'); return isLanguage(other) && other !== code && siteLanguages().includes(other) ? other : ''; };
 /** A text of the interface nobody has translated is better in English than in the language of the code. */
 const find = (text: string, code: string): string => known(text, code) ?? (code === SOURCE || PANEL.includes(code) || option('language') === code ? undefined : fallbackLanguage(code) && fallbackLanguage(code) !== SOURCE ? known(text, fallbackLanguage(code)) : fallbackLanguage(code) ? undefined : catalogue('en')[text]) ?? text;
+let source = false;
+/**
+ * Runs work that only declares things, such as the start of a plugin. Texts stay as they were written,
+ * so whoever shows them later can translate them for the person who is looking at that moment.
+ */
+export function inSource<T>(work: () => T): T { const before = source; source = true; try { return work(); } finally { source = before; } }
 /** Translates a text of the interface. The text itself is the key: `t('Strona {page} z {pages}', { page, pages })`. */
-export const t = (text: string, values?: Record<string, string | number>, code = language()): string => fill(find(text, code), values);
+export const t = (text: string, values?: Record<string, string | number>, code = language()): string => fill(source ? text : find(text, code), values);
 /** A map of fixed names whose values come translated into the language of the moment. */
 export function labels<T extends Record<string, string>>(names: T): T {
   const map = {};
