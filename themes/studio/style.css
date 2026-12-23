@@ -34,7 +34,7 @@ h1, h2, h3, h4 { font-weight: 560; letter-spacing: -0.034em; }
 .index a { display: grid; grid-template-columns: minmax(0, 1fr) 190px 150px; gap: 4px 28px; align-items: baseline; padding: 22px 0; color: var(--text); text-decoration: none; }
 .index b { font-size: clamp(20px, 2vw, 28px); font-weight: 540; letter-spacing: -0.026em; line-height: 1.2; transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.3, 1); }
 .index span, .index time { color: var(--muted); font-size: 16px; }
-.index time { text-align: right; }
+.index time { text-align: end; }
 .index a:hover b { color: var(--accent); }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) { .index a:hover b { transform: translateX(10px); } }
 

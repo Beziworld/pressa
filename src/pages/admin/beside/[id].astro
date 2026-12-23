@@ -1,0 +1,64 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { canCreate, canEdit } from '@/core/access';
+import { glossaryFor, isReady } from '@/core/ai';
+import { directionOf, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
+import { markCurrent, pairOf, saveVersion } from '@/core/language-versions';
+import { findPost, STATUS } from '@/core/posts';
+import { proposeSegments } from '@/core/translate';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+const source = await findPost(Number(Astro.params.id));
+if (!source || source.status === 'trash') return Astro.redirect('/admin/multilingual');
+if (!canEdit(user, source) || !canCreate(user, source.type)) return denied();
+const from = source.language || mainLanguage();
+const codes = siteLanguages().filter((item) => item !== from);
+const code = Astro.url.searchParams.get('language') ?? codes[0];
+if (!code || !codes.includes(code)) return Astro.redirect('/admin/multilingual');
+const before = await pairOf(source, code);
+if (before.target && !canEdit(user, before.target)) return denied();
+const machine = isReady() && can(user, 'use_ai');
+const proposed: { texts?: Map<string, string> } = {};
+const { response, notice, values } = await handle(Astro, {
+  save: async (_, form) => {
+    if (Number(form.get('version')) !== source.version) throw new Error('Oryginał właśnie się zmienił. Skopiuj swoje zdania i odśwież stronę.');
+    if (before.target && Number(form.get('against')) !== before.target.version) throw new Error('Ktoś zmienił to tłumaczenie w tym czasie. Skopiuj swoje zdania i odśwież stronę.');
+    const memory = new Map<string, string>();
+    const texts = form.getAll('text').map((value) => String(value).replace(/\r\n/g, '\n').trim());
+    before.segments.forEach((segment, index) => { if (texts[index]) memory.set(segment.source, texts[index]); });
+    if (!memory.size) throw new Error('Wpisz choć jedno zdanie.');
+    const { post, kept } = await saveVersion(source, code, memory, user);
+    return { to: `/admin/beside/${source.id}?language=${code}`, text: `${before.target ? t('Tłumaczenie zapisane.') : t('Tłumaczenie zapisane jako szkic.')}${kept ? ` ${t('Fragmenty pozostawione w oryginale: {kept}.', { kept })}` : ''}${post.status === 'publish' ? ` ${t('Goście już je widzą.')}` : ''}` };
+  },
+  propose: async () => { if (!machine) throw new Error('Nie masz uprawnień do tej operacji.'); proposed.texts = await proposeSegments(source, code, user); },
+  current: async () => { if (before.target) await markCurrent(before.target, source); return { text: t('Oznaczone jako aktualne.') }; },
+});
+if (response && !proposed.texts) return response;
+const { segments, target, stale, loose } = await pairOf(source, code);
+const typed = values ? [(values as Record<string, unknown>).text ?? []].flat().map(String) : null;
+const left = segments.filter((segment) => segment.state === 'new').length;
+const words = glossaryFor(segments.map((segment) => segment.source), code);
+const LOOK = { new: ['pending', t('Do przetłumaczenia')], same: ['', t('Tak jak w oryginale')], done: ['ok', t('Przetłumaczone')] } as const;
+---
+<Layout title={source.title || t('(bez tytułu)')} notice={notice} back={{ label: t('Wersje językowe'), url: `/admin/multilingual?type=${source.type}` }} intro={`${LANGUAGES[from]} → ${LANGUAGES[code]}`}>
+  <Fragment slot="actions"><a class="button" href={`/admin/content/${source.type}/${source.id}`}>{t('Edytuj oryginał')}</a>{target && <a class="button" href={`/admin/content/${target.type}/${target.id}`}>{t('Edytuj tłumaczenie')}</a>}</Fragment>
+  {codes.length > 1 && <nav class="tabs" aria-label={t('Język tłumaczenia')}>{codes.map((item) => <a href={`?language=${item}`} aria-current={item === code ? 'page' : undefined}>{LANGUAGES[item]}</a>)}</nav>}
+  {stale && <p class="notice">{t('Oryginał zmienił się po tym tłumaczeniu. Nowe i zmienione zdania mają znacznik „Do przetłumaczenia”.')}</p>}
+  {loose && <p class="notice">{t('Tłumaczenie ma inny układ niż oryginał, więc nie dopasujemy zdań. Zapis z tego ekranu ułoży je od nowa według oryginału. Jeśli wolisz zostawić układ, popraw je w edytorze i oznacz jako aktualne.')}</p>}
+  {proposed.texts && <p class="notice ok">{t('Propozycje tłumaczeń: {count}. Przeczytaj je i zapisz, dopiero wtedy zaczną obowiązywać.', { count: proposed.texts.size })}</p>}
+  <p class="inline"><span class:list={['status', left ? 'pending' : 'ok']}>{left ? t('Zostało zdań: {count}', { count: left }) : t('Wszystko przetłumaczone')}</span>{target && <span class={`status ${target.status}`}>{STATUS[target.status]}</span>}</p>
+  {words.length > 0 && <p class="muted">{t('Słownik:')} {words.map((word) => `${word.term} → ${word.translation || t('bez zmian')}`).join('; ')}</p>}
+  <form method="post" id="propose"></form>
+  <form method="post" data-guard class="beside">
+    <input type="hidden" name="version" value={source.version} />{target && <input type="hidden" name="against" value={target.version} />}
+    <div class="table-wrap"><table class="list strings"><thead><tr><th>{LANGUAGES[from]}</th><th>{LANGUAGES[code]}</th></tr></thead><tbody>
+      {segments.map((segment, index) => { const value = typed?.[index] ?? (segment.target || proposed.texts?.get(segment.source) || ''); return <tr>
+        <td><label for={`s-${index}`} lang={from} dir={directionOf(from)}>{segment.source}</label><small><span class:list={['status', LOOK[segment.state][0]]}>{LOOK[segment.state][1]}</span></small></td>
+        <td><textarea id={`s-${index}`} name="text" lang={code} dir={directionOf(code)} rows={Math.min(8, Math.max(1, Math.ceil(segment.source.length / 60)))} class:list={{ proposed: !segment.target && proposed.texts?.has(segment.source) }}>{value}</textarea></td>
+      </tr>; })}
+    </tbody></table></div>
+    <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz tłumaczenie')}</button>{machine && left > 0 && <button form="propose" name="_action" value="propose" data-busy>{t('Zaproponuj brakujące ({count})', { count: left })}</button>}{stale && <button form="propose" name="_action" value="current">{t('Oznacz jako aktualne')}</button>}<span class="muted">{t('Znaczniki takie jak <g0> i </g0> obejmują pogrubienia i odnośniki. Zostaw każdy z nich w tłumaczeniu.')}</span></div>
+  </form>
+</Layout>

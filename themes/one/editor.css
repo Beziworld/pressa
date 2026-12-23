@@ -31,7 +31,7 @@ html[data-font=sans], .canvas[data-font=sans] { --serif: var(--sans); }
 .entry-content h3 { margin-top: 1.5em; font-size: calc(var(--scale, 1) * 1.25em); }
 .entry-content :is(h2, h3, h4) + * { margin-top: 0.55em; }
 .entry-content > :first-child { margin-top: 0; }
-.entry-content :is(ul, ol) { padding-left: 1.25em; }
+.entry-content :is(ul, ol) { padding-inline-start: 1.25em; }
 .entry-content li + li { margin-top: 0.4em; }
 .entry-content li::marker { color: var(--accent); font-family: var(--sans); font-weight: 650; }
 .entry-content blockquote { padding: 22px 26px; border-radius: var(--radius); background: var(--band); font-size: 1.08em; }
@@ -40,7 +40,7 @@ html[data-font=sans], .canvas[data-font=sans] { --serif: var(--sans); }
 .entry-content pre { padding: 20px 22px; overflow-x: auto; border-radius: var(--radius); background: var(--deep); color: #eef1f8; line-height: 1.6; }
 .entry-content pre code { padding: 0; background: none; font-size: 1em; }
 .entry-content table { display: block; overflow-x: auto; border-collapse: collapse; font: 400 16px/1.5 var(--sans); }
-.entry-content :is(th, td) { padding: 11px 22px 11px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.entry-content :is(th, td) { padding-block: 11px; padding-inline: 0 22px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
 .entry-content :is(th, td) p { margin: 0; }
 .entry-content figcaption { margin-top: 9px; color: var(--muted); font: 400 15px/1.45 var(--sans); }
 .entry-content hr { margin-block: 2.4em; border: 0; border-top: 1px solid var(--line); }

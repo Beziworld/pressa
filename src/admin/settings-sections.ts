@@ -1,7 +1,7 @@
 import { DEFAULT_MODEL, PROVIDERS } from '@/core/ai';
 import { bare } from '@/core/door';
 import type { Field } from '@/core/fields';
-import { LANGUAGES, t } from '@/core/i18n';
+import { LANGUAGES, siteLanguages, t } from '@/core/i18n';
 import { option } from '@/core/options';
 import { siteUrl } from '@/core/render';
 import { isSensitive, outranks, roles as allRoles } from '@/core/roles';
@@ -29,6 +29,10 @@ export function settingsSections(user: User, address: string, folders: { id: num
     languages: { title: t('Języki'), fields: [
       { name: 'language', label: t('Główny język witryny'), type: 'select', required: true, options: LANGUAGES, help: t('Jego adresy nie mają przedrostka, na przykład /kontakt/.') },
       { name: 'languages', label: t('Dodatkowe języki'), type: 'checkbox', options: LANGUAGES, help: t('Ich adresy dostaną przedrostek, na przykład /en/contact/. Tłumaczenia treści dodasz w edytorze, a teksty motywu na ekranie Tłumaczenia.') },
+      ...(siteLanguages().length > 1 ? [
+        { name: 'language_fallback', label: t('Gdy treść nie ma tłumaczenia'), type: 'select', options: { '': t('Nie pokazuj jej na listach'), ...Object.fromEntries(siteLanguages().map((code) => [code, t('Pokaż wersję: {language}', { language: LANGUAGES[code] })])) }, help: t('Dotyczy list wpisów w pozostałych językach. Tłumaczenie zastąpi ją, gdy tylko się ukaże.') } satisfies Field,
+        { name: 'language_domains', label: t('Osobne domeny'), type: 'group', help: t('Pełny adres z https, na przykład https://example.de. Domena musi prowadzić na ten sam serwer. Puste: przedrostek w adresie.'), fields: siteLanguages().slice(1).map((code) => ({ name: code, label: LANGUAGES[code], type: 'url' as const })) } satisfies Field,
+      ] : []),
     ] },
     api: { title: 'API', fields: [
       { name: 'api_rest', label: 'REST', type: 'toggle', help: t('Adres: {url}. Bez klucza oddaje tylko opublikowane treści.', { url: siteUrl('/api/v1') }) },
@@ -103,6 +107,7 @@ export function settingsSections(user: User, address: string, folders: { id: num
       { name: 'ai_key', label: t('Klucz API'), type: 'secret', help: t('Zapisane w postaci zaszyfrowanej. Puste: bez zmian.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
       { name: 'ai_model', label: t('Model'), type: 'text', help: t('Puste przy Claude: {model}. Tańszy i szybszy jest claude-haiku-5-5. Przy OpenAI wpisz nazwę modelu.', { model: DEFAULT_MODEL }), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
       { name: 'ai_url', label: t('Adres API'), type: 'url', help: t('Puste: adres wybranej usługi. Podaj własny dla serwera zgodnego z OpenAI, na przykład http://127.0.0.1:11434/v1.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
+      { name: 'ai_glossary', label: t('Słownik pojęć'), type: 'repeater', button: t('Dodaj pojęcie'), max: 500, help: t('Nazwy, które tłumaczenie ma zostawić albo oddawać zawsze tak samo.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) }, fields: [{ name: 'term', label: t('Pojęcie'), type: 'text', required: true }, { name: 'language', label: t('Język'), type: 'select', options: { '': t('Wszystkie'), ...Object.fromEntries(siteLanguages().slice(1).map((code) => [code, LANGUAGES[code]])) } }, { name: 'translation', label: t('Tłumaczenie'), type: 'text', help: t('Puste: nie tłumacz.') }] },
       { name: 'ai_limit', label: t('Miesięczny limit znaków'), type: 'number', min: 0, max: 100_000_000, default: 200_000, help: t('Liczymy znaki tekstu źródłowego. Po przekroczeniu tłumaczenie czeka do następnego miesiąca. 0: bez limitu.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
     ] },
     speed: { title: t('Szybkość'), fields: [

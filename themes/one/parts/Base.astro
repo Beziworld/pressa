@@ -1,4 +1,5 @@
 ---
+import { directionOf } from '@/core/i18n';
 import { Foot, Head, homePath, language, Languages, Logo, Menu, ModeSwitch, option, own, searchPath, styleSheets, t, Widgets, type TemplateProps } from '@/theme';
 import { bodyStartHtml } from '@/core/render';
 import { partFor, renderPart } from '@/core/parts';
@@ -12,7 +13,7 @@ const scope = { context, options };
 const [topHtml, bottomHtml] = [top ? await renderPart(top, scope) : '', bottom ? await renderPart(bottom, scope) : ''];
 ---
 <!doctype html>
-<html lang={language()} data-scheme={options.scheme} data-font={options.body_font}>
+<html lang={language()} dir={directionOf(language())} data-scheme={options.scheme} data-font={options.body_font}>
   <head>
     <Head context={context} />
     {styleSheets(Astro.locals.preview?.theme).map((href) => <link rel="stylesheet" href={href} />)}

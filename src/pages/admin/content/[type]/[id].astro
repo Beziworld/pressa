@@ -21,6 +21,7 @@ import { allows, canCreate, canDelete, canEdit } from '@/core/access';
 import { blockTypes } from '@/core/blocks';
 import { listingChoices } from '@/core/listing';
 import { groupsFor, missing, readFields, type Field } from '@/core/fields';
+import { isStale, markCurrent, ORIGIN, sourceOf as originalOf } from '@/core/language-versions';
 import { language, isMultilingual, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
 import { option } from '@/core/options';
 import { isActive, postBoxes } from '@/core/plugins';
@@ -64,9 +65,12 @@ const from = isNew ? await findPost(Number(searchParams.get('from')) || null) : 
 const source = from && from.type === type.name && canEdit(user, from) ? from : undefined;
 const wanted = searchParams.get('language') ?? '';
 const code = post?.language || (siteLanguages().includes(wanted) ? wanted : mainLanguage());
+const original = post && isMultilingual() ? await originalOf(post) : null;
+const stale = post && original ? await isStale(post) : false;
 const versions = post ? await translations(post) : source ? await translations(source) : [];
 const stored = post ? await meta(post.id) : source ? await meta(source.id) : {};
 delete stored._old_slugs;
+if (!post) delete stored[ORIGIN];
 // A new version is checked anew.
 if (!post) delete stored[CHECKED];
 const groups = isActive('fields') ? await groupsFor({ type: type.name, page: String(post?.id ?? ''), template: post?.template ?? '' }) : [];
@@ -148,6 +152,7 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
     return post;
   }
   const saved = await savePost(data, post?.id, user.id, post?.version);
+  if (isNew && source) await markCurrent(saved, source);
   if (post && input.planned) await dropPlan(post.id, String(input.planned)).catch(() => undefined);
   if (origin) await savedLive(saved, origin, text !== post!.version);
   stored_version = saved.version;
@@ -298,6 +303,9 @@ const visual = type.supports.includes('editor');
             {post && <ul class="plain-list">{siteLanguages().filter((item) => item !== code).map((item) => { const version = versions.find((other) => other.language === item); return <li><span>{LANGUAGES[item]}</span>{version ? <a href={`/admin/content/${type.name}/${version.id}`} aria-label={t('Edytuj: {value}', { value: LANGUAGES[item] })}>{t('Edytuj')}</a> : <a href={`/admin/content/${type.name}/new?from=${post.id}&language=${item}`} aria-label={t('Dodaj tłumaczenie: {value}', { value: LANGUAGES[item] })}>{t('Dodaj tłumaczenie')}</a>}</li>; })}</ul>}
             {machine && post && siteLanguages().some((item) => item !== code && !versions.some((other) => (other.language || mainLanguage()) === item)) && <div class="inline"><select form="machine" name="language" aria-label={t('Język tłumaczenia')}>{siteLanguages().filter((item) => item !== code && !versions.some((other) => (other.language || mainLanguage()) === item)).map((item) => <option value={item}>{LANGUAGES[item]}</option>)}</select><button form="machine" name="_action" value="translate" data-busy data-confirm-text={t('Przetłumaczyć ostatnio zapisaną wersję? Wynik będzie szkicem.')}>{t('Przetłumacz automatycznie')}</button></div>}
             {machine && source && <div><input form="machine" type="hidden" name="language" value={code} /><button form="machine" name="_action" value="translate" data-busy>{t('Przetłumacz automatycznie')}</button></div>}
+            {original && post && (stale
+              ? <p class="notice">{t('Oryginał zmienił się po tym tłumaczeniu.')} <a href={`/admin/beside/${original.source.id}?language=${code}`}>{t('Zobacz i uzupełnij')}</a></p>
+              : <a href={`/admin/beside/${original.source.id}?language=${code}`}>{t('Tłumacz obok oryginału')}</a>)}
             {!isReady() && can(user, 'manage_options') && <small><a href="/admin/settings/ai">{t('Włącz automatyczne tłumaczenie')}</a></small>}
           </div></details>}
           <details class="ed-section" open><summary>{t('Publikacja')}</summary><div class="fields">

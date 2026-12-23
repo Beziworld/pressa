@@ -7,7 +7,7 @@ import { isAgreed, needsApproval } from './approvals.ts';
 import { cleanRules, openPart } from './closed.ts';
 import { isCrossed, isInTransaction, all, count, dialect, get, insert, json, now, run, transaction, update, upsert, type Param, type Row } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
-import { labels, baseSlug, homePath, language, localPath, mainLanguage, RESERVED_PARTS, siteLanguage, siteLanguages, t } from './i18n.ts';
+import { labels, baseSlug, fallbackLanguage, homePath, language, localPath, mainLanguage, RESERVED_PARTS, siteLanguage, siteLanguages, t } from './i18n.ts';
 import { remembered } from './memo.ts';
 import { option, siteAddress } from './options.ts';
 import { contentType, contentTypes, taxonomies, taxonomy } from './types.ts';
@@ -338,7 +338,16 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
   if (args.author) { where.push('p.author_id = ?'); params.push(args.author); }
   if (args.parent !== undefined) { where.push('COALESCE(p.parent_id, 0) = ?'); params.push(args.parent ?? 0); }
   const code = args.language === undefined ? (args.ids || args.term ? null : siteLanguage()) : args.language;
-  if (code) { const [filter, codes] = inLanguage('p.language', code); where.push(filter); params.push(...codes); }
+  if (code) {
+    const [filter, codes] = inLanguage('p.language', code);
+    const other = args.language === undefined && siteLanguage() ? fallbackLanguage(code) : '';
+    if (other) {
+      // An entry of the other language stands in until its translation is on the site.
+      const [spare, more] = inLanguage('p.language', other);
+      where.push(`(${filter} OR (${spare} AND NOT EXISTS (SELECT 1 FROM {posts} o WHERE o.translation = p.translation AND o.language = ? AND o.status = 'publish')))`);
+      params.push(...codes, ...more, code);
+    } else { where.push(filter); params.push(...codes); }
+  }
   if (args.ids) inList('p.id', args.ids);
   if (args.exclude?.length) inList('p.id', args.exclude, 'NOT');
   if (args.year) { where.push('p.published_at LIKE ?'); params.push(`${args.year}-${args.month ? `${String(args.month).padStart(2, '0')}-` : ''}%`); }

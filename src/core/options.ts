@@ -9,7 +9,7 @@ import type { ContentType, Taxonomy } from './types.ts';
 export interface WidgetInstance { type: string; settings: Record<string, any> }
 
 export const DEFAULTS = {
-  site_title: 'Pressa', tagline: 'Nowa strona na Pressie', admin_email: '', language: 'pl', languages: [] as string[], timezone: 'Europe/Warsaw', date_format: 'long',
+  site_title: 'Pressa', tagline: 'Nowa strona na Pressie', admin_email: '', language: 'pl', languages: [] as string[], language_fallback: '', language_domains: {} as Record<string, string>, ai_glossary: [] as { term: string; language: string; translation: string }[], timezone: 'Europe/Warsaw', date_format: 'long',
   site_icon: null as number | null, front_page: null as number | null, posts_page: null as number | null,
   posts_per_page: 10, search_fields: '', search_filters: '', search_suggest: true, search_pins: [] as { query: string; post: number | null }[], feed_items: 10, discourage_search: false,
   permalink: '/%slug%/', category_base: 'kategoria', tag_base: 'tag',

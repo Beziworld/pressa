@@ -6,7 +6,7 @@
 .head-menu > .site-nav > ul { gap: 4px 30px; }
 .head-menu > .site-nav > ul > li > a { padding: 12px 0; font-weight: 600; }
 .head-menu > .head-search { grid-area: search; justify-self: center; width: min(560px, 100%); }
-.head-menu > .head-search.head-search input { width: 100%; min-height: 48px; padding-left: 22px; border: 2px solid var(--line); border-radius: 999px; background: var(--bg); font-size: 16px; }
+.head-menu > .head-search.head-search input { width: 100%; min-height: 48px; padding-inline-start: 22px; border: 2px solid var(--line); border-radius: 999px; background: var(--bg); font-size: 16px; }
 .head-menu > .head-search.head-search input:focus { border-color: var(--accent); }
 .head-menu > :is(.button, .languages, .mode-switch) { grid-row: 1; }
 .shop-front { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; gap: 0; margin-top: clamp(18px, 2.4vw, 32px); border-radius: calc(var(--radius) * 1.6); overflow: hidden; background: var(--deep); color: #f3f7f4; }
