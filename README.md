@@ -171,6 +171,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [Moving from WordPress](docs/wordpress.md)
 - [Newsletter](docs/newsletter.md)
 - [Statistics](docs/statistics.md)
+- [Data: fields, lists, imports and views](docs/data.md)
 - [A site for a client](docs/clients.md)
 - [Many sites](docs/sites.md)
 - [Memberships and courses](docs/members.md)

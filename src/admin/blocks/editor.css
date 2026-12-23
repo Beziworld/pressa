@@ -253,3 +253,6 @@ div.ed-pattern .canvas-sample { width: 560px; padding: 20px; transform: scale(0.
 .ed-library { display: grid; gap: 10px; margin-top: 18px; }
 .ed-library small { color: var(--muted); font-weight: 400; text-align: left; white-space: normal; }
 .ed.is-locked :is([data-left=add], .grip, .ed-devices), .ed.is-locked ~ .ed-slash { display: none; }
+
+/* A disabled control takes no clicks, and the block under it could not be chosen. */
+.block-dynamic :is(input, select, textarea, button) { pointer-events: none; }

@@ -7,7 +7,7 @@ export const FIELD_LABELS = labels({
   text: 'Tekst', textarea: 'Dłuższy tekst', number: 'Liczba', range: 'Suwak', email: 'E-mail', url: 'Adres URL', secret: 'Tajna wartość', date: 'Data', time: 'Godzina',
   color: 'Kolor', code: 'Kod', select: 'Lista wyboru', radio: 'Wybór jednej opcji', checkbox: 'Wybór wielu opcji', toggle: 'Tak / nie', wysiwyg: 'Edytor treści',
   image: 'Obraz', file: 'Plik', gallery: 'Galeria', link: 'Odnośnik', post: 'Wpis lub strona', relationship: 'Relacja (wiele wpisów)', term: 'Kategoria lub tag', user: 'Użytkownik',
-  group: 'Grupa', repeater: 'Pole powtarzalne', flexible: 'Elastyczna treść', message: 'Komunikat', tab: 'Nagłówek sekcji',
+  group: 'Grupa', repeater: 'Pole powtarzalne', flexible: 'Elastyczna treść', computed: 'Pole obliczane', place: 'Miejsce na mapie', message: 'Komunikat', tab: 'Nagłówek sekcji',
 });
 export type FieldType = keyof typeof FIELD_LABELS;
 
@@ -29,6 +29,18 @@ export interface Field {
   optional?: boolean;
   /** The value may differ on a tablet and a phone; `device` marks the places for those. */
   devices?: boolean; device?: 'tablet' | 'phone';
+  /** In a block with a list of entries: what the choices come from; they depend on the chosen type of content. */
+  from?: 'filters' | 'shown' | 'sorts';
+  /** For a computed field: a formula made of names of other fields, as in `formula.ts`. */
+  formula?: string; /** Printed after the value. */ unit?: string;
+  /** For a relation: name of the field on the other side, which is kept in step with this one. */
+  mirror?: string;
+  /** No other entry of the same type may have this value. */
+  unique?: boolean;
+  /** Shape of the value: a name from `PATTERNS`, or a mask where 9 is a digit, A a letter and X either. */
+  pattern?: string;
+  /** Formula that has to be true, such as `koniec >= poczatek`; `wrong` says what to correct. */
+  rule?: string; wrong?: string;
   /** The field is shown only while another field of the same level has one of these values. */
   when?: { field: string; is: string[] };
 }
@@ -55,6 +67,7 @@ export async function groupsFor(subject: Partial<Record<LocationRule['param'], s
     && rules.every((rule) => rule.param in subject && (subject[rule.param] === rule.value) === (rule.operator === '=='))));
 }
 
+const coordinate = (value: unknown, most: number): number | null => { const number = value === '' || value === null || value === undefined ? NaN : Number(String(value).replace(',', '.')); return Number.isFinite(number) && Math.abs(number) <= most ? Math.round(number * 1e6) / 1e6 : null; };
 const text = (value: unknown): string => (typeof value === 'string' ? value.replace(/\r\n/g, '\n').trim() : '');
 const id = (value: unknown): number | null => { const number = Number(value); return Number.isInteger(number) && number > 0 ? number : null; };
 const ids = (value: unknown): number[] => (Array.isArray(value) ? value : text(value).split(',')).map(id).filter((item): item is number => item !== null);
@@ -73,13 +86,16 @@ function readField(field: Field, value: any, previous: any): any {
     case 'toggle': return value === '1' || value === 'on' || value === true;
     case 'secret': return text(value) ? encrypt(text(value)) : (previous ?? '');
     case 'color': return /^#[0-9a-f]{3,8}$/i.test(text(value)) ? text(value) : field.optional ? '' : (field.default ?? '');
-    case 'select': case 'radio': return field.options && !(text(value) in field.options) ? (field.default ?? '') : text(value);
+    case 'select': case 'radio': return field.options && !field.from && !(text(value) in field.options) ? (field.default ?? '') : text(value);
     case 'checkbox': return (Array.isArray(value) ? value : value ? [value] : []).filter((item) => !field.options || item in field.options);
     case 'wysiwyg': return cleanHtml(typeof value === 'string' ? value : '');
     case 'code': return typeof value === 'string' ? value : '';
     case 'url': return safeUrl(text(value));
     case 'image': case 'file': case 'post': case 'term': case 'user': return id(value);
     case 'gallery': case 'relationship': return ids(value);
+    // Counted from the other fields when the entry is saved, never taken from a form.
+    case 'computed': return previous ?? null;
+    case 'place': { const [lat, lng] = [coordinate(value?.lat, 90), coordinate(value?.lng, 180)]; return lat === null || lng === null ? null : { lat, lng, label: text(value?.label).slice(0, 300) }; }
     case 'link': return { url: safeUrl(text(value?.url)), label: text(value?.label), target: value?.target ? '_blank' : '' };
     case 'group': return readFields(field.fields ?? [], value, previous);
     case 'repeater': return rows(value).slice(0, field.max ?? 500).map((row, index) => readFields(field.fields ?? [], row, previous?.[index]));

@@ -1,3 +1,4 @@
+import { orderFacts } from './facts.ts';
 import { CONFIG_FILES, ordered, type Change, type ConfigFiles } from './config-files.ts';
 import { all, count, insert, run, transaction, update } from './db.ts';
 import { fieldGroups, type FieldGroup } from './fields.ts';
@@ -190,6 +191,7 @@ async function applyContent(content: any, trail: Trail): Promise<void> {
     present.delete(group.name);
   }
   for (const id of present.values()) await run('DELETE FROM {field_groups} WHERE id = ?', id);
+  await orderFacts();
 }
 async function applyMenus({ menus: list, places }: any, trail: Trail): Promise<void> {
   const present = new Map((await menus()).map((menu) => [menu.uuid, menu.id]));

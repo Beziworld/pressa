@@ -124,7 +124,7 @@ What such a plugin may ask for in `needs`:
 
 ## Fields
 
-Kinds: `text`, `textarea`, `number`, `range`, `email`, `url`, `secret`, `date`, `time`, `color`, `code`, `select`, `radio`, `checkbox`, `toggle`, `wysiwyg`, `image`, `file`, `gallery`, `link`, `post`, `relationship`, `term`, `user`, `group`, `repeater`, `flexible`, `message`, `tab`.
+Kinds: `text`, `textarea`, `number`, `range`, `email`, `url`, `secret`, `date`, `time`, `color`, `code`, `select`, `radio`, `checkbox`, `toggle`, `wysiwyg`, `image`, `file`, `gallery`, `link`, `post`, `relationship`, `term`, `user`, `group`, `repeater`, `flexible`, `computed`, `place`, `message`, `tab`.
 
 | Name | Kind | About |
 | --- | --- | --- |
@@ -152,6 +152,14 @@ Kinds: `text`, `textarea`, `number`, `range`, `email`, `url`, `secret`, `date`, 
 | `optional` | `boolean` | For a colour: it may be left empty. |
 | `devices` | `boolean` | The value may differ on a tablet and a phone; `device` marks the places for those. |
 | `device` | `'tablet' \| 'phone'` |  |
+| `from` | `'filters' \| 'shown' \| 'sorts'` | In a block with a list of entries: what the choices come from; they depend on the chosen type of content. |
+| `formula` | `string` | For a computed field: a formula made of names of other fields, as in `formula.ts`. |
+| `unit` | `string` |  |
+| `mirror` | `string` | For a relation: name of the field on the other side, which is kept in step with this one. |
+| `unique` | `boolean` | No other entry of the same type may have this value. |
+| `pattern` | `string` | Shape of the value: a name from `PATTERNS`, or a mask where 9 is a digit, A a letter and X either. |
+| `rule` | `string` | Formula that has to be true, such as `koniec >= poczatek`; `wrong` says what to correct. |
+| `wrong` | `string` |  |
 | `when` | `{ field: string; is: string[]; }` | The field is shown only while another field of the same level has one of these values. |
 
 ## Actions

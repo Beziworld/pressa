@@ -16,10 +16,10 @@ export async function publicAddress(address: URL): Promise<{ address: string; fa
   return found.every((item) => !/^::ffff:/i.test(item.address) && !LOCAL.check(item.address, item.family === 6 ? 'ipv6' : 'ipv4')) ? (found[0] ?? null) : null;
 }
 /** Connects to the checked address, because a second lookup of the name could give another one. */
-function open(address: URL, target: { address: string; family: number }, signal: AbortSignal, headers: Record<string, string>): Promise<IncomingMessage> {
+function open(address: URL, target: { address: string; family: number }, signal: AbortSignal, headers: Record<string, string>, method = 'GET', body?: Buffer): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const lookup: LookupFunction = (_, options, done) => (options.all ? done(null, [target]) : done(null, target.address, target.family));
-    (address.protocol === 'https:' ? https : http).get(address, { lookup, agent: false, signal, headers: { 'User-Agent': 'Pressa', ...headers } }, resolve).on('error', reject);
+    (address.protocol === 'https:' ? https : http).request(address, { method, lookup, agent: false, signal, headers: { 'User-Agent': 'Pressa', ...headers, ...(body ? { 'Content-Length': String(body.length) } : {}) } }, resolve).on('error', reject).end(body);
   });
 }
 /**
@@ -52,6 +52,36 @@ export async function fetchOutside(source: string, { limit = 20 * 1048576, signa
     return { body: Buffer.concat(parts), headers: response.headers };
   }
   throw new Error('za dużo przekierowań');
+}
+interface Outgoing { method?: string; headers?: Record<string, string>; body?: Buffer; limit?: number; signal?: AbortSignal; redirect?: 'follow' | 'manual' | 'error'; /** Asked about the host of every step, so a redirect cannot lead where the caller may not go. */ allow?: (host: string) => void }
+/** A whole request with any method, whose answer comes back whatever its status, for code that is not trusted. */
+export async function requestOutside(source: string, { method = 'GET', headers = {}, body, limit = 10 * 1048576, signal = AbortSignal.timeout(20_000), redirect = 'follow', allow }: Outgoing = {}): Promise<{ status: number; statusText: string; headers: Record<string, string>; body: Buffer }> {
+  let address = new URL(source);
+  const { origin } = address;
+  // The answer is passed on as it comes, so it must not be packed, and these belong to the connection.
+  let sent = Object.fromEntries(Object.entries(headers).filter(([name]) => !['accept-encoding', 'host', 'connection', 'content-length', 'transfer-encoding', 'upgrade'].includes(name.toLowerCase())));
+  for (let hop = 0; hop < 6; hop++) {
+    allow?.(address.hostname);
+    const target = await publicAddress(address);
+    if (!target) throw new Error(t('Z adresem {host} nie wolno się stąd łączyć.', { host: address.host }));
+    const response = await open(address, target, signal, sent, method, body);
+    const status = response.statusCode ?? 0;
+    const next = response.headers.location;
+    if ([301, 302, 303, 307, 308].includes(status) && next && redirect !== 'manual') {
+      response.destroy();
+      if (redirect === 'error') throw new TypeError('redirect');
+      address = new URL(next, address);
+      if (status === 303 || (status < 303 && method === 'POST')) { method = 'GET'; body = undefined; }
+      // Secrets meant for one server never go to another.
+      if (address.origin !== origin) sent = Object.fromEntries(Object.entries(sent).filter(([name]) => ['accept', 'accept-language', 'content-type', 'user-agent'].includes(name.toLowerCase())));
+      continue;
+    }
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for await (const part of response) { size += part.length; if (size > limit) { response.destroy(); throw new Error(t('Odpowiedź jest za duża.')); } parts.push(part); }
+    return { status, statusText: response.statusMessage ?? '', headers: Object.fromEntries(Object.entries(response.headers).map(([name, value]) => [name, String(value)])), body: Buffer.concat(parts) };
+  }
+  throw new Error(t('Adres przekierowuje bez końca.'));
 }
 /** The same for a file, without its headers. */
 export const download = async (source: string, limit: number, signal: AbortSignal): Promise<Buffer> => (await fetchOutside(source, { limit, signal })).body;

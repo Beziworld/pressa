@@ -1,3 +1,7 @@
+import { watchBulk } from './bulk.ts';
+import { watchImports } from './csv-import.ts';
+import { watchSources } from './sources.ts';
+import { watchFacts } from './facts.ts';
 import { watchEvents } from './events.ts';
 import { watchApprovals } from './approvals.ts';
 import { watchParts } from './parts.ts';
@@ -46,6 +50,10 @@ export async function prepare(): Promise<void> {
   watchSearch();
   watchPublications();
   watchEvents();
+  watchFacts();
+  watchImports();
+  watchSources();
+  watchBulk();
   syncPlugins();
   const theme = `${option('theme')}${isSafe() ? ':safe' : ''}`;
   if (store.__pressaTheme !== theme) {

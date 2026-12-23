@@ -18,6 +18,7 @@ import { lookOf } from '@/admin/look';
 import { denied, fromLocalDate, handle, localDate, takeNotice, type Values } from '@/admin/page';
 import { allows, canCreate, canDelete, canEdit } from '@/core/access';
 import { blockTypes } from '@/core/blocks';
+import { listingChoices } from '@/core/listing';
 import { groupsFor, missing, readFields, type Field } from '@/core/fields';
 import { language, isMultilingual, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
 import { option } from '@/core/options';
@@ -223,7 +224,8 @@ const faces = [look.look_head, look.look_sans, look.look_serif].filter(Boolean).
 const style = Object.entries({ ...lookVariables(look, theme), ...theme.editor?.(look) }).map(([name, value]) => `${name}:${value}`).join(';');
 const accent = String(look.accent ?? '#2145d6');
 const editorCss = editorStyle(theme);
-const blocks = await Promise.all(blockTypes().filter((block) => block.category !== 'site' || type.name === PART || type.name === PATTERN).map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), keywords: block.keywords && t(block.keywords), fields: await Promise.all(block.fields.map((field) => ({ ...field, label: t(field.label), help: field.help && t(field.help), options: field.options && Object.fromEntries(Object.entries(field.options).map(([key, label]) => [key, t(label)])) })).map(async (field) => (field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
+const listed = await listingChoices();
+const blocks = await Promise.all(blockTypes().filter((block) => block.category !== 'site' || type.name === PART || type.name === PATTERN).map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), keywords: block.keywords && t(block.keywords), fields: await Promise.all(block.fields.map((field) => ({ ...field, label: t(field.label), help: field.help && t(field.help), options: field.options && Object.fromEntries(Object.entries(field.options).map(([key, label]) => [key, t(label)])) })).map(async (field) => (field.from ? { ...field, lists: listed[field.from] } : field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
 const approval = post ? await approvalOf(post) : null;
 const locked = !!post && !mayRearrange(user) && isLocked(type.name, stored);
 const said = notice ?? takeNotice(Astro);

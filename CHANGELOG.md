@@ -108,6 +108,11 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Developers get a kit that starts a plugin with tests and releases, a guide that takes less than an hour, examples, and a reference written from the code. Themes can use Tailwind.
 - A developer bar shows queries, hooks and the time of each part of a page, only to the person who switched it on.
 - Sites made with other programs get clients for JavaScript and PHP, events about changes and a live preview of words as they are written.
+- A list of entries with filters, sorting, a table and a map can be put together in the editor. It works without scripts, finds what is near a place, and map pictures are asked for only after a click.
+- Custom fields can be computed from others, have a value that appears only once, a required shape or a rule that depends on other fields, and relations keep both sides in step. A new field holds a place on a map.
+- Entries come from a CSV sheet with a preview, a choice of columns and a trial run, and can be changed by the next sheet or taken back. The same sheet can be exported. Lists of other programs in JSON or CSV can become content that refreshes itself.
+- The list of entries in the panel shows chosen fields, conditions and saved views, and can turn into a board or a calendar where entries are dragged. Many entries can get a new author, category or field at once, and such changes can be undone for a day.
+- A form can create an entry that waits for approval, and its sender hears when it is on the site.
 
 ### Polski
 
@@ -213,6 +218,11 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Programiści dostają zestaw, który zaczyna wtyczkę z testami i wydawaniem, przewodnik na niecałą godzinę, przykłady i opis tworzony z kodu. Motywy mogą używać Tailwinda.
 - Pasek programisty pokazuje zapytania, akcje i czas każdego elementu strony, tylko osobie, która go włączyła.
 - Witryny zbudowane w innych narzędziach dostają klientów dla JavaScriptu i PHP, zdarzenia o zmianach i podgląd tekstu na żywo, w trakcie pisania.
+- Listę treści z filtrami, sortowaniem, tabelą i mapą złożysz w edytorze. Działa bez skryptów, znajduje to, co jest w pobliżu, a obrazy mapy pobiera dopiero po kliknięciu.
+- Pola własne mogą być obliczane z innych, mieć wartość niepowtarzalną, wymaganą postać albo warunek zależny od innych pól, a relacje zmieniają się po obu stronach naraz. Nowe pole przechowuje miejsce na mapie.
+- Treści wczytasz z arkusza CSV z podglądem, wyborem kolumn i próbą, zmienisz je następnym arkuszem albo cofniesz import. Ten sam arkusz możesz też pobrać. Listy z innych programów w JSON albo CSV stają się treścią, która sama się odświeża.
+- Lista treści w panelu pokazuje wybrane pola, filtry i zapisane widoki, zmienia się też w tablicę albo kalendarz, na których przeciągasz treści. Wielu treściom naraz zmienisz autora, kategorię albo pole, a taką zmianę cofniesz przez dobę.
+- Formularz może utworzyć treść, która czeka na zatwierdzenie, a nadawca dowie się, gdy będzie na stronie.
 
 ### Deutsch
 
@@ -318,6 +328,11 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Entwickler bekommen einen Baukasten mit Tests und Veröffentlichung, eine Anleitung für weniger als eine Stunde, Beispiele und eine aus dem Code erzeugte Referenz. Themes können Tailwind nutzen.
 - Eine Entwicklerleiste zeigt Abfragen, Hooks und die Zeit jedes Teils einer Seite, nur der Person, die sie eingeschaltet hat.
 - Websites aus anderen Werkzeugen bekommen Clients für JavaScript und PHP, Ereignisse über Änderungen und eine Live-Vorschau beim Schreiben.
+- Eine Liste von Inhalten mit Filtern, Sortierung, Tabelle und Karte entsteht im Editor. Sie funktioniert ohne Skripte, findet Nahes, und Kartenbilder werden erst nach einem Klick geladen.
+- Eigene Felder können aus anderen berechnet werden, einmalige Werte, eine feste Form oder eine Regel haben, und Beziehungen bleiben auf beiden Seiten gleich. Ein neues Feld speichert einen Ort auf der Karte.
+- Inhalte kommen aus einer CSV-Tabelle mit Vorschau, Spaltenwahl und Probelauf und lassen sich mit der nächsten Tabelle ändern oder zurücknehmen. Dieselbe Tabelle lässt sich exportieren. Listen anderer Programme in JSON oder CSV werden zu Inhalten, die sich selbst aktualisieren.
+- Die Inhaltsliste im Panel zeigt gewählte Felder, Filter und gespeicherte Ansichten und wird zur Tafel oder zum Kalender mit Ziehen und Ablegen. Viele Inhalte bekommen auf einmal einen neuen Autor, eine Kategorie oder ein Feld, und das lässt sich einen Tag lang rückgängig machen.
+- Ein Formular kann einen Inhalt erstellen, der auf Freigabe wartet, und der Absender erfährt, wenn er online ist.
 
 ## 0.7.0 (2026-12-22)
 

@@ -1,5 +1,5 @@
+import { requestOutside } from './outside.ts';
 import { touchContent } from './page-cache.ts';
-import { lookup } from 'node:dns/promises';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -14,7 +14,7 @@ import { alsoFrom, language, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
 import { dropTables, syncTables, tableApi } from './own-tables.ts';
-import { asOwner, demand, describeNeeds } from './permissions.ts';
+import { allowsHost, asOwner, demand, describeNeeds } from './permissions.ts';
 import { apiFor, findPlugin, settingsFields, stopPlugin, syncPlugins, type Plugin, type RequestContext } from './plugins.ts';
 import { findPost, queryPosts, savePost, type Post } from './posts.ts';
 import { MORE } from './queue.ts';
@@ -52,12 +52,6 @@ function unpack({ files }: OpenPackage, folder: string): void {
   for (const [name, data] of files) { mkdirSync(path.dirname(path.join(draft, name)), { recursive: true }); writeFileSync(path.join(draft, name), data); }
   try { renameSync(draft, folder); } catch (error) { rmSync(draft, { recursive: true, force: true }); if (!existsSync(folder)) throw error; }
 }
-const PRIVATE = /^(localhost|.*\.local(host)?|0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|::1$|::ffff:|f[cd][0-9a-f]{2}:|fe80:)/i;
-/** Refuses addresses inside of the server and its network, which only the owner of the server should reach. */
-async function outside(host: string): Promise<void> {
-  const name = host.replace(/^\[|\]$/g, '');
-  if (PRIVATE.test(name) || (await lookup(name, { all: true }).catch(() => [])).some(({ address }) => PRIVATE.test(address))) throw new Error(t('Wtyczka nie może łączyć się z adresem {host}.', { host }));
-}
 const MOST_ANSWER = 10 * 1048576;
 const FILE = /^[\w-][\w.-]{0,100}$/;
 const seenPost = (post: Post): Record<string, unknown> => ({ id: post.id, type: post.type, status: post.status, title: post.title, slug: post.slug, content: post.content, excerpt: post.excerpt, author_id: post.author_id, parent_id: post.parent_id, featured_id: post.featured_id, language: post.language, published_at: post.published_at, updated_at: post.updated_at });
@@ -93,14 +87,9 @@ function answerer(slug: string, needs: () => PackageNeeds) {
     'posts.get': async (id) => { const post = await findPost(Number(id)); if (!post || !contentTypes().some((item) => item.name === post.type)) return null; if (!needs().content && (post.status !== 'publish' || post.password || post.closed)) return null; return seenPost(post); },
     'posts.save': async (data, id) => { may('content'); const { type, title, content, excerpt, status, slug: address, language: code, meta, terms, featured_id, published_at } = data ?? {}; const current = id ? await findPost(Number(id)) : null; const kind = current?.type ?? String(type ?? 'post'); if (!contentTypes().some((item) => item.name === kind)) throw new Error('Nieznany typ treści.'); const given = Object.fromEntries(Object.entries({ title, content, excerpt, status, slug: address, language: code, meta, terms, featured_id, published_at }).filter(([, value]) => value !== undefined)); return seenPost(await savePost({ ...(current ? {} : { type: kind }), ...given } as any, current?.id)); },
     fetch: async ({ url, method, headers, body, redirect }) => {
-      const address = new URL(String(url));
-      if (!/^https?:$/.test(address.protocol)) throw new Error('Tylko adresy http i https.');
-      await outside(address.hostname);
-      const response = await fetch(address, { method, headers, redirect, signal: AbortSignal.timeout(20_000), ...(body ? { body: Buffer.from(body, 'base64') } : {}) });
-      const parts: Uint8Array[] = [];
-      let size = 0;
-      for await (const part of (response.body ?? []) as AsyncIterable<Uint8Array>) { size += part.length; if (size > MOST_ANSWER) throw new Error('Odpowiedź jest za duża.'); parts.push(part); }
-      return { status: response.status, statusText: response.statusText, headers: Object.fromEntries([...response.headers].filter(([name]) => !['content-encoding', 'content-length', 'transfer-encoding'].includes(name))), body: Buffer.concat(parts).toString('base64') };
+      const allow = (host: string): void => { if (!allowsHost(needs().network ?? [], host)) throw new Error(t('Wtyczka nie może łączyć się z adresem {host}.', { host })); };
+      const answer = await requestOutside(String(url), { method: String(method ?? 'GET').toUpperCase(), headers: headers ?? {}, redirect, limit: MOST_ANSWER, allow, ...(body ? { body: Buffer.from(body, 'base64') } : {}) });
+      return { ...answer, headers: Object.fromEntries(Object.entries(answer.headers).filter(([name]) => !['content-encoding', 'content-length', 'transfer-encoding'].includes(name))), body: answer.body.toString('base64') };
     },
   };
   return async (method: string, args: any[]): Promise<unknown> => { if (!Object.hasOwn(work, method)) throw new Error('Nieznana operacja.'); if (WRITES.test(method)) written.add(slug); return asOwner(slug, async () => work[method](...args)); };

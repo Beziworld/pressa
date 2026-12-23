@@ -6,6 +6,7 @@ import { applyFilters } from './hooks.ts';
 import type { Field } from './fields.ts';
 import { readFields, withDefaults } from './fields.ts';
 import { language, searchPath, t } from './i18n.ts';
+import { LISTING } from './listing.ts';
 import { imageTag } from './media.ts';
 import { noteOverride } from './overrides.ts';
 import { isMuted, noteUse, timed } from './permissions.ts';
@@ -140,6 +141,7 @@ const BUILTIN: Block[] = [
       return `<nav class="breadcrumbs" aria-label="${escapeHtml(t('Okruszki'))}"><ol>${trail.map((crumb, index) => `<li>${index === trail.length - 1 ? `<span aria-current="page">${escapeHtml(crumb.label)}</span>` : `<a href="${escapeHtml(crumb.url)}">${escapeHtml(crumb.label)}</a>`}</li>`).join('')}</ol></nav>`;
     },
   },
+  LISTING,
   { name: 'shortcode', label: 'Shortcode', icon: 'braces', category: 'dynamic', description: 'Element dodawany przez wtyczkę.', fields: [{ name: 'code', label: 'Shortcode', type: 'text', placeholder: '[nazwa id="1"]' }], render: (attributes, post) => doShortcodes(escapeHtml(attributes.code ?? ''), post) },
   { name: 'html', label: 'Własny HTML', icon: 'html', category: 'dynamic', description: 'Fragment kodu HTML bez skryptów.', keywords: 'kod', fields: [{ name: 'code', label: 'Kod HTML', type: 'code' }], render: (attributes) => cleanHtml(attributes.code ?? '') },
 ];

@@ -415,6 +415,14 @@ export interface Field {
     optional?: boolean;
     devices?: boolean;
     device?: 'tablet' | 'phone';
+    from?: 'filters' | 'shown' | 'sorts';
+    formula?: string;
+    unit?: string;
+    mirror?: string;
+    unique?: boolean;
+    pattern?: string;
+    rule?: string;
+    wrong?: string;
     when?: {
         field: string;
         is: string[];

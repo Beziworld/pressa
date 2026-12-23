@@ -7,10 +7,10 @@ import { siteUrl } from '@/core/render';
 import { riskyActions, SURE, SURE_LIFE, sureAddress, sureFor, sureMark } from '@/core/sure';
 import { can, startSession, type Capability } from '@/core/users';
 
-export interface Notice { ok: boolean; text: string }
+export interface Notice { ok: boolean; text: string; /** Number of the operation that can be taken back. */ undo?: number }
 export type Values = Record<string, any>;
 /** Returns where to go next and what to say; an address of null reloads the current screen. */
-export type Outcome = { to?: string; text?: string; ok?: boolean } | void;
+export type Outcome = { to?: string; text?: string; ok?: boolean; undo?: number } | void;
 type Page = Pick<APIContext, 'request' | 'url' | 'cookies' | 'redirect' | 'locals'>;
 
 const COOKIE = 'pressa_notice';
@@ -20,7 +20,7 @@ export function takeNotice(page: Page): Notice | null {
   page.cookies.delete(COOKIE, { path: '/admin' });
   try {
     const value = JSON.parse(raw);
-    return { ok: !!value.ok, text: String(value.text) };
+    return { ok: !!value.ok, text: String(value.text), ...(Number.isInteger(value.undo) ? { undo: value.undo } : {}) };
   } catch {
     return null;
   }
@@ -45,7 +45,7 @@ export async function handle(page: Page, actions: Record<string, (values: Values
   try {
     const outcome = (await actions[action](values, form)) || {};
     if (page.locals.user && outcome.text && outcome.ok !== false) await record(page.locals.user, outcome.text, page.url.pathname, page.locals.address);
-    if (outcome.text) leaveNotice(page, { ok: outcome.ok ?? true, text: t(outcome.text) });
+    if (outcome.text) leaveNotice(page, { ok: outcome.ok ?? true, text: t(outcome.text), undo: outcome.undo });
     return { response: page.redirect(outcome.to ?? page.url.pathname + page.url.search, 303) };
   } catch (error) {
     if (!(error instanceof Error) || 'code' in error) console.error('[admin]', error);

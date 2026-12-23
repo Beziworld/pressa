@@ -51,7 +51,7 @@ export async function fullNavigation(user: User): Promise<NavGroup[]> {
     ] },
     { name: 'extend', label: t('Rozbudowa'), open: false, items: [
       ...show('manage_plugins', { label: t('Wtyczki'), url: '/admin/plugins', icon: 'plug' }), ...show('manage_types', { label: t('Typy treści'), url: '/admin/types', icon: 'shapes' }),
-      ...(isActive('fields') ? show('manage_types', { label: t('Pola własne'), url: '/admin/fields', icon: 'form' }) : []), ...own('extend'),
+      ...(isActive('fields') ? show('manage_types', { label: t('Pola własne'), url: '/admin/fields', icon: 'form' }) : []), ...show('manage_options', { label: t('Źródła danych'), url: '/admin/sources', icon: 'database' }), ...own('extend'),
     ] },
     { name: 'system', label: t('System'), open: false, items: [
       ...show('manage_options', { label: t('Ustawienia'), url: '/admin/settings/general', icon: 'settings' }, { label: t('Poczta'), url: '/admin/mail', icon: 'mail' }, { label: t('Zadania'), url: '/admin/schedule', icon: 'clock' }, { label: t('Raport o stronie'), url: '/admin/report', icon: 'news' }), ...(can(user, '*') && isGuarded() ? [{ label: t('Skrypty na stronie'), url: '/admin/scripts', icon: 'code', badge: wantedScripts().length }] : []), ...own('system'), ...(can(user, '*') ? [{ label: t('Podłączenie do panelu'), url: '/admin/hub', icon: 'external' }] : []),
