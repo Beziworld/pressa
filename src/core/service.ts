@@ -1,4 +1,5 @@
 import { AI_USED } from './ai-used.ts';
+import { authorsOf, linksOf } from './authors.ts';
 import { noteAssistant, type Step } from './undo.ts';
 import { demandChecklist } from './checklist.ts';
 import { allows, canCreate, canDelete, canEdit } from './access.ts';
@@ -67,7 +68,7 @@ async function valuesBefore(post: Post, data: PostInput): Promise<PostInput> {
 
 export const mediaJson = (media: Media) => ({ id: media.id, url: siteUrl(mediaUrl(media)), title: media.title, alt: media.alt, type: media.mime, width: media.width, height: media.height, folder: media.folder_id });
 export const termJson = (term: Term) => ({ id: term.id, name: term.name, slug: term.slug, description: term.description, parent: term.parent_id, taxonomy: term.taxonomy, language: term.language || mainLanguage(), url: siteUrl(termLink(term)), ...(term.posts === undefined ? {} : { entries: term.posts }) });
-export const authorJson = (user: User) => ({ id: user.id, name: user.name, slug: user.slug, bio: user.bio, url: siteUrl(authorPath(user.slug)) });
+export const authorJson = (user: User) => ({ id: user.id, name: user.name, slug: user.slug, bio: user.bio, job: user.job, links: linksOf(user).map((link) => link.url), url: siteUrl(authorPath(user.slug)) });
 export const typeOf = (name: string): ContentType => {
   const type = contentTypes().find((item) => item.name === name);
   if (!type) throw new Refusal(404, NOT_FOUND);
@@ -88,6 +89,7 @@ export const entryParts = (access: Access, post: Post) => {
     url: async () => siteUrl(await permalink(post)),
     excerpt: async () => excerpt(post),
     author: async () => { const author = await findUser(post.author_id); return author ? { id: author.id, name: author.name } : null; },
+    authors: async () => (await authorsOf(post)).map((author) => ({ id: author.id, name: author.name })),
     image: async () => { const media = await findMedia(post.featured_id); return media ? mediaJson(media) : null; },
     terms: async () => Object.fromEntries(await Promise.all(typeOf(post.type).taxonomies.map(async (name) => [name, (await postTerms(post.id, name)).map(termJson)] as const))),
     translations: async (): Promise<Record<string, number>> => Object.fromEntries((isMultilingual() ? await translations(post) : []).filter((item) => item.id !== post.id && (item.status === 'publish' || canEdit(access.user, item))).map((item) => [item.language || mainLanguage(), item.id])),

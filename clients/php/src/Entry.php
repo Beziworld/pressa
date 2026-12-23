@@ -38,6 +38,8 @@ final readonly class Entry
         public string $excerpt,
         /** @var AuthorName|null Author. */
         public ?AuthorName $author,
+        /** @var list<AuthorName> Everybody who signs the entry, the author first. */
+        public array $authors,
         /** @var Media|null Main picture. */
         public ?Media $image,
         /** @var array<string, list<Term>> Terms by the name of the taxonomy. */
@@ -76,6 +78,7 @@ final readonly class Entry
             url: $data['url'],
             excerpt: $data['excerpt'],
             author: isset($data['author']) ? AuthorName::from($data['author']) : null,
+            authors: array_map(AuthorName::from(...), $data['authors']),
             image: isset($data['image']) ? Media::from($data['image']) : null,
             terms: array_map(static fn (array $list): array => array_map(Term::from(...), $list), $data['terms'] ?? []),
             translations: $data['translations'],

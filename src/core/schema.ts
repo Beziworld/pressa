@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['shop_links', 'shop_payouts', 'options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'bot_visits', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots', 'shop_subscriptions', 'bk_dates', 'bk_sources', 'bk_bookings', 'bk_holds', 'bk_counts', 'bk_calendars', 'bk_sent', 'mb_access', 'mb_seats', 'mb_codes', 'mb_progress', 'mb_works', 'mb_papers', 'mb_files', 'nl_people', 'nl_lists', 'nl_links', 'nl_issues', 'nl_sends', 'nl_hits', 'st_events', 'st_sums', 'st_notes', 'st_search', 'approvals', 'hub_sites', 'packages', 'api_events', 'field_facts', 'fact_state', 'push_devices'];
+export const TABLES = ['shop_links', 'shop_payouts', 'options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'reactions', 'co_authors', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'bot_visits', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots', 'shop_subscriptions', 'bk_dates', 'bk_sources', 'bk_bookings', 'bk_holds', 'bk_counts', 'bk_calendars', 'bk_sent', 'mb_access', 'mb_seats', 'mb_codes', 'mb_progress', 'mb_works', 'mb_papers', 'mb_files', 'nl_people', 'nl_lists', 'nl_links', 'nl_issues', 'nl_sends', 'nl_hits', 'st_events', 'st_sums', 'st_notes', 'st_search', 'approvals', 'hub_sites', 'packages', 'api_events', 'field_facts', 'fact_state', 'push_devices'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -422,6 +422,22 @@ export function schema(dialect: Dialect): Step[][] {
     [
       // What programs that read the site have asked for each day, and how long the server worked for them; the empty name stands for people.
       table('bot_visits', [`id ${id}`, `day ${mysql ? 'VARCHAR(10)' : 'TEXT'} NOT NULL`, `name ${mysql ? 'VARCHAR(80)' : 'TEXT'} NOT NULL`, `kind ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `requests ${ref} NOT NULL`, `refused ${ref} NOT NULL`, `ms ${ref} NOT NULL`, 'UNIQUE (day, name)']),
+    ],
+    [
+      // Whether the author of a comment wants to hear about answers, whether the answer has been told about, and what readers think of it.
+      `ALTER TABLE {comments} ADD COLUMN notify ${ref} NOT NULL DEFAULT 0`,
+      `ALTER TABLE {comments} ADD COLUMN told ${ref} NOT NULL DEFAULT 0`,
+      `ALTER TABLE {comments} ADD COLUMN edited_at ${date} NULL`,
+      `ALTER TABLE {comments} ADD COLUMN reports ${ref} NOT NULL DEFAULT 0`,
+      `ALTER TABLE {comments} ADD COLUMN cleared ${ref} NOT NULL DEFAULT 0`,
+      // Answers from before this step are old news.
+      'UPDATE {comments} SET told = 1',
+      table('reactions', [`id ${id}`, `post_id ${ref} NOT NULL`, `name ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `visitor ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL`, `created_at ${date} NOT NULL`, foreign('post_id', 'posts', 'CASCADE')]),
+      index('reactions_post', 'reactions', 'post_id, name'),
+      table('co_authors', [`id ${id}`, `post_id ${ref} NOT NULL`, `user_id ${ref} NOT NULL`, foreign('post_id', 'posts', 'CASCADE'), foreign('user_id', 'users', 'CASCADE')]),
+      index('co_authors_user', 'co_authors', 'user_id, post_id'),
+      `ALTER TABLE {users} ADD COLUMN job ${mysql ? "VARCHAR(190) NOT NULL DEFAULT ''" : "TEXT NOT NULL DEFAULT ''"}`,
+      `ALTER TABLE {users} ADD COLUMN links ${mysql ? 'VARCHAR(2000)' : 'TEXT'} NULL`,
     ],
   ];
 }

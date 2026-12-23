@@ -181,6 +181,8 @@ A person who has published something.
 | `name` | `string` | Name shown to readers. |
 | `slug` | `string` | Part of the address. |
 | `bio` | `string` | About the person. |
+| `job` | `string` | Position or field of work. |
+| `links` | `string[]` | Addresses of the person elsewhere. |
 | `url` | `string` | Page of the author. |
 
 ### AuthorName
@@ -254,6 +256,7 @@ An entry: a post, a page or another type of content.
 | `url` | `string` | Address on the site. |
 | `excerpt` | `string` | Short description. |
 | `author` | `AuthorName?` | Author. |
+| `authors` | `AuthorName[]` | Everybody who signs the entry, the author first. |
 | `image` | `Media?` | Main picture. |
 | `terms` | `map<Term[]>` | Terms by the name of the taxonomy. |
 | `translations` | `map<integer>` | Numbers of translations by the code of the language. |

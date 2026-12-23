@@ -803,7 +803,7 @@ ContentType name: string, label: string, taxonomies: string[]
 
 Taxonomy name: string, label: string
 
-Author id: integer, name: string, slug: string, bio: string, url: string
+Author id: integer, name: string, slug: string, bio: string, job: string, links: string[], url: string
 
 AuthorName id: integer, name: string
 
@@ -813,7 +813,7 @@ Media id: integer, url: string, title: string, alt: string, type: string, width:
 
 Folder id: integer, name: string, parent: integer?, files: integer
 
-Entry id: integer, type: string, status: string, title: string, slug: string, language: string, protected: boolean, published_at: date?, expires_at: date?, updated_at: date, parent: integer?, version: integer, url: string, excerpt: string, author: AuthorName?, image: Media?, terms: map<Term[]>, translations: map<integer>, content?: html?, fields?: map, source?: html?, unsaved?: boolean, changed_at?: date
+Entry id: integer, type: string, status: string, title: string, slug: string, language: string, protected: boolean, published_at: date?, expires_at: date?, updated_at: date, parent: integer?, version: integer, url: string, excerpt: string, author: AuthorName?, authors: AuthorName[], image: Media?, terms: map<Term[]>, translations: map<integer>, content?: html?, fields?: map, source?: html?, unsaved?: boolean, changed_at?: date
 
 EntryInput title?: string, slug?: string, content?: html, excerpt?: string, status?: string, password?: string, closed?: string, template?: string, image?: integer?, parent?: integer?, author?: integer?, comments_open?: boolean, published_at?: date, expires_at?: date?, language?: string, translates?: integer, terms?: map<integer[]>, fields?: map, version?: integer
 
@@ -1002,6 +1002,7 @@ type Entry {
   url: String!
   excerpt: String
   author: Author
+  authors: [Author!]!
   image: Media
 
   """Custom fields."""

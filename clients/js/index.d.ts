@@ -40,6 +40,10 @@ export interface Author {
   slug: string;
   /** About the person. */
   bio: string;
+  /** Position or field of work. */
+  job: string;
+  /** Addresses of the person elsewhere. */
+  links: string[];
   /** Page of the author. */
   url: string;
 }
@@ -131,6 +135,8 @@ export interface Entry {
   excerpt: string;
   /** Author. */
   author: AuthorName | null;
+  /** Everybody who signs the entry, the author first. */
+  authors: AuthorName[];
   /** Main picture. */
   image: Media | null;
   /** Terms by the name of the taxonomy. */

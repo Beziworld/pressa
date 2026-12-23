@@ -1,9 +1,11 @@
 ---
 import { trapHtml } from '@/core/antispam';
-import { commentTree, commentsOpen } from '@/core/comments';
+import { commentsOffered, commentsOpen, commentTree, OWN_COOKIE, ownComment } from '@/core/comments';
 import { t } from '@/core/i18n';
-import type { Post } from '@/core/posts';
+import { option } from '@/core/options';
+import { permalink, type Post } from '@/core/posts';
 import { mayRead } from '@/core/closed';
+import { reactionsHtml } from '@/core/reactions';
 import { isUnlocked, unlockCookie } from '@/core/render';
 import CommentItem from './CommentItem.astro';
 interface Props { post: Post; notice?: { ok: boolean; text: string } | null }
@@ -11,28 +13,43 @@ const { post, notice } = Astro.props;
 const { user } = Astro.locals;
 const unlocked = isUnlocked(post, Astro.cookies.get(unlockCookie(post))?.value) && (await mayRead(post, Astro.locals.user));
 const open = commentsOpen(post);
+const mayWrite = open && (!!user || !option('comments_members'));
 const comments = unlocked ? await commentTree(post.id) : [];
+const path = await permalink(post);
+const reactions = unlocked && post.status === 'publish' && !post.password && commentsOffered(post) ? await reactionsHtml(post.id, path) : '';
 const parent = Number(Astro.url.searchParams.get('odpowiedz')) || null;
+// Without the cookie or an account there is nothing to correct, and the page can be shared with others.
+const cookie = Astro.cookies.get(OWN_COOKIE)?.value;
+const own = unlocked && (cookie || user) ? await ownComment(post.id, cookie, user) : undefined;
+const wanted = Number(Astro.url.searchParams.get('popraw')) || 0;
+const edited = own && wanted ? await ownComment(post.id, cookie, user, wanted) : undefined;
 ---
+<Fragment set:html={reactions} />
+{reactions && <script is:inline>document.addEventListener('submit', async (event) => { const form = event.target; if (!form.matches('.reactions') || !event.submitter) return; event.preventDefault(); const name = event.submitter.value; const data = new FormData(form); data.set('name', name); try { const answer = await fetch(form.action, { method: 'POST', body: data, headers: { Accept: 'text/x-reactions' } }); if (!answer.ok) return; form.outerHTML = await answer.text(); document.querySelector(`.reactions [value="${name}"]`)?.focus(); } catch {} });</script>}
 {unlocked && (open || comments.length > 0) && (
   <section class="comments" id="komentarze">
     <h2>{t('Komentarze')}</h2>
-    {comments.length ? <ol class="comment-list">{comments.map((comment) => <CommentItem comment={comment} open={open} />)}</ol> : <p>{t('Nikt jeszcze nie skomentował tego wpisu.')}</p>}
-    {open && (
-      <form method="post" class="comment-form" id="odpowiedz">
-        <h3>{parent ? t('Odpowiedz na komentarz') : t('Dodaj komentarz')}</h3>
+    {comments.length ? <ol class="comment-list">{comments.map((comment) => <CommentItem comment={comment} open={mayWrite} own={own?.id} back={path} />)}</ol> : <p>{t('Nikt jeszcze nie skomentował tego wpisu.')}</p>}
+    {own?.status === 'pending' && !edited && <div class="comment comment-waiting"><p><strong>{t('Twój komentarz czeka na zatwierdzenie.')}</strong></p>{own.content.split(/\n{2,}/).map((paragraph) => <p>{paragraph}</p>)}<a class="comment-reply" href={`?popraw=${own.id}#odpowiedz`} rel="nofollow">{t('Popraw')}</a></div>}
+    {notice && !mayWrite && <p role="status" class:list={['notice', notice.ok ? 'notice-ok' : 'notice-error']}>{notice.text}</p>}
+    {open && !mayWrite && <p class="comment-login"><a href={`/admin/login?next=${encodeURIComponent(`${path}#komentarze`)}`} rel="nofollow">{t('Zaloguj się, aby skomentować.')}</a></p>}
+    {mayWrite && (
+      <form method="post" action={edited ? path : undefined} class="comment-form" id="odpowiedz">
+        <h3>{edited ? t('Popraw swój komentarz') : parent ? t('Odpowiedz na komentarz') : t('Dodaj komentarz')}</h3>
         {notice && <p role="status" class:list={['notice', notice.ok ? 'notice-ok' : 'notice-error']}>{notice.text}</p>}
-        {parent && <input type="hidden" name="parent" value={parent} />}
-        {user ? <p>{t('Komentujesz jako {name}.', { name: user.name })}</p> : (
+        {edited && <input type="hidden" name="edit" value={edited.id} />}
+        {parent && !edited && <input type="hidden" name="parent" value={parent} />}
+        {edited ? null : user ? <p>{t('Komentujesz jako {name}.', { name: user.name })}</p> : (
           <div class="comment-fields">
             <p><label for="c-author">{t('Imię')}</label><input id="c-author" name="author" autocomplete="name" maxlength="100" required /></p>
             <p><label for="c-email">{t('E-mail (nie będzie widoczny)')}</label><input id="c-email" type="email" name="email" autocomplete="email" required /></p>
             <p><label for="c-url">{t('Strona internetowa (opcjonalnie)')}</label><input id="c-url" type="url" name="url" autocomplete="url" /></p>
           </div>
         )}
-        <p><label for="c-text">{t('Komentarz')}</label><textarea id="c-text" name="comment" rows="5" maxlength="5000" required>{notice && !notice.ok ? Astro.locals.draft : ''}</textarea></p>
+        <p><label for="c-text">{t('Komentarz')}</label><textarea id="c-text" name="comment" rows="5" maxlength="5000" required>{notice && !notice.ok ? Astro.locals.draft : edited?.content ?? ''}</textarea></p>
+        {!edited && <label class="comment-notify"><input type="checkbox" name="notify" value="1" /> {t('Napisz do mnie, gdy ktoś odpowie')}</label>}
         <Fragment set:html={trapHtml('comment')} />
-        <button>{t('Wyślij komentarz')}</button>
+        <button>{edited ? t('Zapisz poprawkę') : t('Wyślij komentarz')}</button>
       </form>
     )}
   </section>

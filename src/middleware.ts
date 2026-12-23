@@ -87,7 +87,7 @@ const handle: MiddlewareHandler = async (context, next) => {
   if (!(await isInstalled())) return path === '/admin/install' ? secure(await next(), true) : context.redirect('/admin/install', 302);
   await prepare();
   if (!SIGNED.includes(path)) noteVisit();
-  if (foreign && !isForeignRoute(path)) return refused();
+  if (foreign && !isForeignRoute(path) && !(path === '/pressa/comment' && url.searchParams.has('stop'))) return refused();
   // On the domain of a language its prefix is understood by itself.
   const here = languageOfHost(request.headers.get('host'));
   if (here) {

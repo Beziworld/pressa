@@ -6,10 +6,11 @@ import { canEdit } from '@/core/access';
 import { mayRead } from '@/core/closed';
 import { currentVisit } from '@/core/visit';
 import { examine, hasRoom } from '@/core/spam';
-import { addComment } from '@/core/comments';
+import { addComment, correctComment, OWN_COOKIE, ownComment, ownKey } from '@/core/comments';
 import { errorResponse } from '@/core/error-page';
 import { applyFilters } from '@/core/hooks';
 import { t } from '@/core/i18n';
+import { option } from '@/core/options';
 import { findPost, permalink } from '@/core/posts';
 import { noteMissing } from '@/core/redirects';
 import { seoSettings } from '@/core/seo/settings';
@@ -67,7 +68,15 @@ if (request.method === 'POST') {
       if (opinion.state === 'retry') throw new Error('Nie udało się wysłać komentarza. Odczekaj chwilę i wyślij go ponownie.');
       if (!isUnlocked(query.post, cookies.get(unlockCookie(query.post))?.value)) throw new Error('Hasło jest nieprawidłowe.');
       if (!(await mayRead(query.post, locals.user))) throw new Error('Komentują tylko osoby z dostępem do tej treści.');
-      const comment = await addComment(query.post, { author: read('author'), email: read('email'), url: read('url'), content: read('comment'), parent_id: Number(read('parent')) || null }, locals.user, locals.address, opinion.reasons);
+      const edited = Number(read('edit')) || 0;
+      const mine = edited ? await ownComment(query.post.id, cookies.get(OWN_COOKIE)?.value, locals.user, edited) : undefined;
+      if (edited && !mine) throw new Error('Czas na poprawki minął.');
+      if (mine) {
+        const fresh = await correctComment(mine, read('comment'), locals.user, locals.address, opinion.reasons);
+        return Astro.redirect(`${query.path}?komentarz=${fresh.status === 'approved' ? 'poprawiony' : 'oczekuje'}#komentarze`, 303);
+      }
+      const comment = await addComment(query.post, { author: read('author'), email: read('email'), url: read('url'), content: read('comment'), parent_id: Number(read('parent')) || null, notify: form.has('notify') }, locals.user, locals.address, opinion.reasons);
+      if (!locals.user && option('comments_edit_minutes') > 0 && comment.status !== 'spam') cookies.set(OWN_COOKIE, ownKey(comment.id), { path: '/', httpOnly: true, sameSite: 'lax', secure: siteUrl().startsWith('https:'), maxAge: option('comments_edit_minutes') * 60 });
       return Astro.redirect(`${query.path}?komentarz=${comment.status === 'approved' ? 'dodany' : 'oczekuje'}#komentarze`, 303);
     } catch (error) {
       notice = { ok: false, text: t((error as Error).message) };
@@ -76,7 +85,7 @@ if (request.method === 'POST') {
   }
 }
 const sent = url.searchParams.get('komentarz');
-if (sent) notice = { ok: true, text: t(sent === 'dodany' ? 'Komentarz został dodany.' : 'Dziękujemy. Komentarz pojawi się po zatwierdzeniu.') };
+if (sent) notice = { ok: true, text: { dodany: t('Komentarz został dodany.'), poprawiony: t('Komentarz poprawiony.'), zgloszony: t('Dziękujemy za zgłoszenie. Sprawdzimy ten komentarz.') }[sent] ?? t('Dziękujemy. Komentarz pojawi się po zatwierdzeniu.') };
 
 const theme = activeTheme(findTheme(locals.preview?.theme)?.slug);
 const context = { url, query };

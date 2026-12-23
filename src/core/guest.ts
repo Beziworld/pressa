@@ -11,7 +11,7 @@ import { digest, type User } from './users.ts';
 export const GUEST = 'pressa__guest';
 export const GUEST_COOKIE = 'pressa_guest';
 export interface Pass { id: number; name: string; until: string; seen: string }
-export const guestUser = (): User => ({ id: 0, login: 'guest', email: '', name: t('Gość'), slug: 'guest', role: GUEST, bio: '', avatar_id: null, language: '', created_at: now(), two_factor: 0 });
+export const guestUser = (): User => ({ id: 0, login: 'guest', email: '', name: t('Gość'), slug: 'guest', role: GUEST, bio: '', job: '', links: '', avatar_id: null, language: '', created_at: now(), two_factor: 0 });
 /** Screens a guest may open. Anything new stays closed until it is added here. */
 const OPEN = /^\/admin(?:\/(?:content(?:\/[\w-]+(?:\/(?:\d+|new))?)?|calendar|media(?:\/\d+)?|menus|widgets|themes|customize|parts|terms\/[\w-]+|seo\/[\w-]+|api\/(?:media|posts|find|library|patterns|block)))?$/;
 export const isOpenToGuest = (path: string, method: string): boolean => OPEN.test(path) && (['GET', 'HEAD'].includes(method) || path === '/admin/api/block');

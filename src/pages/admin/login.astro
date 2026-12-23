@@ -16,7 +16,7 @@ import { checkPasskey } from '@/core/passkeys';
 import { authenticate, can, endSession, inTurn, type User } from '@/core/users';
 
 const next = Astro.url.searchParams.get('next') ?? '';
-const target = /^\/admin(?:[/?]|$)/.test(next) ? next : '/admin';
+const target = /^\/(?![/\\])[^\s\\]*$/.test(next) ? next : '/admin';
 const PENDING = 'pressa_login';
 /** The way in when a plugin or the theme broke the panel: whoever may change settings signs in and everything else stops. */
 const rescue = Astro.url.searchParams.get('safe') === '1';

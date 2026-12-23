@@ -182,6 +182,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [Your first plugin](docs/first-plugin.md), [examples](docs/examples.md) and [reference](docs/reference-plugins.md)
 - [Plugins, hooks, blocks and tasks](docs/plugins.md)
 - [For developers who know WordPress](docs/from-wordpress.md)
+- [Comments, reactions and authors](docs/discussion.md)
 - [Artificial intelligence and bots](docs/ai.md)
 - [REST, GraphQL and MCP](docs/api.md) and [every request](docs/reference-api.md)
 - [Sites made with other programs](docs/headless.md)
