@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { all, get, json } from './db.ts';
 import type { Field } from './fields.ts';
 import { addFilter, type PageContext } from './hooks.ts';
-import { labels, language, mainLanguage, t } from './i18n.ts';
+import { contactPath, labels, language, mainLanguage, t } from './i18n.ts';
 import type { Post } from './posts.ts';
 import { PART } from './types.ts';
 import { escapeHtml } from './util.ts';
@@ -142,6 +142,6 @@ export const starter = (place: Place): string => ({
   lost: `<h1>${escapeHtml(t('Nie ma takiej strony'))}</h1><p>${escapeHtml(t('Adres mógł się zmienić albo zawiera literówkę.'))}</p>${block('search')}<h2>${escapeHtml(t('Może to Cię zainteresuje'))}</h2>${block('posts', { count: 3 }, 'wide')}`,
   login: `<h2>${escapeHtml(t('Witaj w panelu'))}</h2><p>${escapeHtml(t('Masz kłopot z logowaniem? Napisz do osoby, która prowadzi witrynę.'))}</p>`,
   works: `<h1>${escapeHtml(t('Trwają prace'))}</h1><p>${escapeHtml(t('Zmieniamy coś na lepsze. Zajrzyj tu za chwilę.'))}</p>`,
-  popup: `<h2>${escapeHtml(t('Zanim pójdziesz dalej'))}</h2><p>${escapeHtml(t('Jedno zdanie o tym, co zyska czytelnik.'))}</p><div class="block-buttons"><a class="block-button" href="/kontakt/">${escapeHtml(t('Napisz do nas'))}</a></div>`,
-  bar: `<p>${escapeHtml(t('Krótka wiadomość dla wszystkich.'))} <a href="/kontakt/">${escapeHtml(t('Zobacz'))}</a></p>`,
+  popup: `<h2>${escapeHtml(t('Zanim pójdziesz dalej'))}</h2><p>${escapeHtml(t('Jedno zdanie o tym, co zyska czytelnik.'))}</p><div class="block-buttons"><a class="block-button" href="${contactPath()}">${escapeHtml(t('Napisz do nas'))}</a></div>`,
+  bar: `<p>${escapeHtml(t('Krótka wiadomość dla wszystkich.'))} <a href="${contactPath()}">${escapeHtml(t('Zobacz'))}</a></p>`,
 })[place];

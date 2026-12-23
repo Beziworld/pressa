@@ -17,6 +17,8 @@ export const isLanguage = (code: unknown): code is string => typeof code === 'st
 export const SOURCE = 'pl';
 /** Languages in which the panel is available. */
 export const PANEL = ['pl', 'en', 'de'];
+/** The first language of the browser that the panel speaks. */
+export const languageOfBrowser = (header: string | null): string | undefined => (header ?? '').split(',').map((part) => { const [code, weight] = part.trim().split(/;\s*q=/); return { code: code.slice(0, 2).toLowerCase(), weight: Number(weight ?? 1) }; }).filter((one) => PANEL.includes(one.code) && one.weight > 0).sort((a, b) => b.weight - a.weight)[0]?.code;
 
 const store = globalThis as unknown as { __pressaLanguage?: AsyncLocalStorage<{ language: string; site: boolean }>; __pressaStrings?: Map<string, { source: () => string[]; owner: string }> };
 const scope = (store.__pressaLanguage ??= new AsyncLocalStorage());
@@ -124,8 +126,17 @@ export const homePath = (code = placeLanguage()): string => localPath('/', code)
 export const searchPath = (code = placeLanguage()): string => localPath(`/${part('search', code)}`, code);
 export const authorPath = (slug: string, code = placeLanguage()): string => localPath(`/${part('author', code)}/${slug}/`, code);
 export const archivePath = (period: string, code = placeLanguage()): string => localPath(`/${part('archive', code)}/${period}/`, code);
+/** Where samples and ready sections send people who want to write. */
+export const contactPath = (): string => `/${slugify(t('Kontakt'))}/`;
+/** The same bases in other languages. Sites made before these existed keep the addresses they have, so an option turns them on. */
+const BASES: Record<string, Record<string, string>> = Object.fromEntries(Object.entries({
+  produkt: 'product produkt', 'kategoria-produktow': 'product-category produktkategorie', wydarzenia: 'events veranstaltungen', uslugi: 'services leistungen', noclegi: 'stays unterkuenfte', plany: 'plans plaene', kursy: 'courses kurse', lekcje: 'lessons lektionen',
+  listy: 'newsletters newsletter-ausgaben', zbiorki: 'fundraisers spendenaktionen', osoby: 'people personen', zespol: 'team team', odcinki: 'episodes folgen', galeria: 'gallery galerie', dania: 'dishes gerichte', karta: 'menu speisekarte', oferty: 'properties immobilien', praca: 'jobs stellen',
+  firmy: 'companies firmen', branza: 'industry branche', druzyny: 'teams mannschaften', mecze: 'matches spiele', tabele: 'standings tabellen', 'plan-lekcji': 'timetable stundenplan', jadlospis: 'meals speiseplan', przetargi: 'tenders ausschreibungen', komunikaty: 'notices mitteilungen',
+  'do-pobrania': 'downloads downloads', dokumenty: 'documents dokumente', intencje: 'intentions intentionen', tworczosc: 'works werke', pomoc: 'help hilfe', zmiany: 'changes aenderungen', 'temat-pomocy': 'help-topic hilfethema', 'wersja-produktu': 'product-version produktversion', seria: 'series serie',
+}).map(([slug, both]) => { const [en, de] = both.split(' '); return [slug, { pl: slug, en, de }]; }));
 /** Base of a content type or taxonomy, such as `kategoria`; it can be translated like any other text. */
-export const baseSlug = (slug: string, code = placeLanguage()): string => (slug && code !== mainLanguage() ? slugify(find(slug, code)) || slug : slug);
+export const baseSlug = (slug: string, code = placeLanguage()): string => (option('native_slugs') && BASES[slug]?.[code]) || (slug && code !== mainLanguage() ? slugify(find(slug, code)) || slug : slug);
 
 /** Splits the language prefix off an address. */
 export function splitPath(pathname: string): { language: string; path: string } {

@@ -1,5 +1,5 @@
 ---
-import { t } from '@/core/i18n';
+import { language, LANGUAGES, PANEL, t } from '@/core/i18n';
 import Fields from '@/admin/Fields.astro';
 import Gate from '@/admin/Gate.astro';
 import { handle } from '@/admin/page';
@@ -23,6 +23,7 @@ const database: Field[] = [
   { name: 'prefix', label: t('Prefiks tabel'), type: 'text', default: 'pr_', when: mysql },
 ];
 const site: Field[] = [
+  { name: 'language', label: t('Język witryny i panelu'), type: 'select', required: true, default: language(), options: Object.fromEntries(PANEL.map((code) => [code, LANGUAGES[code]])), help: t('Kolejne języki dodasz w ustawieniach.') },
   { name: 'site_title', label: t('Nazwa witryny'), type: 'text', required: true },
   { name: 'login', label: t('Login administratora'), type: 'text', required: true, default: 'admin' },
   { name: 'email', label: 'E-mail', type: 'email', required: true, help: t('Na ten adres przyjdą powiadomienia i odzyskiwanie hasła.') },
@@ -50,7 +51,7 @@ const { response, notice, values } = await handle(Astro, {
     return { to: '/admin/login', text: t('Strona przeniesiona z {address}. Zaloguj się tak jak tam.', { address: from }) };
   },
   site: async (input) => {
-    const id = await install({ site_title: String(input.site_title ?? ''), login: String(input.login ?? ''), email: String(input.email ?? ''), password: String(input.account_password ?? ''), samples: input.samples === '1', hidden: input.hidden === '1', url: visitedUrl(Astro.request) });
+    const id = await install({ site_title: String(input.site_title ?? ''), login: String(input.login ?? ''), email: String(input.email ?? ''), password: String(input.account_password ?? ''), samples: input.samples === '1', hidden: input.hidden === '1', url: visitedUrl(Astro.request), language: PANEL.includes(String(input.language)) ? String(input.language) : language() });
     Astro.cookies.set('pressa_session', await startSession(id), { path: '/', httpOnly: true, sameSite: 'lax', secure: siteUrl().startsWith('https:'), maxAge: 14 * 86400 });
     return { to: '/admin', text: t('Witryna jest gotowa.') };
   },

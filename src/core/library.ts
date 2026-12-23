@@ -1,4 +1,4 @@
-import { t } from './i18n.ts';
+import { contactPath, t } from './i18n.ts';
 import { escapeHtml } from './util.ts';
 
 /** Ready sections and whole pages. They are ordinary blocks, so everything in them can be changed after they are put in. */
@@ -10,7 +10,7 @@ const p = (text: string, look = ''): string => `<p${look && ` class="${look}"`}>
 const h2 = (text: string, look = ''): string => `<h2${look && ` class="${look}"`}>${escapeHtml(text)}</h2>`;
 const h3 = (text: string): string => `<h3>${escapeHtml(text)}</h3>`;
 const soft = (text: string, more = ''): string => p(text, `ink-muted${more && ` ${more}`}`);
-const link = (label: string, look = '', href = '/kontakt/'): string => `<a class="block-button${look && ` ${look}`}" href="${href}">${escapeHtml(label)}</a>`;
+const link = (label: string, look = '', href = contactPath()): string => `<a class="block-button${look && ` ${look}`}" href="${href}">${escapeHtml(label)}</a>`;
 const buttons = (items: string[], look = ''): string => `<div class="block-buttons${look && ` ${look}`}">${items.join('')}</div>`;
 const column = (html: string): string => `<div class="block-column">${html}</div>`;
 const columns = (items: string[], look = ''): string => `<div class="block-columns is-wide${look && ` ${look}`}${items.length > 3 ? ' tablet-cols-2 phone-cols-1' : ''}">${items.map(column).join('')}</div>`;

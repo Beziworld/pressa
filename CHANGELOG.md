@@ -95,6 +95,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 #### The panel
 
+- The installer, the sign-in screen and the sample content speak English, Polish or German, following the browser. A new site gets addresses in its own language, such as `/product/`.
 - The panel has a new design with light and dark modes. Choose one in the top bar, on the sign-in screen or in your profile, or let the panel follow your system. The browser remembers your choice.
 - The dashboard starts with what is waiting for you. It then shows what is scheduled, what was edited recently and the status of the site: the latest backup, the version, search engines and maintenance mode.
 - Settings are grouped by purpose, with a short explanation of each section. Plugins are shown as cards with a switch. The menu can be reduced to icons.
@@ -318,6 +319,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 #### Panel
 
+- Instalator, ekran logowania i przykładowe treści są po polsku, angielsku lub niemiecku, zgodnie z językiem przeglądarki. Nowa strona dostaje adresy w swoim języku, na przykład `/product/`.
 - Panel ma nowy wygląd, z trybem jasnym i ciemnym. Wybierzesz go na górnym pasku, na ekranie logowania albo w profilu, a możesz też zostawić wybór systemowi. Przeglądarka to zapamięta.
 - Kokpit zaczyna się od tego, co na Ciebie czeka. Dalej pokazuje plan, ostatnio edytowane treści i stan witryny: najnowszą kopię zapasową, wersję, widoczność w wyszukiwarkach i tryb serwisowy.
 - Ustawienia są pogrupowane według przeznaczenia, a każda sekcja mówi jednym zdaniem, do czego służy. Wtyczki to karty z przełącznikiem. Menu da się zwinąć do ikon.
@@ -541,6 +543,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 #### Das Panel
 
+- Installation, Anmeldung und Beispielinhalte gibt es auf Deutsch, Englisch und Polnisch, passend zur Sprache des Browsers. Eine neue Website erhält Adressen in ihrer Sprache, zum Beispiel `/veranstaltungen/`.
 - Das Panel hat ein neues Aussehen mit hellem und dunklem Modus. Sie wählen ihn in der oberen Leiste, auf der Anmeldeseite oder im Profil oder überlassen die Wahl Ihrem System. Der Browser merkt sich die Einstellung.
 - Das Dashboard beginnt mit dem, was auf Sie wartet. Danach zeigt es geplante und zuletzt bearbeitete Inhalte sowie den Zustand der Website: neueste Sicherung, Version, Sichtbarkeit in Suchmaschinen und Wartungsmodus.
 - Die Einstellungen sind nach Zweck gruppiert, und jeder Bereich erklärt in einem Satz, wofür er da ist. Plugins erscheinen als Karten mit einem Schalter. Das Menü lässt sich auf Symbole verkleinern.

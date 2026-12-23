@@ -1,9 +1,12 @@
 import sharp from 'sharp';
 import { all, get } from './db.ts';
+import { mainLanguage } from './i18n.ts';
 import { mediaUses } from './media-uses.ts';
 import { findMedia, mediaUrl, storeFile, trashMedia } from './media.ts';
 import { saveMenu } from './menus.ts';
 import { option, setOption } from './options.ts';
+import { slugify } from './util.ts';
+import { wordsIn } from './samples-words.ts';
 import { deleteTerm, findPost, savePost, saveTerm, termIds, trashPost, type Post } from './posts.ts';
 
 const INK = { blue: '#3f78ff', red: '#ff7396', yellow: '#ffd43d', dark: '#22305c', paper: '#eef2fb', mint: '#b4ecdc' };
@@ -50,38 +53,6 @@ export async function cover(index: number, author: number): Promise<number> {
   return (await storeFile(`okladka-${index + 1}.webp`, image, author, { alt: 'Abstrakcyjna kompozycja z nakładających się kolorowych kształtów', title: `Okładka ${index + 1}` })).id;
 }
 
-interface Sample { title: string; category: 'guide' | 'craft' | 'growth'; tags: string[]; excerpt: string; content: string }
-const ENTRIES: Sample[] = [
-  {
-    title: 'Pierwszy dzień z nową witryną', category: 'guide', tags: ['start', 'ustawienia'], excerpt: 'Nazwa, wygląd, strony i menu. Kolejność, w której najszybciej dojdziesz od pustej instalacji do gotowej strony.',
-    content: '<p>Witryna już działa, a to jest przykładowy wpis. Możesz go zmienić albo usunąć. Zanim to zrobisz, przeczytaj, w jakiej kolejności najwygodniej ją urządzić.</p><h2>Zacznij od ustawień</h2><p>W <strong>Ustawieniach ogólnych</strong> uzupełnij nazwę, opis i adres e-mail. Nazwa trafia do nagłówka, kart przeglądarki i kanału RSS, a na podany adres przychodzą powiadomienia.</p><h2>Wybierz wygląd</h2><p>Sekcja <strong>Dostosuj</strong> pokazuje stronę obok opcji. Zmiany kolorów, krojów i układu widzisz od razu, a odwiedzający dopiero po zapisaniu.</p><blockquote><p>Podgląd jest prywatny. Możesz spokojnie próbować, także z motywem, który nie jest jeszcze włączony.</p></blockquote><h2>Dodaj strony i menu</h2><ol><li>Utwórz strony, na przykład „O nas” i „Kontakt”.</li><li>Ułóż je w menu i przypisz do miejsca w motywie.</li><li>W ustawieniach czytania zdecyduj, co ma być stroną główną.</li></ol><h2>Sprawdź pocztę</h2><p>Bez poprawnie ustawionej poczty nie dotrą powiadomienia z formularzy ani odzyskiwanie hasła. We wtyczce <strong>SMTP</strong> wpisz dane skrzynki i wyślij wiadomość próbną.</p>',
-  },
-  {
-    title: 'Motywy i wtyczki bez tajemnic', category: 'guide', tags: ['motywy', 'wtyczki'], excerpt: 'Motyw odpowiada za wygląd, wtyczka za funkcje. Dzięki temu rozdziałowi zmiana wyglądu nie kasuje możliwości strony.',
-    content: '<p>Motyw odpowiada za wygląd, a wtyczka za funkcje. Trzymaj się tego podziału, a zmiana motywu nie zabierze stronie formularzy ani przekierowań.</p><h2>Z czego składa się motyw</h2><p>Motyw to katalog z opisem, stylem i szablonami. System szuka najdokładniejszego szablonu dla danego adresu, a gdy go nie ma, bierze ogólniejszy:</p><table><thead><tr><th>Adres</th><th>Kolejność szablonów</th></tr></thead><tbody><tr><td>Wpis</td><td>single-post, single, singular, index</td></tr><tr><td>Strona</td><td>page-o-nas, page, singular, index</td></tr><tr><td>Kategoria</td><td>category, archive, index</td></tr></tbody></table><h2>Co potrafi wtyczka</h2><p>Wtyczka reaguje na zdarzenia i zmienia wartości, zanim trafią na stronę. Może też dodać własny ekran w panelu, widget, shortcode, typ treści albo zadanie cykliczne.</p><pre><code>api.addFilter(\'content\', (html) =&gt; html + stopka);</code></pre><p>Błąd we wtyczce nie wyłącza witryny. Trafia do dziennika serwera, a reszta działa dalej.</p>',
-  },
-  {
-    title: 'Własne typy treści i pola', category: 'guide', tags: ['pola', 'treść'], excerpt: 'Oferta, realizacje, zespół? Dodaj własny typ treści i opisz go polami, bez pisania kodu.',
-    content: '<p>Nie wszystko jest wpisem albo stroną. Realizacja ma klienta, rok i galerię, a szkolenie termin i cenę. Takie informacje lepiej trzymać w osobnych polach niż w środku tekstu.</p><h2>Dodaj typ treści</h2><p>W sekcji <strong>Typy treści</strong> podaj nazwę i adres, na przykład „Realizacje” pod <code>/realizacje/</code>. W menu panelu pojawi się nowa pozycja, a na stronie lista z własnym adresem.</p><h2>Opisz go polami</h2><ul><li>teksty, liczby, daty i kolory</li><li>obrazy, galerie i pliki</li><li>powiązania z innymi treściami</li><li>pola powtarzalne i układy sekcji</li></ul><p>Grupa pól pokazuje się tylko tam, gdzie wskażesz: przy wybranym typie, szablonie albo na jednej stronie.</p>',
-  },
-  {
-    title: 'Plan publikacji, który sam się pilnuje', category: 'craft', tags: ['redakcja', 'treść'], excerpt: 'Ustaw datę w przyszłości i zajmij się czymś innym. Wpis opublikuje się sam, a wersje robocze zostaną w historii.',
-    content: '<p>Regularność łatwiej utrzymać, gdy teksty powstają wcześniej niż termin. Napisz kilka na zapas i rozłóż je w kalendarzu.</p><h2>Planowanie</h2><p>Ustaw datę publikacji w przyszłości i wybierz <strong>Opublikuj</strong>. Wpis dostanie status „Zaplanowany” i pojawi się na stronie o wskazanej porze, w strefie czasowej witryny.</p><h2>Wersje</h2><p>Każdy zapis dokłada wersję do historii. Gdy poprawka okaże się gorsza od oryginału, przywrócisz poprzednią jednym przyciskiem, a bieżąca też zostanie zachowana.</p><h2>Role</h2><p>Współpracownik pisze i przekazuje tekst do przeglądu, autor publikuje własne wpisy, a redaktor zarządza całością.</p>',
-  },
-  {
-    title: 'Teksty, które da się przeczytać do końca', category: 'craft', tags: ['redakcja'], excerpt: 'Krótkie akapity, śródtytuły, które coś mówią, i jedno zdanie na jedną myśl. Lista kontrolna przed publikacją.',
-    content: '<p>Czytelnik najpierw przegląda tekst, a dopiero potem czyta. Ułatw mu to, a zostanie na dłużej.</p><h2>Przed publikacją sprawdź</h2><ol><li>Czy tytuł mówi, czego można się dowiedzieć?</li><li>Czy śródtytuły czytane osobno streszczają tekst?</li><li>Czy akapit ma jedną myśl?</li><li>Czy zajawka zachęca, zamiast powtarzać tytuł?</li></ol><h2>Obrazy</h2><p>Dodaj opis alternatywny. Usłyszą go osoby korzystające z czytników ekranu, a wyszukiwarki lepiej zrozumieją ilustrację.</p><blockquote><p>Jeśli zdanie da się skreślić bez straty, skreśl je.</p></blockquote>',
-  },
-  {
-    title: 'Obrazy, które nie spowalniają strony', category: 'growth', tags: ['wydajność', 'media'], excerpt: 'Wgrywasz jeden plik, a system przygotowuje mniejsze wersje i podaje przeglądarce tę właściwą.',
-    content: '<p>Zdjęcie z telefonu waży kilka megabajtów. Na liście wpisów wystarczy ułamek tego rozmiaru.</p><h2>Rozmiary</h2><p>Z wgranego pliku powstają mniejsze wersje w formacie WebP. Przeglądarka dostaje ich listę i wybiera pasującą do ekranu. Szerokości ustawisz w <strong>Ustawieniach mediów</strong>.</p><h2>Ładowanie</h2><p>Obrazy poniżej pierwszego ekranu ładują się dopiero wtedy, gdy czytelnik do nich dojdzie. Główny obraz wpisu ma pierwszeństwo.</p>',
-  },
-  {
-    title: 'Widoczność w wyszukiwarkach od podstaw', category: 'growth', tags: ['seo', 'ustawienia'], excerpt: 'Tytuł, opis, adres i mapa witryny. Cztery rzeczy, które warto ustawić, zanim zaczniesz myśleć o reszcie.',
-    content: '<p>Zacznij od podstaw. Większość z nich działa od razu, a resztę ustawisz raz.</p><h2>Tytuł i opis</h2><p>Przy każdej treści możesz podać osobny tytuł i opis dla wyszukiwarek. Gdy ich nie wpiszesz, zostaną użyte tytuł i zajawka.</p><h2>Adresy</h2><p>Krótki adres łatwiej zapamiętać i przesłać. Gdy go zmienisz, stary będzie prowadził do nowego.</p><h2>Mapa witryny</h2><p>Plik <code>/sitemap.xml</code> aktualizuje się sam. Zgłoś go w narzędziach dla webmasterów, a nowe treści szybciej trafią do wyników.</p>',
-  },
-];
-
 /** Fills a new site with posts, pages, menus and widgets that also explain the system. */
 export async function addSamples(author: number): Promise<void> {
   const [post, media] = [await highest('posts'), await highest('media')];
@@ -107,35 +78,36 @@ export async function clearSamples(): Promise<number[]> {
   return gone;
 }
 async function makeSamples(author: number): Promise<void> {
-  const categories = {
-    guide: await saveTerm({ taxonomy: 'category', name: 'Poradnik', description: 'Pierwsze kroki z nową witryną, od ustawień po własne pola.' }),
-    craft: await saveTerm({ taxonomy: 'category', name: 'Redakcja', description: 'Jak planować, pisać i poprawiać teksty.' }),
-    growth: await saveTerm({ taxonomy: 'category', name: 'Rozwój', description: 'Szybkość, widoczność i dalsza praca nad stroną.' }),
-  };
-  for (const [index, entry] of ENTRIES.entries()) {
+  const words = wordsIn(mainLanguage());
+  const term = ([name, description]: [string, string]): Promise<number> => saveTerm({ taxonomy: 'category', name, description });
+  const categories = { guide: await term(words.guide), craft: await term(words.craft), growth: await term(words.growth) };
+  for (const [index, entry] of words.entries.entries()) {
     await savePost({ type: 'post', status: 'publish', title: entry.title, content: entry.content, excerpt: entry.excerpt, featured_id: await cover(index, author), published_at: new Date(Date.now() - (index * 52 + 1) * 36e5).toISOString(), terms: { category: [categories[entry.category]], tag: await termIds('tag', entry.tags) } }, undefined, author);
   }
-  const contact = await savePost({ type: 'page', status: 'publish', title: 'Kontakt', comments_open: 0, content: '<p>Napisz, czego potrzebujesz. Odpowiadamy w dni robocze.</p><p>[formularz id="kontakt"]</p>' }, undefined, author);
-  const picture = async (index: number): Promise<string> => `<img src="${mediaUrl(await findMedia(await cover(index, author)), 'large')}" alt="Kompozycja z kolorowych kształtów">`;
-  const column = (title: string, text: string): string => `<div class="block-column"><h2 class="size-lg">${title}</h2><p class="ink-muted">${text}</p></div>`;
-  const question = (title: string, text: string): string => `<details class="block-details"><summary>${title}</summary><div class="block-details-body"><p>${text}</p></div></details>`;
+  const contact = await savePost({ type: 'page', status: 'publish', title: words.contact[0], comments_open: 0, content: `<p>${words.contact[1]}</p><p>[formularz id="kontakt"]</p>` }, undefined, author);
+  const [write, guide] = [`/${contact.slug}/`, `/${option('category_base')}/${slugify(words.guide[0])}/`];
+  const picture = async (index: number): Promise<string> => `<img src="${mediaUrl(await findMedia(await cover(index, author)), 'large')}" alt="${words.picture}">`;
+  const column = ([title, text]: [string, string]): string => `<div class="block-column"><h2 class="size-lg">${title}</h2><p class="ink-muted">${text}</p></div>`;
+  const question = ([title, text]: [string, string]): string => `<details class="block-details"><summary>${title}</summary><div class="block-details-body"><p>${text}</p></div></details>`;
+  const [hero, note, ask, read] = words.hero;
+  const [people, story, points] = words.people;
   const about = await savePost({
-    type: 'page', status: 'publish', title: 'O nas', comments_open: 0, template: 'landing',
-    content: `<div class="block-media is-right is-wide">${await picture(3)}<div><h1 class="size-xl">Opowiedz tu, co robisz i dla kogo</h1><p class="size-lg ink-muted">Ta strona składa się z bloków. Każdy możesz zmienić, przeciągnąć albo usunąć.</p><div class="block-buttons"><a class="block-button" href="/kontakt/">Napisz do nas</a><a class="block-button is-outline" href="/kategoria/poradnik/">Zobacz poradnik</a></div></div></div>
-<section class="block-group is-full bg-band pad-l"><div class="block-columns">${column('Co dostaje klient', 'Nazwij rezultat, a nie proces. „Gotowa strona w cztery tygodnie” mówi więcej niż lista technologii.')}${column('Dlaczego warto zaufać', 'Podaj konkret: realizację, liczbę klientów albo lata pracy w branży.')}${column('Jak zacząć', 'Opisz pierwszy krok i powiedz, kiedy odpowiesz.')}</div></section>
-<div class="block-media is-wide">${await picture(5)}<div><h2>Pokaż ludzi albo miejsce</h2><p>Zdjęcie zespołu lub pracowni działa lepiej niż obraz z banku zdjęć. Obok wystarczą dwa akapity o tym, jak pracujecie.</p><ul><li><p>jedna historia zamiast całej kroniki</p></li><li><p>nazwiska i role</p></li><li><p>zdjęcie zrobione na miejscu</p></li></ul></div></div>
-<h2>Częste pytania</h2>${question('Jak dodać kolejny blok?', 'Wybierz plus w lewym górnym rogu edytora albo wpisz ukośnik w pustym akapicie.')}${question('Skąd wziąć gotowe sekcje?', 'W bibliotece bloków jest zakładka „Wzory”. Wstaw sekcję i podmień treść.')}
-<section class="block-cover is-full bg-dark align-center pad-l"><div class="block-cover-inner"><h2 class="size-xl">Masz pytanie?</h2><p class="size-lg ink-muted">Zakończ stronę jednym jasnym krokiem.</p><div class="block-buttons align-center"><a class="block-button" href="/kontakt/">Przejdź do kontaktu</a></div></div></section>`,
+    type: 'page', status: 'publish', title: words.about, comments_open: 0, template: 'landing',
+    content: `<div class="block-media is-right is-wide">${await picture(3)}<div><h1 class="size-xl">${hero}</h1><p class="size-lg ink-muted">${note}</p><div class="block-buttons"><a class="block-button" href="${write}">${ask}</a><a class="block-button is-outline" href="${guide}">${read}</a></div></div></div>
+<section class="block-group is-full bg-band pad-l"><div class="block-columns">${words.columns.map(column).join('')}</div></section>
+<div class="block-media is-wide">${await picture(5)}<div><h2>${people}</h2><p>${story}</p><ul>${points.map((point) => `<li><p>${point}</p></li>`).join('')}</ul></div></div>
+<h2>${words.asked}</h2>${words.questions.map(question).join('')}
+<section class="block-cover is-full bg-dark align-center pad-l"><div class="block-cover-inner"><h2 class="size-xl">${words.last[0]}</h2><p class="size-lg ink-muted">${words.last[1]}</p><div class="block-buttons align-center"><a class="block-button" href="${write}">${words.last[2]}</a></div></div></section>`,
   }, undefined, author);
 
   const item = { ref: null, url: '', label: '', blank: false, depth: 0 };
-  const main = await saveMenu('Menu główne', [{ ...item, kind: 'term', ref: categories.guide }, { ...item, kind: 'term', ref: categories.craft }, { ...item, kind: 'term', ref: categories.growth }, { ...item, kind: 'post', ref: about.id }]);
-  const footer = await saveMenu('Menu w stopce', [{ ...item, kind: 'post', ref: about.id }, { ...item, kind: 'post', ref: contact.id }, { ...item, kind: 'url', url: '/feed', label: 'Kanał RSS' }]);
-  await setOption('tagline', 'Strona, którą prowadzisz po swojemu');
+  const main = await saveMenu(words.menus[0], [{ ...item, kind: 'term', ref: categories.guide }, { ...item, kind: 'term', ref: categories.craft }, { ...item, kind: 'term', ref: categories.growth }, { ...item, kind: 'post', ref: about.id }]);
+  const footer = await saveMenu(words.menus[1], [{ ...item, kind: 'post', ref: about.id }, { ...item, kind: 'post', ref: contact.id }, { ...item, kind: 'url', url: '/feed', label: words.feed }]);
+  await setOption('tagline', words.tagline);
   await setOption('menu_locations', { primary: main, footer });
   await setOption('widgets', {
-    sidebar: [{ type: 'search', settings: { title: 'Szukaj' } }, { type: 'recent', settings: { title: 'Najnowsze', count: 5 } }, { type: 'terms', settings: { title: 'Tagi', taxonomy: 'tag' } }],
-    footer: [{ type: 'terms', settings: { title: 'Kategorie', taxonomy: 'category' } }, { type: 'recent', settings: { title: 'Najnowsze', count: 4 } }],
+    sidebar: [{ type: 'search', settings: { title: words.search } }, { type: 'recent', settings: { title: words.recent, count: 5 } }, { type: 'terms', settings: { title: words.tags, taxonomy: 'tag' } }],
+    footer: [{ type: 'terms', settings: { title: words.categories, taxonomy: 'category' } }, { type: 'recent', settings: { title: words.recent, count: 4 } }],
   });
-  await setOption('theme_one', { cta: { url: '/kontakt/', label: 'Kontakt', target: '' } });
+  await setOption('theme_one', { cta: { url: write, label: words.contact[0], target: '' } });
 }
