@@ -1,3 +1,5 @@
+import { pruneUndo } from '@/core/undo';
+import { readDue } from '@/core/sources';
 import { seekFacts } from '@/core/facts';
 import { pruneEvents } from '@/core/events';
 import { bringTranslations } from '@/core/catalog';
@@ -43,6 +45,8 @@ schedule.call('withdraw', 'Wycofywanie treści po terminie', withdrawDue).everyM
 schedule.call('jobs', 'Długie prace z kolejki', () => runJobs()).everyMinute();
 schedule.call('client-report', 'Raport dla właściciela strony', sendClientReport).monthlyOn(2, '07:30').when(() => reportAddresses().length > 0);
 schedule.call('facts', 'Porządkowanie pól do filtrowania', seekFacts).everyMinutes(5);
+schedule.call('undo', 'Usuwanie starych kroków do cofnięcia', pruneUndo).dailyAt('04:45');
+schedule.call('sources', 'Dane z innych programów', readDue).everyMinutes(10);
 schedule.call('api-events', 'Usuwanie starych zdarzeń API', pruneEvents).dailyAt('04:50');
 schedule.call('plugin-texts', 'Tłumaczenia wtyczek z katalogu', bringTranslations).dailyAt('04:55').when(() => Object.keys(installed()).length > 0);
 schedule.call('jobs-log', 'Usuwanie zakończonych prac z listy', pruneJobs).dailyAt('04:20');

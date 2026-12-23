@@ -5,7 +5,7 @@ import { memory, readRow, sameEntry, targetsOf, writeRow, type Plan, type Target
 import { csvLine, decodeText, delimiterOf, parseCsv } from './csv.ts';
 import { all } from './db.ts';
 import { t } from './i18n.ts';
-import { dataDir } from './options.ts';
+import { dataDir } from './db.ts';
 import { findMedia, mediaUrl } from './media.ts';
 import { meta, permalink, postTerms, trashPost, type Post } from './posts.ts';
 import { addJob, handleJob, JobStop, MORE } from './queue.ts';

@@ -18,7 +18,7 @@ import { whereFact } from './facts.ts';
  */
 export interface Target { key: string; label: string; field?: Field; path?: string }
 export type Row = Record<string, unknown>;
-export interface Plan { type: string; /** Column or path by the key of a target. */ map: Record<string, string>; key: string; mode: 'both' | 'new' | 'old'; status: Status; userId: number | null }
+export interface Plan { type: string; /** Column or path by the key of a target. */ map: Record<string, string>; key: string; mode: 'both' | 'new' | 'old'; status: Status; userId: number | null; /** Values come from strangers: they are words, never HTML, blocks or short codes. */ words?: boolean }
 const BASE = labels({ id: 'Numer treści', title: 'Tytuł', slug: 'Adres', content: 'Treść', excerpt: 'Zajawka', status: 'Status', published_at: 'Data publikacji', author: 'Autor (login albo e-mail)', image: 'Obraz (adres albo numer)', language: 'Język', position: 'Kolejność', parent: 'Rodzic (numer albo adres)' });
 
 export async function targetsOf(type: string): Promise<Target[]> {
@@ -132,9 +132,13 @@ async function fieldValue(field: Field, label: string, value: unknown, plan: Pla
     case 'link': return typeof value === 'object' && value ? value : { url: text, label: '', target: '' };
     case 'group': case 'repeater': { try { return typeof value === 'object' ? value : JSON.parse(text); } catch { throw wrong(label, value); } }
     case 'place': { const pair = typeof value === 'object' && value ? value as { lat?: unknown; lng?: unknown; lon?: unknown; label?: string } : (() => { const [lat, lng] = text.split(/[,;\s]+/); return { lat, lng, label: '' }; })(); const [lat, lng] = [readNumber(pair.lat), readNumber(pair.lng ?? (pair as { lon?: unknown }).lon)]; if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new Error(t('{label}: podaj współrzędne, na przykład 50.06, 19.94.', { label })); return { lat, lng, label: pair.label ?? '' }; }
+    case 'wysiwyg': return plan.words || !/<\w/.test(text) ? asHtml(tame(text, plan)) : text;
     default: return text;
   }
 }
+/** Square brackets could name a short code of a plugin, also of one added later. */
+const tame = (text: string, { words }: Plan): string => (words ? text.replace(/\[/g, '(').replace(/\]/g, ')') : text);
+const asHtml = (text: string): string => text.split(/\n{2,}/).map((part) => `<p>${part.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`).join('');
 const choice = (field: Field, text: string): string | undefined => { const options = Object.entries(field.options ?? {}); return (options.find(([key]) => key === text) ?? options.find(([key, label]) => key.toLowerCase() === text.toLowerCase() || t(label).toLowerCase() === text.toLowerCase()))?.[0]; };
 /** Puts a value under a path such as `adres.miasto`, next to what is there. */
 const put = (values: Record<string, any>, place: string, value: unknown): void => { const [first, ...rest] = place.split('.'); if (!rest.length) values[first] = value; else put(values[first] = values[first] && typeof values[first] === 'object' ? { ...values[first] } : {}, rest.join('.'), value); };
@@ -165,7 +169,7 @@ export async function readRow(row: Row, plan: Plan, mind: Memory, dry = false, a
     else if (target.key === 'parent') { input.parent_id = text ? await entryOf(text, plan.type) : null; if (text && !input.parent_id) throw wrong(target.label, value); }
     else if (target.key === 'language') { if (text) { if (!isLanguage(text) || !siteLanguages().includes(text)) throw wrong(target.label, value); input.language = text; } }
     else if (target.key === 'position') { input.position = readNumber(value) ?? 0; }
-    else if (target.key !== 'id') (input as Record<string, unknown>)[target.key] = target.key === 'content' && text && !/<\w/.test(text) ? text.split(/\n{2,}/).map((part) => `<p>${part.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`).join('') : text;
+    else if (target.key !== 'id') (input as Record<string, unknown>)[target.key] = target.key === 'content' && text && (plan.words || !/<\w/.test(text)) ? asHtml(tame(text, plan)) : text;
   }
   for (const place of places) { const value = place.split('.').reduce<any>((one, step) => one?.[step], values); if (value && (value.lat === undefined || value.lng === undefined)) put(values, place, null); }
   if (Object.keys(values).length) input.meta = values;

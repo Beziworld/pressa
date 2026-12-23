@@ -109,7 +109,8 @@ export function whereFact(name: string, test: FactTest): { sql: string; params: 
   if ('near' in test) {
     const { lat, lng, km } = test.near;
     const [high, wide] = [km / 111.2, km / (111.2 * Math.max(0.05, Math.cos((lat * Math.PI) / 180)))];
-    return { sql: `p.id IN (SELECT a.post_id FROM {field_facts} a JOIN {field_facts} b ON b.post_id = a.post_id AND b.name = ? WHERE a.name = ? AND a.number BETWEEN ? AND ? AND b.number BETWEEN ? AND ? AND ${squared('a.number', 'b.number', lat)} <= ?)`, params: [`${name}.lng`, `${name}.lat`, lat - high, lat + high, lng - wide, lng + wide, lat, lat, lng, lng, km ** 2] };
+    // The second number is computed, so it is looked up by its entry and not by its own index.
+    return { sql: `p.id IN (SELECT a.post_id FROM {field_facts} a JOIN {field_facts} b ON b.post_id = a.post_id AND b.name = ? WHERE a.name = ? AND a.number BETWEEN ? AND ? AND b.number + 0 BETWEEN ? AND ? AND ${squared('a.number', 'b.number', lat)} <= ?)`, params: [`${name}.lng`, `${name}.lat`, lat - high, lat + high, lng - wide, lng + wide, lat, lat, lng, lng, km ** 2] };
   }
   const parts: string[] = [];
   const params: Param[] = [];
@@ -122,7 +123,8 @@ export function whereFact(name: string, test: FactTest): { sql: string; params: 
 const squared = (lat: string, lng: string, at: number): string => { const wide = (111.2 * Math.cos((at * Math.PI) / 180)).toFixed(4); return `((${lat} - ?) * (${lat} - ?) * 12365.44 + (${lng} - ?) * (${lng} - ?) * ${wide} * ${wide})`; };
 /** Order by a field; entries without it come last whichever way the list goes. */
 export function byFact(name: string, how: 'number' | 'word', down = false): { sql: string; params: Param[] } {
-  const value = `(SELECT ${down ? 'MAX' : 'MIN'}(f.${how}) FROM {field_facts} f WHERE f.post_id = p.id AND f.name = ?)`;
+  // Wrapped, because for a bare column a database may walk the whole index of the name for every entry instead of its few rows.
+  const value = `(SELECT ${down ? 'MAX' : 'MIN'}(COALESCE(f.${how}, f.${how})) FROM {field_facts} f WHERE f.post_id = p.id AND f.name = ?)`;
   return { sql: `CASE WHEN ${value} IS NULL THEN 1 ELSE 0 END, ${value} ${down ? 'DESC' : 'ASC'}`, params: [name, name] };
 }
 export const byDistance = (name: string, lat: number, lng: number): { sql: string; params: Param[] } => ({ sql: `COALESCE((SELECT ${squared('a.number', 'b.number', lat)} FROM {field_facts} a JOIN {field_facts} b ON b.post_id = a.post_id AND b.name = ? WHERE a.post_id = p.id AND a.name = ?), 1e12)`, params: [lat, lat, lng, lng, `${name}.lng`, `${name}.lat`] });
