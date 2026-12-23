@@ -11,7 +11,7 @@ import { findUser, type User } from './users.ts';
 import { cleanHtml, localLinks, plain, forVisitors } from './util.ts';
 
 const NAMES = (): Record<string, string> => ({
-  title: t('Tytuł'), excerpt: t('Zajawka'), slug: t('Adres'), status: t('Status'), published_at: t('Data publikacji'), expires_at: t('Data wycofania'), featured_id: t('Obraz wyróżniający'), template: t('Szablon'), password: t('Hasło do treści'),
+  title: t('Tytuł'), excerpt: t('Zajawka'), slug: t('Adres'), status: t('Status'), published_at: t('Data publikacji'), expires_at: t('Data wycofania'), featured_id: t('Obraz wyróżniający'), template: t('Szablon'), closed: t('Kto może czytać'), password: t('Hasło do treści'),
   parent_id: t('Strona nadrzędna'), position: t('Kolejność'), comments_open: t('Komentarze'), sticky: t('Przypięcie na górze listy'), author_id: t('Autor'), language: t('Język'),
 });
 /** Name of a changed part, as people see it in the editor. */

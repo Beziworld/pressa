@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['shop_links', 'shop_payouts', 'options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots', 'shop_subscriptions', 'bk_dates', 'bk_sources', 'bk_bookings', 'bk_holds', 'bk_counts', 'bk_calendars', 'bk_sent'];
+export const TABLES = ['shop_links', 'shop_payouts', 'options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots', 'shop_subscriptions', 'bk_dates', 'bk_sources', 'bk_bookings', 'bk_holds', 'bk_counts', 'bk_calendars', 'bk_sent', 'mb_access', 'mb_seats', 'mb_codes', 'mb_progress', 'mb_works', 'mb_papers', 'mb_files'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -310,6 +310,7 @@ export function schema(dialect: Dialect): Step[][] {
       index('shop_subscriptions_last', 'shop_subscriptions', 'last_order_id'),
     ],
     [
+      `ALTER TABLE {posts} ADD COLUMN closed ${mysql ? 'VARCHAR(500)' : 'TEXT'} NOT NULL DEFAULT ''`,
       // Moments are kept in UTC as text of one length, so they compare as they are.
       table('bk_dates', [`id ${id}`, `post_id ${ref} NOT NULL`, `start_at ${date} NOT NULL`, `end_at ${date} NOT NULL`, foreign('post_id', 'posts', 'CASCADE')]),
       index('bk_dates_start', 'bk_dates', 'start_at'),
@@ -332,6 +333,23 @@ export function schema(dialect: Dialect): Step[][] {
       table('bk_calendars', [`id ${id}`, `source_id ${ref} NOT NULL`, `kind ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `secret ${long} NOT NULL`, `busy ${long} NOT NULL`, `note ${short} NOT NULL`, `read_at ${date} NULL`, `created_at ${date} NOT NULL`, foreign('source_id', 'bk_sources', 'CASCADE')]),
       table('bk_sent', [`id ${id}`, `booking_id ${ref} NOT NULL`, `calendar_id ${ref} NOT NULL`, `outside_id ${short} NOT NULL`, `mark ${short} NOT NULL`, foreign('calendar_id', 'bk_calendars', 'CASCADE')]),
       index('bk_sent_booking', 'bk_sent', 'booking_id, calendar_id'),
+    ],
+    [
+      // What a person may read: a plan or a course, until a moment or for good. `ref` is the entry that describes it.
+      table('mb_access', [`id ${id}`, `make_key ${mysql ? 'VARCHAR(80)' : 'TEXT'} NOT NULL UNIQUE`, `user_id ${ref} NOT NULL`, `kind ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `ref ${ref} NOT NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `until ${date} NULL`, `renew ${ref} NOT NULL`, `every ${mysql ? 'VARCHAR(5)' : 'TEXT'} NOT NULL`, `price ${ref} NOT NULL`, `seats ${ref} NOT NULL`, `next_ref ${ref} NULL`, `order_id ${ref} NULL`, `last_order_id ${ref} NULL`, `told_on ${date} NOT NULL`, `source ${short} NOT NULL`, `payment ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL`, `created_at ${date} NOT NULL`, `updated_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
+      index('mb_access_user', 'mb_access', 'user_id, kind, ref'),
+      index('mb_access_until', 'mb_access', 'status, until'),
+      index('mb_access_order', 'mb_access', 'last_order_id'),
+      table('mb_seats', [`id ${id}`, `make_key ${mysql ? 'VARCHAR(191)' : 'TEXT'} NOT NULL UNIQUE`, `access_id ${ref} NOT NULL`, `email ${key} NOT NULL`, `user_id ${ref} NULL`, `created_at ${date} NOT NULL`, foreign('access_id', 'mb_access', 'CASCADE'), foreign('user_id', 'users', 'CASCADE')]),
+      index('mb_seats_user', 'mb_seats', 'user_id'),
+      table('mb_codes', [`id ${id}`, `code ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL UNIQUE`, `kind ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `ref ${ref} NOT NULL`, `days ${ref} NOT NULL`, `most ${ref} NOT NULL`, `used ${ref} NOT NULL`, `ends_on ${date} NOT NULL`, `label ${short} NOT NULL`, `created_at ${date} NOT NULL`]),
+      table('mb_progress', [`id ${id}`, `make_key ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL UNIQUE`, `user_id ${ref} NOT NULL`, `lesson_id ${ref} NOT NULL`, `course_id ${ref} NOT NULL`, `done_at ${date} NULL`, `score ${ref} NULL`, `tries ${ref} NOT NULL`, `place ${ref} NOT NULL`, `updated_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
+      index('mb_progress_course', 'mb_progress', 'course_id, user_id'),
+      table('mb_works', [`id ${id}`, `user_id ${ref} NOT NULL`, `lesson_id ${ref} NOT NULL`, `course_id ${ref} NOT NULL`, `text ${long} NOT NULL`, `file ${short} NOT NULL`, `status ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, `answer ${long} NOT NULL`, `created_at ${date} NOT NULL`, `checked_at ${date} NULL`, foreign('user_id', 'users', 'CASCADE')]),
+      index('mb_works_lesson', 'mb_works', 'lesson_id, user_id'),
+      table('mb_papers', [`id ${id}`, `make_key ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL UNIQUE`, `user_id ${ref} NOT NULL`, `course_id ${ref} NOT NULL`, `code ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL UNIQUE`, `name ${short} NOT NULL`, `title ${short} NOT NULL`, `made_on ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
+      table('mb_files', [`id ${id}`, `user_id ${ref} NULL`, `plan_id ${ref} NULL`, `name ${short} NOT NULL`, `file ${short} NOT NULL`, `bytes ${ref} NOT NULL`, `created_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
+      index('mb_files_user', 'mb_files', 'user_id'),
     ],
   ];
 }

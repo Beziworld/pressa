@@ -316,6 +316,22 @@ export interface Filters {
         value: boolean,
         url: URL
     ];
+    'access.rules': [
+        value: {
+            value: string;
+            label: string;
+        }[]
+    ];
+    'access.open': [
+        value: boolean,
+        post: Post,
+        user: User | null
+    ];
+    'access.wall': [
+        value: string,
+        post: Post,
+        user: User | null
+    ];
     'personal.export': [
         value: Record<string, unknown>,
         email: string
@@ -373,6 +389,7 @@ export interface Field {
     layouts?: Layout[];
     button?: string;
     pick?: string;
+    inner?: boolean;
     when?: {
         field: string;
         is: string[];

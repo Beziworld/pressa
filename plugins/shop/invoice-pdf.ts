@@ -9,7 +9,7 @@ import { rateLabel } from './taxes';
 const [LEFT, RIGHT, BOTTOM] = [42, 553, 780];
 const INK = '#14182a';
 const PALE = '#5b6478';
-const fonts = async (): Promise<Buffer[]> => (await Promise.all([import('./fonts/onest-regular.ttf?inline'), import('./fonts/onest-bold.ttf?inline')])).map((file) => Buffer.from(file.default.split(',')[1], 'base64'));
+export const fonts = async (): Promise<Buffer[]> => (await Promise.all([import('./fonts/onest-regular.ttf?inline'), import('./fonts/onest-bold.ttf?inline')])).map((file) => Buffer.from(file.default.split(',')[1], 'base64'));
 
 /** Draws a document as a PDF page for people; for KSeF only the XML counts. */
 export async function invoicePdf(invoice: Invoice, parent: Invoice | null): Promise<Buffer> {

@@ -18,6 +18,7 @@ import { groupsFor, missing, readFields, type Field } from '@/core/fields';
 import { language, isMultilingual, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
 import { option } from '@/core/options';
 import { isActive, postBoxes } from '@/core/plugins';
+import { accessRules, cleanRules, rulesOf } from '@/core/closed';
 import { findPost, formatDate, meta, permalink, postTerms, restoreRevision, revisions, savePost, STATUS, termIds, terms, translationOf, translations, trashPost, workingText, type PostInput, type Status } from '@/core/posts';
 import { activeTheme, editorStyle, themeOptions } from '@/core/themes';
 import { contentType, isPublicType, taxonomies } from '@/core/types';
@@ -105,6 +106,7 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
   if (type!.hierarchical) Object.assign(data, { parent_id: Number(input.parent_id) || null, position: Number(input.position) || 0 });
   if (type!.supports.includes('template')) data.template = String(input.template ?? '');
   data.password = String(input.password ?? '').trim();
+  if (isPublicType(type!.name)) data.closed = cleanRules([input.closed ?? []].flat());
   if (type!.name === 'post' && allows(user, 'others', type!.name)) data.sticky = input.sticky ? 1 : 0;
   if (allows(user, 'others', type!.name) && Number(input.author_id)) data.author_id = Number(input.author_id);
   for (const item of attached) if (plan && !item.hierarchical) tags[item.name] = String(input.terms?.[item.name] ?? ''); else data.terms![item.name] = item.hierarchical ? [input.terms?.[item.name] ?? []].flat().map(Number) : await termIds(item.name, String(input.terms?.[item.name] ?? '').split(','), data.language);
@@ -189,6 +191,10 @@ const shown = {
 const history = post && type.supports.includes('revisions') ? await revisions(post.id) : [];
 const lists = await Promise.all(attached.map(async (item) => ({ item, all: await terms(item.name, code), chosen: post ? await postTerms(post.id, item.name) : source ? (await Promise.all((await postTerms(source.id, item.name)).map((term) => translationOf(term, code, 'terms')))).filter((term) => !!term) : [] })));
 const templates = Object.entries(activeTheme().pageTemplates ?? {}).map(([key, label]) => [key, t(label)]);
+const doors = isPublicType(type!.name) ? await accessRules() : [];
+const closedNow = rulesOf(values ? cleanRules([values.closed ?? []].flat()) : post?.closed ?? '');
+// Rules of a plugin that is turned off stay visible, so they are not lost with the next save.
+for (const rule of closedNow) if (!doors.some((item) => item.value === rule)) doors.push({ value: rule, label: rule });
 const authors = allows(user, 'others', type!.name) ? (await listUsers()).filter((item) => canCreate(item, type.name)) : [];
 const parents: Field = { name: 'parent_id', label: t('Strona nadrzędna'), type: 'post', postType: type.name };
 const url = post && (await permalink(post));
@@ -278,6 +284,7 @@ const visual = type.supports.includes('editor');
             <div><label class="label" for="slug">{t('Adres')}</label><input id="slug" name="slug" value={shown.slug} placeholder={t('z tytułu')} />{url && isPublicType(type.name) && <small>{url}</small>}</div>
             {authors.length > 1 && <div><label class="label" for="author">{t('Autor')}</label><select id="author" name="author_id">{authors.map((item) => <option value={item.id} selected={item.id === (Number(values?.author_id) || (post?.author_id ?? user.id))}>{item.name}</option>)}</select></div>}
             <div><label class="label" for="password">{t('Hasło do treści')}</label><input id="password" name="password" value={shown.password} placeholder={t('bez hasła')} autocomplete="off" /></div>
+            {isPublicType(type.name) && <details open={closedNow.length > 0}><summary>{t('Kto może czytać')}: {closedNow.length ? t('wybrani') : t('wszyscy')}</summary><div style="display:grid;gap:8px;padding-top:8px">{doors.map((rule) => <label class="toggle tick"><input type="checkbox" name="closed[]" value={rule.value} checked={closedNow.includes(rule.value)} /><span>{rule.label}</span></label>)}<small>{t('Bez wyboru czytają wszyscy. Blok „Dalej tylko z dostępem” wyznacza, ile zobaczą pozostali.')}</small></div></details>}
             {type.name === 'post' && allows(user, 'others', type!.name) && <label class="toggle"><input type="checkbox" name="sticky" value="1" checked={values ? !!values.sticky : !!post?.sticky} />{t('Przypnij na górze listy')}</label>}
             {type.supports.includes('comments') && <label class="toggle"><input type="checkbox" name="comments_open" value="1" checked={values ? !!values.comments_open : post ? !!post.comments_open : type.name === 'post'} />{t('Pozwól komentować')}</label>}
             {post && canDelete(user, post) && <button class="plain danger" name="_action" value="trash" data-confirm-text={t('Przenieść do kosza?')}>{t('Przenieś do kosza')}</button>}

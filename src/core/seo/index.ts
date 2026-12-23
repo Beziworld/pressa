@@ -29,7 +29,7 @@ async function rate(post: Post): Promise<void> {
   await setMeta(post.id, '_seo_reading', result.readingScore);
 }
 
-const isLive = (post: Post | null): boolean => post?.status === 'publish' && !post.password;
+const isLive = (post: Post | null): boolean => post?.status === 'publish' && !post.password && !post.closed;
 /** Address of an entry as it was; an entry keeps its row in `previous`, while its parents may have moved since. */
 async function moved(post: Post, previous: Post, before: string | undefined): Promise<void> {
   if (previous.status !== 'publish' || post.status !== 'publish') return;

@@ -3,12 +3,13 @@ import { trapHtml } from '@/core/antispam';
 import { commentTree, commentsOpen } from '@/core/comments';
 import { t } from '@/core/i18n';
 import type { Post } from '@/core/posts';
+import { mayRead } from '@/core/closed';
 import { isUnlocked, unlockCookie } from '@/core/render';
 import CommentItem from './CommentItem.astro';
 interface Props { post: Post; notice?: { ok: boolean; text: string } | null }
 const { post, notice } = Astro.props;
 const { user } = Astro.locals;
-const unlocked = isUnlocked(post, Astro.cookies.get(unlockCookie(post))?.value);
+const unlocked = isUnlocked(post, Astro.cookies.get(unlockCookie(post))?.value) && (await mayRead(post, Astro.locals.user));
 const open = commentsOpen(post);
 const comments = unlocked ? await commentTree(post.id) : [];
 const parent = Number(Astro.url.searchParams.get('odpowiedz')) || null;

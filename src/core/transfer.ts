@@ -34,7 +34,7 @@ interface TermData { uuid: string; taxonomy: string; name: string; slug: string;
 interface MediaData { uuid: string; file: string; name: string; alt: string; title: string; caption: string }
 interface PostData {
   uuid: string; type: string; status: Status; title: string; slug: string; content: string; excerpt: string; author: Ref | null; parent: string | null; position: number; featured: Ref | null; comments_open: number; sticky: number;
-  password: string | null; template: string | null; published_at: string | null; created_at: string; updated_at: string; language: string; versions: string[]; meta: Record<string, any>; terms: string[];
+  password: string | null; closed?: string; template: string | null; published_at: string | null; created_at: string; updated_at: string; language: string; versions: string[]; meta: Record<string, any>; terms: string[];
   /** Terms and files the entry needs, such as `term:uuid`. */
   uses: string[];
 }
@@ -75,7 +75,7 @@ export async function exportContent(ids: number[]): Promise<Buffer> {
     for (const [, file] of `${post.content}${JSON.stringify(values)}`.matchAll(UPLOAD)) { const item = await get('SELECT uuid FROM {media} WHERE file = ?', file); if (item) trail.seen.add(`media:${item.uuid}`); }
     posts.push({
       uuid: post.uuid, type: post.type, status: post.status, title: post.title, slug: post.slug, content: await blocks(post.content, (fields, data) => pack(fields, data, trail)), excerpt: post.excerpt, author: await refOf('user', post.author_id),
-      parent: ((await refOf('post', post.parent_id))?.$post as string) ?? null, position: post.position, featured: await refOf('media', post.featured_id, trail), comments_open: post.comments_open, sticky: post.sticky, password: post.password, template: post.template,
+      parent: ((await refOf('post', post.parent_id))?.$post as string) ?? null, position: post.position, featured: await refOf('media', post.featured_id, trail), comments_open: post.comments_open, sticky: post.sticky, password: post.password, closed: post.closed ?? '', template: post.template,
       published_at: post.published_at, created_at: post.created_at, updated_at: post.updated_at, language: post.language || mainLanguage(), versions: await versionsOf('posts', post), meta: await pack(await entryFields(post.type, id, post.template ?? ''), values, trail), terms: links.map((term) => term.uuid), uses: [],
     });
     posts.at(-1)!.uses = [...trail.seen].filter((mark) => /^(term|media):/.test(mark)).sort();
@@ -186,7 +186,7 @@ export async function importContent(archive: Buffer, actor: number, replace = fa
         if (held) report.held++;
         await savePost({
           status: held ? 'pending' : post.status, language: post.language, author_id: (await idOf('user', post.author)) ?? undefined, title: post.title, slug: post.slug, content, excerpt: post.excerpt, parent_id: post.parent ? await idOf('post', { $post: post.parent }, trail) : null, position: post.position,
-          featured_id: await idOf('media', post.featured, trail), comments_open: post.comments_open, sticky: post.sticky, password: post.password, template: post.template, published_at: post.published_at,
+          featured_id: await idOf('media', post.featured, trail), comments_open: post.comments_open, sticky: post.sticky, password: post.password, closed: post.closed ?? '', template: post.template, published_at: post.published_at,
           meta: JSON.parse(relocate(JSON.stringify(await unpack(await entryFields(post.type, id, post.template ?? ''), post.meta, await meta(id), trail)))),
           terms: Object.fromEntries(names.map((name) => [name, links.filter((term) => term?.taxonomy === name).map((term) => term!.id)])),
         }, id, actor);

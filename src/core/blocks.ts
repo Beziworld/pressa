@@ -47,6 +47,7 @@ async function renderPattern(id: number, page: Post | null): Promise<string> {
 }
 
 const BUILTIN: Block[] = [
+  { name: 'closed-line', label: 'Dalej tylko z dostępem', icon: 'key', category: 'layout', description: 'Wszystko poniżej przeczytają tylko osoby wybrane w polu Kto może czytać.', keywords: 'płatne członkowie zamknięte paywall', fields: [], render: () => '' },
   {
     name: 'pattern', label: 'Wspólny wzór', icon: 'blocks', category: 'layout', description: 'Fragment używany w wielu miejscach. Zmiana wzoru zmienia je wszystkie.', keywords: 'szablon wielokrotny',
     fields: [{ name: 'id', label: 'Wzór', type: 'post', postType: PATTERN }], render: (attributes, post) => renderPattern(Number(attributes.id) || 0, post),

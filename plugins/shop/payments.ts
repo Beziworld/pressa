@@ -53,7 +53,7 @@ export async function startPayment(order: Order, back: string): Promise<string> 
   const attempt = { reference: `${order.id}-${randomBytes(12).toString('hex')}`, outside_id: '', amount: dueOf(order), currency: order.currency };
   const id = await insert('shop_payments', { ...attempt, order_id: order.id, operator: gateway.id, status: 'started', refunded: 0, checked_at: null, created_at: now() });
   try {
-    const { url, outside } = await gateway.start(settings, { ...attempt, number: order.number, email: order.email, name: order.data.address.name, language: order.data.language, back, notify: notifyUrl(gateway.id), address: currentVisit()?.address ?? '', minutes: MINUTES, way: order.payment.split('.')[1], keep: (await count('SELECT COUNT(*) FROM {shop_subscriptions} WHERE order_id = ?', order.id)) > 0 });
+    const { url, outside } = await gateway.start(settings, { ...attempt, number: order.number, email: order.email, name: order.data.address.name, language: order.data.language, back, notify: notifyUrl(gateway.id), address: currentVisit()?.address ?? '', minutes: MINUTES, way: order.payment.split('.')[1], keep: !!order.data.keep || (await count('SELECT COUNT(*) FROM {shop_subscriptions} WHERE order_id = ?', order.id)) > 0 });
     // The report may be quicker than this answer, and what it said must stay.
     if (outside) await run("UPDATE {shop_payments} SET outside_id = ? WHERE id = ? AND outside_id = ''", outside, id);
     return url;
