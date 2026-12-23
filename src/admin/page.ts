@@ -1,4 +1,4 @@
-import { adviceFor, faultOf, type Advice } from './advice';
+import { adviceFor, codeOf, faultOf, type Advice } from './advice';
 import type { APIContext } from 'astro';
 import { patiently } from './patient';
 import { record } from '@/core/activity';
@@ -58,7 +58,7 @@ export async function handle(page: Page, actions: Record<string, (values: Values
     } catch (error) {
       if (!(error instanceof Error) || 'code' in error) console.error('[admin]', error);
       const message = (error as Error).message || 'Coś poszło nie tak.';
-      const fault = typeof (error as { code?: unknown }).code === 'string' ? faultOf((error as { code: string }).code) : null;
+      const fault = faultOf(codeOf(error));
       // The words of a database or a disk help nobody in the panel; they stay in the log of the server.
       if (fault || (error && typeof error === 'object' && 'code' in error)) return { ok: false, notice: { ok: false, text: fault?.text ?? t('Coś poszło nie tak.'), advice: fault ?? adviceFor('Coś poszło nie tak.') } };
       return { ok: false, notice: { ok: false, text: t(message), advice: adviceFor(message) } };

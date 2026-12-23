@@ -32,4 +32,7 @@ const CODES: [RegExp, () => { text: string } & Advice][] = [
   [/^(ER_LOCK|40P01|40001|SQLITE_BUSY|ER_CHECKREAD)/, () => ({ text: t('Ktoś zapisywał to samo w tej samej chwili.'), why: t('Nic nie zginęło. Kliknij jeszcze raz.') })],
 ];
 export const adviceFor = (message: string): Advice | null => LIST.find(([test]) => test.test(message))?.[1]() ?? null;
+/** SQLite tells its faults apart with numbers: 13 is a full disk, 8 a file only for reading, 5 and 6 a busy database. */
+const SQLITE: Record<number, string> = { 5: 'SQLITE_BUSY', 6: 'SQLITE_BUSY', 8: 'EACCES', 13: 'ENOSPC' };
+export function codeOf(error: unknown): string { const { code, errcode } = (error ?? {}) as { code?: unknown; errcode?: unknown }; return SQLITE[Number(errcode) & 255] ?? (typeof code === 'string' ? code : ''); }
 export function faultOf(code: string): ({ text: string } & Advice) | null { return CODES.find(([test]) => test.test(code))?.[1]() ?? null; }

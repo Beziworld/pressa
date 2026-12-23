@@ -1,5 +1,6 @@
+import { writeWholeSync } from '@/core/whole-file';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { all, dataDir, json } from '@/core/db';
 import { labels, t } from '@/core/i18n';
@@ -53,7 +54,7 @@ export async function readAnswers(questions: Question[], form: FormData, rhythms
     answers.push({ label: t('Dostawa cykliczna'), value: t(EVERY[rhythm as Every]), price: 0, key: 'every', code: rhythm });
   }
   // Nothing is written until every answer is right.
-  for (const { answer, bytes } of files) writeFileSync(path.join(folder(), answer.file!), bytes, { mode: 0o600 });
+  for (const { answer, bytes } of files) writeWholeSync(path.join(folder(), answer.file!), bytes, 0o600);
   return answers;
 }
 export const extraOf = (answers: Answer[] = []): number => answers.reduce((sum, one) => sum + one.price, 0);

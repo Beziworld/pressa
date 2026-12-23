@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { writeWhole } from './whole-file.ts';
 import path from 'node:path';
 import sharp from 'sharp';
 import { all, count, dataDir, get, insert, now, run, update } from './db.ts';
@@ -135,8 +136,10 @@ export async function storeFile(original: string, content: Buffer, userId: numbe
   const folder = now().slice(0, 7).replace('-', '/');
   const title = path.basename(name, path.extname(name)).slice(0, 200);
   const file = `${folder}/${slugify(title).slice(0, 80) || 'plik'}-${randomBytes(3).toString('hex')}.${extension}`;
-  await writeFile(path.join(dataDir('uploads', folder), path.basename(file)), bytes);
-  const id = await insert('media', { file, name: name.slice(0, 300), mime, bytes: bytes.length, width, height, alt: extra.alt ?? '', title: extra.title || title, caption: extra.caption ?? '', source_url: extra.source_url ?? null, folder_id: extra.folder_id ?? null, user_id: userId, created_at: now() });
+  const place = path.join(dataDir('uploads', folder), path.basename(file));
+  await writeWhole(place, bytes);
+  // A file nobody has written down in the library would only take up room.
+  const id = await insert('media', { file, name: name.slice(0, 300), mime, bytes: bytes.length, width, height, alt: extra.alt ?? '', title: extra.title || title, caption: extra.caption ?? '', source_url: extra.source_url ?? null, folder_id: extra.folder_id ?? null, user_id: userId, created_at: now() }).catch(async (error) => { await rm(place, { force: true }); throw error; });
   const media = (await findMedia(id))!;
   prepareLater(media);
   await doAction('media.added', media);

@@ -37,8 +37,15 @@ process.on('exit', () => child?.kill('SIGKILL'));
 await start();
 
 const HEAD = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0 Safari/537.36', Origin: B, Accept: 'text/html' };
-const signed = await fetch(`${B}/admin/login`, { method: 'POST', redirect: 'manual', headers: HEAD, body: new URLSearchParams({ _action: 'login', login: site.login, password: site.password }) });
-const cookie = signed.headers.getSetCookie().map((item) => item.split(';')[0]).find((item) => item.startsWith('pressa_session=')) ?? '';
+let cookie = '';
+async function signIn(): Promise<void> {
+  const signed = await fetch(`${B}/admin/login`, { method: 'POST', redirect: 'manual', headers: HEAD, body: new URLSearchParams({ _action: 'login', login: site.login, password: site.password }) });
+  cookie = signed.headers.getSetCookie().map((item) => item.split(';')[0]).find((item) => item.startsWith('pressa_session=')) ?? '';
+  if (!cookie) throw new Error(`Signing in has failed: ${signed.status}`);
+}
+await signIn();
+/** A save that has gone through leads back to the entry; one of somebody signed out leads elsewhere. */
+const isSaved = (answer: Response | null): boolean => !!answer && [302, 303].includes(answer.status) && /\/admin\/content\/post\/\d+/.test(answer.headers.get('location') ?? '') && !/login/.test(answer.headers.get('location') ?? '');
 const save = (id: string | number, values: Record<string, string>): Promise<Response> => fetch(`${B}/admin/content/post/${id}`, { method: 'POST', redirect: 'manual', headers: { ...HEAD, cookie }, body: new URLSearchParams({ _action: 'publish', ...values }) });
 const made = await save('new', { title: 'Licznik', slug: 'licznik', content: '<p>0</p>' });
 const id = Number(/post\/(\d+)/.exec(made.headers.get('location') ?? '')?.[1]);
@@ -55,7 +62,7 @@ let slowest = 0;
 let number = 0;
 for (let turn = 0; turn < TURNS; turn++) {
   let going = true;
-  const writer = (async () => { while (going) { const next = ++number; const answer = await save(id, { title: `Licznik ${next}`, slug: 'licznik', content: `<p>${`Zdanie ${next}. `.repeat(400)}</p>`, excerpt: `Zajawka ${next}` }).catch(() => null); if (answer?.status === 302 || answer?.status === 303) confirmed = next; } })();
+  const writer = (async () => { while (going) { const next = ++number; const answer = await save(id, { title: `Licznik ${next}`, slug: 'licznik', content: `<p>${`Zdanie ${next}. `.repeat(400)}</p>`, excerpt: `Zajawka ${next}` }).catch(() => null); if (isSaved(answer)) confirmed = next; } })();
   await wait(40 + Math.random() * 400);
   await stop();
   going = false;
@@ -71,6 +78,53 @@ check(`${TURNS} times killed while saving, ${confirmed} saves confirmed: no dama
 check('no entry saved by half', !halves, halves);
 check('nothing lost that was said to be saved', !lost, lost);
 console.log(`     the site was back after ${Math.round(slowest)} ms at worst`);
+
+// Backups, restores and updates of the database, cut at any moment.
+await stop();
+const uploaded = path.join(folder, 'uploads', '2026', '01');
+mkdirSync(uploaded, { recursive: true });
+for (let index = 0; index < 30; index++) writeFileSync(path.join(uploaded, `picture-${index}.bin`), Buffer.alloc(400_000, index));
+const cli = (...args: string[]): ChildProcess => spawn(process.execPath, ['--no-warnings', 'scripts/cli.ts', ...args], { env: { ...process.env, DATA_DIR: folder }, stdio: ['ignore', 'pipe', 'pipe'] });
+const finished = (task: ChildProcess): Promise<{ code: number | null; text: string }> => new Promise((next) => { let text = ''; for (const stream of [task.stdout!, task.stderr!]) stream.on('data', (data) => { text += data; }); task.once('exit', (code) => next({ code, text })); });
+const state = (): { sound: string; title: string; entries: number } => read((database) => ({ sound: String(Object.values(database.prepare('PRAGMA integrity_check').get()!)[0]), title: String((database.prepare(`SELECT title FROM ${prefix}posts WHERE id = ?`).get(id) as { title: string } | undefined)?.title), entries: Number((database.prepare(`SELECT COUNT(*) AS n FROM ${prefix}posts`).get() as { n: number }).n) }));
+const begun = performance.now();
+const base = (await finished(cli('backup'))).text.trim().split('\n').at(-1)!;
+const usual = performance.now() - begun;
+const part = Math.max(5, Math.round(TURNS / 5));
+let bad = 0;
+for (let turn = 0; turn < part; turn++) { const task = cli('backup'); const end = finished(task); await wait(usual * (0.3 + Math.random() * 0.7)); task.kill('SIGKILL'); await end; }
+for (const name of readdirSync(path.join(folder, 'backups')).filter((item) => /\.tar\.gz$/.test(item))) if ((await finished(cli('backup:check', path.join(folder, 'backups', name)))).code !== 0) bad++;
+check(`${part} backups cut short: every file that looks like a backup is one`, !bad, bad);
+const before = state();
+const change = new DatabaseSync(file);
+change.prepare(`UPDATE ${prefix}posts SET title = 'Po kopii' WHERE id = ?`).run(id);
+change.close();
+let mixed = '';
+for (let turn = 0; turn < part && !mixed; turn++) {
+  const task = cli('restore', base, '--yes');
+  const end = finished(task);
+  await wait(usual * (0.4 + Math.random()));
+  task.kill('SIGKILL');
+  await end;
+  const now = state();
+  if (now.sound !== 'ok' || now.entries !== before.entries || ![before.title, 'Po kopii'].includes(now.title)) mixed = JSON.stringify(now);
+}
+check(`${part} restores cut short: the site is the one from before or the one from the backup`, !mixed, mixed);
+{ const last = await finished(cli('restore', base, '--yes')); check('and a restore that is left alone brings everything back', last.code === 0 && state().title === before.title && readdirSync(uploaded).length === 30, `${last.text.slice(-300)} ${JSON.stringify(state())}`); }
+{
+  // A process that ends in the middle of an update of the tables leaves a step for the next one.
+  const older = new DatabaseSync(file);
+  const { version } = older.prepare(`SELECT MAX(version) AS version FROM ${prefix}schema_version`).get() as { version: number };
+  older.exec(`DELETE FROM ${prefix}schema_version WHERE version > ${version - 3}; ${['api_repeats', 'pulse', 'news', 'option_log'].map((name) => `DROP TABLE ${prefix}${name};`).join(' ')}`);
+  older.close();
+  let broken = '';
+  for (let turn = 0; turn < 4; turn++) { const task = cli('db:check'); const end = finished(task); await wait(usual * (0.2 + Math.random() * 0.4)); task.kill('SIGKILL'); await end; if (state().sound !== 'ok') broken = 'damaged'; }
+  const last = await finished(cli('db:check'));
+  check('an update of the tables cut short is finished by the next start', !broken && last.code === 0 && state().title === before.title, `${broken} ${last.text.slice(-300)}`);
+}
+await start();
+// A restore signs everybody out.
+await signIn();
 
 const guest = async (address: string): Promise<{ status: number; text: string }> => { const answer = await fetch(B + address, { headers: HEAD, redirect: 'manual' }); return { status: answer.status, text: await answer.text() }; };
 /** What nobody outside should ever meet. */
@@ -100,7 +154,7 @@ await start().catch(() => undefined);
 await stop();
 chmodSync(file, 0o644);
 await start();
-{ const [page, saved] = [await guest('/licznik/'), await save(id, { title: 'Po naprawie', slug: 'licznik', content: '<p>ok</p>' })]; check('and everything works again once it is repaired', page.status === 200 && [302, 303].includes(saved.status), `${page.status} ${saved.status} ${said.slice(-400)}`); }
+{ const [page, saved] = [await guest('/licznik/'), await save(id, { title: 'Po naprawie', slug: 'licznik', content: '<p>ok</p>' })]; check('and everything works again once it is repaired', page.status === 200 && isSaved(saved), `${page.status} ${saved.status} ${saved.headers.get('location')} ${said.slice(-400)}`); }
 
 // The database is not a database any more.
 await stop();

@@ -1,5 +1,6 @@
+import { writeWholeSync } from '@/core/whole-file';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { all, count, dataDir, get, insert, json, now, run } from '@/core/db';
 import { checkContent, scanFile } from '@/core/file-check';
@@ -40,7 +41,7 @@ export async function keepFile(name: string, bytes: Buffer): Promise<Kept | null
   const extension = path.extname(name).toLowerCase();
   try { const mime = (MIME as Record<string, string>)[extension.slice(1)]; if (mime) checkContent(bytes, mime); await scanFile(bytes); } catch { return null; }
   const file = `${randomUUID()}${extension}`;
-  writeFileSync(path.join(folder(), file), bytes, { mode: 0o600 });
+  writeWholeSync(path.join(folder(), file), bytes, 0o600);
   return { name: name.replace(/[\\/\u0000-\u001f"<>]/g, '_').slice(-150), file, bytes: bytes.length };
 }
 const OWN = /^[\da-f-]{36}\.\w{1,5}$/;
