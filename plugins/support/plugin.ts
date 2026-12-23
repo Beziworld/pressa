@@ -5,10 +5,12 @@ import { errorResponse } from '@/core/error-page';
 import { isLanguage, mainLanguage, t, withLanguage } from '@/core/i18n';
 import { requestOutside } from '@/core/outside';
 import type { Plugin, RequestContext } from '@/core/plugins';
-import { findPost, meta, permalink, savePost } from '@/core/posts';
+import { option } from '@/core/options';
+import { findPost, meta, permalink, savePost, type Post } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { examine } from '@/core/spam';
 import { can } from '@/core/users';
+import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import { addScreens } from './admin';
 import css from './support.css?raw';
@@ -81,7 +83,7 @@ export default {
       const place = page?.status === 'publish' ? await permalink(page) : await pathOf();
       const back = (query: string): Response => go(`${place}?${query}#support`);
       const code = isLanguage(read('language')) ? read('language') : mainLanguage();
-      if (judge('support', read) !== 'human') return back('problem=slow');
+      if (judge('form', read) !== 'human') return back('problem=slow');
       const [subject, text, email] = [read('subject'), read('text', 20_000), read('email').toLowerCase()];
       if (!subject || !text || !EMAIL.test(email)) return back('problem=data');
       if (await tooMany(address, 'support', 8, 36e5)) return back('problem=many');
@@ -156,6 +158,11 @@ export default {
         await api.records.add('asked', {});
         try { const found = question.length > 4 ? await answer(question) : null; return found ? say(found.text, found.sources) : none(); } catch (error) { console.error('[support]', (error as Error).message); return say(t('Asystent odpoczywa. Zajrzyj do artykułów albo napisz do nas.'), [{ title: t('Napisz do nas'), url: await pathOf() }], 503); }
       });
+    });
+
+    api.addRoute('changes', async () => {
+      const items = await Promise.all((await all<Post>("SELECT * FROM {posts} WHERE type = ? AND status = 'publish' AND password IS NULL ORDER BY published_at DESC LIMIT 30", CHANGE)).map(async (post) => { const fields = await meta(post.id); const url = escapeHtml(siteUrl(await permalink(post))); return `<item><title>${escapeHtml([fields.hd_version, post.title].filter(Boolean).join(': '))}</title><link>${url}</link><guid>${url}</guid><pubDate>${new Date(post.published_at ?? post.created_at).toUTCString()}</pubDate><description>${escapeHtml(changeHtml(fields) || post.excerpt)}</description></item>`; }));
+      return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>${escapeHtml(`${option('site_title')}: ${t('Zmiany produktu')}`)}</title><link>${escapeHtml(siteUrl('/'))}</link><description></description>${items.join('')}</channel></rss>`, { headers: { 'content-type': 'application/rss+xml; charset=utf-8', 'cache-control': 'public, max-age=600' } });
     });
 
     /* Work in the background */

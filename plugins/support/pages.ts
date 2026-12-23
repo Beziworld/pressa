@@ -5,6 +5,7 @@ import { language, t, own } from '@/core/i18n';
 import { formatDate, meta, permalink, postTerms, terms, type Post, type Term } from '@/core/posts';
 import { openPart } from '@/core/closed';
 import { searchPosts } from '@/core/search';
+import { meaning } from '@/core/seo/words';
 import { escapeHtml, plain } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import { ARTICLE, CHANGE, entriesOf, health, IMPACT, markOf, settingsOf, STATE, STATUS, ticketBy, TOPIC, VERSION, type Health, type Incident, type Ticket } from './model';
@@ -36,8 +37,7 @@ export async function treeHtml(current: Post | null): Promise<string> {
 export const searchHtml = (): string => `<form class="hd-search" role="search" action="" method="get" data-hd-suggest data-plugin="support"><label class="hd-hidden" for="hd-q">${say('Czego szukasz?')}</label><input id="hd-q" type="search" name="hd" value="${escapeHtml(asked('hd').slice(0, 200))}" placeholder="${say('Czego szukasz?')}" autocomplete="off"><button>${say('Szukaj')}</button><ul class="hd-found" aria-live="polite"></ul></form>`;
 export async function suggest(question: string, limit = 5): Promise<{ title: string; url: string; about: string }[]> {
   if (question.trim().length < 3) return [];
-  const { posts } = await searchPosts(question.slice(0, 200), { perPage: limit, filters: { type: ARTICLE } });
-  return Promise.all(posts.filter((post) => post.type === ARTICLE && !post.password).slice(0, limit).map(async (post) => ({ title: post.title, url: await permalink(post), about: (post.excerpt || plain(openPart(post.content))).slice(0, 140) })));
+  return Promise.all((await related(question, limit)).map(async (post) => ({ title: post.title, url: await permalink(post), about: (post.excerpt || plain(post.closed ? openPart(post.content) : post.content)).slice(0, 140) })));
 }
 export async function centerHtml(): Promise<string> {
   const question = asked('hd');
@@ -71,11 +71,22 @@ export async function afterArticle(post: Post): Promise<string> {
 
 /* The assistant */
 export interface Answer { text: string; sources: { title: string; url: string }[] }
+/** Articles for a whole question. A search wants every word, and a question is full of words no article has, so the words are also looked for one by one. */
+export async function related(question: string, limit = 5): Promise<Post[]> {
+  const find = async (text: string): Promise<Post[]> => (await searchPosts(text, { perPage: limit * 2, filters: { type: ARTICLE } })).posts.filter((post) => post.type === ARTICLE && !post.password);
+  const words = meaning(question.slice(0, 300), language()).filter((word) => word.length > 2).slice(0, 8);
+  const points = new Map<number, { post: Post; score: number }>();
+  const add = (posts: Post[], weight: number): void => posts.forEach((post, index) => { const known = points.get(post.id) ?? { post, score: 0 }; known.score += weight + (posts.length - index) / posts.length; points.set(post.id, known); });
+  if (words.length > 1) add(await find(words.join(' ')), words.length * 2);
+  // A word found everywhere says little about the question.
+  for (const word of words) { const posts = await find(word); add(posts, 1 / Math.max(1, posts.length / limit)); }
+  return [...points.values()].sort((a, b) => b.score - a.score).slice(0, limit).map((item) => item.post);
+}
 /** Looks for articles, asks the chosen service about them, and gives the answer with links. Null when the articles do not say. */
 export async function answer(question: string): Promise<Answer | null> {
-  const { posts } = await searchPosts(question.slice(0, 300), { perPage: 5, filters: { type: ARTICLE } });
+  const posts = await related(question);
   // A closed part is not for everybody, so the assistant may not know it either.
-  const known = posts.filter((post) => post.type === ARTICLE && !post.password).map((post) => ({ id: post.id, title: post.title, text: plain(openPart(post.content)) })).filter((item) => item.text.length > 40);
+  const known = posts.map((post) => ({ id: post.id, title: post.title, text: plain(post.closed ? openPart(post.content) : post.content) })).filter((item) => item.text.length > 40);
   const reply = await answerFrom(question, known, language());
   return reply && { text: reply.text, sources: await Promise.all(reply.sources.map(async (id) => { const post = posts.find((item) => item.id === id)!; return { title: post.title, url: await permalink(post) }; })) };
 }
@@ -96,7 +107,7 @@ export async function ticketsHtml(page: Post | null): Promise<string> {
   const topics = topicsOf();
   return `<section class="hd" id="support">${asked('said') === 'sent' ? `<p class="hd-message is-ok" role="status">${say('Mamy Twoje zgłoszenie. Link do niego wysłaliśmy e-mailem.')}</p>` : ''}${problem()}
     ${mine.length ? `<h2>${say('Twoje zgłoszenia')}</h2><ul class="hd-results">${mine.map((ticket) => `<li><a href="?ticket=${escapeHtml(markOf(ticket.id))}#support">#${ticket.id} ${escapeHtml(ticket.subject)}</a><p>${escapeHtml(STATUS[ticket.status])}, ${moment(ticket.updated_at)}</p></li>`).join('')}</ul>` : ''}
-    <form class="hd-form" method="post" action="/pressa/support/open" enctype="multipart/form-data" data-hd-suggest data-plugin="support"><fieldset><legend>${say('Napisz do nas')}</legend>${topics.length ? `<label>${say('Czego dotyczy')}<select name="topic">${topics.map((topic) => `<option value="${escapeHtml(topic)}">${escapeHtml(own(topic))}</option>`).join('')}</select></label>` : ''}${input('subject', 'Temat', 'required')}<div class="hd-found-box"><ul class="hd-found" aria-live="polite" data-title="${say('Może to pomoże od razu')}"></ul></div><label>${say('Opis')}<textarea name="text" rows="7" maxlength="20000" required></textarea></label><div class="hd-two">${input('name', 'Imię', 'autocomplete="name"', user?.name)}${input('email', 'E-mail', 'type="email" required autocomplete="email"', user?.email)}</div><label>${say('Załączniki (do 5, każdy do 15 MB)')}<input type="file" name="files" multiple></label></fieldset>${trapHtml('support')}<input type="hidden" name="page" value="${page?.id ?? 0}"><input type="hidden" name="language" value="${language()}"><button>${say('Wyślij zgłoszenie')}</button></form></section>`;
+    <form class="hd-form" method="post" action="/pressa/support/open" enctype="multipart/form-data" data-hd-suggest data-plugin="support"><fieldset><legend>${say('Napisz do nas')}</legend>${topics.length ? `<label>${say('Czego dotyczy')}<select name="topic">${topics.map((topic) => `<option value="${escapeHtml(topic)}">${escapeHtml(own(topic))}</option>`).join('')}</select></label>` : ''}${input('subject', 'Temat', 'required')}<div class="hd-found-box"><ul class="hd-found" aria-live="polite" data-title="${say('Może to pomoże od razu')}"></ul></div><label>${say('Opis')}<textarea name="text" rows="7" maxlength="20000" required></textarea></label><div class="hd-two">${input('name', 'Imię', 'autocomplete="name"', user?.name)}${input('email', 'E-mail', 'type="email" required autocomplete="email"', user?.email)}</div><label>${say('Załączniki (do 5, każdy do 15 MB)')}<input type="file" name="files" multiple></label></fieldset>${trapHtml('form')}<input type="hidden" name="page" value="${page?.id ?? 0}"><input type="hidden" name="language" value="${language()}"><button>${say('Wyślij zgłoszenie')}</button></form></section>`;
 }
 export const filesHtml = (files: { name: string; file: string }[], message: number, mark: string): string => (files.length ? `<ul class="hd-files">${files.map((file, index) => `<li><a href="/pressa/support/file?message=${message}&amp;at=${index}&amp;ticket=${escapeHtml(encodeURIComponent(mark))}">${escapeHtml(file.name)}</a></li>`).join('')}</ul>` : '');
 async function ticketHtml(ticket: Ticket, page: Post | null): Promise<string> {

@@ -52,7 +52,7 @@ export function freshText(text: string): string {
   const lines = body.split('\n');
   const start = lines.findIndex((line, index) => {
     const pair = `${line} ${lines[index + 1] ?? ''}`.trim();
-    return /^-{2,}\s*(original message|oryginalna wiadomość|wiadomość oryginalna|ursprüngliche nachricht|forwarded message|przekazana wiadomość)/i.test(line.trim()) || /^(on|w dniu|dnia|am|il|le|el)\b.{6,200}(wrote|napisał(\(a\)|a)?|pisze|schrieb|ha scritto|a écrit|escribió)\s*:\s*$/i.test(line.trim()) || (/^(on|w dniu|am|dnia)\b/i.test(line.trim()) && /^.{10,300}(wrote|napisał(\(a\)|a)?|pisze|schrieb)\s*:\s*>?.*$/i.test(pair) && /@|\d{4}/.test(pair)) || (/^(from|od|von):\s.+/i.test(line.trim()) && /^(sent|wysłano|date|data|gesendet|to|do|an):/i.test((lines[index + 1] ?? '').trim())) || /^_{20,}$/.test(line.trim());
+    return /^-{2,}\s*(original message|oryginalna wiadomość|wiadomość oryginalna|ursprüngliche nachricht|forwarded message|przekazana wiadomość)/i.test(line.trim()) || /^(on|w dniu|dnia|am|il|le|el)\b.{6,200}(wrote|napisał(\(a\)|a)?|pisze|schrieb|ha scritto|a écrit|escribió)(\s+[^:]{1,80})?\s*:\s*$/i.test(line.trim()) || (/^(on|w dniu|am|dnia)\b/i.test(line.trim()) && /^.{10,300}(wrote|napisał(\(a\)|a)?|pisze|schrieb)\s*:\s*>?.*$/i.test(pair) && /@|\d{4}/.test(pair)) || (/^(from|od|von):\s.+/i.test(line.trim()) && /^(sent|wysłano|date|data|gesendet|to|do|an):/i.test((lines[index + 1] ?? '').trim())) || /^_{20,}$/.test(line.trim());
   });
   const kept = (start > 0 ? lines.slice(0, start) : lines);
   while (kept.length && (/^\s*>/.test(kept.at(-1)!) || !kept.at(-1)!.trim())) kept.pop();
