@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { addSite, ask, dropSite, sites, tell, watch, worries } from '../plugins/sites/model.ts';
@@ -125,7 +126,7 @@ it('writes to Slack and Teams in the form each of them takes, also when one fail
   expect([posts.find(([host]) => host === 'hooks.slack.com')![1].text.startsWith('*Nie działa: &lt;A&gt;*'), teams.attachments[0].content.body[0].text, teams.attachments[0].content.actions[0].url, sent.length]).toEqual([true, 'Nie działa: <A>', 'https://a.example.com', 1]);
 });
 it('keeps a list of sites that share the application', () => {
-  const root = mkdtempSync(path.join('.claude', 'sites-test-'));
+  const root = mkdtempSync(path.join(tmpdir(), 'pressa-sites-'));
   try {
     const entry = { name: 'a', domains: ['a.pl', 'www.a.pl'], url: 'https://a.pl' };
     writeSites(root, { sites: [entry] });
@@ -134,7 +135,7 @@ it('keeps a list of sites that share the application', () => {
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 it('passes each host to a process of its own and survives the fall of one', async () => {
-  const root = mkdtempSync(path.join('.claude', 'sites-test-'));
+  const root = mkdtempSync(path.join(tmpdir(), 'pressa-sites-'));
   const entry = path.resolve(root, 'app.mjs');
   writeFileSync(entry, `import { createServer } from 'node:http';
 createServer((q, s) => { if (q.url === '/die') process.exit(3); s.setHeader('set-cookie', ['a=1', 'b=2']); s.end(JSON.stringify({ data: process.env.DATA_DIR.split(/[\\\\/]/).at(-1), pid: process.pid, host: q.headers.host, from: q.headers['x-forwarded-for'], proto: q.headers['x-forwarded-proto'], extra: process.env.EXTRA ?? '' })); }).listen(Number(process.env.PORT), '127.0.0.1');`);

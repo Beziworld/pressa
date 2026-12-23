@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { allows, canEdit } from './access.ts';
 import { duringApproval, WAITING } from './approvals.ts';
-import { all, get, insert, json, now, run, transaction } from './db.ts';
+import { isCrossed, all, get, insert, json, now, run, transaction } from './db.ts';
 import { reconcile } from './editing.ts';
 import { mainLanguage, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
@@ -75,7 +75,7 @@ export async function applyPlans(): Promise<number> {
       })) done++;
     } catch (error) {
       // Somebody saved the entry at this very moment; the next minute joins the changes with that as well.
-      if (error instanceof StaleVersion) continue;
+      if (error instanceof StaleVersion || isCrossed(error)) continue;
       const known = error instanceof Error && !!error.message && !('code' in error);
       if (!known) console.error('[planned]', error);
       const reason = known ? error.message : 'Coś poszło nie tak.';

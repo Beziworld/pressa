@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { all, count, get, insert, json, now, run, transaction } from '@/core/db';
+import { isCrossed, all, count, get, insert, json, now, run, transaction } from '@/core/db';
 import { applyFilters, doAction } from '@/core/hooks';
 import { labels, mainLanguage, t, withLanguage } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
@@ -105,12 +105,11 @@ export async function paymentsFor(settings: Record<string, any>, shipping: Shipp
 
 export interface Loose { name: string; sku: string; quantity: number; total: number; rate: string }
 export interface Placing { key: string; email: string; userId: number | null; visitor: string; lines: FullLine[]; shipping: Shipping | null; payment: Payment; data: OrderData; currency: string; /** Code of a promotion to be used up. */ code?: string; limit?: number; voucher?: { id: number; balance: number } | null; points?: number; firmId?: number | null; /** Somebody else in the firm has to agree first. */ held?: boolean; /** An offer of the shop that this order takes up. */ offerId?: number; /** Things sold without a page of a product, such as a visit. */ loose?: Loose[]; /** Sold already somewhere else, so it is taken in even when pieces are missing. */ sold?: { paid: boolean; /** Things the shop does not know. */ loose: Loose[] } }
-/** Another attempt may succeed: the database could not put two sales at once in order. */
-const CROSSED = ['ER_LOCK_DEADLOCK', 'ER_CHECKREAD', 'ER_LOCK_WAIT_TIMEOUT', '40P01', '40001'];
+/** Tries again when the database could not put two sales at once in order. */
 export async function patiently<T>(work: () => Promise<T>): Promise<T> {
   for (let turn = 0; ; turn++) {
     try { return await work(); } catch (error) {
-      if (turn >= 8 || !CROSSED.includes((error as { code?: string }).code ?? '')) throw error;
+      if (turn >= 8 || !isCrossed(error)) throw error;
       await new Promise((resolve) => { setTimeout(resolve, 15 * 2 ** Math.min(turn, 5) * Math.random() + 5); });
     }
   }
