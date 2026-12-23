@@ -7,6 +7,7 @@ import sharp, { type Sharp } from 'sharp';
 import { all, count, dataDir, run, update } from './db.ts';
 import { localFile } from './file-store.ts';
 import { findMedia, type Media } from './media.ts';
+import { isSmall, releaseMemory } from './memory.ts';
 import { option } from './options.ts';
 
 /**
@@ -31,7 +32,8 @@ function later(name: string, work: () => Promise<unknown>): void {
     for (let next = current.line.entries().next(); !next.done; next = current.line.entries().next()) {
       const [key, run_] = next.value;
       const started = performance.now();
-      if (isCalm()) sharp.concurrency(1);
+      if (isCalm() || isSmall()) sharp.concurrency(1);
+      releaseMemory();
       try { await run_(); } catch (error) { console.error('[pictures]', key, (error as Error).message); }
       current.line.delete(key);
       await rest(performance.now() - started);
@@ -142,7 +144,7 @@ const avif = async (media: Media, width: number): Promise<string> => {
   const target = cacheFile(media, width, 'avif');
   if (existsSync(target)) return target;
   const other = statSync(await webp(media, width)).size;
-  return once(target, async () => { const made = await (await shrink(media, width)).avif({ quality: Math.round((media.quality ?? USUAL) * 0.72), effort: 3 }).toBuffer(); return made.length < other * 0.95 ? made : Buffer.alloc(0); });
+  return once(target, async () => { const made = await (await shrink(media, width)).avif({ quality: Math.round((media.quality ?? USUAL) * 0.72), effort: 3, ...(isSmall() ? { chromaSubsampling: '4:2:0' } : {}) }).toBuffer(); return made.length < other * 0.95 ? made : Buffer.alloc(0); });
 };
 
 export interface Picture { file: string; mime: string; /** False when a better version is on its way, so nobody should keep this one for long. */ final: boolean }
@@ -187,6 +189,7 @@ export async function prepare(media: Media): Promise<void> {
     if (width >= (known.width ?? 0)) continue;
     await webp(known, width);
     if (option('image_format') === 'auto') await avif(known, width);
+    releaseMemory();
   }
 }
 export function prepareLater(media: Media): void {

@@ -20,7 +20,7 @@ const install = spawnSync(process.execPath, ['--no-warnings', 'scripts/cli.ts', 
 if (install.status !== 0) throw new Error(install.stderr || install.stdout);
 const port = await new Promise<number>((resolve) => { const server = createServer().listen(0, '127.0.0.1', () => { const { port: found } = server.address() as AddressInfo; server.close(() => resolve(found)); }); });
 const base = `http://127.0.0.1:${port}`;
-const child = spawn(process.execPath, ['--no-warnings', '--max-old-space-size=128', '--max-semi-space-size=2', 'dist/server/entry.mjs'], { env: { ...env, HOST: '127.0.0.1', PORT: String(port), SITE_URL: base, MALLOC_ARENA_MAX: '2' }, stdio: ['ignore', 'ignore', 'inherit'] });
+const child = spawn(process.execPath, ['--no-warnings', '--max-old-space-size=128', '--max-semi-space-size=2', '--optimize-for-size', 'dist/server/entry.mjs'], { env: { ...env, HOST: '127.0.0.1', PORT: String(port), SITE_URL: base, UV_THREADPOOL_SIZE: '2', MALLOC_ARENA_MAX: '1', MALLOC_MMAP_THRESHOLD_: '65536', MALLOC_TRIM_THRESHOLD_: '65536' }, stdio: ['ignore', 'ignore', 'inherit'] });
 process.on('exit', () => child.kill('SIGKILL'));
 /** Memory of the process in the computer, in megabytes. Linux remembers the highest value by itself. */
 const highest = (): number => (process.platform === 'win32' ? 0 : Number(/^VmHWM:\s+(\d+)/m.exec(readFileSync(`/proc/${child.pid}/status`, 'utf8'))?.[1]) / 1024);
