@@ -36,7 +36,6 @@ async function fill(html: string, answers: Answers, pictures: string[]): Promise
   replace(t('Ulica 1, 00-000 Miasto'), answers.address);
   replace('+48 000 000 000', answers.phone);
   replace('kontakt@example.com', answers.email);
-  if (answers.tagline) html = html.replace(escapeHtml(t('Jedno zdanie o tym, co robisz')), escapeHtml(answers.tagline));
   return html.replace(/<figure class="block-image([^"]*)"><img>/g, (_, look: string) => `<figure class="block-image${look}">${image()}`)
     .replace(/<div class="(block-gallery[^"]*)"><\/div>/g, (_, look: string) => `<div class="${look}">${Array.from({ length: Number(/cols-(\d)/.exec(look)?.[1] ?? 3) }, image).join('')}</div>`)
     .replace(/<div class="(block-media[^"]*)"><div>/g, (_, look: string) => `<div class="${look}">${image()}<div>`);
@@ -52,7 +51,9 @@ export async function startSite(answers: Answers, author: number): Promise<{ pag
   const pages: Post[] = [];
   for (const [index, id] of wanted.entries()) {
     const html = (readyPages().find((page) => page.id === id)?.sections ?? []).map((section) => sections.get(section) ?? '').join('');
-    pages.push(await savePost({ type: 'page', status: 'publish', title: index ? pageTitle(id) : t('Strona główna'), content: await fill(html, answers, [...pictures.slice(index % 4), ...pictures.slice(0, index % 4)]), comments_open: 0, position: index, template: 'landing' }, undefined, author));
+    // The sentence about the site is its first heading, whatever the section says there.
+    const own = !index && answers.tagline ? html.replace(/(<h[12][^>]*>)[\s\S]*?(<\/h[12]>)/, (_, open: string, close: string) => `${open}${escapeHtml(answers.tagline)}${close}`) : html;
+    pages.push(await savePost({ type: 'page', status: 'publish', title: index ? pageTitle(id) : t('Strona główna'), content: await fill(own, answers, [...pictures.slice(index % 4), ...pictures.slice(0, index % 4)]), comments_open: 0, position: index, template: 'landing' }, undefined, author));
   }
   await setOption('front_page', pages[0].id);
   const blog = answers.blog ? await savePost({ type: 'page', status: 'publish', title: t('Aktualności'), content: '', comments_open: 0, position: wanted.length }, undefined, author) : null;

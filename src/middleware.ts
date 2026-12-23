@@ -28,7 +28,7 @@ import { isRequired } from '@/core/two-factor';
 import { can, sessionUser } from '@/core/users';
 
 const SIGNED = ['/pressa/schedule', '/pressa/config', '/pressa/hub'];
-const OPEN = ['/admin/guest', '/admin/login', '/admin/passkey', '/admin/reset', '/admin/register', '/admin/install'];
+const OPEN = ['/admin/guest', '/admin/sw.js', '/admin/login', '/admin/passkey', '/admin/reset', '/admin/register', '/admin/install'];
 
 /** Accepts state-changing requests only from pages of this site. */
 function sameOrigin(request: Request, url: URL): boolean {

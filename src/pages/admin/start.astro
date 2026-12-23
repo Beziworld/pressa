@@ -35,7 +35,7 @@ const chosen = String(values?.kind ?? '');
     </ol></section>
   ) : (
     <form method="post" class="stack start">
-      <fieldset class="panel"><legend><b>1.</b> {t('Jaka to witryna?')}</legend><div class="kinds">{list.map((kind) => <label><input type="radio" name="kind" value={kind.id} required checked={chosen === kind.id} data-theme={kind.theme} data-color={kind.color} data-pages={kind.pages.slice(1).join(',')} data-blog={kind.blog ? '1' : undefined} /><span><Fragment set:html={icon(kind.icon, 22)} />{kind.label}</span></label>)}</div></fieldset>
+      <fieldset class="panel"><legend><b>1.</b> {t('Jaka to witryna?')}</legend><div class="kinds">{list.map((kind) => <label><input type="radio" name="kind" value={kind.id} required checked={chosen === kind.id} data-theme={kind.theme} data-tint={kind.color} data-pages={kind.pages.slice(1).join(',')} data-blog={kind.blog ? '1' : undefined} /><span><Fragment set:html={icon(kind.icon, 22)} />{kind.label}</span></label>)}</div></fieldset>
       <section class="panel fields"><h2><b>2.</b> {t('Kto to i jak się skontaktować?')}</h2>
         <div class="two"><div><label class="label" for="title">{t('Nazwa witryny')}</label><input id="title" name="title" required value={values?.title ?? option('site_title')} maxlength="120" /></div><div><label class="label" for="tagline">{t('Jedno zdanie o tym, co robisz')}</label><input id="tagline" name="tagline" value={values?.tagline} maxlength="200" placeholder={t('Na przykład: Meble na wymiar z litego drewna')} /></div></div>
         <div class="two"><div><label class="label" for="phone">{t('Telefon')}</label><input id="phone" name="phone" type="tel" value={values?.phone} /></div><div><label class="label" for="email">{t('E-mail dla klientów')}</label><input id="email" name="email" type="email" value={values?.email ?? option('admin_email')} /></div></div>
@@ -58,7 +58,7 @@ const chosen = String(values?.kind ?? '');
   document.querySelectorAll<HTMLInputElement>('[name=kind]').forEach((input) => input.addEventListener('change', () => {
     const find = <T extends HTMLElement>(name: string): T => document.querySelector<T>(`.start [name="${name}"]`)!;
     find<HTMLSelectElement>('theme').value = input.dataset.theme!;
-    find<HTMLInputElement>('color').value = input.dataset.color!;
+    find<HTMLInputElement>('color').value = input.dataset.tint!;
     const pages = input.dataset.pages!.split(',');
     document.querySelectorAll<HTMLInputElement>('[name="pages[]"]').forEach((box) => { box.checked = pages.includes(box.value); });
     find<HTMLInputElement>('blog').checked = !!input.dataset.blog;

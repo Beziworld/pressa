@@ -827,3 +827,4 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration-line: line
 .arrange > * + * { margin-top: 12px; }
 .welcome { margin-bottom: 20px; }
 @media (max-width: 640px) { .help { top: 0; width: 100vw; } }
+.tour h2:focus, .help h2:focus { outline: none; }

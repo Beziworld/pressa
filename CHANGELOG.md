@@ -114,6 +114,12 @@ Every version is described in English, Polish and German. The panel shows the pa
 - The list of entries in the panel shows chosen fields, conditions and saved views, and can turn into a board or a calendar where entries are dragged. Many entries can get a new author, category or field at once, and such changes can be undone for a day.
 - A form can create an entry that waits for approval, and its sender hears when it is on the site.
 - New blocks for everyday writing: table of contents, footnotes with sources, formulas, coloured code, charts drawn from a table, sortable tables that become cards on a phone, a map, tabs, a timeline, counters, a carousel, a before-and-after comparison, logos, recipes, job offers, reviews, polls, quizzes and social media posts as plain cards. Each works with a keyboard and shows its content without scripts.
+- A wizard builds a new site from a few questions: pages, menu, theme and colours. A tour shows the panel on sample content, which one button removes.
+- Every screen has help next to it, and errors say what happened, why and what to click.
+- The search of the panel (Ctrl+K) carries out commands such as “add page” or “switch comments off” and remembers recent screens.
+- Bulk changes, settings, menus, widgets, comments, categories and deleted files can be undone for a day.
+- The dashboard can be arranged, and the panel has six colour themes with one of high contrast, larger text and tighter or looser lists.
+- The panel can be installed like an application and sends notifications to a phone or computer. A link shows the panel to somebody without an account, who can change nothing and sees no data of people.
 
 ### Polski
 
@@ -225,6 +231,12 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Lista treści w panelu pokazuje wybrane pola, filtry i zapisane widoki, zmienia się też w tablicę albo kalendarz, na których przeciągasz treści. Wielu treściom naraz zmienisz autora, kategorię albo pole, a taką zmianę cofniesz przez dobę.
 - Formularz może utworzyć treść, która czeka na zatwierdzenie, a nadawca dowie się, gdy będzie na stronie.
 - Nowe bloki do codziennego pisania: spis treści, przypisy ze źródłami, wzory, kolorowany kod, wykresy rysowane z tabeli, tabele z sortowaniem, które na telefonie stają się kartami, mapa, zakładki, oś czasu, liczniki, karuzela, porównanie przed i po, logotypy, przepisy, oferty pracy, recenzje, ankiety, quizy i wpisy z mediów społecznościowych jako zwykłe karty. Każdy działa z klawiatury i bez skryptów pokazuje treść.
+- Kreator ułoży nową witrynę z kilku odpowiedzi: strony, menu, motyw i kolory. Samouczek pokazuje panel na przykładowej treści, którą usuniesz jednym przyciskiem.
+- Każdy ekran ma obok pomoc, a komunikaty o błędach mówią, co się stało, dlaczego i co kliknąć.
+- Wyszukiwarka panelu (Ctrl+K) wykonuje polecenia, na przykład „dodaj stronę” albo „wyłącz komentarze”, i pamięta ostatnie ekrany.
+- Zmiany zbiorcze, ustawienia, menu, widgety, komentarze, kategorie i usunięte pliki cofniesz przez dobę.
+- Kokpit ułożysz po swojemu, a panel ma sześć zestawów kolorów, w tym wysoki kontrast, większy tekst oraz ciaśniejsze albo luźniejsze listy.
+- Panel zainstalujesz jak aplikację i dostaniesz powiadomienia na telefon albo komputer. Link pokaże panel osobie bez konta, która niczego nie zmieni i nie zobaczy danych ludzi.
 
 ### Deutsch
 
@@ -336,6 +348,12 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Die Inhaltsliste im Panel zeigt gewählte Felder, Filter und gespeicherte Ansichten und wird zur Tafel oder zum Kalender mit Ziehen und Ablegen. Viele Inhalte bekommen auf einmal einen neuen Autor, eine Kategorie oder ein Feld, und das lässt sich einen Tag lang rückgängig machen.
 - Ein Formular kann einen Inhalt erstellen, der auf Freigabe wartet, und der Absender erfährt, wenn er online ist.
 - Neue Blöcke für das tägliche Schreiben: Inhaltsverzeichnis, Fußnoten mit Quellen, Formeln, farbiger Code, Diagramme aus einer Tabelle, sortierbare Tabellen, die auf dem Telefon zu Karten werden, Karte, Reiter, Zeitachse, Zähler, Karussell, Vorher-nachher-Vergleich, Logos, Rezepte, Stellenangebote, Rezensionen, Umfragen, Quiz und Beiträge aus sozialen Medien als einfache Karten. Jeder funktioniert mit der Tastatur und zeigt seinen Inhalt ohne Skripte.
+- Ein Assistent baut eine neue Website aus ein paar Antworten: Seiten, Menü, Theme und Farben. Ein Rundgang zeigt das Panel an Beispielinhalten, die eine Schaltfläche entfernt.
+- Jeder Bildschirm hat eine Hilfe daneben, und Fehlermeldungen sagen, was geschah, warum und was zu klicken ist.
+- Die Suche des Panels (Strg+K) führt Befehle aus, etwa „Seite hinzufügen“ oder „Kommentare ausschalten“, und merkt sich die letzten Bildschirme.
+- Sammeländerungen, Einstellungen, Menüs, Widgets, Kommentare, Kategorien und gelöschte Dateien lassen sich einen Tag lang zurücknehmen.
+- Das Dashboard lässt sich ordnen, und das Panel hat sechs Farbthemen, eines mit hohem Kontrast, größeren Text und engere oder weitere Listen.
+- Das Panel lässt sich wie eine App installieren und schickt Benachrichtigungen auf Telefon oder Computer. Ein Link zeigt es jemandem ohne Konto, der nichts ändern kann und keine Daten von Menschen sieht.
 
 ## 0.7.0 (2026-12-22)
 

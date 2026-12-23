@@ -44,7 +44,7 @@ if (response) return response;
 const list = await menus();
 const creating = Astro.url.searchParams.has('new') || !list.length;
 const current = creating ? undefined : ((await findMenu(id)) ?? list[0]);
-if (current && current.id !== id) return Astro.redirect(`/admin/menus?id=${current.id}`);
+if (current && current.id !== id) return Astro.redirect(`/admin/menus?id=${current.id}${Astro.url.searchParams.has('tour') ? `&tour=${Number(Astro.url.searchParams.get('tour'))}` : ''}`);
 const items = (current?.items ?? []).map((item) => ({ ...item, post: item.kind === 'post' ? item.ref : null, term: item.kind === 'term' ? item.ref : null, depth: String(item.depth) }));
 const places = option('menu_locations');
 ---
