@@ -14,6 +14,7 @@ export interface Plugin {
         help?: string;
         fields: Field[];
     }[];
+    tables?: Record<string, TableDefinition>;
     options?: string[];
     register: (api: PluginApi) => void;
 }
@@ -51,6 +52,7 @@ export interface PluginApi {
     addJob: (kind: string, label: string, data?: unknown, user?: number | null) => Promise<number>;
     dataDir: (...parts: string[]) => string;
     users: () => Promise<User[]>;
+    table: (name: string) => TableApi;
     records: {
         add: (kind: string, data: unknown, ref?: string) => Promise<number>;
         list: <T = any>(kind: string, options?: {
@@ -569,6 +571,16 @@ install [--driver sqlite|mysql|postgres] [--title] [--login] [--email] [--passwo
 make:plugin <nazwa>
 
 make:theme <nazwa> [--from one]
+
+plugin:check <katalog|plik.pressa>
+
+plugin:install <plik.pressa> [--yes]
+
+plugin:new <katalog>
+
+plugin:pack <katalog> [plik.pressa]
+
+plugin:strings <katalog> [en de]
 
 restore <plik.tar.gz|plik.tar.gz.enc> --yes
 

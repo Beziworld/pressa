@@ -1,0 +1,356 @@
+<!-- Written by `npm run reference`. Change src/core/api-description.ts instead. -->
+# REST reference
+
+Addresses begin with `/api/v1`. The same list in the OpenAPI 3.1 format is at `/api/v1/openapi.json` of every site. How keys and permissions work is in [REST, GraphQL and MCP](api.md).
+
+A kind with `?` may be null, and one with `[]` is a list. `map<Term[]>` is an object whose values are lists of terms.
+
+## Requests
+
+### `GET /`
+
+Types, taxonomies and languages of the site.
+
+- Key: not needed.
+- Answer: [Site](#site).
+
+### `GET /content/{type}`
+
+Entries of a type. Without a key only published ones.
+
+- Key: not needed.
+- Answer: [EntryList](#entrylist).
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `page` | `integer` | Page, from 1. |
+| `per_page` | `integer` | Items on a page, up to 100. |
+| `search` | `string` | Words to look for. |
+| `term` | `integer` | Number of a term. |
+| `author` | `integer` | Number of an author. |
+| `sort` | `string` | `date`, `title`, `position` or `updated`. |
+| `order` | `string` | `desc` or `asc`. |
+| `language` | `string` | Code of a language. |
+| `status` | `string` | Another status, with a key. |
+
+### `GET /content/{type}/{key}`
+
+One entry by its number or slug, with content and fields.
+
+- Key: not needed.
+- Answer: [Entry](#entry).
+
+### `POST /content/{type}`
+
+Adds an entry.
+
+- Key: needed, with the right to write.
+- Answer: [Entry](#entry), status 201.
+- Body: [EntryInput](#entryinput) as JSON.
+
+### `PATCH /content/{type}/{key}`
+
+Changes the given properties.
+
+- Key: needed, with the right to write.
+- Answer: [Entry](#entry).
+- Body: [EntryInput](#entryinput) as JSON.
+
+### `DELETE /content/{type}/{key}`
+
+Moves an entry to the trash.
+
+- Key: needed, with the right to write.
+- Answer: empty, status 204.
+
+### `GET /terms/{taxonomy}`
+
+Terms of a taxonomy.
+
+- Key: not needed.
+- Answer: [TermList](#termlist).
+
+### `GET /authors`
+
+People who have published something.
+
+- Key: not needed.
+- Answer: [AuthorList](#authorlist).
+
+### `GET /media`
+
+Files of the library.
+
+- Key: needed.
+- Answer: [MediaList](#medialist).
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `page` | `integer` | Page, from 1. |
+| `per_page` | `integer` | Items on a page, up to 100. |
+| `search` | `string` | Words to look for. |
+| `folder` | `integer` | Number of a folder; 0 means files outside of folders. |
+
+### `POST /media`
+
+Adds a file.
+
+- Key: needed, with the right to write.
+- Answer: [Media](#media), status 201.
+
+Fields of the form:
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `file` | `file` | The file. |
+| `title` | `string` | Title. |
+| `alt` | `string` | Text that stands for a picture. |
+| `folder` | `integer` | Number of a folder. |
+
+### `GET /folders`
+
+Folders of the library.
+
+- Key: needed.
+- Answer: [FolderList](#folderlist).
+
+### `GET /events`
+
+What has changed. With `Accept: text/event-stream` the connection stays open and events come as they happen; the header `Last-Event-ID` brings those missed, up to a week back. Otherwise a list.
+
+- Key: not needed.
+- Answer: [EventList](#eventlist).
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `after` | `integer` | Number of the last event you have. |
+| `names` | `string` | Names of events, separated by commas. |
+
+### `GET /preview`
+
+An entry with the unsaved work of the person who has opened the preview. `/preview/events` sends it again after each change, as the event `preview`.
+
+- Key: the pass of a preview.
+- Answer: [Entry](#entry).
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `token` | `string` | The pass from the address opened by the editor. |
+
+## Shapes
+
+### Site
+
+The site and what it holds.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `title` | `string` | Name of the site. |
+| `tagline` | `string` | Its short description. |
+| `url` | `string` | Address of the front page. |
+| `languages` | `string[]` | Codes of languages, the main one first. |
+| `types` | `ContentType[]` | Types of content. |
+| `taxonomies` | `Taxonomy[]` | Ways of sorting content. |
+
+### ContentType
+
+A type of content.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `name` | `string` | Name used in addresses. |
+| `label` | `string` | Name for people. |
+| `taxonomies` | `string[]` | Names of its taxonomies. |
+
+### Taxonomy
+
+A taxonomy.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `name` | `string` | Name used in addresses. |
+| `label` | `string` | Name for people. |
+
+### Author
+
+A person who has published something.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `id` | `integer` | Number. |
+| `name` | `string` | Name shown to readers. |
+| `slug` | `string` | Part of the address. |
+| `bio` | `string` | About the person. |
+| `url` | `string` | Page of the author. |
+
+### AuthorName
+
+Author of an entry.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `id` | `integer` | Number. |
+| `name` | `string` | Name shown to readers. |
+
+### Term
+
+A category, a tag or another term.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `id` | `integer` | Number. |
+| `name` | `string` | Name. |
+| `slug` | `string` | Part of the address. |
+| `description` | `string` | Description. |
+| `parent` | `integer?` | Number of the parent. |
+| `taxonomy` | `string` | Name of the taxonomy. |
+| `language` | `string` | Code of the language. |
+| `url` | `string` | Page of the term. |
+
+### Media
+
+A file of the library.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `id` | `integer` | Number. |
+| `url` | `string` | Address of the file. |
+| `title` | `string` | Title. |
+| `alt` | `string` | Text that stands for a picture. |
+| `type` | `string` | MIME type. |
+| `width` | `integer?` | Width of a picture in pixels. |
+| `height` | `integer?` | Height of a picture in pixels. |
+| `folder` | `integer?` | Number of the folder. |
+
+### Folder
+
+A folder of the library.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `id` | `integer` | Number. |
+| `name` | `string` | Name. |
+| `parent` | `integer?` | Number of the parent. |
+| `files` | `integer` | How many files it holds. |
+
+### Entry
+
+An entry: a post, a page or another type of content.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `id` | `integer` | Number. |
+| `type` | `string` | Type of content. |
+| `status` | `string` | `publish`, `future`, `draft`, `pending`, `revise`, `private` or `trash`. |
+| `title` | `string` | Title. |
+| `slug` | `string` | Part of the address. |
+| `language` | `string` | Code of the language. |
+| `protected` | `boolean` | Closed with a password or for some people only. |
+| `published_at` | `date?` | When it was published. |
+| `expires_at` | `date?` | When it goes away. |
+| `updated_at` | `date` | Last change. |
+| `parent` | `integer?` | Number of the parent. |
+| `version` | `integer` | Raised by each save. |
+| `url` | `string` | Address on the site. |
+| `excerpt` | `string` | Short description. |
+| `author` | `AuthorName?` | Author. |
+| `image` | `Media?` | Main picture. |
+| `terms` | `map<Term[]>` | Terms by the name of the taxonomy. |
+| `translations` | `map<integer>` | Numbers of translations by the code of the language. |
+| `content` | `html?` | HTML as visitors get it; null when the entry is protected. Not on lists. |
+| `fields` | `map` | Custom fields. Not on lists. |
+| `source` | `html?` | Text of the editor, for accounts that may edit the entry. Not on lists. |
+| `unsaved` | `boolean` | Whether a preview shows work that has not been saved. Only in a preview. |
+| `changed_at` | `date` | When the shown text was written. Only in a preview. |
+
+### EntryInput
+
+Properties of an entry to create or change. Those left out stay as they are.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `title` | `string` | Title. |
+| `slug` | `string` | Part of the address. |
+| `content` | `html` | Text as HTML. |
+| `excerpt` | `string` | Short description. |
+| `status` | `string` | `publish`, `draft`, `pending`, `revise` or `private`. |
+| `password` | `string` | Password that opens the entry. |
+| `closed` | `string` | Rule of who may read it. |
+| `template` | `string` | Template of the page. |
+| `image` | `integer?` | Number of the main picture. |
+| `parent` | `integer?` | Number of the parent. |
+| `author` | `integer?` | Number of the author. |
+| `comments_open` | `boolean` | Whether people may comment. |
+| `published_at` | `date` | Date of publication. |
+| `expires_at` | `date?` | When it goes away. |
+| `language` | `string` | Language, only for a new entry. |
+| `translates` | `integer` | Number of the entry it translates, only for a new one. |
+| `terms` | `map<integer[]>` | Numbers of terms by the name of the taxonomy. |
+| `fields` | `map` | Custom fields. |
+| `version` | `integer` | The version you have read. When somebody has saved a newer one, the answer is 409. |
+
+### EntryList
+
+A page of a list.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `items` | `Entry[]` | Entries without content and fields. |
+| `page` | `integer` | This page. |
+| `pages` | `integer` | How many pages there are. |
+| `total` | `integer` | How many entries there are. |
+
+### MediaList
+
+A page of the library.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `items` | `Media[]` | Files. |
+| `page` | `integer` | This page. |
+| `pages` | `integer` | How many pages there are. |
+| `total` | `integer` | How many files there are. |
+
+### TermList
+
+Terms of a taxonomy.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `items` | `Term[]` | Terms. |
+
+### AuthorList
+
+Authors.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `items` | `Author[]` | Authors. |
+
+### FolderList
+
+Folders of the library.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `items` | `Folder[]` | Folders. |
+
+### Event
+
+Something that has changed.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `id` | `integer` | Number, always growing. |
+| `name` | `string` | `content.published`, `content.updated`, `content.removed`, `menu.updated`, `settings.updated` or `media.replaced`. |
+| `data` | `map` | What it was: for content the number, type, title, slug, language, url and version. |
+| `at` | `date` | When. |
+
+### EventList
+
+Events after the given one.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `items` | `Event[]` | Events, oldest first. |
+| `last` | `integer` | Number to ask after next time. |

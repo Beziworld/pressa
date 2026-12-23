@@ -1,0 +1,13 @@
+---
+import { excerpt, formatDate, ListTop, Pagination, permalink, t, titleHtml, type TemplateProps } from '@/theme';
+import Layout from '../parts/Layout.astro';
+type Props = TemplateProps;
+const { query, context, options } = Astro.props;
+---
+<Layout context={context} options={options}>
+  <h1>{query.title}</h1>
+  <ListTop query={query} />
+  {query.result.posts.map(async (post) => <article><h2><a href={await permalink(post)} set:html={await titleHtml(post)} /></h2><time datetime={post.published_at}>{formatDate(post.published_at)}</time><p>{await excerpt(post)}</p></article>)}
+  {!query.result.total && <p>{t('Nie ma tu jeszcze wpisów.')}</p>}
+  <Pagination query={query} />
+</Layout>

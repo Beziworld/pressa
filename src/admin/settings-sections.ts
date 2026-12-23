@@ -33,6 +33,7 @@ export function settingsSections(user: User, address: string): Record<string, { 
     api: { title: 'API', fields: [
       { name: 'api_rest', label: 'REST', type: 'toggle', help: t('Adres: {url}. Bez klucza oddaje tylko opublikowane treści.', { url: siteUrl('/api/v1') }) },
       { name: 'api_graphql', label: 'GraphQL', type: 'toggle', help: t('Adres: {url}. Bez klucza oddaje tylko opublikowane treści.', { url: siteUrl('/api/graphql') }) },
+      { name: 'front_preview', label: t('Podgląd na osobnej witrynie'), type: 'text', placeholder: 'https://example.com/preview?type={type}&id={id}&token={token}', help: t('Dla witryny zbudowanej w innym narzędziu. Przycisk Podgląd w edytorze otworzy ten adres, a witryna pokaże tekst w trakcie pisania. Możesz użyć: {fields}.', { fields: '{id} {type} {slug} {language} {token}' }) },
       { name: 'api_mcp', label: t('Asystenci AI (MCP)'), type: 'toggle', help: t('Adres: {url}. Działa tylko z kluczem API konta, którego rola na to pozwala.', { url: siteUrl('/api/mcp') }) },
     ] },
     security: { title: t('Bezpieczeństwo'), fields: [

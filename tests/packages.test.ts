@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mergeHtml } from '../src/box/merge-html.ts';
+import { safeHtml } from '../src/box/safe-html.ts';
 import { pack } from '../src/box/pack.ts';
 import { fits, makeKeys, newer, open, seal } from '../src/box/package.ts';
 import { createBackup, readBackup, restoreBackup } from '../src/core/archive.ts';
@@ -81,6 +82,10 @@ it('takes scripts out of what a plugin prints and leaves those of others where t
   const page = '<p>A</p><script src="/a.js"></script><form action="/x"><input name="a" data-x="1"></form><iframe src="https://y"></iframe>';
   expect(mergeHtml(page, `${page}<p onclick="x()">B</p><script>zle()</script><img src=x onerror=zle()><a href="javascript:zle()">c</a><script src="/a.js">zle()</script>`)).toBe(`${page}<p>B</p><img src="x" /><a>c</a>`);
   expect(mergeHtml('<p>A</p>', '<p>A</p><<script>zle()</script>')).not.toContain('<script');
+  const form = (action: string): string => safeHtml(`<form method="post" action="${action}"></form>`, 'moja');
+  expect(safeHtml('<p hidden>x</p>')).toContain('hidden');
+  expect(form('/pressa/moja/send')).toContain('action="/pressa/moja/send"');
+  for (const action of ['/pressa/inna/send', '/admin/users', 'https://zly.example/', '/pressa/moja/../../admin/users', '//zly.example']) expect(form(action)).not.toContain('action=');
   await installPackage(await made('dopisek', "api.addFilter('content', (html) => html + '<script>zle()</script><p>Dopisek</p>'); api.addFilter('document.title', (text) => text + ' <b>!'); api.addFilter('login.allowed', () => null); api.addBlock({ name: 'zly', label: 'Z', render: () => '<p onclick=\"x()\">b</p><script>1</script>' });"));
   await togglePlugin('dopisek', true);
   expect(await applyFilters('content', '<p>A</p><script>dobre()</script>', null)).toBe('<p>A</p><script>dobre()</script><p>Dopisek</p>');

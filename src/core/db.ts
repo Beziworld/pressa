@@ -1,3 +1,4 @@
+import { measured, ownerNow } from './profile.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -315,9 +316,9 @@ const CHANGES = {
 const named = (sql: string): string => sql.replace(/\{(\w+)\}/g, (_, table: string) => `${store.__pressaConfig?.prefix ?? ''}${table}`);
 
 export const dialect = async (): Promise<Dialect> => (await driver()).dialect;
-export const all = async <T = Row>(sql: string, ...params: Param[]): Promise<T[]> => { const connection = await driver(); return (await connection.query(named(sql), params)) as T[]; };
+export const all = async <T = Row>(sql: string, ...params: Param[]): Promise<T[]> => { const connection = await driver(); return measured('query', sql, ownerNow(), () => connection.query(named(sql), params)) as Promise<T[]>; };
 export const get = async <T = Row>(sql: string, ...params: Param[]): Promise<T | undefined> => (await all<T>(sql, ...params))[0];
-export const run = async (sql: string, ...params: Param[]): Promise<Result> => { const connection = await driver(); return connection.run(named(sql), params); };
+export const run = async (sql: string, ...params: Param[]): Promise<Result> => { const connection = await driver(); return measured('query', sql, ownerNow(), () => connection.run(named(sql), params)); };
 export const count = async (sql: string, ...params: Param[]): Promise<number> => Number(Object.values((await get(sql, ...params)) ?? { n: 0 })[0]);
 /** How many steps of its structure the database has been through. */
 export const schemaVersion = (): Promise<number> => count('SELECT COALESCE(MAX(version), 0) AS version FROM {schema_version}');

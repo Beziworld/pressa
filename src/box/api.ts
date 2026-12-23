@@ -18,6 +18,8 @@ export interface BoxApi {
   site: { url: string; language: string; name: string };
   settings: () => Record<string, any>;
   saveSettings: (values: Record<string, unknown>) => Promise<void>;
+  /** Pages kept for visitors are made again. After actions of a screen, tasks and jobs that changed data it happens by itself. */
+  changed: () => Promise<void>;
   addAction: (name: string, run: (...args: any[]) => unknown) => void;
   addFilter: (name: string, run: (value: any, ...rest: any[]) => any, priority?: number) => void;
   addShortcode: (name: string, run: (attributes: Record<string, string>, content: string, post: BoxPost | null) => Html) => void;

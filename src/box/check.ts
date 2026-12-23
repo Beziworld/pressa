@@ -70,7 +70,7 @@ export async function check({ manifest, files }: OpenPackage, folder: string, wo
       try { for (let round = 0; round < 7; round++) { const at = performance.now(); html = String((await box.call(key, args, context, 5000)) ?? ''); taken.push(performance.now() - at); } } catch (error) { speed -= 20; remarks.push(`${name}: ${(error as Error).message}`); continue; }
       times[name] = middle(taken);
       pages[name] = html;
-      if (!needs.scripts && safeHtml(html).length < html.length * 0.6) remarks.push(`${name}: dużo HTML odpada na sicie, na przykład skrypty albo style.`);
+      if (!needs.scripts && safeHtml(html, manifest.slug).length < html.length * 0.6) remarks.push(`${name}: dużo HTML odpada na sicie, na przykład skrypty albo style.`);
       const limit = screen ? 300 : 50;
       if (times[name] > limit) { speed -= Math.min(40, Math.round((times[name] / limit) * 8)); remarks.push(`${name}: ${Math.round(times[name])} ms, a dobrze jest poniżej ${limit} ms.`); }
       const bad = faults(html, screen);
@@ -78,7 +78,7 @@ export async function check({ manifest, files }: OpenPackage, folder: string, wo
       remarks.push(...bad.map((text) => `${name}: ${text}`));
     }
     if (times.start > 1500) { speed -= 10; remarks.push(`Start trwa ${Math.round(times.start)} ms.`); }
-  } catch (error) { speed = 0; security = 0; accessibility = 0; remarks.push(`Nie wystartowała: ${(error as Error).message}`); } finally { box.stop(); }
+  } catch (error) { speed = 0; security = 0; accessibility = 0; remarks.push(`Nie wystartowała: ${(error as Error).message}`); } finally { await box.stop(); }
   const low = (value: number): number => Math.max(0, Math.min(100, Math.round(value)));
   return { security: low(security), speed: low(speed), accessibility: low(accessibility), remarks, times: Object.fromEntries(Object.entries(times).map(([name, time]) => [name, Math.round(time * 10) / 10])), pages };
 }

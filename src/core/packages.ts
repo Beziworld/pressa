@@ -1,3 +1,4 @@
+import { touchContent } from './page-cache.ts';
 import { lookup } from 'node:dns/promises';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -62,6 +63,18 @@ const FILE = /^[\w-][\w.-]{0,100}$/;
 const seenPost = (post: Post): Record<string, unknown> => ({ id: post.id, type: post.type, status: post.status, title: post.title, slug: post.slug, content: post.content, excerpt: post.excerpt, author_id: post.author_id, parent_id: post.parent_id, featured_id: post.featured_id, language: post.language, published_at: post.published_at, updated_at: post.updated_at });
 const seenUser = (user: User | null): Record<string, unknown> | null => (user ? { id: user.id, name: user.name, role: user.role } : null);
 
+const WRITES = /^(records\.(add|remove|prune)|table\.(insert|update|remove)|files\.(write|remove))$/;
+const written = new Set<string>();
+/**
+ * Work ordered by a person of the panel or by the clock. When the plugin has changed its data in
+ * it, finished pages kept for visitors are made again. Visits alone do not cause this, because a
+ * plugin that counts them would empty the store all the time; `api.changed()` is for those that need it.
+ */
+async function acting<T>(slug: string, work: () => Promise<T>): Promise<T> {
+  written.delete(slug);
+  try { return await work(); } finally { if (written.delete(slug)) await touchContent(); }
+}
+
 /** What a process may ask for. The needs are checked here and not on its side, where they could be passed by. */
 function answerer(slug: string, needs: () => PackageNeeds) {
   const api = apiFor(slug);
@@ -69,7 +82,7 @@ function answerer(slug: string, needs: () => PackageNeeds) {
   const file = (name: unknown): string => { if (typeof name !== 'string' || !FILE.test(name)) throw new Error('Nazwa pliku może mieć litery, cyfry, kropki i myślniki.'); return path.join(folder(), name); };
   const may = (kind: 'content'): void => { if (!needs()[kind]) throw new Error(t('Wtyczka {name} nie zadeklarowała, że potrzebuje: {what}.', { name: slug, what: t('zmiany treści i szkice') })); };
   const work: Record<string, (...args: any[]) => unknown> = {
-    'settings.save': (values) => api.saveSettings(values), 'job.add': (kind, label, data) => api.addJob(String(kind), String(label), data), 'job.report': () => null,
+    'settings.save': (values) => api.saveSettings(values), 'job.add': (kind, label, data) => api.addJob(String(kind), String(label), data), 'job.report': () => null, 'site.changed': () => touchContent(),
     'records.add': (kind, data, ref) => api.records.add(String(kind), data, String(ref ?? '')), 'records.list': (kind, options) => api.records.list(String(kind), options ?? {}), 'records.count': (kind, options) => api.records.count(String(kind), options ?? {}), 'records.remove': (id) => api.records.remove(Number(id)), 'records.prune': (kind, before) => api.records.prune(String(kind), String(before)),
     'table.insert': (name, values) => tableApi(slug, String(name)).insert(values), 'table.find': (name, where, options) => tableApi(slug, String(name)).find(where ?? {}, options ?? {}), 'table.count': (name, where) => tableApi(slug, String(name)).count(where ?? {}), 'table.update': (name, where, values) => tableApi(slug, String(name)).update(where, values), 'table.remove': (name, where) => tableApi(slug, String(name)).remove(where),
     'files.list': () => readdirSync(folder()), 'files.read': (name) => (existsSync(file(name)) ? readFileSync(file(name)).toString('base64') : null), 'files.remove': (name) => { rmSync(file(name), { force: true }); },
@@ -90,7 +103,7 @@ function answerer(slug: string, needs: () => PackageNeeds) {
       return { status: response.status, statusText: response.statusText, headers: Object.fromEntries([...response.headers].filter(([name]) => !['content-encoding', 'content-length', 'transfer-encoding'].includes(name))), body: Buffer.concat(parts).toString('base64') };
     },
   };
-  return async (method: string, args: any[]): Promise<unknown> => { if (!Object.hasOwn(work, method)) throw new Error('Nieznana operacja.'); return asOwner(slug, async () => work[method](...args)); };
+  return async (method: string, args: any[]): Promise<unknown> => { if (!Object.hasOwn(work, method)) throw new Error('Nieznana operacja.'); if (WRITES.test(method)) written.add(slug); return asOwner(slug, async () => work[method](...args)); };
 }
 
 const FALLS = 3;
@@ -142,7 +155,7 @@ const HEADERS = ['content-type', 'cache-control', 'location', 'content-dispositi
 /** A plugin of the application that passes everything on to the process of the packaged one. */
 function pluginOf(slug: string, { manifest }: Installed): Plugin {
   const { things, needs } = manifest;
-  const html = (text: unknown): string => (needs.scripts ? String(text ?? '') : safeHtml(String(text ?? '')));
+  const html = (text: unknown): string => (needs.scripts ? String(text ?? '') : safeHtml(String(text ?? ''), slug));
   return {
     slug, name: manifest.name, version: manifest.version, author: manifest.author, description: manifest.description, needs, provides: manifest.provides, settings: manifest.settings,
     register(api) {
@@ -151,19 +164,19 @@ function pluginOf(slug: string, { manifest }: Installed): Plugin {
       for (const { name, priority, key } of things.filters) {
         const shape = FILTERS[name];
         if (!shape || (shape.scripts && !needs.scripts)) continue;
-        api.addFilter(name as any, async (value: any, ...rest: any[]) => { const made = await call<any>(slug, key, [value, ...rest.map((one) => (one?.query ? page(one) : one && typeof one === 'object' && 'uuid' in one && 'content' in one ? seenPost(one) : plainArgument(one)))], 1500); return shape.accept(made, value, (text) => (needs.scripts ? text : mergeHtml(String(value), text))); }, priority);
+        api.addFilter(name as any, async (value: any, ...rest: any[]) => { const made = await call<any>(slug, key, [value, ...rest.map((one) => (one?.query ? page(one) : one && typeof one === 'object' && 'uuid' in one && 'content' in one ? seenPost(one) : plainArgument(one)))], 1500); return shape.accept(made, value, (text) => (needs.scripts ? text : mergeHtml(String(value), text, slug))); }, priority);
       }
       for (const { name, key } of things.shortcodes) api.addShortcode(name, async (attributes, content, post) => html(await call(slug, key, [attributes, content, post ? seenPost(post) : null], 3000)));
       for (const { key, ...block } of things.blocks) api.addBlock({ ...block, fields: block.fields ?? [], render: async (attributes: any, post: Post | null) => html(await call(slug, key, [attributes, post ? seenPost(post) : null], 3000)) } as any);
-      for (const { key, actions, ...screen } of things.screens) api.addScreen({ ...screen, slug: screen.slug, label: String(screen.label ?? screen.slug), render: async ({ url, user }) => safeHtml(await call(slug, key, [{ url: url.href, user: seenUser(user) }], 10_000)), actions: Object.fromEntries(Object.entries(actions).map(([name, one]) => [name, async (form, { url, user }) => { const said = await call<string | null>(slug, one, [{ form: [...form].filter((pair): pair is [string, string] => typeof pair[1] === 'string'), url: url.href, user: seenUser(user) }], 20_000); return said ? String(said).slice(0, 500) : undefined; }])) });
+      for (const { key, actions, ...screen } of things.screens) api.addScreen({ ...screen, slug: screen.slug, label: String(screen.label ?? screen.slug), render: async ({ url, user }) => safeHtml(await call(slug, key, [{ url: url.href, user: seenUser(user) }], 10_000), slug), actions: Object.fromEntries(Object.entries(actions).map(([name, one]) => [name, async (form, { url, user }) => { const said = await acting(slug, () => call<string | null>(slug, one, [{ form: [...form].filter((pair): pair is [string, string] => typeof pair[1] === 'string'), url: url.href, user: seenUser(user) }], 20_000)); return said ? String(said).slice(0, 500) : undefined; }])) });
       for (const { path: address, foreign, key } of things.routes) api.addRoute(address, async (context) => routeAnswer(slug, key, context, !!needs.scripts), { foreign });
-      if (needs.schedule) for (const { name, label, cron, key } of things.tasks) api.schedule(name, label, () => call(slug, key, [], 5 * 6e4)).cron(cron);
-      if (needs.schedule) for (const { kind, key } of things.jobs) api.handleJob(kind, async ({ id, data, state, until }) => { const answer = await call<any>(slug, key, [{ id, data, state, until }], 9e4); if (answer?.state && typeof answer.state === 'object') Object.assign(state, answer.state); return answer?.more ? MORE : typeof answer === 'string' ? answer : undefined; });
+      if (needs.schedule) for (const { name, label, cron, key } of things.tasks) api.schedule(name, label, () => acting(slug, () => call(slug, key, [], 5 * 6e4))).cron(cron);
+      if (needs.schedule) for (const { kind, key } of things.jobs) api.handleJob(kind, async ({ id, data, state, until }) => { const answer = await acting(slug, () => call<any>(slug, key, [{ id, data, state, until }], 9e4)); if (answer?.state && typeof answer.state === 'object') Object.assign(state, answer.state); return answer?.more ? MORE : typeof answer === 'string' ? answer : undefined; });
       for (const { title, fields, where } of things.fields) api.addPostFields(title, fields, where);
       for (const type of things.types) if (type?.name && !contentTypes().some((item) => item.name === type.name)) api.addType(type);
       for (const item of things.taxonomies) api.addTaxonomy(item);
       for (const item of things.capabilities) api.addCapability({ name: `${slug}-${String(item.name)}`, label: String(item.label ?? item.name), help: item.help });
-      for (const { name, label, key } of things.postActions) api.addPostAction({ name, label, run: async (post, user) => String((await call(slug, key, [seenPost(post), seenUser(user)], 20_000)) ?? t('Gotowe.')) });
+      for (const { name, label, key } of things.postActions) api.addPostAction({ name, label, run: async (post, user) => String((await acting(slug, () => call(slug, key, [seenPost(post), seenUser(user)], 20_000))) ?? t('Gotowe.')) });
       if (needs.scripts) {
         for (const [name, type] of [['client.js', 'text/javascript; charset=utf-8'], ['style.css', 'text/css; charset=utf-8']] as const) api.addRoute(name, async () => { const folder = await filesOf(slug, manifest.version); return existsSync(path.join(folder, name)) ? new Response(readFileSync(path.join(folder, name)), { headers: { 'content-type': type, 'cache-control': 'public, max-age=31536000, immutable' } }) : new Response(null, { status: 404 }); });
         api.addFilter('footer', async (text) => { const folder = await filesOf(slug, manifest.version); return `${text}${existsSync(path.join(folder, 'style.css')) ? `<link rel="stylesheet" href="/pressa/${slug}/style.css?v=${manifest.version}">` : ''}${existsSync(path.join(folder, 'client.js')) ? `<script type="module" src="/pressa/${slug}/client.js?v=${manifest.version}"></script>` : ''}`; });

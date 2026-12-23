@@ -10,6 +10,7 @@ import type { NavGroup } from '../admin/nav.ts';
 import type { SiteQuery } from './query.ts';
 import type { User } from './users.ts';
 import { isMuted, noteUse, timed } from './permissions.ts';
+import { measured } from './profile.ts';
 
 export interface PageContext { url: URL; query: SiteQuery }
 
@@ -138,7 +139,7 @@ export async function doAction<K extends keyof Actions & string>(name: K, ...arg
     if (isMuted(listener.owner) && !GUARDS.includes(name)) continue;
     try {
       noteUse(listener.owner);
-      await timed(listener.owner, () => listener.run(...(args as any[])));
+      await measured('hook', name, listener.owner, () => timed(listener.owner, () => listener.run(...(args as any[]))));
     } catch (error) {
       console.error(`[hook] ${listener.owner} failed on ${name}`, error);
     }
@@ -151,7 +152,7 @@ export async function applyFilters<K extends keyof Filters & string>(name: K, va
     if (isMuted(listener.owner) && !GUARDS.includes(name)) continue;
     try {
       const value = current;
-      current = await timed(listener.owner, () => listener.run(value, ...(rest as any[])));
+      current = await measured('hook', name, listener.owner, () => timed(listener.owner, () => listener.run(value, ...(rest as any[]))));
       if (current !== value) noteUse(listener.owner);
     } catch (error) {
       console.error(`[hook] ${listener.owner} failed on ${name}`, error);

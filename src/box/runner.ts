@@ -48,6 +48,7 @@ const api = {
   site,
   settings: () => settings,
   saveSettings: (values) => ask('settings.save', plain(values)),
+  changed: () => ask('site.changed'),
   addAction: (name, run) => void things.actions.push({ name, key: keep('action', name, run) }),
   addFilter: (name, run, priority = 10) => void things.filters.push({ name, priority, key: keep('filter', name, run) }),
   addShortcode: (name, run) => void things.shortcodes.push({ name, key: keep('shortcode', name, run) }),

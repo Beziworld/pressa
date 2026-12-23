@@ -1,0 +1,15 @@
+---
+import { excerpt, formatDate, Image, permalink, titleHtml, type Post } from '@/theme';
+interface Props { post: Post; wide?: boolean }
+const { post, wide = false } = Astro.props;
+---
+<article class:list={['card relative flex flex-col gap-3 border-t border-rule pt-5', { 'md:col-span-2': wide }]}>
+  {post.featured_id && <Image id={post.featured_id} size="medium" sizes="(min-width: 768px) 50vw, 100vw" className="aspect-video w-full rounded-lg object-cover" alt="" />}
+  <h2 class="m-0 text-2xl leading-tight font-semibold text-ink"><a class="text-ink no-underline after:absolute after:inset-0 hover:text-accent" href={await permalink(post)} set:html={await titleHtml(post)} /></h2>
+  <p class="m-0 text-base leading-relaxed text-soft">{await excerpt(post, 26)}</p>
+  <time class="text-sm text-soft" datetime={post.published_at}>{formatDate(post.published_at)}</time>
+</article>
+<style>
+  /* Styles of a component stay with it, also next to Tailwind. */
+  .card:has(a:focus-visible) { outline: 2px solid var(--accent); outline-offset: 6px; }
+</style>

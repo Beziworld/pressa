@@ -92,7 +92,19 @@ export function startTogether(desk: HTMLFormElement, toast: (text: string, ok?: 
   const beat = (): Promise<void> => (going ??= send().finally(() => { going = null; }));
   const plan = (wait: number): void => { clearTimeout(timer); timer = window.setTimeout(async () => { if (!paused && (!document.hidden || edits !== kept)) await beat(); plan(EVERY); }, wait); };
 
-  document.addEventListener('pressa:change', (event) => { if ((event as CustomEvent).detail?.live) return; edits++; if (!paused && !offline) plan(4000); });
+  // While a site made with another program shows the preview, words go to it as they are written.
+  let shown = false;
+  let last = 0;
+  desk.querySelector('[data-front]')?.addEventListener('click', () => { shown = true; if (!paused) plan(0); });
+  document.addEventListener('pressa:change', (event) => {
+    if ((event as CustomEvent).detail?.live && !shown) return;
+    edits++;
+    if (paused || offline) return;
+    if (!shown) return plan(4000);
+    const wait = Math.max(300, last + 900 - Date.now());
+    last = Date.now() + wait;
+    plan(wait);
+  });
   addEventListener('online', () => plan(0));
   document.addEventListener('visibilitychange', () => { if (!paused) plan(0); });
   addEventListener('pagehide', () => { if (paused) return; const data = body(); data.set('leave', '1'); navigator.sendBeacon(at('/admin/api/editing'), data); });

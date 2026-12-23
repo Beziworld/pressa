@@ -97,6 +97,17 @@ export class Box {
       child.send(message, (error) => { if (error) this.finish(id, { error: error.message }); });
     });
   }
-  stop(): void { this.closed = true; const child = this.child; if (child) { this.end(child, false); child.kill('SIGKILL'); } }
+  /** The process is told to end at once; the promise says when it has, so its folder can be removed. */
+  stop(): Promise<void> {
+    this.closed = true;
+    const { child } = this;
+    if (!child) return Promise.resolve();
+    // A process that is not waited for must not keep the program alive, and this one ends in a moment.
+    child.ref();
+    const gone = new Promise<void>((resolve) => { if (child.exitCode !== null || child.signalCode !== null) resolve(); else child.once('exit', () => resolve()); });
+    this.end(child, false);
+    child.kill('SIGKILL');
+    return gone;
+  }
   get running(): boolean { return !!this.child; }
 }
