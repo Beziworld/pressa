@@ -2,6 +2,8 @@
 
 Everything the site sends goes through one list, **System → Outbox**. A message leaves it only when the other side has taken it. When a system does not answer, Pressa tries for three days, less and less often, and the site works on. A refused key stops the attempts at once; correct it and send again from the list.
 
+Messages go side by side, so two of them may arrive in another order than they happened. `sent_at` tells which was first.
+
 ## Webhooks
 
 The plugin **Webhooki** sends events: entries published, changed and removed, comments, forms, orders and bookings.
