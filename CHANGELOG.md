@@ -184,6 +184,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A damaged setting gives way to its initial value instead of closing the whole site, and a long break of the database no longer leaves open connections behind.
 - A manual in Polish, English and German inside of the panel. It works without the internet, always speaks about the installed version, and says what to do when something breaks.
 - Files get their name only once they are whole, so a full disk or a power cut leaves none cut in the middle.
+- `PRESSA_DEMO=1` makes a public demonstration that sends nothing out and goes back to its beginning every hour.
 
 ### Polski
 
@@ -365,6 +366,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Uszkodzone ustawienie ustępuje wartości początkowej, zamiast zamykać całą stronę, a dłuższa przerwa bazy nie zostawia już otwartych połączeń.
 - Podręcznik po polsku, angielsku i niemiecku w panelu. Działa bez internetu, zawsze dotyczy zainstalowanej wersji i mówi, co zrobić, gdy coś się zepsuje.
 - Pliki dostają nazwę dopiero, gdy są całe, więc pełny dysk albo brak prądu nie zostawia uciętych.
+- `PRESSA_DEMO=1` tworzy publiczną wersję demonstracyjną, z której nic nie wychodzi i która co godzinę wraca do początku.
 
 ### Deutsch
 
@@ -546,6 +548,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Eine beschädigte Einstellung weicht ihrem Anfangswert, statt die ganze Website zu schließen, und eine längere Unterbrechung der Datenbank hinterlässt keine offenen Verbindungen mehr.
 - Ein Handbuch auf Polnisch, Englisch und Deutsch im Panel. Es funktioniert ohne Internet, beschreibt immer die installierte Version und sagt, was bei einer Störung zu tun ist.
 - Dateien erhalten ihren Namen erst, wenn sie vollständig sind. Eine volle Festplatte oder ein Stromausfall hinterlässt keine abgeschnittenen.
+- `PRESSA_DEMO=1` macht aus einer Installation eine öffentliche Demoversion, die nichts nach außen sendet und stündlich zum Anfang zurückkehrt.
 
 ## 0.7.0 (2026-12-22)
 

@@ -1,4 +1,5 @@
 ---
+import { demoAccount } from '@/core/demo';
 import { t } from '@/core/i18n';
 import Gate from '@/admin/Gate.astro';
 import { icon } from '@/icons';
@@ -105,6 +106,7 @@ const looks = themeOptions();
 const beside = rescue ? '' : pieces(await placeHtml('login', { url: Astro.url, query: { kind: '404', title: '', path: '/', root: false, page: 1, result: { posts: [], total: 0, pages: 0, page: 1 } } }, looks).catch(() => '')).map((item) => item.html).join('');
 const aside = beside && `<div class="canvas" data-scheme="auto" style="${escapeHtml(Object.entries(lookVariables(looks, activeTheme())).filter(([name]) => !['--bg', '--text'].includes(name)).map(([name, value]) => `${name}:${value}`).join(';'))};background:none"><div class="entry-content">${beside}</div></div>`;
 const sheet = beside && editorStyle(activeTheme());
+const demo = demoAccount();
 const firms = activeProviders();
 const waiting = await findChallenge(Astro.cookies.get(PENDING)?.value);
 ---
@@ -118,6 +120,7 @@ const waiting = await findChallenge(Astro.cookies.get(PENDING)?.value);
 ) : (
 <Gate title={rescue ? t('Tryb awaryjny') : t('Zaloguj się')} notice={notice ?? takeNotice(Astro)} intro={rescue ? t('Po zalogowaniu administratora wtyczki i motyw przestaną działać, żeby można było naprawić witrynę.') : undefined} aside={aside || undefined}>
   {sheet && <link slot="head" rel="stylesheet" href={sheet} />}
+  {demo && <p class="notice info"><span>{t('Wersja demonstracyjna. Zaloguj się jako:')} <code>{demo.login}</code>, {t('hasło')} <code>{demo.password}</code></span></p>}
   <form method="post">
     <div class="fields">
       <div class="field"><label class="label" for="login">{t('Login lub e-mail')}</label><input id="login" name="login" autocomplete="username" value={values?.login} required autofocus /></div>

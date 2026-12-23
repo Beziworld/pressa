@@ -9275,5 +9275,12 @@
  "Rozdziały podręcznika": "Kapitel des Handbuchs",
  "Szukaj swoimi słowami, na przykład „hasło” albo „kopia”.": "Suchen Sie mit eigenen Worten, zum Beispiel „Passwort“ oder „Sicherung“.",
  "Szukaj w podręczniku": "Im Handbuch suchen",
- "Wszystkie rozdziały": "Alle Kapitel"
+ "Wszystkie rozdziały": "Alle Kapitel",
+ "Tego nie ma w wersji demonstracyjnej": "Das gibt es in der Demoversion nicht",
+ "Zainstaluj Pressę u siebie, żeby zobaczyć ten ekran.": "Installieren Sie Pressa selbst, um diesen Bildschirm zu sehen.",
+ "Demo, reset za {count} min": "Demo, Reset in {count} Min.",
+ "To wersja demonstracyjna. Nie łączymy się z niej z innymi serwerami.": "Dies ist eine Demoversion. Sie verbindet sich mit keinen anderen Servern.",
+ "To wersja demonstracyjna. Tej zmiany w niej nie zapisujemy.": "Dies ist eine Demoversion. Diese Änderung wird hier nicht gespeichert.",
+ "Wersja demonstracyjna. Zaloguj się jako:": "Demoversion. Melden Sie sich an als:",
+ "Wtedy wszystko wróci do początku.": "Dann kehrt alles zum Anfang zurück."
 }

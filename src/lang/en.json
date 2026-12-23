@@ -9275,5 +9275,12 @@
  "Rozdziały podręcznika": "Chapters of the manual",
  "Szukaj swoimi słowami, na przykład „hasło” albo „kopia”.": "Search in your own words, such as \"password\" or \"backup\".",
  "Szukaj w podręczniku": "Search the manual",
- "Wszystkie rozdziały": "All chapters"
+ "Wszystkie rozdziały": "All chapters",
+ "Tego nie ma w wersji demonstracyjnej": "This is not in the demonstration",
+ "Zainstaluj Pressę u siebie, żeby zobaczyć ten ekran.": "Install Pressa yourself to see this screen.",
+ "Demo, reset za {count} min": "Demo, reset in {count} min",
+ "To wersja demonstracyjna. Nie łączymy się z niej z innymi serwerami.": "This is a demonstration. It connects to no other servers.",
+ "To wersja demonstracyjna. Tej zmiany w niej nie zapisujemy.": "This is a demonstration. This change is not saved in it.",
+ "Wersja demonstracyjna. Zaloguj się jako:": "A demonstration. Sign in as:",
+ "Wtedy wszystko wróci do początku.": "Everything then goes back to the beginning."
 }

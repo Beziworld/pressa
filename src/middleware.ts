@@ -28,6 +28,7 @@ import { watchFaults } from '@/core/faults';
 import { health, watchLeaving } from '@/core/health';
 import { guard, isWelcome, noteCost, type Guard } from '@/core/bots';
 import { rebaseHtml, requestBase } from '@/core/base';
+import { demoReason, demoRefuses, isDemo, keepDemo } from '@/core/demo';
 import { numberOfFault } from '@/core/faults';
 import { isPlainTheme, PLAIN } from '@/core/themes';
 import { isWatcher, metrics, noteAnswer } from '@/core/pulse';
@@ -86,6 +87,8 @@ async function rebase(request: Request, response: Response): Promise<Response> {
   return new Response(rebaseHtml(await response.text(), base), { status: response.status, statusText: response.statusText, headers });
 }
 
+/** A visitor who has already left has no address any more. That is their right and not a fault of the site. */
+const addressOf = (context: APIContext): string => { try { return context.clientAddress ?? ''; } catch { return ''; } };
 const handle: MiddlewareHandler = async (context, next) => {
   const { request, locals, cookies } = context;
   let { url } = context;
@@ -100,7 +103,7 @@ const handle: MiddlewareHandler = async (context, next) => {
   watchFaults();
   locals.user = null;
   const forwarded = process.env.TRUST_PROXY === '1' ? request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() : undefined;
-  locals.address = forwarded || context.clientAddress;
+  locals.address = forwarded || addressOf(context);
   const refused = (): Response => errorResponse(403, { request, title: 'Nie przyjęliśmy tego formularza', text: 'Został wysłany z innej witryny. Otwórz stronę ponownie i spróbuj jeszcze raz.' });
   // Which addresses of plugins take data from other servers is known only after the plugins have started.
   const foreign = !sameOrigin(request, url);
@@ -120,6 +123,15 @@ const handle: MiddlewareHandler = async (context, next) => {
   if (path === '/pressa/unblock') return unblock(context, stop);
   if (stop && !(await isStaff(cookies.get('pressa_session')?.value))) return stopPage(request, stop, locals.address, false);
   const shieldTime = performance.now() - begun;
+  if (isDemo()) {
+    await keepDemo();
+    if (demoRefuses(path, request.method)) {
+      if (path.startsWith('/admin/api/') || request.headers.has('x-requested-with') || request.headers.get('accept')?.includes('application/json')) return Response.json({ ok: false, text: demoReason(), error: demoReason() }, { status: 403 });
+      if (['GET', 'HEAD'].includes(request.method) || !path.startsWith('/admin')) return errorResponse(403, { request, title: t('Tego nie ma w wersji demonstracyjnej'), text: t('Zainstaluj Pressę u siebie, żeby zobaczyć ten ekran.'), home: '/admin' });
+      leaveNotice(context, { ok: false, text: demoReason() });
+      return context.redirect(path + url.search, 303);
+    }
+  }
   const moved = movedTo(request, url);
   if (moved) return new Response(null, { status: 301, headers: { Location: moved } });
   if (!SIGNED.includes(path)) noteVisit();
@@ -302,6 +314,7 @@ const POLICY = "object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
 function secure(response: Response, personal: boolean, site = !personal): Response {
   const { headers } = response;
   headers.set('X-Content-Type-Options', 'nosniff');
+  if (isDemo()) headers.set('X-Robots-Tag', 'noindex');
   if (!headers.has('Referrer-Policy')) headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set('X-Frame-Options', 'SAMEORIGIN');
   headers.set('Permissions-Policy', `camera=(${personal ? 'self' : ''}), microphone=(${personal ? 'self' : ''}), geolocation=()`);

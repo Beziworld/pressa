@@ -10,6 +10,8 @@ for (const [net, bits] of [['::', 127], ['64:ff9b::', 96], ['fc00::', 7], ['fe80
 
 /** Address to connect to, or null when it belongs to the server itself or its private network. */
 export async function publicAddress(address: URL): Promise<{ address: string; family: number } | null> {
+  // Every request to another server asks for its address here first.
+  if (process.env.PRESSA_DEMO === '1') throw new Error('To wersja demonstracyjna. Nie łączymy się z niej z innymi serwerami.');
   if (!/^https?:$/.test(address.protocol) || !/^(|80|443)$/.test(address.port)) return null;
   const host = address.hostname.replace(/^\[|\]$/g, '');
   const found = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true });

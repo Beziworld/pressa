@@ -245,3 +245,15 @@ npm run pressa backup
 npm run pressa backup:check data/backups/file.tar.gz
 npm run pressa restore data/backups/file.tar.gz -- --yes
 ```
+
+## A site for trying out
+
+`PRESSA_DEMO=1` turns an installation into a public demonstration:
+
+- `PRESSA_DEMO_LOGIN` and `PRESSA_DEMO_PASSWORD` hold an account that already exists; the sign-in screen shows them to everybody,
+- visitors write content, change pictures, menus and the look, while settings, plugins, accounts and tools can only be looked at,
+- no mail goes out, the application connects to no other server, and the API is closed,
+- search engines are told to stay away,
+- **once an hour the site goes back to the state it had when it was first started this way.** Everything changed since then is lost, so never set this on a site you care about.
+
+Prepare the content first, then set the variables and start Pressa. To change the beginning, stop it, delete `demo/first.tar.gz` in the folder with data and start it again.
