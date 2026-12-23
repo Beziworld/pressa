@@ -144,6 +144,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A site moves to another server with one code. A change of the domain corrects addresses in content and redirects from the old one.
 - The panel lists faults in plain words and warns about space, the certificate and the domain running out.
 - Ready configurations for Docker, Coolify, systemd, Nginx and Caddy. Pressa fits in 256 MB of memory.
+- Messages to other systems wait until they are taken, so a broken connection loses nothing. Webhooks also bring data in.
+- Applications for Zapier, Make and n8n, news in Slack, Teams, Discord and Telegram, and posts on eight social networks when an entry goes live.
+- People from forms and orders go to HubSpot, Pipedrive or Livespace. Google and Meta measure ads through the server, only after consent. Google opinions and opening hours come as blocks.
 
 ### Polski
 
@@ -285,6 +288,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Strona przenosi się na inny serwer jednym kodem. Zmiana domeny poprawia adresy w treściach i przekierowuje ze starego.
 - Panel pokazuje błędy zwykłymi słowami i ostrzega o kończącym się miejscu, certyfikacie i domenie.
 - Gotowe konfiguracje dla Dockera, Coolify, systemd, Nginx i Caddy. Pressa mieści się w 256 MB pamięci.
+- Wiadomości do innych systemów czekają, aż ktoś je przyjmie, więc zerwane połączenie niczego nie gubi. Webhooki przyjmują też dane z zewnątrz.
+- Aplikacje dla Zapiera, Make i n8n, wiadomości na Slacku, w Teams, na Discordzie i w Telegramie oraz posty w ośmiu serwisach społecznościowych przy publikacji wpisu.
+- Osoby z formularzy i zamówień trafiają do HubSpota, Pipedrive albo Livespace. Google i Meta mierzą reklamy przez serwer, dopiero po zgodzie. Opinie i godziny z Google są blokami.
 
 ### Deutsch
 
@@ -426,6 +432,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Eine Website zieht mit einem Code auf einen anderen Server um. Ein Domainwechsel korrigiert Adressen in Inhalten und leitet von der alten weiter.
 - Das Panel nennt Fehler in einfachen Worten und warnt, wenn Speicherplatz, Zertifikat oder Domain zu Ende gehen.
 - Fertige Konfigurationen für Docker, Coolify, systemd, Nginx und Caddy. Pressa kommt mit 256 MB Speicher aus.
+- Nachrichten an andere Systeme warten, bis sie angenommen werden; eine gestörte Verbindung verliert nichts. Webhooks nehmen auch Daten entgegen.
+- Anwendungen für Zapier, Make und n8n, Neuigkeiten in Slack, Teams, Discord und Telegram sowie Beiträge in acht sozialen Netzwerken beim Veröffentlichen.
+- Personen aus Formularen und Bestellungen gehen an HubSpot, Pipedrive oder Livespace. Google und Meta messen Anzeigen über den Server, erst nach Einwilligung. Google-Bewertungen und Öffnungszeiten gibt es als Blöcke.
 
 ## 0.7.0 (2026-12-22)
 

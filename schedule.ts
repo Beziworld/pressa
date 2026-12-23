@@ -14,6 +14,7 @@ import { reportAddresses, sendClientReport } from '@/core/client-report';
 import { pruneReactions } from '@/core/reactions';
 import { pruneReports } from '@/core/comments';
 import { checkExpiry } from '@/core/expiry';
+import { pruneOutbox, runOutbox } from '@/core/outbox';
 import { pruneFaults } from '@/core/faults';
 import { pruneBots } from '@/core/bots';
 import { pruneActivity, sealActivity, sendActivity } from '@/core/activity';
@@ -80,6 +81,8 @@ schedule.call('searches', 'Usuwanie starych wyszukiwań', pruneSearches).nightly
 schedule.call('seal', 'Pieczętowanie dziennika zdarzeń', async () => { await sealActivity(); }).everyMinute();
 schedule.call('activity-out', 'Wysyłanie dziennika zdarzeń do systemu firmy', async () => { await sendActivity(); }).everyMinute().when(() => !!option('activity_url'));
 schedule.call('activity', 'Porządkowanie dziennika zdarzeń', pruneActivity).nightly(10);
+schedule.call('outbox', 'Wysyłka do innych systemów', () => runOutbox()).everyMinute();
+schedule.call('outbox-old', 'Usuwanie wiadomości, których nie dało się wysłać', pruneOutbox).nightly(24);
 schedule.call('faults', 'Usuwanie starych błędów z dziennika', pruneFaults).nightly(22);
 schedule.call('expiry', 'Sprawdzanie miejsca, certyfikatu i domeny', async () => { await checkExpiry(); }).dailyAt('07:10');
 schedule.call('bots', 'Usuwanie starych danych o botach', pruneBots).nightly(20);

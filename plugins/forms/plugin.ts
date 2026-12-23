@@ -210,7 +210,7 @@ export default {
       } else {
         Object.assign(entry, await publishEntry(form, entry));
         await api.records.add('entry', entry, ref);
-        await api.doAction('forms:sent', form.title);
+        await api.doAction('forms:sent', form.title, { values: entry.values, sender: senderOf(form, entry.values) });
         announce(form, { ...entry, to, code });
       }
       return finish('ok');

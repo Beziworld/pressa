@@ -59,6 +59,7 @@ jobs:
           npm run kit
           npm pack ./clients/js --pack-destination release
           mv release/pressa-client-*.tgz release/pressa-client.tgz
+          npm pack ./clients/n8n --pack-destination release
           (cd clients/php && zip -qr ../../release/pressa-client-php.zip .)
       - name: Publish
         env:

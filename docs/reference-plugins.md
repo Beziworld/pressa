@@ -119,6 +119,9 @@ What such a plugin may ask for in `needs`:
 | `schedule` | `(name: string, label: string, run: () => unknown) => Task` | A periodic task; the frequency is set on the result, as in `api.schedule('prune', 'Porządki', run).dailyAt('03:00')`. |
 | `handleJob` | `(kind: string, run: JobRun) => void` | Says how a kind of long work is done. The work is started with `addJob` and goes on after a restart of the server. |
 | `addJob` | `(kind: string, label: string, data?: unknown, user?: number \| null) => Promise<number>` |  |
+| `addChannel` | `(name: string, send: import('./outbox.ts').Send) => void` | Says how messages of a kind reach another system. Throw `Refused` from `@/core/outbox` when trying again cannot help. |
+| `send` | `(channel: string, label: string, data: unknown) => Promise<number>` | Writes a message down and sends it, again and again for three days when the other side does not answer. `label` tells the owner what it is. |
+| `onEvent` | `(run: import('./happenings.ts').Listener) => void` | Hears about entries, comments, forms, orders and bookings in one form, whichever plugin they come from. |
 | `dataDir` | `(...parts: string[]) => string` | Own folder for files, outside of the web root. Needs `files`. |
 | `users` | `() => Promise<User[]>` | Accounts of the site, without passwords. Needs `accounts`. |
 | `table` | `(name: string) => TableApi` | A table named in `tables`, without SQL. |

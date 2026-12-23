@@ -12,6 +12,8 @@ import { addStrings, ownFields, removeStrings, t } from './i18n.ts';
 import { setNotice, type PluginNotice } from './notices.ts';
 import { isSafe, isTest, option, setOption } from './options.ts';
 import { addTask, removeTasks, type Task } from './schedule.ts';
+import { onHappening, removeListener } from './happenings.ts';
+import { addChannel, removeChannels, send } from './outbox.ts';
 import { addJob, handleJob, removeJobs, type JobRun } from './queue.ts';
 import { registerTool, removeTools, type Tool } from './mcp.ts';
 import { addShortcode, removeShortcodes, type Shortcode } from './shortcodes.ts';
@@ -99,6 +101,12 @@ export interface PluginApi {
   /** Says how a kind of long work is done. The work is started with `addJob` and goes on after a restart of the server. */
   handleJob: (kind: string, run: JobRun) => void;
   addJob: (kind: string, label: string, data?: unknown, user?: number | null) => Promise<number>;
+  /** Says how messages of a kind reach another system. Throw `Refused` from `@/core/outbox` when trying again cannot help. */
+  addChannel: (name: string, send: import('./outbox.ts').Send) => void;
+  /** Writes a message down and sends it, again and again for three days when the other side does not answer. `label` tells the owner what it is. */
+  send: (channel: string, label: string, data: unknown) => Promise<number>;
+  /** Hears about entries, comments, forms, orders and bookings in one form, whichever plugin they come from. */
+  onEvent: (run: import('./happenings.ts').Listener) => void;
   /** Own folder for files, outside of the web root. Needs `files`. */
   dataDir: (...parts: string[]) => string;
   /** Accounts of the site, without passwords. Needs `accounts`. */
@@ -180,6 +188,9 @@ export function apiFor(slug: string): PluginApi {
     notice: (notice) => setNotice(slug, notice),
     schedule: (name, label, run) => { demand('schedule', slug); return addTask(name, label, run, slug); },
     handleJob: (kind, run) => { demand('schedule', slug); handleJob(kind, run, slug); },
+    addChannel: (name, run) => addChannel(name, run, slug),
+    send: (channel, label, data) => send(channel, label, data, slug),
+    onEvent: (run) => onHappening(slug, (event, data) => (isMuted(slug) ? undefined : run(event, data))),
     addJob: (kind, label, data, user = null) => { demand('schedule', slug); return addJob(kind, label, data, { owner: slug, user }); },
     dataDir: (...parts) => { demand('files', slug); return dataDir('plugins', slug, ...parts); },
     users: async () => { demand('accounts', slug); return listUsers(); },
@@ -209,6 +220,8 @@ export function stopPlugin(slug: string): void {
   removeCapabilities(slug);
   removeTasks(slug);
   removeJobs(slug);
+  removeChannels(slug);
+  removeListener(slug);
   removeStrings(slug);
   removeTools(slug);
   setNotice(slug, null);

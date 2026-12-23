@@ -52,6 +52,9 @@ export interface PluginApi {
     schedule: (name: string, label: string, run: () => unknown) => Task;
     handleJob: (kind: string, run: JobRun) => void;
     addJob: (kind: string, label: string, data?: unknown, user?: number | null) => Promise<number>;
+    addChannel: (name: string, send: import('./outbox.ts').Send) => void;
+    send: (channel: string, label: string, data: unknown) => Promise<number>;
+    onEvent: (run: import('./happenings.ts').Listener) => void;
     dataDir: (...parts: string[]) => string;
     users: () => Promise<User[]>;
     table: (name: string) => TableApi;
@@ -795,6 +798,12 @@ export interface TableDefinition {
 
 {"method":"GET","path":"/events","name":"events","key":"none","query":{"after":{"kind":"integer"},"names":{"kind":"string"}},"answer":"EventList"}
 
+{"method":"GET","path":"/hooks","name":"hooks","key":"read","answer":"HookList"}
+
+{"method":"POST","path":"/hooks","name":"subscribe","key":"write","body":"HookInput","answer":"HookSecret","status":201}
+
+{"method":"DELETE","path":"/hooks/{id}","name":"unsubscribe","key":"write","answer":"","status":204}
+
 {"method":"GET","path":"/preview","name":"preview","key":"preview","query":{"token":{"kind":"string"}},"answer":"Entry"}
 
 Site title: string, tagline: string, url: string, languages: string[], types: ContentType[], taxonomies: Taxonomy[]
@@ -828,6 +837,14 @@ AuthorList items: Author[]
 FolderList items: Folder[]
 
 Event id: integer, name: string, data: map, at: date
+
+Hook id: string, url: string, event: string, created_at: date
+
+HookList items: Hook[]
+
+HookInput url: string, event: string
+
+HookSecret id: string, secret: string
 
 EventList items: Event[], last: integer
 
@@ -901,7 +918,15 @@ user:password <login> [--password]
 
 # Webhooks
 
+booking.made
+
 comment.created
+
+form.sent
+
+order.created
+
+order.status
 
 post.published
 

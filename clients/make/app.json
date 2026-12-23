@@ -1,0 +1,292 @@
+{
+  "name": "pressa",
+  "label": "Pressa",
+  "description": "Entries, comments, forms and orders of a Pressa site.",
+  "theme": "#1f45d8",
+  "language": "en",
+  "audience": "global",
+  "connection": {
+    "name": "pressa",
+    "type": "apikey",
+    "parameters": [
+      {
+        "name": "site",
+        "label": "Address of the site",
+        "type": "url",
+        "required": true,
+        "help": "For example https://example.com"
+      },
+      {
+        "name": "key",
+        "label": "API key",
+        "type": "password",
+        "required": true
+      }
+    ],
+    "api": {
+      "url": "{{parameters.site}}/api/v1/folders",
+      "headers": {
+        "authorization": "Bearer {{parameters.key}}"
+      },
+      "log": {
+        "sanitize": [
+          "request.headers.authorization"
+        ]
+      }
+    }
+  },
+  "base": {
+    "baseUrl": "{{connection.site}}/api/v1",
+    "headers": {
+      "authorization": "Bearer {{connection.key}}"
+    },
+    "response": {
+      "error": {
+        "message": "[{{statusCode}}] {{body.error}}"
+      }
+    },
+    "log": {
+      "sanitize": [
+        "request.headers.authorization"
+      ]
+    }
+  },
+  "webhook": {
+    "name": "events",
+    "label": "Events of the site",
+    "type": "web",
+    "connection": "pressa",
+    "parameters": [
+      {
+        "name": "event",
+        "label": "Event",
+        "type": "select",
+        "required": true,
+        "options": [
+          {
+            "label": "Entry published",
+            "value": "post.published"
+          },
+          {
+            "label": "Entry changed",
+            "value": "post.updated"
+          },
+          {
+            "label": "Comment added",
+            "value": "comment.created"
+          },
+          {
+            "label": "Form sent",
+            "value": "form.sent"
+          },
+          {
+            "label": "Order placed",
+            "value": "order.created"
+          },
+          {
+            "label": "Order status changed",
+            "value": "order.status"
+          },
+          {
+            "label": "Booking made",
+            "value": "booking.made"
+          }
+        ]
+      }
+    ],
+    "attach": {
+      "url": "/hooks",
+      "method": "POST",
+      "body": {
+        "url": "{{webhook.url}}",
+        "event": "{{parameters.event}}"
+      },
+      "response": {
+        "data": {
+          "id": "{{body.id}}",
+          "secret": "{{body.secret}}"
+        }
+      }
+    },
+    "detach": {
+      "url": "/hooks/{{webhook.id}}",
+      "method": "DELETE"
+    },
+    "communication": {
+      "verification": {
+        "condition": "{{headers['x-pressa-signature'] = 'sha256=' + sha256(body; 'hex'; webhook.secret)}}",
+        "respond": {
+          "status": 401,
+          "body": "Wrong signature"
+        }
+      },
+      "output": "{{body}}"
+    }
+  },
+  "modules": [
+    {
+      "name": "watchEvents",
+      "label": "Watch Events",
+      "type": "instant_trigger",
+      "webhook": "events",
+      "description": "Triggers when something happens on the site."
+    },
+    {
+      "name": "createEntry",
+      "label": "Create an Entry",
+      "type": "action",
+      "description": "Adds an entry.",
+      "communication": {
+        "url": "/content/{{parameters.type}}",
+        "method": "POST",
+        "body": "{{omit(parameters; 'type')}}",
+        "response": {
+          "output": "{{body}}"
+        }
+      },
+      "parameters": [
+        {
+          "name": "type",
+          "label": "Type of content",
+          "type": "text",
+          "default": "post",
+          "required": true
+        },
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "content",
+          "label": "Text (HTML)",
+          "type": "text",
+          "multiline": true
+        },
+        {
+          "name": "excerpt",
+          "label": "Summary",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "type": "select",
+          "default": "draft",
+          "options": [
+            {
+              "label": "Draft",
+              "value": "draft"
+            },
+            {
+              "label": "Waiting for approval",
+              "value": "pending"
+            },
+            {
+              "label": "Published",
+              "value": "publish"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "updateEntry",
+      "label": "Update an Entry",
+      "type": "action",
+      "description": "Changes an entry.",
+      "communication": {
+        "url": "/content/{{parameters.type}}/{{parameters.id}}",
+        "method": "PATCH",
+        "body": "{{omit(parameters; 'type'; 'id')}}",
+        "response": {
+          "output": "{{body}}"
+        }
+      },
+      "parameters": [
+        {
+          "name": "type",
+          "label": "Type of content",
+          "type": "text",
+          "default": "post",
+          "required": true
+        },
+        {
+          "name": "id",
+          "label": "Number of the entry",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "title",
+          "label": "Title",
+          "type": "text"
+        },
+        {
+          "name": "content",
+          "label": "Text (HTML)",
+          "type": "text",
+          "multiline": true
+        },
+        {
+          "name": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "label": "Draft",
+              "value": "draft"
+            },
+            {
+              "label": "Waiting for approval",
+              "value": "pending"
+            },
+            {
+              "label": "Published",
+              "value": "publish"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "searchEntries",
+      "label": "Search Entries",
+      "type": "search",
+      "description": "Looks for entries.",
+      "communication": {
+        "url": "/content/{{parameters.type}}",
+        "method": "GET",
+        "qs": {
+          "search": "{{parameters.search}}",
+          "per_page": "{{parameters.limit}}"
+        },
+        "response": {
+          "iterate": "{{body.items}}",
+          "output": "{{item}}"
+        }
+      },
+      "parameters": [
+        {
+          "name": "type",
+          "label": "Type of content",
+          "type": "text",
+          "default": "post",
+          "required": true
+        },
+        {
+          "name": "search",
+          "label": "Words",
+          "type": "text"
+        },
+        {
+          "name": "limit",
+          "label": "Limit",
+          "type": "uinteger",
+          "default": 10
+        }
+      ]
+    }
+  ]
+}

@@ -182,6 +182,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [Your first plugin](docs/first-plugin.md), [examples](docs/examples.md) and [reference](docs/reference-plugins.md)
 - [Plugins, hooks, blocks and tasks](docs/plugins.md)
 - [For developers who know WordPress](docs/from-wordpress.md)
+- [Webhooks, Zapier, chats, social networks, CRM and ads](docs/automation.md)
 - [Public institutions: BIP and contrast](docs/bip.md)
 - [Company accounts: SSO, SCIM and the log](docs/company.md)
 - [Comments, reactions and authors](docs/discussion.md)

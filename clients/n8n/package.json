@@ -1,0 +1,15 @@
+{
+  "name": "n8n-nodes-pressa",
+  "version": "1.0.0",
+  "description": "Pressa in n8n: entries, files, comments, forms and orders.",
+  "license": "MIT",
+  "keywords": ["n8n-community-node-package"],
+  "repository": { "type": "git", "url": "https://github.com/Beziworld/pressa.git", "directory": "clients/n8n" },
+  "files": ["credentials", "nodes"],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": ["credentials/PressaApi.credentials.js"],
+    "nodes": ["nodes/Pressa/Pressa.node.js", "nodes/Pressa/PressaTrigger.node.js"]
+  },
+  "peerDependencies": { "n8n-workflow": "*" }
+}
