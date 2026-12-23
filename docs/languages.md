@@ -27,7 +27,7 @@ Arabic, Hebrew, Persian and Urdu get pages in the right direction in all themes 
 
 ## Automatic translation
 
-Choose a service in **Settings → AI translation**: Claude, OpenAI, or any server that speaks the same protocol as OpenAI, for example a local model. The key is encrypted and never leaves in exported settings. Then:
+Choose a service in **Settings → Artificial intelligence**: Claude, OpenAI, or any server that speaks the same protocol as OpenAI, for example a local model. The key is encrypted and never leaves in exported settings. Then:
 
 - the editor offers **Translate automatically** next to the languages an entry lacks. The result is always a new draft with the formatting, blocks, fields, images and matching categories of the original;
 - the **Translations** screen proposes the missing texts of a page. They are saved only when you accept them.

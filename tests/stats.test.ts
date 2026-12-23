@@ -44,7 +44,7 @@ it('counts every page read by a person once, and nothing else', async () => {
   await note(visit('/a/', { agent: 'Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)' }));
   await note(visit('/a/', { agent: 'curl/8.0' }));
   const data = await report(today, today);
-  expect([data.views, data.people, data.parts.file.map((row) => row.name), data.parts.bot.map((row) => `${row.name} ${row.views}`).sort()]).toEqual([400, 40, ['/uploads/cennik.pdf'], ['OpenAI 1', 'Skrypty 1']]);
+  expect([data.views, data.people, data.parts.file.map((row) => row.name), data.parts.bot.map((row) => `${row.name} ${row.views}`).sort()]).toEqual([400, 40, ['/uploads/cennik.pdf'], ['GPTBot (OpenAI) 1', 'Skrypty 1']]);
 });
 it('leaves out people who write in the panel, unless the owner wants them', async () => {
   const boss = (await findUser(await saveUser({ login: 'boss', email: 'b@example.com', name: 'b', role: 'administrator', password: 'something-long-55' })))!;

@@ -213,6 +213,7 @@ A filter gets a value and returns it, changed or not.
 | `admin.head` | `[ value: string, user: User ]` |  |
 | `admin.footer` | `[ value: string, user: User ]` |  |
 | `content` | `[ value: string, post: Post \| null ]` |  |
+| `ai.note` | `[ html: string, post: Post ]` |  |
 | `entry.card` | `[ value: string, post: Post ]` | HTML of an entry on lists; empty means the card of the theme. |
 | `report.rows` | `[ rows: import('./client-report.ts').ReportRow[], period: { from: string; to: string; } ]` | Lines of the monthly report for the owner of the site. |
 | `list.before` | `[ value: string, query: SiteQuery ]` | HTML between the heading of a list and its entries. |

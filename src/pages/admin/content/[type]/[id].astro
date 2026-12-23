@@ -34,6 +34,7 @@ import { contentType, isPublicType, PART, PATTERN, taxonomies } from '@/core/typ
 import { can, listUsers } from '@/core/users';
 import { parseForm } from '@/core/util';
 import { isReady } from '@/core/ai';
+import { AI_USED, readUsed } from '@/core/ai-used';
 import { previewAddress } from '@/core/headless';
 import { dropDraft, EditConflict, findDraft, isPlace, placeOf, reconcile, windowKey } from '@/core/editing';
 import { BUILD, putAside, savedLive, sourceOf, textVersion } from '@/core/live';
@@ -116,6 +117,7 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
   else if (!publishes && data.status !== 'draft') data.status = 'pending';
   if (type!.supports.includes('editor')) data.content = String(input.content ?? '');
   if (mayRearrange(user) && type!.supports.includes('editor')) data.meta![LOCK] = !!input.layout_locked;
+  data.meta![AI_USED] = readUsed(input.ai_used) || null;
   if (type!.supports.includes('excerpt')) data.excerpt = String(input.excerpt ?? '');
   if (type!.supports.includes('thumbnail')) data.featured_id = Number(input.featured_id) || null;
   if (type!.supports.includes('comments')) data.comments_open = input.comments_open ? 1 : 0;
@@ -322,6 +324,7 @@ const visual = type.supports.includes('editor');
             {isPublicType(type.name) && <details open={closedNow.length > 0}><summary>{t('Kto może czytać')}: {closedNow.length ? t('wybrani') : t('wszyscy')}</summary><div style="display:grid;gap:8px;padding-top:8px">{doors.map((rule) => <label class="toggle tick"><input type="checkbox" name="closed[]" value={rule.value} checked={closedNow.includes(rule.value)} /><span>{rule.label}</span></label>)}<small>{t('Bez wyboru czytają wszyscy. Blok „Dalej tylko z dostępem” wyznacza, ile zobaczą pozostali.')}</small></div></details>}
             {type.name === 'post' && allows(user, 'others', type!.name) && <label class="toggle"><input type="checkbox" name="sticky" value="1" checked={values ? !!values.sticky : !!post?.sticky} />{t('Przypnij na górze listy')}</label>}
             {type.supports.includes('comments') && <label class="toggle"><input type="checkbox" name="comments_open" value="1" checked={values ? !!values.comments_open : post ? !!post.comments_open : type.name === 'post'} />{t('Pozwól komentować')}</label>}
+            <div><label class="label" for="ai-used">{t('Udział sztucznej inteligencji')}</label><select id="ai-used" name="ai_used">{([['', t('Bez udziału')], ['helped', t('Pomogła w pisaniu')], ['made', t('Napisała ten tekst')]] as const).map(([value, label]) => <option value={value} selected={readUsed(values?.ai_used ?? (values?.meta as Record<string, unknown> | undefined)?.[AI_USED] ?? stored[AI_USED]) === value}>{label}</option>)}</select>{option('ai_label') && <small>{t('Czytelnicy zobaczą o tym jedno zdanie pod treścią.')}</small>}</div>
             {mayRearrange(user) && visual && <label class="toggle"><input type="checkbox" name="layout_locked" value="1" checked={values ? !!values.layout_locked : stored[LOCK] === true} />{t('Zablokuj układ tej strony')}</label>}
             {locked && <p class="muted">{t('Układ tej strony jest zablokowany. Możesz zmieniać teksty i zdjęcia.')}</p>}
             {post && canDelete(user, post) && <button class="plain danger" name="_action" value="trash" data-confirm-text={t('Przenieść do kosza?')}>{t('Przenieś do kosza')}</button>}
@@ -357,6 +360,12 @@ const visual = type.supports.includes('editor');
               )}
             </div></details>
           ))}
+          {visual && isReady() && can(user, 'use_ai') && <details class="ed-section" data-writing={JSON.stringify({ post: post?.id ?? 0, type: type.name, language: code })}><summary>{t('Pomoc w pisaniu')}</summary><div class="fields">
+            <small>{t('Zaznacz fragment treści i wybierz „Napisz inaczej”, aby go poprawić, skrócić albo zmienić ton.')}</small>
+            <div><label class="label" for="writing-about">{t('O czym ma być tekst')}</label><textarea id="writing-about" rows="3"></textarea></div>
+            <div class="inline"><button type="button" data-write="outline">{t('Ułóż plan')}</button>{type.supports.includes('excerpt') && <button type="button" data-write="summary">{t('Napisz zajawkę')}</button>}</div>
+            <div data-result aria-live="polite"></div>
+          </div></details>}
           {type.supports.includes('excerpt') && <details class="ed-section" open><summary>{t('Zajawka')}</summary><div><textarea name="excerpt" rows="4" aria-label={t('Zajawka')} aria-describedby="excerpt-help">{shown.excerpt}</textarea><small id="excerpt-help">{t('Opis na listach i w wyszukiwarkach. Gdy jest pusta, użyjemy początku treści.')}</small></div></details>}
           {(type.hierarchical || (type.supports.includes('template') && templates.length > 0)) && (
             <details class="ed-section" open><summary>{t('Szablon i miejsce')}</summary><div class="fields">

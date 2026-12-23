@@ -1,0 +1,53 @@
+---
+import { language, t } from '@/core/i18n';
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import Pager from '@/admin/Pager.astro';
+import { denied, handle } from '@/admin/page';
+import { botReport, isWelcome, type BotKind } from '@/core/bots';
+import { option } from '@/core/options';
+import { formatDate } from '@/core/posts';
+import { listAssistant, undoAssistant } from '@/core/undo';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, 'manage_options')) return denied();
+const { response, notice } = await handle(Astro, { undo: async (input) => ({ text: await undoAssistant(Number(input.id), user) }) });
+if (response) return response;
+const TABS = { visits: t('Kto przychodzi'), assistants: t('Co zrobili asystenci') };
+const { searchParams } = Astro.url;
+const tab = searchParams.get('tab') === 'assistants' ? 'assistants' : 'visits';
+const DAYS = [1, 7, 30, 90];
+const days = DAYS.find((value) => value === Number(searchParams.get('days'))) ?? 7;
+const report = tab === 'visits' ? await botReport(days) : null;
+const page = Math.max(1, Number(searchParams.get('page')) || 1);
+const acts = tab === 'assistants' ? await listAssistant(page) : null;
+const KINDS: Record<BotKind, string> = { engine: t('Wyszukiwarka'), search: t('Wyszukiwarka AI'), training: t('Uczenie modeli'), assistant: t('Asystent'), seo: t('Narzędzie SEO'), social: t('Podgląd odnośnika'), feed: t('Czytnik kanałów'), monitor: t('Monitoring'), other: t('Inny program') };
+const OWN: Record<string, string> = { Inne: t('Inne'), 'Bez nazwy': t('Bez nazwy'), Skrypty: t('Skrypty'), 'Podgląd odnośników': t('Podgląd odnośników'), 'Przeglądarki sterowane programem': t('Przeglądarki sterowane programem') };
+const number = (value: number): string => value.toLocaleString(language());
+const time = (ms: number): string => (ms >= 60_000 ? t('{count} min', { count: number(Math.round(ms / 60_000)) }) : t('{count} s', { count: (ms / 1000).toLocaleString(language(), { maximumFractionDigits: 1 }) }));
+const all = report ? report.bots.ms + report.people.ms : 0;
+const share = (ms: number): string => (all ? Math.round((ms / all) * 100) : 0).toLocaleString(language());
+---
+<Layout title={t('Boty i AI')} notice={notice} intro={t('Programy, które czytają witrynę, i asystenci, którzy na niej pracują.')}>
+  <a slot="actions" class="button" href={tab === 'visits' ? '/admin/settings/bots' : '/admin/settings/ai'}>{t('Ustawienia')}</a>
+  <nav class="tabs" aria-label={t('Rodzaj')}>{Object.entries(TABS).map(([key, label]) => <a href={`?tab=${key}`} aria-current={key === tab ? 'page' : undefined}>{label}</a>)}</nav>
+  {report && (<>
+    <div class="filters"><nav class="tabs" aria-label={t('Okres')}>{DAYS.map((value) => <a href={`?days=${value}`} aria-current={value === days ? 'page' : undefined}>{value === 1 ? t('Dziś') : t('{count} dni', { count: value })}</a>)}</nav></div>
+    {report.rows.length > 0 ? (<>
+      <p>{t('Boty: {count} zapytań, {share}% czasu serwera. Ludzie: {people} zapytań.', { count: number(report.bots.requests), share: share(report.bots.ms), people: number(report.people.requests) })}{report.bots.refused > 0 && ` ${t('Odesłane zapytania: {count}.', { count: number(report.bots.refused) })}`}</p>
+      <div class="table-wrap"><table class="list"><thead><tr><th>{t('Bot')}</th><th>{t('Rodzaj')}</th><th>{t('Zapytania')}</th><th>{t('Odesłane')}</th><th>{t('Czas serwera')}</th></tr></thead><tbody>
+        {report.rows.slice(0, 200).map((row) => <tr><td><strong>{OWN[row.name] ?? row.name}</strong></td><td>{KINDS[row.kind] ?? row.kind}{!isWelcome(row.kind) && <><br /><small>{t('nie wpuszczasz')}</small></>}</td><td class="num">{number(row.requests)}</td><td class="num">{number(row.refused)}</td><td class="num">{time(row.ms)}<br /><small>{share(row.ms)}%</small></td></tr>)}
+      </tbody></table></div>
+      <p class="muted"><small>{t('Bota poznajemy po nazwie, którą sam podaje. Program, który udaje przeglądarkę, liczymy jako człowieka.')}</small></p>
+    </>) : <Empty icon="shield" text={t('W tym czasie nie było tu żadnego bota.')} />}
+  </>)}
+  {acts && (<>
+    {option('ai_off') && <p class="notice warning">{t('Cała sztuczna inteligencja jest wyłączona, więc asystenci nie mają teraz dostępu.')}</p>}
+    {acts.items.length > 0 ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Co zrobił')}</th><th>{t('Konto')}</th><th>{t('Kiedy')}</th><th></th></tr></thead><tbody>
+      {acts.items.map((item) => <tr><td><strong>{item.label}</strong><br /><small><code>{item.tool}</code></small></td><td>{item.name}</td><td class="num">{formatDate(item.at, { dateStyle: 'medium', timeStyle: 'short' })}</td><td>{item.back ? <form method="post"><input type="hidden" name="id" value={item.id} /><button name="_action" value="undo" aria-label={`${t('Cofnij')}: ${item.label}`}>{t('Cofnij')}</button></form> : <small>{item.undone ? t('Cofnięte: {name}', { name: item.undone }) : t('Bez cofania')}</small>}</td></tr>)}
+    </tbody></table></div> : <Empty icon="sparkles" text={t('Żaden asystent nic tu jeszcze nie zmienił.')} />}
+    <Pager page={page} pages={acts.pages} link={(to) => `?tab=assistants&page=${to}`} />
+    <p class="muted"><small>{t('Lista obejmuje asystentów połączonych przez MCP. Wpisy znikają po {value} dniach.', { value: option('activity_days') })}</small></p>
+  </>)}
+</Layout>
