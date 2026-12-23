@@ -36,3 +36,30 @@
 .ed-section.seo-side > .score { justify-self: end; padding: 2px 8px; }
 .seo-side button { justify-content: flex-start; padding: 0; min-height: 26px; }
 .mini { display: inline-block; margin-right: 8px; } .mini .dot { display: block; margin: 0; }
+
+/* Links between texts */
+.seo-plan { display: block; width: 100%; height: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.seo-plan line { stroke: var(--edge); stroke-width: 1; opacity: .45; }
+.seo-plan.is-asked line { opacity: .1; }
+.seo-plan line.is-on { stroke: var(--accent); stroke-width: 2; opacity: 1; }
+.seo-plan circle { fill: var(--muted); stroke: var(--bg); stroke-width: 2; }
+.seo-plan circle.key { fill: var(--accent); }
+.seo-plan circle.lone { fill: var(--bg); stroke: var(--bad-mark); }
+.seo-plan text { fill: var(--text); font-size: 13px; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
+.seo-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 14px; }
+.seo-legend li { display: flex; align-items: center; gap: 8px; }
+.seo-legend i { width: 12px; height: 12px; border: 2px solid transparent; border-radius: 50%; background: var(--muted); }
+.seo-legend .key { background: var(--accent); }
+.seo-legend .lone { border-color: var(--bad-mark); background: none; }
+.seo-rivals ul { margin: 6px 0 0; padding-inline-start: 18px; }
+.seo-check { display: flex; gap: 10px; }
+.seo-check input { flex: 1; min-width: 0; }
+.seo-fact h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.seo-fact h2 small { flex: 1; min-width: 0; color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
+.seo-fact pre { max-height: 340px; margin: 10px 0 0; padding: 12px 14px; overflow: auto; border-radius: var(--radius); background: var(--bg); font-size: 13px; }
+.seo-places { width: 100%; border-collapse: collapse; font-size: 14px; }
+.seo-places :is(th, td) { padding: 6px 8px; border-top: 1px solid var(--line); text-align: end; font-variant-numeric: tabular-nums; }
+.seo-places :is(th, td):first-child { text-align: start; overflow-wrap: anywhere; }
+.seo-fact .checks { margin: 10px 0; }
+.seo-fact .checks li::before { content: ''; flex: none; width: 8px; height: 8px; margin-top: .5em; border-radius: 50%; background: var(--warn-mark); }
+.seo-fact .checks li.bad::before { background: var(--bad-mark); }

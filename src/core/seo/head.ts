@@ -10,7 +10,9 @@ import type { SiteQuery } from '../query.ts';
 import { taxonomy } from '../types.ts';
 import { findUser, type User } from '../users.ts';
 import { escapeHtml, plain } from '../util.ts';
+import { branchesOf, branchFacts } from './local.ts';
 import { seoSettings, type TermSeo } from './settings.ts';
+import { videoFacts, videosOf } from './videos.ts';
 
 const absolute = (address: string): string => (address.startsWith('/') ? siteAddress() + address : address);
 
@@ -134,6 +136,8 @@ async function schemaGraph(query: SiteQuery, post: Post | undefined, fields: Rec
   };
   const website = { '@type': 'WebSite', '@id': `${home}#website`, name: site, url: home, inLanguage: language(), publisher: { '@id': organization['@id'] } };
   const graph: Record<string, any>[] = [organization, website];
+  // A place with a page of its own is described there; the front page tells about all of them.
+  for (const [index, branch] of branchesOf(settings).entries()) if (query.root || (post && Number(branch.page) === post.id)) graph.push(await branchFacts(branch, index, String(organization['@id'])));
   const kind = String(fields.seo_schema ?? '');
   if (kind === 'none') return graph;
   const crumbs = await breadcrumbs(query);
@@ -155,7 +159,7 @@ async function schemaGraph(query: SiteQuery, post: Post | undefined, fields: Rec
         ...(image ? { image } : {}), ...(category ? { articleSection: category.name } : {}), ...(authors.length ? { author: authors.length > 1 ? authors : authors[0] } : {}),
       });
     }
-    if (!post.closed) graph.push(...blockSchemas(post.content, post.title));
+    if (!post.closed) graph.push(...blockSchemas(post.content, post.title), ...(await videosOf(post)).map((video) => videoFacts(video, post)));
   }
   return graph;
 }

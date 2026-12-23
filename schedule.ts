@@ -34,6 +34,8 @@ import { schedule } from '@/core/schedule';
 import { rateMissing } from '@/core/seo';
 import { pruneSearches, updateIndex } from '@/core/search';
 import { reindexLinks } from '@/core/seo/links';
+import { checkOuter } from '@/core/seo/outer-links';
+import { seoSettings } from '@/core/seo/settings';
 import { pruneSpam } from '@/core/spam';
 import { pruneParts } from '@/core/upload-parts';
 import { keepUses } from '@/core/plugin-use';
@@ -105,6 +107,7 @@ schedule.call('ai-usage', 'Porządkowanie dziennika tłumaczeń', pruneUsage).mo
 schedule.call('vitals', 'Usuwanie starych pomiarów szybkości', pruneVitals).nightly(15);
 schedule.call('missing', 'Usuwanie starych wpisów o brakujących stronach', pruneMissing).nightly(40);
 schedule.call('links', 'Sprawdzanie odnośników między treściami', reindexLinks).nightly(100);
+schedule.call('outer-links', 'Sprawdzanie odnośników do innych stron', () => checkOuter()).nightly(110).when(() => !!seoSettings().outer_links);
 schedule.call('seo', 'Ocena treści bez wyniku SEO', rateMissing).hourlyAt(35);
 
 /** Long jobs of the site, started from the panel. */

@@ -11,8 +11,8 @@ import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import type { Order } from '../shop/orders';
 import { addScreens, spanOf, testsOf } from './admin';
-import { bringSearch, finishJoin, isJoined } from './google';
-import { daysIn, nextDay, report, versionFor } from './report';
+import { bringPast, bringSearch, finishJoin, isJoined, searchFor } from './google';
+import { assistants, daysIn, nextDay, report, versionFor } from './report';
 import { add, closeDays, dayOf, flush, forgetPosts, goal, liveCount, note, type Part } from './store';
 import { botName, deviceOf } from './visit';
 
@@ -32,7 +32,7 @@ export default {
       { name: 'google_id', label: 'Client ID', type: 'text', help: 'W Google Cloud włącz Search Console API, dodaj klienta OAuth i adres powrotu swojej witryny z końcówką /pressa/stats/joined.' }, { name: 'google_secret', label: 'Client Secret', type: 'secret' }, { name: 'google_site', label: 'Nazwa witryny w Search Console', type: 'text', placeholder: 'sc-domain:example.com', help: 'Pusta: znajdziemy ją sami.' },
     ] },
   ],
-  options: ['stats_salt', 'stats_google'],
+  options: ['stats_salt', 'stats_google', 'stats_search_months'],
   register(api) {
     api.addCapability({ name: 'stats', label: 'Statystyki', help: 'Odwiedziny całej witryny.' });
     const quietly = (work: Promise<unknown>): void => { void work.catch((error) => console.error('[stats]', error.message)); };
@@ -81,9 +81,13 @@ export default {
     });
 
     api.schedule('close', 'Sumy odwiedzin z poprzednich dni', closeDays).dailyAt('00:20');
-    api.schedule('search', 'Pytania z Google Search Console', async () => { const month = dayOf().slice(0, 7); if (Number(dayOf().slice(8)) <= 5) await bringSearch(nextDay(`${month}-01`, -1).slice(0, 7)); return bringSearch(month); }).dailyAt('05:15').when(isJoined);
+    api.schedule('search', 'Pytania z Google Search Console', async () => { const month = dayOf().slice(0, 7); if (Number(dayOf().slice(8)) <= 5) await bringSearch(nextDay(`${month}-01`, -1).slice(0, 7)); const total = await bringSearch(month); return total + (await bringPast()); }).dailyAt('05:15').when(isJoined);
     api.schedule('month', 'Podsumowanie miesiąca', () => monthly(String(api.settings().monthly))).monthlyOn(1, '08:00').when(() => !!api.settings().monthly);
     api.addFilter('report.rows', async (rows, { from, to }) => { const data = await report(from, to); const group = t('Ruch na stronie'); return [...rows, { group, label: t('Osoby'), value: data.people.toLocaleString(language()) }, { group, label: t('Odsłony'), value: data.views.toLocaleString(language()) }, ...(data.parts.page[0] ? [{ group, label: t('Najczęściej czytana strona'), value: data.parts.page[0].name }] : []), ...data.parts.goal.slice(0, 4).map((goal) => ({ group, label: goal.name, value: goal.views.toLocaleString(language()) }))]; });
+    api.addFilter('seo.search', async (rows, ask) => (isJoined() ? searchFor(ask) : rows));
+    const lastDay = (month: string): string => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10);
+    api.addFilter('seo.visits', async (_, { from, to }) => (await report(`${from}-01`, lastDay(to))).parts.page.map((row) => ({ path: row.name, views: row.views })));
+    api.addFilter('seo.assistants', async (_, { from, to }) => assistants(from, to));
     addScreens(api);
     // Nothing here leads to a person, so there is nothing to give or to remove when somebody asks.
     api.addAction('plugin.deactivated', async (slug) => { if (slug === 'stats') { await flush(); await run("DELETE FROM {options} WHERE name = 'stats_salt'"); } });

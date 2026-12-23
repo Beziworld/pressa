@@ -273,6 +273,35 @@ export interface Filters {
             to: string;
         }
     ];
+    'seo.search': [
+        rows: import('./seo/phrases.ts').SearchRow[] | null,
+        ask: import('./seo/phrases.ts').SearchAsk
+    ];
+    'seo.visits': [
+        rows: {
+            path: string;
+            views: number;
+        }[] | null,
+        span: {
+            from: string;
+            to: string;
+        }
+    ];
+    'seo.assistants': [
+        rows: {
+            month: string;
+            name: string;
+            people: number;
+            pages: {
+                path: string;
+                people: number;
+            }[];
+        }[] | null,
+        span: {
+            from: string;
+            to: string;
+        }
+    ];
     'list.before': [
         value: string,
         query: SiteQuery

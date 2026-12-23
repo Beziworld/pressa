@@ -1,0 +1,36 @@
+---
+import { t } from '@/core/i18n';
+import { linkPlan, SIZE, type Joining } from '@/core/seo/plan';
+import { terms } from '@/core/posts';
+import { taxonomies } from '@/core/types';
+
+/** Drawing of links between texts, with the same in a table. */
+interface Props { term: number; ideas: Joining[] | null }
+const { term, ideas } = Astro.props;
+const groups = await Promise.all(taxonomies().filter((item) => item.hierarchical).map(async (item) => ({ label: item.label, terms: (await terms(item.name, null)).filter((one) => one.posts) })));
+const plan = await linkPlan(term || undefined);
+const spot = new Map(plan.dots.map((dot) => [dot.id, dot]));
+const edit = (item: { type: string; id: number }) => `/admin/content/${item.type}/${item.id}`;
+const short = (title: string) => (title.length > 26 ? `${title.slice(0, 25)}…` : title);
+// Names of all dots would cover each other, so only the most linked ones have them; the rest say theirs when pointed at.
+const named = new Set([...plan.dots].sort((a, b) => Number(b.key) - Number(a.key) || b.in - a.in).slice(0, 14).map((dot) => dot.id));
+---
+<section class="panel"><div class="panel-head"><h2>{t('Plan linkowania')}</h2><form class="inline"><select name="term" aria-label={t('Kategoria')}><option value="">{t('Wszystkie treści')}</option>{groups.map((group) => group.terms.length > 0 && <optgroup label={group.label}>{group.terms.map((one) => <option value={one.id} selected={one.id === term}>{one.name}</option>)}</optgroup>)}</select><button>{t('Pokaż')}</button></form></div>
+  <p class="muted">{t('Każde kółko to treść, a kreska to odnośnik. Im większe kółko, tym więcej treści do niej prowadzi.')} {plan.more > 0 && t('Na wykresie jest 150 najważniejszych, a {count} nie widać.', { count: plan.more })}</p>
+  {plan.dots.length > 0 && <>
+    <ul class="seo-legend"><li><i class="key"></i>{t('Treść kluczowa')}</li><li><i></i>{t('Zwykła treść')}</li><li><i class="lone"></i>{t('Nic do niej nie prowadzi')}</li></ul>
+    <svg class="seo-plan" viewBox={`0 0 ${SIZE[0]} ${SIZE[1]}`} role="img" aria-label={t('Plan linkowania. Te same dane są w tabeli niżej.')}>
+      {plan.lines.map((line) => { const [from, to] = [spot.get(line.from)!, spot.get(line.to)!]; return <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} data-from={line.from} data-to={line.to} />; })}
+      {plan.dots.map((dot) => <a href={edit(dot)} data-dot={dot.id} tabindex="-1"><circle cx={dot.x} cy={dot.y} r={dot.r} class:list={{ key: dot.key, lone: !dot.in }}><title>{`${dot.title}: ${t('prowadzi do niej {in}, sama prowadzi do {out}', { in: dot.in, out: dot.out })}`}</title></circle>{named.has(dot.id) && <text x={dot.x} y={dot.y - dot.r - 5} text-anchor={dot.x < 110 ? 'start' : dot.x > SIZE[0] - 110 ? 'end' : 'middle'}>{short(dot.title)}</text>}</a>)}
+    </svg>
+    <details><summary>{t('Pokaż jako tabelę')}</summary><div class="table-wrap plain-table"><table class="list"><thead><tr><th>{t('Treść')}</th><th>{t('Prowadzi do niej')}</th><th>{t('Sama prowadzi do')}</th></tr></thead><tbody>{plan.dots.map((dot) => <tr><td><a href={edit(dot)}>{dot.title}</a>{dot.key && <> <small>{t('kluczowa')}</small></>}</td><td class="num">{dot.in}</td><td class="num">{dot.out}</td></tr>)}</tbody></table></div></details>
+  </>}
+  <form method="post" class="form-foot"><button name="_action" value="joinings" data-busy>{t('Zaproponuj połączenia')}</button></form>
+  {ideas && (ideas.length ? <ul class="plain-list seo-rivals">{ideas.map((item) => <li><div>{t('Do treści')} <a href={edit(item.to)}>{item.to.title}</a> {t('dodaj odnośnik w:')}<ul>{item.from.map((one) => <li><a href={edit(one)}>{one.title}</a></li>)}</ul></div></li>)}</ul> : <p>{t('Nie znaleźliśmy treści na wspólny temat.')}</p>)}
+</section>
+<script>
+  const plan = document.querySelector<SVGElement>('.seo-plan');
+  const mark = (id?: string): void => { plan!.classList.toggle('is-asked', !!id); plan!.querySelectorAll<SVGElement>('line').forEach((line) => line.classList.toggle('is-on', !!id && (line.dataset.from === id || line.dataset.to === id))); };
+  plan?.addEventListener('pointerover', (event) => mark((event.target as Element).closest<SVGElement>('[data-dot]')?.dataset.dot));
+  plan?.addEventListener('pointerleave', () => mark());
+</script>

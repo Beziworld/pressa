@@ -147,6 +147,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Messages to other systems wait until they are taken, so a broken connection loses nothing. Webhooks also bring data in.
 - Applications for Zapier, Make and n8n, news in Slack, Teams, Discord and Telegram, and posts on eight social networks when an entry goes live.
 - People from forms and orders go to HubSpot, Pipedrive or Livespace. Google and Meta measure ads through the server, only after consent. Google opinions and opening hours come as blocks.
+- SEO shows positions from Google beside each entry, entries that lose readers or compete with each other, broken links to other sites and a drawing of links between texts.
+- Places of a company with hours and a map, a check of structured data in plain words, maps of films and news for search engines, and the analysis of texts in eight languages.
 
 ### Polski
 
@@ -291,6 +293,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Wiadomości do innych systemów czekają, aż ktoś je przyjmie, więc zerwane połączenie niczego nie gubi. Webhooki przyjmują też dane z zewnątrz.
 - Aplikacje dla Zapiera, Make i n8n, wiadomości na Slacku, w Teams, na Discordzie i w Telegramie oraz posty w ośmiu serwisach społecznościowych przy publikacji wpisu.
 - Osoby z formularzy i zamówień trafiają do HubSpota, Pipedrive albo Livespace. Google i Meta mierzą reklamy przez serwer, dopiero po zgodzie. Opinie i godziny z Google są blokami.
+- SEO pokazuje pozycje z Google przy każdej treści, treści, które tracą czytelników albo ze sobą konkurują, zepsute odnośniki do innych stron i plan linkowania.
+- Oddziały firmy z godzinami i mapą, sprawdzanie danych strukturalnych zwykłym językiem, mapy filmów i wiadomości dla wyszukiwarek oraz ocena tekstu w ośmiu językach.
 
 ### Deutsch
 
@@ -435,6 +439,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Nachrichten an andere Systeme warten, bis sie angenommen werden; eine gestörte Verbindung verliert nichts. Webhooks nehmen auch Daten entgegen.
 - Anwendungen für Zapier, Make und n8n, Neuigkeiten in Slack, Teams, Discord und Telegram sowie Beiträge in acht sozialen Netzwerken beim Veröffentlichen.
 - Personen aus Formularen und Bestellungen gehen an HubSpot, Pipedrive oder Livespace. Google und Meta messen Anzeigen über den Server, erst nach Einwilligung. Google-Bewertungen und Öffnungszeiten gibt es als Blöcke.
+- SEO zeigt Google-Positionen bei jedem Inhalt, Inhalte, die Leser verlieren oder miteinander konkurrieren, defekte Links zu anderen Seiten und einen Plan der internen Links.
+- Standorte einer Firma mit Öffnungszeiten und Karte, verständliche Prüfung strukturierter Daten, Sitemaps für Videos und Nachrichten sowie Textanalyse in acht Sprachen.
 
 ## 0.7.0 (2026-12-22)
 

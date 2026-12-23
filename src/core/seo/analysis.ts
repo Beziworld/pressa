@@ -144,7 +144,7 @@ function readingChecks(parts: Parts, total: number, code: string): Check[] {
   }
   // Index of the years of school a text asks for: long sentences and words of four syllables or more raise it.
   const all = sentences.flatMap(words);
-  const hard = all.filter((word) => syllables(word, code) >= (code === 'en' ? 3 : 4)).length;
+  const hard = all.filter((word) => syllables(word, code) >= (['en', 'fr'].includes(code) ? 3 : 4)).length;
   const fog = Math.round(0.4 * (all.length / sentences.length + (hard / all.length) * 100));
   checks.push({ id: fog <= 9 ? 'fog-easy' : fog <= 13 ? 'fog-medium' : 'fog-hard', grade: fog <= 11 ? 'good' : fog <= 15 ? 'ok' : 'bad', values: { fog } });
   return checks;
