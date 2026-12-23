@@ -982,7 +982,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   });
   /** Downloads show the last saved text, and the person should know about it. */
   const fetchFile = (format: string): void => {
-    if (!/^(- )?(zapisano)?$/.test($('[data-state]').textContent!.trim()) && level === 'edit') tools.toast(t('Plik zawiera ostatnio zapisaną wersję.'), true);
+    if (!['', t('zapisano')].includes($('[data-state]').textContent!.trim().replace(/^- /, '')) && level === 'edit') tools.toast(t('Plik zawiera ostatnio zapisaną wersję.'), true);
     dispatchEvent(new CustomEvent('pressa:leave'));
     location.assign(at(`/admin/docs/${$('.ed').dataset.entry}.${format}`));
   };

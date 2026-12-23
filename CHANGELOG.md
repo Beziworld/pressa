@@ -6,8 +6,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 ### English
 
-1.0.0 is the first stable version. Plugins and themes made for it will keep working in every later 1.x version.
-
+- 1.0.0 is the first stable version. Plugins and themes made for it will keep working in every later 1.x version.
 - **Writing together.** Several people can work on the same entry at once, with comments, suggested edits and approval before publication. This works on ordinary PHP hosting too.
 - **The whole site in the editor.** Build the header, footer, lists and templates from blocks. Eight themes, more than a hundred ready-made sections and twenty complete pages are included.
 - **Shop.** Variants, stock, invoices, returns, parcels, business customers and online payments. Allegro, Amazon and accounting services connect through plugins.
@@ -19,13 +18,11 @@ Every version is described in English, Polish and German. The panel shows the pa
 - **A new panel.** Light and dark modes, comfortable to use on a phone, with a built-in manual in English, Polish and German.
 - **SEO and AI.** Google positions next to each entry, structured data checks and separate rules for AI bots.
 - **For developers.** A plugin kit, REST, GraphQL and MCP, clients for JavaScript and PHP, and written compatibility rules.
-
-Pressa is young. Before you start selling, place a real test order, pay for it and refund it, because external services were tested mostly on stand-ins. Its security has not yet been audited by anyone outside the project.
+- Pressa is young. Before you start selling, place a real test order, pay for it and refund it, because external services were tested mostly on stand-ins. Its security has not yet been audited by anyone outside the project.
 
 ### Polski
 
-1.0.0 to pierwsza wersja stabilna. Wtyczki i motywy przygotowane dla niej będą działać w każdej kolejnej wersji 1.x.
-
+- 1.0.0 to pierwsza wersja stabilna. Wtyczki i motywy przygotowane dla niej będą działać w każdej kolejnej wersji 1.x.
 - **Praca w zespole.** Kilka osób może pracować w jednym wpisie naraz, z uwagami, sugestiami zmian i zatwierdzaniem przed publikacją. Działa to także na zwykłym hostingu PHP.
 - **Cała strona w edytorze.** Nagłówek, stopkę, listy i szablony złożysz z bloków. W paczce jest osiem motywów, ponad sto gotowych sekcji i dwadzieścia całych stron.
 - **Sklep.** Warianty, magazyn, faktury, zwroty, przesyłki, klienci firmowi i płatności internetowe. Allegro, Amazon i programy księgowe podłączysz wtyczkami.
@@ -37,13 +34,11 @@ Pressa is young. Before you start selling, place a real test order, pay for it a
 - **Nowy panel.** Jasny i ciemny, wygodny na telefonie, z wbudowanym podręcznikiem po polsku, angielsku i niemiecku.
 - **SEO i AI.** Pozycje z Google przy każdym wpisie, kontrola danych strukturalnych i osobne zasady dla botów AI.
 - **Dla programistów.** Zestaw do tworzenia wtyczek, REST, GraphQL i MCP, klienci dla JavaScriptu i PHP oraz spisane zasady zgodności.
-
-Pressa jest młoda. Przed startem sprzedaży zrób prawdziwe próbne zamówienie, płatność i zwrot, bo usługi zewnętrzne sprawdzaliśmy głównie na środowiskach zastępczych. Nikt z zewnątrz nie badał jeszcze bezpieczeństwa systemu.
+- Pressa jest młoda. Przed startem sprzedaży zrób prawdziwe próbne zamówienie, płatność i zwrot, bo usługi zewnętrzne sprawdzaliśmy głównie na środowiskach zastępczych. Nikt z zewnątrz nie badał jeszcze bezpieczeństwa systemu.
 
 ### Deutsch
 
-1.0.0 ist die erste stabile Version. Plugins und Themes für diese Version funktionieren in jeder späteren Version 1.x.
-
+- 1.0.0 ist die erste stabile Version. Plugins und Themes für diese Version funktionieren in jeder späteren Version 1.x.
 - **Gemeinsam schreiben.** Mehrere Personen können gleichzeitig an einem Beitrag arbeiten, mit Anmerkungen, Änderungsvorschlägen und Freigabe vor der Veröffentlichung. Das funktioniert auch auf gewöhnlichem PHP-Hosting.
 - **Die ganze Website im Editor.** Kopfzeile, Fußzeile, Listen und Vorlagen bauen Sie aus Blöcken auf. Enthalten sind acht Themes, über hundert fertige Abschnitte und zwanzig komplette Seiten.
 - **Shop.** Varianten, Lager, Rechnungen, Rückgaben, Versand, Geschäftskunden und Online-Zahlungen. Allegro, Amazon und Buchhaltungsprogramme binden Sie über Plugins an.
@@ -55,8 +50,7 @@ Pressa jest młoda. Przed startem sprzedaży zrób prawdziwe próbne zamówienie
 - **Ein neues Panel.** Hell und dunkel, bequem auf dem Handy, mit eingebautem Handbuch auf Deutsch, Englisch und Polnisch.
 - **SEO und KI.** Google-Positionen bei jedem Beitrag, Prüfung strukturierter Daten und eigene Regeln für KI-Bots.
 - **Für Entwickler.** Ein Baukasten für Plugins, REST, GraphQL und MCP, Clients für JavaScript und PHP sowie schriftliche Kompatibilitätsregeln.
-
-Pressa ist jung. Geben Sie vor dem Verkaufsstart eine echte Testbestellung mit Zahlung und Erstattung auf, denn externe Dienste haben wir überwiegend mit Ersatzsystemen getestet. Eine externe Sicherheitsprüfung gab es noch nicht.
+- Pressa ist jung. Geben Sie vor dem Verkaufsstart eine echte Testbestellung mit Zahlung und Erstattung auf, denn externe Dienste haben wir überwiegend mit Ersatzsystemen getestet. Eine externe Sicherheitsprüfung gab es noch nicht.
 
 ### All changes in 1.0.0
 
@@ -107,7 +101,7 @@ Pressa ist jung. Geben Sie vor dem Verkaufsstart eine echte Testbestellung mit Z
 - On a phone, tables turn into readable lists with nothing hidden, and the menu slides in from the side. Buttons are large enough for a finger.
 - Long forms keep the save button in view and tell you when something has not been saved.
 - The panel menu is grouped by purpose: content, appearance, visibility, people, extensions and system. You can collapse groups, and the panel remembers which ones.
-- The side menu keeps its position when you go to another screen.
+- The side menu keeps its scroll position when you go to another screen.
 - A wizard builds a new site from a few questions: pages, menu, theme and colours. A tour shows the panel with sample content, which you can remove with one button.
 - Every screen has help next to it, and error messages say what happened, why and what to click.
 - The panel search (Ctrl+K) runs commands such as “add page” or “turn off comments” and remembers recent screens.
