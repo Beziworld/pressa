@@ -1,7 +1,7 @@
 import { doAction } from './hooks.ts';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { all, count, get, insert, now, run, transaction, update } from './db.ts';
+import { dialect, all, count, get, insert, now, run, transaction, update } from './db.ts';
 import { oldHash, settingOf } from './old-passwords.ts';
 import { holds, roles, type Capability } from './roles.ts';
 import { option } from './options.ts';
@@ -40,6 +40,14 @@ export const userBySlug = (slug: string): Promise<User | undefined> => get<User>
 export const listUsers = (): Promise<User[]> => all<User>(`SELECT ${FIELDS} FROM {users} ORDER BY name`);
 export const userCount = (): Promise<number> => count('SELECT COUNT(*) FROM {users}');
 const lastAdmin = async (id: number): Promise<boolean> => (await findUser(id))?.role === 'administrator' && (await count("SELECT COUNT(*) FROM {users} WHERE role = 'administrator' AND disabled = 0 AND id != ?", id)) === 0;
+/**
+ * Changes who runs the site one at a time. Without it two administrators taken away at the same
+ * moment would each see the other one and leave the site without anybody.
+ */
+const amongAdmins = <T>(work: () => Promise<T>): Promise<T> => transaction(async () => {
+  if ((await dialect()) !== 'sqlite') await all("SELECT id FROM {users} WHERE role = 'administrator' ORDER BY id FOR UPDATE");
+  return work();
+});
 
 export interface UserInput { login: string; email: string; name: string; role: string; bio?: string; job?: string; links?: string; password?: string; avatar_id?: number | null; language?: string }
 export async function saveUser(data: UserInput, id?: number): Promise<number> {
@@ -51,14 +59,14 @@ export async function saveUser(data: UserInput, id?: number): Promise<number> {
   if (await get('SELECT 1 AS found FROM {users} WHERE (login = ? OR email = ?) AND id != ?', login, email, id ?? 0)) throw new Error('Taki login albo e-mail już istnieje.');
   const problem = !id || data.password ? await passwordFault(data.password ?? '', knownOf({ login, email, name: data.name }), data.role) : null;
   if (problem) throw new Error(problem);
-  if (id && data.role !== 'administrator' && (await lastAdmin(id))) throw new Error('To ostatni administrator, nie można zmienić jego roli.');
   const values: Record<string, unknown> = { login, email, name: data.name.trim() || login, role: data.role, bio: data.bio ?? '', avatar_id: data.avatar_id ?? null, language: data.language ?? '' };
   if (data.job !== undefined) values.job = data.job.trim().slice(0, 190);
   if (data.links !== undefined) values.links = data.links.trim().slice(0, 2000);
   if (data.password) Object.assign(values, { password: await hashPassword(data.password), password_at: now() });
   if (id) {
     const previous = (await findUser(id))!;
-    await update('users', id, values);
+    const write = (): Promise<void> => update('users', id, values);
+    if (data.role === 'administrator') await write(); else await amongAdmins(async () => { if (await lastAdmin(id)) throw new Error('To ostatni administrator, nie można zmienić jego roli.'); await write(); });
     if (data.password) await endAccess(id);
     await doAction('user.updated', (await findUser(id))!, previous);
     return id;
@@ -74,8 +82,7 @@ export async function saveUser(data: UserInput, id?: number): Promise<number> {
 export async function disableUser(id: number): Promise<void> {
   const user = await findUser(id);
   if (!user || user.disabled) return;
-  if (user.role === 'administrator' && (await count("SELECT COUNT(*) FROM {users} WHERE role = 'administrator' AND disabled = 0")) <= 1) throw new Error('To ostatni administrator, nie można go wyłączyć.');
-  await update('users', id, { disabled: 1 });
+  await amongAdmins(async () => { if (await lastAdmin(id)) throw new Error('To ostatni administrator, nie można go wyłączyć.'); await update('users', id, { disabled: 1 }); });
   await endAccess(id);
   await doAction('user.updated', (await findUser(id))!, user);
 }
@@ -89,8 +96,8 @@ export async function enableUser(id: number): Promise<void> {
 export async function deleteUser(id: number, inheritor: number): Promise<void> {
   const user = await findUser(id);
   if (!user) return;
-  if (await lastAdmin(id)) throw new Error('Nie można usunąć ostatniego administratora.');
-  await transaction(async () => {
+  await amongAdmins(async () => {
+    if (await lastAdmin(id)) throw new Error('Nie można usunąć ostatniego administratora.');
     await run('UPDATE {posts} SET author_id = ? WHERE author_id = ?', inheritor, id);
     await run('DELETE FROM {users} WHERE id = ?', id);
   });
