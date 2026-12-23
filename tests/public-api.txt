@@ -915,7 +915,7 @@ config:import [katalog=config] [--yes]
 
 db:check [--fix]
 
-install [--driver sqlite|mysql|postgres] [--title] [--login] [--email] [--password] [--empty]
+install [--driver sqlite|mysql|postgres] [--title] [--login] [--email] [--password] [--language pl|en|de] [--empty]
 
 make:plugin <nazwa>
 
