@@ -1,5 +1,6 @@
+import { writeWholeSync } from '@/core/whole-file';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { all, count, dataDir, get, insert, json, now, run } from '@/core/db';
@@ -39,7 +40,7 @@ async function storePhotos(files: File[]): Promise<string[]> {
     if (file.size > HEAVY) throw new Error('To zdjęcie jest za duże. Najwyżej 12 MB.');
     try { ready.push(await sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 60_000_000 }).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toBuffer()); } catch { throw new Error('Tego zdjęcia nie da się odczytać. Dodaj JPG, PNG albo WebP.'); }
   }
-  return ready.map((bytes) => { const name = `${randomBytes(16).toString('hex')}.webp`; writeFileSync(path.join(folder(), name), bytes, { mode: 0o600 }); return name; });
+  return ready.map((bytes) => { const name = `${randomBytes(16).toString('hex')}.webp`; writeWholeSync(path.join(folder(), name), bytes, 0o600); return name; });
 }
 export interface ReviewInput { postId: number; orderId: number; author: string; email: string; rating: number; text: string; photos: File[] }
 /** Takes a review. One from the link of an order is marked as the word of a buyer, and there is one for each product of an order. */

@@ -1,5 +1,6 @@
+import { writeWholeSync } from '@/core/whole-file';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { all, dataDir, get, insert, json, now, run } from '@/core/db';
 import { labels } from '@/core/i18n';
@@ -93,7 +94,7 @@ const folder = (): string => { const place = dataDir('uploads', 'private', 'memb
 export async function keepFile(file: File, most = 25): Promise<{ name: string; file: string; bytes: number }> {
   if (!KINDS.test(file.name) || file.size > most * 1048576 || !file.size) throw new Error('Ten plik nie pasuje. Dodaj dokument, obraz, nagranie albo ZIP.');
   const name = `${randomUUID()}${path.extname(file.name).toLowerCase()}`;
-  writeFileSync(path.join(folder(), name), Buffer.from(await file.arrayBuffer()), { mode: 0o600 });
+  writeWholeSync(path.join(folder(), name), Buffer.from(await file.arrayBuffer()), 0o600);
   return { name: file.name.replace(/[\\/\u0000-\u001f"]/g, '_').slice(-150), file: name, bytes: file.size };
 }
 export const readKept = (name: string): Buffer | null => (/^[\da-f-]{36}\.\w{1,5}$/.test(name) && existsSync(path.join(folder(), name)) ? readFileSync(path.join(folder(), name)) : null);

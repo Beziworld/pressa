@@ -1,7 +1,8 @@
+import { writeWholeSync } from '@/core/whole-file';
 import { forgetSender, makeEntry, SENDER, type Making } from './entry';
 import { contentTypes } from '@/core/types';
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, rmSync } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { judge, trapHtml, visitorKey } from '@/core/antispam';
@@ -210,7 +211,7 @@ export default {
           if (!file || !['file', 'signature'].includes(input.type) || opinion.reasons.includes('trap')) continue;
           if (input.type === 'signature') answer.signature = true;
           answer.file = `${randomBytes(16).toString('hex')}${path.extname(input.type === 'signature' ? file.name : answer.value).toLowerCase()}`;
-          writeFileSync(path.join(attachments(), answer.file), Buffer.from(await file.arrayBuffer()), { mode: 0o600 });
+          writeWholeSync(path.join(attachments(), answer.file), Buffer.from(await file.arrayBuffer()), 0o600);
         }
         if (TOKEN.test(read('draft'))) await dropDraft(read('draft'));
         const chosen = (form.routes ?? []).filter((route) => { const index = form.inputs.findIndex((input) => keyOf(input) === nameOf(route.field)); return index >= 0 && shown[index] && (given[keyOf(form.inputs[index])] ?? []).some((value) => value.toLowerCase() === route.value.trim().toLowerCase()); }).map((route) => route.recipient).filter(Boolean);

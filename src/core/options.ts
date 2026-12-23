@@ -1,8 +1,8 @@
 import { doAction } from './hooks.ts';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { all, dataDir, json, now, run, upsert } from './db.ts';
+import { secretIn } from './whole-file.ts';
 import type { Role } from './roles.ts';
 import type { ContentType, Taxonomy } from './types.ts';
 
@@ -101,23 +101,14 @@ export async function markAsTest(url = '', since = now()): Promise<void> {
 export const siteAddress = (): string => (process.env.SITE_URL || option('site_url') || 'http://localhost:4321').replace(/\/+$/, '');
 
 export function encryptionKey(): Buffer {
-  let secret = process.env.APP_KEY || '';
-  if (!secret) {
-    const file = path.join(dataDir(), '.key');
-    if (!existsSync(file)) writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600 });
-    secret = readFileSync(file, 'utf8').trim();
-  }
-  return createHash('sha256').update(secret).digest();
+  return createHash('sha256').update(process.env.APP_KEY || secretIn(path.join(dataDir(), '.key'))).digest();
 }
 /**
  * Key of this installation alone. It is not a part of backups and copies, so whoever has a test
  * copy cannot sign commands for the live site.
  */
 export function instanceKey(): Buffer {
-  const file = path.join(dataDir(), '.instance');
-  // The flag refuses an existing file, so two processes starting together settle on one key.
-  try { writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' }); } catch { /* it exists */ }
-  return createHash('sha256').update(readFileSync(file, 'utf8').trim()).digest();
+  return createHash('sha256').update(secretIn(path.join(dataDir(), '.instance'))).digest();
 }
 export function encrypt(value: string): string {
   const iv = randomBytes(12);
