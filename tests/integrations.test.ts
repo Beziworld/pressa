@@ -58,7 +58,8 @@ describe('messages to other systems', () => {
     await runOutbox(now + 2 * MINUTE);
     works = true;
     expect([await runOutbox(now + 5 * MINUTE), await runOutbox(now + 8 * MINUTE)]).toEqual([0, 2]);
-    expect([got, await listOutbox()]).toEqual([[{ n: 1 }, { n: 2 }], []]);
+    // They go side by side, so the order is not promised.
+    expect([got.length, got, await listOutbox()]).toEqual([2, expect.arrayContaining([{ n: 1 }, { n: 2 }]), []]);
   });
   it('are given up after three days or a refusal, and can be sent again', async () => {
     addChannel('probe', async () => { throw new Error('down'); });
