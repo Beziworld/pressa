@@ -36,6 +36,8 @@ export interface Actions {
   'user.created': [user: User];
   'user.updated': [user: User, previous: User];
   'user.deleted': [user: User];
+  /** A visitor has got an answer of the site, also one kept in memory. Not called for the panel. */
+  'page.served': [visit: { request: Request; url: URL; user: User | null; address: string; status: number; type: string }];
   'option.saved': [name: string, value: unknown];
   'plugin.activated': [slug: string];
   'plugin.deactivated': [slug: string];

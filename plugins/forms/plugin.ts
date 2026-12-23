@@ -202,6 +202,7 @@ export default {
         await noteHeld(`form:${id}`, opinion.reasons);
       } else {
         await api.records.add('entry', entry, ref);
+        await api.doAction('forms:sent', form.title);
         announce(form, { ...entry, to, code });
       }
       return finish('ok');

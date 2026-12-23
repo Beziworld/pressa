@@ -92,7 +92,7 @@ export default {
     }, { foreign: true });
     twoSteps('confirm', (_, mark) => plainPage(t('Potwierdź zapis'), t('Jeszcze chwila.'), { action: '/pressa/newsletter/confirm', mark, button: t('Potwierdzam zapis') }), async (person, mark) => {
       if (!person) return plainPage(t('Ten link nie działa'), t('Zapisz się jeszcze raz.'), null, [], 404);
-      if (await confirm(person.id, hourNow())) await welcome(person.id, await listsOf(person.id));
+      if (await confirm(person.id, hourNow())) { await welcome(person.id, await listsOf(person.id)); await api.doAction('newsletter:joined', person.id); }
       return plainPage(t('Zapis potwierdzony'), t('Dziękujemy. Pierwszy list przyjdzie na adres {email}.', { email: person.email }), null, [{ url: siteUrl(`${await pathOf(person.language)}?newsletter=${mark}`), label: t('Zmień, co dostaję') }]);
     });
     // Mail programs send a request here by themselves when somebody presses their own button for leaving.

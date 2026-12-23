@@ -165,6 +165,16 @@ export interface Actions {
     'user.deleted': [
         user: User
     ];
+    'page.served': [
+        visit: {
+            request: Request;
+            url: URL;
+            user: User | null;
+            address: string;
+            status: number;
+            type: string;
+        }
+    ];
     'option.saved': [
         name: string,
         value: unknown
