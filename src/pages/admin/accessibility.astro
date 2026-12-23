@@ -35,7 +35,7 @@ const only = Astro.url.searchParams.get('only') ?? '';
 const rows = report?.rows.filter((row) => !only || row.checks.some((check) => check.id === only)).slice(0, 100) ?? [];
 const jobs = (await listJobs('site', 20)).filter((job) => job.kind === 'access').slice(0, 1);
 ---
-<Layout title={t('Dostępność')} notice={notice} intro={t('Czy z tekstów skorzysta osoba, która nie widzi, nie słyszy albo używa samej klawiatury.')}>
+<Layout title={t('Dostępność cyfrowa')} notice={notice} intro={t('Czy z tekstów skorzysta osoba, która nie widzi, nie słyszy albo używa samej klawiatury.')}>
   <section class="panel"><h2>{t('Sprawdź treści')}</h2><p class="muted">{t('Szukamy tego, co da się wykryć w tekście: brakujących opisów i napisów, źle ułożonych nagłówków i niejasnych odnośników. Automat nie zastąpi próby z klawiaturą i czytnikiem ekranu.')} {report && t('Sprawdzono: {date}.', { date: formatDate(report.at, { dateStyle: 'medium', timeStyle: 'short' }) })}</p><form method="post"><button class="primary" name="_action" value="scan" data-busy>{report ? t('Sprawdź ponownie') : t('Sprawdź witrynę')}</button></form></section>
   {jobs.some((job) => job.status !== 'done') && <Fragment set:html={jobList(jobs)} />}
   {report && (report.found ? <>

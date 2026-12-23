@@ -182,6 +182,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Two entries saved at the same moment never share an address, a form sent twice counts once, and two administrators cannot take the last administrator away from a site.
 - Shop: a paid order is finished also when the server stops at the very moment the money comes, and is never cancelled as unpaid.
 - A damaged setting gives way to its initial value instead of closing the whole site, and a long break of the database no longer leaves open connections behind.
+- A manual in Polish, English and German inside of the panel. It works without the internet, always speaks about the installed version, and says what to do when something breaks.
+- Files get their name only once they are whole, so a full disk or a power cut leaves none cut in the middle.
 
 ### Polski
 
@@ -361,6 +363,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Dwie treści zapisane w tej samej chwili nigdy nie dostają jednego adresu, formularz wysłany dwa razy liczy się raz, a strona nie zostanie bez administratora.
 - Sklep: opłacone zamówienie zostaje dokończone także wtedy, gdy serwer stanie w chwili wpłaty, i nigdy nie zostanie anulowane jako nieopłacone.
 - Uszkodzone ustawienie ustępuje wartości początkowej, zamiast zamykać całą stronę, a dłuższa przerwa bazy nie zostawia już otwartych połączeń.
+- Podręcznik po polsku, angielsku i niemiecku w panelu. Działa bez internetu, zawsze dotyczy zainstalowanej wersji i mówi, co zrobić, gdy coś się zepsuje.
+- Pliki dostają nazwę dopiero, gdy są całe, więc pełny dysk albo brak prądu nie zostawia uciętych.
 
 ### Deutsch
 
@@ -540,6 +544,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Zwei im selben Moment gespeicherte Inhalte teilen sich nie eine Adresse, ein doppelt gesendetes Formular zählt einmal, und eine Website bleibt nie ohne Administrator.
 - Shop: Eine bezahlte Bestellung wird auch dann abgeschlossen, wenn der Server genau beim Zahlungseingang stehen bleibt, und nie als unbezahlt storniert.
 - Eine beschädigte Einstellung weicht ihrem Anfangswert, statt die ganze Website zu schließen, und eine längere Unterbrechung der Datenbank hinterlässt keine offenen Verbindungen mehr.
+- Ein Handbuch auf Polnisch, Englisch und Deutsch im Panel. Es funktioniert ohne Internet, beschreibt immer die installierte Version und sagt, was bei einer Störung zu tun ist.
+- Dateien erhalten ihren Namen erst, wenn sie vollständig sind. Eine volle Festplatte oder ein Stromausfall hinterlässt keine abgeschnittenen.
 
 ## 0.7.0 (2026-12-22)
 

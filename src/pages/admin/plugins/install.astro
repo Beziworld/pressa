@@ -58,7 +58,7 @@ const question = ask as { proposal: Proposal; token: string } | null;
       <article class="card"><div>
         <h2>{item.name} <small>{item.version}</small></h2><small>{item.author}</small><p>{item.description}</p>
         {item.needs.length > 0 && <small>{t('Potrzebuje: {list}.', { list: item.needs.join(', ') })}</small>}
-        <ul class="steps-way">{([['security', t('Bezpieczeństwo')], ['speed', t('Szybkość')], ['accessibility', t('Dostępność')]] as const).map(([key, label]) => <li><span class:list={['status', item.marks[key] >= 90 ? 'ok' : item.marks[key] >= 60 ? 'pending' : 'error']}>{label}: {item.marks[key]}</span></li>)}</ul>
+        <ul class="steps-way">{([['security', t('Bezpieczeństwo')], ['speed', t('Szybkość')], ['accessibility', t('Dostępność cyfrowa')]] as const).map(([key, label]) => <li><span class:list={['status', item.marks[key] >= 90 ? 'ok' : item.marks[key] >= 60 ? 'pending' : 'error']}>{label}: {item.marks[key]}</span></li>)}</ul>
         {item.marks.remarks.length > 0 && <details><summary>{t('Uwagi z testu')}</summary><ul>{item.marks.remarks.map((text) => <li>{text}</li>)}</ul></details>}
         <div class="form-foot">{!works ? <small class="danger">{t('Wymaga Pressy {range}', { range: item.pressa })}</small> : mine && !newer(item.version, mine.manifest.version) ? <span class="status ok">{t('Zainstalowana')}</span> : <form method="post"><input type="hidden" name="slug" value={item.slug} /><button class="primary" name="_action" value="take">{mine ? t('Zaktualizuj') : t('Zainstaluj')}</button></form>}{item.homepage && <a class="button" href={item.homepage} target="_blank" rel="noopener">{t('O wtyczce')}</a>}</div>
       </div></article>

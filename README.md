@@ -204,6 +204,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [How the code is built](docs/architecture.md)
 - [Releases and branches](docs/releasing.md)
 - [Compatibility](docs/compatibility.md)
+- Manual for people who run a site: [English](manual/en/01-start.md), [Polski](manual/pl/01-start.md), [Deutsch](manual/de/01-start.md). The panel shows it under Help
 - [Health of the site](docs/health.md): errors, metrics, the database, what happens when a plugin fails
 
 ## Taking part

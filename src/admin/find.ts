@@ -1,3 +1,4 @@
+import { searchManual } from '@/core/manual';
 import { findCommands } from '@/admin/commands';
 import { icon } from '@/icons';
 import { settingsSections } from '@/admin/settings-sections';
@@ -30,5 +31,6 @@ export async function findAnything(question: string, user: User, address: string
   const files = can(user, 'upload') ? (await listMedia({ search: question, perPage: 4 })).items.map((file) => ({ label: file.title || file.name, url: `/admin/media/${file.id}`, detail: t('Plik') })) : [];
   const people = can(user, 'manage_users') ? (await listUsers()).filter((item) => fits(item.name, item.login, item.email)).slice(0, 4).map((item) => ({ label: item.name, url: `/admin/users/${item.id}`, detail: t('Użytkownik') })) : [];
   const orders = findCommands(question, user).map((command) => ({ label: command.label, url: command.url ?? '', detail: t('Polecenie'), icon: icon(command.icon, 17), ...(command.set ? { command: command.id } : {}) }));
-  return [...orders, ...named, ...posts, ...mentioned, ...files, ...people];
+  const pages = searchManual(question).slice(0, 3).map(({ chapter }) => ({ label: chapter.title, url: `/admin/manual/${chapter.slug}`, detail: t('Podręcznik'), icon: icon('help', 17) }));
+  return [...orders, ...named, ...posts, ...mentioned, ...files, ...people, ...pages];
 }
