@@ -117,7 +117,7 @@ async function makeSamples(author: number): Promise<void> {
   }
   const contact = await savePost({ type: 'page', status: 'publish', title: 'Kontakt', comments_open: 0, content: '<p>Napisz, czego potrzebujesz. Odpowiadamy w dni robocze.</p><p>[formularz id="kontakt"]</p>' }, undefined, author);
   const picture = async (index: number): Promise<string> => `<img src="${mediaUrl(await findMedia(await cover(index, author)), 'large')}" alt="Kompozycja z kolorowych kształtów">`;
-  const column = (title: string, text: string): string => `<div class="block-column"><h3>${title}</h3><p class="ink-muted">${text}</p></div>`;
+  const column = (title: string, text: string): string => `<div class="block-column"><h2 class="size-lg">${title}</h2><p class="ink-muted">${text}</p></div>`;
   const question = (title: string, text: string): string => `<details class="block-details"><summary>${title}</summary><div class="block-details-body"><p>${text}</p></div></details>`;
   const about = await savePost({
     type: 'page', status: 'publish', title: 'O nas', comments_open: 0, template: 'landing',

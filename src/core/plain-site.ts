@@ -3,7 +3,7 @@ import sanitizeHtml from 'sanitize-html';
 import { tarFile } from './archive.ts';
 import { all } from './db.ts';
 import { localFile } from './file-store.ts';
-import { homePath, language, mainLanguage, own, siteLanguages, t, withLanguage } from './i18n.ts';
+import { homePath, directionOf, language, mainLanguage, own, siteLanguages, t, withLanguage } from './i18n.ts';
 import type { Media } from './media.ts';
 import { option } from './options.ts';
 import { findPost, formatDate, permalink, type Post } from './posts.ts';
@@ -52,7 +52,7 @@ export async function* plainSite(): AsyncGenerator<PlainFile> {
   const page = (file: string, title: string, about: string, body: string): PlainFile => {
     const pages = list.filter((item) => item.post.type === 'page' && !item.post.parent_id && (item.post.language || mainLanguage()) === language()).slice(0, 12);
     const nav = [`<a href="${relative(file, homes.get(language())!)}">${escapeHtml(site)}</a>`, ...pages.filter((item) => item.file !== 'index.html').map((item) => `<a href="${relative(file, item.file)}">${escapeHtml(item.post.title)}</a>`)].join('\n');
-    return { name: file, data: Buffer.from(`<!doctype html>\n<html lang="${language()}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${escapeHtml(title === site ? site : `${title} - ${site}`)}</title>\n${about ? `<meta name="description" content="${escapeHtml(about)}">\n` : ''}<style>${CSS}</style>\n</head>\n<body>\n<nav>\n${nav}\n</nav>\n<main>\n${link(body, file)}\n</main>\n</body>\n</html>\n`) };
+    return { name: file, data: Buffer.from(`<!doctype html>\n<html lang="${language()}" dir="${directionOf(language())}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${escapeHtml(title === site ? site : `${title} - ${site}`)}</title>\n${about ? `<meta name="description" content="${escapeHtml(about)}">\n` : ''}<style>${CSS}</style>\n</head>\n<body>\n<nav>\n${nav}\n</nav>\n<main>\n${link(body, file)}\n</main>\n</body>\n</html>\n`) };
   };
   for (const { post, file } of list) yield await withLanguage(post.language || mainLanguage(), true, async () => {
     const picture = post.featured_id ? [...media.values()].find((item) => item.id === post.featured_id) : undefined;

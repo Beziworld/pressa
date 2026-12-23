@@ -22,7 +22,7 @@ export interface Media { id: number; file: string; name: string; mime: string; b
 /** Formats a browser does not execute. A drawing in SVG is stripped of scripts before it is stored; HTML is left out. */
 export const MIME: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml',
-  pdf: 'application/pdf', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav', zip: 'application/zip', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', csv: 'text/csv', txt: 'text/plain',
+  pdf: 'application/pdf', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav', zip: 'application/zip', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', csv: 'text/csv', vtt: 'text/vtt', txt: 'text/plain',
   doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
@@ -105,8 +105,19 @@ export async function replaceFile(media: Media, original: string, content: Buffe
   return next;
 }
 
+/** Subtitles in the format of browsers, from the older one with commas in times. */
+export function toVtt(bytes: Buffer): Buffer {
+  let text = bytes.toString('utf8');
+  // Older files of Polish films come in the encoding of Windows.
+  if (text.includes('\uFFFD')) text = new TextDecoder('windows-1250').decode(bytes);
+  const body = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2').replace(/<\/?font\b[^>]*>/gi, '').trim();
+  if (!/\d{2}:\d{2}:\d{2}\.\d{3} --> /.test(body)) throw new Error('To nie jest plik z napisami SRT.');
+  return Buffer.from(`WEBVTT\n\n${body}\n`);
+}
 export async function storeFile(original: string, content: Buffer, userId: number | null, extra: { alt?: string; title?: string; caption?: string; source_url?: string; folder_id?: number | null } = {}): Promise<Media> {
-  const { name, bytes: given } = await applyFilters('upload', { name: original, bytes: content });
+  // Subtitles of most programs come as SRT, and browsers read only VTT.
+  const subtitles = /\.srt$/i.test(original);
+  const { name, bytes: given } = await applyFilters('upload', { name: subtitles ? original.replace(/\.srt$/i, '.vtt') : original, bytes: subtitles ? toVtt(content) : content });
   const extension = path.extname(name).slice(1).toLowerCase();
   const mime = MIME[extension];
   if (!mime) throw new Error(t('Pliki .{value} są niedozwolone.', { value: extension || '?' }));

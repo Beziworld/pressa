@@ -828,3 +828,12 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration-line: line
 .welcome { margin-bottom: 20px; }
 @media (max-width: 640px) { .help { top: 0; width: 100vw; } }
 .tour h2:focus, .help h2:focus { outline: none; }
+.beside .strings { table-layout: fixed; }
+.beside .strings td { width: 50%; vertical-align: top; }
+.beside .strings label { display: block; margin-bottom: 4px; }
+.beside .strings textarea { width: 100%; }
+@media (max-width: 700px) { .beside .strings :is(tbody, tr, td) { display: block; width: auto; } .beside .strings thead { display: none; } .beside .strings td + td { padding-top: 0; border-top: 0; } }
+.title-cell .actions a { display: inline-flex; align-items: center; min-height: 24px; }
+.media-grid .tile > input[type=checkbox] { width: 24px; height: 24px; }
+@media (max-width: 760px) { .choices input[type=checkbox], .choices input[type=radio] { width: 24px; height: 24px; } }
+.facts { overflow-x: auto; margin: 8px 0; padding: 12px; border-radius: 6px; background: var(--sunken); font-size: 12.5px; }

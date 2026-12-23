@@ -7,10 +7,10 @@ const COMMON = ['class', 'id', 'title', 'lang', 'dir', 'role', 'hidden', 'aria-*
  * same plugin, so it cannot act on the rest of the site or carry data away.
  */
 export const safeHtml = (html: string, slug = ''): string => sanitizeHtml(html, {
-  allowedTags: [...sanitizeHtml.defaults.allowedTags, 'img', 'figure', 'figcaption', 'video', 'audio', 'source', 'h1', 'h2', 'del', 'ins', 'details', 'summary', 'picture', 'form', 'input', 'button', 'select', 'option', 'optgroup', 'textarea', 'label', 'fieldset', 'legend', 'output', 'progress', 'meter', 'datalist'],
+  allowedTags: [...sanitizeHtml.defaults.allowedTags, 'img', 'figure', 'figcaption', 'video', 'audio', 'source', 'track', 'h1', 'h2', 'del', 'ins', 'details', 'summary', 'picture', 'form', 'input', 'button', 'select', 'option', 'optgroup', 'textarea', 'label', 'fieldset', 'legend', 'output', 'progress', 'meter', 'datalist'],
   allowedAttributes: {
     '*': COMMON, a: ['href', 'name', 'target', 'rel', 'download'], img: ['src', 'srcset', 'sizes', 'alt', 'width', 'height', 'loading', 'decoding'], video: ['src', 'controls', 'poster', 'width', 'height', 'preload'], audio: ['src', 'controls', 'preload'], source: ['src', 'type', 'srcset', 'media'],
-    td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan', 'scope'], ol: ['start', 'type'], details: ['open'], time: ['datetime'], form: ['method', 'enctype', 'action'], label: ['for'], button: ['type', 'name', 'value', 'disabled'], option: ['value', 'selected', 'disabled'], optgroup: ['label'], select: ['name', 'multiple', 'required', 'disabled', 'size'],
+    track: ['src', 'kind', 'srclang', 'label', 'default'], td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan', 'scope'], ol: ['start', 'type'], details: ['open'], time: ['datetime'], form: ['method', 'enctype', 'action'], label: ['for'], button: ['type', 'name', 'value', 'disabled'], option: ['value', 'selected', 'disabled'], optgroup: ['label'], select: ['name', 'multiple', 'required', 'disabled', 'size'],
     input: ['tabindex', 'type', 'name', 'value', 'placeholder', 'required', 'checked', 'disabled', 'readonly', 'min', 'max', 'step', 'pattern', 'maxlength', 'autocomplete', 'multiple', 'accept', 'list'], textarea: ['name', 'rows', 'cols', 'placeholder', 'required', 'disabled', 'readonly', 'maxlength'], progress: ['value', 'max'], meter: ['value', 'min', 'max', 'low', 'high', 'optimum'], fieldset: ['disabled'],
   },
   // An attribute such as `hidden` means something without a value too, and the sieve would drop it.

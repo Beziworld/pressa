@@ -1,4 +1,5 @@
 import { originalsWeight, prepareAll, slimAll, sweepPictures } from '@/core/pictures';
+import { scanAccess } from '@/core/access-report';
 import { sweepPages } from '@/core/page-cache';
 import { clearEdge } from '@/core/edge';
 import { prunePasses } from '@/core/guest';
@@ -31,12 +32,16 @@ import { pruneSpam } from '@/core/spam';
 import { pruneParts } from '@/core/upload-parts';
 import { keepUses } from '@/core/plugin-use';
 import { freeFiles, returnFiles, sendFiles } from '@/core/file-store';
-import { handleJob, MORE } from '@/core/queue';
+import { handleJob, JobStop, MORE } from '@/core/queue';
+import { canEdit } from '@/core/access';
+import { pairOf, saveVersion } from '@/core/language-versions';
+import { findPost, translationOf } from '@/core/posts';
+import { proposeSegments, translateEntry } from '@/core/translate';
 import { tryUpdate } from '@/core/updates';
 import { t } from '@/core/i18n';
 import { pruneTrash } from '@/core/trash';
 import { dailyUpdate } from '@/core/updates';
-import { pruneAccess } from '@/core/users';
+import { findUser, pruneAccess } from '@/core/users';
 import { pruneContacts, pruneRevisions } from '@/core/privacy';
 import { pruneVitals } from '@/core/vitals';
 
@@ -92,5 +97,23 @@ handleJob('media-store', async ({ until, report }) => ((await sendFiles(until, r
 handleJob('media-return', async ({ until, report }) => ((await returnFiles(until, report)) ? MORE : t('Wszystkie pliki są na serwerze.')));
 handleJob('pictures', async ({ state, until, report }) => ((await prepareAll(state, until, report)) ? t('Obrazy gotowe: {count}.', { count: state.done }) : MORE));
 handleJob('slim', async ({ state, until, report }) => ((await slimAll(state, until, report)) ? t('Lżejsze obrazy: {count}. Oszczędność: {value} MB.', { count: (await originalsWeight()).files, value: (state.saved / 1048576).toFixed(1) }) : MORE));
+handleJob('translate', async ({ data, state, until, report }) => {
+  const user = await findUser(Number(data.user) || null);
+  if (!user) throw new JobStop('Konto, które zleciło tę pracę, już nie istnieje.');
+  state.at ??= 0;
+  state.wrong ??= 0;
+  for (; state.at < data.ids.length; state.at++) {
+    if (Date.now() > until) return MORE;
+    const post = await findPost(data.ids[state.at]);
+    try {
+      if (!post || !canEdit(user, post)) throw new Error('Nie masz uprawnień do tej operacji.');
+      if (!(await translationOf(post, data.code))) await translateEntry(post, data.code, user);
+      else { const { segments } = await pairOf(post, data.code); const fresh = await proposeSegments(post, data.code, user); if (fresh.size) await saveVersion(post, data.code, new Map([...segments.filter((item) => item.state !== 'new').map((item) => [item.source, item.target] as const), ...fresh]), user); }
+    } catch (error) { state.wrong++; state.last = (error as Error).message; if (/limit|klucz/i.test(state.last)) throw new JobStop(state.last); }
+    await report(state.at + 1, data.ids.length);
+  }
+  return `${t('Przetłumaczone treści: {count}.', { count: data.ids.length - state.wrong })}${state.wrong ? ` ${t('Nieudane: {count}. Ostatni powód: {reason}', { count: state.wrong, reason: t(state.last) })}` : ''}`;
+});
+handleJob('access', async ({ state, until, report }) => ((await scanAccess(state, until, report)) ? t('Sprawdzone strony: {count}.', { count: state.pages }) : MORE));
 handleJob('edge', async ({ data }) => { const count = await clearEdge(Array.isArray(data.paths) ? data.paths : null); return t('Wysłane prośby: {count}.', { count }); });
 handleJob('update-trial', async ({ data, report }) => { const { error } = await tryUpdate(data.version, report); return error || t('Wynik jest na ekranie Aktualizacje.'); });

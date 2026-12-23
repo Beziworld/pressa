@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { wholeAddresses } from './domains.ts';
 import { decrypt, option, siteAddress } from './options.ts';
 import { addJob, JobStop } from './queue.ts';
 
@@ -44,7 +45,7 @@ const answer = async (address: string, init: RequestInit): Promise<any> => {
 /** Asks the network to forget pages, or everything when there is no list. Returns how many requests it took. */
 export async function clearEdge(paths: string[] | null): Promise<number> {
   const [kind, zone, token] = [option('edge'), option('edge_zone').trim(), decrypt(option('edge_token'))];
-  const urls = paths?.map((path) => siteAddress() + path) ?? null;
+  const urls = paths?.map((path) => wholeAddresses(siteAddress() + path)) ?? null;
   if (kind === 'cloudflare') {
     if (!/^[a-f0-9]{32}$/i.test(zone)) throw new JobStop('Podaj identyfikator strefy Cloudflare: 32 znaki z zakładki Overview.');
     const chunks = urls ? Array.from({ length: Math.ceil(urls.length / 30) }, (_, index) => ({ files: urls.slice(index * 30, index * 30 + 30) })) : [{ purge_everything: true }];

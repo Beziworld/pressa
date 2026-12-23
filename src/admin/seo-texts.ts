@@ -1,4 +1,5 @@
 import type { Check } from '@/core/seo/analysis';
+import { accessTexts } from './access-texts';
 import { t } from './t';
 
 /** What each result of the analysis means for the person who writes. */
@@ -20,6 +21,7 @@ const TEXTS: Record<string, () => string> = {
   'length-good': () => t('Tekst ma {words} słów. Wystarczy.'), 'length-short': () => t('Tekst ma {words} słów. Zalecamy co najmniej {wanted}.'),
   'inner-yes': () => t('Tekst prowadzi do innych stron witryny.'), 'inner-no': () => t('Dodaj odnośnik do innej treści w witrynie.'), 'outer-yes': () => t('Tekst odsyła do źródeł poza witryną.'), 'outer-no': () => t('Rozważ odnośnik do źródła poza witryną.'),
   'images-no': () => t('W tekście nie ma obrazów.'), 'h1-in-text': () => t('Nagłówek H1 jest zarezerwowany dla tytułu. W tekście zacznij od H2.'),
+  ...accessTexts(t),
   'reading-little': () => t('Za mało tekstu, aby ocenić czytelność.'),
   'sentences-good': () => t('Długość zdań jest w porządku: {share}% ma ponad 20 słów.'), 'sentences-long': () => t('{share}% zdań ma ponad 20 słów. Podziel część z nich.'),
   'paragraphs-good': () => t('Akapity mają dobrą długość.'), 'paragraphs-long': () => t('Za długie akapity: {count}. Podziel je na krótsze niż 150 słów.'),

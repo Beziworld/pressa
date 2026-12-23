@@ -6,6 +6,12 @@ Thank you for looking at Pressa. Faults, ideas, translations and code are all we
 
 Say what you did, what you expected and what happened. Add the version from the Updates screen, the database, and whether the site runs on a hosting account, on a server or in Docker. Security problems go through [SECURITY.md](SECURITY.md), never through a public issue.
 
+## Where to begin
+
+[How the code is built](docs/architecture.md) shows where things are and why. Issues with the label [good first issue](https://github.com/Beziworld/pressa/labels/good%20first%20issue) are small and described. Ask in the issue when something is unclear.
+
+You do not have to write code. Corrections of translations, trials on a hosting account and descriptions of what was hard to understand help just as much.
+
 ## Changing the code
 
 1. Open an issue before a larger change, so nobody works in vain.
@@ -13,6 +19,14 @@ Say what you did, what you expected and what happened. Add the version from the 
 3. Keep a pull request to one subject. Around 400 changed lines is a good limit.
 4. A fix comes with a test that fails without it.
 5. Run `npm run check`, `npm test` and `npm run build`.
+
+You need Node.js 24 or newer:
+
+```bash
+npm install
+npm run pressa install -- --driver sqlite
+npm run dev
+```
 
 The tests run on SQLite. For the other databases give a server:
 

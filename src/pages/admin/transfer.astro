@@ -14,6 +14,7 @@ import { exportContent, importContent, keepUpload, planImport, takeUpload, type 
 import { allTypes } from '@/core/types';
 import { can } from '@/core/users';
 import { formFiles } from '@/core/util';
+import { foreignTypes } from '@/core/wxr';
 
 const user = Astro.locals.user!;
 // Settings carry roles and plugins, so only somebody who may do everything can replace them.
@@ -72,6 +73,7 @@ const KIND = { added: [t('Dodane'), 'ok'], changed: [t('Zmienione'), 'future'], 
 const FATE = { new: [t('Nowa'), 'ok'], update: [t('Do aktualizacji'), 'future'], same: [t('Bez zmian'), ''], both: [t('Zmieniona też tutaj'), 'pending'], refused: [t('Pominięta'), 'bad'] } as const;
 const conflicts = items.filter((item) => item.fate === 'both').length;
 const picker: Field[] = [{ name: 'entries', label: t('Wybrane treści'), type: 'relationship' }];
+const foreign = await foreignTypes();
 const short = (value: string) => (value.length > 140 ? `${value.slice(0, 140)}…` : value);
 ---
 <Layout title={t('Przenoszenie')} notice={notice}>
@@ -102,6 +104,7 @@ const short = (value: string) => (value.length > 140 ? `${value.slice(0, 140)}�
         <Fields fields={picker} />
       </div><div class="form-foot"><button class="primary" name="_action" value="content-export">{t('Pobierz paczkę')}</button></div></form>
     <form method="post" enctype="multipart/form-data" class="panel"><h2>{t('Wczytaj treści')}</h2><p class="muted">{t('Najpierw pokażemy, co się zmieni. Treści zmienione w obu miejscach zostaną nietknięte, dopóki nie zdecydujesz inaczej.')}</p><input type="file" name="files" accept=".gz" required aria-label={t('Paczka z treściami')} /><div class="form-foot"><button name="_action" value="content-plan">{t('Pokaż zawartość')}</button></div></form>
+    <form method="post" action="/admin/api/wordpress" class="panel"><h2>{t('Przejście na WordPressa')}</h2><p class="muted">{t('Wszystkie treści, kategorie, menu, komentarze i obrazy w pliku WXR. Wczytasz go w WordPressie: Narzędzia, Import, WordPress. Zaznacz tam pobieranie załączników i nie wyłączaj tej witryny, dopóki się nie skończy.')}{foreign.length > 0 && ` ${t('Te typy treści pokaże dopiero wtyczka, która je tam zgłosi: {names}.', { names: foreign.join(', ') })}`}</p><div class="form-foot"><button>{t('Pobierz plik')}</button></div></form>
     <form method="post" action="/admin/api/plain" class="panel"><h2>{t('Strona jako zwykły HTML')}</h2><p class="muted">{t('Opublikowane treści jako pliki HTML z obrazami. Otworzysz je na każdym serwerze i z dysku, także bez Pressy. Treści z hasłem i dla wybranych osób w nich nie ma.')}</p><div class="form-foot"><button>{t('Pobierz HTML')}</button></div></form>
     <form method="post" class="panel"><h2>{t('Pobierz ustawienia')}</h2><p class="muted">{t('Ustawienia, menu, widgety, typy treści, role, przekierowania, wtyczki i wygląd jako pliki JSON, które można trzymać w git. Haseł i kluczy w nich nie ma.')}</p><div class="form-foot"><button class="primary" name="_action" value="config-export">{t('Pobierz pliki')}</button></div></form>
     <form method="post" enctype="multipart/form-data" class="panel"><h2>{t('Wczytaj ustawienia')}</h2><p class="muted">{t('Całe archiwum albo pojedyncze pliki JSON. Zanim cokolwiek zapiszemy, zobaczysz listę zmian.')}</p><input type="file" name="files[]" accept=".gz,.json" multiple required aria-label={t('Pliki ustawień')} /><div class="form-foot"><button name="_action" value="config-compare">{t('Pokaż zmiany')}</button></div></form>

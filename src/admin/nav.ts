@@ -2,7 +2,7 @@ import { approvalsFor, mayApprove } from '@/core/approvals';
 import { option } from '@/core/options';
 import { roles } from '@/core/roles';
 import { isGuarded, wantedScripts } from '@/core/scripts';
-import { t } from '@/core/i18n';
+import { isMultilingual, t } from '@/core/i18n';
 import { count } from '@/core/db';
 import { applyFilters } from '@/core/hooks';
 import { isActive, screens, type ScreenGroup } from '@/core/plugins';
@@ -44,7 +44,7 @@ export async function fullNavigation(user: User): Promise<NavGroup[]> {
       ...show('manage_themes', { label: t('Motywy'), url: '/admin/themes', icon: 'theme' }, { label: t('Dostosuj'), url: '/admin/customize', icon: 'sliders' }, { label: t('Części witryny'), url: '/admin/parts', icon: 'tree' }, { label: t('Czcionki'), url: '/admin/fonts', icon: 'heading' }), ...show('edit_menus', { label: t('Menu'), url: '/admin/menus', icon: 'menu' }),
       ...show('manage_themes', { label: t('Widgety'), url: '/admin/widgets', icon: 'widgets' }), ...types.filter((type) => type.name === PATTERN).map(typeItem), ...own('look'),
     ] },
-    { name: 'reach', label: t('Widoczność'), items: [...show('manage_seo', { label: 'SEO', url: '/admin/seo/overview', icon: 'seo' }, { label: t('Wyszukiwania'), url: '/admin/searches', icon: 'search' }), ...show('translate', { label: t('Tłumaczenia'), url: '/admin/translations', icon: 'languages' }), ...own('reach')] },
+    { name: 'reach', label: t('Widoczność'), items: [...show('manage_seo', { label: 'SEO', url: '/admin/seo/overview', icon: 'seo' }, { label: t('Dostępność'), url: '/admin/accessibility', icon: 'eye' }, { label: t('Wyszukiwania'), url: '/admin/searches', icon: 'search' }), ...show('translate', ...(isMultilingual() ? [{ label: t('Wersje językowe'), url: '/admin/multilingual', icon: 'languages' }] : []), { label: t('Tłumaczenia'), url: '/admin/translations', icon: 'languages' }), ...own('reach')] },
     { name: 'people', label: t('Ludzie'), open: false, items: [
       ...show('manage_users', { label: t('Użytkownicy'), url: '/admin/users', icon: 'users' }), ...show('manage_roles', { label: t('Role i uprawnienia'), url: '/admin/roles', icon: 'key' }), ...show('manage_users', { label: t('Pokaż panel'), url: '/admin/guest', icon: 'eye' }),
       ...show('view_activity', { label: t('Dziennik zdarzeń'), url: '/admin/activity', icon: 'activity' }), ...own('people'),

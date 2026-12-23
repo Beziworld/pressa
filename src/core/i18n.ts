@@ -7,7 +7,11 @@ import { cleanHtml, slugify } from './util.ts';
 export const LANGUAGES: Record<string, string> = {
   pl: 'Polski', en: 'English', de: 'Deutsch', fr: 'Français', es: 'Español', it: 'Italiano', pt: 'Português', nl: 'Nederlands', cs: 'Čeština', sk: 'Slovenčina', uk: 'Українська', lt: 'Lietuvių',
   lv: 'Latviešu', et: 'Eesti', sv: 'Svenska', da: 'Dansk', nb: 'Norsk', fi: 'Suomi', hu: 'Magyar', ro: 'Română', bg: 'Български', hr: 'Hrvatski', sl: 'Slovenščina', el: 'Ελληνικά', tr: 'Türkçe', ja: '日本語', ko: '한국어', zh: '中文',
+  ar: 'العربية', he: 'עברית', fa: 'فارسی', ur: 'اردو',
 };
+/** Languages written from right to left. */
+const BACKWARDS = new Set(['ar', 'he', 'fa', 'ur']);
+export const directionOf = (code: string): 'rtl' | 'ltr' => (BACKWARDS.has(code) ? 'rtl' : 'ltr');
 export const isLanguage = (code: unknown): code is string => typeof code === 'string' && Object.hasOwn(LANGUAGES, code);
 /** Language in which texts are written in the code; it needs no catalogue. */
 export const SOURCE = 'pl';
@@ -56,7 +60,11 @@ const fill = (text: string, values?: Record<string, string | number>): string =>
 const more = globalThis as unknown as { __pressaMoreTexts?: (text: string, code: string) => string | undefined };
 /** Another source of texts, asked last: files of plugins installed in the panel. */
 export const alsoFrom = (source: (text: string, code: string) => string | undefined): void => { more.__pressaMoreTexts = source; };
-const find = (text: string, code: string): string => ownStrings(code)[text] ?? catalogue(code)[text] ?? (code === SOURCE ? undefined : more.__pressaMoreTexts?.(text, code)) ?? text;
+const known = (text: string, code: string): string | undefined => ownStrings(code)[text] ?? catalogue(code)[text] ?? (code === SOURCE ? undefined : more.__pressaMoreTexts?.(text, code));
+/** Language whose texts and entries stand in for those a language lacks; empty when nothing should. */
+export const fallbackLanguage = (code: string): string => { const other = option('language_fallback'); return isLanguage(other) && other !== code && siteLanguages().includes(other) ? other : ''; };
+/** A text of the interface nobody has translated is better in English than in the language of the code. */
+const find = (text: string, code: string): string => known(text, code) ?? (code === SOURCE || PANEL.includes(code) || option('language') === code ? undefined : fallbackLanguage(code) && fallbackLanguage(code) !== SOURCE ? known(text, fallbackLanguage(code)) : fallbackLanguage(code) ? undefined : catalogue('en')[text]) ?? text;
 /** Translates a text of the interface. The text itself is the key: `t('Strona {page} z {pages}', { page, pages })`. */
 export const t = (text: string, values?: Record<string, string | number>, code = language()): string => fill(find(text, code), values);
 /** A map of fixed names whose values come translated into the language of the moment. */

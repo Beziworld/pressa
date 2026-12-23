@@ -1,4 +1,5 @@
 import { analyse, DESCRIPTION, gradeOf, TITLE_WIDTH, titleWidth, type Check, type Grade, type Result } from '@/core/seo/analysis';
+import { checkAccess } from '@/core/seo/access';
 import { at } from './base';
 import { describeCheck } from './seo-texts';
 import { t } from './t';
@@ -82,6 +83,7 @@ export function startSeo(panel: HTMLElement, desk: HTMLFormElement, tools: { toa
     $('.checks-seo').replaceChildren(...sorted(result.seo));
     $('.checks-reading').replaceChildren(...sorted(result.reading));
     $('.checks-related').replaceChildren(...result.related.map((item) => el('details', {}, el('summary', {}, item.phrase, el('span', { className: `score ${gradeOf(item.score)}`, textContent: LABEL[gradeOf(item.score)]() })), el('ul', { className: 'checks' }, ...sorted(item.checks)))));
+    $('.checks-access').replaceChildren(...sorted(checkAccess(visible())));
     badge('[data-score=seo]', input('seo_focus').value.trim() ? result.seoScore : 0);
     badge('[data-score=reading]', result.readingScore);
     $('.seo-used').replaceChildren(...used.map((item) => el('li', {}, el('a', { href: at(`/admin/content/${item.type}/${item.id}`), target: '_blank', textContent: item.title }))));

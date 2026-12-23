@@ -37,7 +37,7 @@ for (const path of globSync('{src,themes,plugins}/**/*.{ts,astro}').concat('sche
   if (file.endsWith('.test.ts')) continue;
   const code = await sourceOf(file);
   const tree = ts.createSourceFile(`${file}.tsx`, code, ts.ScriptTarget.Latest, true, file.endsWith('.astro') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-  const area: Area = /^src\/admin\/.*\.ts$/.test(file) && /from '\.\.?\/t'/.test(code) ? 'client' : PUBLIC.test(file) ? 'site' : 'panel';
+  const area: Area = file === 'src/admin/access-texts.ts' || (/^src\/admin\/.*\.ts$/.test(file) && /from '\.\.?\/t'/.test(code)) ? 'client' : PUBLIC.test(file) ? 'site' : 'panel';
   const add = (node: ts.Node, target: Area): void => {
     if (ts.isStringLiteralLike(node)) { if (isText(node.text)) found[target].add(node.text); }
     else if (ts.isConditionalExpression(node)) { add(node.whenTrue, target); add(node.whenFalse, target); }

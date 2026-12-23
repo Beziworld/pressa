@@ -1,4 +1,4 @@
-import { homePath, language, t } from './i18n.ts';
+import { homePath, directionOf, language, t } from './i18n.ts';
 import { escapeHtml } from './util.ts';
 
 export const ERRORS: Record<number, { title: string; text: string }> = {
@@ -27,7 +27,7 @@ export function errorResponse(status: number, { request, title, text, home = hom
   if (request && !request.headers.get('accept')?.includes('text/html')) return new Response(`${heading}. ${message}`, { status, headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' } });
   const retry = status >= 500 ? `<a class="main" href="">${t('Odśwież stronę')}</a>` : '';
   return new Response(`<!doctype html>
-<html lang="${language()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(heading)}</title>
+<html lang="${language()}" dir="${directionOf(language())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(heading)}</title>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0f131d);--text:light-dark(#141a2b,#eaedf5);--muted:light-dark(#566079,#a1abc1);--line:light-dark(#c3cad6,#414a5f);--accent:light-dark(#2145d6,#93a9ff);--on:light-dark(#fff,#0f131d)}
 *{box-sizing:border-box}body{display:grid;place-items:center;min-height:100vh;margin:0;padding:32px 24px;background:var(--bg);color:var(--text);font:400 18px/1.55 'Schibsted Grotesk Variable',system-ui,sans-serif}

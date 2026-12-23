@@ -1,0 +1,18 @@
+name: Idea
+description: Something Pressa could do
+labels: [idea]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: Say what you need it for, and how you manage without it now. Polish, English and German are fine.
+    validations: { required: true }
+  - type: textarea
+    id: way
+    attributes: { label: How could it work? }
+  - type: dropdown
+    id: who
+    attributes:
+      label: Who are you?
+      options: [I run a site, I write on a site, I build sites for others, I write plugins or themes]

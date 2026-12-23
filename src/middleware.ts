@@ -22,6 +22,7 @@ import { siteUrl } from '@/core/render';
 import { noteVisit } from '@/core/rest';
 import { rebaseHtml, requestBase } from '@/core/base';
 import { countHit, keepPage, keptPage, madeAgain, mayMake, pagePlace, startPage } from '@/core/page-cache';
+import { domainOf, hasDomains, inward, languageOfHost, outward, outwardHtml, ownMap, wholeAddresses } from '@/core/domains';
 import { EDGE_HEADER, hasEdge } from '@/core/edge';
 import { notingReads } from '@/core/reads';
 import { pack } from '@/core/pack';
@@ -70,9 +71,10 @@ async function rebase(request: Request, response: Response): Promise<Response> {
 }
 
 const handle: MiddlewareHandler = async (context, next) => {
-  const { request, url, locals, cookies } = context;
+  const { request, locals, cookies } = context;
+  let { url } = context;
   if (url.pathname.startsWith('/_')) return next();
-  const path = url.pathname.replace(/\/+$/, '') || '/';
+  let path = url.pathname.replace(/\/+$/, '') || '/';
   locals.user = null;
   const forwarded = process.env.TRUST_PROXY === '1' ? request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() : undefined;
   locals.address = forwarded || context.clientAddress;
@@ -85,6 +87,15 @@ const handle: MiddlewareHandler = async (context, next) => {
   await prepare();
   if (!SIGNED.includes(path)) noteVisit();
   if (foreign && !isForeignRoute(path)) return refused();
+  // On the domain of a language its prefix is understood by itself.
+  const here = languageOfHost(request.headers.get('host'));
+  if (here) {
+    if (path === '/admin' || path.startsWith('/admin/')) return context.redirect(siteUrl(path), 302);
+    url = new URL(url);
+    url.pathname = inward(url.pathname, here);
+    path = url.pathname.replace(/\/+$/, '') || '/';
+  }
+  const go: MiddlewareNext = (to) => next(to ?? (here ? `${url.pathname}${url.search}` : undefined));
   const admin = path === '/admin' || path.startsWith('/admin/');
   if (admin && !mayEnter(locals.address)) return errorResponse(403, { title: 'Panel jest zamknięty dla tego adresu', text: 'Właściciel witryny ograniczył dostęp do panelu do wybranych adresów IP.' });
   if (path === '/admin/install') return context.redirect('/admin', 302);
@@ -95,12 +106,15 @@ const handle: MiddlewareHandler = async (context, next) => {
   }
 
   const place = splitPath(url.pathname);
+  // The old address of a page leads to the domain of its language; people who work on the site stay where they are signed in.
+  const domain = !here && !admin && !locals.user && request.method === 'GET' && !['preview', 'shared', 'customize', 'look'].some((name) => url.searchParams.has(name)) ? domainOf(place.language) : '';
+  if (domain) return new Response(null, { status: 301, headers: { Location: `${domain}${place.path}${url.search}` } });
   const code = !admin ? place.language : isLanguage(locals.user?.language) ? locals.user.language : SOURCE;
   // Only somebody who manages plugins can switch them off for themselves; the cookie alone means nothing.
   const off = can(locals.user, 'manage_plugins') ? (cookies.get('pressa_without')?.value ?? '').split('.').filter((slug) => /^[\w-]{1,60}$/.test(slug)).slice(0, 50) : [];
   const profile = cookies.get(DEV_COOKIE)?.value === '1' && can(locals.user, 'manage_plugins') ? newProfile() : null;
   return profiled(profile, () => withoutPlugins(off, () => duringVisit({ request, url, user: locals.user, address: locals.address }, () => withLanguage(code, !admin, async () => {
-    const page = await complete(await serve(context, next, path, admin, place.path), admin);
+    const page = await settle(await complete(await serve(context, go, url, path, admin, place.path), admin), admin, here, path);
     const response = profile && page.headers.get('content-type')?.startsWith('text/html') ? await addBar(page, profile) : page;
     if (!admin && !SIGNED.includes(path)) void doAction('page.served', { request, url, user: locals.user, address: locals.address, status: response.status, type: response.headers.get('content-type') ?? '' }).catch((error) => console.error('[served]', error));
     return response;
@@ -138,8 +152,19 @@ async function complete(response: Response, admin: boolean): Promise<Response> {
   return new Response(admin ? await response.text() : freshAddresses(await response.text()), response);
 }
 
-async function serve(context: APIContext, next: MiddlewareNext, path: string, admin: boolean, inner: string): Promise<Response> {
-  const { url, locals } = context;
+/** Addresses of languages with domains of their own, in the form for the domain this page is read from. */
+async function settle(response: Response, admin: boolean, here: string, path: string): Promise<Response> {
+  if (admin || !hasDomains()) return response;
+  const location = response.headers.get('location');
+  if (location) response.headers.set('Location', location.startsWith('/') ? outward(location, here) : wholeAddresses(location));
+  const type = response.headers.get('content-type') ?? '';
+  if (!response.body || !/^(text\/(html|plain|markdown)|application\/([\w.+-]*xml))/.test(type) || path.startsWith('/uploads/')) return response;
+  const body = await response.text();
+  const own = here ? domainOf(here) : '';
+  return new Response(/^\/sitemap(-\d+)?\.xml$/.test(path) ? ownMap(body, here) : type.startsWith('text/html') ? outwardHtml(body, here) : path === '/robots.txt' && own ? body.replaceAll(siteUrl(), own) : wholeAddresses(body), response);
+}
+async function serve(context: APIContext, next: MiddlewareNext, url: URL, path: string, admin: boolean, inner: string): Promise<Response> {
+  const { locals } = context;
   if (admin && !OPEN.includes(path) && !locals.user) return context.redirect(`/admin/login?next=${encodeURIComponent(url.pathname + url.search)}`, 302);
   // Until a required second step is set up, the account can only open the screen that sets it up.
   if (locals.user && isRequired(locals.user) && path !== '/admin/security' && path !== '/admin/login') {
@@ -195,7 +220,7 @@ async function serve(context: APIContext, next: MiddlewareNext, path: string, ad
   const response = kept?.response ?? (key ? await make() : await (feed ? next('/feed') : next()));
   if (!kept && response.headers.get('content-type')?.startsWith('text/html')) response.headers.set('X-Pressa-Cache', key ? 'miss' : `pass, ${reason}`);
   const seen = response.status === 200 && response.headers.get('content-type')?.startsWith('text/html');
-  if (key && seen && !own_) { measure(url.pathname, 'server', performance.now() - started); countHit(context.request.headers.get('host') ?? '', url.pathname); }
+  if (key && seen && !own_) { measure(url.pathname, 'server', performance.now() - started); countHit(context.request.headers.get('host') ?? '', context.url.pathname); }
   if (hasEdge() && !response.headers.has('Cache-Control') && seen) response.headers.set('Cache-Control', key && response.headers.has('X-Pressa-Made') ? EDGE_HEADER : 'private, no-store');
   return secure(response, false);
 }
