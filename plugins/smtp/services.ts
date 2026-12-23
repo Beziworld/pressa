@@ -13,24 +13,24 @@ const written = ({ from }: Letter): string => (from.name ? `"${from.name.replace
 export const APIS: Record<string, Api> = {
   brevo: { label: 'Brevo', call: ({ from, message }, { key }) => ({
     url: 'https://api.brevo.com/v3/smtp/email', headers: { 'api-key': key },
-    body: { sender: from, to: [{ email: message.to }], ...(message.replyTo ? { replyTo: { email: message.replyTo } } : {}), subject: message.subject, htmlContent: message.html, textContent: message.text },
+    body: { sender: from, to: [{ email: message.to }], ...(message.replyTo ? { replyTo: { email: message.replyTo } } : {}), subject: message.subject, htmlContent: message.html, textContent: message.text, ...(message.headers ? { headers: message.headers } : {}) },
   }) },
   mailgun: { label: 'Mailgun', call: (letter, { key, domain, region }) => ({
     url: `https://${region === 'eu' ? 'api.eu' : 'api'}.mailgun.net/v3/${encodeURIComponent(domain || letter.from.email.split('@')[1])}/messages`,
     headers: { Authorization: `Basic ${Buffer.from(`api:${key}`).toString('base64')}` },
-    body: new URLSearchParams({ from: written(letter), to: letter.message.to, subject: letter.message.subject, html: letter.message.html, text: letter.message.text ?? '', ...(letter.message.replyTo ? { 'h:Reply-To': letter.message.replyTo } : {}) }),
+    body: new URLSearchParams({ from: written(letter), to: letter.message.to, subject: letter.message.subject, html: letter.message.html, text: letter.message.text ?? '', ...(letter.message.replyTo ? { 'h:Reply-To': letter.message.replyTo } : {}), ...Object.fromEntries(Object.entries(letter.message.headers ?? {}).map(([name, value]) => [`h:${name}`, value])) }),
   }) },
   postmark: { label: 'Postmark', call: (letter, { key }) => ({
     url: 'https://api.postmarkapp.com/email', headers: { 'X-Postmark-Server-Token': key },
-    body: { From: written(letter), To: letter.message.to, ReplyTo: letter.message.replyTo, Subject: letter.message.subject, HtmlBody: letter.message.html, TextBody: letter.message.text, MessageStream: 'outbound' },
+    body: { From: written(letter), To: letter.message.to, ReplyTo: letter.message.replyTo, Subject: letter.message.subject, HtmlBody: letter.message.html, TextBody: letter.message.text, MessageStream: 'outbound', ...(letter.message.headers ? { Headers: Object.entries(letter.message.headers).map(([Name, Value]) => ({ Name, Value })) } : {}) },
   }) },
   resend: { label: 'Resend', call: (letter, { key }) => ({
     url: 'https://api.resend.com/emails', headers: { Authorization: `Bearer ${key}` },
-    body: { from: written(letter), to: [letter.message.to], reply_to: letter.message.replyTo, subject: letter.message.subject, html: letter.message.html, text: letter.message.text },
+    body: { from: written(letter), to: [letter.message.to], reply_to: letter.message.replyTo, subject: letter.message.subject, html: letter.message.html, text: letter.message.text, ...(letter.message.headers ? { headers: letter.message.headers } : {}) },
   }) },
   sendgrid: { label: 'SendGrid', call: ({ from, message }, { key, region }) => ({
     url: `https://${region === 'eu' ? 'api.eu' : 'api'}.sendgrid.com/v3/mail/send`, headers: { Authorization: `Bearer ${key}` },
-    body: { personalizations: [{ to: [{ email: message.to }] }], from, ...(message.replyTo ? { reply_to: { email: message.replyTo } } : {}), subject: message.subject, content: [{ type: 'text/plain', value: message.text || ' ' }, { type: 'text/html', value: message.html }] },
+    body: { personalizations: [{ to: [{ email: message.to }] }], from, ...(message.headers ? { headers: message.headers } : {}), ...(message.replyTo ? { reply_to: { email: message.replyTo } } : {}), subject: message.subject, content: [{ type: 'text/plain', value: message.text || ' ' }, { type: 'text/html', value: message.html }] },
   }) },
 };
 export const PRESETS: Record<string, Preset> = {

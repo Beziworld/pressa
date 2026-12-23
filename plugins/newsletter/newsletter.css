@@ -1,0 +1,12 @@
+.nl-form { display: grid; gap: 16px; margin: 0 0 28px; font-family: var(--sans, inherit); font-size: 16px; }
+.nl-form > * { margin: 0; }
+.nl-form label { display: grid; gap: 6px; font-weight: 600; }
+.nl-form input:not([type=checkbox]) { max-width: 100%; }
+.nl-line { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.nl-line label { flex: 1 1 200px; }
+.nl-form fieldset { display: grid; gap: 10px; padding: 18px; border: 1px solid var(--line, #ccc); border-radius: var(--radius, 6px); }
+.nl-form legend { padding: 0 8px; font-weight: 700; }
+.nl-form .nl-tick { display: flex; gap: 10px; align-items: start; font-weight: 400; }
+.nl-tick input { flex: none; width: 18px; height: 18px; margin: 4px 0 0; accent-color: var(--accent, currentcolor); }
+.nl-message { padding: 14px 18px; border-radius: var(--radius, 6px); background: #fde9e7; color: #a01f18; font-weight: 600; }
+.nl-message.is-ok { background: #dff4e9; color: #0b5539; }

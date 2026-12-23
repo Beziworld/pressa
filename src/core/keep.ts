@@ -7,7 +7,7 @@ export type Tables = Record<string, Row[]>;
 const BORN_LIVE = ['users', 'two_factor', 'passkeys', 'comments', 'plugin_records', 'activity', 'vitals', 'searches', 'not_found', 'mail_log', 'spam_words', 'spam_marks', 'spam_log'];
 /** The part of a shop that describes goods, which people prepare on a test copy. */
 const GOODS = ['shop_items', 'shop_prices', 'shop_features', 'shop_group_prices', 'shop_price_changes'];
-export const isKept = (table: string): boolean => BORN_LIVE.includes(table) || (table.startsWith('shop_') && !GOODS.includes(table)) || (table.startsWith('bk_') && table !== 'bk_dates') || table.startsWith('mb_');
+export const isKept = (table: string): boolean => BORN_LIVE.includes(table) || (table.startsWith('shop_') && !GOODS.includes(table)) || (table.startsWith('bk_') && table !== 'bk_dates') || table.startsWith('mb_') || table.startsWith('nl_');
 /** Settings with keys, numbering and states of the live shop, and the address of the site. */
 const keepsOption = (name: string): boolean => /^(plugin_shop|shop_)/.test(name) || ['site_url', 'environment', 'cloned_at'].includes(name);
 
