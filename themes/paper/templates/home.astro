@@ -1,0 +1,32 @@
+---
+import { language, option, own, Pagination, permalink, queryPosts, t, termLink, terms, titleHtml, type TemplateProps } from '@/theme';
+import Base from '../../one/parts/Base.astro';
+import Entry from '../../one/parts/Entry.astro';
+type Props = TemplateProps;
+const { query, context, options } = Astro.props;
+const { posts } = query.result;
+const first = query.page === 1;
+const [lead, ...others] = first ? posts : [];
+const [left, right] = [others.slice(0, 2), others.slice(2, 4)];
+const rest = first ? others.slice(4) : posts;
+const today = new Intl.DateTimeFormat(language(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: option('timezone') }).format(new Date());
+const desks = first && options.sections_count
+  ? (await Promise.all((await terms('category')).filter((term) => !term.parent_id && (term.posts ?? 0) > 0).slice(0, options.sections_count).map(async (term) => ({ term, items: await Promise.all((await queryPosts({ term: term.id, perPage: 5 })).posts.map(async (post) => ({ url: await permalink(post), title: await titleHtml(post) }))) })))).filter((desk) => desk.items.length)
+  : [];
+---
+{/* The name in the masthead is the main heading of the first page. */}
+<Base context={context} options={{ ...options, intro_title: '' }}>
+  {first && options.dateline && <div class="wrap"><p class="dateline"><span>{today}</span><span>{options.intro_title || own(option('tagline'))}</span></p></div>}
+  {!first && <header class="wrap list-head"><h1>{query.root ? t('Wszystkie wpisy') : query.title}</h1></header>}
+  {lead && (
+    <section class="wrap sheet" aria-label={t('Najnowsze')}>
+      {left.length > 0 && <div class="column">{left.map((post) => <Entry post={post} look="line" heading="h2" />)}</div>}
+      <div class="middle"><Entry post={lead} look="lead" author={options.show_author} heading="h2" /></div>
+      {right.length > 0 && <div class="column">{right.map((post) => <Entry post={post} look="line" heading="h2" />)}</div>}
+    </section>
+  )}
+  {desks.length > 0 && <div class="wrap"><div class="desks">{desks.map(({ term, items }) => <section class="desk"><h2><a href={termLink(term)}>{term.name}</a></h2><ul>{items.map((item) => <li><a href={item.url} set:html={item.title} /></li>)}</ul></section>)}</div></div>}
+  {rest.length > 0 && <section class="wrap block"><div class="cards">{rest.map((post) => <Entry post={post} />)}</div></section>}
+  {!posts.length && <p class="wrap nothing">{t('Nie ma tu jeszcze żadnych wpisów.')}</p>}
+  <div class="wrap"><Pagination query={query} /></div>
+</Base>

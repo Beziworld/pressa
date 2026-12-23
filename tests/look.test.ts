@@ -8,7 +8,7 @@ import { phoneLook, readPhoneLook } from '../src/core/look-phone.ts';
 import { lookHtml, lookSections, lookVariables, weakColors } from '../src/core/look.ts';
 import { count } from '../src/core/db.ts';
 import { option, setOption } from '../src/core/options.ts';
-import { activeTheme, lookVersions, optionFields, restoreLook, saveLook, switchTheme, themeOptions } from '../src/core/themes.ts';
+import { activeTheme, themes, lookVersions, optionFields, restoreLook, saveLook, switchTheme, themeOptions } from '../src/core/themes.ts';
 import { freshSite } from './setup.ts';
 
 beforeEach(async () => { await freshSite(); for (const name of ['theme_one', 'theme_studio']) await setOption(name, {}); for (const name of ['theme_versions_one', 'theme_versions_studio', 'fonts']) await setOption(name, []); await setOption('menu_locations', {}); await setOption('theme', 'one'); });
@@ -21,7 +21,8 @@ it('counts contrast as WCAG does and finds a shade that can be read', () => {
   expect([readable('#ffd43d'), readable('#2145d6'), fixed('#000000', '#ffffff')]).toEqual(['#141a2b', '#ffffff', '#000000']);
 });
 it('gives every theme the same settings, readable from the start in both modes', async () => {
-  for (const slug of ['one', 'studio']) {
+  expect(themes().length).toBeGreaterThanOrEqual(8);
+  for (const slug of themes().map((item) => item.slug)) {
     const theme = activeTheme(slug);
     const values = withDefaults(optionFields(theme), {});
     expect([slug, weakColors(optionFields(theme), values)]).toEqual([slug, []]);

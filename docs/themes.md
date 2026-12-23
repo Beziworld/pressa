@@ -79,7 +79,7 @@ A child names its `parent` and contains only what differs:
 - its `style.css` is loaded after the one of the parent,
 - an option with the same name replaces the one of the parent, and new ones are added.
 
-`themes/studio` is a complete example.
+`themes/studio` is a complete example. `themes/market`, `table`, `class`, `paper`, `practice` and `stage` are children of One as well: each has a palette, typefaces, a style sheet and a `home` template, and takes the rest from the parent.
 
 ## Templates
 

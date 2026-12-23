@@ -1,0 +1,25 @@
+---
+import { Image, option, own, Pagination, t, type TemplateProps } from '@/theme';
+import Base from '../../one/parts/Base.astro';
+import Entry from '../../one/parts/Entry.astro';
+import Facts from '../../one/parts/Facts.astro';
+type Props = TemplateProps;
+const { query, context, options } = Astro.props;
+const { posts } = query.result;
+const first = query.page === 1;
+const lead = options.intro_text || own(option('tagline'));
+/** Until the owner picks a picture, the one of the newest post stands in for it. */
+const image = options.intro_image || posts.find((post) => post.featured_id)?.featured_id;
+---
+<Base context={context} options={{ ...options, intro_title: 'own' }}>
+  {first ? (
+    <section class="welcome" data-look="intro_title">
+      {image && <Image id={image} sizes="100vw" eager alt="" />}
+      <div class="wrap"><h1>{options.intro_title || own(option('site_title'))}</h1>{lead && <p>{lead}</p>}{options.intro_link?.url && <a class="button" href={options.intro_link.url} target={options.intro_link.target || undefined}>{options.intro_link.label || t('Zarezerwuj stolik')}</a>}</div>
+    </section>
+  ) : <header class="wrap list-head"><h1>{query.root ? t('Wszystkie wpisy') : query.title}</h1></header>}
+  {first && <Facts options={options} class="wrap" />}
+  {posts.length > 0 && <section class="wrap block">{first && options.news_title && <div class="block-head"><h2>{options.news_title}</h2></div>}<div class="cards">{posts.map((post) => <Entry post={post} />)}</div></section>}
+  {!posts.length && <p class="wrap nothing">{t('Nie ma tu jeszcze żadnych wpisów.')}</p>}
+  <div class="wrap"><Pagination query={query} /></div>
+</Base>
