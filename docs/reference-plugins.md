@@ -108,7 +108,7 @@ What such a plugin may ask for in `needs`:
 | `removeFilter` | `<K extends keyof Filters & string>(name: K, run?: (...args: Filters[K]) => unknown) => void` |  |
 | `doAction` | `typeof doAction` | Announces an own event, named `plugin:event`, to other plugins. |
 | `applyFilters` | `typeof applyFilters` |  |
-| `addRoute` | `(path: string, run: (context: RequestContext) => Response \| Promise<Response>, options?: { foreign?: boolean; }) => void` | Handles `/pressa/<plugin>/<path>` on the public site. |
+| `addRoute` | `(path: string, run: (context: RequestContext) => Response \| Promise<Response>, options?: { foreign?: boolean; }) => void` | Handles `/pressa/<plugin>/<path>` on the public site. A path such as `play/*` takes one more part of any content. |
 | `addType` | `(type: ContentType) => void` |  |
 | `addTaxonomy` | `(item: Taxonomy) => void` |  |
 | `addPostFields` | `(title: string, fields: Field[], where?: { types?: string[]; template?: string; }) => void` | Extra fields in the entry editor, stored as custom fields. |

@@ -83,7 +83,7 @@ export interface PluginApi {
   /** Announces an own event, named `plugin:event`, to other plugins. */
   doAction: typeof doAction;
   applyFilters: typeof applyFilters;
-  /** Handles `/pressa/<plugin>/<path>` on the public site. */
+  /** Handles `/pressa/<plugin>/<path>` on the public site. A path such as `play/*` takes one more part of any content. */
   addRoute: (path: string, run: (context: RequestContext) => Response | Promise<Response>, options?: { /** Other servers may send data here, such as reports of a payment operator. The route has to check their signature itself, and it never learns who is signed in. */ foreign?: boolean }) => void;
   addType: (type: ContentType) => void;
   addTaxonomy: (item: Taxonomy) => void;
@@ -146,7 +146,8 @@ export const screens = (): (Screen & { plugin: string })[] => [...registry().scr
 export const postActions = (): [string, PostAction][] => [...registry().postActions].filter(([key]) => !isMuted(key.split('/')[0]));
 /** Whether a plugin takes data from other servers at an address. */
 export const isForeignRoute = (path: string): boolean => path.startsWith('/pressa/') && registry().foreign.has(path.slice(8));
-export const pluginRoute = (key: string) => (isMuted(key.split('/')[0]) ? undefined : registry().routes.get(key));
+/** The route of an address; one registered as `play/*` answers everything below `play/`. */
+export const pluginRoute = (key: string) => (isMuted(key.split('/')[0]) ? undefined : registry().routes.get(key) ?? registry().routes.get(`${key.slice(0, key.lastIndexOf('/'))}/*`));
 export const postBoxes = (type: string, template = '') => [...(type === PART ? [{ title: 'Miejsce na stronie', fields: partFields(), where: { types: [PART] }, owner: 'core' }] : []), ...registry().boxes].filter(({ where, owner }) => !isMuted(owner) && (!where.types || where.types.includes(type)) && (!where.template || where.template === template));
 
 export function apiFor(slug: string): PluginApi {
