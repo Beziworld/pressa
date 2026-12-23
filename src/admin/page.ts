@@ -1,8 +1,10 @@
 import { adviceFor, faultOf, type Advice } from './advice';
 import type { APIContext } from 'astro';
+import { patiently } from './patient';
 import { record } from '@/core/activity';
 import { errorResponse } from '@/core/error-page';
 import { t } from '@/core/i18n';
+import { handedForm } from '@/core/upload-parts';
 import { parseForm } from '@/core/util';
 import { siteUrl } from '@/core/render';
 import { riskyActions, SURE, SURE_LIFE, sureAddress, sureFor, sureMark } from '@/core/sure';
@@ -35,7 +37,10 @@ export const leaveNotice = (page: Page, notice: Notice): void =>
  */
 export async function handle(page: Page, actions: Record<string, (values: Values, form: FormData) => Outcome | Promise<Outcome>>): Promise<{ response?: Response; notice?: Notice; values?: Values }> {
   if (page.request.method !== 'POST') return {};
-  const form = await page.request.formData();
+  const sent = await page.request.formData();
+  let handed: Awaited<ReturnType<typeof handedForm>>;
+  try { handed = page.locals.user ? await handedForm(sent, page.locals.user.id) : { form: sent, done: () => undefined }; } catch (error) { return { notice: { ok: false, text: t((error as Error).message) }, values: parseForm(sent) }; }
+  const { form } = handed;
   const action = String(form.get('_action') ?? 'save');
   const values = parseForm(form);
   if (!Object.hasOwn(actions, action)) return { notice: { ok: false, text: t('Nieznana operacja.') }, values };
@@ -43,19 +48,31 @@ export async function handle(page: Page, actions: Record<string, (values: Values
     leaveNotice(page, { ok: false, text: t('Podaj hasło, a potem powtórz operację.') });
     return { response: page.redirect(sureAddress(page.url.pathname + page.url.search), 303) };
   }
-  try {
-    const outcome = (await actions[action](values, form)) || {};
-    if (page.locals.user && outcome.text && outcome.ok !== false) await record(page.locals.user, outcome.text, page.url.pathname, page.locals.address);
-    if (outcome.text) leaveNotice(page, { ok: outcome.ok ?? true, text: t(outcome.text), undo: outcome.undo });
-    return { response: page.redirect(outcome.to ?? page.url.pathname + page.url.search, 303) };
-  } catch (error) {
-    if (!(error instanceof Error) || 'code' in error) console.error('[admin]', error);
-    const message = (error as Error).message || 'Coś poszło nie tak.';
-    const fault = typeof (error as { code?: unknown }).code === 'string' ? faultOf((error as { code: string }).code) : null;
-    // The words of a database or a disk help nobody in the panel; they stay in the log of the server.
-    if (fault || (error && typeof error === 'object' && 'code' in error)) return { notice: { ok: false, text: fault?.text ?? t('Coś poszło nie tak.'), advice: fault ?? adviceFor('Coś poszło nie tak.') }, values };
-    return { notice: { ok: false, text: t(message), advice: adviceFor(message) }, values };
-  }
+  // The answer may leave before the work is over, so nothing here touches the request until the result is known.
+  type Done = { ok: true; outcome: Exclude<Outcome, void> } | { ok: false; notice: Notice };
+  const work = async (): Promise<Done> => {
+    try {
+      const outcome = (await actions[action](values, form)) || {};
+      if (page.locals.user && outcome.text && outcome.ok !== false) await record(page.locals.user, outcome.text, page.url.pathname, page.locals.address);
+      return { ok: true, outcome };
+    } catch (error) {
+      if (!(error instanceof Error) || 'code' in error) console.error('[admin]', error);
+      const message = (error as Error).message || 'Coś poszło nie tak.';
+      const fault = typeof (error as { code?: unknown }).code === 'string' ? faultOf((error as { code: string }).code) : null;
+      // The words of a database or a disk help nobody in the panel; they stay in the log of the server.
+      if (fault || (error && typeof error === 'object' && 'code' in error)) return { ok: false, notice: { ok: false, text: fault?.text ?? t('Coś poszło nie tak.'), advice: fault ?? adviceFor('Coś poszło nie tak.') } };
+      return { ok: false, notice: { ok: false, text: t(message), advice: adviceFor(message) } };
+    } finally { handed.done(); }
+  };
+  const here = page.url.pathname + page.url.search;
+  const said = ({ text, ok = true, undo }: Exclude<Outcome, void>): Notice | undefined => (text ? { ok, text: t(text), undo } : undefined);
+  const first = await patiently(work, (done) => (done.ok ? { to: done.outcome.to ?? here, notice: said(done.outcome) } : { to: here, notice: { ok: false, text: done.notice.text } }));
+  if ('address' in first) return { response: page.redirect(first.address, 303) };
+  const { result } = first;
+  if (!result.ok) return { notice: result.notice, values };
+  const notice = said(result.outcome);
+  if (notice) leaveNotice(page, notice);
+  return { response: page.redirect(result.outcome.to ?? here, 303) };
 }
 
 export function requireCap(user: App.Locals['user'], ...capabilities: Capability[]): void {

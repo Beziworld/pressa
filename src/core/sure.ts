@@ -21,6 +21,7 @@ const RISKY: [path: RegExp, actions: string[]][] = [
   // Whoever holds the code can update this site and change its settings.
   [/^\/admin\/hub$/, ['make']],
   [/^\/admin\/scripts$/, ['allow']],
+  [/^\/admin\/shield$/, ['save']],
   // Where copies and messages go, and how many guesses of a password are allowed.
   [/^\/admin\/plugins\/(backup|limit-login|smtp)$/, ['save']],
   [/^\/admin\/themes$/, ['activate']],

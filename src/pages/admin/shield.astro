@@ -1,0 +1,62 @@
+---
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { wrongAddresses } from '@/core/door';
+import { language, t } from '@/core/i18n';
+import { option, setOption } from '@/core/options';
+import { isActive } from '@/core/plugins';
+import { formatDate } from '@/core/posts';
+import { lift, listBlocks, reasonOf, RULES, setMode, shieldCost, wide, type Block, type Mode } from '@/core/shield';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, 'manage_options')) return denied();
+const own = wide(Astro.locals.address);
+const { response, notice, values } = await handle(Astro, {
+  save: async (input) => {
+    const [banned, trusted] = [String(input.shield_banned ?? '').trim(), String(input.shield_trusted ?? '').trim()];
+    const wrong = [...wrongAddresses(banned), ...wrongAddresses(trusted)];
+    if (wrong.length) throw new Error(t('To nie są adresy IP: {list}.', { list: wrong.slice(0, 5).join(', ') }));
+    const { isListed } = await import('@/core/door');
+    if (banned && isListed(Astro.locals.address, banned) && !(trusted && isListed(Astro.locals.address, trusted))) throw new Error('Na liście blokowanych jest Twój własny adres.');
+    for (const rule of ['probe', 'flood'] as const) { const mode = String(input[`shield_${rule}`]); if (['off', 'trial', 'block'].includes(mode) && mode !== option(`shield_${rule}`)) await setMode(rule, mode as Mode); }
+    await setOption('shield_limit', Math.min(100_000, Math.max(30, Number(input.shield_limit) || 240)));
+    await setOption('shield_minutes', Math.min(43_200, Math.max(5, Number(input.shield_minutes) || 60)));
+    await setOption('shield_banned', banned);
+    await setOption('shield_trusted', trusted);
+    return { text: t('Zapisano.') };
+  },
+  lift: async (input) => { await lift(String(input.address)); return { text: t('Blokada zdjęta. Pozostałe procesy serwera zauważą to w ciągu 20 sekund.') }; },
+  trust: async (input) => { const address = String(input.address); if (wrongAddresses(address).length) throw new Error('To nie jest adres IP.'); await lift(address); await setOption('shield_trusted', `${option('shield_trusted')}\n${address}`.trim()); return { text: t('Adres jest zaufany i nie będzie blokowany.') }; },
+});
+if (response) return response;
+const [blocks, trials] = await Promise.all([listBlocks(false), listBlocks(true)]);
+const live = (block: Block) => !block.lifted_at && block.until_at > new Date().toISOString();
+const when = (value: string) => formatDate(value, { dateStyle: 'short', timeStyle: 'short' });
+const rules = [
+  { name: 'probe' as const, title: t('Szukanie dziur'), about: t('Kilka próśb o pliki, których nikt nie otwiera przez pomyłkę: kopie bazy, hasła serwera, panel WordPressa.') },
+  { name: 'flood' as const, title: t('Zbyt wiele stron naraz'), about: t('Jeden adres otwiera więcej stron na minutę, niż ustawisz niżej. Obrazy i pliki się nie liczą.') },
+];
+const MODES: [Mode, string][] = [['off', t('Wyłączone')], ['trial', t('Na próbę: tylko zapisuj')], ['block', t('Blokuj')]];
+const since = option('shield_since');
+const cost = shieldCost();
+const shown = (name: 'shield_banned' | 'shield_trusted') => String(values?.[name] ?? option(name));
+---
+<Layout title={t('Ochrona')} notice={notice} intro={t('Zatrzymuje adresy, które szkodzą, zanim serwer zacznie dla nich pracować.')}>
+  {rules.filter((rule) => option(`shield_${rule.name}`) === 'trial').map((rule) => { const mine = trials.filter((block) => block.rule === rule.name); const known = mine.filter((block) => block.known).length; return <p class={`notice ${known ? 'warning' : 'info'}`}><span><b>{rule.title}: {t('na próbę')}{since[rule.name] ? ` ${t('od {date}', { date: formatDate(since[rule.name], { dateStyle: 'medium' }) })}` : ''}.</b> {mine.length ? t('Zatrzymałaby adresów: {count}, w tym takich, z których pracuje ktoś z kontem: {known}.', { count: mine.length, known }) : t('Na razie nikogo by nie zatrzymała.')} {known ? t('Podnieś limit albo dopisz te adresy do zaufanych.') : ''}</span></p>; })}
+  <section class="panel"><h2>{t('Blokady')}</h2>
+    {blocks.length ? <div class="table-wrap plain-table"><table class="list"><thead><tr><th>{t('Adres')}</th><th>{t('Dlaczego')}</th><th>{t('Kiedy')}</th><th></th></tr></thead><tbody>{blocks.map((block) => <tr><td><code>{block.address}</code><br /><span class={`status ${live(block) ? 'bad' : 'off'}`}>{live(block) ? t('Zablokowany') : block.lifted_at ? t('Zdjęta') : t('Minęła')}</span></td><td>{RULES[block.rule]}<br /><small>{reasonOf(block)}</small>{block.hits > 0 && <><br /><small>{t('Odrzucone żądania: {count}', { count: block.hits })}</small></>}</td><td>{when(block.first_at)}<br /><small>{t('do {date}', { date: when(block.until_at) })}</small></td><td>{live(block) && <form method="post" class="actions"><input type="hidden" name="address" value={block.address} /><button name="_action" value="lift">{t('Zdejmij')}</button><button name="_action" value="trust">{t('Zaufaj')}</button></form>}</td></tr>)}</tbody></table></div> : <Empty icon="shield" text={t('Nikt nie jest zablokowany.')} />}
+    {isActive('limit-login') && <p class="muted"><a href="/admin/x/limit-login/log">{t('Nieudane logowania i ich blokady')}</a></p>}
+  </section>
+  {trials.length > 0 && <details class="panel"><summary>{t('Kogo zatrzymałyby zasady na próbę ({count})', { count: trials.length })}</summary><div class="table-wrap plain-table"><table class="list"><thead><tr><th>{t('Adres')}</th><th>{t('Dlaczego')}</th><th>{t('Kiedy')}</th><th></th></tr></thead><tbody>{trials.map((block) => <tr><td><code>{block.address}</code>{!!block.known && <><br /><span class="status pending">{t('ktoś z kontem')}</span></>}</td><td>{RULES[block.rule]}<br /><small>{reasonOf(block)}</small></td><td>{when(block.first_at)}</td><td><form method="post" class="actions"><input type="hidden" name="address" value={block.address} /><button name="_action" value="trust">{t('Zaufaj')}</button></form></td></tr>)}</tbody></table></div></details>}
+  <form method="post" class="panel" data-guard><h2>{t('Zasady')}</h2><div class="fields rows">
+    {rules.map((rule) => <div><label class="label" for={`shield_${rule.name}`}>{rule.title}</label><div><select id={`shield_${rule.name}`} name={`shield_${rule.name}`}>{MODES.map(([mode, label]) => <option value={mode} selected={mode === option(`shield_${rule.name}`)}>{label}</option>)}</select><small>{rule.about}</small></div></div>)}
+    <div><label class="label" for="shield_limit">{t('Stron na minutę z jednego adresu')}</label><input id="shield_limit" name="shield_limit" type="number" min="30" max="100000" value={option('shield_limit')} /></div>
+    <div><label class="label" for="shield_minutes">{t('Ile minut trwa blokada')}</label><input id="shield_minutes" name="shield_minutes" type="number" min="5" max="43200" value={option('shield_minutes')} /></div>
+    <div><label class="label" for="shield_trusted">{t('Zaufane adresy')}</label><div><textarea id="shield_trusted" name="shield_trusted" rows="3" placeholder="203.0.113.7">{shown('shield_trusted')}</textarea><small>{t('Nigdy ich nie blokujemy. Twój adres: {address}', { address: own })}</small></div></div>
+    <div><label class="label" for="shield_banned">{t('Zawsze blokuj')}</label><div><textarea id="shield_banned" name="shield_banned" rows="3" placeholder="198.51.100.0/24">{shown('shield_banned')}</textarea><small>{t('Każdy adres albo zakres w osobnym wierszu.')}</small></div></div>
+  </div><div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz')}</button></div></form>
+  <section class="panel"><h2>{t('Gdy zablokujesz samego siebie')}</h2><ul><li>{t('Na stronie z blokadą kliknij „Wyślij link”. Link przyjdzie na adres administratora: {email}.', { email: option('admin_email') })}</li><li>{t('Przez FTP utwórz pusty plik open-panel w folderze z danymi. Dopóki tam jest, nikt nie jest blokowany.')}</li><li>{t('Na serwerze uruchom polecenie:')} <code>npm run pressa -- unblock 203.0.113.7</code></li></ul>
+    {cost.requests > 0 && <p class="muted">{t('Ochrona zajmuje średnio {time} ms na żądanie.', { time: cost.average.toLocaleString(language(), { maximumFractionDigits: 2 }) })}</p>}</section>
+</Layout>

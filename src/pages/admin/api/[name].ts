@@ -54,7 +54,7 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
     const result = await listMedia({ search, kind, page, ...(folder ? { folder: Number(folder) || null } : {}) });
     return Response.json({ items: result.items.map(mediaItem), pages: result.pages });
   }
-  if (params.name === 'part' && can(locals.user, 'upload')) try { return Response.json({ size: received(locals.user!.id, url.searchParams.get('id') ?? '') }); } catch (error) { return refuse((error as Error).message, 422); }
+  if (params.name === 'part' && (can(locals.user, 'upload') || can(locals.user, 'manage_options'))) try { return Response.json({ size: received(locals.user!.id, url.searchParams.get('id') ?? '') }); } catch (error) { return refuse((error as Error).message, 422); }
   if (params.name === 'find') return Response.json({ items: await findAnything(search, locals.user!, locals.address) });
   if (params.name === 'library') {
     // A section made of a block that is not on this site would be empty.
@@ -97,13 +97,15 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     }
   }
   if (params.name === 'part') {
-    if (!can(locals.user, 'upload')) return refuse('Nie masz prawa dodawać plików.');
+    // A file for a form of the panel waits on the disk until the form comes; the form itself checks who may send it.
+    const handed = form.get('handed') === '1' && can(locals.user, 'manage_options');
+    if (!handed && !can(locals.user, 'upload')) return refuse('Nie masz prawa dodawać plików.');
     const [part, id, total] = [form.get('part'), String(form.get('id') ?? ''), Number(form.get('total'))];
     const folder = Number(form.get('folder')) || null;
     if (!(part instanceof File)) return refuse('Nie wybrano pliku.', 422);
     try {
-      const size = addPart(locals.user!.id, id, Number(form.get('start')), Buffer.from(await part.arrayBuffer()), total);
-      if (size < total) return Response.json({ size });
+      const size = addPart(locals.user!.id, id, Number(form.get('start')), Buffer.from(await part.arrayBuffer()), total, handed ? 100 * 1024 : undefined);
+      if (size < total || handed) return Response.json(size < total ? { size } : { handed: id });
       const [name, content] = [String(form.get('name') ?? ''), await takeWhole(locals.user!.id, id)];
       return Response.json(mediaItem((await findTwin(name, content)) ?? await storeFile(name, content, locals.user!.id, { folder_id: (await folderExists(folder)) ? folder : null })));
     } catch (error) {

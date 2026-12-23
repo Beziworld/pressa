@@ -153,6 +153,12 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A help centre: articles in a tree and in versions, requests of customers from the site and a mailbox, an assistant that answers only from your articles, the state of services and a list of product changes.
 - A newsroom: a front page arranged by hand and by rules with a look at tomorrow, urgent news, live reports, series, embargoes, corrections, pay for texts and an issue for print.
 - Podcasts for Spotify and Apple with chapters, guests, transcripts and episodes for supporters, a player that goes on from page to page, plays counted without tracking, and films in several qualities.
+- Protection of the site: addresses that look for holes are turned away before the server does any work for them. Every block says what, when, why and until when, and can be lifted with one click. A new rule can first run on trial and show whom it would stop.
+- An owner who has blocked themselves gets back in with a link from an e-mail, an empty file on the server or a command.
+- Every file over 1.5 MB is sent in parts, in all forms of the panel, whatever the limits of PHP. The panel shows the real limit and who sets it.
+- Work longer than 25 seconds goes on behind the request, and the browser shows how far it is.
+- Moving a site fetches it from the old server in pieces and goes on after a broken connection.
+- The Speed screen shows how much time the protection takes.
 
 ### Polski
 
@@ -303,6 +309,12 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Centrum pomocy: artykuły w drzewie i w wersjach, zgłoszenia klientów ze strony i ze skrzynki, asystent, który odpowiada tylko z Twoich artykułów, stan usług i lista zmian produktu.
 - Redakcja: strona główna układana ręcznie i według zasad z podglądem na jutro, pilne wiadomości, relacje na żywo, serie, embargo, sprostowania, wierszówki i wydanie do druku.
 - Podcasty dla Spotify i Apple z rozdziałami, gośćmi, zapisem rozmowy i odcinkami dla wspierających, odtwarzacz, który gra dalej na kolejnych stronach, odsłuchania liczone bez śledzenia i filmy w kilku jakościach.
+- Ochrona witryny: adresy, które szukają dziur, odpadają, zanim serwer zacznie dla nich pracować. Każda blokada mówi co, kiedy, dlaczego i do kiedy, a zdejmiesz ją jednym kliknięciem. Nową zasadę możesz najpierw włączyć na próbę i zobaczyć, kogo by zatrzymała.
+- Właściciel, który sam się zablokował, wraca dzięki linkowi z e-maila, pustemu plikowi na serwerze albo poleceniu.
+- Każdy plik powyżej 1,5 MB jedzie w częściach, we wszystkich formularzach panelu i niezależnie od limitów PHP. Panel pokazuje prawdziwy limit i to, kto go ustala.
+- Praca dłuższa niż 25 sekund toczy się dalej w tle, a przeglądarka pokazuje postęp.
+- Przenosiny pobierają stronę ze starego serwera w kawałkach i trwają dalej po zerwaniu połączenia.
+- Ekran Szybkość pokazuje, ile czasu zajmuje ochrona.
 
 ### Deutsch
 
@@ -453,6 +465,12 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Ein Hilfezentrum: Artikel im Baum und in Versionen, Kundenanfragen von der Website und aus einem Postfach, ein Assistent, der nur aus Ihren Artikeln antwortet, Status der Dienste und Produktänderungen.
 - Eine Redaktion: Startseite von Hand und nach Regeln mit Blick auf morgen, Eilmeldungen, Liveticker, Serien, Sperrfristen, Korrekturen, Zeilenhonorare und Druckausgabe.
 - Podcasts für Spotify und Apple mit Kapiteln, Gästen, Transkripten und Folgen für Unterstützer, ein Player, der auf der nächsten Seite weiterspielt, Wiedergaben ohne Tracking und Videos in mehreren Qualitäten.
+- Schutz der Website: Adressen, die nach Lücken suchen, werden abgewiesen, bevor der Server für sie arbeitet. Jede Sperre nennt was, wann, warum und bis wann, und lässt sich mit einem Klick aufheben. Eine neue Regel kann zuerst im Probelauf zeigen, wen sie aufhalten würde.
+- Wer sich selbst ausgesperrt hat, kommt mit einem Link per E-Mail, einer leeren Datei auf dem Server oder einem Befehl zurück.
+- Jede Datei über 1,5 MB wird in Teilen gesendet, in allen Formularen des Adminbereichs und unabhängig von den Grenzen von PHP. Der Adminbereich zeigt die wirkliche Grenze und wer sie festlegt.
+- Arbeiten über 25 Sekunden laufen im Hintergrund weiter, und der Browser zeigt den Fortschritt.
+- Ein Umzug holt die Website in Stücken vom alten Server und geht nach einem Verbindungsabbruch weiter.
+- Die Seite Geschwindigkeit zeigt, wie viel Zeit der Schutz kostet.
 
 ## 0.7.0 (2026-12-22)
 

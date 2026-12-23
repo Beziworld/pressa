@@ -1,6 +1,6 @@
 # Speed: ready pages, pictures and weight
 
-The screen **System → Szybkość** shows what slows a site down. This page says what happens behind it.
+The screen **System → Speed** shows what slows a site down. This page says what happens behind it.
 
 ## Ready pages
 

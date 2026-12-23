@@ -37,6 +37,8 @@ import { reindexLinks } from '@/core/seo/links';
 import { checkOuter } from '@/core/seo/outer-links';
 import { seoSettings } from '@/core/seo/settings';
 import { pruneSpam } from '@/core/spam';
+import { dropPieces } from '@/core/relocate';
+import { pruneBlocks } from '@/core/shield';
 import { pruneParts } from '@/core/upload-parts';
 import { keepUses } from '@/core/plugin-use';
 import { freeFiles, returnFiles, sendFiles } from '@/core/file-store';
@@ -95,7 +97,8 @@ schedule.call('access', 'Usuwanie wygasłych sesji i linków', pruneAccess).hour
 schedule.call('mail', 'Ponawianie nieudanych wiadomości', retryMail).everyMinutes(5);
 schedule.call('mail-log', 'Porządkowanie dziennika poczty', pruneMail).nightly(25);
 schedule.call('spam', 'Usuwanie starego spamu', pruneSpam).nightly(30);
-schedule.call('parts', 'Usuwanie porzuconych części plików', pruneParts).nightly(85);
+schedule.call('parts', 'Usuwanie porzuconych części plików', () => pruneParts() + dropPieces()).nightly(85);
+schedule.call('shield', 'Porządki w blokadach', pruneBlocks).nightly(86);
 schedule.call('plugin-use', 'Notowanie, które wtyczki pracują', () => keepUses()).hourlyAt(45);
 schedule.call('media-store', 'Wysyłanie nowych plików do magazynu', async () => { await sendFiles(Date.now() + 40_000); }).everyMinute();
 schedule.call('media-free', 'Zwalnianie miejsca po plikach z magazynu', () => freeFiles()).nightly(95);

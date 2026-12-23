@@ -2,8 +2,8 @@ import { at } from './base';
 import { t } from './t';
 
 /** Files up to this size go at once; larger ones in parts, which small limits of a hosting let through. */
-const WHOLE = 1.5 * 1048576;
-const PART = 1.5 * 1048576;
+const PART = Math.min(1.5 * 1048576, Number(document.documentElement.dataset.part) || Infinity);
+const WHOLE = PART;
 const TRIES = 4;
 
 /** The same file gives the same name, so a sending that was cut off goes on when the file is chosen again. */
@@ -48,6 +48,10 @@ export async function sendFile<T>(given: File, folder: string, progress: (share:
     body.append('folder', folder);
     return answer<T>(await fetch(at('/admin/api/media'), { method: 'POST', body }));
   }
+  return sendParts<T>(file, { folder }, progress);
+}
+/** Sends a file in parts. `values` go with each of them. */
+async function sendParts<T>(file: File, values: Record<string, string>, progress: (share: number) => void): Promise<T> {
   const id = await nameOf(file);
   const begun = async (): Promise<number> => (await answer<{ size: number }>(await fetch(at(`/admin/api/part?id=${id}`)))).size;
   let start = await begun().catch(() => 0);
@@ -56,7 +60,7 @@ export async function sendFile<T>(given: File, folder: string, progress: (share:
   for (let failures = 0; ;) {
     progress(start / file.size);
     const body = new FormData();
-    for (const [name, value] of Object.entries({ id, folder, name: file.name, start: String(start), total: String(file.size) })) body.append(name, value);
+    for (const [name, value] of Object.entries({ id, ...values, name: file.name, start: String(start), total: String(file.size) })) body.append(name, value);
     body.append('part', file.slice(start, start + PART), 'part');
     try {
       const data = await answer<T & { size?: number }>(await fetch(at('/admin/api/part'), { method: 'POST', body }));
@@ -69,4 +73,35 @@ export async function sendFile<T>(given: File, folder: string, progress: (share:
       start = await begun().catch(() => start);
     }
   }
+}
+/**
+ * Forms with large files: each file goes first, in parts, and the form follows with a note where it
+ * waits. So a backup of several gigabytes gets through a hosting that takes eight megabytes at once.
+ */
+export function watchForms(tell: (text: string, ok?: boolean) => void): void {
+  document.addEventListener('submit', (event) => {
+    const form = event.target as HTMLFormElement;
+    const fields = [...form.querySelectorAll<HTMLInputElement>('input[type=file]')].filter((field) => !field.disabled && field.name && [...(field.files ?? [])].some((file) => file.size > WHOLE));
+    if (event.defaultPrevented || !fields.length || form.method.toLowerCase() !== 'post') return;
+    event.preventDefault();
+    const button = event.submitter as HTMLButtonElement | null;
+    const line = Object.assign(document.createElement('p'), { className: 'muted' });
+    line.setAttribute('role', 'status');
+    form.append(line);
+    if (button) button.disabled = true;
+    void (async () => {
+      const made: HTMLInputElement[] = [];
+      for (const field of fields) for (const file of field.files!) {
+        if (file.size <= WHOLE) throw new Error(t('Wybierz małe i duże pliki osobno.'));
+        const { handed } = await sendParts<{ handed: string }>(file, { handed: '1' }, (share) => { line.textContent = t('Wysyłam {name}: {percent}%', { name: file.name, percent: Math.floor(share * 100) }); });
+        made.push(Object.assign(document.createElement('input'), { type: 'hidden', name: `_handed:${field.name}`, value: `${handed}|${file.size}|${file.name}` }));
+      }
+      // The files are there already, so the form takes only their marks.
+      for (const field of fields) { field.required = false; field.value = ''; }
+      form.append(...made);
+      line.textContent = t('Plik jest na serwerze. Teraz go przetwarzamy.');
+      if (button) button.disabled = false;
+      form.requestSubmit(button);
+    })().catch((error: Error) => { line.remove(); if (button) button.disabled = false; tell(error.message, false); });
+  });
 }

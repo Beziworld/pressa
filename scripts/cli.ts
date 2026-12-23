@@ -162,6 +162,18 @@ const commands: Record<string, Command> = {
     usage: 'user:2fa-off <login>', about: 'Wyłącza 2FA konta, którego właściciel stracił telefon i kody zapasowe.',
     run: async ([login]) => { const { db, user } = await account(login); await db.run('DELETE FROM {two_factor} WHERE user_id = ?', user.id); console.log(`2FA konta ${user.login} jest wyłączone.`); },
   },
+  unblock: {
+    usage: 'unblock [adres]', about: 'Zdejmuje blokadę z adresu IP i już go nie blokuje. Bez adresu zdejmuje wszystkie blokady.',
+    run: async ([address]) => {
+      await connected();
+      const { lift, liftAll } = await import('../src/core/shield.ts');
+      if (!address) return console.log(`Zdjęte blokady: ${await liftAll()}. Strona zauważy to w ciągu 20 sekund.`);
+      const { option, setOption } = await import('../src/core/options.ts');
+      await lift(address);
+      await setOption('shield_trusted', `${option('shield_trusted')}\n${address}`.trim());
+      console.log(`Adres ${address} jest odblokowany. Strona zauważy to w ciągu 20 sekund.`);
+    },
+  },
   backup: {
     usage: 'backup', about: 'Tworzy archiwum bazy i plików w katalogu danych.',
     run: async () => { const { dataDir } = await connected(); const { createBackup } = await import('../src/core/archive.ts'); console.log(path.join(dataDir('backups'), await createBackup())); },
