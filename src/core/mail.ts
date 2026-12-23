@@ -43,7 +43,7 @@ export async function mailTrouble(): Promise<string> {
 export const senderAddress = async (): Promise<string> => { const { from = '' } = await prepare({ to: '', subject: '', html: '' }); return (from.match(/<([^>]+)>/)?.[1] ?? from).trim(); };
 
 /** A test copy writes only to people who have an account in it, so customers never hear from it. */
-const isHeld = async (to: string): Promise<boolean> => isTest() && !(await get('SELECT 1 AS found FROM {users} WHERE LOWER(email) = ?', to.toLowerCase()));
+const isHeld = async (to: string): Promise<boolean> => process.env.PRESSA_DEMO === '1' || isTest() && !(await get('SELECT 1 AS found FROM {users} WHERE LOWER(email) = ?', to.toLowerCase()));
 
 /**
  * Sends through the transport chosen by a plugin (SMTP), or the local sendmail when none is active.

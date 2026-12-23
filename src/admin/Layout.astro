@@ -10,6 +10,7 @@ import { canCreate, isWriter } from '@/core/access';
 import { unreadNews } from '@/core/news';
 import { isSafe, isTest, option } from '@/core/options';
 import { contentTypes } from '@/core/types';
+import { isDemo, minutesLeft } from '@/core/demo';
 import { applyFilters } from '@/core/hooks';
 import { fileReport, isTampered } from '@/core/integrity';
 import { riskyActions } from '@/core/sure';
@@ -71,6 +72,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
       <button class="side-toggle icon-only" type="button" aria-label={look['data-side'] ? t('Rozwiń menu') : t('Zwiń menu')} data-tip={look['data-side'] ? t('Rozwiń menu') : t('Zwiń menu')} set:html={icon('sidebar')} />
       <button class="finder" type="button" data-palette><Fragment set:html={icon('search', 16)} /><span>{t('Szukaj treści i ekranów')}</span><kbd>Ctrl K</kbd></button>
       {isTest() && <span class="status pending">{t('Środowisko testowe')}</span>}
+      {isDemo() && <span class="status pending" title={t('Wtedy wszystko wróci do początku.')}>{t('Demo, reset za {count} min', { count: minutesLeft() })}</span>}
       {isWriter(user) && <a class="button icon-only bell" href="/admin/news" aria-label={unread ? t('Powiadomienia, nowe: {count}', { count: unread }) : t('Powiadomienia')} data-tip={t('Powiadomienia')}><Fragment set:html={icon('bell')} />{unread > 0 && <b class="badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</b>}</a>}
       <button class="icon-only" type="button" data-help aria-expanded="false" aria-controls="help" aria-label={t('Pomoc')} data-tip={t('Pomoc')} set:html={icon('help')} />
       <a class="button icon-only hide-small" href="/" target="_blank" aria-label={t('Otwórz stronę')} data-tip={t('Otwórz stronę')} set:html={icon('external')} />
