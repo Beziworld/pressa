@@ -2,24 +2,24 @@
 
 ## Formulare
 
-Ein Formular bauen Sie im Plugin Formulare und fügen es als Block in einen beliebigen Inhalt ein. Felder können von Antworten abhängen, Beträge addieren und Dateien annehmen. Eine Einsendung bleibt immer im Panel, auch wenn die E-Mail nicht funktioniert.
+Ein Formular erstellen Sie im Plugin „Formulare“ und fügen es als Block in einen beliebigen Inhalt ein. Felder können von Antworten abhängen, Beträge berechnen und Dateien annehmen. Eine Einsendung bleibt immer im Panel, auch wenn der E-Mail-Versand nicht funktioniert.
 
 ## Kommentare
 
-Auf dem Bildschirm [Kommentare](/admin/comments) geben Sie frei, antworten und markieren Spam. Der Filter lernt aus Ihren Entscheidungen. Kommentare lassen sich für die ganze Website oder einen einzelnen Inhalt ausschalten.
+Unter [Kommentare](/admin/comments) geben Sie Kommentare frei, antworten darauf und markieren Spam. Der Filter lernt aus Ihren Entscheidungen. Kommentare lassen sich für die ganze Website oder für einen einzelnen Inhalt deaktivieren.
 
 ## Was Besucher suchen
 
-[Suchanfragen](/admin/searches) zeigen Wörter, die auf der Website eingegeben wurden. Wörter ohne Ergebnis verraten, worüber es sich zu schreiben lohnt. An ein Wort können Sie einen Inhalt heften, der zuerst erscheint.
+Die [Suchanfragen](/admin/searches) zeigen, welche Wörter auf der Website eingegeben wurden. Wörter ohne Ergebnis verraten, worüber es sich zu schreiben lohnt. Zu einem Wort können Sie einen Inhalt anheften, der zuerst erscheint.
 
 ## Newsletter
 
-Das Plugin Newsletter sammelt Adressen mit Bestätigung, sendet Briefe so schnell, wie Ihre E-Mail es erlaubt, und lässt Menschen sich mit einem Klick abmelden.
+Das Plugin „Newsletter“ sammelt Adressen mit Bestätigung und versendet Ausgaben so schnell, wie Ihr E-Mail-Anbieter es erlaubt. Empfänger melden sich mit einem Klick ab.
 
 ## Fragen und Anfragen von Kunden
 
-Das Plugin Wissensdatenbank und Anfragen bringt Hilfeartikel, ein Hilfefenster auf der Website, Anfragen mit Antworten per E-Mail und eine Seite mit dem Zustand der Dienste.
+Das Plugin „Wissensdatenbank und Anfragen“ bietet Hilfeartikel, ein Hilfefenster auf der Website, Anfragen mit Antworten per E-Mail und eine Seite mit dem Status der Dienste.
 
 ## Einwilligungen
 
-Das Plugin Einwilligungen fragt nach Cookies und hält Skripte zurück, bis jemand zustimmt. Welche Skripte auf der Website laufen, steht auf dem Bildschirm [Skripte auf der Website](/admin/scripts).
+Das Plugin „Einwilligungen“ fragt nach Cookies und hält Skripte zurück, bis jemand zustimmt. Welche Skripte laufen, steht unter [Skripte auf der Website](/admin/scripts).

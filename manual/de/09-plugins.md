@@ -1,8 +1,8 @@
 # Plugins und eigene Inhalte
 
-[Plugins](/admin/plugins) fügen Funktionen hinzu. Vor dem Einschalten sehen Sie, was ein Plugin braucht, zum Beispiel den Versand von E-Mails. Ausschalten löscht nichts: Daten und Blöcke kommen beim nächsten Einschalten zurück.
+[Plugins](/admin/plugins) fügen Funktionen hinzu. Vor dem Aktivieren sehen Sie, was ein Plugin braucht, zum Beispiel den Versand von E-Mails. Das Deaktivieren löscht nichts: Daten und Blöcke sind nach dem nächsten Aktivieren wieder da.
 
-## Was dabei ist
+## Was enthalten ist
 
 **Website und Inhalt**
 
@@ -32,7 +32,7 @@
 
 ## Ein Plugin von anderswo
 
-Sie installieren es aus einer Datei `.pressa` oder aus dem Katalog. Wir prüfen die Signatur des Autors und zeigen die Berechtigungen. Ein Plugin, das ständig scheitert, wird ausgeschaltet, und Sie erhalten eine Nachricht.
+Sie installieren es aus einer Datei mit der Endung `.pressa` oder aus dem Katalog. Wir prüfen die Signatur des Autors und zeigen die Berechtigungen. Ein Plugin, das wiederholt abstürzt, wird deaktiviert, und Sie erhalten eine Nachricht.
 
 ## Eigene Arten von Inhalten
 
