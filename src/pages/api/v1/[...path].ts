@@ -5,6 +5,7 @@ import { mainLanguage, withLanguage } from '@/core/i18n';
 import { openapi } from '@/core/api-description';
 import { EVENTS, eventsAfter, eventStream, isFull, lastEvent } from '@/core/events';
 import { previewEntry, previewStream } from '@/core/headless';
+import { once } from '@/core/once';
 import { option } from '@/core/options';
 import { about, authenticate, createEntry, deleteEntry, entryJson, explain, findEntry, listAuthors, listEntries, listTerms, mediaFolders, Refusal, searchMedia, updateEntry, uploadMedia, writer } from '@/core/service';
 
@@ -44,11 +45,14 @@ async function respond({ params, url, request, locals }: APIContext): Promise<Re
   const text = (param: string): string | undefined => url.searchParams.get(param) ?? undefined;
   const number = (param: string): number | undefined => Math.floor(Number(url.searchParams.get(param))) || undefined;
 
+  // Names of requests belong to one account, so nobody reads an answer meant for somebody else.
+  const whose = (): string => String(writer(access)!.id);
+
   if (!resource && method === 'GET') return send(about());
   if (resource === 'content') {
-    if (method === 'POST' && !key) return send(await entryJson(access, await createEntry(access, name, await body(request)), true), 201);
+    if (method === 'POST' && !key) return once(request, whose(), async () => send(await entryJson(access, await createEntry(access, name, await body(request)), true), 201));
     if (method === 'GET' && key) return send(await entryJson(access, await findEntry(access, name, key), true));
-    if (method === 'PATCH' && key) return send(await entryJson(access, await updateEntry(access, name, key, await body(request)), true));
+    if (method === 'PATCH' && key) return once(request, whose(), async () => send(await entryJson(access, await updateEntry(access, name, key, await body(request)), true)));
     if (method === 'DELETE' && key) {
       await deleteEntry(access, name, key);
       return new Response(null, { status: 204, headers: HEADERS });
@@ -69,12 +73,12 @@ async function respond({ params, url, request, locals }: APIContext): Promise<Re
     return eventStream(request.signal, after, names);
   }
   if (resource === 'media' && !name && method === 'GET') return send(await searchMedia(access, { search: text('search'), folder: text('folder') === undefined ? undefined : Math.floor(Number(text('folder'))) || 0, page: number('page'), per_page: number('per_page') }));
-  if (resource === 'media' && !name && method === 'POST') {
+  if (resource === 'media' && !name && method === 'POST') return once(request, whose(), async () => {
     const form = await request.formData().catch(() => null);
     const file = form?.get('file');
     if (!form || !(file instanceof File)) throw new Refusal(400, 'Wyślij plik w polu „file” formularza.');
     return send(await uploadMedia(access, file.name, Buffer.from(await file.arrayBuffer()), { alt: String(form.get('alt') ?? ''), title: String(form.get('title') ?? ''), folder: Math.floor(Number(form.get('folder'))) || undefined }), 201);
-  }
+  });
   if (resource === 'hooks') {
     const user = method === 'GET' ? access.user : writer(access);
     // What comes this way holds data of people who wrote to the site or bought something.
@@ -94,7 +98,7 @@ async function body(request: Request): Promise<Record<string, unknown>> {
   return data as Record<string, unknown>;
 }
 
-export const OPTIONS: APIRoute = () => new Response(null, { status: 204, headers: { ...HEADERS, 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '86400' } });
+export const OPTIONS: APIRoute = () => new Response(null, { status: 204, headers: { ...HEADERS, 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, Idempotency-Key', 'Access-Control-Max-Age': '86400' } });
 /** Messages come in the main language, outside of the limits that the public site puts on lists. */
 export const ALL: APIRoute = (context) =>
   withLanguage(mainLanguage(), false, () => respond(context).catch((error) => { const { status, message } = explain(error); return send({ error: message }, status); }));

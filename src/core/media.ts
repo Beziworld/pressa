@@ -40,9 +40,14 @@ export async function listMedia({ search = '', kind = '', folder, trashed = fals
 }
 
 /** Size of an image as people see it, with the rotation from its notes applied. */
+/** Millions of pixels. Phones take pictures of 200, and only a JPEG can be read without unpacking all of it. */
+const MOST = { jpeg: 210, other: 100 };
 async function sizeOf(bytes: Buffer): Promise<{ width: number; height: number }> {
-  const info = await sharp(bytes).metadata().catch(() => null);
+  const info = await sharp(bytes, { limitInputPixels: false }).metadata().catch(() => null);
   if (!info?.width) throw new Error('To nie jest poprawny obraz.');
+  // A few kilobytes can claim to be a picture that fills the memory of the server.
+  const most = info.format === 'jpeg' ? MOST.jpeg : MOST.other;
+  if (info.format !== 'svg' && info.width * info.height! > most * 1e6) throw new Error(t('Obraz ma za duże wymiary: {width} na {height} pikseli. Najwięcej {most} milionów pikseli.', { width: info.width, height: info.height!, most }));
   return (info.orientation ?? 1) >= 5 ? { width: info.height!, height: info.width } : { width: info.width, height: info.height! };
 }
 const cleaned = (bytes: Buffer, mime: string): Buffer => (mime === 'image/svg+xml' ? cleanSvg(bytes) : mime.startsWith('image/') && option('strip_place') ? withoutPlace(bytes) : bytes);

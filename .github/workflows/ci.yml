@@ -23,6 +23,8 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+      - name: Nothing hidden leaks out of a built site
+        run: node --no-warnings scripts/scenarios.ts
       - name: Make, test and pack a plugin with the kit alone
         run: |
           npm run kit

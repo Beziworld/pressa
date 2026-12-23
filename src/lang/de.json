@@ -9258,5 +9258,10 @@
  "Zajrzyj tu po aktualizacji. Pionowa kreska pokazuje, kiedy zmieniła się wersja.": "Sehen Sie nach einem Update hier nach. Eine senkrechte Linie zeigt, wann sich die Version geändert hat.",
  "Zapis plików": "Schreiben von Dateien",
  "Zdrowie strony": "Zustand im Verlauf",
- "Zrób kopię i napraw": "Backup erstellen und reparieren"
+ "Zrób kopię i napraw": "Backup erstellen und reparieren",
+ "Obraz ma za duże wymiary: {width} na {height} pikseli. Najwięcej {most} milionów pikseli.": "Das Bild ist zu groß: {width} mal {height} Pixel. Höchstens {most} Millionen Pixel.",
+ "Nagłówek Idempotency-Key ma od 8 do 200 liter, cyfr i znaków . : _ -": "Der Header Idempotency-Key hat 8 bis 200 Buchstaben, Ziffern und die Zeichen . : _ -",
+ "Porządki w powtórzonych zapytaniach": "Aufräumen wiederholter Anfragen",
+ "Ten Idempotency-Key należy do innego zapytania.": "Dieser Idempotency-Key gehört zu einer anderen Anfrage.",
+ "To zapytanie jest właśnie wykonywane. Spróbuj ponownie za chwilę.": "Diese Anfrage wird gerade ausgeführt. Versuchen Sie es gleich noch einmal."
 }

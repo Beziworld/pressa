@@ -6,7 +6,7 @@ import { demandLayout, LOCK, mayRearrange } from './layout-lock.ts';
 import { entryFields } from './entry-fields.ts';
 import { isAgreed, needsApproval } from './approvals.ts';
 import { cleanRules, openPart } from './closed.ts';
-import { isCrossed, isInTransaction, all, count, dialect, get, insert, json, now, run, transaction, update, upsert, type Param, type Row } from './db.ts';
+import { holdName, isCrossed, isInTransaction, all, count, dialect, get, insert, json, now, run, transaction, update, upsert, type Param, type Row } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { labels, baseSlug, fallbackLanguage, homePath, language, localPath, mainLanguage, RESERVED_PARTS, siteLanguage, siteLanguages, t } from './i18n.ts';
 import { remembered } from './memo.ts';
@@ -178,6 +178,11 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
   for (const [name, value] of Object.entries(input.meta ?? {})) if (JSON.stringify(value ?? null) !== JSON.stringify(old[name] ?? null)) changed.push(`meta:${name}`);
   if (previous && input.terms) for (const [name, list] of Object.entries(input.terms)) { const now_ = (await postTerms(previous.id, name)).map((term) => Number(term.id)).sort((a, b) => a - b).join(); if (now_ !== [...new Set(list.map(Number))].sort((a, b) => a - b).join()) changed.push(`terms:${name}`); }
   const saved = await transaction(async () => {
+    // Others may have taken the address since it was chosen, so it is chosen again once nobody else can.
+    if (!previous || previous.status === 'trash' || previous.slug !== values.slug || previous.parent_id !== parent || previous.language !== code) {
+      await holdName('addresses');
+      values.slug = await uniqueSlug(String(values.slug), type, id, parent, code);
+    }
     // Holds the row until the end, so two saves can never both count as the next version.
     if (previous && !(await run('UPDATE {posts} SET version = version + 1 WHERE id = ? AND version = ?', previous.id, previous.version)).changes) throw new StaleVersion();
     if (previous) await addRevision(previous, definition.supports.includes('revisions') ? KEEP_REVISIONS : KEEP_HIDDEN);
