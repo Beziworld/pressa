@@ -19,7 +19,7 @@ Rules that apply to every system:
 
 - Only addresses in the domains you list are let in. An account here with the same address is joined with the one of the firm.
 - A new person can get an account by themselves, with the role you choose. Lines such as `Editors = editor` give roles by groups, checked at every sign-in.
-- **Company accounts sign in only through the company** turns off their passwords. Administrators keep theirs, so that a failure of the other system does not lock you out.
+- **Company accounts can sign in only through the company** turns off their passwords. Administrators keep theirs, so that a failure of the other system does not lock you out.
 - Signing in always starts on this site. A SAML answer nobody asked for is refused.
 
 ## When somebody leaves
@@ -41,7 +41,7 @@ SCIM 2.0 works at `/api/scim/v2` with the key from the second tab. It covers use
 
 ## The log
 
-Every entry of **People → Event log** is sealed together with the one before it, within a minute. **Check the seals** finds entries that were changed, added or taken out. The seal is made with the key of the installation, so access to the database alone is not enough to forge it. Somebody who controls the whole server could still make the log again, so for a strong proof send it elsewhere:
+Every entry of **People → Event log** is sealed together with the one before it, within a minute. **Check seals** finds entries that were changed, added or taken out. The seal is made with the key of the installation, so access to the database alone is not enough to forge it. Somebody who controls the whole server could still make the log again, so for a strong proof send it elsewhere:
 
-- **Download the whole log** gives JSON, one entry in each line,
-- **Settings → Data retention → Send the event log to an address** posts new entries every minute, signed in the header `X-Pressa-Signature`.
+- **Download entire log** gives JSON, one entry in each line,
+- **Settings → Data retention → Send activity log to address** posts new entries every minute, signed in the header `X-Pressa-Signature`.

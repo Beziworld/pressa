@@ -75,18 +75,18 @@ async function branchHtml(branch: Branch, hours: boolean): Promise<string> {
 /** Blocks filled from the settings, so a change of hours is made in one place. */
 export const localBlocks = (settings: () => Record<string, any>): Block[] => {
   const list = (city: unknown): Branch[] => { const wanted = String(city ?? '').trim().toLowerCase(); return branchesOf(settings()).filter((branch) => !wanted || [branch.name, branch.city].some((text) => String(text ?? '').toLowerCase() === wanted)); };
-  const hint = `<p>${escapeHtml(t('Dodaj oddziały w ustawieniach SEO, w części „Firma i oddziały”.'))}</p>`;
+  const hint = (): string => `<p>${escapeHtml(t('Dodaj oddziały w ustawieniach SEO, w części „Firma i oddziały”.'))}</p>`;
   const which: Field = { name: 'which', label: 'Oddział lub miejscowość', type: 'text', help: 'Nazwa z ustawień SEO. Puste: wszystkie.' };
   return [
     { name: 'branches', label: 'Oddziały', icon: 'map', category: 'dynamic', description: 'Adresy, telefony i godziny oddziałów z mapą.', keywords: 'lokalizacje firma adres kontakt sklepy', fields: [which, { name: 'map', label: 'Pokaż mapę', type: 'toggle', default: true }, { name: 'hours', label: 'Pokaż godziny', type: 'toggle', default: true }],
       render: async ({ which: name, map, hours }, post) => {
         const branches = list(name);
-        if (!branches.length) return post ? '' : hint;
+        if (!branches.length) return post ? '' : hint();
         const points = branches.filter((branch) => branch.place).map((branch) => ({ at: [branch.place!.lat, branch.place!.lng] as [number, number], title: branch.name, text: [branch.street, branch.city].filter(Boolean).join(', ') }));
         // Lists of entries need the blocks, and the blocks need this file, so the map comes when it is wanted.
         const { mapHtml } = await import('../listing.ts');
         return `<div class="block-branches"><ul>${(await Promise.all(branches.map((branch) => branchHtml(branch, !!hours)))).join('')}</ul>${map && points.length ? mapHtml({ points }) : ''}</div>`;
       } },
-    { name: 'hours', label: 'Godziny otwarcia', icon: 'clock', category: 'dynamic', description: 'Godziny oddziału i informacja, czy jest teraz otwarty.', keywords: 'otwarte czynne firma', fields: [which], render: ({ which: name }, post) => { const branches = list(name).filter((branch) => hoursHtml(branch)); return branches.length ? branches.map((branch) => `${branches.length > 1 ? `<h3>${escapeHtml(branch.name)}</h3>` : ''}${hoursHtml(branch)}`).join('') : post ? '' : hint; } },
+    { name: 'hours', label: 'Godziny otwarcia', icon: 'clock', category: 'dynamic', description: 'Godziny oddziału i informacja, czy jest teraz otwarty.', keywords: 'otwarte czynne firma', fields: [which], render: ({ which: name }, post) => { const branches = list(name).filter((branch) => hoursHtml(branch)); return branches.length ? branches.map((branch) => `${branches.length > 1 ? `<h3>${escapeHtml(branch.name)}</h3>` : ''}${hoursHtml(branch)}`).join('') : post ? '' : hint(); } },
   ];
 };

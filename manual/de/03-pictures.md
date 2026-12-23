@@ -1,24 +1,24 @@
 # Bilder und Dateien
 
-Alle Bilder, Filme und Dokumente liegen in der [Bibliothek](/admin/media).
+Alle Bilder, Videos und Dokumente liegen in der [Mediathek](/admin/media).
 
 ## Hinzufügen
 
-Ziehen Sie Dateien auf die Liste oder direkt in den Editor. Große Dateien senden wir in Teilen. Das Limit des Hostings stört deshalb nicht, und eine unterbrochene Übertragung geht weiter.
+Ziehen Sie Dateien auf die Liste oder direkt in den Editor. Große Dateien werden in Teilen gesendet. Das Limit des Hostings ist deshalb kein Problem, und eine unterbrochene Übertragung wird fortgesetzt.
 
-Bilder müssen Sie nicht verkleinern. Pressa erstellt selbst kleinere Fassungen und wählt das leichteste Format. Den Ort, den ein Handy ins Bild schreibt, entfernen wir.
+Bilder müssen Sie nicht verkleinern. Pressa erstellt automatisch kleinere Versionen und wählt das kleinste Format. Den Aufnahmeort, den ein Handy im Bild speichert, entfernen wir.
 
 ## Bilder beschreiben
 
-Beschreibungen lesen blinde Menschen und Suchmaschinen. Schreiben Sie, was zu sehen ist und wozu das Bild hier steht. Schmuckbilder lassen Sie ohne Beschreibung.
+Blinde Menschen und Suchmaschinen lesen die Beschreibungen. Schreiben Sie, was zu sehen ist und welchen Zweck das Bild hat. Schmuckbilder lassen Sie ohne Beschreibung.
 
 ## Ordnung
 
-- Ordner legen Sie links in der Bibliothek an.
+- Ordner legen Sie links in der Mediathek an.
 - Bei jeder Datei steht, in welchen Inhalten sie verwendet wird. Vor dem Löschen erinnern wir daran.
 - **Datei ersetzen** ändert sie überall, ohne dass Sie Inhalte bearbeiten.
-- Eine Datei kann nur für angemeldete Personen oder über einen befristeten Link offen sein.
+- Eine Datei kann nur für angemeldete Personen oder nur über einen Link mit Ablaufdatum zugänglich sein.
 
 ## Zuschneiden
 
-Zeigen Sie auf die wichtigste Stelle im Bild, dann bleibt sie auf jedem Bildschirm sichtbar. Wasserzeichen und Größen stehen in den Einstellungen unter Bilder.
+Klicken Sie auf die wichtigste Stelle im Bild, dann bleibt sie auf jedem Bildschirm sichtbar. Wasserzeichen und Größen stehen in den Einstellungen unter „Bilder“.

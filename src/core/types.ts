@@ -17,8 +17,10 @@ const store = globalThis as unknown as { __pressaTypes?: Map<string, ContentType
 const codeTypes = (): Map<string, ContentType> => (store.__pressaTypes ??= new Map());
 const codeTaxonomies = (): Map<string, Taxonomy> => (store.__pressaTax ??= new Map());
 
-export const registerType = (type: ContentType): void => void codeTypes().set(type.name, { ...type, builtin: true });
-export const registerTaxonomy = (item: Taxonomy): void => void codeTaxonomies().set(item.name, { ...item, builtin: true });
+/** Names from code are translated each time they are read, because one process serves people with different languages. */
+const named = <T extends { label: string; singular: string }>(item: T): T => ({ ...item, builtin: true, get label() { return t(item.label); }, get singular() { return t(item.singular); } });
+export const registerType = (type: ContentType): void => void codeTypes().set(type.name, named(type));
+export const registerTaxonomy = (item: Taxonomy): void => void codeTaxonomies().set(item.name, named(item));
 export const resetTypes = (): void => { codeTypes().clear(); codeTaxonomies().clear(); };
 
 /** A name no site could have given to a type of its own, because names there start with a letter and never hold a double underscore. */

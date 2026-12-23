@@ -2,21 +2,21 @@
 
 ## Writing at the same time
 
-Several people can write the same text at once. You see the cursors of others, and changes join by themselves.
+Several people can work on the same text at once. You see each other’s cursors, and changes are merged automatically.
 
-## Remarks, tasks and suggestions
+## Notes, tasks and suggestions
 
-- Select a passage and add a remark. The sign `@` tells a person about it, and a remark can become a task.
-- In **Suggest** mode your changes are proposals that somebody accepts or refuses.
+- Select a passage and add a note. Type `@` to notify a person, and turn a note into a task if you need to.
+- In **Suggest** mode your changes are suggestions that someone accepts or rejects.
 
 ## Working documents
 
-[Documents](/admin/docs) are texts that are not on the site. Only you see them until you share them: to read, comment, suggest or edit. A link shares them with somebody without an account, with a password and an end date. A document can come from Word or Google Docs, be downloaded as Word or PDF, and become a page.
+[Documents](/admin/docs) are texts that are not on the site. Only you can see them until you share them: for reading, commenting, suggesting or editing. You can use a link, with a password and an expiry date, to share a document with someone without an account. You can load a document from Word or Google Docs, download it as Word or PDF, and turn it into a page.
 
-## Consent before publishing
+## Approval before publishing
 
-In Settings, under Writing, you decide who approves content. Waiting texts are on the [To approve](/admin/approvals) screen. A checklist before publishing is made there too.
+In Settings, under Writing, you choose who approves content. Texts waiting for approval are on the [To be approved](/admin/approvals) screen. You can also create a pre-publication checklist in the same section of Settings.
 
 ## What others have done
 
-The [activity log](/admin/activity) says who changed what and when in the panel.
+The [activity log](/admin/activity) shows who changed what in the panel, and when.

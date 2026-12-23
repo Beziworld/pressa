@@ -2,14 +2,14 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { all, get, json } from './db.ts';
 import type { Field } from './fields.ts';
 import { addFilter, type PageContext } from './hooks.ts';
-import { labels, language, mainLanguage, t } from './i18n.ts';
+import { contactPath, labels, language, mainLanguage, t } from './i18n.ts';
 import type { Post } from './posts.ts';
 import { PART } from './types.ts';
 import { escapeHtml } from './util.ts';
 import { currentVisit } from './visit.ts';
 
 /** Places of a site that the owner can lay out in the editor instead of taking them from the theme. */
-export const PLACES = labels({ header: 'Nagłówek', footer: 'Stopka', list: 'Lista wpisów', single: 'Strona wpisu', card: 'Karta wpisu na listach', lost: 'Strona błędu 404', login: 'Logowanie', works: 'Prace techniczne', popup: 'Okno', bar: 'Pasek' });
+export const PLACES = labels({ header: 'Nagłówek strony', footer: 'Stopka', list: 'Lista wpisów', single: 'Strona wpisu', card: 'Karta wpisu na listach', lost: 'Strona błędu 404', login: 'Logowanie', works: 'Prace techniczne', popup: 'Okno', bar: 'Pasek' });
 export type Place = keyof typeof PLACES;
 /** Places where one part replaces what the theme would show. Windows and bars may be many at once. */
 export const isSingle = (place: Place): boolean => place !== 'popup' && place !== 'bar';
@@ -27,7 +27,7 @@ export const partFields = (): Field[] => {
   const open = { field: 'part_place', is: ['popup', 'bar'] };
   const somewhere = { field: 'part_place', is: (Object.keys(PLACES) as Place[]).filter((place) => !ALONE.includes(place)) };
   return [
-    { name: 'part_place', label: 'Miejsce', type: 'select', required: true, default: 'header', options: PLACES },
+    { name: 'part_place', label: 'Miejsce na stronie', type: 'select', required: true, default: 'header', options: PLACES },
     { name: 'part_rules', label: 'Gdzie pokazać', type: 'repeater', button: 'Dodaj miejsce', max: 30, fields: RULE, when: somewhere, help: 'Puste: wszędzie. Gdy pasuje kilka części, wygrywa ta, która mówi najdokładniej.' },
     { name: 'part_except', label: 'Gdzie nie pokazywać', type: 'repeater', button: 'Dodaj wyjątek', max: 30, fields: RULE, when: somewhere },
     { name: 'part_sticky', label: 'Przyklejony do góry', type: 'toggle', when: { field: 'part_place', is: ['header'] } }, { name: 'part_over', label: 'Nakładany na pierwszą sekcję', type: 'toggle', when: { field: 'part_place', is: ['header'] } },
@@ -142,6 +142,6 @@ export const starter = (place: Place): string => ({
   lost: `<h1>${escapeHtml(t('Nie ma takiej strony'))}</h1><p>${escapeHtml(t('Adres mógł się zmienić albo zawiera literówkę.'))}</p>${block('search')}<h2>${escapeHtml(t('Może to Cię zainteresuje'))}</h2>${block('posts', { count: 3 }, 'wide')}`,
   login: `<h2>${escapeHtml(t('Witaj w panelu'))}</h2><p>${escapeHtml(t('Masz kłopot z logowaniem? Napisz do osoby, która prowadzi witrynę.'))}</p>`,
   works: `<h1>${escapeHtml(t('Trwają prace'))}</h1><p>${escapeHtml(t('Zmieniamy coś na lepsze. Zajrzyj tu za chwilę.'))}</p>`,
-  popup: `<h2>${escapeHtml(t('Zanim pójdziesz dalej'))}</h2><p>${escapeHtml(t('Jedno zdanie o tym, co zyska czytelnik.'))}</p><div class="block-buttons"><a class="block-button" href="/kontakt/">${escapeHtml(t('Napisz do nas'))}</a></div>`,
-  bar: `<p>${escapeHtml(t('Krótka wiadomość dla wszystkich.'))} <a href="/kontakt/">${escapeHtml(t('Zobacz'))}</a></p>`,
+  popup: `<h2>${escapeHtml(t('Zanim pójdziesz dalej'))}</h2><p>${escapeHtml(t('Jedno zdanie o tym, co zyska czytelnik.'))}</p><div class="block-buttons"><a class="block-button" href="${contactPath()}">${escapeHtml(t('Napisz do nas'))}</a></div>`,
+  bar: `<p>${escapeHtml(t('Krótka wiadomość dla wszystkich.'))} <a href="${contactPath()}">${escapeHtml(t('Zobacz'))}</a></p>`,
 })[place];

@@ -94,7 +94,7 @@ The full list with arguments is in the [Reference](reference-plugins.md). A plug
 | `comments_template` | `<Comments post={post} />` |
 | `wp_enqueue_style`, `wp_enqueue_script` | `<style>` and `<script>` in the component |
 | Customizer API, `theme.json` | `options`, `palette` and `look` in `theme.ts` |
-| Full Site Editing | **Parts of the site** in the panel |
+| Full Site Editing | **Site parts** in the panel |
 
 ## The same plugin twice
 

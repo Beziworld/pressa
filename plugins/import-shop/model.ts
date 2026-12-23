@@ -3,6 +3,7 @@ import { get, insert, now, run } from '@/core/db';
 import { storeFile } from '@/core/media';
 import { download } from '@/core/outside';
 import { savePost, saveTerm } from '@/core/posts';
+import { baseSlug } from '@/core/i18n';
 import { cleanPath, followMoves } from '@/core/redirects';
 import { adoptPassword, digest, saveUser } from '@/core/users';
 import { slugify } from '@/core/util';
@@ -67,7 +68,7 @@ export async function bringProduct(product: NewProduct, userId: number, tally: T
   const items = await itemsOf(post.id);
   for (const [index, item] of items.entries()) { const stock = product.kind === 'variants' ? product.variants.find((row) => slugify(row.name).slice(0, 180) === item.code)?.stock : index ? undefined : product.stock; if (stock !== null && stock !== undefined) await run('UPDATE {shop_items} SET stock = ? WHERE id = ?', Math.max(0, Math.trunc(stock)), item.id); }
   if (product.path && product.live) {
-    const target = `/produkt/${post.slug}/`;
+    const target = `/${baseSlug('produkt')}/${post.slug}/`;
     if (cleanPath(product.path).toLowerCase() !== cleanPath(target).toLowerCase()) { await followMoves([[product.path, target]]); tally.redirects++; }
   }
   tally.products++;

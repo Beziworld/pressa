@@ -1,27 +1,27 @@
 # First steps
 
-Pressa has two sides: the site your visitors see and the panel in which you run it. The panel opens at the address of your site followed by `/admin`.
+Pressa has two sides: the site your visitors see and the panel where you run it. To open the panel, add `/admin` to the address of your site.
 
-## Begin with the wizard
+## Start with the wizard
 
-After the installation the wizard asks what you do. It then switches plugins on and adds pages, a menu and sample content. Samples are marked, so they are easy to replace or delete later.
+After installation, the wizard asks what you do. It then turns on the right plugins and adds pages, a menu and sample content. Samples are marked, so they are easy to replace or delete later.
 
-## What the panel holds
+## What is in the panel
 
-- The [Dashboard](/admin) shows what waits for you: comments, remarks, texts to review and warnings.
-- The menu on the left puts screens into groups: content, look, visibility, people, extensions and system. You see only what your role allows.
+- The [Dashboard](/admin) shows what is waiting for you: comments, notes, texts to review and warnings.
+- The menu on the left groups the screens: content, appearance, visibility, people, extensions and system. You see only what your role allows.
 - `Ctrl K` opens a search of screens and content. Typing a name is quicker than looking through the menu.
 - The question mark at the top explains the screen you are on.
-- The bell gathers [notifications](/admin/news). At the bottom of that screen you choose what also comes by e-mail.
+- The bell collects your [notifications](/admin/news). At the bottom of that screen you choose what is also sent by email.
 
 ## The first day in five steps
 
-1. Enter the name of the site and a contact address in [Settings](/admin/settings/general).
-2. Choose a [theme](/admin/themes), then a logo and colours in [Customize](/admin/customize).
-3. Put the front page and the contact page right. Saving a draft publishes nothing.
-4. Send a test message on the [Email](/admin/mail) screen. Without working mail you will not get form entries by e-mail, but they are always in the panel.
-5. Switch on [two-factor sign-in](/admin/security) for your account.
+1. Enter the site name and a contact address in [Settings](/admin/settings/general).
+2. Choose a [theme](/admin/themes), then set the logo and colours in [Customise](/admin/customize).
+3. Edit the home page and the contact page. Saving a draft does not publish anything.
+4. Send a test message on the [Email](/admin/mail) screen. If email is not working, you will not be notified about form submissions, but they are always in the panel.
+5. Turn on [two-factor sign-in](/admin/security) for your account.
 
-## Light, dark and the phone
+## Light mode, dark mode and phones
 
-Change the look of the panel with the monitor icon at the top. The panel works on a phone too, and you can install it like an app from your profile.
+Change the appearance of the panel with the monitor icon at the top. The panel also works on a phone, and you can install it as an app from your profile.

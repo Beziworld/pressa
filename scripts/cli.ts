@@ -126,7 +126,7 @@ const commands: Record<string, Command> = {
     },
   },
   install: {
-    usage: 'install [--driver sqlite|mysql|postgres] [--title] [--login] [--email] [--password] [--empty]', about: 'Instaluje witrynę bez przeglądarki. O brakujące dane zapyta.',
+    usage: 'install [--driver sqlite|mysql|postgres] [--title] [--login] [--email] [--password] [--language pl|en|de] [--empty]', about: 'Instaluje witrynę bez przeglądarki. O brakujące dane zapyta.',
     run: async (_, flags) => {
       const { dbConfig } = await import('../src/core/db.ts');
       const { databaseProblem, install, setupDatabase } = await import('../src/core/install.ts');
@@ -146,7 +146,7 @@ const commands: Record<string, Command> = {
         const email = await ask('email', 'E-mail administratora');
         const title = await ask('title', 'Nazwa witryny', 'Pressa');
         const password = newPassword(flags);
-        await install({ site_title: title, login, email, password, samples: !flags.empty });
+        await install({ site_title: title, login, email, password, samples: !flags.empty, language: text(flags, 'language') || undefined });
         console.log(`Witryna jest gotowa.\nLogin: ${login}${flags.password || process.env.PRESSA_PASSWORD ? '' : `\nHasło: ${password}`}\nUruchom ją: npm run pressa serve`);
       } catch (error: any) {
         throw error?.code ? new Problem(databaseProblem(error)) : error;

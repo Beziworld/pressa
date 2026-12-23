@@ -1,100 +1,166 @@
 <div align="center">
 
-# Pressa
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+  <img src="docs/images/logo.svg" alt="Pressa" width="320">
+</picture>
 
-**A content management system built on [Astro](https://astro.build), for people who write and for people who build.**
+**An open-source CMS for people who write and people who build.**
 
-Block editor, themes, plugins, forms, SEO, languages and backups in one package. Installs on ordinary PHP hosting. Free, under the MIT licence.
+Block editor, shop, SEO, many languages, forms and backups in one package.<br>
+Runs on ordinary PHP hosting. Free, under the MIT licence.
 
 [![CI](https://github.com/Beziworld/pressa/actions/workflows/ci.yml/badge.svg)](https://github.com/Beziworld/pressa/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Beziworld/pressa)](https://github.com/Beziworld/pressa/releases/latest)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-[Install](#install) · [Features](#what-is-in-the-core) · [Documentation](#documentation) · [Roadmap](#status-and-roadmap) · [Author](#author) · [Po polsku](#po-polsku)
+[Install](#install) · [Features](#features) · [Compared with WordPress](#compared-with-wordpress) · [Documentation](#documentation) · [Support the project](#support-the-project)<br>
+[English](#why-pressa) · [Polski](#po-polsku) · [Deutsch](#auf-deutsch)
 
-![The front page in the default theme](docs/images/site.webp)
+![The dashboard of Pressa in dark mode](docs/images/dashboard.webp)
 
 </div>
 
-## Why
+## Contents
 
-WordPress made publishing easy, and then left much of the everyday work to plugins: fields, forms, SEO, languages, backups, mail that arrives. Each of them has its own settings, updates, notices and risks.
+- [Why Pressa](#why-pressa)
+- [What it looks like](#what-it-looks-like)
+- [Features](#features)
+- [Plugins in the package](#plugins-in-the-package)
+- [Compared with WordPress](#compared-with-wordpress)
+- [Moving from another system](#moving-from-another-system)
+- [Install](#install)
+- [For developers](#for-developers)
+- [How it is built](#how-it-is-built)
+- [Status](#status)
+- [Documentation](#documentation)
+- [Taking part](#taking-part)
+- [Support the project](#support-the-project)
+- [Author](#author)
+- [Po polsku](#po-polsku) · [Auf Deutsch](#auf-deutsch)
 
-Pressa starts from the other end. What most sites need is in the core or in a plugin from this repository, tested together and updated together. The panel feels familiar to an editor who knows WordPress. The code is written from scratch in TypeScript and shares nothing with it.
+## Why Pressa
+
+WordPress made publishing easy for millions of people. Much of the everyday work is still left to plugins by different authors: forms, SEO, languages, backups, mail that arrives. Each has its own settings, updates and risks.
+
+Pressa starts from the other end. What most sites need is in the core or in a plugin from this repository, tested together and updated together. The panel feels familiar if you know WordPress. The code is written from scratch in TypeScript on [Astro](https://astro.build).
 
 Three rules decide what goes in:
 
 1. **The words of the author come first.** No update, import or plugin may lose them.
-2. **Nothing changes behind your back.** Fixes can install themselves; a new version waits for your decision.
-3. **No advertising in the panel, no telemetry.** On its own, a running site contacts only GitHub, to look for updates. Everything else, such as checking passwords against known leaks, is off until you switch it on.
+2. **Nothing changes without your knowledge.** Fixes can install themselves. A new version waits for your decision.
+3. **No adverts and no telemetry.** By itself, a running site contacts only GitHub, to look for updates. Everything else stays off until you turn it on.
 
 ## What it looks like
 
 | | |
 | --- | --- |
-| ![The block editor](docs/images/editor.webp) | ![The dashboard](docs/images/dashboard.webp) |
-| **Editor** with blocks, a Markdown mode and SEO advice as you type | **Dashboard** with recent changes and what waits for you |
-| ![The customizer](docs/images/customizer.webp) | ![The second theme](themes/studio/screenshot.webp) |
-| **Customizer** with a live preview | **Studio**, a child theme for companies |
+| ![The block editor](docs/images/editor.webp) | ![The customiser](docs/images/customizer.webp) |
+| **Editor** with the settings of a block next to the text | **Customiser** with a live preview |
+| ![Orders in the shop](docs/images/orders.webp) | ![Statistics](docs/images/statistics.webp) |
+| **Shop** with orders, stock, invoices and returns | **Statistics** counted on your own server, without cookies |
+| ![The SEO overview](docs/images/seo.webp) | ![Themes](docs/images/themes.webp) |
+| **SEO** for the whole site in one view | **Eight themes** for companies, shops, newsrooms, schools and more |
 
-## What is in the core
+The panel has a light and a dark mode, works on a phone, and speaks English, Polish and German.
 
-### Writing
+## Features
 
-- Block editor: columns, covers, galleries with captions, tables, buttons, questions and answers, step by step instructions, sound, films, text around pictures.
-- Several people in one entry at once, with coloured marks, on ordinary PHP hosting too.
-- Markdown mode, keyboard shortcuts, revisions, scheduled posts, password protection and preview.
-- Suggestions that wait to be accepted, remarks on selected words with answers and mentions, entries given back for changes, and a list of what waits for each person.
-- Media library with folders, smaller versions of images made on your own server, and a trash.
+### Writing together
+
+- Several people in one entry at once, with named cursors. It works on ordinary PHP hosting too.
+- Notes on selected words, suggested edits to accept or reject, and approval before publication.
+- Writing without a connection: your words are joined with the text of others when it returns.
+- Text pasted from Word, Google Docs and LibreOffice keeps its structure.
+- Scheduled posts, planned changes of published pages, versions to compare and a calendar.
+- Spelling and style hints, dictation, Markdown and shortcuts you can change. See [Documents and working together](docs/documents.md).
+
+### Design
+
+- Build the whole site from blocks: the header, footer, lists, templates and the 404 page.
+- Eight themes, child themes, more than a hundred ready sections and twenty complete pages.
+- Separate settings of a block for a computer, a tablet and a phone.
+- Typefaces served from your own site. See [Themes](docs/themes.md) and [Blocks](docs/blocks.md).
 
 ### Being found
 
-- Live analysis of phrases and readability in Polish, English and German.
-- Structured data, breadcrumbs, site map with images, social previews, IndexNow and `llms.txt`.
-- Redirects that appear by themselves when an address changes and never go in circles.
-- Suggestions of related entries, orphaned entries and broken links. See [SEO](docs/seo.md).
+- Analysis of keyphrases and readability in English, Polish and German while you write.
+- Structured data, site maps, social previews, IndexNow and `llms.txt`.
+- Redirects that appear when an address changes and never go in circles.
+- Separate rules for AI bots that search, assist or train. See [SEO](docs/seo.md) and [AI and bots](docs/ai.md).
 
-### Many languages
+### Languages
 
-- Versions of content, translated addresses, separate menus and a screen for the texts of themes and plugins.
-- Automatic translation with Claude or an OpenAI compatible service, with a monthly limit and always as a draft.
-- The whole panel in Polish, English and German. See [Languages](docs/languages.md).
+- Every entry can have versions in many languages, with their own addresses and menus.
+- Automatic translation with Claude or an OpenAI-compatible service, with a monthly limit and always as a draft. See [Languages](docs/languages.md).
 
-### Contact
+### Shop
 
-- Forms put together in the panel, entries kept even when mail does not work, protection against spam without outside services.
-- SMTP, a mail log with retries, and a check of SPF, DKIM and DMARC.
-
-### Structure
-
-- Content types, taxonomies and custom fields with repeaters, flexible layouts and conditions, all defined in the panel.
-- Roles with permissions for each content type, and an activity log.
-- Menus, widget areas, page templates, themes and child themes.
+- Variants, bundles, downloads, subscriptions, gift cards and prices for business customers.
+- Stock with lots and expiry dates, invoices, corrections and Polish e-invoices (KSeF).
+- PayU, Przelewy24 and Stripe, bank transfer and cash on delivery.
+- Returns, complaints, contract withdrawal and the lowest price of the last 30 days, as EU law asks. See [Shop](docs/shop.md).
 
 ### Safety
 
-- Two-factor sign-in, a list of devices, limits of sign-in attempts, encrypted secrets.
+- Backups every hour, day or week, encrypted storage elsewhere, and a trial restore every week. Bring back the whole site, one entry or one file.
+- Signed updates. The signature is checked before any file changes, a backup comes first, and the previous version returns if the new one does not start.
+- Two-factor sign-in, passkeys, a list of devices, rules for each role and a sealed activity log.
+- Company accounts with OpenID Connect, SAML and SCIM. See [Company accounts](docs/company.md) and [Protection](docs/protection.md).
 - Plugins say what they need, and the core refuses mail and network connections nobody declared. This is an agreement kept by the core, not a sandbox.
-- Signed updates: the signature is checked before any file changes, a backup comes first, and the previous version returns when the new one does not start.
-- Daily backups, encrypted copies in a storage compatible with S3 or on another server over SFTP, and a weekly trial restore; export and removal of personal data.
 
-### Building and running
+### Speed
 
-- REST, GraphQL and an MCP server for AI assistants, limited by the role of the account that owns the key. See [API](docs/api.md).
-- Typed actions and filters, and commands that create a theme or a plugin. See [Plugins](docs/plugins.md) and [Themes](docs/themes.md).
-- Test copies of a site, settings kept as files, and moving entries between installations.
-- Finished pages kept in memory and Core Web Vitals measured without cookies.
-- SQLite, MariaDB, MySQL or PostgreSQL.
+- Pages for visitors are made once and served from memory. A change renews only the pages that show it.
+- Images in modern formats, made on your own server in the sizes a screen needs.
+- Core Web Vitals of real visitors, measured without cookies. See [Speed](docs/speed.md).
 
-### Plugins in the box
+## Plugins in the package
 
-Custom fields, forms, SMTP, webhooks, scheduled backups, sign-in limits, code snippets, duplication of entries and import from WordPress. Those you do not need stay switched off.
+All 41 plugins come with Pressa and are tested with every change. Those you do not need stay switched off and add nothing to your site.
 
-## Coming from WordPress
+| Group | Plugins |
+| --- | --- |
+| Site and content | Forms, Custom fields, Podcasts and videos, Documents to download, People, Creative work, Galleries for clients, Content duplication, Custom code |
+| Contact and promotion | Newsletter, Statistics, Visitor consent, Ad measurement, Social media, Google Business Profile, Chat notifications, CRM, Knowledge base and requests |
+| Selling | Shop, Shop: accounting and warehouse, Shop: Allegro and Amazon, Bookings and events, Memberships and courses, Donations |
+| By industry | Restaurant, Real estate, School and nursery, Public office and institution, Bulletin of Public Information, Parish, Sports club, Jobs, Company directory, Editorial team |
+| Operation and safety | Backups, Sign-in protection, SMTP email, Webhooks, Sites, Import from other systems, Shop transfer |
 
-The import reads the export file of WordPress and brings content as blocks you can edit, together with categories, menus, authors, comments, files, forms of Contact Form 7 and WPForms, settings of Yoast SEO and Rank Math, and redirects from old addresses. The old site stays untouched, so you can try as many times as you like. See [Moving from WordPress](docs/wordpress.md).
+## Compared with WordPress
 
-Themes and plugins of WordPress do not run in Pressa. There is no shop yet.
+WordPress has existed since 2003 and has tens of thousands of plugins and themes. Pressa has a shorter list of things, but they come in one package. The table compares both right after installation, as of December 2026 (WordPress 7.2).
+
+| | Pressa | WordPress without plugins |
+| --- | --- | --- |
+| Several people writing in one entry, live | Yes | No, but it has notes with reactions |
+| Forms | Included | Plugin |
+| SEO | Analysis, structured data, redirects | Site map; the rest needs a plugin |
+| Content in many languages | In the core | Plugin |
+| Shop | Included | WooCommerce, a separate plugin |
+| Custom fields in the panel | Included | In code or with a plugin |
+| Backups with a trial restore | Included | Plugin or hosting |
+| Two-factor sign-in and passkeys | In the core | Plugin |
+| API | REST, GraphQL and MCP | REST; the rest needs a plugin |
+| Database | SQLite, MariaDB, MySQL, PostgreSQL | MariaDB, MySQL |
+| Plugins and themes by other authors | Only starting | Tens of thousands |
+| Record on real sites | Since December 2026 | Since 2003 |
+| Licence | MIT | GPL |
+
+Stay with WordPress when you depend on a particular plugin, or when you need a system proven for years. Themes and plugins of WordPress do not run in Pressa.
+
+## Moving from another system
+
+Pressa imports from WordPress, Joomla, Drupal, Ghost, Squarespace and Wix, and from other sites through their site map. It shows a plan before it saves anything, and the old site stays untouched.
+
+- Content, pictures, categories, menus, comments and authors.
+- Pages made with Elementor, Divi and WPBakery, turned into blocks you can edit.
+- Settings of Yoast SEO and Rank Math, fields of ACF, languages of Polylang.
+- Forms of Contact Form 7, WPForms, Gravity Forms, Fluent Forms and Elementor.
+- Shops from WooCommerce, PrestaShop and Shopify, with variants, orders and customers.
+- Redirects from old addresses.
+
+You can leave as easily: export to WordPress, plain HTML or a full copy of the database and files. See [Moving from WordPress](docs/wordpress.md).
 
 ## Install
 
@@ -102,9 +168,11 @@ Themes and plugins of WordPress do not run in Pressa. There is no shop yet.
 
 1. Download `pressa-x.y.z.zip` from [Releases](https://github.com/Beziworld/pressa/releases/latest).
 2. Unpack it into the web root, usually `public_html`, or into a subfolder.
-3. Open the address in a browser and fill in the installer.
+3. Open the address in a browser. A wizard asks what you do and prepares the first pages.
 
-The account needs PHP 7.4 or newer with `curl` on 64-bit Linux. PHP only starts the application and passes requests to it; Node.js is downloaded and checked when the server has none. Hostings that block `proc_open` are supported too. See [Installation](docs/installation.md).
+The account needs PHP 7.4 or newer with `curl` on 64-bit Linux. PHP only starts the application and passes requests to it. Node.js is downloaded and checked when the server has none.
+
+Not sure about your hosting? Upload the single file `pressa-setup.php` from the release and open it. It checks the server, says what is missing, and can install Pressa from a signed package. See [Installation](docs/installation.md).
 
 ### From the repository
 
@@ -125,6 +193,17 @@ Open http://127.0.0.1:4321 and follow the installer. The panel is at `/admin`.
 docker build -t pressa .
 docker run -p 4321:4321 -e SITE_URL=http://localhost:4321 -v pressa:/data pressa
 ```
+
+Ready configurations for Coolify, systemd, Nginx and Caddy are in [`deploy`](deploy).
+
+## For developers
+
+- **Plugins** with typed actions and filters, fields, blocks, screens, tasks and tests. Start with [Your first plugin](docs/first-plugin.md).
+- **Themes** as Astro components, or child themes that change only what you need. See [Themes](docs/themes.md).
+- **REST, GraphQL and an MCP server** for AI assistants, limited by the role of the account that owns the key. See [API](docs/api.md).
+- **Clients for JavaScript and PHP**, webhooks and a live preview for [sites made with other programs](docs/headless.md).
+- **Settings as files**, test copies, deployment from git and commands for everyday work.
+- **A written promise:** what works in 1.0.0 works in every later 1.x. See [Compatibility](docs/compatibility.md).
 
 ## How it is built
 
@@ -147,17 +226,19 @@ tests         run on SQLite, PostgreSQL and MariaDB with every change
 docs          guides
 ```
 
-## Status and roadmap
+## Status
 
-**1.0.0 is the first stable version.** Plugins, themes and programs made for it keep working in every later 1.x; [Compatibility](docs/compatibility.md) says what that covers.
+**1.0.0 is the first stable version.** Plugins, themes and programs made for it keep working in every later 1.x.
 
-It is tested automatically on SQLite, MariaDB and PostgreSQL, on Linux, ARM and Windows, and in a real browser. A running site is also killed in the middle of saving, starved of disk rights and damaged on purpose. Three things you should know before you trust it with something important:
+Every change is tested on SQLite, MariaDB and PostgreSQL, on Linux, ARM and Windows, and in a real browser. A running site is also killed in the middle of saving. In 1,000 such breaks, all 26,576 confirmed saves survived.
 
-- Pressa is young. The first public version appeared in December 2026, and it has not yet proven itself on many real sites over a long time. Keep backups outside of the server.
-- Payment operators, marketplaces, accounting services, company sign-in and other outside services were tested mostly on stand-ins that answer the way their documentation says. Go through a real test order, payment and refund before you start selling.
-- Nobody from outside has audited its security yet.
+Know three things before you trust Pressa with something important:
 
-What each version brought is in the [changelog](CHANGELOG.md), in English, Polish and German.
+- **It is young.** The first public version appeared in December 2026. It has not yet proven itself on many real sites over a long time, so keep backups outside the server.
+- **Outside services were tested mostly on stand-ins** that answer the way their documentation says. This covers payments, marketplaces, accounting and company sign-in. Go through a real trial order, payment and refund before you start selling.
+- **Nobody from outside has audited its security yet.**
+
+The [changelog](CHANGELOG.md) says what each version brought, in English, Polish and German. The [roadmap](ROADMAP.md) says what comes next.
 
 ### Versions and branches
 
@@ -186,7 +267,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [Your first plugin](docs/first-plugin.md), [examples](docs/examples.md) and [reference](docs/reference-plugins.md)
 - [Plugins, hooks, blocks and tasks](docs/plugins.md)
 - [For developers who know WordPress](docs/from-wordpress.md)
-- [Podcasts and films](docs/podcast.md)
+- [Podcasts and videos](docs/podcast.md)
 - [Protection](docs/protection.md)
 - [Documents and working together](docs/documents.md)
 - [Sites for one kind of business](docs/trades.md)
@@ -209,7 +290,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [Releases and branches](docs/releasing.md)
 - [Compatibility](docs/compatibility.md)
 - Manual for people who run a site: [English](manual/en/01-start.md), [Polski](manual/pl/01-start.md), [Deutsch](manual/de/01-start.md). The panel shows it under Help
-- [Health of the site](docs/health.md): errors, metrics, the database, what happens when a plugin fails
+- [Site health](docs/health.md): errors, metrics, the database, what happens when a plugin fails
 
 ## Taking part
 
@@ -220,20 +301,34 @@ npm run build
 npm run pressa  # lists the commands
 ```
 
-Faults and ideas are welcome in [Issues](https://github.com/Beziworld/pressa/issues). Before a larger change, open an issue first; the rules are in [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+- Report bugs and ideas in [Issues](https://github.com/Beziworld/pressa/issues). Open an issue before a larger change.
+- The rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+- Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+- Texts of the panel are plain files in [`src/lang`](src/lang), so a better translation is an easy first change.
+
+## Support the project
+
+Pressa is free and stays free. There is no paid edition, and no feature waits behind a fee. If it saves you time, you can support its development with a voluntary bank transfer. It unlocks nothing.
+
+| | |
+| --- | --- |
+| Recipient | Beziworld Kamil Ćwiertnia |
+| IBAN | `PL81 1020 1433 0000 1902 0168 0610` |
+| SWIFT | `BPKOPLPW` |
+| Transfer title | Support for Pressa |
+
+A star on GitHub, a bug report or a corrected translation helps too.
 
 ## Author
 
-Pressa is made by **Kamil Ćwiertnia**, who runs **[Beziworld](https://beziworld.eu)**, a software studio in Poland. The code is written with the help of AI tools, and every change passes automatic tests before it is merged.
+Pressa is made by **[Beziworld Custom Development](https://beziworld.eu)**, a software house in Poland run by **Kamil Ćwiertnia**. We design, build and look after websites, shops, applications and integrations. Pressa comes from that work: from sites whose owners wanted to write, not to look after twenty plugins.
 
-### Beziworld
-
-Beziworld designs and develops custom web systems, API integrations, automation, and shops on WooCommerce and PrestaShop, for clients in Poland, Germany and the rest of the EU. Pressa comes from that work: from sites whose owners wanted to write, not to look after twenty plugins.
+The code is written with the help of AI tools, and every change passes automatic tests before it is merged.
 
 - **Website:** [beziworld.eu](https://beziworld.eu)
-- **Projects:** [beziworld.eu/projects](https://beziworld.eu/projects), with [Pressa](https://beziworld.eu/projects/pressa) among them
-- **Modules for PrestaShop:** [beziworld.eu/prestashop-modules](https://beziworld.eu/prestashop-modules)
-- **A site or a system for your company:** [ask for an estimate](https://beziworld.eu/estimate)
+- **Email:** [biuro@beziworld.eu](mailto:biuro@beziworld.eu)
+- **Company:** Beziworld Kamil Ćwiertnia, Mucharz 243, 34-106 Mucharz, Poland. NIP (tax number) 9452194786, REGON 364457565
+- **A site, a move or a custom plugin:** [ask for an estimate](https://beziworld.eu/estimate)
 
 ### Other open source from Beziworld
 
@@ -244,10 +339,31 @@ Beziworld designs and develops custom web systems, API integrations, automation,
 
 ## Po polsku
 
-Pressa to system do prowadzenia stron napisany od zera na Astro. Ma edytor blokowy, motywy, wtyczki, formularze, SEO, wiele języków i kopie zapasowe. Wgrywasz paczkę na zwykły hosting PHP, otwierasz adres i wypełniasz instalator. Cały panel jest po polsku.
+Pressa to otwartoźródłowy CMS na licencji MIT. W jednej paczce dostajesz edytor blokowy, sklep, SEO, wiele języków, formularze, newsletter, statystyki i kopie zapasowe. Działa na zwykłym hostingu PHP, a cały panel i podręcznik są po polsku.
 
-Autorem jest **Kamil Ćwiertnia**, właściciel firmy **[Beziworld](https://beziworld.eu)**, która tworzy dedykowane systemy webowe, integracje i sklepy internetowe. Opis projektu po polsku: [beziworld.eu/projekty/pressa](https://beziworld.eu/projekty/pressa). Strona lub system dla Twojej firmy: [bezpłatna wycena](https://beziworld.eu/wycena).
+- **Instalacja:** pobierz plik ZIP z [najnowszego wydania](https://github.com/Beziworld/pressa/releases/latest), rozpakuj go w `public_html` i otwórz adres strony. Kreator zapyta, czym się zajmujesz, i przygotuje pierwsze podstrony.
+- **Wymagania:** PHP 7.4 lub nowsze z rozszerzeniem `curl` i 64-bitowy Linux.
+- **Przenosiny:** import z WordPressa, Joomli, Drupala, Ghosta, Squarespace i Wixa, a sklepu z WooCommerce, PrestaShop i Shopify.
+- **Polskie realia:** KSeF, BIP, InPost, ORLEN Paczka, PayU, Przelewy24, Allegro, Fakturownia i wFirma.
+- **Podręcznik:** [Pierwsze kroki](manual/pl/01-start.md). Zmiany w wersji 1.0.0 opisuje [lista zmian](CHANGELOG.md).
+
+Pressa jest młoda. Przed startem sprzedaży zrób prawdziwe próbne zamówienie, płatność i zwrot, bo usługi zewnętrzne sprawdzaliśmy głównie na środowiskach zastępczych.
+
+Autorem jest **[Beziworld Custom Development](https://beziworld.eu)**. Stronę, przenosiny lub wtyczkę na zamówienie wycenimy bezpłatnie: [beziworld.eu/wycena](https://beziworld.eu/wycena). Rozwój możesz wesprzeć [dobrowolnym przelewem](#support-the-project), w tytule wpisz „Wsparcie rozwoju: Pressa”.
+
+## Auf Deutsch
+
+Pressa ist ein Open-Source-CMS unter der MIT-Lizenz. Ein Paket enthält Blockeditor, Shop, SEO, Mehrsprachigkeit, Formulare, Newsletter, Statistik und Sicherungen. Es läuft auf gewöhnlichem PHP-Hosting, Panel und Handbuch gibt es auf Deutsch.
+
+- **Installation:** Laden Sie die ZIP-Datei der [neuesten Version](https://github.com/Beziworld/pressa/releases/latest) herunter, entpacken Sie sie im Webverzeichnis und öffnen Sie die Adresse. Der Assistent bereitet die ersten Seiten vor.
+- **Voraussetzungen:** PHP 7.4 oder neuer mit der Erweiterung `curl` und 64-Bit-Linux.
+- **Umzug:** Import aus WordPress, Joomla, Drupal, Ghost, Squarespace und Wix, Shops aus WooCommerce, PrestaShop und Shopify.
+- **Handbuch:** [Erste Schritte](manual/de/01-start.md). Was neu ist, steht im [Änderungsprotokoll](CHANGELOG.md).
+
+Pressa ist jung. Machen Sie vor dem Verkaufsstart eine echte Testbestellung mit Zahlung und Erstattung, denn externe Dienste haben wir überwiegend mit Ersatzsystemen getestet.
+
+Entwickelt wird Pressa von **[Beziworld Custom Development](https://beziworld.eu)** in Polen.
 
 ## Licence
 
-[MIT](LICENSE). Copyright belongs to Beziworld and the contributors. Icons come from [Lucide](https://lucide.dev), and the fonts Literata, Onest and Schibsted Grotesk are served from your own site.
+[MIT](LICENSE). Copyright belongs to Beziworld and the contributors. Icons come from [Lucide](https://lucide.dev), and the fonts Literata, Onest and Schibsted Grotesk are served from your own site. WordPress, WooCommerce and other names are trademarks of their owners.

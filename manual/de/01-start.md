@@ -1,26 +1,26 @@
 # Erste Schritte
 
-Pressa hat zwei Seiten: die Website, die Ihre Besucher sehen, und das Panel, in dem Sie sie führen. Das Panel öffnen Sie unter der Adresse Ihrer Website mit dem Zusatz `/admin`.
+Pressa besteht aus zwei Teilen: der Website, die Ihre Besucher sehen, und dem Panel, in dem Sie sie verwalten. Das Panel öffnen Sie unter der Adresse Ihrer Website mit dem Zusatz `/admin`.
 
 ## Beginnen Sie mit dem Assistenten
 
-Nach der Installation fragt der Assistent, was Sie machen. Danach schaltet er Plugins ein und fügt Seiten, ein Menü und Beispielinhalte hinzu. Beispiele sind gekennzeichnet und lassen sich später leicht ersetzen oder löschen.
+Nach der Installation fragt der Assistent nach Ihrer Tätigkeit. Danach aktiviert er Plugins und fügt Seiten, ein Menü und Beispielinhalte hinzu. Beispiele sind gekennzeichnet und lassen sich später leicht ersetzen oder löschen.
 
 ## Was im Panel steht
 
 - Das [Dashboard](/admin) zeigt, was auf Sie wartet: Kommentare, Anmerkungen, Texte zur Prüfung und Warnungen.
-- Das Menü links teilt die Bildschirme in Gruppen: Inhalt, Aussehen, Sichtbarkeit, Personen, Erweiterungen und System. Sie sehen nur, was Ihre Rolle erlaubt.
-- `Ctrl K` öffnet die Suche nach Bildschirmen und Inhalten. Einen Namen zu tippen geht schneller, als im Menü zu suchen.
-- Das Fragezeichen oben erklärt den Bildschirm, auf dem Sie gerade sind.
-- Die Glocke sammelt [Benachrichtigungen](/admin/news). Unten auf diesem Bildschirm wählen Sie, was auch per E-Mail kommt.
+- Das Menü links teilt die Ansichten in Gruppen: Inhalt, Aussehen, Sichtbarkeit, Personen, Erweiterungen und System. Sie sehen nur, was Ihre Rolle erlaubt.
+- `Ctrl K` öffnet die Suche nach Ansichten und Inhalten. Einen Namen einzugeben geht schneller, als im Menü zu suchen.
+- Das Fragezeichen oben erklärt die aktuelle Ansicht.
+- Die Glocke sammelt [Benachrichtigungen](/admin/news). Unten in dieser Ansicht wählen Sie, was auch per E-Mail kommt.
 
 ## Der erste Tag in fünf Schritten
 
 1. Tragen Sie den Namen der Website und eine Kontaktadresse in den [Einstellungen](/admin/settings/general) ein.
 2. Wählen Sie ein [Theme](/admin/themes) und dann Logo und Farben unter [Anpassen](/admin/customize).
 3. Überarbeiten Sie Startseite und Kontaktseite. Ein gespeicherter Entwurf veröffentlicht nichts.
-4. Senden Sie eine Testnachricht auf dem Bildschirm [E-Mail](/admin/mail). Ohne funktionierende E-Mail kommen Formulare nicht per Post, stehen aber immer im Panel.
-5. Schalten Sie die [Zwei-Faktor-Anmeldung](/admin/security) für Ihr Konto ein.
+4. Senden Sie unter [E-Mail](/admin/mail) eine Testnachricht. Ohne funktionierenden Versand erhalten Sie Einsendungen aus Formularen nicht per E-Mail, sie stehen aber immer im Panel.
+5. Aktivieren Sie die [Zwei-Faktor-Anmeldung](/admin/security) für Ihr Konto.
 
 ## Hell, dunkel und auf dem Handy
 

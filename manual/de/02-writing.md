@@ -1,6 +1,6 @@
 # Schreiben und veröffentlichen
 
-Beiträge sind Inhalte mit Datum, zum Beispiel Neuigkeiten. Seiten bleiben: Angebot, Kontakt, Über uns. Beides schreiben Sie im selben Editor.
+Beiträge sind Inhalte mit Datum, zum Beispiel Neuigkeiten. Seiten sind dauerhaft: Angebot, Kontakt, Über uns. Beides schreiben Sie im selben Editor.
 
 ## Der Editor
 
@@ -13,14 +13,14 @@ Schreiben Sie wie in jedem Textprogramm. Jeder Absatz, jedes Bild und jede Schal
 
 ## Speichern
 
-Pressa merkt sich Ihre Arbeit beim Schreiben. Wenn Sie den Tab schließen oder die Verbindung abbricht, bietet sie beim nächsten Öffnen den nicht gespeicherten Text an. Frühere Versionen stehen im Verlauf des Inhalts und kommen mit einem Klick zurück.
+Pressa sichert Ihre Arbeit beim Schreiben. Wenn Sie den Tab schließen oder die Verbindung abbricht, bietet sie beim nächsten Öffnen den nicht gespeicherten Text an. Frühere Versionen stehen im Verlauf des Inhalts und lassen sich mit einem Klick wiederherstellen.
 
 ## Veröffentlichen
 
 - **Entwurf speichern** zeigt Besuchern nichts.
 - **Veröffentlichen** zeigt den Inhalt sofort, mit einem Datum in der Zukunft erst dann.
-- Das **Datum der Rücknahme** nimmt den Inhalt von selbst von der Website.
-- Ein Passwort oder den Zugang für ausgewählte Personen stellen Sie in derselben Spalte ein.
+- Am **Ablaufdatum** verschwindet der Inhalt automatisch von der Website.
+- Ein Passwort oder den Zugang für ausgewählte Personen legen Sie in derselben Spalte fest.
 - Änderungen an einem veröffentlichten Inhalt lassen sich für einen bestimmten Tag planen.
 
 Was wann erscheint, zeigt der [Kalender](/admin/calendar).
@@ -31,4 +31,4 @@ Im Menü mit den drei Punkten finden Sie Rechtschreibung und Stil, Diktieren, Vo
 
 ## Löschen
 
-Ein gelöschter Inhalt kommt in den Papierkorb und bleibt dort 30 Tage. Im Editor gelöschte Blöcke holen Sie aus der Liste **Entfernte Blöcke** zurück.
+Ein gelöschter Inhalt kommt in den Papierkorb und bleibt dort 30 Tage. Im Editor gelöschte Blöcke stellen Sie aus der Liste **Entfernte Blöcke** wieder her.

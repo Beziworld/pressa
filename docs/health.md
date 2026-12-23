@@ -1,6 +1,6 @@
 # Health of the site
 
-**System → Health of the site** shows the last seven days: errors by the hour, average response time and memory, with a line where the version changed. Below are the database, the disk, background tasks, mail and the programs on the server with the last day of their security fixes.
+**System → Site health** shows the last seven days: errors by the hour, average response time and memory, with a line where the version changed. Below are the database, the disk, background tasks, mail and the programs on the server with the last day of their security fixes.
 
 ## Errors
 
@@ -25,7 +25,7 @@ A version that does not start at all is replaced with the previous one at once.
 
 ## Database
 
-**Check the database** looks for rows that point at something deleted and for damage of an SQLite file. The repair makes a backup first and touches only what is of no use to anybody. Orders, invoices and bookings are shown, never removed.
+**Check database** looks for rows that point at something deleted and for damage of an SQLite file. The repair makes a backup first and touches only what is of no use to anybody. Orders, invoices and bookings are shown, never removed.
 
 ```bash
 npm run pressa db:check
@@ -40,7 +40,7 @@ npm run pressa db:check -- --fix
 | `/pressa/health` with the key | you | each part on its own |
 | `/pressa/metrics` with the key | you | measurements in the format of Prometheus |
 
-Make the key on the screen **Health of the site** and send it as `Authorization: Bearer <key>`.
+Make the key on the screen **Site health** and send it as `Authorization: Bearer <key>`.
 
 ## Updating from the command line
 

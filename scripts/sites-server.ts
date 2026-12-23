@@ -36,6 +36,11 @@ export interface SitesServer { server: Server; running: Map<string, Running>; st
 const free = (port: number): Promise<boolean> => new Promise((resolve) => { const socket = connect({ port, host: '127.0.0.1' }); socket.once('connect', () => { socket.destroy(); resolve(false); }).once('error', () => resolve(true)); });
 /** Ends a site together with this process, also when this one is killed and cannot say goodbye. */
 const FOLLOW = `data:text/javascript,${encodeURIComponent("process.channel?.unref(); process.on('disconnect', () => process.exit(0));")}`;
+const ended = (child: ChildProcess, patience: number): Promise<void> => new Promise((resolve) => {
+  if (child.exitCode !== null || child.signalCode !== null) return resolve();
+  const timer = setTimeout(resolve, patience);
+  child.once('exit', () => { clearTimeout(timer); setImmediate(resolve); });
+});
 const pause = (time: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, time));
 
 export async function serveSites({ root, port, host = '0.0.0.0', entry = path.resolve('dist/server/entry.mjs'), inside = 41_000, quiet = false }: SitesOptions): Promise<SitesServer> {
@@ -88,7 +93,8 @@ export async function serveSites({ root, port, host = '0.0.0.0', entry = path.re
         target.child.kill();
         return void pass(incoming, response, true).catch(() => refuse(response, 503, 'Witryna zaraz wróci.'));
       }
-      refuse(response, 503, 'Witryna zaraz wróci.');
+      // The end of a process may be noticed a moment after its connections break. The answer waits for it, so the next visit already starts a new one.
+      void ended(target.child, 1000).then(() => refuse(response, 503, 'Witryna zaraz wróci.'));
     });
     response.on('close', () => outgoing.destroy());
     incoming.pipe(outgoing);

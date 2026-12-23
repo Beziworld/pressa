@@ -16,7 +16,7 @@ import { mayEnter } from '@/core/door';
 import { errorResponse } from '@/core/error-page';
 import { freshAddresses } from '@/core/media';
 import { applyFilters, doAction } from '@/core/hooks';
-import { isLanguage, own, SOURCE, splitPath, t, withLanguage } from '@/core/i18n';
+import { isLanguage, languageOfBrowser, mainLanguage, own, PANEL, SOURCE, splitPath, t, withLanguage } from '@/core/i18n';
 import { option } from '@/core/options';
 import { scriptPolicy } from '@/core/scripts';
 import { countRedirect, findRedirect } from '@/core/redirects';
@@ -109,7 +109,7 @@ const handle: MiddlewareHandler = async (context, next) => {
   const foreign = !sameOrigin(request, url);
   if (foreign && !path.startsWith('/pressa/')) return refused();
 
-  if (!(await isInstalled())) return path === '/admin/install' ? secure(await next(), true) : context.redirect('/admin/install', 302);
+  if (!(await isInstalled())) return path === '/admin/install' ? withLanguage(languageOfBrowser(request.headers.get('accept-language')) ?? 'en', false, async () => secure(await next(), true)) : context.redirect('/admin/install', 302);
   await prepare();
   // Addresses that do harm are sent away before anything is read for them.
   const begun = performance.now();
@@ -158,7 +158,9 @@ const handle: MiddlewareHandler = async (context, next) => {
   // The old address of a page leads to the domain of its language; people who work on the site stay where they are signed in.
   const domain = !here && !admin && !locals.user && request.method === 'GET' && !['preview', 'shared', 'customize', 'look'].some((name) => url.searchParams.has(name)) ? domainOf(place.language) : '';
   if (domain) return new Response(null, { status: 301, headers: { Location: `${domain}${place.path}${url.search}` } });
-  const code = !admin ? place.language : isLanguage(locals.user?.language) ? locals.user.language : SOURCE;
+  // Somebody who has not signed in is spoken to in the language of the browser, and so is everybody on a site for trying out.
+  const chosen = isLanguage(locals.user?.language) ? locals.user.language : '';
+  const code = !admin ? place.language : chosen || (!locals.user || isDemo() ? languageOfBrowser(request.headers.get('accept-language')) : undefined) || (PANEL.includes(mainLanguage()) ? mainLanguage() : SOURCE);
   // Only somebody who manages plugins can switch them off for themselves; the cookie alone means nothing.
   const off = can(locals.user, 'manage_plugins') ? (cookies.get('pressa_without')?.value ?? '').split('.').filter((slug) => /^[\w-]{1,60}$/.test(slug)).slice(0, 50) : [];
   const profile = cookies.get(DEV_COOKIE)?.value === '1' && can(locals.user, 'manage_plugins') ? newProfile() : null;
