@@ -129,6 +129,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   const title = $<HTMLTextAreaElement>('#post-title');
   const live = tools.live ? await openLive(tools.live.post, tools.live.build, tools.live.user, getSchema(extensions(true)), area.value) : null;
   const stored = live ? tidy(getHTMLFromFragment(createDocument(area.value, getSchema(extensions(true))).content, getSchema(extensions(true)))) : '';
+  let held = -1;
   const editor = new Editor({
     element: mount,
     extensions: live ? [...extensions(true), Collaboration.configure({ document: live.doc, field: FIELD }), CollaborationCaret.configure({ provider: { awareness: live.awareness }, user: live.me, render: caret, selectionRender: marked })] : extensions(false),
@@ -136,7 +137,8 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     editorProps: {
       attributes: { 'aria-label': t('Treść'), class: 'entry-content' },
       // A second click on a chosen block would move the selection beside it and close its settings.
-      handleClickOn: (view, _, node, pos, _event, direct) => direct && node.isAtom && view.state.selection instanceof NodeSelection && view.state.selection.from === pos,
+      handleDOMEvents: { mousedown: (view, event) => { const { selection } = view.state; held = selection instanceof NodeSelection && view.nodeDOM(selection.from)?.contains(event.target as Node) && selection.node.type.name === 'dynamic' ? selection.from : -1; return false; } },
+      handleClick: (view) => { if (held < 0) return false; view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, held))); return true; },
       handleKeyDown: (_, event) => slash.key(event) || mentions.key(event),
       handlePaste: (view, event) => {
         const text = event.clipboardData?.getData('text/plain').trim() ?? '';
