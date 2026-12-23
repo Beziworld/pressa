@@ -1,4 +1,5 @@
 ---
+import { offerUndo, optionsNow, optionSteps } from '@/core/undo';
 import { bare, isListed, wrongAddresses } from '@/core/door';
 import { contentTypes, PATTERN } from '@/core/types';
 import Fields from '@/admin/Fields.astro';
@@ -47,9 +48,11 @@ const { response, notice, values } = await handle(Astro, {
       if (!isListed(Astro.locals.address, data.panel_addresses)) throw new Error(t('Na liście nie ma Twojego adresu {address}, więc zapis zamknąłby Ci drogę do panelu.', { address: bare(Astro.locals.address) }));
     }
     Object.assign(data, await checkSettings(data));
+    // A secret taken back would come from a place that keeps no secrets, so those stay out.
+    const before = optionsNow(Object.keys(data).filter((name) => section.fields.find((field) => field.name === name)?.type !== 'secret'));
     for (const [name, value] of Object.entries(data)) await setOption(name, value);
     if (key === 'media' && isStoring() && !(await isBusy('media-store'))) await addJob('media-store', 'Wysyłanie plików do magazynu', {}, { user: Astro.locals.user!.id });
-    return { text: t('Ustawienia zapisane.') };
+    return { text: t('Ustawienia zapisane.'), undo: await offerUndo(Astro.locals.user!.id, `${t('Ustawienia')}: ${section.title}`, optionSteps(before)) };
   },
   'store-try': async () => { await tryStore(); return { text: t('Połączenie z magazynem działa.') }; },
   'store-return': async () => { if (!(await isBusy('media-return'))) await addJob('media-return', 'Sprowadzanie plików z magazynu', {}, { user: Astro.locals.user!.id }); return { text: t('Pliki wracają na serwer. Postęp widać poniżej.') }; },

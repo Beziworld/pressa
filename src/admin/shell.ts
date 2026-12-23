@@ -17,6 +17,12 @@ all('[data-mode-set]').forEach((button) => button.addEventListener('click', () =
   const menu = button.closest<HTMLDetailsElement>('.drop');
   if (menu) { menu.open = false; menu.querySelector('summary')!.focus(); }
 }));
+all('[data-look-name]').forEach((button) => button.addEventListener('click', () => {
+  const [name, value] = [button.dataset.lookName!, button.dataset.lookValue!];
+  keep(`pressa_${name}`, value);
+  if (value) root.setAttribute(`data-${name}`, value); else root.removeAttribute(`data-${name}`);
+  all(`[data-look-name=${name}]`).forEach((other) => other.setAttribute('aria-pressed', String(other.dataset.lookValue === value)));
+}));
 // A screen brought back from the memory of the browser may be older than the choice.
 addEventListener('pageshow', (event) => { if (event.persisted) showMode(kept('pressa_mode')); });
 

@@ -1,4 +1,5 @@
 ---
+import { offerUndo } from '@/core/undo';
 import { guard, MANY } from '@/core/archive';
 import { t } from '@/core/i18n';
 import Pager from '@/admin/Pager.astro';
@@ -45,7 +46,7 @@ const { response, notice } = await handle(Astro, {
     return { text: failed.length ? t('Dodano {value} z {length}. {failed}', { value: files.length - failed.length, length: files.length, failed: failed.join(' ') }) : t('Dodano pliki: {length}.', { length: files.length }), ok: !failed.length };
   },
   move: async (input) => { const files = await chosen(input); await moveToFolder(files.map((item) => item.id), number(input.target)); return { text: t('Przeniesione pliki: {length}.', { length: files.length }) }; },
-  trash: async (input) => { const files = await chosen(input); for (const item of files) await trashMedia(item.id); return { text: t('Pliki przeniesione do kosza: {length}.', { length: files.length }) }; },
+  trash: async (input) => { const files = await chosen(input); for (const item of files) await trashMedia(item.id); const text = t('Pliki przeniesione do kosza: {length}.', { length: files.length }); return { text, undo: await offerUndo(user.id, text, files.map((item) => ({ what: 'media', id: item.id }))) }; },
   restore: async (input) => { const files = await chosen(input); for (const item of files) await restoreMedia(item.id); return { text: t('Przywrócone pliki: {length}.', { length: files.length }) }; },
   delete: async (input) => { const files = await chosen(input); const gone = files.filter((file) => file.trashed_at); const uses = await mediaUses(); const busy = gone.filter((file) => uses.has(file.id)); if (busy.length) throw new Error(t('Te pliki są jeszcze używane: {names}. Otwórz je, żeby zobaczyć gdzie, i usuń pojedynczo.', { names: busy.slice(0, 5).map((file) => file.title || file.name).join(', ') })); if (gone.length >= MANY) await guard(gone.map((file) => file.file)); for (const item of gone) await deleteMedia(item.id); return { text: t('Pliki usunięte na stałe: {length}.', { length: files.length }) }; },
   'folder-add': async (input) => { requireCap(user, 'manage_folders'); const id = await createFolder(String(input.name ?? ''), folder?.id ?? null); return { to: `/admin/media?folder=${id}`, text: t('Folder utworzony.') }; },

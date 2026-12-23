@@ -366,9 +366,18 @@ if (palette) {
   const screens = $$<HTMLAnchorElement>('.sidebar li a').map((link) => ({ label: ($('span', link) ?? link).textContent!.trim(), url: link.getAttribute('href')!, icon: $('svg', link)?.outerHTML ?? '', detail: t('Ekran') }));
   let timer = 0;
   let request = 0;
-  const draw = (items: { label: string; url: string; icon?: string; detail: string }[]): void => {
+  interface Row { label: string; url: string; icon?: string; detail: string; command?: string }
+  /* Screens opened lately, kept in this browser only */
+  const LATELY = 'pressa:lately';
+  const lately = (): Row[] => { try { return JSON.parse(localStorage.getItem(LATELY) ?? '[]') as Row[]; } catch { return []; } };
+  const here = location.pathname + location.search;
+  const heading = $('.page-head h1')?.textContent?.trim() ?? $<HTMLTextAreaElement>('#post-title')?.value.trim();
+  if (heading && !/\/new$/.test(location.pathname)) try { localStorage.setItem(LATELY, JSON.stringify([{ label: heading, url: here, detail: t('Ostatnio otwarte') }, ...lately().filter((item) => item.url !== here && item.label !== heading)].slice(0, 9))); } catch { /* storage is full or disabled */ }
+  const order = (id: string): void => { const form = Object.assign(document.createElement('form'), { method: 'post', action: at('/admin/command') }); for (const [name, value] of [['id', id], ['back', here]]) form.append(Object.assign(document.createElement('input'), { type: 'hidden', name, value })); document.body.append(form); form.submit(); };
+  const draw = (items: Row[]): void => {
     list.replaceChildren(...items.map((item, index) => {
-      const link = Object.assign(document.createElement('a'), { href: item.url, innerHTML: item.icon ?? '' });
+      const link = Object.assign(document.createElement('a'), { href: item.url || '#', innerHTML: item.icon ?? '' });
+      if (item.command) link.addEventListener('click', (event) => { event.preventDefault(); order(item.command!); });
       link.append(item.label, Object.assign(document.createElement('small'), { textContent: item.detail }));
       link.setAttribute('aria-selected', String(index === 0));
       return link;
@@ -377,15 +386,18 @@ if (palette) {
   };
   const search = (): void => {
     const query = input.value.trim().toLowerCase();
-    const found = screens.filter((screen) => screen.label.toLowerCase().includes(query)).slice(0, query ? 6 : 12);
+    const found: Row[] = query ? screens.filter((screen) => screen.label.toLowerCase().includes(query)).slice(0, 6) : [...lately().filter((item) => item.url !== here).slice(0, 6), ...screens].slice(0, 14);
     draw(found);
     clearTimeout(timer);
     const turn = ++request;
     if (query.length > 1) timer = window.setTimeout(async () => {
       const response = await fetch(at(`/admin/api/find?${new URLSearchParams({ q: query })}`));
       if (!response.ok || turn !== request) return;
-      const { items } = (await response.json()) as { items: { label: string; url: string; detail: string }[] };
-      draw([...found, ...items.map((item) => ({ ...item, url: at(item.url) }))]);
+      const { items } = (await response.json()) as { items: Row[] };
+      const full = items.map((item) => ({ ...item, url: item.url && at(item.url) }));
+      // Something to do is meant more often than a screen that only has the word in its name.
+      const orders = full.filter((item) => item.detail === t('Polecenie'));
+      draw([...orders, ...found.filter((item) => !orders.some((other) => other.url === item.url)), ...full.filter((item) => !orders.includes(item))]);
     }, 200);
   };
   const open = (): void => { input.value = ''; search(); palette.showModal(); };

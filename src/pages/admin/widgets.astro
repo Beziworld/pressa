@@ -1,4 +1,5 @@
 ---
+import { offerUndo, optionsNow, optionSteps } from '@/core/undo';
 import { t } from '@/core/i18n';
 import FieldInput from '@/admin/FieldInput.astro';
 import Empty from '@/admin/Empty.astro';
@@ -16,8 +17,9 @@ const areas: Field[] = Object.entries(activeTheme().areas ?? {}).map(([name, lab
 const { response, notice } = await handle(Astro, {
   save: async (input) => {
     const values = readFields(areas, input.areas);
+    const before = optionsNow(['widgets']);
     await setOption('widgets', { ...option('widgets'), ...Object.fromEntries(areas.map(({ name }) => [name, values[name].map(({ _layout, ...settings }: any) => ({ type: _layout, settings }))])) });
-    return { text: t('Widgety zapisane.') };
+    return { text: t('Widgety zapisane.'), undo: await offerUndo(Astro.locals.user!.id, t('Widgety'), optionSteps(before)) };
   },
 });
 if (response) return response;

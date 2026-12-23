@@ -1,3 +1,5 @@
+import { findCommands } from '@/admin/commands';
+import { icon } from '@/icons';
 import { settingsSections } from '@/admin/settings-sections';
 import { t } from '@/core/i18n';
 import { listMedia } from '@/core/media';
@@ -8,7 +10,7 @@ import { fold } from '@/core/seo/words';
 import { contentType } from '@/core/types';
 import { can, listUsers, type User } from '@/core/users';
 
-export interface Finding { label: string; url: string; detail: string }
+export interface Finding { label: string; url: string; detail: string; icon?: string; /** A command carried out at once. */ command?: string }
 /** Looks through everything an account may open in the panel: entries, files, accounts, and settings by their names. */
 export async function findAnything(question: string, user: User, address: string): Promise<Finding[]> {
   const asked = fold(question).split(/\s+/).filter(Boolean);
@@ -27,5 +29,6 @@ export async function findAnything(question: string, user: User, address: string
   const posts = (await searchOwn(question, user)).map((post) => ({ label: post.title || t('(bez tytułu)'), url: `/admin/content/${post.type}/${post.id}`, detail: [contentType(post.type)?.singular, post.status === 'publish' ? formatDate(post.published_at, { dateStyle: 'short' }) : STATUS[post.status]].filter(Boolean).join(', ') }));
   const files = can(user, 'upload') ? (await listMedia({ search: question, perPage: 4 })).items.map((file) => ({ label: file.title || file.name, url: `/admin/media/${file.id}`, detail: t('Plik') })) : [];
   const people = can(user, 'manage_users') ? (await listUsers()).filter((item) => fits(item.name, item.login, item.email)).slice(0, 4).map((item) => ({ label: item.name, url: `/admin/users/${item.id}`, detail: t('Użytkownik') })) : [];
-  return [...named, ...posts, ...mentioned, ...files, ...people];
+  const orders = findCommands(question, user).map((command) => ({ label: command.label, url: command.url ?? '', detail: t('Polecenie'), icon: icon(command.icon, 17), ...(command.set ? { command: command.id } : {}) }));
+  return [...orders, ...named, ...posts, ...mentioned, ...files, ...people];
 }

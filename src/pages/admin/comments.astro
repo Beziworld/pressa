@@ -1,4 +1,6 @@
 ---
+import { get } from '@/core/db';
+import { offerUndo, type Step } from '@/core/undo';
 import { t } from '@/core/i18n';
 import Pager from '@/admin/Pager.astro';
 import Empty from '@/admin/Empty.astro';
@@ -17,10 +19,12 @@ const { response, notice } = await handle(Astro, {
   bulk: async (input) => {
     const ids = [input.ids ?? []].flat().map(Number);
     if (!ids.length) throw new Error('Zaznacz co najmniej jeden komentarz.');
+    const steps: Step[] = [];
     if (input.operation === 'delete') for (const id of ids) await deleteComment(id);
-    else if (input.operation in COMMENT_STATUS) for (const id of ids) await setCommentStatus(id, input.operation as CommentStatus);
+    else if (input.operation in COMMENT_STATUS) for (const id of ids) { const before = (await get('SELECT status FROM {comments} WHERE id = ?', id))?.status as string | undefined; await setCommentStatus(id, input.operation as CommentStatus); if (before && before !== input.operation) steps.push({ what: 'comment', id, status: before, after: input.operation }); }
     else throw new Error('Wybierz operację.');
-    return { text: t('Zmieniono komentarze: {length}.', { length: ids.length }) };
+    const text = t('Zmieniono komentarze: {length}.', { length: ids.length });
+    return { text, undo: await offerUndo(user.id, text, steps) };
   },
   reply: async (input) => {
     const post = await findPost(Number(input.post_id));
