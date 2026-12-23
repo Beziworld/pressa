@@ -1,3 +1,4 @@
+import { CO_AUTHORS, isCoAuthor, keepCoAuthors } from './authors.ts';
 import { computed, dropFacts, hasRules, writeFacts, wrongFields } from './facts.ts';
 import type { Field } from './fields.ts';
 import { can, findUser } from './users.ts';
@@ -38,7 +39,10 @@ export async function field<T = any>(name: string, post: Post | number | null | 
   const row = post ? await get('SELECT value FROM {post_meta} WHERE post_id = ? AND name = ?', typeof post === 'number' ? post : post.id, name) : undefined;
   return row ? json(row.value, fallback as T) : (fallback as T);
 }
-export const setMeta = (postId: number, name: string, value: unknown): Promise<void> => upsert('post_meta', ['post_id', 'name'], { post_id: postId, name, value: JSON.stringify(value ?? null) });
+export async function setMeta(postId: number, name: string, value: unknown): Promise<void> {
+  await upsert('post_meta', ['post_id', 'name'], { post_id: postId, name, value: JSON.stringify(value ?? null) });
+  if (name === CO_AUTHORS) await keepCoAuthors(postId, value);
+}
 
 /** First path segments the application serves itself, so content may not take them. */
 export const RESERVED = ['admin', 'uploads', 'api', 'feed', 'pressa', 'sitemap-xml', 'robots-txt', 'llms-txt', ...RESERVED_PARTS];
@@ -335,7 +339,10 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
     params.push(...list);
   }
   if (args.open) where.push("COALESCE(p.password, '') = '' AND p.closed = ''");
-  if (args.author) { where.push('p.author_id = ?'); params.push(args.author); }
+  if (args.author) {
+    // Few people write together, and the plain condition can use its index.
+    if (await isCoAuthor(args.author)) { where.push('(p.author_id = ? OR p.id IN (SELECT post_id FROM {co_authors} WHERE user_id = ?))'); params.push(args.author, args.author); } else { where.push('p.author_id = ?'); params.push(args.author); }
+  }
   if (args.parent !== undefined) { where.push('COALESCE(p.parent_id, 0) = ?'); params.push(args.parent ?? 0); }
   const code = args.language === undefined ? (args.ids || args.term ? null : siteLanguage()) : args.language;
   if (code) {

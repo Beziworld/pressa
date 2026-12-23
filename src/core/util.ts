@@ -130,3 +130,5 @@ export function forVisitors(html: string): string {
   walk(parseDocument(text, { withStartIndices: true, withEndIndices: true }).children);
   return cuts.sort((a, b) => b[0] - a[0]).reduce((result, [from, to, put]) => result.slice(0, from) + put + result.slice(to), text);
 }
+/** A path of this site taken from a form, without its parameters; anything else becomes the front page. */
+export const innerPath = (value: unknown): string => { const path = String(value ?? ''); return /^\/(?![/\\])[^\s\\]*$/.test(path) ? path.split(/[?#]/)[0] : '/'; };

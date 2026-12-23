@@ -16,6 +16,7 @@ export { default as Windows } from './components/Windows.astro';
 export { default as Pagination } from './components/Pagination.astro';
 export { default as SearchFilters } from './components/SearchFilters.astro';
 export { default as Widgets } from './components/Widgets.astro';
+export { authorsOf, linksOf } from './core/authors.ts';
 export { commentCount } from './core/comments.ts';
 export { imageTag, findMedia, mediaUrl } from './core/media.ts';
 export { authorPath, homePath, language, localPath, own, searchPath, siteLanguages, t } from './core/i18n.ts';

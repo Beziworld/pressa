@@ -134,6 +134,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Bots of AI companies have separate rules for search, assistants and training. Bots have a limit that never touches people, and a report shows what each of them costs the server.
 - A model can rewrite a fragment, plan a text or summarise it, always as a proposal. It may run on your own server.
 - Changes made by assistants are listed and can be taken back. Texts made with AI can say so, and one switch turns all AI off.
+- People can ask for an email when somebody answers their comment, correct their own words for a few minutes and report a comment. Reactions work without cookies.
+- An entry can have several authors, and authors have full profiles that search engines understand.
 
 ### Polski
 
@@ -265,6 +267,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Boty firm AI mają osobne zasady dla wyszukiwania, asystentów i uczenia modeli. Limit dla botów nie dotyka ludzi, a raport pokazuje, ile każdy z nich kosztuje serwer.
 - Model może napisać fragment inaczej, ułożyć plan albo streścić tekst, zawsze jako propozycję. Może działać na Twoim serwerze.
 - Zmiany asystentów są na liście i da się je cofnąć. Teksty z pomocą AI można oznaczyć, a całą AI wyłącza jeden przełącznik.
+- Komentujący może poprosić o e-mail, gdy ktoś odpowie, poprawić własne słowa przez kilka minut i zgłosić komentarz. Reakcje działają bez ciasteczek.
+- Wpis może mieć kilku autorów, a autorzy mają pełne profile, zrozumiałe dla wyszukiwarek.
 
 ### Deutsch
 
@@ -396,6 +400,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Für Bots von KI-Firmen gibt es getrennte Regeln für Suche, Assistenten und Training. Das Limit für Bots betrifft nie Menschen, und ein Bericht zeigt, was jeder Bot den Server kostet.
 - Ein Modell kann eine Stelle umschreiben, einen Text planen oder zusammenfassen, immer als Vorschlag. Es darf auf Ihrem eigenen Server laufen.
 - Änderungen von Assistenten stehen in einer Liste und lassen sich zurücknehmen. Texte mit KI können gekennzeichnet werden, und ein Schalter schaltet die gesamte KI aus.
+- Wer kommentiert, kann sich bei Antworten eine E-Mail schicken lassen, eigene Worte einige Minuten lang korrigieren und Kommentare melden. Reaktionen funktionieren ohne Cookies.
+- Ein Beitrag kann mehrere Autoren haben, und Autoren haben vollständige Profile, die Suchmaschinen verstehen.
 
 ## 0.7.0 (2026-12-22)
 

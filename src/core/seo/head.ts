@@ -1,3 +1,4 @@
+import { authorsOf, linksOf } from '../authors.ts';
 import { AI_USED, sourceType } from '../ai-used.ts';
 import { json } from '../db.ts';
 import type { PageContext } from '../hooks.ts';
@@ -7,7 +8,7 @@ import { option, siteAddress } from '../options.ts';
 import { excerpt, findPost, formatDate, mainTerm, meta, permalink, termLink, type Post } from '../posts.ts';
 import type { SiteQuery } from '../query.ts';
 import { taxonomy } from '../types.ts';
-import { findUser } from '../users.ts';
+import { findUser, type User } from '../users.ts';
 import { escapeHtml, plain } from '../util.ts';
 import { seoSettings, type TermSeo } from './settings.ts';
 
@@ -121,6 +122,8 @@ export async function seoHead({ query }: PageContext, base: { title: string; can
   return { title: texts.title || base.title, canonical, robots, html: parts.filter(Boolean).join('\n') };
 }
 
+/** A person in structured data. */
+const person = (user: User): Record<string, unknown> => ({ '@type': 'Person', name: user.name, url: absolute(authorPath(user.slug)), jobTitle: user.job || undefined, sameAs: linksOf(user).length ? linksOf(user).map((link) => link.url) : undefined });
 async function schemaGraph(query: SiteQuery, post: Post | undefined, fields: Record<string, any>, texts: PostTexts, canonical: string, settings: Record<string, any>, image: string): Promise<Record<string, any>[]> {
   const home = absolute(homePath());
   const site = own(option('site_title'));
@@ -136,7 +139,8 @@ async function schemaGraph(query: SiteQuery, post: Post | undefined, fields: Rec
   const crumbs = await breadcrumbs(query);
   const isArticle = /Article|BlogPosting/.test(kind) || (!kind && !!post && post.type !== 'page');
   graph.push({
-    '@type': isArticle || !kind ? (query.kind === 'term' || query.kind === 'home' || query.kind === 'archive' ? 'CollectionPage' : 'WebPage') : kind, '@id': canonical, url: canonical, name: texts.title, description: texts.description || undefined, inLanguage: language(), isPartOf: { '@id': website['@id'] },
+    '@type': isArticle || !kind ? (query.kind === 'term' || query.kind === 'home' || query.kind === 'archive' ? 'CollectionPage' : query.kind === 'author' ? 'ProfilePage' : 'WebPage') : kind, '@id': canonical, url: canonical, name: texts.title, description: texts.description || undefined, inLanguage: language(), isPartOf: { '@id': website['@id'] },
+    ...(query.author ? { mainEntity: { ...person(query.author), description: query.author.bio || undefined, ...(await findMedia(query.author.avatar_id).then((photo) => (photo ? { image: absolute(mediaUrl(photo)) } : {}))) } } : {}),
     ...(image ? { primaryImageOfPage: image } : {}), ...(post ? { datePublished: post.published_at, dateModified: post.updated_at } : {}), ...(crumbs.length ? { breadcrumb: { '@id': `${canonical}#breadcrumb` } } : {}),
   });
   if (crumbs.length) graph.push({ '@type': 'BreadcrumbList', '@id': `${canonical}#breadcrumb`, itemListElement: crumbs.map((crumb, index) => ({ '@type': 'ListItem', position: index + 1, name: crumb.label, item: absolute(crumb.url) })) });
@@ -144,11 +148,11 @@ async function schemaGraph(query: SiteQuery, post: Post | undefined, fields: Rec
     // Search engines are told that a part is not free, or they would take the page for a trick.
     const free = post.closed ? { isAccessibleForFree: false } : {};
     if (isArticle) {
-      const author = await findUser(post.author_id);
+      const authors = (await authorsOf(post)).map(person);
       const category = await mainTerm(post);
       graph.push({
         '@type': /Article|BlogPosting/.test(kind) ? kind : 'Article', '@id': `${canonical}#article`, headline: post.title.slice(0, 110), ...free, digitalSourceType: sourceType(fields[AI_USED]), description: texts.description || undefined, datePublished: post.published_at, dateModified: post.updated_at, inLanguage: language(), mainEntityOfPage: { '@id': canonical }, publisher: { '@id': organization['@id'] },
-        ...(image ? { image } : {}), ...(category ? { articleSection: category.name } : {}), ...(author ? { author: { '@type': 'Person', name: author.name, url: absolute(authorPath(author.slug)) } } : {}),
+        ...(image ? { image } : {}), ...(category ? { articleSection: category.name } : {}), ...(authors.length ? { author: authors.length > 1 ? authors : authors[0] } : {}),
       });
     }
     if (!post.closed) graph.push(...blockSchemas(post.content, post.title));

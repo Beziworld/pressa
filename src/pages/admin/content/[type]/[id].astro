@@ -34,6 +34,7 @@ import { contentType, isPublicType, PART, PATTERN, taxonomies } from '@/core/typ
 import { can, listUsers } from '@/core/users';
 import { parseForm } from '@/core/util';
 import { isReady } from '@/core/ai';
+import { CO_AUTHORS, readCoAuthors } from '@/core/authors';
 import { AI_USED, readUsed } from '@/core/ai-used';
 import { previewAddress } from '@/core/headless';
 import { dropDraft, EditConflict, findDraft, isPlace, placeOf, reconcile, windowKey } from '@/core/editing';
@@ -117,6 +118,7 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
   else if (!publishes && data.status !== 'draft') data.status = 'pending';
   if (type!.supports.includes('editor')) data.content = String(input.content ?? '');
   if (mayRearrange(user) && type!.supports.includes('editor')) data.meta![LOCK] = !!input.layout_locked;
+  if (allows(user, 'others', type!.name)) data.meta![CO_AUTHORS] = readCoAuthors([input.coauthors ?? []].flat()).filter((id) => id !== (data.author_id ?? post?.author_id ?? user.id));
   data.meta![AI_USED] = readUsed(input.ai_used) || null;
   if (type!.supports.includes('excerpt')) data.excerpt = String(input.excerpt ?? '');
   if (type!.supports.includes('thumbnail')) data.featured_id = Number(input.featured_id) || null;
@@ -221,6 +223,7 @@ const doors = isPublicType(type!.name) ? await accessRules() : [];
 const closedNow = rulesOf(values ? cleanRules([values.closed ?? []].flat()) : post?.closed ?? '');
 // Rules of a plugin that is turned off stay visible, so they are not lost with the next save.
 for (const rule of closedNow) if (!doors.some((item) => item.value === rule)) doors.push({ value: rule, label: rule });
+const coAuthors = readCoAuthors(values ? [values.coauthors ?? (values.meta as Record<string, unknown> | undefined)?.[CO_AUTHORS] ?? []].flat() : stored[CO_AUTHORS]);
 const authors = allows(user, 'others', type!.name) ? (await listUsers()).filter((item) => canCreate(item, type.name)) : [];
 const parents: Field = { name: 'parent_id', label: t('Strona nadrzędna'), type: 'post', postType: type.name };
 const url = post && (await permalink(post));
@@ -320,6 +323,7 @@ const visual = type.supports.includes('editor');
               : <details class="planned" open={planOpen}><summary>{t('Wprowadź zmiany później')}</summary><p><small>{t('Do tej chwili odwiedzający widzą stronę bez zmian. Czas: {zone}. Status i data publikacji zostają.', { zone })}</small></p><div class="inline"><input type="datetime-local" name="plan_at" aria-label={t('Kiedy wprowadzić zmiany')} value={values?.plan_at ?? (planOpen ? localDate(planned!.due_at, zone) : '')} /><button name="_action" value="plan">{planOpen ? t('Zaplanuj ponownie') : t('Zaplanuj')}</button></div></details>)}
             <div><label class="label" for="slug">{t('Adres')}</label><input id="slug" name="slug" value={shown.slug} placeholder={t('z tytułu')} />{url && isPublicType(type.name) && <small>{url}</small>}</div>
             {authors.length > 1 && <div><label class="label" for="author">{t('Autor')}</label><select id="author" name="author_id">{authors.map((item) => <option value={item.id} selected={item.id === (Number(values?.author_id) || (post?.author_id ?? user.id))}>{item.name}</option>)}</select></div>}
+            {authors.length > 1 && <details open={coAuthors.length > 0}><summary>{t('Współautorzy')}{coAuthors.length > 0 && `: ${coAuthors.length}`}</summary><div class="term-list" style="padding-top:8px">{authors.map((item) => <label class="toggle tick"><input type="checkbox" name="coauthors[]" value={item.id} checked={coAuthors.includes(item.id)} /><span>{item.name}</span></label>)}</div><small>{t('Podpiszą treść razem z autorem. Nie daje to prawa do jej zmiany.')}</small></details>}
             <div><label class="label" for="password">{t('Hasło do treści')}</label><input id="password" name="password" value={shown.password} placeholder={t('bez hasła')} autocomplete="off" /></div>
             {isPublicType(type.name) && <details open={closedNow.length > 0}><summary>{t('Kto może czytać')}: {closedNow.length ? t('wybrani') : t('wszyscy')}</summary><div style="display:grid;gap:8px;padding-top:8px">{doors.map((rule) => <label class="toggle tick"><input type="checkbox" name="closed[]" value={rule.value} checked={closedNow.includes(rule.value)} /><span>{rule.label}</span></label>)}<small>{t('Bez wyboru czytają wszyscy. Blok „Dalej tylko z dostępem” wyznacza, ile zobaczą pozostali.')}</small></div></details>}
             {type.name === 'post' && allows(user, 'others', type!.name) && <label class="toggle"><input type="checkbox" name="sticky" value="1" checked={values ? !!values.sticky : !!post?.sticky} />{t('Przypnij na górze listy')}</label>}

@@ -7,7 +7,7 @@ import { holds, roles, type Capability } from './roles.ts';
 import { knownOf, passwordFault } from './passwords.ts';
 import { slugify } from './util.ts';
 
-export interface User { id: number; login: string; email: string; name: string; slug: string; role: string; bio: string; avatar_id: number | null; language: string; created_at: string; two_factor: number }
+export interface User { id: number; login: string; email: string; name: string; slug: string; role: string; bio: string; /** What the person does, such as a position. */ job: string; /** Addresses of the person elsewhere, one in each line. */ links: string; avatar_id: number | null; language: string; created_at: string; two_factor: number }
 export type { Capability } from './roles.ts';
 
 export const can = (user: User | null | undefined, capability: Capability): boolean => !!user && holds(user.role, capability);
@@ -33,14 +33,14 @@ export async function adoptPassword(userId: number, hash: string): Promise<boole
   return true;
 }
 
-const FIELDS = 'id, login, email, name, slug, role, bio, avatar_id, language, created_at, (SELECT COUNT(*) FROM {two_factor} WHERE user_id = {users}.id AND confirmed = 1) AS two_factor';
+const FIELDS = "id, login, email, name, slug, role, bio, job, COALESCE(links, '') AS links, avatar_id, language, created_at, (SELECT COUNT(*) FROM {two_factor} WHERE user_id = {users}.id AND confirmed = 1) AS two_factor";
 export const findUser = async (id: number | null | undefined): Promise<User | undefined> => (id ? get<User>(`SELECT ${FIELDS} FROM {users} WHERE id = ?`, id) : undefined);
 export const userBySlug = (slug: string): Promise<User | undefined> => get<User>(`SELECT ${FIELDS} FROM {users} WHERE slug = ?`, slug);
 export const listUsers = (): Promise<User[]> => all<User>(`SELECT ${FIELDS} FROM {users} ORDER BY name`);
 export const userCount = (): Promise<number> => count('SELECT COUNT(*) FROM {users}');
 const lastAdmin = async (id: number): Promise<boolean> => (await findUser(id))?.role === 'administrator' && (await count("SELECT COUNT(*) FROM {users} WHERE role = 'administrator'")) === 1;
 
-export interface UserInput { login: string; email: string; name: string; role: string; bio?: string; password?: string; avatar_id?: number | null; language?: string }
+export interface UserInput { login: string; email: string; name: string; role: string; bio?: string; job?: string; links?: string; password?: string; avatar_id?: number | null; language?: string }
 export async function saveUser(data: UserInput, id?: number): Promise<number> {
   const login = data.login.trim();
   const email = data.email.trim();
@@ -52,6 +52,8 @@ export async function saveUser(data: UserInput, id?: number): Promise<number> {
   if (problem) throw new Error(problem);
   if (id && data.role !== 'administrator' && (await lastAdmin(id))) throw new Error('To ostatni administrator, nie można zmienić jego roli.');
   const values: Record<string, unknown> = { login, email, name: data.name.trim() || login, role: data.role, bio: data.bio ?? '', avatar_id: data.avatar_id ?? null, language: data.language ?? '' };
+  if (data.job !== undefined) values.job = data.job.trim().slice(0, 190);
+  if (data.links !== undefined) values.links = data.links.trim().slice(0, 2000);
   if (data.password) values.password = await hashPassword(data.password);
   if (id) {
     const previous = (await findUser(id))!;

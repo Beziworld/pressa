@@ -6,7 +6,7 @@ import Pager from '@/admin/Pager.astro';
 import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
-import { addComment, COMMENT_STATUS, deleteComment, listComments, setCommentStatus, type CommentStatus } from '@/core/comments';
+import { addComment, clearReports, COMMENT_STATUS, deleteComment, listComments, setCommentStatus, type CommentStatus } from '@/core/comments';
 import { findPost, formatDate, permalink } from '@/core/posts';
 import { guardText, reasonsFor, reasonText } from '@/core/spam';
 import { can } from '@/core/users';
@@ -20,7 +20,8 @@ const { response, notice } = await handle(Astro, {
     const ids = [input.ids ?? []].flat().map(Number);
     if (!ids.length) throw new Error('Zaznacz co najmniej jeden komentarz.');
     const steps: Step[] = [];
-    if (input.operation === 'delete') for (const id of ids) await deleteComment(id);
+    if (input.operation === 'clear') for (const id of ids) await clearReports(id);
+    else if (input.operation === 'delete') for (const id of ids) await deleteComment(id);
     else if (input.operation in COMMENT_STATUS) for (const id of ids) { const before = (await get('SELECT status FROM {comments} WHERE id = ?', id))?.status as string | undefined; await setCommentStatus(id, input.operation as CommentStatus); if (before && before !== input.operation) steps.push({ what: 'comment', id, status: before, after: input.operation }); }
     else throw new Error('Wybierz operację.');
     const text = t('Zmieniono komentarze: {length}.', { length: ids.length });
@@ -43,7 +44,7 @@ const urls = await Promise.all(items.map((item) => (item.post ? permalink(item.p
 <Layout title={t('Komentarze')} notice={notice}>
   {guard && <p class="notice warning">{guard}</p>}
   {status === 'spam' && <p class="muted">{t('Zatwierdź to, co trafiło tu przez pomyłkę. Filtr na Twoim serwerze uczy się na każdej takiej decyzji.')}</p>}
-  <nav class="tabs" aria-label={t('Status')}>{[['all', t('Wszystkie')], ...Object.entries(COMMENT_STATUS)].map(([key, label]) => <a href={`?status=${key}`} aria-current={status === key ? 'page' : undefined}>{label}</a>)}</nav>
+  <nav class="tabs" aria-label={t('Status')}>{[['all', t('Wszystkie')], ...Object.entries(COMMENT_STATUS), ['reported', t('Zgłoszone')]].map(([key, label]) => <a href={`?status=${key}`} aria-current={status === key ? 'page' : undefined}>{label}</a>)}</nav>
   {items.length ? (
     <>
       <form method="post" id="bulk"></form>
@@ -56,13 +57,13 @@ const urls = await Promise.all(items.map((item) => (item.post ? permalink(item.p
             <td class="said">{item.content}
               <details><summary><small>{t('Odpowiedz')}</small></summary><form method="post" class="fields"><input type="hidden" name="post_id" value={item.post_id} /><input type="hidden" name="parent_id" value={item.id} /><textarea name="content" rows="3" required aria-label={t('Odpowiedź dla: {author}', { author: item.author })}></textarea><div><button name="_action" value="reply">{t('Zatwierdź i odpowiedz')}</button></div></form></details>
             </td>
-            <td><span class={`status ${item.status}`}>{COMMENT_STATUS[item.status]}</span>{reasons.has(`comment:${item.id}`) && <><br /><small>{reasonText(reasons.get(`comment:${item.id}`)!)}</small></>}</td>
+            <td><span class={`status ${item.status}`}>{COMMENT_STATUS[item.status]}</span>{item.reports > 0 && <><br /><small>{t('Zgłoszenia: {count}', { count: item.reports })}</small></>}{reasons.has(`comment:${item.id}`) && <><br /><small>{reasonText(reasons.get(`comment:${item.id}`)!)}</small></>}</td>
             <td><a href={`${urls[index]}#komentarz-${item.id}`}>{item.post?.title}</a><br /><small>{formatDate(item.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></td>
           </tr>
         ))}</tbody>
       </table></div>
       <div class="form-foot bulk-bar">
-        <select name="operation" form="bulk" aria-label={t('Operacja na zaznaczonych')}><option value="">{t('Z zaznaczonymi')}</option><option value="approved">{t('Zatwierdź')}</option><option value="pending">{t('Cofnij zatwierdzenie')}</option><option value="spam">{t('Oznacz jako spam')}</option><option value="trash">{t('Do kosza')}</option>{(status === 'trash' || status === 'spam') && <option value="delete">{t('Usuń na stałe')}</option>}</select>
+        <select name="operation" form="bulk" aria-label={t('Operacja na zaznaczonych')}><option value="">{t('Z zaznaczonymi')}</option><option value="approved">{t('Zatwierdź')}</option>{status === 'reported' && <option value="clear">{t('Zostaw mimo zgłoszeń')}</option>}<option value="pending">{t('Cofnij zatwierdzenie')}</option><option value="spam">{t('Oznacz jako spam')}</option><option value="trash">{t('Do kosza')}</option>{(status === 'trash' || status === 'spam') && <option value="delete">{t('Usuń na stałe')}</option>}</select>
         <button form="bulk" name="_action" value="bulk">{t('Wykonaj')}</button>
       </div>
     </>

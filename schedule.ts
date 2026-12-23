@@ -11,6 +11,8 @@ import { pruneEvents } from '@/core/events';
 import { bringTranslations } from '@/core/catalog';
 import { installed } from '@/core/packages';
 import { reportAddresses, sendClientReport } from '@/core/client-report';
+import { pruneReactions } from '@/core/reactions';
+import { pruneReports } from '@/core/comments';
 import { pruneBots } from '@/core/bots';
 import { pruneActivity } from '@/core/activity';
 import { pruneEditing } from '@/core/editing';
@@ -65,6 +67,7 @@ schedule.call('pictures', 'Pilnowanie miejsca na mniejsze wersje obrazów', () =
 schedule.call('weight', 'Ważenie stron', async () => t('Zważone strony: {count}.', { count: (await weighSite()).length })).cron('40 4 * * 1').when(() => option('weight_budget') > 0 && !isTest());
 schedule.call('quiet', 'Szukanie spokojnej pory', async () => { await findQuiet(); }).weeklyOn(0, '12:00');
 schedule.call('voters', 'Zapominanie, kto głosował w ankietach', pruneVoters).nightly(100);
+schedule.call('reactions', 'Zapominanie, kto reagował i zgłaszał komentarze', async () => { await pruneReactions(); await pruneReports(); }).nightly(102);
 schedule.call('undo', 'Usuwanie starych kroków do cofnięcia', pruneUndo).nightly(105);
 schedule.call('sources', 'Dane z innych programów', readDue).everyMinutes(10);
 schedule.call('api-events', 'Usuwanie starych zdarzeń API', pruneEvents).nightly(110);

@@ -16,6 +16,10 @@ final readonly class Author
         public string $slug,
         /** @var string About the person. */
         public string $bio,
+        /** @var string Position or field of work. */
+        public string $job,
+        /** @var list<string> Addresses of the person elsewhere. */
+        public array $links,
         /** @var string Page of the author. */
         public string $url,
     ) {
@@ -29,6 +33,8 @@ final readonly class Author
             name: $data['name'],
             slug: $data['slug'],
             bio: $data['bio'],
+            job: $data['job'],
+            links: $data['links'],
             url: $data['url'],
         );
     }

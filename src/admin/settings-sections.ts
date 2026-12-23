@@ -1,4 +1,5 @@
 import { DEFAULT_MODEL, PROVIDERS } from '@/core/ai';
+import { SIGN_NAMES, SIGNS } from '@/core/reactions';
 import { bare } from '@/core/door';
 import type { Field } from '@/core/fields';
 import { LANGUAGES, siteLanguages, t } from '@/core/i18n';
@@ -79,6 +80,10 @@ export function settingsSections(user: User, address: string, folders: { id: num
       { name: 'comments_enabled', label: t('Komentarze włączone'), type: 'toggle' }, { name: 'comments_moderation', label: t('Każdy komentarz wymaga zatwierdzenia'), type: 'toggle' },
       { name: 'comments_notify', label: t('Powiadamiaj e-mailem o nowych komentarzach'), type: 'toggle' }, { name: 'comments_close_days', label: t('Zamykaj komentarze po tylu dniach'), type: 'number', min: 0, max: 3650, default: 0, help: t('0: nigdy.') },
       { name: 'comments_per_hour', label: t('Komentarzy z jednego adresu na godzinę'), type: 'number', min: 0, max: 1000, default: 10, help: t('0: bez limitu.') },
+      { name: 'comments_members', label: t('Komentują tylko zalogowani'), type: 'toggle', help: t('Pozostali zobaczą komentarze i odnośnik do logowania.') },
+      { name: 'comments_edit_minutes', label: t('Czas na poprawienie własnego komentarza (minuty)'), type: 'number', min: 0, max: 1440, default: 10, help: t('Przeglądarka zapamięta w ciasteczku, który komentarz jest jej, tylko na ten czas. 0: bez poprawek.') },
+      { name: 'comments_hide_after', label: t('Ukryj komentarz po tylu zgłoszeniach'), type: 'number', min: 0, max: 1000, default: 3, help: t('Czeka wtedy na Twoją decyzję. Gdy go zatwierdzisz, kolejne zgłoszenia już go nie ukryją. 0: nie ukrywaj.') },
+      { name: 'reactions', label: t('Reakcje pod treścią'), type: 'checkbox', options: Object.fromEntries(Object.entries(SIGNS).map(([name, sign]) => [name, `${sign} ${t(SIGN_NAMES[name])}`])), help: t('Jedno kliknięcie zamiast komentarza, bez ciasteczek. Pusty wybór: bez reakcji.') },
     ] },
     spam: { title: t('Ochrona przed spamem'), fields: [
       { name: 'spam_guard', label: t('Siła ochrony'), type: 'select', required: true, options: { auto: t('Sama się zaostrza podczas ataku'), strict: t('Zawsze zaostrzona'), normal: t('Zawsze zwykła') }, help: t('Dotyczy komentarzy, formularzy i zakładania kont. Przy zaostrzonej wiadomość z przeglądarki bez JavaScriptu trafia do zatrzymanych.') },

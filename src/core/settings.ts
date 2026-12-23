@@ -6,7 +6,7 @@ import { slugify } from './util.ts';
 
 /** Bounds of numeric settings, used by the forms and by everything that writes settings on its own. */
 export const RANGES: Partial<Record<keyof Options, [low: number, high: number]>> = {
-  posts_per_page: [1, 100], feed_items: [1, 100], comments_close_days: [0, 3650], comments_per_hour: [0, 1000], trash_days: [0, 3650], mail_log_days: [1, 365], spam_days: [1, 365], search_days: [1, 3650], missing_days: [1, 3650], draft_days: [1, 3650], revision_days: [0, 3650], bots_limit: [0, 100_000], contact_days: [0, 3650], activity_days: [1, 3650], upload_max_mb: [1, 1024], image_space_mb: [0, 1_000_000], image_max: [0, 12_000], mark_size: [5, 100], mark_opacity: [5, 100], weight_budget: [0, 100_000], store_free: [0, 3650], ai_limit: [0, 100_000_000],
+  posts_per_page: [1, 100], feed_items: [1, 100], comments_close_days: [0, 3650], comments_per_hour: [0, 1000], comments_edit_minutes: [0, 1440], comments_hide_after: [0, 1000], trash_days: [0, 3650], mail_log_days: [1, 365], spam_days: [1, 365], search_days: [1, 3650], missing_days: [1, 3650], draft_days: [1, 3650], revision_days: [0, 3650], bots_limit: [0, 100_000], contact_days: [0, 3650], activity_days: [1, 3650], upload_max_mb: [1, 1024], image_space_mb: [0, 1_000_000], image_max: [0, 12_000], mark_size: [5, 100], mark_opacity: [5, 100], weight_budget: [0, 100_000], store_free: [0, 3650], ai_limit: [0, 100_000_000],
 };
 const DATES = ['full', 'long', 'medium', 'short'];
 
