@@ -12,6 +12,7 @@ import { contentTypes } from '@/core/types';
 import { applyFilters } from '@/core/hooks';
 import { fileReport, isTampered } from '@/core/integrity';
 import { riskyActions } from '@/core/sure';
+import { confirmAddress } from '@/core/company';
 import { knownFlaws, updateOffers } from '@/core/updates';
 import { mailTrouble } from '@/core/mail';
 import { listPasskeys } from '@/core/passkeys';
@@ -58,7 +59,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
     <slot name="head" />
     <Fragment set:html={await applyFilters('admin.head', '', user)} />
   </head>
-  <body class="shell" data-sure={riskyActions(path).join(' ') || undefined} data-sure-left={sureLeft(Astro)} data-keys={riskyActions(path).length && (await listPasskeys(user.id)).length ? '1' : undefined}>
+  <body class="shell" data-sure={riskyActions(path).join(' ') || undefined} data-sure-left={sureLeft(Astro)} data-firm={riskyActions(path).length ? (await confirmAddress(user, '/admin/sure?done')) || undefined : undefined} data-keys={riskyActions(path).length && (await listPasskeys(user.id)).length ? '1' : undefined}>
     <a class="skip" href="#main">{t('Przejdź do treści')}</a>
     <header class="topbar">
       <button class="nav-toggle icon-only" type="button" aria-expanded="false" aria-controls="nav" aria-label={t('Menu')} set:html={icon('menu', 20)} />

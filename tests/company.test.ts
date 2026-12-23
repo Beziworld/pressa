@@ -155,6 +155,13 @@ describe('OpenID Connect', () => {
     await setOption('sso_providers', []);
     expect(await sessionUser(token)).toBeNull();
   });
+  it('asks for a new sign-in before an operation that changes a lot', async () => {
+    const { url, state } = await beginOidc(base({ issuer }), '/admin', true);
+    const asked = new URL(url).searchParams;
+    expect(asked.get('prompt')).toBe('login');
+    claims = { iss: issuer, aud: 'app', sub: 's1', email: 'ola@firma.pl', nonce: asked.get('nonce'), iat: time(), exp: time() + 300, auth_time: time() - 3600 };
+    await expect(finishOidc(base({ issuer }), new URLSearchParams({ code: 'c', state }), state)).rejects.toThrow('ponowne logowanie');
+  });
   it('takes a message about signing out, once', async () => {
     const { user } = await (await start()).back();
     const token = await startSession(user.id, 1, undefined, 'firm');

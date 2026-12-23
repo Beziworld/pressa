@@ -70,17 +70,17 @@ export async function readToken(token: string, provider: Provider, setup: Setup)
 }
 
 export const callbackOf = (provider: Provider): string => siteUrl(`/pressa/sso/${provider.id}/callback`);
-interface Waiting { provider: string; nonce: string; verifier: string; next: string }
+interface Waiting { provider: string; nonce: string; verifier: string; next: string; /** When a sign-in that has to be new was asked for, in seconds. */ after?: number }
 const hash = (text: string): string => createHash('sha256').update(text).digest('base64url');
 /** Address of the sign-in page of the firm, and the mark that ties the answer to this browser. */
-export async function beginOidc(provider: Provider, next: string): Promise<{ url: string; state: string }> {
+export async function beginOidc(provider: Provider, next: string, fresh = false): Promise<{ url: string; state: string }> {
   const setup = await setupOf(provider);
   const [state, nonce, verifier] = Array.from({ length: 3 }, () => randomBytes(32).toString('base64url'));
-  await putMark(`oidc:${hash(state)}`, { provider: provider.id, nonce, verifier, next } satisfies Waiting, 600);
+  await putMark(`oidc:${hash(state)}`, { provider: provider.id, nonce, verifier, next, ...(fresh ? { after: Math.floor(Date.now() / 1000) } : {}) } satisfies Waiting, 600);
   const url = new URL(setup.authorization_endpoint);
   // A token that lasts lets the site ask every minute whether the account still works.
   const lasting = provider.kind === 'microsoft' || setup.scopes_supported?.includes('offline_access');
-  for (const [name, value] of Object.entries({ response_type: 'code', client_id: provider.client, redirect_uri: callbackOf(provider), scope: `openid email profile${lasting ? ' offline_access' : ''}`, state, nonce, code_challenge: hash(verifier), code_challenge_method: 'S256', ...(provider.kind === 'google' ? { access_type: 'offline' } : {}) })) url.searchParams.set(name, value);
+  for (const [name, value] of Object.entries({ response_type: 'code', client_id: provider.client, redirect_uri: callbackOf(provider), scope: `openid email profile${lasting ? ' offline_access' : ''}`, state, nonce, code_challenge: hash(verifier), code_challenge_method: 'S256', ...(fresh ? { prompt: 'login', max_age: '0' } : {}), ...(provider.kind === 'google' ? { access_type: 'offline' } : {}) })) url.searchParams.set(name, value);
   return { url: url.href, state };
 }
 async function exchange(provider: Provider, setup: Setup, more: Record<string, string>): Promise<{ status: number; data: any }> {
@@ -102,6 +102,8 @@ export async function finishOidc(provider: Provider, params: URLSearchParams, co
   if (status !== 200 || typeof data?.id_token !== 'string') { console.error('[sso]', provider.id, status, String(data?.error ?? '').slice(0, 200)); throw new Error('System firmowy odrzucił to logowanie. Sprawdź identyfikator i sekret aplikacji.'); }
   const claims = await readToken(data.id_token, provider, setup);
   if (claims.nonce !== waiting.nonce) throw new Error('Odpowiedź systemu firmowego jest nieprawidłowa. Zaloguj się jeszcze raz.');
+  // Systems that say when the person gave the password must name a moment after the question.
+  if (waiting.after && claims.auth_time !== undefined && Number(claims.auth_time) < waiting.after - LEEWAY) throw new Error('System firmowy nie poprosił o ponowne logowanie. Wyloguj się w nim i spróbuj jeszcze raz.');
   let about: Claims = claims;
   if (!claims.email && setup.userinfo_endpoint && data.access_token) {
     const more = await read(setup.userinfo_endpoint, { headers: { Authorization: `Bearer ${data.access_token}` } });

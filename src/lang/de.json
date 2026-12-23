@@ -7037,5 +7037,8 @@
  "Zaloguj się przez: {name}": "Anmelden über: {name}",
  "Załóż aplikację w systemie firmowym i przepisz tu jej dane.": "Legen Sie im Firmensystem eine Anwendung an und übertragen Sie ihre Daten hierher.",
  "Zmiana hasła co (dni)": "Passwort ändern alle (Tage)",
- "Żaden system firmowy nie jest jeszcze połączony.": "Noch ist kein Firmensystem verbunden."
+ "Żaden system firmowy nie jest jeszcze połączony.": "Noch ist kein Firmensystem verbunden.",
+ "Gotowe. Zamknij tę kartę i wróć do poprzedniej.": "Fertig. Schließen Sie diesen Tab und kehren Sie zum vorigen zurück.",
+ "Potwierdź przez firmę": "Über die Firma bestätigen",
+ "System firmowy nie poprosił o ponowne logowanie. Wyloguj się w nim i spróbuj jeszcze raz.": "Das Firmensystem hat keine erneute Anmeldung verlangt. Melden Sie sich dort ab und versuchen Sie es noch einmal."
 }

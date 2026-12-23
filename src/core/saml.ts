@@ -18,13 +18,13 @@ export function readCertificate(text: string): string {
 }
 export const certificateEnds = (text: string): string => new Date(new X509Certificate(text).validTo).toISOString();
 
-async function samlFor(provider: Provider): Promise<Saml> {
+async function samlFor(provider: Provider, fresh = false): Promise<Saml> {
   const { SAML, ValidateInResponseTo } = await import('@node-saml/node-saml');
   const mark = (key: string): string => `saml:${hash(`${provider.id}:${key}`)}`;
   return new SAML({
     callbackUrl: acsOf(provider.id), entryPoint: provider.issuer, issuer: entityOf(provider.id), audience: entityOf(provider.id), idpCert: provider.cert, ...(provider.idp ? { idpIssuer: provider.idp } : {}),
     wantAssertionsSigned: true, wantAuthnResponseSigned: false, validateInResponseTo: ValidateInResponseTo.always, requestIdExpirationPeriodMs: LIFE * 1000, rejectReplayedAssertions: true, acceptedClockSkewMs: 120_000,
-    identifierFormat: null, disableRequestedAuthnContext: true,
+    forceAuthn: fresh, identifierFormat: null, disableRequestedAuthnContext: true,
     cacheProvider: {
       saveAsync: async (key, value) => { await putMark(mark(key), value, LIFE); return { value, createdAt: Date.now() }; },
       getAsync: (key) => readMark<string>(mark(key)),
@@ -35,10 +35,10 @@ async function samlFor(provider: Provider): Promise<Saml> {
   });
 }
 interface Waiting { provider: string; next: string }
-export async function beginSaml(provider: Provider, next: string): Promise<{ url: string; state: string }> {
+export async function beginSaml(provider: Provider, next: string, fresh = false): Promise<{ url: string; state: string }> {
   const state = randomBytes(24).toString('base64url');
   await putMark(`relay:${hash(state)}`, { provider: provider.id, next } satisfies Waiting, LIFE);
-  return { url: await (await samlFor(provider)).getAuthorizeUrlAsync(state, {}), state };
+  return { url: await (await samlFor(provider, fresh)).getAuthorizeUrlAsync(state, {}), state };
 }
 const NAMES = {
   email: ['email', 'mail', 'emailaddress', 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress', 'urn:oid:0.9.2342.19200300.100.1.3'],

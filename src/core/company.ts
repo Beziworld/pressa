@@ -108,3 +108,8 @@ export async function removeProvider(id: string): Promise<void> {
   await run('DELETE FROM {identities} WHERE provider = ?', id);
 }
 export const identitiesOf = (userId: number): Promise<{ provider: string; seen_at: string }[]> => all('SELECT provider, seen_at FROM {identities} WHERE user_id = ?', userId);
+/** Address where a person of the firm proves once more who they are, for operations that ask others for a password. */
+export async function confirmAddress(user: User, next: string): Promise<string> {
+  const row = user.external ? await get('SELECT provider FROM {identities} WHERE user_id = ? ORDER BY seen_at DESC LIMIT 1', user.id) : undefined;
+  return row && findProvider(row.provider) ? `/pressa/sso/${row.provider}/start?fresh=1&next=${encodeURIComponent(next)}` : '';
+}

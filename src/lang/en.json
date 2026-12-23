@@ -7037,5 +7037,8 @@
  "Zaloguj się przez: {name}": "Sign in through: {name}",
  "Załóż aplikację w systemie firmowym i przepisz tu jej dane.": "Make an application in the company system and copy its data here.",
  "Zmiana hasła co (dni)": "Change the password every (days)",
- "Żaden system firmowy nie jest jeszcze połączony.": "No company system is connected yet."
+ "Żaden system firmowy nie jest jeszcze połączony.": "No company system is connected yet.",
+ "Gotowe. Zamknij tę kartę i wróć do poprzedniej.": "Done. Close this tab and go back to the previous one.",
+ "Potwierdź przez firmę": "Confirm through the company",
+ "System firmowy nie poprosił o ponowne logowanie. Wyloguj się w nim i spróbuj jeszcze raz.": "The company system did not ask you to sign in again. Sign out there and try once more."
 }

@@ -32,7 +32,8 @@ async function enter(context: APIContext, provider: Provider, { user, next }: { 
 const steps: Record<string, (context: APIContext, provider: Provider) => Promise<Response>> = {
   'GET start': async (context, provider) => {
     const next = inner(context.url.searchParams.get('next'));
-    const { url, state } = provider.kind === 'saml' ? await beginSaml(provider, next) : await beginOidc(provider, next);
+    const fresh = context.url.searchParams.has('fresh');
+    const { url, state } = provider.kind === 'saml' ? await beginSaml(provider, next, fresh) : await beginOidc(provider, next, fresh);
     context.cookies.set(COOKIE, state, { ...cookieOptions(context), path: '/pressa/sso', maxAge: 600 });
     return new Response(null, { status: 302, headers: { Location: url, 'Cache-Control': 'no-store' } });
   },
