@@ -175,6 +175,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - One place for all messages to the team, under the bell. Each person chooses what comes by e-mail: at once, once a day or not at all.
 - Editor: spelling and style hints in Polish, English and German, dictation, reading aloud and shortcuts you can change.
 - Written rules for plugins that hold in every 1.x version.
+- Health of the site: errors, response time and memory of the last week, a check of the database with a repair, and metrics for Prometheus. Visitors see an error number that you find in the log.
+- When most pages fail after an update, the previous version comes back by itself. A plugin that keeps failing or never ends is switched off, and a broken theme gives way to a plain one.
+- `pressa update`, `pressa upgrade` and `pressa db:check`. A warning half a year before Node.js, PHP or the database lose support.
 
 ### Polski
 
@@ -347,6 +350,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Jedno miejsce na wszystkie wiadomości do zespołu, pod dzwonkiem. Każdy wybiera, co przychodzi e-mailem: od razu, raz dziennie albo wcale.
 - Edytor: podpowiedzi pisowni i stylu po polsku, angielsku i niemiecku, dyktowanie, czytanie na głos i skróty, które możesz zmienić.
 - Spisane zasady dla wtyczek, które obowiązują w każdej wersji 1.x.
+- Zdrowie strony: błędy, czas odpowiedzi i pamięć z ostatniego tygodnia, sprawdzenie bazy z naprawą i pomiary dla Prometheusa. Odwiedzający widzi numer błędu, który znajdziesz w dzienniku.
+- Gdy po aktualizacji większość stron nie działa, poprzednia wersja wraca sama. Wtyczka, która wciąż się przewraca albo nigdy nie kończy pracy, zostaje wyłączona, a zepsuty motyw ustępuje prostemu.
+- Polecenia `pressa update`, `pressa upgrade` i `pressa db:check`. Ostrzeżenie pół roku przed końcem wsparcia Node.js, PHP albo bazy.
 
 ### Deutsch
 
@@ -519,6 +525,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Ein Ort für alle Nachrichten an das Team, unter der Glocke. Jede Person wählt, was per E-Mail kommt: sofort, einmal am Tag oder gar nicht.
 - Editor: Hinweise zu Rechtschreibung und Stil auf Polnisch, Englisch und Deutsch, Diktieren, Vorlesen und änderbare Tastenkürzel.
 - Schriftliche Regeln für Plugins, die in jeder Version 1.x gelten.
+- Zustand der Website: Fehler, Antwortzeit und Arbeitsspeicher der letzten Woche, eine Prüfung der Datenbank mit Reparatur und Messwerte für Prometheus. Besucher sehen eine Fehlernummer, die Sie im Protokoll wiederfinden.
+- Funktionieren nach einem Update die meisten Seiten nicht, kommt die vorige Version von selbst zurück. Ein Plugin, das ständig scheitert oder nie fertig wird, wird ausgeschaltet, und ein defektes Theme weicht einem einfachen.
+- Die Befehle `pressa update`, `pressa upgrade` und `pressa db:check`. Eine Warnung ein halbes Jahr, bevor Node.js, PHP oder die Datenbank ihre Unterstützung verlieren.
 
 ## 0.7.0 (2026-12-22)
 

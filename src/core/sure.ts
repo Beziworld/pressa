@@ -24,6 +24,7 @@ const RISKY: [path: RegExp, actions: string[]][] = [
   [/^\/admin\/shield$/, ['save']],
   [/^\/admin\/copy$/, ['bring', 'live', 'repository']],
   [/^\/admin\/changes$/, ['undo']],
+  [/^\/admin\/pulse$/, ['key', 'repair']],
   // Where copies and messages go, and how many guesses of a password are allowed.
   [/^\/admin\/plugins\/(backup|limit-login|smtp)$/, ['save']],
   [/^\/admin\/themes$/, ['activate']],

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { inTime, noteCall } from './plugin-guard.ts';
 import type { Comment } from './comments.ts';
 import type { MailLook } from './mail-look.ts';
 import type { Message, Transport } from './mail.ts';
@@ -152,7 +153,9 @@ export async function doAction<K extends keyof Actions & string>(name: K, ...arg
     try {
       noteUse(listener.owner);
       await measured('hook', name, listener.owner, () => timed(listener.owner, () => listener.run(...(args as any[]))));
+      noteCall(listener.owner, false);
     } catch (error) {
+      noteCall(listener.owner, true);
       console.error(`[hook] ${listener.owner} failed on ${name}`, error);
     }
   }
@@ -164,10 +167,12 @@ export async function applyFilters<K extends keyof Filters & string>(name: K, va
     if (isMuted(listener.owner) && !GUARDS.includes(name)) continue;
     try {
       const value = current;
-      current = await measured('hook', name, listener.owner, () => timed(listener.owner, () => listener.run(value, ...(rest as any[]))));
+      current = await measured('hook', name, listener.owner, () => timed(listener.owner, () => inTime(listener.owner, listener.run(value, ...(rest as any[])))));
+      noteCall(listener.owner, false);
       if (current !== value) noteUse(listener.owner);
       if (typeof current === 'string' && typeof value === 'string') noteGrowth(listener.owner, value, current);
     } catch (error) {
+      noteCall(listener.owner, true);
       console.error(`[hook] ${listener.owner} failed on ${name}`, error);
     }
   }

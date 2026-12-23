@@ -1,6 +1,7 @@
 import { watchBulk } from './bulk.ts';
 import { watchImports } from './csv-import.ts';
 import { watchSources } from './sources.ts';
+import { afterStuck, startWatchdog } from './watchdog.ts';
 import { watchOptions } from './option-log.ts';
 import { watchFacts } from './facts.ts';
 import { watchEvents } from './events.ts';
@@ -59,6 +60,8 @@ export async function prepare(): Promise<void> {
   watchImports();
   watchSources();
   watchBulk();
+  startWatchdog();
+  await afterStuck();
   syncPlugins();
   const theme = `${option('theme')}${isSafe() ? ':safe' : ''}`;
   if (store.__pressaTheme !== theme) {

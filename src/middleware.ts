@@ -28,6 +28,9 @@ import { watchFaults } from '@/core/faults';
 import { health, watchLeaving } from '@/core/health';
 import { guard, isWelcome, noteCost, type Guard } from '@/core/bots';
 import { rebaseHtml, requestBase } from '@/core/base';
+import { numberOfFault } from '@/core/faults';
+import { isPlainTheme, PLAIN } from '@/core/themes';
+import { isWatcher, metrics, noteAnswer } from '@/core/pulse';
 import { countHit, keepPage, keptPage, madeAgain, mayMake, pagePlace, startPage } from '@/core/page-cache';
 import { domainOf, hasDomains, inward, languageOfHost, outward, outwardHtml, ownMap, wholeAddresses } from '@/core/domains';
 import { EDGE_HEADER, hasEdge } from '@/core/edge';
@@ -55,7 +58,12 @@ function sameOrigin(request: Request, url: URL): boolean {
 }
 
 const OUTAGE = /^(ECONN|ETIMEDOUT|ENOTFOUND|PROTOCOL_|ER_(ACCESS_DENIED|DBACCESS|BAD_DB|CON_COUNT|SERVER_SHUTDOWN)|ERR_SQLITE)/;
-export const onRequest = defineMiddleware(async (context, next) => pack(context.request, await rebase(context.request, await answer(context, next))));
+export const onRequest = defineMiddleware(async (context, next) => {
+  const begun = performance.now();
+  const response = await pack(context.request, await rebase(context.request, await answer(context, next)));
+  if (!context.url.pathname.startsWith('/_')) noteAnswer(response.status, performance.now() - begun);
+  return response;
+});
 
 async function answer(context: APIContext, next: MiddlewareNext): Promise<Response> {
   try {
@@ -63,8 +71,9 @@ async function answer(context: APIContext, next: MiddlewareNext): Promise<Respon
   } catch (error: any) {
     const status = OUTAGE.test(String(error?.code ?? '')) ? 503 : 500;
     if (status === 500 && import.meta.env.DEV) throw error;
-    console.error(`[${status}] ${context.request.method} ${context.url.pathname}`, error);
-    return errorResponse(status, { request: context.request });
+    const report = [`[${status}] ${context.request.method} ${context.url.pathname}`, error];
+    console.error(...report);
+    return errorResponse(status, { request: context.request, number: status === 500 ? numberOfFault(...report) : '' });
   }
 }
 
@@ -84,7 +93,8 @@ const handle: MiddlewareHandler = async (context, next) => {
   let path = url.pathname.replace(/\/+$/, '') || '/';
   // A copy for tests answers only the site it belongs to.
   if (!isLetIn(request)) return new Response(null, { status: 403 });
-  if (path === '/pressa/health') return health();
+  if (path === '/pressa/health') return health(request);
+  if (path === '/pressa/metrics') { if (!(await isInstalled())) return new Response(null, { status: 404 }); await prepare(); return isWatcher(request) ? new Response(await metrics(), { headers: { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8', 'Cache-Control': 'no-store' } }) : new Response(null, { status: 404 }); }
   if (path === '/admin/wait') return waitPage(context, (notice) => leaveNotice(context, notice));
   watchLeaving();
   watchFaults();
@@ -245,11 +255,24 @@ async function serve(context: APIContext, next: MiddlewareNext, url: URL, path: 
     return context.redirect(url.pathname, 303);
   }
   if (phone && !admin && !locals.preview) locals.preview = { theme: phone.theme, values: option(`customize_${phone.user}`, {}), phone: true };
+  // A theme with a fault gives way to the plain one, so people can still read what they came for.
+  const draw = async (): Promise<Response> => {
+    const go = async (): Promise<Response> => { const made = await (feed ? next('/feed') : next()); return !admin && made.headers.get('content-type')?.startsWith('text/html') ? new Response(await made.text(), made) : made; };
+    if (admin || !['GET', 'HEAD'].includes(context.request.method) || locals.preview || isPlainTheme()) return go();
+    try { return await go(); } catch (error) {
+      if (OUTAGE.test(String((error as { code?: string }).code ?? ''))) throw error;
+      locals.preview = { theme: PLAIN, values: {} };
+      const page = await go();
+      console.error(`[theme] ${option('theme')} failed on ${url.pathname}`, error);
+      page.headers.set('X-Pressa-Plain', '1');
+      return page;
+    }
+  };
   // Languages other than the main one share the feed.
   const feed = inner !== url.pathname && inner.replace(/\/$/, '') === '/feed';
   // The copy visitors get, for somebody who wants to compare it with the page made for them.
   if (!admin && url.searchParams.has('kept') && can(locals.user, 'manage_options')) return keptCopy(context.request, url);
-  if (admin || locals.user) return secure(await (feed ? next('/feed') : next()), true, !admin);
+  if (admin || locals.user) return secure(await draw(), true, !admin);
   const started = performance.now();
   const { key, reason, keep } = await pagePlace(context.request, url);
   const own_ = context.request.headers.get('user-agent') === SELF_AGENT;
@@ -257,14 +280,14 @@ async function serve(context: APIContext, next: MiddlewareNext, url: URL, path: 
   if (isWeighing(context.request, url.pathname)) return noting(async (added) => { const page = await (feed ? next('/feed') : next()); const whole = new Response(await page.text(), page); whole.headers.set(WEIGH, encodeURIComponent(JSON.stringify(added()))); return secure(whole, true, true); });
   const make = async (): Promise<Response> => {
     const start = startPage();
-    const page = await notingReads(start.marks, async () => { const made = await (feed ? next('/feed') : next()); return made.body && /^(text|application\/([\w.+-]*xml|json))/.test(made.headers.get('content-type') ?? '') ? new Response(await made.text(), made) : made; });
-    return keepPage(keep ? key : '', page, [...context.cookies.headers()].length > 0, start, url.pathname);
+    const page = await notingReads(start.marks, async () => { const made = await draw(); return made.body && /^(text|application\/([\w.+-]*xml|json))/.test(made.headers.get('content-type') ?? '') ? new Response(await made.text(), made) : made; });
+    return keepPage(keep && !page.headers.has('X-Pressa-Plain') ? key : '', page, [...context.cookies.headers()].length > 0, start, url.pathname);
   };
   const kept = keptPage(key);
   if (!kept && visitor?.onlyKept) return turnedAway('limit');
   // The visitor gets the copy at once, and the next one gets the page made behind it.
   if (kept?.old && mayMake(key)) void make().catch((error) => console.error('[cache]', error)).finally(() => madeAgain(key));
-  const response = kept?.response ?? (key ? await make() : await (feed ? next('/feed') : next()));
+  const response = kept?.response ?? (key ? await make() : await draw());
   if (!kept && response.headers.get('content-type')?.startsWith('text/html')) response.headers.set('X-Pressa-Cache', key ? 'miss' : `pass, ${reason}`);
   const seen = response.status === 200 && response.headers.get('content-type')?.startsWith('text/html');
   if (key && seen && !own_) { measure(url.pathname, 'server', performance.now() - started); countHit(context.request.headers.get('host') ?? '', context.url.pathname); }
