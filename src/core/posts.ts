@@ -8,6 +8,7 @@ import { cleanRules, openPart } from './closed.ts';
 import { isCrossed, isInTransaction, all, count, dialect, get, insert, json, now, run, transaction, update, upsert, type Param, type Row } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { labels, baseSlug, homePath, language, localPath, mainLanguage, RESERVED_PARTS, siteLanguage, siteLanguages, t } from './i18n.ts';
+import { remembered } from './memo.ts';
 import { option, siteAddress } from './options.ts';
 import { contentType, contentTypes, taxonomies, taxonomy } from './types.ts';
 import { cleanHtml, forVisitors, localLinks, plain, slugify, trimWords } from './util.ts';
@@ -298,6 +299,8 @@ export interface QueryArgs {
   main?: boolean;
   /** More conditions in SQL, where `p` is the entry. Values of visitors belong in `params`, never in the text. */
   only?: { sql: string; params: Param[] }[];
+  /** False when nobody needs to know how many entries there are, which saves the work of counting them. */
+  total?: boolean;
   /** An own order in SQL, used before `order`. */
   by?: { sql: string; params: Param[] };
 }
@@ -322,8 +325,14 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
   inList('p.status', [args.status ?? 'publish'].flat());
   const term = args.termSlug && args.taxonomy ? ((await get('SELECT id FROM {terms} WHERE taxonomy = ? AND slug = ?', args.taxonomy, args.termSlug))?.id ?? -1) : args.term;
   if (term) {
-    where.push('p.id IN (WITH RECURSIVE tree AS (SELECT id FROM {terms} WHERE id = ? UNION SELECT t.id FROM {terms} t JOIN tree ON t.parent_id = tree.id) SELECT post_id FROM {term_links} WHERE term_id IN (SELECT id FROM tree))');
-    params.push(term);
+    const tree = (await all('WITH RECURSIVE tree AS (SELECT id FROM {terms} WHERE id = ? UNION SELECT t.id FROM {terms} t JOIN tree ON t.parent_id = tree.id) SELECT id FROM tree', term)).map((row) => Number(row.id));
+    const list = tree.length ? tree : [-1];
+    const marks = list.map(() => '?').join(', ');
+    // A small group is quicker to list, and a large one is quicker to check while the newest entries are read.
+    const counts = tree.length ? await termCounts() : null;
+    const large = list.reduce((sum, id) => sum + (counts?.get(id) ?? 0), 0) > 3000;
+    where.push(large ? `EXISTS (SELECT 1 FROM {term_links} l WHERE l.post_id = p.id AND l.term_id IN (${marks}))` : `p.id IN (SELECT post_id FROM {term_links} WHERE term_id IN (${marks}))`);
+    params.push(...list);
   }
   if (args.open) where.push("COALESCE(p.password, '') = '' AND p.closed = ''");
   if (args.author) { where.push('p.author_id = ?'); params.push(args.author); }
@@ -341,9 +350,10 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
   }
   for (const { sql, params: own_ } of args.only ?? []) { where.push(`(${sql})`); params.push(...own_); }
   const filter = `FROM {posts} p WHERE ${where.join(' AND ')}`;
+  const published = [args.status ?? 'publish'].flat().every((status) => status === 'publish');
   const perPage = Math.max(1, args.perPage ?? option('posts_per_page'));
   const page = Math.max(1, args.page ?? 1);
-  const total = await count(`SELECT COUNT(*) ${filter}`, ...params);
+  const total = args.total === false ? 0 : await (published && !args.search && !args.only?.length ? remembered(`count ${filter} ${JSON.stringify(params)}`, () => count(`SELECT COUNT(*) ${filter}`, ...params)) : count(`SELECT COUNT(*) ${filter}`, ...params));
   const direction = args.direction ? args.direction.toUpperCase() : args.order === 'title' || args.order === 'position' ? 'ASC' : 'DESC';
   // Only entries that wait for publication may have no date.
   const dated = [args.status ?? 'publish'].flat().every((status) => status === 'publish' || status === 'future');
@@ -358,9 +368,12 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
 }
 
 export const findTerm = (id: number): Promise<Term | undefined> => get<Term>('SELECT * FROM {terms} WHERE id = ?', id);
+/** How many published entries each term has. */
+const termCounts = (): Promise<Map<number, number>> => remembered('terms', async () => new Map((await all("SELECT l.term_id, COUNT(*) AS posts FROM {term_links} l JOIN {posts} p ON p.id = l.post_id AND p.status = 'publish' GROUP BY l.term_id")).map((row) => [Number(row.term_id), Number(row.posts)])));
 export async function terms(name: string, code: string | null = siteLanguage()): Promise<Term[]> {
   const [filter, codes] = code ? inLanguage('t.language', code) : ['1 = 1', []];
-  return all<Term>(`SELECT t.*, (SELECT COUNT(*) FROM {term_links} l JOIN {posts} p ON p.id = l.post_id AND p.status = 'publish' WHERE l.term_id = t.id) AS posts FROM {terms} t WHERE t.taxonomy = ? AND ${filter} ORDER BY t.name`, name, ...codes);
+  const [list, counts] = [await all<Term>(`SELECT t.* FROM {terms} t WHERE t.taxonomy = ? AND ${filter} ORDER BY t.name`, name, ...codes), await termCounts()];
+  return list.map((term) => ({ ...term, posts: counts.get(Number(term.id)) ?? 0 }));
 }
 export const postTerms = (postId: number, name: string): Promise<Term[]> => all<Term>('SELECT t.* FROM {terms} t JOIN {term_links} l ON l.term_id = t.id WHERE l.post_id = ? AND t.taxonomy = ? ORDER BY t.name', postId, name);
 /** The term an entry belongs to first: the one chosen in its search settings, or the first of the list. */

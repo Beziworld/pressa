@@ -34,7 +34,7 @@ const BUILTIN: Widget[] = [
   },
   {
     type: 'recent', label: 'Ostatnie wpisy', fields: [title, { name: 'count', label: 'Liczba wpisów', type: 'number', default: 5, min: 1, max: 20 }, { name: 'date', label: 'Pokazuj datę', type: 'toggle' }],
-    render: async (settings) => list(await Promise.all((await queryPosts({ perPage: settings.count })).posts.map(async (post) => `${link(await permalink(post), post.title)}${settings.date ? ` <time>${formatDate(post.published_at)}</time>` : ''}`))),
+    render: async (settings) => list(await Promise.all((await queryPosts({ total: false, perPage: settings.count })).posts.map(async (post) => `${link(await permalink(post), post.title)}${settings.date ? ` <time>${formatDate(post.published_at)}</time>` : ''}`))),
   },
   {
     type: 'terms', label: 'Kategorie i tagi',
@@ -50,7 +50,7 @@ const BUILTIN: Widget[] = [
     type: 'comments', label: 'Ostatnie komentarze', fields: [title, { name: 'count', label: 'Liczba komentarzy', type: 'number', default: 5, min: 1, max: 20 }],
     render: async (settings) => {
       const rows = await all("SELECT c.id, c.author, c.post_id FROM {comments} c JOIN {posts} p ON p.id = c.post_id AND p.status = 'publish' WHERE c.status = 'approved' ORDER BY c.id DESC LIMIT ?", settings.count);
-      const { posts } = await queryPosts({ type: ['post', 'page'], ids: rows.map((row) => row.post_id) });
+      const { posts } = await queryPosts({ total: false, type: ['post', 'page'], ids: rows.map((row) => row.post_id) });
       return list(await Promise.all(rows.flatMap((row) => { const post = posts.find((item) => item.id === row.post_id); return post ? [permalink(post).then((url) => `${escapeHtml(row.author)}: ${link(`${url}#komentarz-${row.id}`, post.title)}`)] : []; })));
     },
   },

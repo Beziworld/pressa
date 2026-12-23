@@ -63,6 +63,8 @@ export async function configure(config: DbConfig): Promise<void> {
     await closeDb();
     store.__pressaConfig = config;
     store.__pressaDb = Promise.resolve(driver);
+    // Answers of the previous database say nothing about this one.
+    (globalThis as { __pressaMemo?: unknown }).__pressaMemo = undefined;
   } catch (error) {
     store.__pressaConfig = previous;
     throw error;

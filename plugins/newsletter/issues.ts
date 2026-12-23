@@ -237,7 +237,7 @@ export async function digest(period: string): Promise<Issue | null> {
   if (!wanted.length) return null;
   const [last] = await issues("kind = 'digest'");
   const since = last?.created_at ?? new Date(Date.now() - (period === 'day' ? 1 : period === 'month' ? 31 : 7) * 864e5).toISOString();
-  const { posts } = await queryPosts({ perPage: 30 });
+  const { posts } = await queryPosts({ total: false, perPage: 30 });
   const fresh = posts.filter((post) => post.published_at! > since).slice(0, 15);
   if (!fresh.length) return null;
   return withLanguage(mainLanguage(), true, async () => {

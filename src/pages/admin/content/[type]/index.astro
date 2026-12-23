@@ -48,7 +48,7 @@ const live = (Object.keys(STATUS) as Status[]).filter((item) => item !== 'trash'
 const wanted: QueryArgs = { type: type.name, status: status in STATUS ? (status as Status) : live, search, author: own, language: code || null, term, order: type.hierarchical ? 'position' : 'date', ...viewArgs(view, known) };
 const MOST = 5000;
 /** Everything the present filters show, for operations on more than one page. */
-const matching = async (): Promise<number[]> => (await queryPosts({ ...wanted, perPage: MOST })).posts.map((post) => post.id);
+const matching = async (): Promise<number[]> => (await queryPosts({ total: false, ...wanted, perPage: MOST })).posts.map((post) => post.id);
 
 async function each(ids: unknown, work: (post: Post) => Promise<unknown>): Promise<number> {
   const posts = (await Promise.all([ids].flat().map((id) => findPost(Number(id))))).filter((post) => post?.type === type!.name && canEdit(user, post)) as Post[];
@@ -118,7 +118,7 @@ const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(searchParams.get('m') ?? '') ? sear
 const days = monthDays(month);
 const dated = view.look !== 'calendar' ? [] : view.date === 'published_at'
   ? (await queryPosts({ ...wanted, only: [...(wanted.only ?? []), { sql: 'p.published_at >= ? AND p.published_at <= ?', params: [fromLocalDate(`${days[0]}T00:00`, zone)!, fromLocalDate(`${days.at(-1)}T23:59`, zone)!] }], perPage: 500 })).posts.map((post) => ({ post, day: localDate(post.published_at, zone).slice(0, 10) }))
-  : await (async () => { const { posts } = await queryPosts({ ...wanted, only: [...(wanted.only ?? []), whereFact(view.date, { after: days[0], before: days.at(-1) })], perPage: 500 }); return Promise.all(posts.map(async (post) => ({ post, day: String(valueAt(await meta(post.id), view.date) ?? '').slice(0, 10) }))); })();
+  : await (async () => { const { posts } = await queryPosts({ total: false, ...wanted, only: [...(wanted.only ?? []), whereFact(view.date, { after: days[0], before: days.at(-1) })], perPage: 500 }); return Promise.all(posts.map(async (post) => ({ post, day: String(valueAt(await meta(post.id), view.date) ?? '').slice(0, 10) }))); })();
 const saved = await savedViews(type.name, user.id);
 const columns = view.columns.map((path) => known.find((item) => item.path === path)!);
 const cells = new Map<number, string[]>();

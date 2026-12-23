@@ -9,7 +9,7 @@ const { posts } = query.result;
 const first = query.page === 1;
 const lead = options.intro_text || own(option('tagline'));
 const chosen: number[] = options.services ?? [];
-const pages = first && chosen.length ? (await queryPosts({ type: 'page', ids: chosen, perPage: 30 })).posts.sort((a, b) => chosen.indexOf(a.id) - chosen.indexOf(b.id)) : [];
+const pages = first && chosen.length ? (await queryPosts({ total: false, type: 'page', ids: chosen, perPage: 30 })).posts.sort((a, b) => chosen.indexOf(a.id) - chosen.indexOf(b.id)) : [];
 const services = await Promise.all(pages.map(async (post) => ({ url: await permalink(post), title: await titleHtml(post), text: await excerpt(post, 16) })));
 ---
 <Base context={context} options={{ ...options, intro_title: 'own' }}>

@@ -8,7 +8,7 @@ const { query, context, options } = Astro.props;
 const { posts } = query.result;
 const first = query.page === 1;
 /** Without the shop turned on the page still works, as the front of a blog. */
-const goods = first && isPublicType('product') ? await Promise.all((await queryPosts({ type: 'product', perPage: options.products_count })).posts.map(async (post) => ({ post, card: await applyFilters('entry.card', '', post), url: await permalink(post), title: await titleHtml(post) }))) : [];
+const goods = first && isPublicType('product') ? await Promise.all((await queryPosts({ total: false, type: 'product', perPage: options.products_count })).posts.map(async (post) => ({ post, card: await applyFilters('entry.card', '', post), url: await permalink(post), title: await titleHtml(post) }))) : [];
 const promises = (options.promises ?? []).filter((item: any) => item.title);
 const lead = options.intro_text || own(option('tagline'));
 ---

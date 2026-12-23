@@ -186,6 +186,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [Sites made with other programs](docs/headless.md)
 - [Languages and translations](docs/languages.md)
 - [SEO](docs/seo.md)
+- [Speed, ready pages and pictures](docs/speed.md)
 - [Releases and branches](docs/releasing.md)
 - [Compatibility](docs/compatibility.md)
 

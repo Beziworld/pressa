@@ -11,7 +11,7 @@ const [lead, ...others] = magazine ? posts : [];
 const side = others.slice(0, 2);
 const rest = magazine ? others.slice(2) : posts;
 const groups = magazine && options.by_category
-  ? (await Promise.all((await terms('category')).filter((term) => !term.parent_id && (term.posts ?? 0) > 1).slice(0, 4).map(async (term) => ({ term, posts: (await queryPosts({ term: term.id, exclude: posts.map((post) => post.id), perPage: 3 })).posts })))).filter((group) => group.posts.length > 1)
+  ? (await Promise.all((await terms('category')).filter((term) => !term.parent_id && (term.posts ?? 0) > 1).slice(0, 4).map(async (term) => ({ term, posts: (await queryPosts({ total: false, term: term.id, exclude: posts.map((post) => post.id), perPage: 3 })).posts })))).filter((group) => group.posts.length > 1)
   : [];
 ---
 <Base context={context} options={options}>

@@ -99,7 +99,7 @@ export async function weighOne(address: string): Promise<Weight> { const weight 
 /** Weighs the front page, the most visited pages and the newest entries. */
 export async function weighSite(): Promise<Weight[]> {
   const paths = new Set(['/', ...popularPages(8).map((page) => page.path)]);
-  for (const post of (await queryPosts({ type: ['post', 'page'], perPage: 10, order: 'updated', open: true })).posts) if (paths.size < 14) paths.add(await permalink(post));
+  for (const post of (await queryPosts({ total: false, type: ['post', 'page'], perPage: 10, order: 'updated', open: true })).posts) if (paths.size < 14) paths.add(await permalink(post));
   const list: Weight[] = [];
   for (const path of paths) { const weight = await weighPage(path).catch(() => null); if (weight) list.push(weight); }
   await setOption('weight_pages', []);

@@ -12,3 +12,5 @@ data/
 catalog/index.json
 catalog/index.json.sig
 catalog/packages/
+
+.bench/

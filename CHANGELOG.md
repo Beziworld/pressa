@@ -120,6 +120,11 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Bulk changes, settings, menus, widgets, comments, categories and deleted files can be undone for a day.
 - The dashboard can be arranged, and the panel has six colour themes with one of high contrast, larger text and tighter or looser lists.
 - The panel can be installed like an application and sends notifications to a phone or computer. A link shows the panel to somebody without an account, who can change nothing and sees no data of people.
+- A change renews only the pages it shows on, copies of pages survive a restart, and the most visited pages are ready before somebody asks. Cloudflare, Bunny or your own address hears about every change.
+- Pictures come as AVIF or WebP in a quality chosen for each of them, with a blurred outline first and a watermark if you want one. Old photos can be slimmed down and brought back.
+- Films and maps wait for a click, so YouTube and Google do not know about your visitors.
+- A new screen, Speed, weighs pages, names what makes them heavy, estimates their emission and lists slow database queries.
+- The site works with 100,000 entries. The map for search engines is divided into parts.
 
 ### Polski
 
@@ -237,6 +242,11 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Zmiany zbiorcze, ustawienia, menu, widgety, komentarze, kategorie i usunięte pliki cofniesz przez dobę.
 - Kokpit ułożysz po swojemu, a panel ma sześć zestawów kolorów, w tym wysoki kontrast, większy tekst oraz ciaśniejsze albo luźniejsze listy.
 - Panel zainstalujesz jak aplikację i dostaniesz powiadomienia na telefon albo komputer. Link pokaże panel osobie bez konta, która niczego nie zmieni i nie zobaczy danych ludzi.
+- Zmiana odświeża tylko strony, na których ją widać, kopie stron przetrwają restart, a najczęściej odwiedzane są gotowe, zanim ktoś o nie poprosi. Cloudflare, Bunny albo Twój adres dowie się o każdej zmianie.
+- Obrazy wychodzą w AVIF albo WebP, w jakości dobranej do każdego z nich, z rozmytym zarysem na start i ze znakiem wodnym, jeśli chcesz. Stare zdjęcia odchudzisz i w każdej chwili przywrócisz.
+- Filmy i mapy czekają na kliknięcie, więc YouTube i Google nie wiedzą o Twoich gościach.
+- Nowy ekran Szybkość waży strony, wskazuje, co je obciąża, szacuje emisję i pokazuje wolne zapytania do bazy.
+- Witryna działa przy 100 tysiącach treści. Mapa dla wyszukiwarek dzieli się na części.
 
 ### Deutsch
 
@@ -354,6 +364,11 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Sammeländerungen, Einstellungen, Menüs, Widgets, Kommentare, Kategorien und gelöschte Dateien lassen sich einen Tag lang zurücknehmen.
 - Das Dashboard lässt sich ordnen, und das Panel hat sechs Farbthemen, eines mit hohem Kontrast, größeren Text und engere oder weitere Listen.
 - Das Panel lässt sich wie eine App installieren und schickt Benachrichtigungen auf Telefon oder Computer. Ein Link zeigt es jemandem ohne Konto, der nichts ändern kann und keine Daten von Menschen sieht.
+- Eine Änderung erneuert nur die Seiten, auf denen sie zu sehen ist, Seitenkopien überstehen einen Neustart, und die meistbesuchten Seiten sind bereit, bevor jemand fragt. Cloudflare, Bunny oder Ihre eigene Adresse erfährt von jeder Änderung.
+- Bilder kommen als AVIF oder WebP in einer für jedes Bild gewählten Qualität, zuerst als unscharfer Umriss und auf Wunsch mit Wasserzeichen. Alte Fotos lassen sich verkleinern und zurückholen.
+- Filme und Karten warten auf einen Klick, YouTube und Google erfahren also nichts von Ihren Besuchern.
+- Der neue Bildschirm Geschwindigkeit wiegt Seiten, nennt, was sie schwer macht, schätzt die Emission und zeigt langsame Datenbankabfragen.
+- Die Website arbeitet mit 100.000 Inhalten. Die Karte für Suchmaschinen teilt sich in Teile.
 
 ## 0.7.0 (2026-12-22)
 

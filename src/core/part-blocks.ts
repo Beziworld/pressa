@@ -13,7 +13,7 @@ import { escapeHtml, plain } from './util.ts';
  * Blocks for parts of a site. In the editor, where there is no page around them, they show the
  * newest entry. Lists of menus and areas are read when asked for, because the theme may change.
  */
-const sample = async (post: Post | null): Promise<Post | null> => (post && post.type !== 'pressa__part' ? post : (partScope() ? null : (await queryPosts({ perPage: 1 })).posts[0] ?? null));
+const sample = async (post: Post | null): Promise<Post | null> => (post && post.type !== 'pressa__part' ? post : (partScope() ? null : (await queryPosts({ total: false, perPage: 1 })).posts[0] ?? null));
 const note = (text: string): string => `<p class="ink-muted">${escapeHtml(text)}</p>`;
 const settings = (): Record<string, any> => partScope()?.options ?? themeOptions();
 async function logo(size = 38): Promise<string> {

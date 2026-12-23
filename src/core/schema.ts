@@ -414,5 +414,10 @@ export function schema(dialect: Dialect): Step[][] {
       `ALTER TABLE {media} ADD COLUMN outline ${mysql ? 'VARCHAR(700)' : 'TEXT'} NULL`,
       `ALTER TABLE {media} ADD COLUMN original_bytes ${ref} NULL`,
     ],
+    [
+      // Recently changed entries on the dashboard and in lists, without reading the texts of all of them.
+      index('posts_updated', 'posts', 'updated_at, id'),
+      index('posts_waiting', 'posts', mysql ? 'status(20), updated_at' : 'status, updated_at'),
+    ],
   ];
 }

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { all, dataDir, insert, now, run } from '../src/core/db.ts';
+import { all, dataDir, insert, now, run, transaction } from '../src/core/db.ts';
 import { clearEdge, flushEdge, foreignLayers, purgeEdge } from '../src/core/edge.ts';
 import { laterFrames, posterUrl } from '../src/core/frames.ts';
 import { livePart, liveParts } from '../src/core/live-parts.ts';
@@ -13,11 +13,12 @@ import { pack } from '../src/core/pack.ts';
 import { cachedPage, clearPages, fits, keepPage, keptPage, listPages, pageKey, pagePlace, startPage, sweepPages, watchContent } from '../src/core/page-cache.ts';
 import { bestQuality, bringOriginal, examine, expectedSavings, hasOriginal, likeness, markedOriginal, pictureFor, picturesReady, prepareAll, slimAll, sweepPictures } from '../src/core/pictures.ts';
 import { apiFor, stopPlugin } from '../src/core/plugins.ts';
-import { findPost, queryPosts, savePost, saveTerm, type Post } from '../src/core/posts.ts';
+import { findPost, queryPosts, savePost, saveTerm, terms, type Post } from '../src/core/posts.ts';
 import { findQuiet, nextQuiet, quietHour } from '../src/core/quiet.ts';
 import { marksOf, notingReads } from '../src/core/reads.ts';
 import { isResting, noteVisit } from '../src/core/rest.ts';
 import { addTask, removeTasks, runDue } from '../src/core/schedule.ts';
+import { PART, sitemap, sitemapPart } from '../src/core/sitemap.ts';
 import { clearSlow, noteSlow, slowQueries } from '../src/core/slow.ts';
 import type { User } from '../src/core/users.ts';
 import { carbonOf, fontsOf, pickSource, tips, type Weight } from '../src/core/weight.ts';
@@ -314,4 +315,33 @@ it('lets a forgotten copy for tests rest', async () => {
 it('does not renew every page because of parts of the site and counted categories', () => {
   expect(marksOf('SELECT p.*, m.name AS meta_name, m.value AS meta_value FROM {posts} p JOIN {post_meta} m ON m.post_id = p.id WHERE p.type = ?', [], [{ id: 9 }])).toEqual(['post:9', 'meta:9']);
   expect(marksOf('SELECT t.*, (SELECT COUNT(*) FROM {term_links} l JOIN {posts} p ON p.id = l.post_id WHERE l.term_id = t.id) AS posts FROM {terms} t', [], [])).toEqual([]);
+});
+describe('large sites', () => {
+  it('count entries of a category once until something published changes', async () => {
+    watchContent();
+    const news = await saveTerm({ taxonomy: 'category', name: 'News' });
+    const inner = await saveTerm({ taxonomy: 'category', name: 'Local', parent_id: news });
+    const one = await savePost({ status: 'publish', title: 'A', terms: { category: [inner] } }, undefined, boss.id);
+    await savePost({ status: 'draft', title: 'B', terms: { category: [inner] } }, undefined, boss.id);
+    const counts = async (): Promise<number[]> => (await terms('category', null)).filter((term) => [news, inner].includes(term.id)).map((term) => term.posts!);
+    expect((await counts()).sort()).toEqual([0, 1]);
+    expect((await queryPosts({ term: news })).total).toBe(1);
+    await savePost({ status: 'draft' }, one.id, boss.id);
+    expect(await counts()).toEqual([0, 0]);
+    expect((await queryPosts({ term: news })).total).toBe(0);
+  });
+  it('get a list of maps, where every entry stands once', async () => {
+    const add = async (count: number, from: number): Promise<void> => { for (let index = 0; index < count; index++) await insert('posts', { type: 'post', status: 'publish', title: `N${from + index}`, slug: `n-${from + index}`, content: '', excerpt: '', closed: '', language: 'pl', published_at: now(), created_at: now(), updated_at: now() }); };
+    await add(3, 0);
+    expect(await sitemap()).toContain('<urlset');
+    expect(await sitemapPart(1)).toBeNull();
+    await transaction(() => add(PART + 5, 3));
+    const list = await sitemap();
+    expect(list).toContain('<sitemapindex');
+    expect([...list.matchAll(/<loc>/g)]).toHaveLength(3);
+    const [first, second] = [(await sitemapPart(1))!, (await sitemapPart(2))!];
+    expect([...first.matchAll(/<url>/g)].length + [...second.matchAll(/<url>/g)].length).toBe(PART + 8);
+    expect(second).toContain(`/n-${PART + 7}/`);
+    expect(await sitemapPart(3)).toBeNull();
+  });
 });

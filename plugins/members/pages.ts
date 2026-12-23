@@ -38,7 +38,7 @@ async function buyHtml(kind: 'plan' | 'course', id: number, price: number, trial
 }
 /** Plans side by side. */
 export async function plansHtml(only: number[] = []): Promise<string> {
-  const { posts } = await queryPosts({ type: PLAN, perPage: 30, order: 'date', direction: 'asc' });
+  const { posts } = await queryPosts({ total: false, type: PLAN, perPage: 30, order: 'date', direction: 'asc' });
   const user = currentVisit()?.user;
   const mine = user ? await openFor(user.id) : [];
   const cards = await Promise.all(posts.map(async (post) => {
@@ -136,7 +136,7 @@ export async function accountHtml(): Promise<string> {
   if (!user) return `<div class="mb"><p>${say('Zaloguj się, aby zobaczyć swoje konto.')}</p><p><a class="button" href="/admin/login">${say('Zaloguj się')}</a></p></div>`;
   const rows = await all<Access>("SELECT * FROM {mb_access} WHERE user_id = ? AND (status <> 'ended' OR updated_at > ?) ORDER BY CASE status WHEN 'ended' THEN 1 ELSE 0 END, id DESC LIMIT 100", user.id, new Date(Date.now() - 400 * 864e5).toISOString());
   const act = (one: Access, what: string, label: string, more = '', ghost = true): string => `<form method="post" action="/pressa/members/change" class="mb-inline"><input type="hidden" name="access" value="${one.id}">${more}<button name="do" value="${what}"${ghost ? ' class="ghost"' : ''}>${label}</button></form>`;
-  const others = (await queryPosts({ type: PLAN, perPage: 30, order: 'date', direction: 'asc' })).posts;
+  const others = (await queryPosts({ total: false, type: PLAN, perPage: 30, order: 'date', direction: 'asc' })).posts;
   const plans = (await Promise.all(rows.map(async (one) => {
     const { title, path } = await accessTitle(one);
     const live = ['trial', 'active'].includes(one.status);
@@ -149,7 +149,7 @@ export async function accountHtml(): Promise<string> {
   const shared = (await openFor(user.id)).filter((one) => one.user_id !== user.id);
   const places = (await Promise.all(shared.map(async (one) => { const { title, path } = await accessTitle(one); return `<li>${path ? `<a href="${escapeHtml(path)}">${escapeHtml(title)}</a>` : escapeHtml(title)}, ${say('dostęp od firmy')}</li>`; }))).join('');
   const planIds = (await openFor(user.id)).filter((one) => one.kind === PLAN).map((one) => one.ref);
-  const courses = (await Promise.all((await queryPosts({ type: COURSE, perPage: 100 })).posts.map(async (post) => { const main = (await about(post)).post; const access = await accessBy(user.id, [`${COURSE}:${main.id}`]); if (!access) return ''; const steps = await stepsOf(user.id, main, access); return `<li><a href="${escapeHtml(await permalink(post))}">${escapeHtml(post.title)}</a>${barHtml(steps)}</li>`; }))).join('');
+  const courses = (await Promise.all((await queryPosts({ total: false, type: COURSE, perPage: 100 })).posts.map(async (post) => { const main = (await about(post)).post; const access = await accessBy(user.id, [`${COURSE}:${main.id}`]); if (!access) return ''; const steps = await stepsOf(user.id, main, access); return `<li><a href="${escapeHtml(await permalink(post))}">${escapeHtml(post.title)}</a>${barHtml(steps)}</li>`; }))).join('');
   const files = await all<{ id: number; name: string; created_at: string }>(`SELECT id, name, created_at FROM {mb_files} WHERE user_id = ?${planIds.length ? ` OR plan_id IN (${planIds.map(() => '?').join(', ')})` : ''} ORDER BY id DESC LIMIT 300`, user.id, ...planIds);
   const orders = await all<{ id: number; number: string; status: OrderStatus; total: number; currency: string; created_at: string }>('SELECT id, number, status, total, currency, created_at FROM {shop_orders} WHERE user_id = ? ORDER BY id DESC LIMIT 100', user.id);
   const papers = orders.length ? await all<{ id: number; order_id: number; kind: InvoiceKind; number: string }>(`SELECT id, order_id, kind, number FROM {shop_invoices} WHERE order_id IN (${orders.map(() => '?').join(', ')}) ORDER BY id`, ...orders.map((one) => one.id)) : [];

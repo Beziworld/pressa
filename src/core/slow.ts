@@ -7,8 +7,8 @@ import path from 'node:path';
  * from time to time, so it is there after a restart.
  */
 export interface Slow { sql: string; owner: string; times: number; total: number; longest: number; last: string }
-/** From this many milliseconds a query counts as slow. */
-export const SLOW = 100;
+/** From this many milliseconds a query counts as slow. The variable SLOW_QUERY_MS of the server changes it. */
+export const SLOW = Math.max(1, Number(process.env.SLOW_QUERY_MS) || 100);
 const KEPT = 60;
 const store = globalThis as unknown as { __pressaSlow?: { list: Map<string, Slow>; timer?: NodeJS.Timeout } };
 const file = (): string => path.join(path.resolve(process.env.DATA_DIR || './data'), 'slow-queries.json');

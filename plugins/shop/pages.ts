@@ -66,7 +66,7 @@ export async function cardHtml(post: Post): Promise<string> {
   return `<article class="shop-card">${post.featured_id ? `<a href="${escapeHtml(url)}" tabindex="-1" aria-hidden="true">${await imageTag(post.featured_id, { size: 'medium', sizes: '(min-width: 900px) 280px, 50vw', alt: '' })}</a>` : ''}<h3><a href="${escapeHtml(url)}">${escapeHtml(post.title)}</a></h3>${await ratingHtml(origin.id)}${await priceHtml(cheapest, fields, differs)}${gone ? `<p class="shop-note">${say('Brak w magazynie')}</p>` : ''}</article>`;
 }
 export async function listHtml({ count = 8, category = '' }: Settings): Promise<string> {
-  const { posts } = await queryPosts({ type: TYPE, perPage: Math.min(48, Math.max(1, Number(count) || 8)), ...(Number(category) ? { term: Number(category) } : {}) });
+  const { posts } = await queryPosts({ total: false, type: TYPE, perPage: Math.min(48, Math.max(1, Number(count) || 8)), ...(Number(category) ? { term: Number(category) } : {}) });
   const cards = (await Promise.all(posts.map(cardHtml))).filter(Boolean);
   return cards.length ? `<div class="shop-cards">${cards.join('')}</div>` : '';
 }
