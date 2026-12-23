@@ -1,0 +1,14 @@
+.bip-bar { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; margin-bottom: 28px; padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--radius); font-size: 16px; }
+.bip-bar img { width: auto; height: 44px; }
+.bip-bar form { display: flex; flex: 1 1 240px; gap: 8px; margin: 0; }
+.bip-bar input { flex: 1; min-width: 0; }
+.bip-menu ul { padding-inline-start: 20px; }
+.bip-menu > ul { padding: 0; list-style: none; }
+.bip-menu li { margin-block: 8px; }
+.bip-menu [aria-current] { font-weight: 700; }
+.bip-old, .bip-limit { margin-bottom: 24px; padding: 14px 18px; border-inline-start: 4px solid var(--accent); background: var(--band); }
+.bip-card { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--line); font-size: 16px; }
+.bip-card dl { display: grid; grid-template-columns: minmax(0, 14em) minmax(0, 1fr); gap: 6px 20px; margin: 12px 0; }
+.bip-card dt { color: var(--muted); }
+.bip-card dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .bip-card dl { grid-template-columns: minmax(0, 1fr); } .bip-card dd { margin-bottom: 8px; } }

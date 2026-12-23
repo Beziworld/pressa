@@ -138,6 +138,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - An entry can have several authors, and authors have full profiles that search engines understand.
 - Company accounts: signing in with Google, Microsoft, OpenID Connect and SAML, and accounts kept by the firm over SCIM. An account switched off there loses access here within a minute.
 - Passwords and sessions have rules for each role. The event log is sealed, so changes in it show, and it can be sent to another system.
+- One site can run on several servers, with an address that tells a load balancer whether a server works.
+- A plugin for the Polish Bulletin of Public Information, and buttons for high contrast and larger text on every theme.
 
 ### Polski
 
@@ -273,6 +275,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Wpis może mieć kilku autorów, a autorzy mają pełne profile, zrozumiałe dla wyszukiwarek.
 - Konta firmowe: logowanie przez Google, Microsoft, OpenID Connect i SAML oraz konta zarządzane przez firmę po SCIM. Konto wyłączone w firmie traci dostęp w ciągu minuty.
 - Hasła i sesje mają zasady dla każdej roli. Dziennik zdarzeń jest pieczętowany, więc widać w nim każdą ingerencję, i można go wysyłać do innego systemu.
+- Jedna witryna może działać na kilku serwerach, a osobny adres mówi, czy serwer działa.
+- Wtyczka Biuletynu Informacji Publicznej oraz przyciski wysokiego kontrastu i większego tekstu w każdym motywie.
 
 ### Deutsch
 
@@ -408,6 +412,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Ein Beitrag kann mehrere Autoren haben, und Autoren haben vollständige Profile, die Suchmaschinen verstehen.
 - Firmenkonten: Anmeldung über Google, Microsoft, OpenID Connect und SAML sowie von der Firma über SCIM verwaltete Konten. Ein dort abgeschaltetes Konto verliert hier binnen einer Minute den Zugang.
 - Für Passwörter und Sitzungen gelten Regeln je Rolle. Das Ereignisprotokoll ist versiegelt, sodass Änderungen auffallen, und lässt sich an ein anderes System senden.
+- Eine Website kann auf mehreren Servern laufen, mit einer Adresse, die einem Load Balancer sagt, ob ein Server arbeitet.
+- Ein Plugin für das polnische Bulletin der öffentlichen Information sowie Schaltflächen für hohen Kontrast und größeren Text in jedem Theme.
 
 ## 0.7.0 (2026-12-22)
 

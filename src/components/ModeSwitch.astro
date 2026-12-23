@@ -20,3 +20,23 @@ interface Props { options: Record<string, any> }
     });
   </script>
 )}
+{Astro.props.options.look_ease && (
+  <div class="ease" role="group" aria-label={t('Ułatwienia czytania')} hidden>
+    <button type="button" class="mode-switch" data-ease="contrast" aria-pressed="false" aria-label={t('Wysoki kontrast')}><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" /><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" /></svg></button>
+    <button type="button" class="mode-switch" data-ease="size" aria-label={t('Większy tekst')}><span aria-hidden="true">A+</span></button>
+  </div>
+)}
+{Astro.props.options.look_ease && (
+  <script is:inline>
+    document.querySelectorAll('.ease[hidden]').forEach((group) => {
+      const page = document.documentElement.dataset;
+      const [contrast, size] = group.querySelectorAll('button');
+      const keep = (name, value) => { try { localStorage.setItem(name, value); } catch {} };
+      const tell = () => { contrast.setAttribute('aria-pressed', String(page.contrast === '1')); size.firstElementChild.textContent = page.size === '2' ? 'A' : 'A+'; };
+      group.hidden = false;
+      tell();
+      contrast.addEventListener('click', () => { if (page.contrast === '1') delete page.contrast; else page.contrast = '1'; keep('pressa-contrast', page.contrast ?? ''); tell(); });
+      size.addEventListener('click', () => { const next = (Number(page.size ?? 0) + 1) % 3; if (next) page.size = String(next); else delete page.size; keep('pressa-size', String(next || '')); tell(); });
+    });
+  </script>
+)}
