@@ -236,6 +236,8 @@ textarea.code { font: 13px/1.6 var(--mono); }
 .panel > h2 + p.muted:last-child { margin-bottom: 0; }
 .panel > h3 { margin: 20px 0 8px; }
 .panel > :is(.plain-list, .table-wrap, .fields, .inline, .redirect-form) + :is(p, .actions, .plain-list) { margin-top: 14px; }
+.plain-list li { overflow-wrap: anywhere; }
+.panel > p + form { margin-top: 14px; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .panel > .panel-head { margin-bottom: 14px; }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
