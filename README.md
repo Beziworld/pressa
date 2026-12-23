@@ -149,9 +149,13 @@ docs          guides
 
 ## Status and roadmap
 
-Pressa is young: the first public version appeared in December 2026. It is tested automatically on three databases, but it has not yet proven itself on many real sites over a long time. Keep backups outside of the server, and try it on a copy before you trust it with something important.
+**1.0.0 is the first stable version.** Plugins, themes and programs made for it keep working in every later 1.x; [Compatibility](docs/compatibility.md) says what that covers.
 
-The next public version is **1.0.0**. Work towards it happens on the branch `dev`: better search, a shop and more. Writing together in one entry, remarks and suggestions in the text, protection against overwriting and encrypted backups outside of the server are already there. It will be published when it is stable, not on a date chosen in advance.
+It is tested automatically on SQLite, MariaDB and PostgreSQL, on Linux, ARM and Windows, and in a real browser. A running site is also killed in the middle of saving, starved of disk rights and damaged on purpose. Three things you should know before you trust it with something important:
+
+- Pressa is young. The first public version appeared in December 2026, and it has not yet proven itself on many real sites over a long time. Keep backups outside of the server.
+- Payment operators, marketplaces, accounting services, company sign-in and other outside services were tested mostly on stand-ins that answer the way their documentation says. Go through a real test order, payment and refund before you start selling.
+- Nobody from outside has audited its security yet.
 
 What each version brought is in the [changelog](CHANGELOG.md), in English, Polish and German.
 

@@ -154,6 +154,8 @@ button:disabled { opacity: 0.45; cursor: default; }
 .primary, .drop > summary.primary { border-color: var(--fill); background: var(--fill); color: #fff; }
 .primary:hover, .drop > summary.primary:hover, .drop[open] > summary.primary { border-color: var(--fill-deep); background: var(--fill-deep); }
 .plain, .button.plain { min-height: 30px; padding: 0 8px; border-color: transparent; background: none; box-shadow: none; color: var(--accent); }
+/* Beside other buttons and fields a quiet one is as tall as they are. */
+:is(.form-foot, .inline, .actions, .filters, .page-actions, .turn, td form) > :is(.plain, .button.plain) { min-height: var(--tall); }
 .plain:hover, .button.plain:hover { border-color: transparent; background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .danger { color: var(--bad); }
 button.danger:not(.plain) { border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
@@ -191,6 +193,7 @@ button.switch:hover { background: var(--muted); }
 button.switch.is-on:hover { background: var(--fill-deep); }
 @media (forced-colors: active) { input[type=checkbox], input[type=radio], .toggle:not(.tick) > input[type=checkbox] { appearance: auto; } .toggle:not(.tick) > input[type=checkbox]::before { display: none; } button.switch { border: 1px solid; } }
 input[type=range] { width: 100%; accent-color: var(--fill); }
+input:is([type=month], [type=date], [type=time], [type=datetime-local], [type=week]) { height: var(--tall); }
 input[type=color] { width: 56px; height: var(--tall); padding: 3px; border: 1px solid var(--field); border-radius: var(--radius); background: var(--panel); cursor: pointer; }
 input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
 input[type=color]::-webkit-color-swatch { border: 0; border-radius: 4px; }
@@ -215,7 +218,6 @@ textarea.code { font: 13px/1.6 var(--mono); }
 .notice:is(.ok, .success) { background: var(--good-soft); color: var(--good); }
 .notice.error { background: var(--bad-soft); color: var(--bad); }
 .notice.warning { background: var(--warn-soft); color: var(--warn); }
-.notice:is(.error, .warning)::before { border-radius: 2px; }
 .panel > .notice { margin-block: 14px; }
 .from-plugin { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 7px; padding-right: 8px; }
 .from-plugin button { flex: none; color: inherit; }
