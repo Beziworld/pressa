@@ -1,6 +1,7 @@
 import { watchBulk } from './bulk.ts';
 import { watchImports } from './csv-import.ts';
 import { watchSources } from './sources.ts';
+import { afterStuck, startWatchdog } from './watchdog.ts';
 import { watchOptions } from './option-log.ts';
 import { watchFacts } from './facts.ts';
 import { watchEvents } from './events.ts';
@@ -13,7 +14,7 @@ import { doAction } from './hooks.ts';
 import { isSafe, loadOptions, option } from './options.ts';
 import { watchContent } from './page-cache.ts';
 import { countVisit } from './permissions.ts';
-import { syncPlugins } from './plugins.ts';
+import { hasForeignPlugins, syncPlugins } from './plugins.ts';
 import { runDue } from './schedule.ts';
 import { watchSearch } from './search.ts';
 import { startSeo } from './seo/index.ts';
@@ -59,6 +60,8 @@ export async function prepare(): Promise<void> {
   watchImports();
   watchSources();
   watchBulk();
+  startWatchdog(hasForeignPlugins);
+  await afterStuck();
   syncPlugins();
   const theme = `${option('theme')}${isSafe() ? ':safe' : ''}`;
   if (store.__pressaTheme !== theme) {

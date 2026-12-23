@@ -50,7 +50,8 @@ function joinOptions(parent: Theme, child: Theme): Theme['options'] {
 }
 
 /** The theme that comes with Pressa and is a part of its tests. */
-const PLAIN = 'one';
+export const PLAIN = 'one';
+export const isPlainTheme = (): boolean => activeTheme().slug === PLAIN;
 /** The chosen theme, or any installed one when the chosen theme was removed from disk. */
 export function activeTheme(slug = isSafe() ? PLAIN : option('theme')): Theme {
   const theme = findTheme(slug) ?? themes()[0];

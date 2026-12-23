@@ -913,6 +913,8 @@ config:export [katalog=config]
 
 config:import [katalog=config] [--yes]
 
+db:check [--fix]
+
 install [--driver sqlite|mysql|postgres] [--title] [--login] [--email] [--password] [--empty]
 
 make:plugin <nazwa>
@@ -954,6 +956,10 @@ sites:update [--group nazwa] [--version 1.0.1]
 strings
 
 unblock [adres]
+
+update [--check]
+
+upgrade [--yes]
 
 user:2fa-off <login>
 

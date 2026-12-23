@@ -1,5 +1,7 @@
 import { get } from './db.ts';
 import { isInstalled } from './boot.ts';
+import { loadOptions } from './options.ts';
+import { examine, isWatcher } from './pulse.ts';
 import { VERSION } from './updates.ts';
 
 /**
@@ -13,11 +15,13 @@ export function watchLeaving(): void {
   store.__pressaDrain = true;
   process.on('SIGTERM', () => { if (store.__pressaLeaving) return; store.__pressaLeaving = true; setTimeout(() => process.exit(0), Math.min(wait, 300) * 1000); });
 }
-export async function health(): Promise<Response> {
+export async function health(request?: Request): Promise<Response> {
   const say = (status: number, data: object): Response => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   if (store.__pressaLeaving) return say(503, { ok: false, reason: 'leaving' });
   try {
     if (await isInstalled()) await get('SELECT 1 AS answer');
+    // Somebody with the key hears about every part.
+    if (request?.headers.has('authorization') && (await isInstalled())) { await loadOptions(); if (isWatcher(request)) { const parts = await examine(); return say(parts.some((part) => !part.ok && ['database', 'files', 'disk'].includes(part.name)) ? 503 : 200, { ok: parts.every((part) => part.ok), version: VERSION, parts }); } }
     return say(200, { ok: true, version: VERSION });
   } catch {
     return say(503, { ok: false, reason: 'database' });

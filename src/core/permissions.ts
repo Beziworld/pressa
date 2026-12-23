@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { labels, t } from './i18n.ts';
+import { mark } from './watchdog.ts';
 
 /**
  * What a plugin needs beyond the content of the site. The list is shown before it is switched on,
@@ -26,7 +27,11 @@ const TRUSTED = ['core', 'site', 'theme'];
 export const declareNeeds = (owner: string, needs: Needs | undefined): void => void declared().set(owner, needs ?? {});
 export const forgetNeeds = (owner: string): void => void declared().delete(owner);
 /** Runs code of a plugin so that everything it starts is known to be its own. */
-export const asOwner = <T>(owner: string, work: () => T): T => (TRUSTED.includes(owner) ? scope.exit(work) : scope.run(owner, work));
+export function asOwner<T>(owner: string, work: () => T): T {
+  if (TRUSTED.includes(owner)) return scope.exit(work);
+  const before = mark(owner);
+  try { return scope.run(owner, work); } finally { mark(before); }
+}
 
 const muted = (store.__pressaMuted ??= new AsyncLocalStorage());
 /** Runs work as if the given plugins were switched off, for this request alone. */

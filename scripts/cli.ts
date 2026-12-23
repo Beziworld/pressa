@@ -77,6 +77,33 @@ function scaffold(kind: 'theme' | 'plugin', slug: string | undefined): string {
 }
 const titleOf = (slug: string): string => slug.replace(/-/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
 
+/** Brings a version from the official repository: a fix of the present line, or the newest version of a higher one. */
+async function bringVersion(kind: 'fix' | 'next', onlyShow: boolean, agreed: boolean): Promise<void> {
+  const { canInstall, checkUpdates, installUpdate, isPackage, notesFor, updateOffers, VERSION } = await import('../src/core/updates.ts');
+  const state = await checkUpdates();
+  if (state.error) throw new Problem(state.error);
+  const { fix, next } = updateOffers();
+  const release = kind === 'fix' ? fix : next;
+  if (!release) return console.log(kind === 'fix' ? `Pressa ${VERSION} ma wszystkie poprawki.${next ? ` Jest też nowa wersja ${next.version}: npm run pressa upgrade` : ''}` : `Nie ma nowszej wersji niż ${VERSION}.`);
+  console.log(`${VERSION} → ${release.version}\n\n${notesFor(release.notes, 'pl')}\n`);
+  if (kind === 'next' && fix) throw new Problem(`Najpierw zainstaluj poprawkę ${fix.version}: npm run pressa update`);
+  if (onlyShow || !agreed) return console.log(kind === 'fix' ? 'Zainstaluje ją: npm run pressa update' : 'Przejdziesz na nią: npm run pressa upgrade -- --yes');
+  if (canInstall()) { console.log(`Zainstalowana wersja ${await installUpdate(release.version)}. Uruchom Pressę ponownie, jeśli nie robi tego za Ciebie hosting.`); return; }
+  if (isPackage()) throw new Problem('Na Windows zatrzymaj Pressę i rozpakuj nową paczkę na obecne pliki.');
+  // An installation from the repository: the steps are done one by one, and the first that fails stops the rest.
+  const { createBackup } = await import('../src/core/archive.ts');
+  const { execFileSync } = await import('node:child_process');
+  const ran = (program: string, ...args: string[]): void => { console.log(`> ${program} ${args.join(' ')}`); execFileSync(program, args, { stdio: 'inherit', shell: process.platform === 'win32' }); };
+  if (execFileSync('git', ['status', '--porcelain', '--untracked-files=no']).toString().trim()) throw new Problem('Masz w kodzie zmiany, których nie ma w git. Zapisz je najpierw commitem.');
+  if (!/^\d+\.\d+\.\d+(-[a-z]+\.\d+)?$/.test(release.version)) throw new Problem('Nieznana wersja.');
+  console.log(`Kopia: ${await createBackup()}`);
+  ran('git', 'fetch', '--tags', 'origin');
+  ran('git', 'checkout', `v${release.version}`);
+  ran('npm', 'ci');
+  ran('npm', 'run', 'build');
+  console.log(`Gotowe. Uruchom Pressę ponownie, żeby działała wersja ${release.version}.`);
+}
+
 /** Finds the whole copy a copy of changes is based on in the same folder, sealed or not. */
 const beside = (folder: string, open: typeof import('../src/core/archive.ts').openArchive): import('../src/core/archive.ts').OpenBase => async (name, use) => {
   const file = [name, `${name}.enc`].map((item) => path.join(folder, item)).find((item) => existsSync(item));
@@ -204,6 +231,28 @@ const commands: Record<string, Command> = {
       const found = await checkBackup(completed(await openArchive(createReadStream(file) as AsyncIterable<Buffer>, process.env.BACKUP_PASSWORD ?? ''), beside(path.dirname(file), openArchive)));
       if (found.missing) throw new Problem(`Bazę da się przywrócić, ale w kopii brakuje plików z biblioteki: ${found.missing} z ${found.files}.`);
       console.log(`Kopia jest dobra. Treści: ${found.posts}, konta: ${found.users}, pliki: ${found.files}.`);
+    },
+  },
+  update: {
+    usage: 'update [--check]', about: 'Instaluje najnowszą poprawkę obecnej wersji. Z --check tylko sprawdza, czy jest.',
+    run: async (_, flags) => { await connected(); await bringVersion('fix', flags.check === true, true); },
+  },
+  upgrade: {
+    usage: 'upgrade [--yes]', about: 'Przechodzi na nową wersję, na przykład z 1.2 na 1.3. Bez --yes pokazuje, co się zmieni.',
+    run: async (_, flags) => { await connected(); await bringVersion('next', flags.yes !== true, flags.yes === true); },
+  },
+  'db:check': {
+    usage: 'db:check [--fix]', about: 'Sprawdza spójność bazy. Z --fix robi kopię i naprawia to, co da się naprawić bez strat.',
+    run: async (_, flags) => {
+      await connected();
+      const { checkDatabase, kindName, repairDatabase } = await import('../src/core/db-check.ts');
+      const list = await checkDatabase();
+      if (!list.length) return console.log('Baza jest spójna.');
+      for (const item of list) console.log(`${item.safe ? 'do naprawy' : 'do obejrzenia'}: ${kindName(item.kind)}, ${item.table}${item.column ? `.${item.column} → ${item.target}` : ''}, ${item.total}${item.note ? ` (${item.note})` : ''}`);
+      if (!flags.fix) throw new Problem(list.some((item) => item.safe) ? 'Dodaj --fix, aby naprawić.' : 'Tego nie naprawiamy sami. Przywróć kopię albo poproś o pomoc.');
+      const { createBackup } = await import('../src/core/archive.ts');
+      console.log(`Kopia: ${await createBackup()}`);
+      console.log(`Naprawione wiersze: ${await repairDatabase(list)}.`);
     },
   },
   'backup:drill': {

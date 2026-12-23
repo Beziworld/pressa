@@ -3,7 +3,7 @@ import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { adviceFor, faultOf } from '@/admin/advice';
 import { denied, handle } from '@/admin/page';
-import { areaName, dropFault, listFaults, type Fault } from '@/core/faults';
+import { areaName, dropFault, listFaults, numberOf, type Fault } from '@/core/faults';
 import { t } from '@/core/i18n';
 import { setOption } from '@/core/options';
 import { formatDate } from '@/core/posts';
@@ -26,7 +26,7 @@ const moment = (value: string): string => formatDate(value, { dateStyle: 'medium
   {list.length > 0 ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Co się stało')}</th><th>{t('Gdzie')}</th><th>{t('Ile razy')}</th><th>{t('Ostatnio')}</th><th></th></tr></thead><tbody>
     {list.map((fault) => { const { text, why, to, label } = meaning(fault); return <tr>
       <td><strong>{text || t(fault.message)}</strong>{why && <><br /><small>{why} {to && <a href={to}>{label}</a>}</small></>}{(text || fault.detail) && <details><summary><small>{t('Szczegóły dla pomocy technicznej')}</small></summary><pre class="fault">{text ? `${fault.message}\n` : ''}{fault.detail}</pre></details>}</td>
-      <td>{areaName(fault.area)}</td><td class="num">{fault.total}</td><td class="num">{moment(fault.last_at)}{fault.total > 1 && <><br /><small>{t('od {date}', { date: moment(fault.first_at) })}</small></>}</td>
+      <td>{areaName(fault.area)}<br /><small>{t('nr {number}', { number: numberOf(fault.mark) })}</small></td><td class="num">{fault.total}</td><td class="num">{moment(fault.last_at)}{fault.total > 1 && <><br /><small>{t('od {date}', { date: moment(fault.first_at) })}</small></>}</td>
       <td><form method="post"><input type="hidden" name="id" value={fault.id} /><button name="_action" value="drop" aria-label={`${t('Załatwione')}: ${fault.message.slice(0, 80)}`}>{t('Załatwione')}</button></form></td></tr>; })}
   </tbody></table></div> : <Empty icon="check" text={t('Nie ma żadnych błędów.')} />}
 </Layout>

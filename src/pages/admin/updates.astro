@@ -8,7 +8,7 @@ import { record } from '@/core/activity';
 import { readFields, type Field } from '@/core/fields';
 import { option, setOption } from '@/core/options';
 import { formatDate } from '@/core/posts';
-import { availableUpdate, canInstall, checkUpdates, goBack, installUpdate, isDeclined, isPackage, isTestVersion, knownFlaws, lastTrial, lineOf, notesFor, previousVersion, REPOSITORY, updateOffers, updateState, VERSION, type Release } from '@/core/updates';
+import { availableUpdate, canInstall, checkUpdates, goBack, installUpdate, isDeclined, isPackage, isTestVersion, knownFlaws, lastTrial, lineOf, noteOf, notesFor, previousVersion, supportEnds, warningFor, REPOSITORY, updateOffers, updateState, VERSION, type Release } from '@/core/updates';
 import { jobList } from '@/admin/jobs';
 import { addJob, isBusy, listJobs } from '@/core/queue';
 import { can, checkPassword } from '@/core/users';
@@ -19,9 +19,10 @@ const fields: Field[] = [
   { name: 'auto_update', label: t('Instaluj poprawki automatycznie'), type: 'toggle', help: t('Tylko poprawki obecnej wersji, na przykład z 1.2.3 na 1.2.4. Na nową wersję, na przykład 1.3, Pressa nigdy nie przejdzie sama.') },
   { name: 'update_days', label: t('W które dni'), type: 'checkbox', options: { 1: t('Poniedziałek'), 2: t('Wtorek'), 3: t('Środa'), 4: t('Czwartek'), 5: t('Piątek'), 6: t('Sobota'), 0: t('Niedziela') }, when: { field: 'auto_update', is: ['1'] } },
   { name: 'update_hour', label: t('O której godzinie'), type: 'number', min: 0, max: 23, default: 4, help: t('Od 0 do 23, według strefy czasowej witryny. Wtedy też sprawdzamy, czy jest nowa wersja.') },
+  { name: 'update_return', label: t('Wróć sama do poprzedniej wersji, gdy po aktualizacji strona sypie błędami'), type: 'toggle', help: t('Przez dwa dni po aktualizacji porównujemy liczbę błędów z tą sprzed niej. O zwykłym wzroście tylko napiszemy.') },
   { name: 'update_tests', label: t('Pokazuj wersje próbne'), type: 'toggle', help: t('Bety i kandydaci do wydania. Tylko na kopii witryny albo gdy masz pewną kopię zapasową.') },
 ];
-const shown = canInstall() ? fields : fields.filter((field) => !['auto_update', 'update_days'].includes(field.name));
+const shown = canInstall() ? fields : fields.filter((field) => !['auto_update', 'update_days', 'update_return'].includes(field.name));
 const finish = async (version: string): Promise<{ text: string }> => {
   await record(user, t('Zainstalowano wersję {version}.', { version }), Astro.url.pathname, Astro.locals.address);
   return { text: t('Zainstalowano wersję {version}.', { version }) };
@@ -67,9 +68,11 @@ const VERDICT = { same: ['ok', t('Bez zmian')], changed: ['pending', t('Zmienion
 const previous = await previousVersion();
 const flaws = knownFlaws();
 const SEVERITY: Record<string, string> = { low: t('Niska waga'), medium: t('Średnia waga'), high: t('Wysoka waga'), critical: t('Krytyczna') };
+const ends = supportEnds();
 const early = VERSION.startsWith('0.');
 ---
 <Layout title={t('Aktualizacje')} notice={notice}>
+  {warningFor(language()) && <p class="notice error"><span><b>{t('Ważne o wersji {version}:', { version: VERSION })}</b> {warningFor(language())} {noteOf(VERSION).url && <a href={noteOf(VERSION).url} rel="noopener" target="_blank">{t('Więcej')}</a>}</span></p>}
   {flaws.length > 0 && <section class="panel"><h2 class="danger">{t('Ta wersja Pressy ma znaną lukę.')}</h2>
     <ul class="plain-list">{flaws.map((item) => <li><a href={item.url} rel="noopener" target="_blank">{item.title || item.id}</a><span class="status bad">{SEVERITY[item.severity] ?? item.severity}</span></li>)}</ul>
     <p>{fix ? t('Poprawka {version} już jest. Zainstaluj ją jak najszybciej.', { version: fix.version }) : t('Poprawki jeszcze nie ma. W opisie luki sprawdź, jak ograniczyć ryzyko.')}</p>
@@ -78,6 +81,7 @@ const early = VERSION.startsWith('0.');
     <h2>{fix ? t('Poprawka {version} jest gotowa', { version: fix.version }) : t('Pressa {version}', { version: VERSION })}</h2>
     <p class="muted">
       {fix ? t('Używasz wersji {version}. Poprawka usuwa błędy i nie zmienia sposobu pracy.', { version: VERSION }) : state.checked && !state.error ? t('Masz wszystkie poprawki tej wersji.') : t('Nie wiemy jeszcze, czy jest nowsza wersja.')}
+      {ends && ` ${Date.parse(ends) < Date.now() ? t('Wsparcie tej wersji skończyło się {date}. Przejdź na nowszą.', { date: formatDate(ends, { dateStyle: 'long' }) }) : t('Poprawki dostaje do {date}.', { date: formatDate(ends, { dateStyle: 'long' }) })}`}
       {isTestVersion(VERSION) && ` ${t('To wersja próbna.')}`}
       {state.checked && ` ${t('Sprawdzono: {date}.', { date: formatDate(state.checked, { dateStyle: 'medium', timeStyle: 'short' }) })}`}
     </p>

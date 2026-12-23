@@ -1,0 +1,57 @@
+# Health of the site
+
+**System → Health of the site** shows the last seven days: errors by the hour, average response time and memory, with a line where the version changed. Below are the database, the disk, background tasks, mail and the programs on the server with the last day of their security fixes.
+
+## Errors
+
+A visitor who meets a server error sees a short **error number**. The same number stands next to the fault in **System → Error log**, where the same fault is counted once with the number of times. The log holds no e-mail and IP addresses, passwords or keys.
+
+## After an update
+
+For two days after an update Pressa compares the share of errors with the week before.
+
+- More errors than before: you get a message.
+- At least one answer in five fails: the previous version comes back by itself, when the database allows it. **Updates** has a switch for that.
+
+A version that does not start at all is replaced with the previous one at once.
+
+## Plugins and themes
+
+- A mistake of a plugin is logged and skipped, and the page goes on.
+- A page waits 10 seconds for a plugin at most (`PRESSA_PLUGIN_TIME`, in milliseconds).
+- A plugin that fails at least 20 times in ten minutes, and more often than it works, is switched off. Its data stays.
+- Code that never ends stops the whole process. A second thread notices it after 120 seconds (`PRESSA_WATCHDOG`, in seconds, 0 switches it off), ends the process and leaves the guilty plugin switched off. That thread takes about 13 MB, so on a server with a heap under 256 MB it runs only when a plugin that does not come with Pressa is active, or when you set `PRESSA_WATCHDOG`. Your server has to start Pressa again after it ends; the hosting package, Docker with `--restart` and systemd do.
+- A theme with a fault gives way to the plain one until it is repaired.
+
+## Database
+
+**Check the database** looks for rows that point at something deleted and for damage of an SQLite file. The repair makes a backup first and touches only what is of no use to anybody. Orders, invoices and bookings are shown, never removed.
+
+```bash
+npm run pressa db:check
+npm run pressa db:check -- --fix
+```
+
+## For monitoring
+
+| Address | Who | What |
+| --- | --- | --- |
+| `/pressa/health` | everybody | 200 when the site works, 503 when it does not |
+| `/pressa/health` with the key | you | each part on its own |
+| `/pressa/metrics` with the key | you | measurements in the format of Prometheus |
+
+Make the key on the screen **Health of the site** and send it as `Authorization: Bearer <key>`.
+
+## Updating from the command line
+
+```bash
+npm run pressa update              # the newest fix of the present line
+npm run pressa upgrade             # what a new version brings
+npm run pressa upgrade -- --yes    # moves to it
+```
+
+Both make a backup first. An installation from the repository must have no changes that are not committed.
+
+## status.json
+
+The project keeps a file `status.json` in its repository. Pressa reads it when it looks for updates. It can hold a version back, let sites install it in turns, warn about a serious fault with a way around it, and name the last day of support of a line. It cannot install anything: a package is accepted only with a valid signature.

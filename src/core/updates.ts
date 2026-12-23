@@ -1,5 +1,5 @@
 import { PUBLIC_KEY } from './release-key.ts';
-import { createPublicKey, verify } from 'node:crypto';
+import { createHash, createPublicKey, verify } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -9,6 +9,7 @@ import { createBackup, tarEntries } from './archive.ts';
 import { dataDir, schemaVersion } from './db.ts';
 import { tryVersion, type Trial } from './trial.ts';
 import { doAction } from './hooks.ts';
+import { afterUpdate, watchUpdate } from './pulse.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
 import { siteUrl } from './render.ts';
@@ -24,7 +25,13 @@ const LIMIT = 200 * 1048576;
 export interface Release { version: string; notes: string; url: string; published: string; archive: string; signature: string }
 /** A known flaw of some versions, as published by the project. */
 export interface Advisory { id: string; title: string; severity: string; url: string; ranges: string[] }
-export interface UpdateState { checked: string; error: string; releases: Release[]; advisories: Advisory[] }
+/**
+ * What the project says about a version after it has come out. `share` is the part of sites, in
+ * per cent, that may install it by themselves; `hold` takes it back for everybody.
+ */
+export interface VersionNote { share?: number; hold?: boolean; /** A serious fault and the way around it, by language. */ warning?: Record<string, string>; url?: string }
+export interface ProjectStatus { versions: Record<string, VersionNote>; /** Last day of support of each line. */ support: Record<string, string> }
+export interface UpdateState { checked: string; error: string; releases: Release[]; advisories: Advisory[]; status?: ProjectStatus }
 
 interface Parts { line: [number, number]; patch: number; stage: number; round: number }
 const STAGES = ['dev', 'beta', 'rc'];
@@ -67,7 +74,23 @@ export function notesFor(notes: string, code: string): string {
 }
 
 export const updateState = (): UpdateState => ({ checked: '', error: '', releases: [], advisories: [], ...option<Partial<UpdateState>>('update_state', {}) });
-export const updateOffers = (): Offers => sortReleases(updateState().releases, VERSION, option('update_tests'));
+export const updateOffers = (): Offers => sortReleases(updateState().releases.filter((item) => !noteOf(item.version).hold), VERSION, option('update_tests'));
+export const noteOf = (version: string): VersionNote => updateState().status?.versions[version] ?? {};
+/** The last day of support of the installed line, when the project has named one. */
+export const supportEnds = (version = VERSION): string => updateState().status?.support[lineOf(version)] ?? '';
+/** A place from 0 to 99 of this site in the queue for a version. Another one for every version, so the same sites are not always first. */
+export const placeInQueue = (version: string, key = siteUrl('/')): number => createHash('sha256').update(`${key}:${version}`).digest().readUInt32BE(0) % 100;
+export const isTurn = (version: string): boolean => placeInQueue(version) < (noteOf(version).share ?? 100);
+/** Warning of the project about a version, in the language of the reader. */
+export const warningFor = (code: string, version = VERSION): string => { const { warning } = noteOf(version); return warning?.[code] ?? warning?.en ?? ''; };
+/** Reads the file of the project and keeps only what it may say: numbers, days and plain words. */
+export function readStatus(data: any): ProjectStatus {
+  const words = (value: unknown): Record<string, string> => Object.fromEntries(Object.entries((value ?? {}) as Record<string, unknown>).filter(([code, text]) => /^[a-z]{2}$/.test(code) && typeof text === 'string').map(([code, text]) => [code, String(text).slice(0, 500)]));
+  const versions = Object.entries((data?.versions ?? {}) as Record<string, any>).filter(([version]) => parseVersion(version)).slice(0, 100).map(([version, item]): [string, VersionNote] => [version, {
+    ...(Number.isFinite(item?.share) ? { share: Math.min(100, Math.max(0, Number(item.share))) } : {}), ...(item?.hold === true ? { hold: true } : {}), ...(item?.warning ? { warning: words(item.warning) } : {}), ...(/^https:\/\/github\.com\//.test(item?.url) ? { url: String(item.url) } : {}),
+  }]);
+  return { versions: Object.fromEntries(versions), support: Object.fromEntries(Object.entries((data?.support ?? {}) as Record<string, unknown>).filter(([line, day]) => /^\d+\.\d+$/.test(line) && /^\d{4}-\d\d-\d\d$/.test(String(day))).map(([line, day]) => [line, String(day)])) };
+}
 /** Whether the owner chose to stay below the offered version. The next line asks again. */
 export const isDeclined = (release: Release | null): boolean => !!release && option('update_declined') === lineOf(release.version);
 /** Whether a version lies within a range such as `>= 1.0.0, < 1.0.3`. A range nobody can read counts as a hit, because silence would be worse. */
@@ -121,6 +144,9 @@ async function fetchAdvisories(): Promise<Advisory[] | null> {
     return null;
   }
 }
+async function fetchStatus(): Promise<ProjectStatus | null> {
+  try { return readStatus(JSON.parse((await fetchFile(`https://raw.githubusercontent.com/${REPOSITORY}/master/status.json`, 1048576)).toString())); } catch (error) { console.warn('[updates]', (error as Error).message); return null; }
+}
 /** Writes to the owner once about every flaw of the installed version. */
 export async function tellOfFlaws(): Promise<void> {
   const told = option<string[]>('update_flaws_told', []);
@@ -145,6 +171,7 @@ export async function checkUpdates(): Promise<UpdateState> {
     state.error = t((error as Error).message);
   }
   state.advisories = (await fetchAdvisories()) ?? state.advisories;
+  state.status = (await fetchStatus()) ?? state.status;
   await setOption('update_state', state);
   return state;
 }
@@ -166,6 +193,7 @@ export async function installUpdate(version?: string): Promise<string> {
     unpack(files, next);
     await swap(next);
     await setOption('update_skipped', '');
+    await watchUpdate(VERSION, release.version);
     await doAction('update.installed', release.version, VERSION);
     restart();
     return release.version;
@@ -325,7 +353,7 @@ export async function dailyUpdate(): Promise<string> {
   await tellOfFlaws().catch((error) => console.error('[mail]', (error as Error).message));
   if (state.error) throw new Error(state.error);
   const { fix, next } = updateOffers();
-  if (fix && option('auto_update') && !isTestVersion(fix.version) && canInstall() && installsItself(fix.version)) return installUpdate(fix.version);
+  if (fix && option('auto_update') && !isTestVersion(fix.version) && canInstall() && installsItself(fix.version) && isTurn(fix.version)) return installUpdate(fix.version);
   const release = availableUpdate();
   if (!release) return VERSION;
   if (option('update_announced', '') !== release.version && option('admin_email')) {
@@ -335,3 +363,8 @@ export async function dailyUpdate(): Promise<string> {
   }
   return release.version;
 }
+/** Task of the first two days after an update. */
+export const guardUpdate = (): Promise<unknown> => afterUpdate({
+  back: goBack,
+  tell: async (text) => { if (option('admin_email')) await sendMail({ topic: 'system', to: option('admin_email'), subject: t('Po aktualizacji: {site}', { site: option('site_title') }), html: `<p>${escapeHtml(text)}</p><p><a href="${siteUrl('/admin/pulse')}">${escapeHtml(t('Zdrowie strony'))}</a></p>` }); },
+});

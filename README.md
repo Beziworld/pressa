@@ -204,6 +204,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [How the code is built](docs/architecture.md)
 - [Releases and branches](docs/releasing.md)
 - [Compatibility](docs/compatibility.md)
+- [Health of the site](docs/health.md): errors, metrics, the database, what happens when a plugin fails
 
 ## Taking part
 
