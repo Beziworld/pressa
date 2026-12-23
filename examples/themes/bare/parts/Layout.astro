@@ -1,0 +1,22 @@
+---
+import { Foot, Head, homePath, language, Menu, option, own, styleSheets, t, Widgets, type TemplateProps } from '@/theme';
+import { bodyStartHtml } from '@/core/render';
+type Props = Pick<TemplateProps, 'context' | 'options'>;
+const { context, options } = Astro.props;
+---
+<!doctype html>
+<html lang={language()} data-scheme={options.scheme}>
+  <head>
+    {/* Title, description, structured data, colours of the customizer and what plugins add. */}
+    <Head context={context} />
+    {styleSheets(Astro.locals.preview?.theme).map((href) => <link rel="stylesheet" href={href} />)}
+  </head>
+  <body>
+    <Fragment set:html={await bodyStartHtml(context)} />
+    <a class="skip" href="#content">{t('Przejdź do treści')}</a>
+    <header class="shell top"><a href={homePath()}>{own(option('site_title'))}</a><Menu location="primary" label={t('Menu główne')} /></header>
+    <main id="content" class="shell"><slot /></main>
+    <footer class="shell bottom"><Widgets area="footer" as="div" />© {new Date().getFullYear()} {own(option('site_title'))}</footer>
+    <Foot context={context} />
+  </body>
+</html>

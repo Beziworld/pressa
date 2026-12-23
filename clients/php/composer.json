@@ -1,0 +1,8 @@
+{
+  "name": "beziworld/pressa-client",
+  "description": "Client of the REST and GraphQL API of Pressa",
+  "type": "library",
+  "license": "MIT",
+  "require": { "php": ">=8.2", "ext-curl": "*", "ext-json": "*" },
+  "autoload": { "psr-4": { "Pressa\\": "src/" } }
+}

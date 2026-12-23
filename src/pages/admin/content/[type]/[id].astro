@@ -31,6 +31,7 @@ import { contentType, isPublicType, PART, PATTERN, taxonomies } from '@/core/typ
 import { can, listUsers } from '@/core/users';
 import { parseForm } from '@/core/util';
 import { isReady } from '@/core/ai';
+import { previewAddress } from '@/core/headless';
 import { dropDraft, EditConflict, findDraft, isPlace, placeOf, reconcile, windowKey } from '@/core/editing';
 import { BUILD, putAside, savedLive, sourceOf, textVersion } from '@/core/live';
 import { dropPlan, findPlan, planChanges, type Plan } from '@/core/planned';
@@ -187,6 +188,7 @@ if (response) return response;
 if (searchParams.get('draft') === 'drop') { const old = await findDraft(user, place); if (old) await dropDraft(user, old.place); searchParams.delete('draft'); return Astro.redirect(`${Astro.url.pathname}${Astro.url.search}`); }
 // Work that was not saved comes back as if the form had just been filled in, from the version it started with.
 const draft = sent ? null : await findDraft(user, place);
+const front = post ? previewAddress(user, post) : null;
 const planOpen = !!planned && (searchParams.get('plan') === 'open' || !!sent?.planned);
 const reopened = draft && searchParams.get('draft') === 'open' ? draft : null;
 const own = sent && isPlace(String(sent.place)) ? String(sent.place) : (reopened?.place ?? `${place}/${windowKey()}`);
@@ -263,6 +265,7 @@ const visual = type.supports.includes('editor');
         <p class="ed-name">{type.singular}{post && `, ${STATUS[post.status].toLowerCase()}`} <span data-state></span></p>
         <p class="ed-people" data-people role="status"></p>
         <div class="ed-actions">
+          {front && <a class="button plain hide-small" href={front} target="_blank" data-front><Fragment set:html={icon('external', 16)} />{t('Podgląd na żywo')}</a>}
           {post && <a class="button plain hide-small" href={post.status === 'publish' && isPublicType(type.name) ? url : `/?preview=${post.id}`} target="_blank"><Fragment set:html={icon('external', 16)} />{post.status === 'publish' && isPublicType(type.name) ? t('Zobacz') : t('Podgląd')}</a>}
           <button class:list={{ primary: live }} name="_action" value="save">{live ? (guarded ? t('Oddaj do zatwierdzenia') : t('Zapisz zmiany')) : t('Zapisz szkic')}</button>
           {!live && <button class="primary" name="_action" value="publish">{publishes ? t('Opublikuj') : t('Do przeglądu')}</button>}

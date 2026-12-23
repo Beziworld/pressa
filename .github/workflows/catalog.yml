@@ -1,0 +1,63 @@
+# Checks submissions to the plugin catalogue and publishes them on the branch `catalog`.
+# Nothing is published until the repository variable CATALOG_OPEN is set to 1.
+name: Catalogue
+on:
+  pull_request:
+    paths: ['catalog/**', 'src/box/**', 'scripts/catalog.ts']
+  push:
+    branches: [dev]
+    paths: ['catalog/**']
+permissions:
+  contents: read
+concurrency:
+  group: catalogue-${{ github.ref }}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Bring the present catalogue, to compare keys and versions
+        run: git fetch --depth 1 origin catalog && git show FETCH_HEAD:index.json > catalog/index.json || rm -f catalog/index.json
+      - name: Download, verify and mark every plugin
+        run: node --no-warnings scripts/catalog.ts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: catalogue
+          path: catalog
+  publish:
+    needs: check
+    if: github.event_name == 'push' && vars.CATALOG_OPEN == '1'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          name: catalogue
+          path: catalog
+      - name: Sign
+        env:
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+        run: node --no-warnings scripts/catalog.ts --sign
+      - name: Publish on the branch
+        run: |
+          git fetch --depth 1 origin catalog && git worktree add ../site FETCH_HEAD || git worktree add --detach ../site
+          cd ../site
+          git switch -C catalog 2>/dev/null || git switch --orphan catalog
+          git rm -rq --ignore-unmatch .
+          cp -r "$GITHUB_WORKSPACE"/catalog/{index.json,index.json.sig,packages,translations} .
+          git add -A
+          git diff --cached --quiet && exit 0
+          git -c user.name='Pressa' -c user.email='actions@github.com' commit -qm 'chore: publish the catalogue'
+          git push origin HEAD:catalog

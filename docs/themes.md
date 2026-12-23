@@ -71,6 +71,27 @@ A link to `#okno-12` opens the window whose number is 12. The number stands at t
 
 A menu item with "Wide panel with columns" gets the class `has-panel` on its `li`; pictures and notes stand inside of links.
 
+## Tailwind and Astro components
+
+A theme is made of Astro files, so everything Astro knows works in it: components with their own `<style>` and `<script>`, and packages of components from npm. Styles of a component stay with it.
+
+Tailwind is switched on by the style sheet of the theme. There is nothing to configure:
+
+```css
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" source("./") important;
+
+@theme inline {
+  --color-ink: var(--text);
+  --color-accent: var(--accent);
+}
+```
+
+`source("./")` keeps Tailwind to the files of this theme. `@theme inline` turns the colours of the customizer into Tailwind colours, so `text-ink` follows the owner's choice and the dark mode. The base styles of Tailwind are left out here, because a parent theme has its own; a theme without a parent may take them with `@import "tailwindcss" source("./")`.
+
+`examples/themes/tailwind` is a complete example, and `examples/themes/bare` is the smallest theme without a parent. Copy a folder to `themes/` and build the site.
+
 ## Child themes
 
 A child names its `parent` and contains only what differs:

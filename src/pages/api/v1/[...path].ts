@@ -1,5 +1,8 @@
 import type { APIContext, APIRoute } from 'astro';
 import { mainLanguage, withLanguage } from '@/core/i18n';
+import { openapi } from '@/core/api-description';
+import { EVENTS, eventsAfter, eventStream, isFull, lastEvent } from '@/core/events';
+import { previewEntry, previewStream } from '@/core/headless';
 import { option } from '@/core/options';
 import { about, authenticate, createEntry, deleteEntry, entryJson, explain, findEntry, listAuthors, listEntries, listTerms, mediaFolders, Refusal, searchMedia, updateEntry, uploadMedia } from '@/core/service';
 
@@ -18,12 +21,23 @@ const send = (data: unknown, status = 200): Response => Response.json(data, { st
  * DELETE /api/v1/content/{type}/{id}       moves the entry to the trash
  * GET    /api/v1/terms/{taxonomy}, /api/v1/authors
  * GET    /api/v1/media                     library (with a key): search, folder, page, per_page; POST uploads the field `file` of a form
+ * GET    /api/v1/events                    what has changed: server-sent events, or a list `after` a number
+ * GET    /api/v1/preview                   unsaved text of one entry, with a pass from the editor; /events follows it
+ * GET    /api/v1/openapi.json              this list for programs
  * GET    /api/v1/folders                   folders of the library (with a key)
  */
 async function respond({ params, url, request, locals }: APIContext): Promise<Response> {
   if (!option('api_rest')) throw new Refusal(404, 'To API jest wyłączone.');
   const [resource, name = '', key] = (params.path ?? '').split('/').filter(Boolean);
   const { method } = request;
+  const token = url.searchParams.get('token') ?? /^Bearer\s+(preview\.\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
+  // A pass of a preview opens one entry and nothing else, so it never becomes a key.
+  if (resource === 'preview' && method === 'GET') {
+    const wide = { ...HEADERS, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
+    if (name === 'events') return previewStream(token ?? '', request.signal);
+    if (!name) return Response.json(await previewEntry(token ?? ''), { headers: wide });
+  }
+  if (resource === 'openapi.json' && method === 'GET') return send(openapi());
   const access = await authenticate(request, locals.address, 'REST');
   const text = (param: string): string | undefined => url.searchParams.get(param) ?? undefined;
   const number = (param: string): number | undefined => Math.floor(Number(url.searchParams.get(param))) || undefined;
@@ -41,6 +55,16 @@ async function respond({ params, url, request, locals }: APIContext): Promise<Re
       const result = await listEntries(access, { type: name, search: text('search'), term: number('term'), author: number('author'), page: number('page'), per_page: number('per_page'), sort: text('sort'), order: text('order'), status: text('status'), language: text('language') });
       return send({ items: await Promise.all(result.posts.map((post) => entryJson(access, post, false))), page: result.page, pages: result.pages, total: result.total });
     }
+  }
+  if (resource === 'events' && !name && method === 'GET') {
+    const given = request.headers.get('last-event-id') ?? text('after');
+    const after = given === undefined || !/^\d{1,15}$/.test(given) ? null : Number(given);
+    const names = (text('names') ?? '').split(',').filter(Boolean);
+    if (names.some((item) => !(EVENTS as readonly string[]).includes(item))) throw new Refusal(422, 'Nieznana nazwa zdarzenia.');
+    // Hostings that cut long connections off can ask from time to time instead.
+    if (!request.headers.get('accept')?.includes('text/event-stream')) { const items = after === null ? [] : await eventsAfter(after); return send({ items: items.filter((item) => !names.length || names.includes(item.name)), last: items.at(-1)?.id ?? after ?? await lastEvent() }); }
+    if (isFull()) throw new Refusal(503, 'Za dużo otwartych połączeń. Spróbuj za chwilę.');
+    return eventStream(request.signal, after, names);
   }
   if (resource === 'media' && !name && method === 'GET') return send(await searchMedia(access, { search: text('search'), folder: text('folder') === undefined ? undefined : Math.floor(Number(text('folder'))) || 0, page: number('page'), per_page: number('per_page') }));
   if (resource === 'media' && !name && method === 'POST') {

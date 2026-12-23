@@ -1,3 +1,6 @@
+import type { TableDefinition } from '../box/package.ts';
+import { isOutdated, packagedPlugins, stopBox } from './packages.ts';
+import { syncTables, tableApi, type TableApi } from './own-tables.ts';
 import { partFields } from './parts.ts';
 import { registerBlock, removeBlocks, type Block } from './blocks.ts';
 import { all, count, dataDir, insert, json, now, run } from './db.ts';
@@ -45,6 +48,8 @@ export interface Plugin {
   /** What the plugin takes care of: `backup`, `consent`, `mail`, `login`, `seo`, `cache`, `analytics` or a name of its own. Two active plugins with the same entry are pointed out to the owner. */
   provides?: string[];
   settings?: { title: string; help?: string; fields: Field[] }[];
+  /** Tables of its own, made and extended by the site; read and write them with `api.table()`. */
+  tables?: Record<string, TableDefinition>;
   /** Names of options the plugin keeps besides its settings, so that they can be removed with its data. */
   options?: string[];
   register: (api: PluginApi) => void;
@@ -92,6 +97,8 @@ export interface PluginApi {
   dataDir: (...parts: string[]) => string;
   /** Accounts of the site, without passwords. Needs `accounts`. */
   users: () => Promise<User[]>;
+  /** A table named in `tables`, without SQL. */
+  table: (name: string) => TableApi;
   records: {
     add: (kind: string, data: unknown, ref?: string) => Promise<number>;
     list: <T = any>(kind: string, options?: { ref?: string; since?: string; page?: number; perPage?: number }) => Promise<PluginRecord<T>[]>;
@@ -110,7 +117,7 @@ const registry = (): Registry => (store.__pressaPlugins ??= { screens: new Map()
 
 // Command line tools load the core without the bundler, where there are no plugins.
 const modules: Record<string, { default: Plugin }> = import.meta.env ? import.meta.glob<{ default: Plugin }>('/plugins/*/plugin.ts', { eager: true }) : {};
-export const plugins = (): Plugin[] => Object.values(modules).map((module) => module.default).sort((a, b) => a.name.localeCompare(b.name));
+export const plugins = (): Plugin[] => [...Object.values(modules).map((module) => module.default), ...packagedPlugins()].sort((a, b) => a.name.localeCompare(b.name));
 export const findPlugin = (slug: string): Plugin | undefined => plugins().find((plugin) => plugin.slug === slug);
 const rests = (slug: string): boolean => isTest() && !!findPlugin(slug)?.liveOnly;
 /** Why an active plugin does not work, or an empty string. */
@@ -167,6 +174,7 @@ export function apiFor(slug: string): PluginApi {
     addJob: (kind, label, data, user = null) => { demand('schedule', slug); return addJob(kind, label, data, { owner: slug, user }); },
     dataDir: (...parts) => { demand('files', slug); return dataDir('plugins', slug, ...parts); },
     users: async () => { demand('accounts', slug); return listUsers(); },
+    table: (name) => tableApi(slug, name),
     records: {
       add: (kind, data, ref = '') => insert('plugin_records', { plugin: slug, kind, ref: ref.slice(0, 190), data: JSON.stringify(data), created_at: now() }),
       list: async (kind, options = {}) => {
@@ -183,6 +191,7 @@ export function apiFor(slug: string): PluginApi {
 
 /** Removes everything registered under a slug; a theme uses the slug `theme`. */
 export function stopPlugin(slug: string): void {
+  stopBox(slug);
   removeOwner(slug);
   removeShortcodes(slug);
   removeWidgets(slug);
@@ -207,7 +216,7 @@ export function syncPlugins(): void {
   guardNetwork();
   const { started } = registry();
   const wanted = isSafe() ? [] : option('active_plugins').filter((slug) => !rests(slug));
-  for (const slug of started) if (!wanted.includes(slug)) stopPlugin(slug);
+  for (const slug of started) if (!wanted.includes(slug) || isOutdated(slug)) stopPlugin(slug);
   for (const slug of wanted) {
     const plugin = started.has(slug) ? undefined : findPlugin(slug);
     if (!plugin) continue;
@@ -225,6 +234,7 @@ export function syncPlugins(): void {
 }
 export async function togglePlugin(slug: string, active: boolean): Promise<void> {
   if (!findPlugin(slug)) throw new Error('Nie ma takiej wtyczki.');
+  if (active) await syncTables(slug, findPlugin(slug)!.tables);
   const rest = option('active_plugins').filter((item) => item !== slug);
   await setOption('active_plugins', active ? [...rest, slug] : rest);
   // The plugin that leaves still hears about it; the one that comes hears after it has started.

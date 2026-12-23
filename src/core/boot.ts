@@ -1,3 +1,4 @@
+import { watchEvents } from './events.ts';
 import { watchApprovals } from './approvals.ts';
 import { watchParts } from './parts.ts';
 import { watchPublications } from './confirm.ts';
@@ -44,6 +45,7 @@ export async function prepare(): Promise<void> {
   watchApprovals();
   watchSearch();
   watchPublications();
+  watchEvents();
   syncPlugins();
   const theme = `${option('theme')}${isSafe() ? ':safe' : ''}`;
   if (store.__pressaTheme !== theme) {

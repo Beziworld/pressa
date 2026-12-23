@@ -1,3 +1,5 @@
+import { developerBar } from '@/core/developer-bar';
+import { DEV_COOKIE, newProfile, profiled, type Profile } from '@/core/profile';
 import { isForeignRoute } from '@/core/plugins';
 import { duringVisit } from '@/core/visit';
 import { withoutPlugins } from '@/core/permissions';
@@ -83,12 +85,20 @@ const handle: MiddlewareHandler = async (context, next) => {
   const code = !admin ? place.language : isLanguage(locals.user?.language) ? locals.user.language : SOURCE;
   // Only somebody who manages plugins can switch them off for themselves; the cookie alone means nothing.
   const off = can(locals.user, 'manage_plugins') ? (cookies.get('pressa_without')?.value ?? '').split('.').filter((slug) => /^[\w-]{1,60}$/.test(slug)).slice(0, 50) : [];
-  return withoutPlugins(off, () => duringVisit({ request, url, user: locals.user, address: locals.address }, () => withLanguage(code, !admin, async () => {
-    const response = await complete(await serve(context, next, path, admin, place.path), admin);
+  const profile = cookies.get(DEV_COOKIE)?.value === '1' && can(locals.user, 'manage_plugins') ? newProfile() : null;
+  return profiled(profile, () => withoutPlugins(off, () => duringVisit({ request, url, user: locals.user, address: locals.address }, () => withLanguage(code, !admin, async () => {
+    const page = await complete(await serve(context, next, path, admin, place.path), admin);
+    const response = profile && page.headers.get('content-type')?.startsWith('text/html') ? await addBar(page, profile) : page;
     if (!admin && !SIGNED.includes(path)) void doAction('page.served', { request, url, user: locals.user, address: locals.address, status: response.status, type: response.headers.get('content-type') ?? '' }).catch((error) => console.error('[served]', error));
     return response;
-  })));
+  }))));
 };
+/** Adds the developer bar to a finished page; the page has headers for one person already. */
+async function addBar(response: Response, profile: Profile): Promise<Response> {
+  const html = await response.text();
+  const end = html.lastIndexOf('</body>');
+  return new Response(end < 0 ? html : `${html.slice(0, end)}${developerBar(profile)}${html.slice(end)}`, response);
+}
 
 /** Reads the whole page while its language is still set and before the headers are sent, so a failing template becomes an error page. */
 async function complete(response: Response, admin: boolean): Promise<Response> {

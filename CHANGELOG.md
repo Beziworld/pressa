@@ -103,6 +103,11 @@ Every version is described in English, Polish and German. The panel shows the pa
 - You can go back to the version from before an update with one button, and fixes install themselves only on the days and at the hour you choose.
 - The place where a photo was taken is removed from new files, without touching the picture.
 - The Backups plugin is on in new installations. The new command `backup:check` tests any copy.
+- Plugins can be installed from the panel as signed files, without building the site, also on ordinary hosting. Such a plugin runs in a closed process of its own and gets only what you agree to. Each has its own way back to the previous version, and a change of the author or of what it asks for waits for your consent.
+- A catalogue of plugins shows marks for security, speed and accessibility from an automatic test. Translations made by the community come without a new version of a plugin. Before a new version of Pressa the panel names plugins that do not declare they work with it.
+- Developers get a kit that starts a plugin with tests and releases, a guide that takes less than an hour, examples, and a reference written from the code. Themes can use Tailwind.
+- A developer bar shows queries, hooks and the time of each part of a page, only to the person who switched it on.
+- Sites made with other programs get clients for JavaScript and PHP, events about changes and a live preview of words as they are written.
 
 ### Polski
 
@@ -203,6 +208,11 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Jednym przyciskiem wrócisz do wersji sprzed aktualizacji, a poprawki instalują się same tylko w wybrane dni i o wybranej godzinie.
 - Z nowych zdjęć znika miejsce ich wykonania, a sam obraz pozostaje nietknięty.
 - W nowych instalacjach wtyczka Kopie zapasowe działa od początku. Nowe polecenie `backup:check` sprawdza dowolną kopię.
+- Wtyczki można instalować z panelu jako podpisane pliki, bez budowania witryny, także na zwykłym hostingu. Taka wtyczka działa we własnym zamkniętym procesie i dostaje tylko to, na co się zgodzisz. Każda ma osobny powrót do poprzedniej wersji, a zmiana autora albo uprawnień czeka na Twoją zgodę.
+- Katalog wtyczek pokazuje oceny bezpieczeństwa, szybkości i dostępności z automatycznego testu. Tłumaczenia społeczności przychodzą bez nowej wersji wtyczki. Przed nową wersją Pressy panel wymienia wtyczki, które nie zapowiadają z nią zgodności.
+- Programiści dostają zestaw, który zaczyna wtyczkę z testami i wydawaniem, przewodnik na niecałą godzinę, przykłady i opis tworzony z kodu. Motywy mogą używać Tailwinda.
+- Pasek programisty pokazuje zapytania, akcje i czas każdego elementu strony, tylko osobie, która go włączyła.
+- Witryny zbudowane w innych narzędziach dostają klientów dla JavaScriptu i PHP, zdarzenia o zmianach i podgląd tekstu na żywo, w trakcie pisania.
 
 ### Deutsch
 
@@ -303,6 +313,11 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Mit einem Knopf kehrst du zur Version vor dem Update zurück, und Korrekturen installieren sich nur an den Tagen und zu der Stunde, die du wählst.
 - Aus neuen Fotos verschwindet der Aufnahmeort, das Bild selbst bleibt unverändert.
 - Das Plugin für Sicherungen ist in neuen Installationen eingeschaltet. Der neue Befehl `backup:check` prüft jede Kopie.
+- Plugins lassen sich als signierte Dateien im Panel installieren, ohne die Website neu zu bauen, auch auf gewöhnlichem Hosting. Ein solches Plugin läuft in einem eigenen geschlossenen Prozess und bekommt nur, was Sie erlauben. Jedes hat einen eigenen Weg zurück zur vorigen Version, und ein neuer Autor oder neue Rechte warten auf Ihre Zustimmung.
+- Ein Katalog zeigt Noten für Sicherheit, Tempo und Barrierefreiheit aus einem automatischen Test. Übersetzungen der Community kommen ohne neue Version eines Plugins. Vor einer neuen Version von Pressa nennt das Panel Plugins, die keine Verträglichkeit angeben.
+- Entwickler bekommen einen Baukasten mit Tests und Veröffentlichung, eine Anleitung für weniger als eine Stunde, Beispiele und eine aus dem Code erzeugte Referenz. Themes können Tailwind nutzen.
+- Eine Entwicklerleiste zeigt Abfragen, Hooks und die Zeit jedes Teils einer Seite, nur der Person, die sie eingeschaltet hat.
+- Websites aus anderen Werkzeugen bekommen Clients für JavaScript und PHP, Ereignisse über Änderungen und eine Live-Vorschau beim Schreiben.
 
 ## 0.7.0 (2026-12-22)
 

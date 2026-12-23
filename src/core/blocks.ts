@@ -1,3 +1,4 @@
+import { measured } from './profile.ts';
 import { BESIDE } from './links.ts';
 import { partBlocks } from './part-blocks.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -161,7 +162,7 @@ export async function renderBlock(name: string, attributes: Record<string, any>,
   if (!block || isMuted(block.owner)) return '';
   noteUse(block.owner);
   try {
-    return await applyFilters('block.html', await timed(block.owner ?? 'core', () => block.render(readFields(block.fields, withDefaults(block.fields, attributes)), post)), name, post);
+    return await applyFilters('block.html', await measured('part', `${t('blok')} ${block.name}`, block.owner ?? 'core', () => timed(block.owner ?? 'core', () => block.render(readFields(block.fields, withDefaults(block.fields, attributes)), post))), name, post);
   } catch (error) {
     console.error(`[block] ${name}`, error);
     return '';

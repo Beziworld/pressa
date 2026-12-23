@@ -1,0 +1,18 @@
+/*
+ * `source` keeps Tailwind to the files of this theme. The base styles of Tailwind stay out,
+ * because the parent theme has its own, and `important` lets utilities win with them.
+ */
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" source("./") important;
+
+/* Colours of the customizer become Tailwind colours, with dark mode and all. */
+@theme inline {
+  --color-page: var(--bg);
+  --color-band: var(--band);
+  --color-ink: var(--text);
+  --color-soft: var(--muted);
+  --color-rule: var(--line);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+}

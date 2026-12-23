@@ -1,3 +1,4 @@
+import { measured } from './profile.ts';
 import type { Field } from './fields.ts';
 import { withDefaults } from './fields.ts';
 import { all } from './db.ts';
@@ -66,7 +67,7 @@ export async function renderArea(area: string, path = '/'): Promise<string> {
     if (!widget || isMuted(widget.owner)) return '';
     noteUse(widget.owner);
     const settings = ownFields(widget.fields, withDefaults(widget.fields, instance.settings));
-    const body = await Promise.resolve(timed(widget.owner ?? 'core', () => widget.render(settings, path))).catch((error) => { console.error(`[widget] ${instance.type}`, error); return ''; });
+    const body = await Promise.resolve(measured('part', `${t('widżet')} ${instance.type}`, widget.owner ?? 'core', () => timed(widget.owner ?? 'core', () => widget.render(settings, path)))).catch((error) => { console.error(`[widget] ${instance.type}`, error); return ''; });
     return body && `<section class="widget widget-${escapeHtml(instance.type)}">${settings.title ? `<h2 class="widget-title">${escapeHtml(settings.title)}</h2>` : ''}${body}</section>`;
   }));
   return parts.join('');

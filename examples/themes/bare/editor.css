@@ -1,0 +1,17 @@
+/* Styles of the text, shared by the site and the editor. Blocks of the core bring their own. */
+@import '../../src/blocks.css';
+
+html:not(.admin), .canvas {
+  color-scheme: light;
+  --bg: light-dark(#fffdf9, #16130f);
+  --band: light-dark(#f5efe5, #211c16);
+  --text: light-dark(#211a13, #f0e9df);
+  --muted: light-dark(#6a5d4e, #b3a695);
+  --line: light-dark(#e2d8c9, #3a3229);
+  --accent: light-dark(var(--accent-base), color-mix(in oklab, var(--accent-base) 50%, white));
+  --on-accent: light-dark(#ffffff, #16130f);
+}
+html[data-scheme=dark], .canvas[data-scheme=dark] { color-scheme: dark; }
+html[data-scheme=auto], .canvas[data-scheme=auto] { color-scheme: light dark; }
+.entry-content { font-size: var(--size, 18px); }
+.entry-content > * + * { margin-top: 1.1em; }

@@ -1,0 +1,84 @@
+import { siteUrl } from './render.ts';
+import { VERSION } from './updates.ts';
+
+/**
+ * The REST API written down once. The answer of `/api/v1/openapi.json`, the types of both
+ * clients and the reference in the documentation come from this list, and tests compare it with
+ * real answers. Kinds: string, integer, boolean, date, html, any, map (values of any kind), the
+ * name of a shape, `[]` for a list and `?` for a value that may be null.
+ */
+export interface Property { kind: string; about: string; /** Not always in the answer. */ rare?: true }
+export interface Route { method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; path: string; name: string; about: string; key: 'none' | 'read' | 'write' | 'preview'; query?: Record<string, Property>; body?: string; form?: Record<string, Property>; answer: string; status?: number }
+const p = (kind: string, about: string, rare?: true): Property => ({ kind, about, ...(rare ? { rare } : {}) });
+
+export const SHAPES: Record<string, { about: string; properties: Record<string, Property> }> = {
+  Site: { about: 'The site and what it holds.', properties: { title: p('string', 'Name of the site.'), tagline: p('string', 'Its short description.'), url: p('string', 'Address of the front page.'), languages: p('string[]', 'Codes of languages, the main one first.'), types: p('ContentType[]', 'Types of content.'), taxonomies: p('Taxonomy[]', 'Ways of sorting content.') } },
+  ContentType: { about: 'A type of content.', properties: { name: p('string', 'Name used in addresses.'), label: p('string', 'Name for people.'), taxonomies: p('string[]', 'Names of its taxonomies.') } },
+  Taxonomy: { about: 'A taxonomy.', properties: { name: p('string', 'Name used in addresses.'), label: p('string', 'Name for people.') } },
+  Author: { about: 'A person who has published something.', properties: { id: p('integer', 'Number.'), name: p('string', 'Name shown to readers.'), slug: p('string', 'Part of the address.'), bio: p('string', 'About the person.'), url: p('string', 'Page of the author.') } },
+  AuthorName: { about: 'Author of an entry.', properties: { id: p('integer', 'Number.'), name: p('string', 'Name shown to readers.') } },
+  Term: { about: 'A category, a tag or another term.', properties: { id: p('integer', 'Number.'), name: p('string', 'Name.'), slug: p('string', 'Part of the address.'), description: p('string', 'Description.'), parent: p('integer?', 'Number of the parent.'), taxonomy: p('string', 'Name of the taxonomy.'), language: p('string', 'Code of the language.'), url: p('string', 'Page of the term.') } },
+  Media: { about: 'A file of the library.', properties: { id: p('integer', 'Number.'), url: p('string', 'Address of the file.'), title: p('string', 'Title.'), alt: p('string', 'Text that stands for a picture.'), type: p('string', 'MIME type.'), width: p('integer?', 'Width of a picture in pixels.'), height: p('integer?', 'Height of a picture in pixels.'), folder: p('integer?', 'Number of the folder.') } },
+  Folder: { about: 'A folder of the library.', properties: { id: p('integer', 'Number.'), name: p('string', 'Name.'), parent: p('integer?', 'Number of the parent.'), files: p('integer', 'How many files it holds.') } },
+  Entry: { about: 'An entry: a post, a page or another type of content.', properties: {
+    id: p('integer', 'Number.'), type: p('string', 'Type of content.'), status: p('string', '`publish`, `future`, `draft`, `pending`, `revise`, `private` or `trash`.'), title: p('string', 'Title.'), slug: p('string', 'Part of the address.'), language: p('string', 'Code of the language.'), protected: p('boolean', 'Closed with a password or for some people only.'),
+    published_at: p('date?', 'When it was published.'), expires_at: p('date?', 'When it goes away.'), updated_at: p('date', 'Last change.'), parent: p('integer?', 'Number of the parent.'), version: p('integer', 'Raised by each save.'), url: p('string', 'Address on the site.'), excerpt: p('string', 'Short description.'),
+    author: p('AuthorName?', 'Author.'), image: p('Media?', 'Main picture.'), terms: p('map<Term[]>', 'Terms by the name of the taxonomy.'), translations: p('map<integer>', 'Numbers of translations by the code of the language.'),
+    content: p('html?', 'HTML as visitors get it; null when the entry is protected. Not on lists.', true), fields: p('map', 'Custom fields. Not on lists.', true), source: p('html?', 'Text of the editor, for accounts that may edit the entry. Not on lists.', true),
+    unsaved: p('boolean', 'Whether a preview shows work that has not been saved. Only in a preview.', true), changed_at: p('date', 'When the shown text was written. Only in a preview.', true),
+  } },
+  EntryInput: { about: 'Properties of an entry to create or change. Those left out stay as they are.', properties: {
+    title: p('string', 'Title.', true), slug: p('string', 'Part of the address.', true), content: p('html', 'Text as HTML.', true), excerpt: p('string', 'Short description.', true), status: p('string', '`publish`, `draft`, `pending`, `revise` or `private`.', true), password: p('string', 'Password that opens the entry.', true), closed: p('string', 'Rule of who may read it.', true), template: p('string', 'Template of the page.', true),
+    image: p('integer?', 'Number of the main picture.', true), parent: p('integer?', 'Number of the parent.', true), author: p('integer?', 'Number of the author.', true), comments_open: p('boolean', 'Whether people may comment.', true), published_at: p('date', 'Date of publication.', true), expires_at: p('date?', 'When it goes away.', true),
+    language: p('string', 'Language, only for a new entry.', true), translates: p('integer', 'Number of the entry it translates, only for a new one.', true), terms: p('map<integer[]>', 'Numbers of terms by the name of the taxonomy.', true), fields: p('map', 'Custom fields.', true), version: p('integer', 'The version you have read. When somebody has saved a newer one, the answer is 409.', true),
+  } },
+  EntryList: { about: 'A page of a list.', properties: { items: p('Entry[]', 'Entries without content and fields.'), page: p('integer', 'This page.'), pages: p('integer', 'How many pages there are.'), total: p('integer', 'How many entries there are.') } },
+  MediaList: { about: 'A page of the library.', properties: { items: p('Media[]', 'Files.'), page: p('integer', 'This page.'), pages: p('integer', 'How many pages there are.'), total: p('integer', 'How many files there are.') } },
+  TermList: { about: 'Terms of a taxonomy.', properties: { items: p('Term[]', 'Terms.') } },
+  AuthorList: { about: 'Authors.', properties: { items: p('Author[]', 'Authors.') } },
+  FolderList: { about: 'Folders of the library.', properties: { items: p('Folder[]', 'Folders.') } },
+  Event: { about: 'Something that has changed.', properties: { id: p('integer', 'Number, always growing.'), name: p('string', '`content.published`, `content.updated`, `content.removed`, `menu.updated`, `settings.updated` or `media.replaced`.'), data: p('map', 'What it was: for content the number, type, title, slug, language, url and version.'), at: p('date', 'When.') } },
+  EventList: { about: 'Events after the given one.', properties: { items: p('Event[]', 'Events, oldest first.'), last: p('integer', 'Number to ask after next time.') } },
+};
+const paging = { page: p('integer', 'Page, from 1.'), per_page: p('integer', 'Items on a page, up to 100.') };
+export const ROUTES: Route[] = [
+  { method: 'GET', path: '/', name: 'site', about: 'Types, taxonomies and languages of the site.', key: 'none', answer: 'Site' },
+  { method: 'GET', path: '/content/{type}', name: 'list', about: 'Entries of a type. Without a key only published ones.', key: 'none', query: { ...paging, search: p('string', 'Words to look for.'), term: p('integer', 'Number of a term.'), author: p('integer', 'Number of an author.'), sort: p('string', '`date`, `title`, `position` or `updated`.'), order: p('string', '`desc` or `asc`.'), language: p('string', 'Code of a language.'), status: p('string', 'Another status, with a key.') }, answer: 'EntryList' },
+  { method: 'GET', path: '/content/{type}/{key}', name: 'entry', about: 'One entry by its number or slug, with content and fields.', key: 'none', answer: 'Entry' },
+  { method: 'POST', path: '/content/{type}', name: 'create', about: 'Adds an entry.', key: 'write', body: 'EntryInput', answer: 'Entry', status: 201 },
+  { method: 'PATCH', path: '/content/{type}/{key}', name: 'update', about: 'Changes the given properties.', key: 'write', body: 'EntryInput', answer: 'Entry' },
+  { method: 'DELETE', path: '/content/{type}/{key}', name: 'remove', about: 'Moves an entry to the trash.', key: 'write', answer: '', status: 204 },
+  { method: 'GET', path: '/terms/{taxonomy}', name: 'terms', about: 'Terms of a taxonomy.', key: 'none', answer: 'TermList' },
+  { method: 'GET', path: '/authors', name: 'authors', about: 'People who have published something.', key: 'none', answer: 'AuthorList' },
+  { method: 'GET', path: '/media', name: 'media', about: 'Files of the library.', key: 'read', query: { ...paging, search: p('string', 'Words to look for.'), folder: p('integer', 'Number of a folder; 0 means files outside of folders.') }, answer: 'MediaList' },
+  { method: 'POST', path: '/media', name: 'upload', about: 'Adds a file.', key: 'write', form: { file: p('file', 'The file.'), title: p('string', 'Title.', true), alt: p('string', 'Text that stands for a picture.', true), folder: p('integer', 'Number of a folder.', true) }, answer: 'Media', status: 201 },
+  { method: 'GET', path: '/folders', name: 'folders', about: 'Folders of the library.', key: 'read', answer: 'FolderList' },
+  { method: 'GET', path: '/events', name: 'events', about: 'What has changed. With `Accept: text/event-stream` the connection stays open and events come as they happen; the header `Last-Event-ID` brings those missed, up to a week back. Otherwise a list.', key: 'none', query: { after: p('integer', 'Number of the last event you have.'), names: p('string', 'Names of events, separated by commas.') }, answer: 'EventList' },
+  { method: 'GET', path: '/preview', name: 'preview', about: 'An entry with the unsaved work of the person who has opened the preview. `/preview/events` sends it again after each change, as the event `preview`.', key: 'preview', query: { token: p('string', 'The pass from the address opened by the editor.') }, answer: 'Entry' },
+];
+
+type Json = Record<string, unknown>;
+export function schemaOf(kind: string): Json {
+  if (kind.endsWith('?')) return { anyOf: [schemaOf(kind.slice(0, -1)), { type: 'null' }] };
+  if (kind.endsWith('[]')) return { type: 'array', items: schemaOf(kind.slice(0, -2)) };
+  const map = /^map<(.+)>$/.exec(kind)?.[1];
+  if (map) return { type: 'object', additionalProperties: schemaOf(map) };
+  if (SHAPES[kind]) return { $ref: `#/components/schemas/${kind}` };
+  return kind === 'date' ? { type: 'string', format: 'date-time' } : kind === 'html' ? { type: 'string' } : kind === 'file' ? { type: 'string', format: 'binary' } : kind === 'map' ? { type: 'object', additionalProperties: true } : kind === 'any' ? {} : { type: kind };
+}
+const objectOf = (properties: Record<string, Property>): Json => ({ type: 'object', properties: Object.fromEntries(Object.entries(properties).map(([name, { kind, about }]) => { const schema = schemaOf(kind); return [name, '$ref' in schema ? schema : { ...schema, description: about }]; })), required: Object.entries(properties).filter(([, property]) => !property.rare).map(([name]) => name) });
+/** The API in the OpenAPI 3.1 format, for tools that make clients and try requests. */
+export function openapi(address = siteUrl('/api/v1')): Json {
+  const paths: Record<string, Json> = {};
+  for (const route of ROUTES) {
+    const inPath = [...route.path.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({ name, in: 'path', required: true, schema: { type: 'string' } }));
+    const inQuery = Object.entries(route.query ?? {}).map(([name, { kind, about }]) => ({ name, in: 'query', required: false, description: about, schema: schemaOf(kind) }));
+    const content = route.body ? { 'application/json': { schema: schemaOf(route.body) } } : route.form ? { 'multipart/form-data': { schema: objectOf(route.form) } } : null;
+    (paths[route.path] ??= {})[route.method.toLowerCase()] = {
+      operationId: route.name, summary: route.about, parameters: [...inPath, ...inQuery], ...(content ? { requestBody: { required: true, content } } : {}),
+      security: route.key === 'none' ? [{}, { key: [] }] : [{ key: [] }],
+      responses: { [route.status ?? 200]: { description: route.answer ? SHAPES[route.answer].about : 'Done.', ...(route.answer ? { content: { 'application/json': { schema: schemaOf(route.answer) }, ...(route.name === 'events' ? { 'text/event-stream': { schema: { type: 'string' } } } : {}) } } : {}) }, default: { description: 'An error.', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } } },
+    };
+  }
+  return { openapi: '3.1.0', info: { title: 'Pressa', version: VERSION, description: 'Without a key only published content is given.' }, servers: [{ url: address }], paths, components: { securitySchemes: { key: { type: 'http', scheme: 'bearer', description: 'A key from the Security screen of an account.' } }, schemas: { ...Object.fromEntries(Object.entries(SHAPES).map(([name, { about, properties }]) => [name, { description: about, ...objectOf(properties) }])), Error: { type: 'object', properties: { error: { type: 'string' } }, required: ['error'] } } } };
+}

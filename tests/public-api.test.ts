@@ -3,6 +3,8 @@ import path from 'node:path';
 import { printSchema } from 'graphql';
 import ts from 'typescript';
 import { beforeEach, expect, it } from 'vitest';
+import { ROUTES, SHAPES } from '../src/core/api-description.ts';
+import { EVENTS } from '../src/core/events.ts';
 import { schema } from '../src/core/graphql.ts';
 import { toolsFor } from '../src/core/mcp.ts';
 import webhooks from '../plugins/webhooks/plugin.ts';
@@ -36,6 +38,8 @@ it('changes only on purpose', async () => {
   const events = Object.keys((webhooks.settings![0].fields[0].fields ?? []).find((field) => field.name === 'events')!.options!).sort();
   const text = [
     '# Types of plugins and themes', ...Object.entries(TYPES).flatMap(([file, names]) => declarations(`src/core/${file}.ts`, names)),
+    '# Plugins installed in the panel', ...declarations('src/box/api.ts', ['BoxPost', 'BoxUser', 'BoxTable', 'BoxScreen', 'BoxApi', 'BoxPlugin']), ...declarations('src/box/package.ts', ['PackageNeeds', 'TableDefinition']),
+    '# REST', ...ROUTES.map((route) => JSON.stringify(route, (key, value) => (key === 'about' ? undefined : value))), ...Object.entries(SHAPES).map(([name, { properties }]) => `${name} ${Object.entries(properties).map(([key, { kind, rare }]) => `${key}${rare ? '?' : ''}: ${kind}`).join(', ')}`), ...EVENTS,
     '# Commands', ...commands, '# Webhooks', ...events,
     '# MCP', ...toolsFor({ user, writes: true } as Parameters<typeof toolsFor>[0]).map((tool) => `${tool.name} ${JSON.stringify((tool as unknown as { input?: unknown; inputSchema?: unknown }).input ?? (tool as any).inputSchema ?? {})}`).sort(),
     '# GraphQL', printSchema(schema),

@@ -56,8 +56,12 @@ jobs:
         run: |
           test -n "$RELEASE_KEY"
           npm run package
+          npm run kit
+          npm pack ./clients/js --pack-destination release
+          mv release/pressa-client-*.tgz release/pressa-client.tgz
+          (cd clients/php && zip -qr ../../release/pressa-client-php.zip .)
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           FLAGS: ${{ needs.plan.outputs.flags }}
-        run: gh release create "v$VERSION" release/*.zip release/*.tar.gz release/*.sig release/*.cdx.json --target "$GITHUB_SHA" --title "Pressa $VERSION" --notes-file notes.md $FLAGS
+        run: gh release create "v$VERSION" release/*.zip release/*.tar.gz release/*.tgz release/*.sig release/*.cdx.json --target "$GITHUB_SHA" --title "Pressa $VERSION" --notes-file notes.md $FLAGS

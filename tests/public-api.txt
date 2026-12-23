@@ -14,6 +14,7 @@ export interface Plugin {
         help?: string;
         fields: Field[];
     }[];
+    tables?: Record<string, TableDefinition>;
     options?: string[];
     register: (api: PluginApi) => void;
 }
@@ -51,6 +52,7 @@ export interface PluginApi {
     addJob: (kind: string, label: string, data?: unknown, user?: number | null) => Promise<number>;
     dataDir: (...parts: string[]) => string;
     users: () => Promise<User[]>;
+    table: (name: string) => TableApi;
     records: {
         add: (kind: string, data: unknown, ref?: string) => Promise<number>;
         list: <T = any>(kind: string, options?: {
@@ -552,6 +554,280 @@ export interface SiteQuery {
     redirect?: string;
 }
 
+# Plugins installed in the panel
+
+export interface BoxPost {
+    id: number;
+    type: string;
+    status: string;
+    title: string;
+    slug: string;
+    content: string;
+    excerpt: string;
+    author_id: number | null;
+    parent_id: number | null;
+    featured_id: number | null;
+    language: string;
+    published_at: string | null;
+    updated_at: string;
+}
+
+export interface BoxUser {
+    id: number;
+    name: string;
+    role: string;
+}
+
+export interface BoxTable {
+    insert(values: Record<string, unknown>): Promise<number>;
+    find(where?: Record<string, unknown>, options?: FindOptions): Promise<BoxRow[]>;
+    count(where?: Record<string, unknown>): Promise<number>;
+    update(where: Record<string, unknown>, values: Record<string, unknown>): Promise<number>;
+    remove(where: Record<string, unknown>): Promise<number>;
+}
+
+export interface BoxScreen {
+    slug: string;
+    label: string;
+    icon?: string;
+    capability?: string;
+    group?: 'content' | 'shop' | 'look' | 'reach' | 'people' | 'extend' | 'system';
+    render: (context: {
+        url: URL;
+        params: URLSearchParams;
+        user: BoxUser;
+    }) => Html;
+    actions?: Record<string, (form: FormData, context: {
+        url: URL;
+        params: URLSearchParams;
+        user: BoxUser;
+    }) => string | void | Promise<string | void>>;
+}
+
+export interface BoxApi {
+    site: {
+        url: string;
+        language: string;
+        name: string;
+    };
+    settings: () => Record<string, any>;
+    saveSettings: (values: Record<string, unknown>) => Promise<void>;
+    changed: () => Promise<void>;
+    addAction: (name: string, run: (...args: any[]) => unknown) => void;
+    addFilter: (name: string, run: (value: any, ...rest: any[]) => any, priority?: number) => void;
+    addShortcode: (name: string, run: (attributes: Record<string, string>, content: string, post: BoxPost | null) => Html) => void;
+    addBlock: (block: {
+        name: string;
+        label: string;
+        icon?: string;
+        category?: string;
+        description?: string;
+        keywords?: string;
+        fields?: Field[];
+        render: (attributes: Record<string, any>, post: BoxPost | null) => Html;
+    }) => void;
+    addScreen: (screen: BoxScreen) => void;
+    addRoute: (path: string, run: (context: {
+        request: Request;
+        url: URL;
+        user: BoxUser | null;
+        address: string;
+    }) => Response | Promise<Response>, options?: {
+        foreign?: boolean;
+    }) => void;
+    schedule: (name: string, label: string, cron: string, run: () => unknown) => void;
+    handleJob: (kind: string, run: (job: {
+        id: number;
+        data: any;
+        state: Record<string, any>;
+        until: number;
+        report: (done: number, total: number) => Promise<void>;
+    }) => unknown) => void;
+    addJob: (kind: string, label: string, data?: unknown) => Promise<number>;
+    addPostFields: (title: string, fields: Field[], where?: {
+        types?: string[];
+        template?: string;
+    }) => void;
+    addType: (type: Record<string, unknown>) => void;
+    addTaxonomy: (item: Record<string, unknown>) => void;
+    addCapability: (item: {
+        name: string;
+        label: string;
+        help?: string;
+    }) => void;
+    addPostAction: (action: {
+        name: string;
+        label: string;
+        run: (post: BoxPost, user: BoxUser) => string | Promise<string>;
+    }) => void;
+    posts: {
+        list: (query?: {
+            type?: string | string[];
+            search?: string;
+            term?: number;
+            page?: number;
+            perPage?: number;
+            order?: string;
+            status?: string;
+        }) => Promise<{
+            items: BoxPost[];
+            total: number;
+            pages: number;
+        }>;
+        get: (id: number) => Promise<BoxPost | null>;
+        save: (data: Record<string, unknown>, id?: number) => Promise<BoxPost>;
+    };
+    records: {
+        add: (kind: string, data: unknown, ref?: string) => Promise<number>;
+        list: (kind: string, options?: {
+            ref?: string;
+            since?: string;
+            page?: number;
+            perPage?: number;
+        }) => Promise<{
+            id: number;
+            ref: string;
+            data: any;
+            created_at: string;
+        }[]>;
+        count: (kind: string, options?: {
+            ref?: string;
+            since?: string;
+        }) => Promise<number>;
+        remove: (id: number) => Promise<void>;
+        prune: (kind: string, before: string) => Promise<void>;
+    };
+    table: (name: string) => BoxTable;
+    files: {
+        read: (name: string) => Promise<Uint8Array | null>;
+        write: (name: string, data: string | Uint8Array) => Promise<void>;
+        list: () => Promise<string[]>;
+        remove: (name: string) => Promise<void>;
+    };
+    users: () => Promise<(BoxUser & {
+        email: string;
+    })[]>;
+    sendMail: (message: {
+        to: string;
+        subject: string;
+        html: string;
+        text?: string;
+        replyTo?: string;
+    }) => Promise<void>;
+    t: (text: string, values?: Record<string, unknown>) => string;
+    escape: (text: unknown) => string;
+}
+
+export interface BoxPlugin {
+    slug: string;
+    name: string;
+    version: string;
+    author: string;
+    description: string;
+    homepage?: string;
+    license?: string;
+    pressa: string;
+    needs?: PackageNeeds;
+    provides?: string[];
+    settings?: {
+        title: string;
+        help?: string;
+        fields: Field[];
+    }[];
+    tables?: Record<string, TableDefinition>;
+    register: (api: BoxApi) => void | Promise<void>;
+    migrate?: (from: string, api: BoxApi) => void | Promise<void>;
+}
+
+export interface PackageNeeds {
+    network?: string[];
+    mail?: boolean;
+    files?: boolean;
+    schedule?: boolean;
+    accounts?: boolean;
+    content?: boolean;
+    scripts?: boolean;
+}
+
+export interface TableDefinition {
+    columns: Record<string, ColumnKind>;
+    index?: string[];
+}
+
+# REST
+
+{"method":"GET","path":"/","name":"site","key":"none","answer":"Site"}
+
+{"method":"GET","path":"/content/{type}","name":"list","key":"none","query":{"page":{"kind":"integer"},"per_page":{"kind":"integer"},"search":{"kind":"string"},"term":{"kind":"integer"},"author":{"kind":"integer"},"sort":{"kind":"string"},"order":{"kind":"string"},"language":{"kind":"string"},"status":{"kind":"string"}},"answer":"EntryList"}
+
+{"method":"GET","path":"/content/{type}/{key}","name":"entry","key":"none","answer":"Entry"}
+
+{"method":"POST","path":"/content/{type}","name":"create","key":"write","body":"EntryInput","answer":"Entry","status":201}
+
+{"method":"PATCH","path":"/content/{type}/{key}","name":"update","key":"write","body":"EntryInput","answer":"Entry"}
+
+{"method":"DELETE","path":"/content/{type}/{key}","name":"remove","key":"write","answer":"","status":204}
+
+{"method":"GET","path":"/terms/{taxonomy}","name":"terms","key":"none","answer":"TermList"}
+
+{"method":"GET","path":"/authors","name":"authors","key":"none","answer":"AuthorList"}
+
+{"method":"GET","path":"/media","name":"media","key":"read","query":{"page":{"kind":"integer"},"per_page":{"kind":"integer"},"search":{"kind":"string"},"folder":{"kind":"integer"}},"answer":"MediaList"}
+
+{"method":"POST","path":"/media","name":"upload","key":"write","form":{"file":{"kind":"file"},"title":{"kind":"string","rare":true},"alt":{"kind":"string","rare":true},"folder":{"kind":"integer","rare":true}},"answer":"Media","status":201}
+
+{"method":"GET","path":"/folders","name":"folders","key":"read","answer":"FolderList"}
+
+{"method":"GET","path":"/events","name":"events","key":"none","query":{"after":{"kind":"integer"},"names":{"kind":"string"}},"answer":"EventList"}
+
+{"method":"GET","path":"/preview","name":"preview","key":"preview","query":{"token":{"kind":"string"}},"answer":"Entry"}
+
+Site title: string, tagline: string, url: string, languages: string[], types: ContentType[], taxonomies: Taxonomy[]
+
+ContentType name: string, label: string, taxonomies: string[]
+
+Taxonomy name: string, label: string
+
+Author id: integer, name: string, slug: string, bio: string, url: string
+
+AuthorName id: integer, name: string
+
+Term id: integer, name: string, slug: string, description: string, parent: integer?, taxonomy: string, language: string, url: string
+
+Media id: integer, url: string, title: string, alt: string, type: string, width: integer?, height: integer?, folder: integer?
+
+Folder id: integer, name: string, parent: integer?, files: integer
+
+Entry id: integer, type: string, status: string, title: string, slug: string, language: string, protected: boolean, published_at: date?, expires_at: date?, updated_at: date, parent: integer?, version: integer, url: string, excerpt: string, author: AuthorName?, image: Media?, terms: map<Term[]>, translations: map<integer>, content?: html?, fields?: map, source?: html?, unsaved?: boolean, changed_at?: date
+
+EntryInput title?: string, slug?: string, content?: html, excerpt?: string, status?: string, password?: string, closed?: string, template?: string, image?: integer?, parent?: integer?, author?: integer?, comments_open?: boolean, published_at?: date, expires_at?: date?, language?: string, translates?: integer, terms?: map<integer[]>, fields?: map, version?: integer
+
+EntryList items: Entry[], page: integer, pages: integer, total: integer
+
+MediaList items: Media[], page: integer, pages: integer, total: integer
+
+TermList items: Term[]
+
+AuthorList items: Author[]
+
+FolderList items: Folder[]
+
+Event id: integer, name: string, data: map, at: date
+
+EventList items: Event[], last: integer
+
+content.published
+
+content.updated
+
+content.removed
+
+menu.updated
+
+settings.updated
+
+media.replaced
+
 # Commands
 
 backup
@@ -569,6 +845,16 @@ install [--driver sqlite|mysql|postgres] [--title] [--login] [--email] [--passwo
 make:plugin <nazwa>
 
 make:theme <nazwa> [--from one]
+
+plugin:check <katalog|plik.pressa>
+
+plugin:install <plik.pressa> [--yes]
+
+plugin:new <katalog>
+
+plugin:pack <katalog> [plik.pressa]
+
+plugin:strings <katalog> [en de]
 
 restore <plik.tar.gz|plik.tar.gz.enc> --yes
 

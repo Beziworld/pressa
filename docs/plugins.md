@@ -1,5 +1,18 @@
 # Plugins
 
+There are two ways to add one:
+
+| | Installed in the panel | In the code of the site |
+| --- | --- | --- |
+| File | a signed `.pressa` package | a folder in `plugins/` |
+| Build of the site | not needed, also on ordinary hosting | needed |
+| Where it runs | in a closed process of its own, with only what the administrator has agreed to | inside of the application, so it can do everything |
+| For whom | plugins for other people | a site you look after |
+
+The first kind is described in [Your first plugin](first-plugin.md), with examples in [Examples](examples.md). The rest of this page is about the second kind. All names are in the [Reference](reference-plugins.md).
+
+## In the code of the site
+
 ```bash
 npm run pressa make:plugin hello
 ```

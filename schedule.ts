@@ -1,3 +1,6 @@
+import { pruneEvents } from '@/core/events';
+import { bringTranslations } from '@/core/catalog';
+import { installed } from '@/core/packages';
 import { reportAddresses, sendClientReport } from '@/core/client-report';
 import { pruneActivity } from '@/core/activity';
 import { pruneEditing } from '@/core/editing';
@@ -38,6 +41,8 @@ schedule.call('planned', 'Wprowadzanie zaplanowanych zmian', applyPlans).everyMi
 schedule.call('withdraw', 'Wycofywanie treści po terminie', withdrawDue).everyMinute();
 schedule.call('jobs', 'Długie prace z kolejki', () => runJobs()).everyMinute();
 schedule.call('client-report', 'Raport dla właściciela strony', sendClientReport).monthlyOn(2, '07:30').when(() => reportAddresses().length > 0);
+schedule.call('api-events', 'Usuwanie starych zdarzeń API', pruneEvents).dailyAt('04:50');
+schedule.call('plugin-texts', 'Tłumaczenia wtyczek z katalogu', bringTranslations).dailyAt('04:55').when(() => Object.keys(installed()).length > 0);
 schedule.call('jobs-log', 'Usuwanie zakończonych prac z listy', pruneJobs).dailyAt('04:20');
 schedule.call('search', 'Uzupełnianie indeksu wyszukiwarki', () => updateIndex()).everyMinute();
 schedule.call('searches', 'Usuwanie starych wyszukiwań', pruneSearches).dailyAt('03:55');
