@@ -7,6 +7,7 @@ import { dbConfig, defaultPort, driverName, type DbConfig } from '@/core/db';
 import type { Field } from '@/core/fields';
 import { install, setupDatabase } from '@/core/install';
 import { loadOptions } from '@/core/options';
+import { tellProgress } from '@/admin/patient';
 import { takeSite } from '@/core/relocate';
 import { siteUrl, visitedUrl } from '@/core/render';
 import { startSession, userCount } from '@/core/users';
@@ -45,7 +46,7 @@ const { response, notice, values } = await handle(Astro, {
   take: async (input) => {
     await loadOptions();
     if (await userCount()) throw new Error('Ta witryna jest już zainstalowana.');
-    const from = await takeSite(String(input.code ?? ''), visitedUrl(Astro.request));
+    const from = await takeSite(String(input.code ?? ''), visitedUrl(Astro.request), fetch, tellProgress);
     return { to: '/admin/login', text: t('Strona przeniesiona z {address}. Zaloguj się tak jak tam.', { address: from }) };
   },
   site: async (input) => {

@@ -12,6 +12,7 @@ import { formatDate } from '@/core/posts';
 import { addJob, isBusy, listJobs } from '@/core/queue';
 import { nextQuiet, quietHour } from '@/core/quiet';
 import { askSelf } from '@/core/self';
+import { shieldCost } from '@/core/shield';
 import { clearSlow, SLOW, slowQueries } from '@/core/slow';
 import { findMedia } from '@/core/media';
 import { gradeOf, speedReport } from '@/core/vitals';
@@ -62,6 +63,7 @@ const ADVICE: Record<Tip['what'], (tip: Tip) => { text: string; to?: string; act
 };
 const advice = tab === 'pages' ? tips(list).map((tip) => ADVICE[tip.what](tip)) : [];
 const heavy = list.filter(isHeavy);
+const cost = shieldCost();
 const speed = tab === 'visitors' ? (await speedReport()).slice(0, 100) : [];
 const pages = tab === 'copies' ? listPages(100) : [];
 const kept = tab === 'copies' ? keptWeight() : null;
@@ -91,6 +93,7 @@ const LOOK = { ok: 'ok', pending: 'pending', bad: 'bad' } as const;
     </section>
   </>)}
 
+  {tab === 'visitors' && cost.requests > 0 && <section class="panel"><h2>{t('Koszt ochrony')}</h2><p>{t('Sprawdzanie adresów i botów zajmuje średnio {time} ms na żądanie (od uruchomienia: {count}).', { time: cost.average.toLocaleString(language(), { maximumFractionDigits: 2 }), count: cost.requests })} <span class={`status ${cost.average < 5 ? 'ok' : 'bad'}`}>{cost.average < 5 ? t('Nie spowalnia') : t('Spowalnia')}</span></p><p class="muted"><a href="/admin/shield">{t('Ochrona')}</a></p></section>}
   {tab === 'visitors' && (speed.length > 0 ? <><p class="muted">{t('Pomiary z przeglądarek z ostatnich 28 dni. Trzy na cztery wejścia były szybsze niż podany czas.')}</p><div class="table-wrap"><table class="list"><thead><tr><th>{t('Strona')}</th><th>{t('Wejścia')}</th><th>{t('Główna treść (LCP)')}</th><th>{t('Reakcja (INP)')}</th><th>{t('Skoki układu (CLS)')}</th><th>{t('Praca serwera')}</th></tr></thead><tbody>
     {speed.map((page) => <tr><td><a href={page.path} target="_blank" rel="noopener">{page.path}</a></td><td class="num">{page.views}</td>{(['lcp', 'inp', 'cls', 'server'] as const).map((metric) => <td>{page.values[metric] === undefined ? '-' : <span class:list={['status', LOOK[gradeOf(metric, page.values[metric]!)]]}>{metric === 'cls' ? (Number(page.values.cls) / 1000).toLocaleString(language(), { maximumFractionDigits: 2 }) : `${page.values[metric]} ms`}</span>}</td>)}</tr>)}
   </tbody></table></div></> : <Empty icon="gauge" text={option('vitals') ? t('Pomiary pojawią się po pierwszych wejściach.') : t('Pomiar u odwiedzających jest wyłączony.')} />)}

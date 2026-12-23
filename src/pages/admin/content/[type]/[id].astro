@@ -9,6 +9,7 @@ import '@/blocks.css';
 import '@/admin/blocks/editor.css';
 import '@/admin/seo.css';
 import SeoPanel from '@/admin/SeoPanel.astro';
+import { partSize } from '@/core/upload-parts';
 import { seoEntryFields } from '@/core/seo/settings';
 import FieldInput from '@/admin/FieldInput.astro';
 import Fields from '@/admin/Fields.astro';
@@ -247,7 +248,7 @@ const machine = isMultilingual() && isReady() && can(user, 'use_ai');
 const visual = type.supports.includes('editor');
 ---
 <!doctype html>
-<html lang={language()} class="admin" {...lookOf(Astro.cookies)} style={panelStyle()} data-image-max={option('image_max') || undefined}>
+<html lang={language()} class="admin" {...lookOf(Astro.cookies)} style={panelStyle()} data-image-max={option('image_max') || undefined} data-part={partSize()}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />

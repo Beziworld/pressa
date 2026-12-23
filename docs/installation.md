@@ -97,6 +97,14 @@ To change the domain or move to https, set the DNS, add the domain in the panel 
 
 The new server fetches content, files, accounts and settings, together with the key that protects passwords of services. The archive is encrypted with the code, so treat the code like a password. The old site is not changed. Point the domain at the new server afterwards, and set the address there.
 
+The archive travels in pieces of 8 MB. A piece that gets lost is asked for again, so a weak connection or a hosting that ends requests early does not stop the move.
+
+## Large files and short time limits
+
+Files over 1.5 MB are sent in parts everywhere in the panel: pictures, films, backups to restore, exports from other systems, plugins. The limits `upload_max_filesize` and `post_max_size` of PHP do not matter, and a broken sending goes on when you choose the same file again. **System → Address and server** shows the limit of the hosting and the limit of the library, which you set yourself.
+
+Work that takes longer than 25 seconds, such as restoring a backup, goes on in the background while the browser shows how far it is. Set `PRESSA_PATIENCE` in milliseconds when the server in front ends requests sooner.
+
 ## Small servers
 
 Pressa fits in 256 MB of memory, also while large pictures are added. In the hosting package set `'memory' => 128` in `pressa-app/config.php`. Elsewhere start it like this:

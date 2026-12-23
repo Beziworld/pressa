@@ -1,5 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { BlockList, isIP } from 'node:net';
+import path from 'node:path';
+import { dataDir } from './db.ts';
 import { t } from './i18n.ts';
 import { sendMail } from './mail.ts';
 import { instanceKey, option } from './options.ts';
@@ -21,6 +24,13 @@ export const wrongAddresses = (list: string): string[] => lines(list).filter((li
 /** Whether an address is on the list; an empty list lets everybody in. */
 export function isListed(address: string, list: string): boolean {
   if (!lines(list).length) return true;
+  const known = compiled.get(list) ?? compile(list);
+  const own = bare(address);
+  return !!isIP(own) && known.check(own, isIP(own) === 4 ? 'ipv4' : 'ipv6');
+}
+/** Lists are read with every request and change once a year. */
+const compiled = new Map<string, BlockList>();
+function compile(list: string): BlockList {
   const known = new BlockList();
   for (const line of lines(list)) {
     if (wrongAddresses(line).length) continue;
@@ -31,11 +41,16 @@ export function isListed(address: string, list: string): boolean {
     const kind = isIP(from) === 4 ? 'ipv4' : 'ipv6';
     if (size === undefined) known.addAddress(from, kind); else known.addSubnet(from, size, kind);
   }
-  const own = bare(address);
-  return !!isIP(own) && known.check(own, isIP(own) === 4 ? 'ipv4' : 'ipv6');
+  if (compiled.size > 20) compiled.clear();
+  compiled.set(list, known);
+  return known;
 }
-/** The variable of the server is the way back for an owner whose address has changed. */
-export const mayEnter = (address: string): boolean => process.env.PRESSA_OPEN_PANEL === '1' || isListed(address, option('panel_addresses'));
+/**
+ * The way back for an owner who has locked the door behind them: a variable of the server, or an
+ * empty file named `open-panel` in the folder with data, which anybody with FTP can make.
+ */
+export const isDoorOpen = (): boolean => process.env.PRESSA_OPEN_PANEL === '1' || existsSync(path.join(dataDir(), 'open-panel'));
+export const mayEnter = (address: string): boolean => isListed(address, option('panel_addresses')) || isDoorOpen();
 
 /** A device is known by a cookie nobody can make up; another account on the same device has its own. */
 export const deviceCookie = (user: User): string => `pressa_device_${user.id}`;

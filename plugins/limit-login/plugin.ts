@@ -1,5 +1,7 @@
 import { isIP } from 'node:net';
+import { isListed } from '@/core/door';
 import { t } from '@/core/i18n';
+import { option } from '@/core/options';
 import type { Plugin } from '@/core/plugins';
 import { formatDate } from '@/core/posts';
 import { escapeHtml } from '@/core/util';
@@ -22,8 +24,10 @@ export default {
   ] }],
   register(api) {
     const since = (): string => new Date(Date.now() - api.settings().minutes * 6e4).toISOString();
+    // An owner who has come back with a link from the mail may try as long as needed.
+    const isFriend = (address: string): boolean => !!option('shield_trusted').trim() && isListed(address, option('shield_trusted'));
     api.addFilter('login.allowed', async (reason, _login, address) =>
-      reason ?? ((await api.records.count('failed', { ref: network(address), since: since() })) >= api.settings().attempts ? t('Za dużo nieudanych prób. Spróbuj ponownie za {minutes} min.', { minutes: api.settings().minutes }) : null));
+      isFriend(address) ? reason : reason ?? ((await api.records.count('failed', { ref: network(address), since: since() })) >= api.settings().attempts ? t('Za dużo nieudanych prób. Spróbuj ponownie za {minutes} min.', { minutes: api.settings().minutes }) : null));
     api.addAction('user.login_failed', (login, address) => api.records.add('failed', { login: login.slice(0, 60) }, network(address)));
     api.schedule('prune', 'Usuwanie starych prób logowania', () => api.records.prune('failed', new Date(Date.now() - 30 * 864e5).toISOString())).dailyAt('03:30');
     api.addScreen({

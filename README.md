@@ -183,6 +183,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [Plugins, hooks, blocks and tasks](docs/plugins.md)
 - [For developers who know WordPress](docs/from-wordpress.md)
 - [Podcasts and films](docs/podcast.md)
+- [Protection](docs/protection.md)
 - [Newsroom: front page, live reports, series](docs/newsroom.md)
 - [Help centre and customer requests](docs/support.md)
 - [Donations, volunteers and membership fees](docs/giving.md)

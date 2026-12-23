@@ -1,3 +1,5 @@
+import { comeBack, noteCost as noteCost_, noteKnown, noteRequest, sendWay, stopFor, stopPage, wakeShield, type Stop } from '@/core/shield';
+import { waitPage } from '@/admin/patient';
 import { leaveNotice } from '@/admin/page';
 import { GUEST_COOKIE, guestUser, isGuestPass, isOpenToGuest } from '@/core/guest';
 import { developerBar } from '@/core/developer-bar';
@@ -80,6 +82,7 @@ const handle: MiddlewareHandler = async (context, next) => {
   if (url.pathname.startsWith('/_')) return next();
   let path = url.pathname.replace(/\/+$/, '') || '/';
   if (path === '/pressa/health') return health();
+  if (path === '/admin/wait') return waitPage(context, (notice) => leaveNotice(context, notice));
   watchLeaving();
   watchFaults();
   locals.user = null;
@@ -92,6 +95,13 @@ const handle: MiddlewareHandler = async (context, next) => {
 
   if (!(await isInstalled())) return path === '/admin/install' ? secure(await next(), true) : context.redirect('/admin/install', 302);
   await prepare();
+  // Addresses that do harm are sent away before anything is read for them.
+  const begun = performance.now();
+  await wakeShield();
+  const stop = stopFor(locals.address);
+  if (path === '/pressa/unblock') return unblock(context, stop);
+  if (stop && !(await isStaff(cookies.get('pressa_session')?.value))) return stopPage(request, stop, locals.address, false);
+  const shieldTime = performance.now() - begun;
   const moved = movedTo(request, url);
   if (moved) return new Response(null, { status: 301, headers: { Location: moved } });
   if (!SIGNED.includes(path)) noteVisit();
@@ -125,13 +135,25 @@ const handle: MiddlewareHandler = async (context, next) => {
   return profiled(profile, () => withoutPlugins(off, () => duringVisit({ request, url, user: locals.user, address: locals.address }, () => withLanguage(code, !admin, async () => {
     const started = performance.now();
     const visitor = admin || locals.user || SIGNED.includes(path) ? null : await guard(request, path, locals.address);
+    noteCost_(shieldTime + performance.now() - started);
+    if (locals.user && isWriter(locals.user)) void noteKnown(locals.address).catch((error) => console.error('[shield]', error.message));
     const page = await settle(await complete(visitor?.refuse ? turnedAway(visitor.refuse) : await serve(context, go, url, path, admin, place.path, visitor), admin), admin, here, path);
     if (visitor) noteCost(visitor, performance.now() - started, page.status === 429 || !!visitor.refuse);
     const response = profile && page.headers.get('content-type')?.startsWith('text/html') ? await addBar(page, profile) : page;
+    if (!locals.user && !SIGNED.includes(path)) void noteRequest(request, path, locals.address, response.status).catch((error) => console.error('[shield]', error.message));
     if (!admin && !SIGNED.includes(path)) void doAction('page.served', { request, url, user: locals.user, address: locals.address, status: response.status, type: response.headers.get('content-type') ?? '' }).catch((error) => console.error('[served]', error));
     return response;
   }))));
 };
+/** People who work on the site come in also from a blocked address, for example a shared one of an office. */
+const isStaff = async (session: string | undefined): Promise<boolean> => { const user = session ? await sessionUser(session) : null; return !!user && isWriter(user); };
+/** Sends the owner a link, or takes one back. */
+async function unblock(context: APIContext, stop: Stop | null): Promise<Response> {
+  const { request, url, locals } = context;
+  if (request.method === 'POST') { if (stop) await sendWay(locals.address).catch((error) => console.error('[shield]', error.message)); return stop ? stopPage(request, stop, locals.address, true) : context.redirect('/', 303); }
+  if (await comeBack(url.searchParams.get('at') ?? '', url.searchParams.get('key') ?? '')) return errorResponse(200, { request, title: 'Adres jest odblokowany', text: 'Możesz wrócić do panelu. Ten adres nie zostanie już zablokowany.', home: '/admin' });
+  return errorResponse(403, { request, title: 'Ten link już nie działa', text: 'Wejdź na stronę jeszcze raz i poproś o nowy.' });
+}
 /** A short answer for programs, because a designed page would cost more than the one they asked for. */
 const turnedAway = (why: 'rules' | 'limit'): Response => (why === 'rules'
   ? new Response('The owner of this site does not allow this program. See /robots.txt.\n', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })

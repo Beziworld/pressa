@@ -5,7 +5,7 @@ import './sure';
 import { askAbout, startTogether, type Answers, type SaveResult } from './together';
 import type { Writing } from './blocks/app';
 import { t } from './t';
-import { sendFile } from './upload';
+import { sendFile, watchForms } from './upload';
 const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T | null => root.querySelector<T>(selector);
 const $$ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T[] => [...root.querySelectorAll<T>(selector)];
 
@@ -629,3 +629,4 @@ uploader?.addEventListener('submit', async (event) => {
   button.disabled = false;
   word.textContent = failed.join(' ');
 });
+watchForms(toast);
