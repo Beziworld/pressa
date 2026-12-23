@@ -65,6 +65,14 @@ export const Remark = Mark.create({
   renderHTML: ({ HTMLAttributes }) => ['span', HTMLAttributes, 0],
 });
 
+/** A name on a few words, which other pages and programs point at, such as the marks of an accessibility statement. */
+export const Named = Mark.create({
+  name: 'named', inclusive: false, clearable: false,
+  addAttributes: () => ({ id: { default: null, parseHTML: (element: HTMLElement) => element.id || null, renderHTML: (attributes) => (attributes.id ? { id: String(attributes.id) } : {}) } }),
+  parseHTML: () => [{ tag: 'span[id]', consuming: false }],
+  renderHTML: ({ HTMLAttributes }) => ['span', HTMLAttributes, 0],
+});
+
 const media = (element: HTMLElement): HTMLImageElement | null => (element instanceof HTMLImageElement ? element : element.querySelector(':scope > img, :scope > a > img'));
 const picture = {
   src: { default: null, parseHTML: (element: HTMLElement) => media(element)?.getAttribute('src') ?? null, renderHTML: () => ({}) },
@@ -124,6 +132,9 @@ export function blockNodes(tools: Tools) {
   });
   const plain = (fallback: any, read: (element: HTMLElement) => any) => ({ default: fallback, parseHTML: read, renderHTML: () => ({}) });
 
+  /** The words of a recording, for people who do not hear it and for search engines. */
+  const spoken = plain('', (element) => [...element.querySelectorAll('.transcript p')].map((item) => item.textContent).join('\n\n'));
+  const transcript = (text: unknown): any[] => { const parts = String(text ?? '').split(/\n{2,}/).map((part) => part.trim()).filter(Boolean); return parts.length ? [['details', { class: 'transcript' }, ['summary', {}, t('Transkrypcja')], ...parts.map((part) => ['p', {}, part])]] : []; };
   return [
     Node.create({
       name: 'image', group: 'block', content: 'inline*', isolating: true, draggable: true,
@@ -150,8 +161,8 @@ export function blockNodes(tools: Tools) {
       },
     }),
     atom('video', {
-      attributes: { src: plain(null, (element) => element.querySelector('video')?.getAttribute('src') ?? null) }, parse: [{ tag: 'figure.block-video' }],
-      html: (attributes, all) => ['figure', mergeAttributes({ class: 'block-video' }, all), ...(attributes.src ? [['video', { src: attributes.src, controls: '', preload: 'metadata' }]] : [])],
+      attributes: { src: plain(null, (element) => element.querySelector('video')?.getAttribute('src') ?? null), captions: plain(null, (element) => element.querySelector('track')?.getAttribute('src') ?? null), transcript: spoken }, parse: [{ tag: 'figure.block-video' }],
+      html: (attributes, all) => ['figure', mergeAttributes({ class: 'block-video' }, all), ...(attributes.src ? [['video', { src: attributes.src, controls: '', preload: 'metadata' }, ...(attributes.captions ? [['track', { kind: 'captions', src: String(attributes.captions), label: t('Napisy'), default: '' }]] : [])]] : []), ...transcript(attributes.transcript)],
       view: (props) => ({ dom: el('figure', { className: 'block-video' }, props.node.attrs.src ? el('video', { src: props.node.attrs.src, preload: 'metadata' }) : chooser(props, 'video', t('Film z biblioteki'), () => one('video/'))) }),
     }),
     atom('file', {
@@ -160,8 +171,8 @@ export function blockNodes(tools: Tools) {
       view: (props) => ({ dom: el('div', { className: 'block-file' }, props.node.attrs.src ? el('a', { textContent: props.node.attrs.alt || t('Pobierz plik') }) : chooser(props, 'file', t('Plik do pobrania'), () => one(''))) }),
     }),
     atom('embed', {
-      attributes: { src: plain(null, (element) => element.querySelector('iframe')?.getAttribute('src') ?? null) }, parse: [{ tag: '.embed' }],
-      html: (attributes, all) => ['figure', mergeAttributes({ class: 'embed' }, all), ...(frameSource(attributes.src) ? [['iframe', { src: frameSource(attributes.src), title: 'Film', loading: 'lazy', allowfullscreen: '' }]] : [])],
+      attributes: { src: plain(null, (element) => element.querySelector('iframe')?.getAttribute('src') ?? null), transcript: spoken }, parse: [{ tag: '.embed' }],
+      html: (attributes, all) => ['figure', mergeAttributes({ class: 'embed' }, all), ...(frameSource(attributes.src) ? [['iframe', { src: frameSource(attributes.src), title: 'Film', loading: 'lazy', allowfullscreen: '' }]] : []), ...transcript(attributes.transcript)],
       view: (props) => {
         // The address may come from the browser of another person, so it is checked before it becomes a frame.
         if (frameSource(props.node.attrs.src)) return { dom: el('figure', { className: 'embed' }, el('iframe', { src: frameSource(props.node.attrs.src), title: t('Podgląd') })) };

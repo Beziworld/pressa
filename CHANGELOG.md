@@ -125,6 +125,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Films and maps wait for a click, so YouTube and Google do not know about your visitors.
 - A new screen, Speed, weighs pages, names what makes them heavy, estimates their emission and lists slow database queries.
 - The site works with 100,000 entries. The map for search engines is divided into parts.
+- Translations know when their original has changed, and ask only for the new sentences. A file for a translation agency (XLIFF), a glossary for automatic translation, domains of their own for languages and pages written from right to left.
+- The editor and a new screen point out what stops people who use a screen reader or a keyboard. Films have subtitles and transcripts, and a draft of an accessibility statement is made from what was found.
+- A whole site leaves for WordPress in one file, with pictures, menus, comments and search settings.
 
 ### Polski
 
@@ -247,6 +250,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Filmy i mapy czekają na kliknięcie, więc YouTube i Google nie wiedzą o Twoich gościach.
 - Nowy ekran Szybkość waży strony, wskazuje, co je obciąża, szacuje emisję i pokazuje wolne zapytania do bazy.
 - Witryna działa przy 100 tysiącach treści. Mapa dla wyszukiwarek dzieli się na części.
+- Tłumaczenia wiedzą, że oryginał się zmienił, i proszą tylko o nowe zdania. Do tego plik dla biura tłumaczeń (XLIFF), słownik pojęć dla automatycznego tłumaczenia, osobne domeny dla języków i strony pisane od prawej do lewej.
+- Edytor i nowy ekran wskazują, co utrudnia czytanie osobom z czytnikiem ekranu lub samą klawiaturą. Filmy mają napisy i transkrypcje, a szkic deklaracji dostępności powstaje z tego, co wykryliśmy.
+- Całą witrynę zabierzesz do WordPressa w jednym pliku: z obrazami, menu, komentarzami i ustawieniami wyszukiwarek.
 
 ### Deutsch
 
@@ -369,6 +375,9 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Filme und Karten warten auf einen Klick, YouTube und Google erfahren also nichts von Ihren Besuchern.
 - Der neue Bildschirm Geschwindigkeit wiegt Seiten, nennt, was sie schwer macht, schätzt die Emission und zeigt langsame Datenbankabfragen.
 - Die Website arbeitet mit 100.000 Inhalten. Die Karte für Suchmaschinen teilt sich in Teile.
+- Übersetzungen wissen, wann sich ihr Original geändert hat, und fragen nur nach den neuen Sätzen. Dazu kommen eine Datei für Übersetzungsbüros (XLIFF), ein Glossar für die automatische Übersetzung, eigene Domains für Sprachen und Seiten von rechts nach links.
+- Der Editor und ein neuer Bildschirm zeigen, was Menschen mit Screenreader oder Tastatur aufhält. Filme haben Untertitel und Transkripte, und aus dem Gefundenen entsteht ein Entwurf der Erklärung zur Barrierefreiheit.
+- Eine ganze Website zieht mit einer Datei zu WordPress um, mit Bildern, Menüs, Kommentaren und Sucheinstellungen.
 
 ## 0.7.0 (2026-12-22)
 

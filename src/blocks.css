@@ -479,3 +479,7 @@ body:has(> .site-bar.is-top) { display: flex; flex-direction: column; }
 .frame-later .frame-mark { width: 0; height: 0; border-block: 7px solid transparent; border-inline-start: 11px solid currentcolor; }
 .frame-later:not(.is-film) .frame-mark { width: 10px; height: 10px; border: 2px solid currentcolor; border-radius: 50%; }
 .frame-later small { position: relative; padding: 0.2rem 0.6rem; border-radius: 6px; background: rgb(23 26 33 / 0.8); color: #fff; }
+
+.transcript { margin-top: 0.8em; font-size: 0.95em; }
+.transcript summary { cursor: pointer; font-weight: 620; }
+.transcript p { margin: 0.6em 0 0; }

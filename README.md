@@ -187,6 +187,9 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [Languages and translations](docs/languages.md)
 - [SEO](docs/seo.md)
 - [Speed, ready pages and pictures](docs/speed.md)
+- [Accessibility and what is missing](docs/accessibility.md)
+- [Who decides about the project](GOVERNANCE.md) and [the roadmap](ROADMAP.md)
+- [How the code is built](docs/architecture.md)
 - [Releases and branches](docs/releasing.md)
 - [Compatibility](docs/compatibility.md)
 

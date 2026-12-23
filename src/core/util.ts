@@ -20,7 +20,7 @@ export const trimWords = (text: string, words = 40): string => {
 /** Rich text that editors may save. Scripts, event handlers, inline styles and foreign frames are dropped. */
 export const cleanHtml = (html: string): string =>
   sanitizeHtml(html, {
-    allowedTags: [...sanitizeHtml.defaults.allowedTags, 'img', 'figure', 'figcaption', 'iframe', 'video', 'audio', 'source', 'h1', 'h2', 'del', 'ins', 'details', 'summary', 'picture'],
+    allowedTags: [...sanitizeHtml.defaults.allowedTags, 'img', 'figure', 'figcaption', 'iframe', 'video', 'audio', 'source', 'track', 'h1', 'h2', 'del', 'ins', 'details', 'summary', 'picture'],
     allowedAttributes: {
       '*': ['class', 'id', 'title', 'lang', 'dir', 'aria-label', 'data-suggest', 'data-by', 'data-at'],
       div: ['data-block', 'data-attrs'], span: ['data-note'],
@@ -29,7 +29,7 @@ export const cleanHtml = (html: string): string =>
       iframe: ['src', 'title', 'width', 'height', 'allow', 'allowfullscreen', 'loading'],
       video: ['src', 'controls', 'poster', 'width', 'height', 'preload', 'loop', 'muted', 'playsinline'],
       audio: ['src', 'controls', 'preload'], source: ['src', 'type', 'srcset', 'media'],
-      td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan', 'scope'], ol: ['start', 'type'], details: ['open'],
+      track: ['src', 'kind', 'srclang', 'label', 'default'], td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan', 'scope'], ol: ['start', 'type'], details: ['open'],
     },
     allowedIframeHostnames: FRAME_HOSTS,
     allowedSchemes: ['http', 'https', 'mailto', 'tel'],

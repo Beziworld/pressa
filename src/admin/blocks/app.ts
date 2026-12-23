@@ -26,7 +26,7 @@ import { announce, startMentions } from './mention';
 import { signs } from './signs';
 import { startRemarks } from './remarks';
 import type { Notes } from '../notes';
-import { BlockStyles, blockNodes, Remark, TextColor, BLOCKS, type Tools as NodeTools } from './nodes';
+import { BlockStyles, blockNodes, Named, Remark, TextColor, BLOCKS, type Tools as NodeTools } from './nodes';
 import { caret, FIELD, joinHtml, marked, openLive, shareText } from './live';
 import { lookAfter } from './words';
 import { embedSource } from '@/core/embed';
@@ -121,7 +121,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   const Locked = Extension.create({ name: 'lockedLayout', addProseMirrorPlugins: () => [new Plugin({ filterTransaction: (transaction, state) => { if (!transaction.docChanged || transaction.getMeta('y-sync$') || !ready || shapeOf(state.doc) === shapeOf(transaction.doc)) return true; tools.toast(t('Układ tej strony jest zablokowany. Możesz zmieniać teksty i zdjęcia.')); return false; } })] });
   const extensions = (together: boolean): AnyExtension[] => [
       ...($('.ed').classList.contains('is-locked') ? [Locked] : []),
-      Flow, StarterKit.configure({ ...(together ? { undoRedo: false as const } : {}), link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, Remark, ...suggestions(BLOCKS), highlight, ...blockNodes({ ...tools, preview, describe }),
+      Flow, StarterKit.configure({ ...(together ? { undoRedo: false as const } : {}), link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, Named, Remark, ...suggestions(BLOCKS), highlight, ...blockNodes({ ...tools, preview, describe }),
       Placeholder.configure({
         includeChildren: true, showOnlyCurrent: false,
         placeholder: ({ node, hasAnchor }) => (({ heading: t('Nagłówek'), detailsSummary: t('Pytanie'), button: t('Tekst przycisku'), codeBlock: t('Wklej kod') }) as Record<string, string>)[node.type.name]
@@ -617,6 +617,10 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     if (name === 'heading') own.push(choice(t('Poziom'), String(attrs.level), { 1: 'H1', 2: 'H2', 3: 'H3', 4: 'H4' }, (value) => set({ level: Number(value) })));
     if (name === 'image') own.push(choice(t('Wielkość'), attrs.shape, { small: t('Mała'), medium: t('Średnia'), '': t('Pełna') }, (shape) => set({ shape })), choice(t('Tekst obok'), attrs.wrap, { '': t('Nie'), left: t('Obraz z lewej'), right: t('Obraz z prawej') }, (wrap) => set({ wrap, ...(wrap ? { width: null } : {}) })), text(t('Odnośnik obrazu'), attrs.href, (href) => set({ href: href || null }), { placeholder: t('https:// albo /strona/') }));
     if (['image', 'cover', 'mediaText'].includes(name) && attrs.src) own.push(text(t('Opis alternatywny'), attrs.alt, (alt) => set({ alt }), { help: t('Co widać na obrazie. Puste, gdy to ozdobnik.') }));
+    if (name === 'video' && attrs.src) own.push(attrs.captions
+      ? h('div', { className: 'inline' }, h('span', {}, t('Napisy: {name}', { name: String(attrs.captions).split('/').at(-1) ?? '' })), h('button', { type: 'button', onclick: () => set({ captions: null }) }, t('Usuń napisy')))
+      : row(t('Napisy'), h('button', { type: 'button', onclick: async () => { const [item] = await tools.pickMedia('text/vtt'); if (item?.url) set({ captions: item.url }); } }, t('Wybierz plik z napisami')), t('VTT albo SRT z biblioteki. Potrzebują ich osoby niesłyszące i każdy, kto ogląda bez dźwięku.')));
+    if ((name === 'video' || name === 'embed') && attrs.src) own.push(fieldControl({ name: 'transcript', label: t('Transkrypcja'), type: 'textarea', help: t('Wszystko, co słychać w nagraniu. Pokażemy ją pod filmem, zwiniętą.') } as Field, attrs.transcript, (transcript) => set({ transcript })));
     if (name === 'cover') own.push(choice(t('Przyciemnienie obrazu'), attrs.dim, { '': t('Brak'), 30: '30%', 50: '50%', 70: '70%' }, (dim) => set({ dim })), choice(t('Wysokość'), attrs.height, { '': t('Zwykła'), tall: t('Wysoka') }, (height) => set({ height })), ...(attrs.src ? [h('button', { type: 'button', onclick: () => set({ src: null }) }, t('Usuń obraz'))] : []));
     if (name === 'mediaText') own.push(choice(t('Obraz po stronie'), attrs.side, { '': t('Lewej'), right: t('Prawej') }, (value) => set({ side: value })));
     if (name === 'gallery') own.push(choice(t('Kolumny'), attrs.cols, { 2: '2', 3: '3', 4: '4' }, (cols) => set({ cols })), h('ul', { className: 'ed-thumbs' }, ...attrs.images.map((item: any, index: number) => h('li', {}, h('img', { src: item.src, alt: item.alt }), h('input', { type: 'text', value: item.caption ?? '', placeholder: t('Podpis'), 'aria-label': t('Podpis obrazu {value}', { value: index + 1 }), onchange: (event: Event) => { const caption = (event.target as HTMLInputElement).value.trim(); set({ images: attrs.images.map((other: any, at: number) => (at === index ? { ...other, caption } : other)) }); } }), h('button', { type: 'button', className: 'plain', 'aria-label': t('Usuń obraz {value}', { value: index + 1 }), onclick: () => set({ images: attrs.images.filter((_: any, at: number) => at !== index) }) }, t('Usuń'))))));

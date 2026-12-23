@@ -1,4 +1,5 @@
 import { originalsWeight, prepareAll, slimAll, sweepPictures } from '@/core/pictures';
+import { scanAccess } from '@/core/access-report';
 import { sweepPages } from '@/core/page-cache';
 import { clearEdge } from '@/core/edge';
 import { prunePasses } from '@/core/guest';
@@ -113,5 +114,6 @@ handleJob('translate', async ({ data, state, until, report }) => {
   }
   return `${t('Przetłumaczone treści: {count}.', { count: data.ids.length - state.wrong })}${state.wrong ? ` ${t('Nieudane: {count}. Ostatni powód: {reason}', { count: state.wrong, reason: t(state.last) })}` : ''}`;
 });
+handleJob('access', async ({ state, until, report }) => ((await scanAccess(state, until, report)) ? t('Sprawdzone strony: {count}.', { count: state.pages }) : MORE));
 handleJob('edge', async ({ data }) => { const count = await clearEdge(Array.isArray(data.paths) ? data.paths : null); return t('Wysłane prośby: {count}.', { count }); });
 handleJob('update-trial', async ({ data, report }) => { const { error } = await tryUpdate(data.version, report); return error || t('Wynik jest na ekranie Aktualizacje.'); });

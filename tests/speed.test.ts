@@ -1,4 +1,6 @@
 import { existsSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import sharp from 'sharp';
@@ -16,6 +18,7 @@ import { apiFor, stopPlugin } from '../src/core/plugins.ts';
 import { findPost, queryPosts, savePost, saveTerm, terms, type Post } from '../src/core/posts.ts';
 import { findQuiet, nextQuiet, quietHour } from '../src/core/quiet.ts';
 import { marksOf, notingReads } from '../src/core/reads.ts';
+import { askSelf } from '../src/core/self.ts';
 import { isResting, noteVisit } from '../src/core/rest.ts';
 import { addTask, removeTasks, runDue } from '../src/core/schedule.ts';
 import { PART, sitemap, sitemapPart } from '../src/core/sitemap.ts';
@@ -344,4 +347,17 @@ describe('large sites', () => {
     expect(second).toContain(`/n-${PART + 7}/`);
     expect(await sitemapPart(3)).toBeNull();
   });
+});
+it('asks itself also where the hosting gives a socket and a secret instead of a port', async () => {
+  const place = process.platform === 'win32' ? `\\\\.\\pipe\\pressa-test-${process.pid}` : path.join(tmpdir(), `pressa-test-${process.pid}.sock`);
+  const seen: Record<string, unknown>[] = [];
+  const server = createServer((request, response) => { seen.push({ url: request.url, host: request.headers.host, secret: request.headers['x-pressa-secret'] }); response.writeHead(200, { 'X-One': '1' }).end('page'); });
+  await new Promise<void>((resolve) => { server.listen(place, resolve); });
+  vi.stubEnv('PRESSA_LISTEN', place);
+  vi.stubEnv('PRESSA_SECRET', 'quiet');
+  try {
+    const answer = await askSelf('/a/?b=1', { host: 'a.example' });
+    expect([answer.status, answer.body.toString(), answer.headers.get('x-one')]).toEqual([200, 'page', '1']);
+    expect(seen).toEqual([{ url: '/a/?b=1', host: 'a.example', secret: 'quiet' }]);
+  } finally { vi.unstubAllEnvs(); await new Promise((resolve) => { server.close(resolve); }); }
 });
