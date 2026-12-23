@@ -436,7 +436,7 @@ export interface Block {
     name: string;
     label: string;
     icon?: string;
-    category?: 'text' | 'media' | 'layout' | 'dynamic';
+    category?: 'text' | 'media' | 'layout' | 'dynamic' | 'site';
     description?: string;
     keywords?: string;
     fields: Field[];

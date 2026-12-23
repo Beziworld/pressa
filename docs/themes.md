@@ -51,6 +51,26 @@ A field named `accent` is the main colour, `dark` is the background of dark sect
 
 When the owner changes the theme, fields with the same name and type go along: the logo, texts, links and profiles always, colours and typefaces when asked.
 
+### Parts made in the editor
+
+On the screen "Parts of the site" the owner lays out the header, footer, lists, the page of a post, cards, the 404 page, the text at the sign-in, the maintenance page, windows and bars. Each part says on which pages it works; the most exact rule wins. A draft changes nothing.
+
+A theme supports them in two places. Its layout asks for a header and a footer, and shows its own when there is none:
+
+```astro
+---
+import { partFor, placeHtml } from '@/theme';
+const made = await placeHtml('header', context, options);
+---
+{made ? <header class="site-head"><Pieces html={made} context={context} options={options} /></header> : <header>…</header>}
+```
+
+The template `part` prints a list, a post or the 404 page; it gets the HTML as `made`. Without this template those places stay with the theme. Some blocks leave a mark for a component of the theme, such as the text of the post, comments or page numbers. `pieces(html)` splits the text at those marks; `themes/one/parts/Pieces.astro` is a complete example. A child theme has all of it from its parent.
+
+A link to `#okno-12` opens the window whose number is 12. The number stands at the end of the address of the part in the panel.
+
+A menu item with "Wide panel with columns" gets the class `has-panel` on its `li`; pictures and notes stand inside of links.
+
 ## Child themes
 
 A child names its `parent` and contains only what differs:
