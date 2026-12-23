@@ -53,7 +53,6 @@ export async function pollHtml(question: string, answers: string[], address: str
   return `<div role="group" aria-label="${escapeHtml(question)}"><p class="poll-question">${escapeHtml(question)}</p><ul class="poll-results">${answers.map((answer) => { const share = total ? Math.round(((counts.get(answer) ?? 0) / total) * 100) : 0; return `<li style="--share:${share}%"><span>${escapeHtml(answer)}</span> <b>${share}%</b></li>`; }).join('')}</ul><p class="muted">${say('Głosów: {count}', { count: total })}</p></div>`;
 }
 
-const MOST_LINES = 'Każda pozycja w osobnym wierszu.';
 export const moreBlocks = (): Block[] => [
   {
     name: 'toc', label: 'Spis treści', icon: 'tree', category: 'text', description: 'Odnośniki do nagłówków tej treści.', keywords: 'nawigacja nagłówki',
@@ -73,7 +72,7 @@ export const moreBlocks = (): Block[] => [
   },
   {
     name: 'counters', label: 'Liczniki', icon: 'timer', category: 'text', description: 'Duże liczby z podpisami.', keywords: 'statystyki liczby osiągnięcia',
-    fields: [{ name: 'items', label: 'Liczby', type: 'textarea', default: '250 | zadowolonych klientów\n12 lat | na rynku', help: `${MOST_LINES} Liczba | podpis.` }],
+    fields: [{ name: 'items', label: 'Liczby', type: 'textarea', get default() { return `250 | ${t('zadowolonych klientów')}\n12 | ${t('lat na rynku')}`; }, help: 'Każda w osobnym wierszu: liczba | podpis.' }],
     render: ({ items }) => `<dl class="block-counters" data-use="counters">${lines(items).slice(0, 8).map((line) => { const [value, text = ''] = parts(line); return `<div><dt>${escapeHtml(text)}</dt><dd>${escapeHtml(value)}</dd></div>`; }).join('')}</dl>`,
   },
   {
@@ -95,7 +94,7 @@ export const moreBlocks = (): Block[] => [
     fields: [
       { name: 'name', label: 'Nazwa', type: 'text', required: true }, { name: 'about', label: 'Opis', type: 'textarea' }, { name: 'image', label: 'Adres zdjęcia', type: 'text', pick: 'image/' },
       { name: 'servings', label: 'Porcje', type: 'text', placeholder: '4' }, { name: 'prep', label: 'Przygotowanie (min)', type: 'number', min: 0 }, { name: 'cook', label: 'Gotowanie (min)', type: 'number', min: 0 }, { name: 'calories', label: 'Kalorie w porcji', type: 'number', min: 0 },
-      { name: 'ingredients', label: 'Składniki', type: 'textarea', help: MOST_LINES }, { name: 'steps', label: 'Kroki', type: 'textarea', help: MOST_LINES },
+      { name: 'ingredients', label: 'Składniki', type: 'textarea', help: 'Każda pozycja w osobnym wierszu.' }, { name: 'steps', label: 'Kroki', type: 'textarea', help: 'Każda pozycja w osobnym wierszu.' },
     ],
     render: async ({ name, about, image, servings, prep, cook, calories, ingredients, steps }, post) => {
       const [needed, todo] = [lines(ingredients), lines(steps)];
@@ -108,7 +107,7 @@ export const moreBlocks = (): Block[] => [
   {
     name: 'job', label: 'Oferta pracy', icon: 'job', category: 'text', description: 'Ogłoszenie z danymi, które czyta Google dla szukających pracy.', keywords: 'rekrutacja etat zatrudnienie',
     fields: [
-      { name: 'title', label: 'Stanowisko', type: 'text', required: true }, { name: 'text', label: 'Opis', type: 'textarea', help: 'Pusty wiersz zaczyna nowy akapit.' }, { name: 'duties', label: 'Zadania', type: 'textarea', help: MOST_LINES }, { name: 'needs', label: 'Wymagania', type: 'textarea', help: MOST_LINES }, { name: 'offer', label: 'Co dajemy', type: 'textarea', help: MOST_LINES },
+      { name: 'title', label: 'Stanowisko', type: 'text', required: true }, { name: 'text', label: 'Opis', type: 'textarea', help: 'Pusty wiersz zaczyna nowy akapit.' }, { name: 'duties', label: 'Zadania', type: 'textarea', help: 'Każda pozycja w osobnym wierszu.' }, { name: 'needs', label: 'Wymagania', type: 'textarea', help: 'Każda pozycja w osobnym wierszu.' }, { name: 'offer', label: 'Co dajemy', type: 'textarea', help: 'Każda pozycja w osobnym wierszu.' },
       { name: 'kind', label: 'Wymiar', type: 'select', required: true, default: 'FULL_TIME', options: { FULL_TIME: 'Cały etat', PART_TIME: 'Część etatu', CONTRACTOR: 'Zlecenie lub B2B', TEMPORARY: 'Na czas określony', INTERN: 'Staż' } },
       { name: 'low', label: 'Wynagrodzenie od', type: 'text' }, { name: 'high', label: 'Wynagrodzenie do', type: 'text' }, { name: 'currency', label: 'Waluta', type: 'text', default: 'PLN' }, { name: 'per', label: 'Za', type: 'select', required: true, default: 'MONTH', options: { HOUR: 'godzinę', MONTH: 'miesiąc', YEAR: 'rok' } },
       { name: 'company', label: 'Firma', type: 'text', help: 'Puste: nazwa witryny.' }, { name: 'street', label: 'Ulica', type: 'text' }, { name: 'city', label: 'Miejscowość', type: 'text' }, { name: 'postcode', label: 'Kod pocztowy', type: 'text' }, { name: 'country', label: 'Kraj (kod)', type: 'text', default: 'PL' }, { name: 'remote', label: 'Praca zdalna', type: 'toggle' },
@@ -135,7 +134,7 @@ export const moreBlocks = (): Block[] => [
     name: 'review', label: 'Recenzja', icon: 'star', category: 'text', description: 'Ocena z plusami, minusami i danymi dla wyszukiwarek.', keywords: 'ocena gwiazdki test',
     fields: [
       { name: 'item', label: 'Co oceniasz', type: 'text', required: true }, { name: 'kind', label: 'Rodzaj', type: 'select', required: true, default: 'Product', options: { Product: 'Produkt', Book: 'Książka', Movie: 'Film', Restaurant: 'Restauracja', SoftwareApplication: 'Program', LocalBusiness: 'Firma', Course: 'Kurs' } },
-      { name: 'rating', label: 'Ocena od 1 do 5', type: 'number', default: 4, min: 1, max: 5, step: 0.5 }, { name: 'summary', label: 'Podsumowanie', type: 'textarea' }, { name: 'pros', label: 'Plusy', type: 'textarea', help: MOST_LINES }, { name: 'cons', label: 'Minusy', type: 'textarea', help: MOST_LINES }, { name: 'author', label: 'Autor recenzji', type: 'text', help: 'Puste: autor wpisu.' },
+      { name: 'rating', label: 'Ocena od 1 do 5', type: 'number', default: 4, min: 1, max: 5, step: 0.5 }, { name: 'summary', label: 'Podsumowanie', type: 'textarea' }, { name: 'pros', label: 'Plusy', type: 'textarea', help: 'Każda pozycja w osobnym wierszu.' }, { name: 'cons', label: 'Minusy', type: 'textarea', help: 'Każda pozycja w osobnym wierszu.' }, { name: 'author', label: 'Autor recenzji', type: 'text', help: 'Puste: autor wpisu.' },
     ],
     render: async ({ item, kind, rating, summary, pros, cons, author }, post) => {
       if (!item) return hint('Podaj, co oceniasz, w ustawieniach bloku.');
@@ -149,7 +148,7 @@ export const moreBlocks = (): Block[] => [
   },
   {
     name: 'poll', label: 'Ankieta', icon: 'poll', category: 'dynamic', description: 'Jedno pytanie, a po głosie wyniki.', keywords: 'głosowanie sonda',
-    fields: [{ name: 'question', label: 'Pytanie', type: 'text', required: true }, { name: 'answers', label: 'Odpowiedzi', type: 'textarea', help: `${MOST_LINES} Zmiana pytania albo odpowiedzi zaczyna liczenie od nowa.` }],
+    fields: [{ name: 'question', label: 'Pytanie', type: 'text', required: true }, { name: 'answers', label: 'Odpowiedzi', type: 'textarea', help: 'Każda w osobnym wierszu. Zmiana pytania albo odpowiedzi zaczyna liczenie od nowa.' }],
     render: async ({ question, answers }) => {
       const list = pollAnswers(answers);
       if (!question || list.length < 2) return hint('Wpisz pytanie i co najmniej dwie odpowiedzi w ustawieniach bloku.');
@@ -161,7 +160,7 @@ export const moreBlocks = (): Block[] => [
   },
   {
     name: 'quiz', label: 'Quiz', icon: 'question', category: 'dynamic', description: 'Pytania z odpowiedziami i wynikiem.', keywords: 'test wiedzy pytania',
-    fields: [{ name: 'questions', label: 'Pytania', type: 'textarea', default: 'Ile nóg ma pająk?\n- 6\n* 8\n> Pająki mają cztery pary nóg.', help: 'Pytanie w osobnym wierszu, pod nim odpowiedzi od myślnika, a dobra od gwiazdki. Wyjaśnienie zacznij od >.' }],
+    fields: [{ name: 'questions', label: 'Pytania', type: 'textarea', get default() { return `${t('Ile nóg ma pająk?')}\n- 6\n* 8\n> ${t('Pająki mają cztery pary nóg.')}`; }, help: 'Pytanie w osobnym wierszu, pod nim odpowiedzi od myślnika, a dobra od gwiazdki. Wyjaśnienie zacznij od >.' }],
     render: ({ questions }) => {
       const list = questionsOf(questions).slice(0, 50);
       if (!list.length) return hint('Wpisz pytania w ustawieniach bloku.');

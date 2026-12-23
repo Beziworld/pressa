@@ -182,7 +182,8 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
     if (fresh) await writeFacts(result, own_, fields, !!input.meta);
     return result;
   });
-  if (input.meta) await mirrorLinks(saved.id, fields, old, own_);
+  // The entry is stored by now, so a trouble with the other side is noted and does not look like a failed save.
+  if (input.meta) await mirrorLinks(saved.id, fields, old, own_).catch((error) => console.error('[relations]', error));
   await doAction('post.saved', saved, previous, address);
   if (saved.status === 'publish' && previous?.status !== 'publish') await doAction('post.published', saved);
   return saved;

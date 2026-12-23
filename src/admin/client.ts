@@ -177,7 +177,7 @@ document.addEventListener('click', (event) => {
   // Pictures in the text that say nothing to people who do not see them; one that only decorates may stay so.
   // Previews of blocks filled in by the site are left out, because the author cannot describe their pictures here.
   if (button.matches('[name=_action][value=publish]:not([hidden])')) {
-    const silent = $$('.ProseMirror img').filter((image) => !image.getAttribute('alt')?.trim() && !image.closest('.block-dynamic > [inert]')).length;
+    const silent = $$('.ProseMirror img:not(.ProseMirror-separator)').filter((image) => !image.getAttribute('alt')?.trim() && !image.closest('.block-dynamic > [inert]')).length;
     if (silent && !window.confirm(t('Obrazy bez opisu: {count}. Osoby niewidome nie dowiedzą się, co na nich jest. Opublikować mimo to?', { count: silent }))) return event.preventDefault();
   }
   if (button.dataset.confirmText && !window.confirm(button.dataset.confirmText)) return event.preventDefault();
