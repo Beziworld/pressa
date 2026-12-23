@@ -1,4 +1,5 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mergeHtml } from '../src/box/merge-html.ts';
@@ -17,7 +18,7 @@ import { savePost } from '../src/core/posts.ts';
 import { doShortcodes } from '../src/core/shortcodes.ts';
 import { account, freshSite } from './setup.ts';
 
-const WORK = path.join('.claude', 'package-tests');
+const WORK = path.join(tmpdir(), `pressa-packages-${process.pid}`);
 const keys = makeKeys();
 const other = makeKeys();
 /** Packs a plugin written in the test. */

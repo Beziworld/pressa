@@ -9,7 +9,7 @@ import { safeHtml } from '../box/safe-html.ts';
 import { dataDir, get, now, run, upsert } from './db.ts';
 import { withDefaults } from './fields.ts';
 import { ACTIONS, FILTERS } from './package-hooks.ts';
-import { language, t } from './i18n.ts';
+import { alsoFrom, language, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
 import { dropTables, syncTables, tableApi } from './own-tables.ts';
@@ -122,6 +122,8 @@ function textsOf(slug: string, code: string): Record<string, string> {
 }
 /** All texts of packaged plugins, for labels that the panel and the site print themselves. */
 export const packageText = (text: string, code: string): string | undefined => { for (const slug of Object.keys(installed())) { const found = textsOf(slug, code)[text]; if (found) return found; } return undefined; };
+
+alsoFrom((text, code) => packageText(text, code));
 
 /** A plugin that keeps falling goes back to its previous version when it was updated a moment ago, and otherwise rests. */
 async function rest(slug: string): Promise<void> {

@@ -1,5 +1,5 @@
 import { t } from './i18n.ts';
-import { option } from './options.ts';
+import { option, setOption } from './options.ts';
 import { installed } from './packages.ts';
 import { fits, newer } from '../box/package.ts';
 import { isAuthentic, VERSION } from './updates.ts';
@@ -32,6 +32,23 @@ export async function takePackage(entry: CatalogEntry): Promise<Buffer> {
   const data = await load(new URL(entry.url, catalogUrl()).href, 6 * 1048576).catch((error) => { throw new Error(t('Nie udało się pobrać wtyczki.'), { cause: error }); });
   if (createHash('sha256').update(data).digest('hex') !== entry.hash) throw new Error('Pobrany plik różni się od tego z katalogu. Nic nie zmieniono.');
   return data;
+}
+/** Brings translations made by the community. They come from the same address as the catalogue and hold plain texts only. */
+export async function bringTranslations(): Promise<number> {
+  const list = installed();
+  const { plugins } = await readCatalog(true);
+  let count = 0;
+  const next = structuredClone(list);
+  for (const entry of plugins) for (const code of list[entry.slug] ? entry.languages ?? [] : []) {
+    if (!/^[a-z]{2}$/.test(code)) continue;
+    const texts = await load(new URL(`translations/${entry.slug}/${code}.json`, catalogUrl()).href, 1048576).then((data) => JSON.parse(data.toString()) as Record<string, unknown>).catch(() => null);
+    const good = Object.entries(texts ?? {}).filter((pair): pair is [string, string] => typeof pair[1] === 'string' && !!pair[1] && !/[<>]/.test(pair[1]));
+    if (!good.length) continue;
+    next[entry.slug].translations = { ...next[entry.slug].translations, [code]: Object.fromEntries(good) };
+    count += good.length;
+  }
+  if (JSON.stringify(next) !== JSON.stringify(list)) await setOption('packages', next);
+  return count;
 }
 /** Newer versions of packaged plugins that work with this Pressa and carry the key known here. */
 export async function packageUpdates(): Promise<CatalogEntry[]> { const list = installed(); if (!Object.keys(list).length) return []; const { plugins } = await readCatalog(); return plugins.filter((entry) => list[entry.slug] && newer(entry.version, list[entry.slug].manifest.version) && fits(VERSION, entry.pressa)); }

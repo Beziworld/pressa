@@ -53,7 +53,10 @@ export async function saveStrings(code: string, changes: Catalogue): Promise<voi
 }
 
 const fill = (text: string, values?: Record<string, string | number>): string => (values ? text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in values ? String(values[name]) : whole)) : text);
-const find = (text: string, code: string): string => ownStrings(code)[text] ?? catalogue(code)[text] ?? text;
+const more = globalThis as unknown as { __pressaMoreTexts?: (text: string, code: string) => string | undefined };
+/** Another source of texts, asked last: files of plugins installed in the panel. */
+export const alsoFrom = (source: (text: string, code: string) => string | undefined): void => { more.__pressaMoreTexts = source; };
+const find = (text: string, code: string): string => ownStrings(code)[text] ?? catalogue(code)[text] ?? (code === SOURCE ? undefined : more.__pressaMoreTexts?.(text, code)) ?? text;
 /** Translates a text of the interface. The text itself is the key: `t('Strona {page} z {pages}', { page, pages })`. */
 export const t = (text: string, values?: Record<string, string | number>, code = language()): string => fill(find(text, code), values);
 /** A map of fixed names whose values come translated into the language of the moment. */

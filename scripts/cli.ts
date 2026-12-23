@@ -354,6 +354,32 @@ export default {
       console.log(`Wtyczka jest w katalogu ${dir}. Włączysz ją w panelu, na ekranie Wtyczki.`);
     },
   },
+  'plugin:new': {
+    usage: 'plugin:new <katalog>', about: 'Zaczyna repozytorium wtyczki do instalowania z panelu: kod, test, wydawanie i klucz autora.',
+    run: async ([folder]) => { if (!folder) throw new Problem('Podaj katalog.'); const { newPlugin } = await import('../src/box/kit.ts'); const { slug, key } = newPlugin(folder); console.log(`Wtyczka ${slug} jest gotowa do pracy. Klucz: ${key}. Zachowaj kopię pliku .pressa-key.`); },
+  },
+  'plugin:pack': {
+    usage: 'plugin:pack <katalog> [plik.pressa]', about: 'Buduje i podpisuje paczkę wtyczki, którą zainstalujesz z panelu.',
+    run: async ([folder, out]) => { if (!folder) throw new Problem('Podaj katalog.'); const { packPlugin } = await import('../src/box/kit.ts'); const { file, key } = await packPlugin(folder, out); console.log(`${file}\nKlucz: ${key}`); },
+  },
+  'plugin:check': {
+    usage: 'plugin:check <katalog|plik.pressa>', about: 'Uruchamia wtyczkę w zamkniętym procesie i ocenia bezpieczeństwo, szybkość i dostępność.',
+    run: async ([target]) => { if (!target) throw new Problem('Podaj katalog albo plik.'); const { checkPlugin } = await import('../src/box/kit.ts'); const { text, good } = await checkPlugin(target); console.log(text); if (!good) process.exitCode = 1; },
+  },
+  'plugin:strings': {
+    usage: 'plugin:strings <katalog> [en de]', about: 'Zbiera teksty wtyczki do tłumaczenia w plikach lang/xx.json.',
+    run: async ([folder, ...languages]) => { if (!folder) throw new Problem('Podaj katalog.'); const { collectStrings } = await import('../src/box/kit.ts'); console.log((await collectStrings(folder, languages)).join('\n')); },
+  },
+  'plugin:install': {
+    usage: 'plugin:install <plik.pressa> [--yes]', about: 'Instaluje albo aktualizuje wtyczkę z pliku. Najpierw pokazuje, czego chce; z --yes zgadza się na to.',
+    run: async ([file], flags) => {
+      if (!file || !existsSync(file)) throw new Problem('Podaj plik wtyczki.');
+      const body = JSON.stringify({ archive: readFileSync(file).toString('base64'), yes: !!flags.yes });
+      const answer = await callServer('config?mode=plugin', `config:plugin:${body}`, flags, body);
+      console.log(answer.text);
+      if (!answer.done) process.exitCode = 1;
+    },
+  },
   strings: {
     usage: 'strings', about: 'Zbiera teksty interfejsu z kodu do tłumaczenia i pokazuje, ile brakuje w katalogach języków.',
     run: async () => { await import('./strings.ts'); },

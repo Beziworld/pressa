@@ -1,4 +1,5 @@
 ---
+import { leftBehind } from '@/core/packages';
 import { language, t } from '@/core/i18n';
 import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
@@ -90,6 +91,7 @@ const early = VERSION.startsWith('0.');
     {fix && !direct && isPackage() && <p>{t('Na Windows zatrzymaj proces node.exe, a potem rozpakuj nową paczkę na obecne pliki. Ustawienia i treści zostaną. Wcześniej zrób kopię w Narzędziach.')}</p>}
     {fix && !isPackage() && <><p>{t('Ta instalacja pochodzi z repozytorium. Zaktualizuj ją w terminalu:')}</p><pre class="notes">{commands(fix.version)}</pre></>}
   </section>
+  {offer && leftBehind(offer.version).length > 0 && <p class="notice warning"><span><b>{t('Te wtyczki nie zapowiadają zgodności z wersją {version}:', { version: offer.version })}</b> {leftBehind(offer.version).join(', ')}. {t('Zaktualizuj je najpierw albo sprawdź witrynę na kopii.')}</span></p>}
   {offer && <section class="panel" id="trial"><h2>{t('Sprawdź na kopii')}</h2>
     <p class="muted">{t('Uruchomimy wersję {version} na kopii witryny, otworzymy najważniejsze strony i pokażemy, co się zmieniło. Odwiedzający nic nie zauważą. Trwa to kilka minut i wymaga wolnej pamięci na drugą Pressę.', { version: offer.version })}</p>
     <Fragment set:html={jobList(trialJobs.filter((job) => job.status !== 'done'))} />

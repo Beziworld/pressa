@@ -68,7 +68,7 @@ const api = {
   files: { read: async (name) => { const data = await ask('files.read', name); return data === null ? null : Buffer.from(data, 'base64'); }, write: (name, data) => ask('files.write', name, Buffer.from(data).toString('base64')), list: () => ask('files.list'), remove: (name) => ask('files.remove', name) },
   users: () => ask('users'),
   sendMail: (message) => ask('mail', plain(message)),
-  t: (text, values = {}) => String(texts[text] ?? text).replace(/\{(\w+)\}/g, (whole, name) => (name in values ? String(values[name]) : whole)),
+  t: (text, values = {}) => String(texts[text] || text).replace(/\{(\w+)\}/g, (whole, name) => (name in values ? String(values[name]) : whole)),
   escape: (text) => String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
 };
 let texts = {};
