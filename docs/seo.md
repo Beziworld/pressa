@@ -9,7 +9,7 @@ The **SEO** panel below an entry shows how it will look in Google on a phone and
 - **Search engines**: whether the focus phrase is in the title, the description, the address, the first paragraph, subheadings and image descriptions, how often it appears and whether it is spread through the text, the length of everything, links, and other entries that aim at the same phrase. Forms of words count: *pielęgnacja róż* is found in *pielęgnacji róży*. A phrase in quotes must occur exactly. Add synonyms, and up to five related phrases that are rated on their own.
 - **Readability**: long sentences and paragraphs, distances between subheadings, joining words, the passive voice, sentences that start the same way, and the years of school a text asks for. Joining words and the passive voice are known in Polish, English, German, Ukrainian, Czech, French, Spanish and Italian; the rest works in every language.
 
-**Find entries** proposes what to link to, with key content first. **Propose a title and description** asks the service chosen in **Settings → AI translation**, within the same monthly limit.
+**Find entries** proposes what to link to, with key content first. **Suggest a title and description** asks the service chosen in **Settings → AI translation**, within the same monthly limit.
 
 Under **Advanced** there is key content, the primary category (used in breadcrumbs and addresses), the type of structured data, a canonical address, `noindex` and `nofollow`.
 
@@ -45,7 +45,7 @@ The server asks every address once a month, one at a time. It is called broken a
 
 ## A company and its places
 
-Add places in **Settings → Company and places**: address, phone, hours, days with other hours, a point on the map. The blocks **Oddziały** and **Godziny otwarcia** show them, with a line that says whether the place is open now. Each place is described to search engines on its own page, and all of them on the front page.
+Add places in **Settings → Company and branches**: address, phone, hours, days with other hours, a point on the map. The blocks **Oddziały** and **Godziny otwarcia** show them, with a line that says whether the place is open now. Each place is described to search engines on its own page, and all of them on the front page.
 
 ## Structured data
 

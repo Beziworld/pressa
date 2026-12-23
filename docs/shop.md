@@ -10,9 +10,9 @@ The shop works on its own. Everything below is optional and needs an account wit
 | PayU | POS ID, second key, client ID and secret | |
 | Stripe | secret key, secret of the webhook | the webhook goes to `/pressa/shop/notify?by=stripe` |
 
-**Instalments and paying later** come from PayU and Przelewy24. Turn them on there first, then switch on "Show instalments and paying later" in the settings of the shop. A way of paying is shown only for amounts it takes. Klarna in Stripe appears on the page of Stripe.
+**Instalments and deferred payment** come from PayU and Przelewy24. Turn them on there first, then switch on "Show instalments and paying later" in the settings of the shop. A way of paying is shown only for amounts it takes. Klarna in Stripe appears on the page of Stripe.
 
-**Repeated deliveries** are turned on for each product. With Stripe the next payments are taken with the card of the first one. With other ways of paying the customer gets a message with a link to pay. Two unpaid deliveries in a row pause the subscription.
+**Recurring deliveries** are turned on for each product. With Stripe the next payments are taken with the card of the first one. With other ways of paying the customer gets a message with a link to pay. Two unpaid deliveries in a row pause the subscription.
 
 **Payouts** of Stripe and Przelewy24 are compared with orders every morning. Przelewy24 opens its reports through the API after you ask your account manager. PayU has no such reports for shops, so load a statement in CSV on the Payouts screen.
 

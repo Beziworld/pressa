@@ -23,4 +23,4 @@ The screen **BIP** lists what is missing. It cannot tell whether the content is 
 
 ## Contrast and text size
 
-**Customize → Dark mode → Buttons for high contrast and text size** adds two buttons to the header. The first gives white and yellow text on black, with a contrast of at least 7:1. The second makes the whole page larger in two steps. The choice stays in the browser of the reader. The buttons do not replace an accessible site: see [accessibility](accessibility.md).
+**Customise → Dark mode → Buttons for high contrast and text size** adds two buttons to the header. The first gives white and yellow text on black, with a contrast of at least 7:1. The second makes the whole page larger in two steps. The choice stays in the browser of the reader. The buttons do not replace an accessible site: see [accessibility](accessibility.md).

@@ -1,18 +1,18 @@
 # Plugins and your own content
 
-[Plugins](/admin/plugins) add functions. Before you switch one on, you see what it needs, such as sending mail. Switching it off deletes nothing: data and blocks return when you switch it on again.
+[Plugins](/admin/plugins) add features. Before you turn one on, you see what it needs, such as sending email. Turning a plugin off does not delete anything: its data and blocks come back when you turn it on again.
 
-## What comes in the set
+## Included plugins
 
 **Site and content**
 
 - Forms (`forms`), Custom fields (`fields`), Content duplication (`duplicate-post`), Custom code (`insert-code`)
-- Podcasts and films (`podcast`), Documents to download (`papers`), People (`people`), Work (`works`), Galleries for clients (`proofs`)
+- Podcasts and videos (`podcast`), Documents to download (`papers`), People (`people`), Creative work (`works`), Galleries for clients (`proofs`)
 
 **Contact and promotion**
 
-- Newsletter (`newsletter`), Statistics (`stats`), Consents of visitors (`consent`), Measuring ads (`tracking`)
-- Social networks (`social`), Google profile (`google-place`), News in chats (`messengers`), CRM (`crm`), Webhooks (`webhooks`)
+- Newsletter (`newsletter`), Statistics (`stats`), Visitor consent (`consent`), Ad measurement (`tracking`)
+- Social media (`social`), Google Business Profile (`google-place`), Chat notifications (`messengers`), CRM (`crm`), Webhooks (`webhooks`)
 - Knowledge base and requests (`support`)
 
 **Selling**
@@ -20,20 +20,20 @@
 - Shop (`shop`), Shop: accounting and warehouse (`shop-office`), Shop: Allegro and Amazon (`shop-markets`)
 - Bookings and events (`booking`), Memberships and courses (`members`), Donations (`giving`)
 
-**For one kind of business**
+**For specific types of organisation**
 
-- Restaurant (`restaurant`), Real estate (`estate`), School and nursery (`school`), Public office (`office`), Bulletin of Public Information (`bip`)
-- Parish (`parish`), Sports club (`club`), Jobs (`jobs`), Company directory (`directory`), Editors (`newsroom`)
+- Restaurant (`restaurant`), Real estate (`estate`), School and nursery (`school`), Public office and institution (`office`), Bulletin of Public Information (`bip`)
+- Parish (`parish`), Sports club (`club`), Jobs (`jobs`), Company directory (`directory`), Editorial team (`newsroom`)
 
-**Work and safety**
+**Maintenance and security**
 
 - Backups (`backup`), Sign-in protection (`limit-login`), SMTP email (`smtp`), Sites (`sites`)
-- Import from other systems (`import-wordpress`), Shop move (`import-shop`)
+- Import from other systems (`import-wordpress`), Shop transfer (`import-shop`)
 
-## A plugin from elsewhere
+## Plugins from other sources
 
-Install it from a `.pressa` file or from the catalogue. We check the signature of the author and show the permissions. A plugin that keeps failing is switched off, and you get a message.
+Install a plugin from a `.pressa` file or from the catalogue. We check the author’s signature and show the permissions. A plugin that keeps failing is turned off, and you receive a message.
 
-## Your own kinds of content
+## Your own content types
 
-When posts and pages are not enough, add your own [content type](/admin/types), such as Projects, and [fields](/admin/fields) to it: a price, a date, a gallery. [Data sources](/admin/sources) show data from a spreadsheet or another system on the site.
+If posts and pages are not enough, add your own [content type](/admin/types), such as Projects, and give it [fields](/admin/fields): a price, a date, a gallery. [Data sources](/admin/sources) let you show data from a spreadsheet or another system on the site.
