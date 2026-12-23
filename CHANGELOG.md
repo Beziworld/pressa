@@ -44,19 +44,19 @@ Pressa jest młoda. Przed startem sprzedaży zrób prawdziwe próbne zamówienie
 
 1.0.0 ist die erste stabile Version. Plugins und Themes für diese Version funktionieren in jeder späteren Version 1.x.
 
-- **Gemeinsam schreiben.** Mehrere Personen können gleichzeitig in einem Beitrag arbeiten, mit Anmerkungen, Änderungsvorschlägen und Freigabe vor der Veröffentlichung. Das klappt auch auf gewöhnlichem PHP-Hosting.
-- **Die ganze Website im Editor.** Kopfzeile, Fußzeile, Listen und Vorlagen bauen Sie aus Blöcken. Enthalten sind acht Themes, über hundert fertige Abschnitte und zwanzig komplette Seiten.
-- **Shop.** Varianten, Lager, Rechnungen, Rückgaben, Versand, Geschäftskunden und Onlinezahlung. Allegro, Amazon und Buchhaltungsdienste binden Sie über Plugins an.
-- **41 Plugins im Paket.** Buchungen, Kurse, Newsletter, Statistik ohne Cookies, Spenden, ein Hilfebereich sowie fertige Lösungen für Restaurants, Schulen, Behörden und andere Branchen.
+- **Gemeinsam schreiben.** Mehrere Personen können gleichzeitig an einem Beitrag arbeiten, mit Anmerkungen, Änderungsvorschlägen und Freigabe vor der Veröffentlichung. Das funktioniert auch auf gewöhnlichem PHP-Hosting.
+- **Die ganze Website im Editor.** Kopfzeile, Fußzeile, Listen und Vorlagen bauen Sie aus Blöcken auf. Enthalten sind acht Themes, über hundert fertige Abschnitte und zwanzig komplette Seiten.
+- **Shop.** Varianten, Lager, Rechnungen, Rückgaben, Versand, Geschäftskunden und Online-Zahlungen. Allegro, Amazon und Buchhaltungsprogramme binden Sie über Plugins an.
+- **41 Plugins im Paket.** Buchungen, Kurse, Newsletter, Statistik ohne Cookies, Spenden, ein Hilfezentrum sowie fertige Lösungen für Restaurants, Schulen, Behörden und andere Branchen.
 - **Umzug.** Import aus WordPress, Joomla, Drupal, Ghost, Squarespace und Wix. Seiten aus Elementor, Divi und WPBakery werden zu Blöcken, die Sie bearbeiten können.
-- **Geprüfte Sicherungen.** Stündlich, täglich oder wöchentlich, verschlüsselt außerhalb des Servers, mit wöchentlicher Probe-Wiederherstellung. Auch einzelne Beiträge und Dateien lassen sich zurückholen.
-- **Sicherere Konten.** Passkeys, Firmenanmeldung, Regeln je Rolle und ein versiegeltes Ereignisprotokoll.
-- **Sicherere Updates.** Eine neue Version testen Sie zuerst an einer Kopie. Funktioniert die Website nach einem Update nicht mehr, kehrt die vorherige Version zurück.
+- **Geprüfte Sicherungen.** Stündlich, täglich oder wöchentlich, verschlüsselt außerhalb des Servers, mit wöchentlicher Probewiederherstellung. Auch einzelne Beiträge und Dateien lassen sich wiederherstellen.
+- **Sicherere Konten.** Passkeys, Firmenanmeldung, Regeln je Rolle und ein versiegeltes Aktivitätsprotokoll.
+- **Sicherere Updates.** Eine neue Version testen Sie zuerst auf einer Kopie. Funktioniert die Website nach einem Update nicht mehr, kehrt die vorherige Version zurück.
 - **Ein neues Panel.** Hell und dunkel, bequem auf dem Handy, mit eingebautem Handbuch auf Deutsch, Englisch und Polnisch.
 - **SEO und KI.** Google-Positionen bei jedem Beitrag, Prüfung strukturierter Daten und eigene Regeln für KI-Bots.
 - **Für Entwickler.** Ein Baukasten für Plugins, REST, GraphQL und MCP, Clients für JavaScript und PHP sowie schriftliche Kompatibilitätsregeln.
 
-Pressa ist jung. Machen Sie vor dem Verkaufsstart eine echte Testbestellung mit Zahlung und Erstattung, denn externe Dienste haben wir überwiegend mit Ersatzsystemen getestet. Eine externe Sicherheitsprüfung gab es noch nicht.
+Pressa ist jung. Geben Sie vor dem Verkaufsstart eine echte Testbestellung mit Zahlung und Erstattung auf, denn externe Dienste haben wir überwiegend mit Ersatzsystemen getestet. Eine externe Sicherheitsprüfung gab es noch nicht.
 
 ### All changes in 1.0.0
 
@@ -508,224 +508,224 @@ Pressa ist jung. Machen Sie vor dem Verkaufsstart eine echte Testbestellung mit 
 
 #### Schreiben im Team
 
-- Mehrere Personen können gleichzeitig in einem Eintrag schreiben, mit farbigen Markierungen und Namen. Wörter der anderen erscheinen nach etwa einer Sekunde, auch auf gewöhnlichem PHP-Hosting. Rückgängig betrifft nur eigene Änderungen, und Besucher sehen nichts, bevor jemand speichert.
-- Zwei Personen überschreiben sich nicht mehr. Du siehst, wer den Eintrag noch geöffnet hat, Änderungen an verschiedenen Stellen werden zusammengeführt, und bei derselben Stelle wählst du, was bleibt.
-- Eine Anmerkung kann zu markierten Wörtern gehören. Sie steht neben ihnen, wandert mit, lässt sich an Ort und Stelle beantworten, und Besucher sehen sie nie.
-- Anmerkungen werden zu Aufgaben, nehmen Reaktionen an, begründen Vorschläge und werden direkt aus der Nachricht beantwortet. Was der KI-Assistent schreibt, wartet als Vorschlag.
-- Mit „Vorschlagen“ warten deine Änderungen auf eine Entscheidung: hinzugefügte und entfernte Wörter und Blöcke sind markiert, mit Person und Zeit, und lassen sich einzeln oder alle zusammen annehmen oder ablehnen. Bis dahin behalten Besucher, Feeds und die Suche den alten Text.
-- Ohne Verbindung kannst du weiterschreiben; deine Wörter werden danach mit denen der anderen zusammengeführt.
-- Nicht gespeicherte Arbeit landet alle paar Sekunden auf dem Server, sodass du an einem anderen Computer weitermachen kannst. Nur du siehst sie.
-- Zwei Versionen eines Eintrags lassen sich vergleichen: hinzugefügte und entfernte Wörter, geänderte Einstellungen und die Person hinter jeder Version.
-- Eine Zeitachse mit Ständen aus der Schreibzeit, benannte Versionen, der Autor jedes Wortes und die Rückkehr einer einzelnen Stelle ohne Verlust späterer Arbeit.
-- Freigabe eines einzelnen Inhalts für Personen, die lesen, kommentieren, vorschlagen oder bearbeiten, Zugriffsanfragen und Links mit Passwort, unter denen Gäste Anmerkungen hinterlassen. Der Server prüft jede Änderung nach der Rolle ihres Absenders.
-- Bilder der Personen im Dokument, der Weg zu ihrer Schreibstelle und das Folgen ihrer Ansicht. Gemeinsam sind alle Felder eines Inhalts, nicht nur der Text.
-- Dokumente: ein Ort für Arbeitstexte, die noch nicht auf der Website sind, mit Ordnern, Sternen, Vorlagen und Suche im Inhalt. Der Editor zeigt sie als Blatt mit Gliederung und Anmerkungen am Rand, und ein fertiges Dokument wird zum Beitrag oder zur Seite.
-- Dokumente aus Word und Google kommen mit Bildern, Kommentaren und nachverfolgten Änderungen herein und gehen als Word oder PDF hinaus.
-- Ein Entwurf lässt sich jemandem ohne Konto über einen Link zeigen, der nach 1, 7 oder 30 Tagen endet und jederzeit ausgeschaltet werden kann.
-- Änderungen einer veröffentlichten Seite können zu einer gewählten Zeit übernommen werden. Bis dahin lassen sie sich öffnen, korrigieren oder verwerfen, und mit späteren Änderungen anderer werden sie zusammengeführt.
-- Ein Inhalt kann an einem gewählten Tag von der Website verschwinden und wieder Entwurf werden. Autoren bekommen eine Nachricht, wenn ein geplanter Inhalt erscheint, und Slack oder ein ähnlicher Chat erfährt von jeder Veröffentlichung.
-- Ein Kalender zeigt Geplantes, Veröffentlichtes und Zurückgenommenes. Inhalte lassen sich auf einen anderen Tag ziehen, auf dem Telefon mit einer Schaltfläche.
-- Neue Beiträge und Seiten können mit einer gewählten Vorlage beginnen, und das Team kann eine Liste festlegen, was vor der Veröffentlichung zu prüfen ist. Pflichtpunkte gelten auch für die API.
-- Freigabe vor der Veröffentlichung in mehreren Schritten, auch für Änderungen veröffentlichter Inhalte.
-- Ein Beitrag kann mehrere Autoren haben, und Autoren haben vollständige Profile, die Suchmaschinen verstehen.
-- Aus Word, Google Docs und LibreOffice eingefügter Text behält Überschriften, Listen, Tabellen, Links und Hervorhebungen und verliert den Rest. Bilder kommen in deine Mediathek. Aus dem WordPress-Editor kopierte Blöcke werden hier zu Blöcken.
-- Der Editor zeigt, wie Text ein Bild umfließt, verschiebt Blöcke auf dem Telefon mit dem Finger, bietet Sonderzeichen und Emojis an und verlinkt einen Inhalt, wenn du @ und seinen Titel tippst.
-- Der Editor sucht und ersetzt Wörter (Strg+F), merkt sich entfernte Blöcke eine Woche lang zum Wiedereinfügen und kann alles außer dem Text ausblenden.
-- Ein Block lässt sich als eigene Vorlage speichern. Du fügst sie als Kopie ein oder gemeinsam: Dann ändert eine Änderung der Vorlage jede Stelle, die sie verwendet.
-- Mehr als hundert fertige Abschnitte und zwanzig ganze Seiten im Editor.
-- Blöcke können auf Tablet und Telefon anders aussehen oder dort fehlen, und der Editor zeigt den Text in dieser Breite. Er warnt auch, wenn Text auf seinem Grund schlecht lesbar ist.
-- Neue Blöcke für das tägliche Schreiben: Inhaltsverzeichnis, Fußnoten mit Quellen, Formeln, farbiger Code, Diagramme aus einer Tabelle, sortierbare Tabellen, die auf dem Telefon zu Karten werden, Karte, Reiter, Zeitachse, Zähler, Karussell, Vorher-nachher-Vergleich, Logos, Rezepte, Stellenangebote, Rezensionen, Umfragen, Quiz und Beiträge aus sozialen Medien als einfache Karten. Jeder funktioniert mit der Tastatur und zeigt seinen Inhalt ohne Skripte.
-- Editor: Hinweise zu Rechtschreibung und Stil auf Polnisch, Englisch und Deutsch, Diktieren, Vorlesen und änderbare Tastenkürzel.
+- Mehrere Personen können gleichzeitig an einem Beitrag schreiben, mit farbigen Cursorn und Namen. Was andere schreiben, erscheint nach etwa einer Sekunde, auch auf gewöhnlichem PHP-Hosting. Rückgängig machen betrifft nur eigene Änderungen, und Besucher sehen nichts, bevor jemand speichert.
+- Zwei Personen überschreiben sich nicht mehr gegenseitig. Sie sehen, wer den Beitrag noch geöffnet hat. Änderungen an verschiedenen Stellen werden automatisch zusammengeführt, bei derselben Stelle wählen Sie, was bleibt.
+- Eine Anmerkung kann sich auf markierte Wörter beziehen. Sie steht daneben, wandert mit dem Text mit und lässt sich direkt dort beantworten. Besucher sehen sie nie.
+- Anmerkungen können zu Aufgaben werden, Reaktionen erhalten und Vorschläge begründen. Beantworten lassen sie sich direkt aus der Nachricht. Was der KI-Assistent schreibt, erscheint als Vorschlag.
+- Im Modus „Vorschlagen“ warten Ihre Änderungen auf eine Entscheidung. Hinzugefügte und entfernte Wörter und Blöcke sind mit Person und Zeit markiert und lassen sich einzeln oder alle zusammen annehmen oder ablehnen. Bis dahin zeigen Website, RSS-Feeds und Suche den alten Text.
+- Ohne Verbindung können Sie weiterschreiben. Sobald sie wieder da ist, wird Ihr Text mit dem der anderen zusammengeführt.
+- Nicht gespeicherte Arbeit wird alle paar Sekunden auf dem Server gesichert, sodass Sie an einem anderen Computer weitermachen können. Nur Sie sehen sie.
+- Zwei Versionen eines Beitrags lassen sich vergleichen: hinzugefügte und entfernte Wörter, geänderte Einstellungen und die Person, die die jeweilige Version gespeichert hat.
+- Eine Zeitachse zeigt die Zwischenstände beim Schreiben, benannte Versionen und den Autor jedes Wortes. Eine einzelne Stelle lässt sich wiederherstellen, ohne dass spätere Arbeit verloren geht.
+- Einen einzelnen Inhalt können Sie für Personen freigeben, die ihn lesen, kommentieren, bearbeiten oder Änderungen vorschlagen. Dazu kommen Zugriffsanfragen und Links mit Passwort, über die Gäste Anmerkungen hinterlassen. Der Server prüft jede Änderung anhand der Rolle ihres Absenders.
+- Im Dokument sehen Sie die Profilbilder der anwesenden Personen. Sie können zu der Stelle springen, an der jemand schreibt, und der Ansicht dieser Person folgen. Gemeinsam bearbeitet werden alle Felder eines Inhalts, nicht nur der Text.
+- Dokumente sind ein Ort für Arbeitstexte, die noch nicht auf der Website stehen, mit Ordnern, Sternen, Vorlagen und Volltextsuche. Der Editor zeigt sie als Blatt mit Gliederung und Anmerkungen am Rand. Ein fertiges Dokument wandeln Sie in einen Beitrag oder eine Seite um.
+- Dokumente aus Word und Google Docs werden mit Bildern, Kommentaren und nachverfolgten Änderungen importiert und als Word oder PDF exportiert.
+- Einen Entwurf können Sie Personen ohne Konto über einen Link zeigen. Er läuft nach 1, 7 oder 30 Tagen ab und lässt sich jederzeit deaktivieren.
+- Änderungen an einer veröffentlichten Seite können zu einem gewählten Zeitpunkt übernommen werden. Bis dahin lassen sie sich öffnen, korrigieren oder verwerfen. Mit späteren Änderungen anderer werden sie automatisch zusammengeführt.
+- Ein Inhalt kann an einem gewählten Tag von der Website verschwinden und wieder zum Entwurf werden. Autoren erhalten eine Nachricht, wenn ein geplanter Inhalt erscheint, und Slack oder ein ähnlicher Chat kann jede Veröffentlichung melden.
+- Ein Kalender zeigt, was geplant und veröffentlicht ist und was abläuft. Inhalte ziehen Sie auf einen anderen Tag, auf dem Handy verschieben Sie sie mit einer Schaltfläche.
+- Neue Beiträge und Seiten können mit einer ausgewählten Vorlage beginnen. Das Team kann eine Prüfliste für die Zeit vor der Veröffentlichung festlegen, deren Pflichtpunkte auch für die API gelten.
+- Die Freigabe vor der Veröffentlichung kann aus mehreren Schritten bestehen und gilt auch für Änderungen an veröffentlichten Inhalten.
+- Ein Beitrag kann mehrere Autoren haben. Autoren haben vollständige Profile, die auch Suchmaschinen verstehen.
+- Aus Word, Google Docs und LibreOffice eingefügter Text behält Überschriften, Listen, Tabellen, Links und Hervorhebungen, alles andere wird entfernt. Bilder landen in Ihrer Mediathek. Aus dem WordPress-Editor kopierte Blöcke werden in Pressa ebenfalls zu Blöcken.
+- Der Editor zeigt, wie Text ein Bild umfließt, und bietet Sonderzeichen und Emojis an. Auf dem Handy verschieben Sie Blöcke mit dem Finger. Wenn Sie @ und einen Titel eingeben, fügt der Editor einen Link zu diesem Inhalt ein.
+- Der Editor kann Wörter suchen und ersetzen (Strg+F) und alles außer dem Text ausblenden. Entfernte Blöcke bewahrt er eine Woche lang auf, damit Sie sie wieder einfügen können.
+- Einen Block können Sie als eigene Vorlage speichern und als Kopie oder als gemeinsame Vorlage einfügen. Änderungen an einer gemeinsamen Vorlage wirken sich auf jede Stelle aus, an der sie verwendet wird.
+- Der Editor enthält mehr als hundert fertige Abschnitte und zwanzig ganze Seiten.
+- Blöcke können auf Tablet und Handy anders aussehen oder dort ausgeblendet werden, und der Editor zeigt den Text in dieser Breite. Er warnt auch, wenn sich Text schlecht vom Hintergrund abhebt.
+- Neue Blöcke für das tägliche Schreiben: Inhaltsverzeichnis, Fußnoten mit Quellen, Formeln, farbig hervorgehobener Code, Diagramme aus einer Tabelle, sortierbare Tabellen, die auf dem Handy zu Karten werden, Karte, Reiter, Zeitachse, Zähler, Karussell, Vorher-nachher-Vergleich, Logos, Rezepte, Stellenangebote, Rezensionen, Umfragen, Quiz und Beiträge aus sozialen Medien als einfache Karten. Jeder lässt sich mit der Tastatur bedienen und zeigt seinen Inhalt auch ohne Skripte.
+- Der Editor gibt Hinweise zu Rechtschreibung und Stil auf Polnisch, Englisch und Deutsch. Außerdem gibt es Diktieren, Vorlesen und anpassbare Tastenkürzel.
 
 #### Design
 
-- Aussehen: Farben, Schriften, Größen und Abstände der ganzen Website an einem Ort, getrennt für Computer, Tablet und Telefon, mit berechnetem Kontrast bei jeder Farbe. Dunkelmodus mit eigenen Farben und Logo, eigene Schriften, Farben aus Figma, frühere Versionen des Aussehens, Bewegung nach den Einstellungen der Leser und ein aufgeräumter Druck.
-- Das Aussehen lässt sich auf der Seite selbst ändern und vor dem Speichern per QR-Code auf dem Telefon ansehen.
-- Die ganze Website im Editor: Kopf, Fuß, Listen, Beitragsseite, Karten, 404-Seite, Anmeldung und Wartung entstehen aus Blöcken, auf Wunsch anders für ausgewählte Seiten. Fenster und Leisten öffnen sich höchstens einmal, nie beim Schreiben, und bleiben danach geschlossen.
-- Breite Menüs mit Spalten, Bildern und Zusätzen.
+- Farben, Schriften, Größen und Abstände der ganzen Website stehen an einem Ort, getrennt für Computer, Tablet und Handy. Bei jeder Farbe wird der Kontrast berechnet. Dazu kommen ein Dunkelmodus mit eigenen Farben und eigenem Logo, eigene Schriften, Farben aus Figma und frühere Versionen des Aussehens. Animationen richten sich nach den Einstellungen der Leser, und der Ausdruck ist übersichtlich.
+- Das Aussehen ändern Sie direkt auf der Seite. Vor dem Speichern sehen Sie es per QR-Code auf dem Handy an.
+- Die ganze Website entsteht im Editor: Kopfzeile, Fußzeile, Listen, Beitragsseite, Karten, 404-Seite, Anmeldung und Wartungsseite bauen Sie aus Blöcken auf, auf Wunsch anders für ausgewählte Seiten. Fenster und Leisten öffnen sich höchstens einmal und nie, während jemand schreibt. Nach dem Schließen bleiben sie geschlossen.
+- Breite Menüs mit Spalten, Bildern und Zusatztexten.
 - Acht Themes: One und Studio sowie neue für Laden, Restaurant, Schule, Zeitung, Praxis und Bühne, jedes mit eigener Startseite.
 
 #### Das Panel
 
-- Das Panel hat ein neues Aussehen mit hellem und dunklem Modus. Wähle ihn in der oberen Leiste, auf der Anmeldeseite oder im Profil, oder überlass die Wahl deinem System. Der Browser merkt sie sich.
-- Die Übersicht beginnt mit dem, was auf dich wartet. Danach zeigt sie Geplantes, zuletzt Bearbeitetes und den Zustand der Website: neueste Sicherung, Version, Suchmaschinen und Wartungsmodus.
-- Einstellungen sind nach Zweck gruppiert, und jeder Bereich sagt in einem Satz, wofür er da ist. Plugins sind Karten mit einem Schalter. Das Menü lässt sich auf Symbole verkleinern.
-- Auf dem Handy werden Tabellen zu lesbaren Listen, in denen nichts fehlt, und das Menü kommt von der Seite herein. Schaltflächen sind groß genug für den Finger.
-- In langen Formularen bleibt die Schaltfläche zum Speichern sichtbar, und daneben steht, ob etwas nicht gespeichert ist.
+- Das Panel hat ein neues Aussehen mit hellem und dunklem Modus. Sie wählen ihn in der oberen Leiste, auf der Anmeldeseite oder im Profil oder überlassen die Wahl Ihrem System. Der Browser merkt sich die Einstellung.
+- Das Dashboard beginnt mit dem, was auf Sie wartet. Danach zeigt es geplante und zuletzt bearbeitete Inhalte sowie den Zustand der Website: neueste Sicherung, Version, Sichtbarkeit in Suchmaschinen und Wartungsmodus.
+- Die Einstellungen sind nach Zweck gruppiert, und jeder Bereich erklärt in einem Satz, wofür er da ist. Plugins erscheinen als Karten mit einem Schalter. Das Menü lässt sich auf Symbole verkleinern.
+- Auf dem Handy werden Tabellen zu übersichtlichen Listen, in denen nichts fehlt. Das Menü öffnet sich von der Seite, und die Schaltflächen sind groß genug für die Bedienung mit dem Finger.
+- In langen Formularen bleibt die Schaltfläche zum Speichern sichtbar. Daneben steht, ob es nicht gespeicherte Änderungen gibt.
 - Das Menü des Panels ist nach Zweck gruppiert: Inhalt, Aussehen, Sichtbarkeit, Personen, Erweiterungen und System. Gruppen lassen sich einklappen, und das Panel merkt sich das.
-- Das Seitenmenü der Verwaltung bleibt an seiner Stelle, wenn du die Seite wechselst.
-- Ein Assistent baut eine neue Website aus ein paar Antworten: Seiten, Menü, Theme und Farben. Ein Rundgang zeigt das Panel an Beispielinhalten, die eine Schaltfläche entfernt.
-- Jeder Bildschirm hat eine Hilfe daneben, und Fehlermeldungen sagen, was geschah, warum und was zu klicken ist.
-- Die Suche des Panels (Strg+K) führt Befehle aus, etwa „Seite hinzufügen“ oder „Kommentare ausschalten“, und merkt sich die letzten Bildschirme.
-- Sammeländerungen, Einstellungen, Menüs, Widgets, Kommentare, Kategorien und gelöschte Dateien lassen sich einen Tag lang zurücknehmen.
-- Das Dashboard lässt sich ordnen, und das Panel hat sechs Farbthemen, eines mit hohem Kontrast, größeren Text und engere oder weitere Listen.
-- Das Panel lässt sich wie eine App installieren und schickt Benachrichtigungen auf Telefon oder Computer. Ein Link zeigt es jemandem ohne Konto, der nichts ändern kann und keine Daten von Menschen sieht.
-- Ein Handbuch auf Polnisch, Englisch und Deutsch im Panel. Es funktioniert ohne Internet, beschreibt immer die installierte Version und sagt, was bei einer Störung zu tun ist.
-- Ein Ort für alle Nachrichten an das Team, unter der Glocke. Jede Person wählt, was per E-Mail kommt: sofort, einmal am Tag oder gar nicht.
-- Monatsbericht für Eigentümer der Website: Backups, Updates, Inhalte und Besuche.
-- Eine Website, die ihr Eigentümer nicht kaputt macht: gesperrte Layouts, Felder für ausgewählte Rollen, einfacheres Menü, eigener Name und eigene Farbe des Panels, Anleitungen mit Filmen.
-- Die Inhaltsliste im Panel zeigt gewählte Felder, Filter und gespeicherte Ansichten und wird zur Tafel oder zum Kalender mit Ziehen und Ablegen. Viele Inhalte bekommen auf einmal einen neuen Autor, eine Kategorie oder ein Feld, und das lässt sich einen Tag lang rückgängig machen.
-- Verlauf der Einstellungen: wer was geändert hat, und jede Änderung lässt sich zurücknehmen.
+- Das Seitenmenü des Panels bleibt an seiner Position, wenn Sie die Ansicht wechseln.
+- Ein Assistent stellt aus wenigen Antworten eine neue Website zusammen: Seiten, Menü, Theme und Farben. Ein Rundgang zeigt das Panel anhand von Beispielinhalten, die Sie mit einer Schaltfläche löschen.
+- Zu jeder Ansicht gibt es eine Hilfe, und Fehlermeldungen erklären, was passiert ist, warum und worauf Sie klicken sollten.
+- Die Suche des Panels (Strg+K) führt auch Befehle aus, etwa „Seite hinzufügen“ oder „Kommentare deaktivieren“, und merkt sich die zuletzt geöffneten Ansichten.
+- Massenbearbeitungen, Einstellungen, Menüs, Widgets, Kommentare, Kategorien und gelöschte Dateien lassen sich einen Tag lang rückgängig machen.
+- Das Dashboard ordnen Sie nach Ihren Wünschen an. Für das Panel gibt es sechs Farbschemata, darunter eines mit hohem Kontrast, größeren Text und engere oder weitere Listen.
+- Das Panel lässt sich wie eine App installieren und sendet Benachrichtigungen an Handy oder Computer. Über einen Link zeigen Sie es Personen ohne Konto, die nichts ändern können und keine personenbezogenen Daten sehen.
+- Das Panel enthält ein Handbuch auf Polnisch, Englisch und Deutsch. Es funktioniert ohne Internet, beschreibt immer die installierte Version und erklärt, was bei einer Störung zu tun ist.
+- Alle Nachrichten an das Team stehen an einem Ort, unter der Glocke. Jede Person wählt, was sie per E-Mail erhält: sofort, einmal am Tag oder gar nicht.
+- Ein Monatsbericht informiert die Eigentümer der Website über Sicherungen, Updates, Inhalte und Besuche.
+- Eigentümer können ihre Website nicht versehentlich beschädigen: Es gibt gesperrte Layouts, Felder für ausgewählte Rollen, ein einfacheres Menü, einen eigenen Namen und eine eigene Farbe für das Panel sowie Anleitungen mit Videos.
+- Die Inhaltsliste im Panel zeigt ausgewählte Felder, Filter und gespeicherte Ansichten. Als Board oder Kalender lassen sich Inhalte darin ziehen und ablegen. Autor, Kategorie oder ein Feld ändern Sie für viele Inhalte auf einmal, und das lässt sich einen Tag lang rückgängig machen.
+- Der Verlauf der Einstellungen zeigt, wer was geändert hat. Jede Änderung lässt sich rückgängig machen.
 
 #### Bilder und Dateien
 
-- Bei jeder Datei der Mediathek steht, wo sie verwendet wird. Sie lässt sich unter derselben Adresse ersetzen, sodass die neue sofort überall erscheint, und eine Liste zeigt ungenutzte Dateien. Wer eine vorhandene Datei erneut hinzufügt, wird auf sie hingewiesen.
-- Bilder lassen sich zuschneiden, bekommen einen Punkt, der sichtbar bleibt, sowie Urheber, Lizenz und Quelle. Der Editor erinnert an Bilder ohne Beschreibung, und die KI kann eine vorschlagen.
-- Eine Datei ist für alle, nur für Angemeldete oder nur über einen Link mit Ablaufdatum offen. Große Dateien gehen in Teilen hoch und laufen nach einer Unterbrechung weiter. SVG-Zeichnungen werden angenommen, nachdem alles Aktive entfernt ist, und jede Datei wird mit ihrer Endung verglichen, auf Wunsch auch mit ClamAV.
-- Dateien der Mediathek können in einem S3-kompatiblen Speicher liegen, unter denselben Adressen, und nach einer gewählten Zeit den Platz auf dem Server freigeben.
-- Aus neuen Fotos verschwindet der Aufnahmeort, das Bild selbst bleibt unverändert.
-- Bilder kommen als AVIF oder WebP in einer für jedes Bild gewählten Qualität, zuerst als unscharfer Umriss und auf Wunsch mit Wasserzeichen. Alte Fotos lassen sich verkleinern und zurückholen.
-- Filme und Karten warten auf einen Klick, YouTube und Google erfahren also nichts von Ihren Besuchern.
+- Bei jeder Datei der Mediathek steht, wo sie verwendet wird. Sie lässt sich unter derselben Adresse ersetzen, sodass die neue sofort überall erscheint. Eine eigene Liste zeigt ungenutzte Dateien. Wer eine bereits vorhandene Datei hinzufügt, wird auf sie hingewiesen.
+- Bilder können Sie zuschneiden und mit einem Punkt versehen, der immer sichtbar bleibt, dazu mit Urheber, Lizenz und Quelle. Der Editor erinnert an Bilder ohne Beschreibung, und die KI kann eine vorschlagen.
+- Eine Datei ist für alle, nur für Angemeldete oder nur über einen Link mit Ablaufdatum zugänglich. Große Dateien werden in Teilen hochgeladen und nach einer Unterbrechung fortgesetzt. SVG-Grafiken werden angenommen, nachdem alle aktiven Inhalte entfernt sind. Bei jeder Datei wird geprüft, ob der Inhalt zur Endung passt, auf Wunsch auch mit ClamAV.
+- Dateien der Mediathek können unter denselben Adressen in einem S3-kompatiblen Speicher liegen. Nach einer gewählten Zeit geben sie den Platz auf dem Server frei.
+- Aus neuen Fotos wird der Aufnahmeort entfernt, das Bild selbst bleibt unverändert.
+- Bilder werden als AVIF oder WebP in einer für jedes Bild gewählten Qualität ausgeliefert, zuerst als unscharfer Umriss und auf Wunsch mit Wasserzeichen. Alte Fotos können Sie verkleinern und jederzeit wiederherstellen.
+- Videos und Karten werden erst nach einem Klick geladen. YouTube und Google erfahren also nichts von Ihren Besuchern.
 
 #### Suche, SEO, KI und Sprachen
 
-- Die Suche der Website zeigt die besten Treffer zuerst. Sie erkennt andere Wortformen, verzeiht Tippfehler auf Polnisch, Englisch und Deutsch und kann auch eigene Felder durchsuchen. Eine neue Seite zeigt, was gesucht und nicht gefunden wurde.
-- Ergebnisse lassen sich nach Art, Kategorie, Jahr und gewählten eigenen Feldern eingrenzen, erscheinen schon beim Tippen, und ein Inhalt kann für eine Phrase an die erste Stelle geheftet werden. Die Suche im Panel (Strg+K) folgt denselben Regeln und findet auch Einstellungen, Dateien und Personen.
-- Die Suche findet Inhalte auch über die Wörter der PDF-Dateien, auf die sie verweisen.
-- SEO zeigt Google-Positionen bei jedem Inhalt, Inhalte, die Leser verlieren oder miteinander konkurrieren, defekte Links zu anderen Seiten und einen Plan der internen Links.
-- Standorte einer Firma mit Öffnungszeiten und Karte, verständliche Prüfung strukturierter Daten, Sitemaps für Videos und Nachrichten sowie Textanalyse in acht Sprachen.
+- Die Suche der Website zeigt die besten Treffer zuerst. Sie erkennt andere Wortformen, verzeiht Tippfehler auf Polnisch, Englisch und Deutsch und kann auch eigene Felder durchsuchen. Eine neue Ansicht zeigt, was gesucht und nicht gefunden wurde.
+- Ergebnisse erscheinen schon beim Tippen und lassen sich nach Art, Kategorie, Jahr und ausgewählten eigenen Feldern eingrenzen. Zu einem Suchbegriff können Sie einen Inhalt an die erste Stelle anheften. Die Suche im Panel (Strg+K) folgt denselben Regeln und findet auch Einstellungen, Dateien und Personen.
+- Die Suche findet Inhalte auch über den Text der PDF-Dateien, auf die sie verweisen.
+- SEO zeigt Google-Positionen bei jedem Inhalt, Inhalte, die Leser verlieren oder miteinander konkurrieren, defekte Links zu anderen Seiten und einen Plan für interne Links.
+- Neu sind Standorte einer Firma mit Öffnungszeiten und Karte, eine verständliche Prüfung strukturierter Daten, Sitemaps für Videos und Nachrichten sowie Textanalyse in acht Sprachen.
 - Für Bots von KI-Firmen gibt es getrennte Regeln für Suche, Assistenten und Training. Das Limit für Bots betrifft nie Menschen, und ein Bericht zeigt, was jeder Bot den Server kostet.
-- Ein Modell kann eine Stelle umschreiben, einen Text planen oder zusammenfassen, immer als Vorschlag. Es darf auf Ihrem eigenen Server laufen.
-- Änderungen von Assistenten stehen in einer Liste und lassen sich zurücknehmen. Texte mit KI können gekennzeichnet werden, und ein Schalter schaltet die gesamte KI aus.
-- Übersetzungen wissen, wann sich ihr Original geändert hat, und fragen nur nach den neuen Sätzen. Dazu kommen eine Datei für Übersetzungsbüros (XLIFF), ein Glossar für die automatische Übersetzung, eigene Domains für Sprachen und Seiten von rechts nach links.
-- Der Editor und ein neuer Bildschirm zeigen, was Menschen mit Screenreader oder Tastatur aufhält. Filme haben Untertitel und Transkripte, und aus dem Gefundenen entsteht ein Entwurf der Erklärung zur Barrierefreiheit.
-- Ein Plugin für das polnische Bulletin der öffentlichen Information sowie Schaltflächen für hohen Kontrast und größeren Text in jedem Theme.
+- Ein KI-Modell kann eine Stelle umschreiben, eine Gliederung erstellen oder einen Text zusammenfassen, immer als Vorschlag. Es kann auf Ihrem eigenen Server laufen.
+- Änderungen von Assistenten stehen in einer Liste und lassen sich rückgängig machen. Mithilfe von KI erstellte Texte können Sie kennzeichnen, und ein Schalter deaktiviert die gesamte KI.
+- Übersetzungen erkennen, dass sich ihr Original geändert hat, und verlangen nur die neuen Sätze. Dazu kommen eine Datei für Übersetzungsbüros (XLIFF), ein Glossar für die automatische Übersetzung, eigene Domains für Sprachen und Seiten mit Schrift von rechts nach links.
+- Der Editor und eine neue Ansicht zeigen, was Menschen behindert, die einen Screenreader oder nur die Tastatur nutzen. Videos haben Untertitel und Transkripte. Aus den gefundenen Mängeln entsteht ein Entwurf der Erklärung zur Barrierefreiheit.
+- Ein Plugin unterstützt das polnische Bulletin der öffentlichen Information. In jedem Theme gibt es Schaltflächen für hohen Kontrast und größeren Text.
 
 #### Formulare, Newsletter und Besucher
 
-- Formulare zeigen Felder je nach Antwort, laufen in Schritten, berechnen einen Preis, nehmen Anhänge an und speichern eine Einwilligung mit genauem Text und Version. Nachrichten können je nach Antwort an verschiedene Personen gehen, und Absender können eine Bestätigung erhalten. Einträge lassen sich als Tabelle herunterladen.
-- Ein begonnenes Formular lässt sich speichern und innerhalb von 30 Tagen über einen privaten Link fertig ausfüllen, auch per E-Mail zugesandt. Ein Formular kann um eine Unterschrift bitten, getippt und mit dem Finger gezeichnet.
-- Formulare können vertraulich sein: Der Inhalt bleibt im Adminbereich und geht nie per E-Mail hinaus. Jede Nachricht zeigt die Seite, von der sie kam.
-- Ein Formular kann einen Inhalt erstellen, der auf Freigabe wartet, und der Absender erfährt, wenn er online ist.
-- Ein gemeinsamer Schutz bewacht Kommentare, Formulare und neue Konten. Ein Filter auf deinem Server lernt aus deinen Entscheidungen, Browser lösen ein kleines Rätsel, das niemand bemerkt, und bei einem Angriff wird der Schutz strenger. Zurückgehaltenes zeigt den Grund und lässt sich freigeben. Akismet und Cloudflare Turnstile lassen sich hinzufügen.
-- Wer kommentiert, kann sich bei Antworten eine E-Mail schicken lassen, eigene Worte einige Minuten lang korrigieren und Kommentare melden. Reaktionen funktionieren ohne Cookies.
-- Das neue Plugin Einwilligungen hält Statistik, Marketing-Code, Filme und Karten zurück, bis Besucher zustimmen. „Ablehnen“ sieht genauso aus wie „Zustimmen“, die Entscheidung lässt sich jederzeit ändern, und das Protokoll enthält keine personenbezogenen Daten. Ein Entwurf der Datenschutzerklärung entsteht aus dem, was die Website wirklich tut.
+- Formulare zeigen Felder je nach Antwort, laufen in Schritten ab, berechnen einen Preis und nehmen Anhänge an. Einwilligungen werden mit genauem Text und Version gespeichert. Nachrichten können je nach Antwort an verschiedene Personen gehen, und Absender können eine Bestätigung erhalten. Einsendungen laden Sie als Tabelle herunter.
+- Ein begonnenes Formular lässt sich speichern und innerhalb von 30 Tagen über einen privaten Link fertig ausfüllen, der auch per E-Mail gesendet werden kann. Ein Formular kann eine Unterschrift verlangen, getippt und mit dem Finger gezeichnet.
+- Formulare können vertraulich sein: Der Inhalt bleibt im Panel und wird nie per E-Mail gesendet. Jede Einsendung zeigt die Seite, von der sie kam.
+- Ein Formular kann einen Inhalt erstellen, der auf Freigabe wartet. Der Absender wird benachrichtigt, sobald der Inhalt online ist.
+- Ein gemeinsamer Schutz überwacht Kommentare, Formulare und neue Konten. Ein Filter auf Ihrem Server lernt aus Ihren Entscheidungen, und Browser lösen ein kleines Rätsel, das niemand bemerkt. Bei einem Angriff wird der Schutz automatisch strenger. Bei zurückgehaltenen Nachrichten sehen Sie den Grund und können sie freigeben. Akismet und Cloudflare Turnstile lassen sich hinzufügen.
+- Wer kommentiert, kann sich bei Antworten per E-Mail benachrichtigen lassen, den eigenen Kommentar einige Minuten lang korrigieren und Kommentare melden. Reaktionen funktionieren ohne Cookies.
+- Das neue Plugin „Einwilligungen“ hält Statistik, Marketing-Code, Videos und Karten zurück, bis Besucher zustimmen. „Ablehnen“ sieht genauso aus wie „Zustimmen“, die Entscheidung lässt sich jederzeit ändern, und das Protokoll enthält keine personenbezogenen Daten. Ein Entwurf der Datenschutzerklärung entsteht aus dem, was die Website wirklich tut.
 - Eine Prüfung öffnet die Seiten der Website und zeigt fremde Server, Cookies und alles, was vor einer Einwilligung läuft. Der Entwurf der Datenschutzerklärung nutzt das Ergebnis.
-- Auf einem Bildschirm legst du fest, wie lange jede Art von Daten bleibt, etwa Protokolle, Suchanfragen und Kontaktdaten aus alten Kommentaren.
-- Nachrichten tragen Logo, Farbe und Fußzeile der Website. E-Mails gehen über Brevo, Mailgun, Postmark, Resend, SendGrid, Gmail, Microsoft 365, Mailjet oder Amazon SES, dafür genügt ein Schlüssel oder ein Konto.
-- Das Panel meldet, wenn Nachrichten der Website nicht ankommen, und warum.
-- Newsletter: Briefe aus dem Editor, Anmeldung mit Bestätigung, sofortige Abmeldung aus jedem Brief, Listen, Begrüßung, Übersicht neuer Beiträge, Vergleich zweier Betreffzeilen, Versand in gleichmäßigem Tempo und zur Lesezeit, Vorschau für Mailprogramme und Textversion. Rückläufer nehmen die Adresse heraus und stoppen bei vielen den Versand. Öffnungen und Klicks werden ohne Namen gezählt.
-- Statistik auf dem eigenen Server, ohne Cookies und ohne Datenversand: Besuche, Quellen, Kampagnen, Ziele, Downloads, Wege durch die Website, Live-Verkehr, Bots getrennt, A/B-Tests, Notizen im Diagramm, Monatsübersicht, Suchanfragen aus der Google Search Console, Export, API sowie Verlauf aus Google Analytics und Matomo.
+- In einer Ansicht legen Sie fest, wie lange jede Art von Daten aufbewahrt wird, etwa Protokolle, Suchanfragen und Adressen aus alten Kommentaren.
+- Nachrichten tragen Logo, Farbe und Fußzeile der Website. E-Mails werden über Brevo, Mailgun, Postmark, Resend, SendGrid, Gmail, Microsoft 365, Mailjet oder Amazon SES versendet. Dafür genügt ein Schlüssel oder ein Konto.
+- Das Panel meldet, wenn Nachrichten der Website nicht versendet werden, und nennt den Grund.
+- Newsletter: Ausgaben schreiben Sie im Editor. Die Anmeldung wird bestätigt, die Abmeldung gilt sofort und ist aus jeder Ausgabe möglich. Dazu kommen Empfängerlisten, Begrüßung, eine Übersicht neuer Beiträge, der Vergleich zweier Betreffzeilen, Versand in gleichmäßigem Tempo und zur Lesezeit, eine Vorschau für E-Mail-Programme und eine Textversion. Bei Rückläufern wird die Adresse entfernt, bei vielen Rückläufern der Versand pausiert. Öffnungen und Klicks werden ohne Namen gezählt.
+- Statistik auf dem eigenen Server, ohne Cookies und ohne Datenversand: Besuche, Quellen, Kampagnen, Ziele, Downloads, Wege durch die Website, aktuelle Besucher, Bots getrennt, A/B-Tests, Notizen im Diagramm, Monatsübersicht, Suchanfragen aus der Google Search Console, Export, API sowie der Verlauf aus Google Analytics und Matomo.
 
 #### Shop
 
-- Das neue Plugin Shop verkauft Produkte mit Varianten, Dateien zum Herunterladen und Dienstleistungen. Der Warenkorb folgt dem Konto auf jedes Gerät, die Kasse steht auf einer Seite und geht auch ohne Konto und ohne Skripte, der Versand richtet sich nach Gewicht, Betrag und Land, bezahlt wird per Überweisung oder Nachnahme. Das letzte Stück wird nie doppelt verkauft, unbezahlte Bestellungen geben ihre Ware von selbst frei, und neben jeder Ermäßigung steht der niedrigste Preis der 30 Tage.
-- Der Shop nimmt Online-Zahlungen über Przelewy24, PayU und Stripe an: BLIK, Sofortüberweisungen, Karten, Apple Pay und Google Pay. Kartendaten erreichen die Website nie, eine fehlgeschlagene Zahlung lässt sich wiederholen, und ganze oder teilweise Erstattungen gehen aus der Verwaltung.
-- Kunden können auf einer im ganzen Shop verlinkten Seite vom Vertrag zurücktreten, zurückgeben und reklamieren, auch ohne Konto. Sie bestätigen in einem zweiten Schritt und bekommen sofort eine Nachricht mit Inhalt und genauer Uhrzeit. Die Verwaltung achtet auf die 14 Tage für die Antwort und nimmt Rückgaben in den Bestand.
-- Der Shop hat Rabattcodes mit begrenzter Nutzung und Aktionen, die von selbst wirken: Prozent, Betrag, kostenloser Versand und „kauf zwei, das dritte gratis“.
-- Der Shop stellt Rechnungen, Korrekturen und Verkaufsbestätigungen als PDF aus, von Hand oder von selbst, mit lückenlosen Nummern. Rechnungen für Firmen gehen mit Token oder Zertifikat an KSeF, überstehen dessen Ausfälle und tragen den QR-Code; die Verwaltung bewahrt die amtliche Bestätigung auf und liefert eine Monatsübersicht für die Buchhaltung.
-- Kunden wählen einen InPost-Automaten oder ORLEN-Paczka-Punkt aus der Liste der nächsten oder auf einer Karte und sehen den Liefertag, Feiertage eingerechnet. Der Shop gibt Pakete bei InPost, DPD, DHL, ORLEN Paczka und Pocztex auf, druckt Etiketten, bestellt den Kurier, verfolgt die Sendungen und schließt die Bestellung nach der Zustellung ab. Eine Bestellung darf in mehreren Paketen gehen, und der Preis kann von der Größe abhängen.
-- Produktlisten haben Filter aus Merkmalen, Preis und Bestand mit der Zahl der Produkte je Wert sowie Sortierung. Am Produkt stehen zusammen Gekauftes, Ähnliches und ein Film; Besucher haben Wunschliste und Vergleich und können ihre E-Mail hinterlassen, um zu erfahren, wenn etwas wieder da ist.
-- Käufer schreiben Bewertungen mit Bildern über einen Link zu ihrer Bestellung; solche sind markiert, und die Seite sagt, woher Bewertungen stammen. Der Shop erstellt Produktdateien für Google, Meta und Ceneo. Ein Produkt lässt sich vor nicht Angemeldeten verbergen.
-- Der Shop ändert viele Preise auf einmal mit Vorschau und Rücknahme, stellt eine Liste für die Regale zusammen und prüft Pakete durch Scannen mit dem Telefon; Berichte zeigen Umsatz, Marge und Erstattungen. Jeder Bestellstatus kann eine eigene Nachricht haben, und wer es wünscht, wird einmal an eine offene Bestellung erinnert.
-- Der Shop verkauft Sets, die den Bestand jedes Teils senken, fragt bei Maßanfertigungen nach Text oder Datei, auch mit Aufpreis, verkauft und akzeptiert Geschenkkarten für mehrere Einkäufe und gibt Kunden mit Konto Punkte.
-- Firmen haben eigene Preise, auch netto gezeigt, ein Kreditlimit mit Zahlungsziel, Bestellungen mit Freigabe durch Kollegen, Mindestmengen und Schnellbestellung per Code. Kunden können ein Angebot anfordern und daraus bestellen. Die Kasse ergänzt Firmendaten aus der Steuernummer und den Ort aus der Postleitzahl.
-- Ein Shop zieht aus WooCommerce, PrestaShop oder Shopify um: Produkte mit Bildern, Varianten und Beständen, Kunden, Bestellungen und Weiterleitungen alter Adressen; eine Wiederholung setzt dort fort, wo sie endete. Kunden können ihre alten Passwörter behalten, die sofort sicher gespeichert werden.
-- Der Shop berechnet Kunden in anderen EU-Ländern den Satz ihres Landes (OSS), verkauft an dortige Firmen ohne Umsatzsteuer, sobald VIES ihre Nummer bestätigt, und fasst dies in Berichten zusammen. Ware darf an mehreren Orten und in Chargen mit Ablaufdatum liegen; was zuerst abläuft, geht zuerst, und beim Packen steht der Fundort.
-- Der Shop übergibt Rechnungen an Fakturownia, wFirma und Subiekt, arbeitet mit BaseLinker zusammen und verkauft auf Allegro und Amazon aus einem Bestand.
-- Kunden zahlen über PayU und Przelewy24 in Raten oder später und bestellen ein Produkt wöchentlich, monatlich oder jährlich. Sie ändern oder beenden das selbst.
-- Auszahlungen der Zahlungsanbieter werden mit Bestellungen verglichen, Abweichungen werden angezeigt.
-- Shop: Eine bezahlte Bestellung wird auch dann abgeschlossen, wenn der Server genau beim Zahlungseingang stehen bleibt, und nie als unbezahlt storniert.
+- Das neue Plugin „Shop“ verkauft Produkte mit Varianten, Dateien zum Herunterladen und Dienstleistungen. Der Warenkorb folgt dem Konto auf jedes Gerät. Die Kasse steht auf einer Seite und funktioniert auch ohne Konto und ohne Skripte. Der Versand richtet sich nach Gewicht, Betrag und Land, bezahlt wird per Überweisung oder Nachnahme. Das letzte Stück wird nie doppelt verkauft, und unbezahlte Bestellungen geben ihre Ware automatisch frei. Neben jeder Ermäßigung steht der niedrigste Preis der letzten 30 Tage.
+- Der Shop nimmt Online-Zahlungen über Przelewy24, PayU und Stripe an: BLIK, Sofortüberweisungen, Karten, Apple Pay und Google Pay. Kartendaten erreichen die Website nie. Eine fehlgeschlagene Zahlung lässt sich wiederholen, und ganze oder teilweise Erstattungen nehmen Sie im Panel vor.
+- Kunden können einen Vertrag widerrufen, Ware zurückgeben oder reklamieren, auch ohne Konto. Die Seite dafür ist im ganzen Shop verlinkt. Sie bestätigen in einem zweiten Schritt und erhalten sofort eine Nachricht mit Inhalt und genauer Uhrzeit. Das Panel überwacht die Antwortfrist von 14 Tagen und nimmt zurückgegebene Ware in den Bestand auf.
+- Der Shop hat Rabattcodes mit begrenzter Nutzung und Aktionen, die automatisch gelten: Prozent, Betrag, kostenloser Versand und „zwei kaufen, das dritte gratis“.
+- Der Shop stellt Rechnungen, Korrekturen und Verkaufsbestätigungen als PDF aus, von Hand oder automatisch, mit lückenlosen Nummern. Rechnungen für Firmen werden mit Token oder Zertifikat an KSeF gesendet, überbrücken dessen Ausfälle und tragen den QR-Code. Das Panel bewahrt die amtliche Bestätigung (UPO) auf und erstellt eine Monatsübersicht für die Buchhaltung.
+- Kunden wählen einen InPost-Paketautomaten oder einen Abholpunkt von ORLEN Paczka aus der Liste der nächstgelegenen oder auf einer Karte. Sie sehen den Liefertag, bei dem Feiertage berücksichtigt sind. Der Shop versendet Pakete über InPost, DPD, DHL, ORLEN Paczka und Pocztex, druckt Etiketten, bestellt den Kurier, verfolgt die Sendungen und schließt die Bestellung nach der Zustellung ab. Eine Bestellung lässt sich in mehreren Paketen versenden, und der Preis kann von den Maßen abhängen.
+- Produktlisten haben eine Sortierung und Filter nach Merkmalen, Preis und Verfügbarkeit, mit der Anzahl der Produkte bei jedem Wert. Beim Produkt stehen häufig zusammen gekaufte und ähnliche Produkte sowie ein Video. Besucher haben eine Wunschliste und einen Vergleich und können ihre E-Mail-Adresse hinterlassen, um zu erfahren, wann ein Produkt wieder verfügbar ist.
+- Käufer schreiben Bewertungen mit Bildern über einen Link zu ihrer Bestellung. Diese sind gekennzeichnet, und die Seite erklärt, woher die Bewertungen stammen. Der Shop erstellt Produktdateien für Google, Meta und Ceneo. Produkte können Sie vor nicht angemeldeten Besuchern verbergen.
+- Der Shop ändert viele Preise auf einmal, mit Vorschau und der Möglichkeit, die Änderung rückgängig zu machen. Er stellt zusammen, was aus den Regalen zu holen ist, und prüft Pakete durch Scannen mit dem Handy. Berichte zeigen Umsatz, Marge und Erstattungen. Jeder Bestellstatus kann eine eigene Nachricht haben, und wer es wünscht, wird einmal an eine nicht abgeschlossene Bestellung erinnert.
+- Der Shop verkauft Sets, die den Bestand jedes enthaltenen Produkts verringern. Bei Maßanfertigungen fragt er nach Text oder Datei, auch mit Aufpreis. Er verkauft und akzeptiert Geschenkkarten, die für mehrere Einkäufe gelten, und gibt Kunden mit Konto Punkte für Einkäufe.
+- Firmen haben eigene Preise, auch netto angezeigt, ein Kreditlimit mit Zahlungsziel, Bestellungen mit Freigabe durch jemanden aus der Firma, Mindestmengen und Schnellbestellung nach Artikelnummer. Kunden können ein Angebot anfordern und daraus bestellen. Die Kasse ergänzt Firmendaten aus der Steuernummer und den Ort aus der Postleitzahl.
+- Ein Shop lässt sich aus WooCommerce, PrestaShop oder Shopify umziehen: Produkte mit Bildern, Varianten und Beständen, Kunden, Bestellungen und Weiterleitungen alter Adressen. Ein erneuter Umzug setzt dort fort, wo der vorige abgebrochen ist. Kunden können ihre alten Passwörter behalten, die sofort sicher gespeichert werden.
+- Der Shop berechnet Kunden in anderen EU-Ländern den Umsatzsteuersatz ihres Landes (OSS). An dortige Firmen verkauft er ohne Umsatzsteuer, sobald VIES ihre Nummer bestätigt. Beides fasst er in Berichten zusammen. Ware kann an mehreren Orten und in Chargen mit Ablaufdatum liegen. Was zuerst abläuft, wird zuerst verkauft, und beim Verpacken sehen Sie, wo die Ware liegt.
+- Der Shop übergibt Rechnungen an Fakturownia, wFirma und Subiekt, arbeitet mit BaseLinker zusammen und verkauft auf Allegro und Amazon aus einem gemeinsamen Bestand.
+- Kunden zahlen über PayU und Przelewy24 in Raten oder später. Ein Produkt können sie wöchentlich, monatlich oder jährlich bestellen und das selbst ändern oder beenden.
+- Auszahlungen der Zahlungsanbieter werden mit den Bestellungen verglichen und Abweichungen angezeigt.
+- Eine bezahlte Bestellung wird auch dann abgeschlossen, wenn der Server genau beim Zahlungseingang ausfällt, und nie als unbezahlt storniert.
 
 #### Plugins für Branchen
 
-- Beiträge lesen alle, Angemeldete, eine Rolle oder ein Plan. Der geschlossene Teil verlässt die Website nie: weder auf der Seite noch über API, Suche, Feeds oder gespeicherte Seiten.
-- Mitgliedschaften und Kurse: Pläne mit Probezeit, Verlängerung, fairem Wechsel und Kündigung mit einem Klick, Plätze für Firmen, Zugangscodes, kostenlose Artikel im Monat, Lektionen der Reihe nach oder nach Zeit, Filme, Tests, von der Leitung geprüfte Aufgaben, Zertifikate und ein Konto mit Dateien und Rechnungen. Der Fortschritt übersteht Verbindungsabbrüche.
-- Buchungen und Veranstaltungen: ein Kalender mit wiederkehrenden Veranstaltungen, Tickets, Warteliste, Einlasscodes und Programm, Termine mit Personen, Räumen und Geräten sowie Übernachtungen. Zwei Personen bekommen nie denselben Termin. Dazu Anzahlungen, kostenlose Absage, Erinnerungen per E-Mail und SMS sowie Kalender von Google, Outlook und Telefonen.
+- Beiträge können für alle, für Angemeldete, für eine Rolle oder für einen Plan zugänglich sein. Der geschlossene Teil verlässt die Website nie: weder auf der Seite noch über API, Suche, RSS-Feeds oder zwischengespeicherte Seiten.
+- Mitgliedschaften und Kurse: Pläne mit Testphase, Verlängerung, fairem Wechsel und Kündigung mit einem Klick, Plätze für Firmen, Zugangscodes und kostenlose Artikel pro Monat. Kurse bieten Lektionen der Reihe nach oder nach Zeitplan, Videos, Tests, von der Kursleitung geprüfte Aufgaben und Zertifikate. Im Konto stehen Dateien und Rechnungen. Der Fortschritt bleibt bei Verbindungsabbrüchen erhalten.
+- Buchungen und Veranstaltungen: ein Kalender mit wiederkehrenden Veranstaltungen, Tickets, Warteliste, Einlasscodes und Programm, Termine mit Mitarbeitern, Räumen und Geräten sowie Übernachtungen. Derselbe Termin wird nie doppelt vergeben. Dazu kommen Anzahlungen, kostenlose Absage, Erinnerungen per E-Mail und SMS sowie Kalender von Google, Outlook und auf dem Handy.
 - Spenden: Sammlungen mit Ziel, einmalige und regelmäßige Spenden ohne Provision, Bestätigungen als PDF, öffentliche Abrechnung, Einsätze für Freiwillige und Mitgliedsbeiträge.
-- Ein Hilfezentrum: Artikel im Baum und in Versionen, Kundenanfragen von der Website und aus einem Postfach, ein Assistent, der nur aus Ihren Artikeln antwortet, Status der Dienste und Produktänderungen.
-- Eine Redaktion: Startseite von Hand und nach Regeln mit Blick auf morgen, Eilmeldungen, Liveticker, Serien, Sperrfristen, Korrekturen, Zeilenhonorare und Druckausgabe.
-- Podcasts für Spotify und Apple mit Kapiteln, Gästen, Transkripten und Folgen für Unterstützer, ein Player, der auf der nächsten Seite weiterspielt, Wiedergaben ohne Tracking und Videos in mehreren Qualitäten.
-- Fertige Lösungen für vierzehn Arten von Websites: Restaurant mit Bestellungen zum Mitnehmen, Immobilienbüro, Praxis, Schule, Behörde, Pfarrei, Hotel, Werkstatt, Kanzlei, Sportverein, Stellenangebote, Firmenverzeichnis mit bezahlter Hervorhebung, Fotograf mit Kundengalerien und Künstler. Der Assistent schaltet das Nötige ein und fügt Beispiele hinzu.
+- Hilfezentrum: Artikel im Themenbaum und in mehreren Versionen, Kundenanfragen von der Website und aus einem Postfach, ein Assistent, der nur anhand Ihrer Artikel antwortet, Status der Dienste und Produktänderungen.
+- Redaktion: eine Startseite, die von Hand und nach Regeln zusammengestellt wird, mit Vorschau auf morgen, dazu Eilmeldungen, Liveticker, Serien, Sperrfristen, Korrekturen, Zeilenhonorare und Druckausgabe.
+- Podcasts für Spotify und Apple mit Kapiteln, Gästen, Transkripten und Folgen für Unterstützer. Der Player spielt auf der nächsten Seite weiter, Wiedergaben werden ohne Tracking gezählt, und Videos gibt es in mehreren Qualitäten.
+- Fertige Lösungen für vierzehn Arten von Websites: Restaurant mit Bestellungen zum Mitnehmen, Immobilienbüro, Praxis, Schule, Behörde, Pfarrei, Hotel, Werkstatt, Kanzlei, Sportverein, Stellenangebote, Firmenverzeichnis mit bezahlter Hervorhebung, Fotograf mit Kundengalerien und Künstler. Der Assistent aktiviert, was nötig ist, und fügt Beispiele hinzu.
 
 #### Felder, Listen und Daten
 
-- Eine Liste von Inhalten mit Filtern, Sortierung, Tabelle und Karte entsteht im Editor. Sie funktioniert ohne Skripte, findet Nahes, und Kartenbilder werden erst nach einem Klick geladen.
-- Eigene Felder können aus anderen berechnet werden, einmalige Werte, eine feste Form oder eine Regel haben, und Beziehungen bleiben auf beiden Seiten gleich. Ein neues Feld speichert einen Ort auf der Karte.
-- Inhalte kommen aus einer CSV-Tabelle mit Vorschau, Spaltenwahl und Probelauf und lassen sich mit der nächsten Tabelle ändern oder zurücknehmen. Dieselbe Tabelle lässt sich exportieren. Listen anderer Programme in JSON oder CSV werden zu Inhalten, die sich selbst aktualisieren.
+- Eine Liste von Inhalten mit Filtern, Sortierung, Tabelle und Karte erstellen Sie im Editor. Sie funktioniert ohne Skripte und findet Orte in der Nähe. Kartenbilder werden erst nach einem Klick geladen.
+- Eigene Felder können aus anderen berechnet werden, einen einmaligen Wert oder eine vorgeschriebene Form verlangen oder von anderen Feldern abhängen. Beziehungen ändern sich auf beiden Seiten gleichzeitig. Ein neues Feld speichert einen Ort auf der Karte.
+- Inhalte importieren Sie aus einer CSV-Tabelle mit Vorschau, Spaltenauswahl und Probelauf. Mit der nächsten Tabelle ändern Sie sie, oder Sie machen den Import rückgängig. Dieselbe Tabelle lässt sich auch exportieren. Listen anderer Programme in JSON oder CSV werden zu Inhalten, die sich automatisch aktualisieren.
 
 #### Umzug
 
-- Der Import zeigt, was mitkommt, bevor er etwas speichert. Er liest WordPress aus einer Datei oder direkt von einer laufenden Website, dazu Joomla, Drupal, Ghost, Squarespace, Wix und jede andere Website.
-- Seiten aus Elementor, Divi und WPBakery werden zu Blöcken. ACF-Felder, Inhaltstypen, Polylang-Sprachen, Weiterleitungen und Einstellungen von vier SEO-Plugins kommen mit.
+- Der Import zeigt, was übernommen wird, bevor er etwas speichert. Er liest WordPress aus einer Datei oder direkt von einer laufenden Website, dazu Joomla, Drupal, Ghost, Squarespace, Wix und jede andere Website.
+- Seiten aus Elementor, Divi und WPBakery werden zu Blöcken. Übernommen werden auch ACF-Felder, Inhaltstypen, Polylang-Sprachen, Weiterleitungen und die Einstellungen von vier SEO-Plugins.
 - Der Import aus WordPress übernimmt auch Formulare von Gravity Forms, Fluent Forms und Elementor.
-- Nach dem Umzug werden beide Websites Adresse für Adresse verglichen.
-- Eine ganze Website zieht mit einer Datei zu WordPress um, mit Bildern, Menüs, Kommentaren und Sucheinstellungen.
-- Die veröffentlichte Website gibt es als einfaches HTML zum Herunterladen, das ohne Pressa funktioniert.
+- Nach dem Umzug vergleichen Sie beide Websites Adresse für Adresse.
+- Eine ganze Website lässt sich mit einer Datei zu WordPress umziehen, mit Bildern, Menüs, Kommentaren und Einstellungen für Suchmaschinen.
+- Die veröffentlichte Website können Sie als einfaches HTML herunterladen, das ohne Pressa funktioniert.
 
 #### Sicherungen, Konten und Schutz
 
-- Sicherungen können an einen S3-kompatiblen Speicher oder über SFTP auf einen anderen Server gehen, verschlüsselt mit deinem eigenen Passwort, bevor sie den Server verlassen.
-- Einmal pro Woche wird die neueste Sicherung probeweise wiederhergestellt, getrennt von der Website. Das Panel warnt, wenn eine Sicherung fehlt, viel kleiner ist als zuvor oder sich nicht wiederherstellen lässt.
-- Sicherungen mit beliebig vielen Dateien lassen sich mit wenig Speicher prüfen und wiederherstellen, und an der Website ändert sich nichts, bevor die ganze Sicherung geprüft ist.
-- Sicherungen können stündlich, alle 6 Stunden, täglich oder wöchentlich entstehen, mit eigenen Grenzen für die neuesten und für je eine pro Tag, Woche und Monat.
-- Vor einem Import, vor dem Wiederherstellen einer ganzen Sicherung und vor dem endgültigen Löschen von fünf oder mehr Dingen auf einmal entsteht eine schnelle Sicherung der Datenbank und der betroffenen Dateien.
-- Aus einer Sicherung, auch außerhalb des Servers, lässt sich ein einzelner Inhalt oder eine Datei zurückholen, und der Rest der Website bleibt, wie er ist.
-- Backups: zwischen vollständigen Kopien nur geänderte Dateien, eine abgebrochene Übertragung geht dort weiter, wo sie stehen blieb, Kopien, die eine gewählte Zeit lang niemand löschen kann (Object Lock), und das Zurückholen einer einzelnen Einstellung. `npm run pressa backup:drill` übt den Ausfall und misst die Zeit.
-- Das Plugin für Sicherungen ist in neuen Installationen eingeschaltet. Der neue Befehl `backup:check` prüft jede Kopie.
+- Sicherungen können an einen S3-kompatiblen Speicher oder über SFTP an einen anderen Server gesendet werden. Sie werden mit Ihrem eigenen Passwort verschlüsselt, bevor sie den Server verlassen.
+- Einmal pro Woche wird die neueste Sicherung getrennt von der Website probeweise wiederhergestellt. Das Panel warnt, wenn eine Sicherung fehlt, viel kleiner ist als die vorige oder sich nicht wiederherstellen lässt.
+- Sicherungen mit beliebig vielen Dateien lassen sich mit wenig Arbeitsspeicher prüfen und wiederherstellen. An der Website ändert sich nichts, bevor die ganze Sicherung erfolgreich geprüft ist.
+- Sicherungen können stündlich, alle 6 Stunden, täglich oder wöchentlich entstehen, mit eigenen Limits für die neuesten und für je eine pro Tag, Woche und Monat.
+- Vor einem Import, vor dem Wiederherstellen einer ganzen Sicherung und vor dem endgültigen Löschen von mindestens fünf Elementen auf einmal entsteht eine schnelle Sicherung der Datenbank und der betroffenen Dateien.
+- Aus einer Sicherung, auch außerhalb des Servers, lässt sich ein einzelner Inhalt oder eine Datei wiederherstellen. Der Rest der Website bleibt unverändert.
+- Zwischen vollständigen Sicherungen werden nur geänderte Dateien gespeichert, und eine abgebrochene Übertragung wird an derselben Stelle fortgesetzt. Sicherungen lassen sich für eine gewählte Zeit vor dem Löschen schützen (Object Lock), und auch eine einzelne Einstellung ist wiederherstellbar. `npm run pressa backup:drill` übt den Ausfall und misst die Zeit.
+- Das Plugin „Sicherungen“ ist in neuen Installationen von Anfang an aktiv. Der neue Befehl `backup:check` prüft jede Sicherung.
 - Eine Sicherung mit Daten mehrerer Plugins wird unter SQLite fehlerfrei wiederhergestellt.
-- Eine Nachricht über die Anmeldung von einem unbekannten Gerät, eine Liste der IP-Adressen mit Zugang zum Panel und die Ablehnung leicht zu erratender Passwörter. Die Prüfung neuer Passwörter gegen bekannte Datenlecks lässt sich einschalten.
-- Das Löschen eines Kontos, Änderungen an Rollen, Plugins, Theme und Sicherheitseinstellungen, Importe, der Export personenbezogener Daten und das Herunterladen einer Sicherung fragen erneut nach deinem Passwort. Einmal eingegeben, gilt es 15 Minuten.
-- Du kannst dich mit einem Passkey anmelden: mit Finger, Gesicht oder der PIN des Geräts statt Passwort und Code. Er bestätigt auch riskante Vorgänge.
-- Firmenkonten: Anmeldung über Google, Microsoft, OpenID Connect und SAML sowie von der Firma über SCIM verwaltete Konten. Ein dort abgeschaltetes Konto verliert hier binnen einer Minute den Zugang.
-- Für Passwörter und Sitzungen gelten Regeln je Rolle. Das Ereignisprotokoll ist versiegelt, sodass Änderungen auffallen, und lässt sich an ein anderes System senden.
-- Hat deine Version eine bekannte Sicherheitslücke, zeigt das Panel dies auf jeder Seite an und schickt eine Nachricht, getrennt von Neuigkeiten über Versionen. Täglich vergleicht die Website außerdem ihre Dateien mit der signierten Liste der Veröffentlichung und warnt vor ersetzten, fehlenden oder hinzugefügten Dateien.
-- Schutz der Website: Adressen, die nach Lücken suchen, werden abgewiesen, bevor der Server für sie arbeitet. Jede Sperre nennt was, wann, warum und bis wann, und lässt sich mit einem Klick aufheben. Eine neue Regel kann zuerst im Probelauf zeigen, wen sie aufhalten würde.
-- Wer sich selbst ausgesperrt hat, kommt mit einem Link per E-Mail, einer leeren Datei auf dem Server oder einem Befehl zurück.
+- Eine Nachricht informiert über Anmeldungen von einem unbekannten Gerät. Sie können den Zugang zum Panel auf eine Liste von IP-Adressen beschränken, und leicht zu erratende Passwörter werden abgelehnt. Die Prüfung neuer Passwörter gegen bekannte Datenlecks lässt sich aktivieren.
+- Das Löschen eines Kontos, Änderungen an Rollen, Plugins, Theme und Sicherheitseinstellungen, Importe, der Export personenbezogener Daten und das Herunterladen einer Sicherung verlangen erneut Ihr Passwort. Einmal eingegeben, gilt es 15 Minuten.
+- Mit einem Passkey melden Sie sich per Fingerabdruck, Gesicht oder PIN des Geräts an statt mit Passwort und Code. Er bestätigt auch riskante Vorgänge.
+- Firmenkonten: Anmeldung über Google, Microsoft, OpenID Connect und SAML sowie Konten, die die Firma über SCIM verwaltet. Ein dort deaktiviertes Konto verliert innerhalb einer Minute den Zugang.
+- Für Passwörter und Sitzungen gelten Regeln je Rolle. Das Aktivitätsprotokoll ist versiegelt, sodass Manipulationen auffallen, und lässt sich an ein anderes System senden.
+- Hat Ihre Version eine bekannte Sicherheitslücke, zeigt das Panel das in jeder Ansicht an und sendet eine Nachricht, getrennt von Neuigkeiten über Versionen. Die Website vergleicht außerdem täglich ihre Dateien mit der signierten Liste der Veröffentlichung und warnt vor ersetzten, fehlenden oder hinzugefügten Dateien.
+- Adressen, die nach Sicherheitslücken suchen, werden abgewiesen, bevor der Server für sie arbeitet. Jede Sperre nennt Anlass, Zeitpunkt, Grund und Ende und lässt sich mit einem Klick aufheben. Eine neue Regel kann zuerst im Probelauf zeigen, wen sie aufhalten würde.
+- Wer sich selbst ausgesperrt hat, erhält über einen Link per E-Mail, eine leere Datei auf dem Server oder einen Befehl wieder Zugang.
 - Skripte von fremden Servern können auf die Zustimmung eines Administrators warten.
-- Der abgesicherte Modus startet die Website ohne Plugins und mit dem einfachen Theme, damit sie repariert werden kann. Du erreichst ihn über Werkzeuge, unter /admin/login?safe=1 oder über die Befehlszeile.
+- Der abgesicherte Modus startet die Website ohne Plugins und mit dem einfachen Theme, damit sie repariert werden kann. Sie aktivieren ihn unter „Werkzeuge“, über die Adresse /admin/login?safe=1 oder über die Befehlszeile.
 
 #### Updates und Testkopien
 
-- Der Bildschirm Updates trennt Korrekturen von neuen Versionen. Korrekturen deiner Version können sich selbst installieren, eine neue Version wartet auf deine Entscheidung und sagt, was sie ändert. Du kannst auch bei der jetzigen bleiben.
-- Testversionen lassen sich auf Wunsch anzeigen und führen zur fertigen Version.
-- Eine neue Version lässt sich zuerst auf einer Kopie der Website prüfen: Die Verwaltung öffnet die wichtigsten Seiten in beiden Versionen und sagt, was sich geändert hat. Besucher merken nichts.
-- Mit einem Knopf kehrst du zur Version vor dem Update zurück, und Korrekturen installieren sich nur an den Tagen und zu der Stunde, die du wählst.
-- Funktionieren nach einem Update die meisten Seiten nicht, kommt die vorige Version von selbst zurück. Ein Plugin, das ständig scheitert oder nie fertig wird, wird ausgeschaltet, und ein defektes Theme weicht einem einfachen.
-- Testkopie aus dem Panel: ohne Terminal erstellt, geöffnet und auf die Website übernommen. Kundendaten lassen sich darin verbergen, und Bestellungen, Formulare und Kommentare, die inzwischen eingegangen sind, bleiben erhalten.
-- Änderungen aus einem Git-Repository kommen zuerst auf die Testkopie und nach Ihrer Freigabe auf die Website.
-- Eine Testkopie ersetzt auf der Live-Website Inhalte und Produkte, aber nie Bestellungen, Konten oder Rechnungen. Produktlisten bleiben auch bei 50.000 Produkten und 100.000 Bestellungen schnell.
+- Die Ansicht „Updates“ trennt Korrekturen von neuen Versionen. Korrekturen Ihrer Version können automatisch installiert werden. Eine neue Version wartet auf Ihre Entscheidung und nennt ihre Änderungen. Sie können auch bei der aktuellen bleiben.
+- Testversionen lassen sich auf Wunsch aktivieren. Von dort wechseln Sie später zur endgültigen Version.
+- Eine neue Version prüfen Sie zuerst auf einer Kopie der Website. Das Panel öffnet die wichtigsten Seiten in beiden Versionen und zeigt, was sich geändert hat. Besucher merken nichts davon.
+- Mit einer Schaltfläche kehren Sie zur Version vor dem Update zurück. Korrekturen werden nur an den Tagen und zu der Uhrzeit automatisch installiert, die Sie wählen.
+- Funktionieren nach einem Update die meisten Seiten nicht, kehrt die vorige Version automatisch zurück. Ein Plugin, das wiederholt abstürzt oder nie fertig wird, wird deaktiviert, und ein defektes Theme wird durch ein einfaches ersetzt.
+- Eine Testkopie erstellen und öffnen Sie im Panel und übernehmen sie von dort auf die Website, ohne Terminal. Kundendaten lassen sich darin maskieren. Bestellungen, Einsendungen und Kommentare, die inzwischen auf der Website eingegangen sind, bleiben erhalten.
+- Änderungen aus einem Git-Repository gelangen zuerst auf die Testkopie und nach Ihrer Freigabe auf die Website.
+- Eine Testkopie ersetzt beim Übernehmen auf die Live-Website Inhalte und Produkte, aber nie Bestellungen, Konten oder Rechnungen. Produktlisten bleiben auch bei 50.000 Produkten und 100.000 Bestellungen schnell.
 
 #### Geschwindigkeit und Server
 
-- Eine Änderung erneuert nur die Seiten, auf denen sie zu sehen ist, Seitenkopien überstehen einen Neustart, und die meistbesuchten Seiten sind bereit, bevor jemand fragt. Cloudflare, Bunny oder Ihre eigene Adresse erfährt von jeder Änderung.
-- Der neue Bildschirm Geschwindigkeit wiegt Seiten, nennt, was sie schwer macht, schätzt die Emission und zeigt langsame Datenbankabfragen.
-- Die Website arbeitet mit 100.000 Inhalten. Die Karte für Suchmaschinen teilt sich in Teile.
-- Die Seite Geschwindigkeit zeigt, wie viel Zeit der Schutz kostet.
-- Fertige Konfigurationen für Docker, Coolify, systemd, Nginx und Caddy. Pressa kommt mit 256 MB Speicher aus.
-- Eine Website kann auf mehreren Servern laufen, mit einer Adresse, die einem Load Balancer sagt, ob ein Server arbeitet.
+- Eine Änderung erneuert nur die Seiten, auf denen sie zu sehen ist. Seitenkopien bleiben bei einem Neustart erhalten, und die meistbesuchten Seiten sind schon vor dem nächsten Aufruf fertig. Cloudflare, Bunny oder Ihre eigene Adresse wird über jede Änderung informiert.
+- Die neue Ansicht „Geschwindigkeit“ misst die Größe der Seiten, nennt deren Ursachen, schätzt die Emission und zeigt langsame Datenbankabfragen.
+- Die Website funktioniert auch mit 100.000 Inhalten. Die Sitemap für Suchmaschinen wird in Teile aufgeteilt.
+- Die Ansicht „Geschwindigkeit“ zeigt, wie viel Zeit der Schutz kostet.
+- Fertige Konfigurationen gibt es für Docker, Coolify, systemd, Nginx und Caddy. Pressa kommt mit 256 MB Arbeitsspeicher aus.
+- Eine Website kann auf mehreren Servern laufen. Eine eigene Adresse meldet dem Load Balancer, ob ein Server arbeitet.
 - Eine einzige Datei prüft das Hosting vor der Installation und installiert Pressa dann aus einem signierten Paket. Für Server ohne Internet gibt es ein eigenes Paket.
-- Eine Website zieht mit einem Code auf einen anderen Server um. Ein Domainwechsel korrigiert Adressen in Inhalten und leitet von der alten weiter.
-- Ein Umzug holt die Website in Stücken vom alten Server und geht nach einem Verbindungsabbruch weiter.
-- Das Panel nennt Fehler in einfachen Worten und warnt, wenn Speicherplatz, Zertifikat oder Domain zu Ende gehen.
-- Zustand der Website: Fehler, Antwortzeit und Arbeitsspeicher der letzten Woche, eine Prüfung der Datenbank mit Reparatur und Messwerte für Prometheus. Besucher sehen eine Fehlernummer, die Sie im Protokoll wiederfinden.
-- Die Befehle `pressa update`, `pressa upgrade` und `pressa db:check`. Eine Warnung ein halbes Jahr, bevor Node.js, PHP oder die Datenbank ihre Unterstützung verlieren.
-- Jede Datei über 1,5 MB wird in Teilen gesendet, in allen Formularen des Adminbereichs und unabhängig von den Grenzen von PHP. Der Adminbereich zeigt die wirkliche Grenze und wer sie festlegt.
-- Arbeiten über 25 Sekunden laufen im Hintergrund weiter, und der Browser zeigt den Fortschritt.
-- Importe und Sicherungen laufen im Hintergrund mit sichtbarem Fortschritt, gehen nach einem Neustart des Servers weiter und werden nach Fehlern wiederholt. Die Verwaltung warnt, wenn Aufgaben nicht pünktlich starten.
-- Für eine Uhrzeit geplante Aufgaben starten gleich zu Beginn der Minute.
-- Zwei im selben Moment gespeicherte Inhalte teilen sich nie eine Adresse, ein doppelt gesendetes Formular zählt einmal, und eine Website bleibt nie ohne Administrator.
-- Eine beschädigte Einstellung weicht ihrem Anfangswert, statt die ganze Website zu schließen, und eine längere Unterbrechung der Datenbank hinterlässt keine offenen Verbindungen mehr.
-- Dateien erhalten ihren Namen erst, wenn sie vollständig sind. Eine volle Festplatte oder ein Stromausfall hinterlässt keine abgeschnittenen.
-- Viele Websites: Ein Panel sieht den Zustand getrennter Installationen, macht Backups, aktualisiert sie nacheinander mit Halt beim ersten Fehler, teilt Einstellungen und meldet Ausfälle per E-Mail, Slack und Teams.
-- Mehrere Websites aus einer Kopie der Anwendung, jede mit eigener Datenbank, Domain und eigenem Prozess. Eine neue kann nach einem Muster entstehen, und jede lässt sich mit einem Befehl herauslösen.
-- `PRESSA_DEMO=1` macht aus einer Installation eine öffentliche Demoversion, die nichts nach außen sendet und stündlich zum Anfang zurückkehrt.
+- Eine Website zieht mit einem Code auf einen anderen Server um. Ein Domainwechsel korrigiert Adressen in Inhalten und leitet von der alten Domain weiter.
+- Ein Umzug überträgt die Website in Teilen vom alten Server und wird nach einem Verbindungsabbruch fortgesetzt.
+- Das Panel beschreibt Fehler in einfachen Worten und warnt, wenn Speicherplatz knapp wird oder Zertifikat und Domain bald ablaufen.
+- Der Systemzustand zeigt Fehler, Antwortzeit und Arbeitsspeicher der letzten Woche, prüft und repariert die Datenbank und liefert Messwerte für Prometheus. Besucher sehen eine Fehlernummer, die Sie im Fehlerprotokoll wiederfinden.
+- Neu sind die Befehle `pressa update`, `pressa upgrade` und `pressa db:check`. Ein halbes Jahr, bevor der Support für Node.js, PHP oder die Datenbank endet, erscheint eine Warnung.
+- Jede Datei über 1,5 MB wird in Teilen gesendet, in allen Formularen des Panels und unabhängig von den PHP-Limits. Das Panel zeigt das tatsächliche Limit und wer es festlegt.
+- Vorgänge, die länger als 25 Sekunden dauern, laufen im Hintergrund weiter, und der Browser zeigt den Fortschritt.
+- Importe und Sicherungen laufen im Hintergrund mit sichtbarem Fortschritt, werden nach einem Neustart des Servers fortgesetzt und nach Fehlern wiederholt. Das Panel warnt, wenn Aufgaben der Website nicht pünktlich starten.
+- Für eine bestimmte Uhrzeit geplante Aufgaben starten gleich zu Beginn der Minute.
+- Zwei im selben Moment gespeicherte Inhalte erhalten nie dieselbe Adresse, ein doppelt gesendetes Formular zählt einmal, und eine Website bleibt nie ohne Administrator.
+- Eine beschädigte Einstellung wird durch ihren Standardwert ersetzt, statt die ganze Website lahmzulegen. Eine längere Unterbrechung der Datenbank hinterlässt keine offenen Verbindungen mehr.
+- Dateien erhalten ihren Namen erst, wenn sie vollständig sind. Eine volle Festplatte oder ein Stromausfall hinterlässt deshalb keine abgeschnittenen Dateien.
+- Viele Websites: Ein Panel sieht den Zustand getrennter Installationen, erstellt Sicherungen und aktualisiert die Websites nacheinander, mit Halt beim ersten Fehler. Es überträgt gemeinsame Einstellungen und meldet Ausfälle per E-Mail, Slack und Teams.
+- Mehrere Websites können aus einer Kopie der Anwendung laufen, jede mit eigener Datenbank, eigener Domain und eigenem Prozess. Eine neue kann nach dem Muster einer anderen entstehen, und jede lässt sich mit einem Befehl herauslösen.
+- `PRESSA_DEMO=1` macht aus einer Installation eine öffentliche Demoversion, die nichts nach außen sendet und stündlich auf den Anfangszustand zurückgesetzt wird.
 
 #### Für Entwickler
 
-- Plugins lassen sich als signierte Dateien im Panel installieren, ohne die Website neu zu bauen, auch auf gewöhnlichem Hosting. Ein solches Plugin läuft in einem eigenen geschlossenen Prozess und bekommt nur, was Sie erlauben. Jedes hat einen eigenen Weg zurück zur vorigen Version, und ein neuer Autor oder neue Rechte warten auf Ihre Zustimmung.
-- Ein Katalog zeigt Noten für Sicherheit, Tempo und Barrierefreiheit aus einem automatischen Test. Übersetzungen der Community kommen ohne neue Version eines Plugins. Vor einer neuen Version von Pressa nennt das Panel Plugins, die keine Verträglichkeit angeben.
-- Entwickler bekommen einen Baukasten mit Tests und Veröffentlichung, eine Anleitung für weniger als eine Stunde, Beispiele und eine aus dem Code erzeugte Referenz. Themes können Tailwind nutzen.
-- Eine Entwicklerleiste zeigt Abfragen, Hooks und die Zeit jedes Teils einer Seite, nur der Person, die sie eingeschaltet hat.
-- Websites aus anderen Werkzeugen bekommen Clients für JavaScript und PHP, Ereignisse über Änderungen und eine Live-Vorschau beim Schreiben.
-- Schriftliche Regeln für Plugins, die in jeder Version 1.x gelten.
-- REST, GraphQL und MCP kennen die Version eines Eintrags und lehnen eine Änderung ab, die von einer älteren ausging. Das MCP-Werkzeug zum Ändern von Einträgen verlangt sie jetzt.
+- Plugins lassen sich als signierte Dateien im Panel installieren, ohne die Website neu zu bauen, auch auf gewöhnlichem Hosting. Ein solches Plugin läuft in einem eigenen abgeschlossenen Prozess und erhält nur, was Sie erlauben. Jedes lässt sich einzeln auf die vorige Version zurücksetzen. Ein neuer Autor oder neue Berechtigungen warten auf Ihre Zustimmung.
+- Ein Katalog zeigt Noten für Sicherheit, Geschwindigkeit und Barrierefreiheit aus einem automatischen Test. Übersetzungen der Community kommen ohne neue Version eines Plugins an. Vor einer neuen Version von Pressa nennt das Panel Plugins, die keine Kompatibilität damit angeben.
+- Entwickler erhalten einen Baukasten, der ein Plugin mit Tests und Veröffentlichung anlegt, eine Anleitung für weniger als eine Stunde, Beispiele und eine aus dem Code erzeugte Referenz. Themes können Tailwind nutzen.
+- Eine Entwicklerleiste zeigt Abfragen, Hooks und die Zeit jedes Teils einer Seite. Sie ist nur für die Person sichtbar, die sie aktiviert hat.
+- Für Websites aus anderen Werkzeugen gibt es Clients für JavaScript und PHP, Ereignisse über Änderungen und eine Live-Vorschau beim Schreiben.
+- Schriftliche Regeln für Plugins gelten in jeder Version 1.x.
+- REST, GraphQL und MCP kennen die Versionsnummer eines Beitrags und lehnen eine Änderung ab, die von einer älteren Version ausgeht. Das MCP-Werkzeug zum Ändern von Beiträgen verlangt diese Nummer jetzt.
 - REST: Eine Anfrage, die mit demselben `Idempotency-Key` erneut gesendet wird, legt nichts doppelt an.
-- Nachrichten an andere Systeme warten, bis sie angenommen werden; eine gestörte Verbindung verliert nichts. Webhooks nehmen auch Daten entgegen.
-- Anwendungen für Zapier, Make und n8n, Neuigkeiten in Slack, Teams, Discord und Telegram sowie Beiträge in acht sozialen Netzwerken beim Veröffentlichen.
-- Personen aus Formularen und Bestellungen gehen an HubSpot, Pipedrive oder Livespace. Google und Meta messen Anzeigen über den Server, erst nach Einwilligung. Google-Bewertungen und Öffnungszeiten gibt es als Blöcke.
-- Die Seite Plugins zeigt Plugins, die dasselbe tun oder seit zwei Monaten nichts getan haben. Ein Plugin lässt sich nur für dich abschalten, um die Ursache eines Problems zu finden, ohne dass Besucher etwas merken.
-- Die Seite Plugins zeigt, wie viele Daten jedes Plugin speichert und wie viel Zeit es braucht. Daten eines ausgeschalteten oder nicht mehr vorhandenen Plugins lassen sich endgültig löschen; vorher entsteht eine Sicherung.
+- Nachrichten an andere Systeme warten, bis sie angenommen werden. So geht bei einer gestörten Verbindung nichts verloren. Webhooks nehmen auch Daten von außen entgegen.
+- Es gibt Anwendungen für Zapier, Make und n8n, Neuigkeiten in Slack, Teams, Discord und Telegram sowie Posts in acht sozialen Netzwerken beim Veröffentlichen eines Beitrags.
+- Personen aus Formularen und Bestellungen werden an HubSpot, Pipedrive oder Livespace übergeben. Google und Meta messen Anzeigen über den Server, erst nach einer Einwilligung. Google-Bewertungen und Öffnungszeiten gibt es als Blöcke.
+- Die Ansicht „Plugins“ weist auf Plugins hin, die dasselbe tun oder seit zwei Monaten nichts getan haben. Um die Ursache eines Problems zu finden, können Sie ein Plugin nur für sich deaktivieren. Besucher merken nichts davon.
+- Die Ansicht „Plugins“ zeigt, wie viele Daten jedes Plugin speichert und wie viel Zeit es braucht. Daten eines deaktivierten oder nicht mehr installierten Plugins lassen sich endgültig löschen. Vorher entsteht eine Sicherung.
 
 ## 0.7.0 (2026-12-22)
 
