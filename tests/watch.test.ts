@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { all, get, insert, now, run } from '../src/core/db.ts';
+import { all, closeDb, configure, get, insert, now, run } from '../src/core/db.ts';
 import { checkDatabase, repairDatabase } from '../src/core/db-check.ts';
 import { databaseVersion, programWorries, supportOf } from '../src/core/environment.ts';
 import { errorResponse } from '../src/core/error-page.ts';
@@ -163,4 +166,18 @@ it('starts with initial values where settings are damaged', async () => {
   for (const [name, value] of [['widgets', '"text"'], ['active_plugins', '["forms",7]'], ['plugin_forms', '[]'], ['theme_one', '{"cut'], ['menu_locations', 'null'], ['site_icon', 'null'], ['tagline', '"Mine"']]) await run('INSERT INTO {options} (name, value) VALUES (?, ?)', name, value);
   await loadOptions();
   expect([option('widgets'), option('active_plugins'), option('plugin_forms', { a: 1 }), option('theme_one', { b: 2 }), option('menu_locations'), option('tagline')]).toEqual([{}, ['forms'], { a: 1 }, { b: 2 }, {}, 'Mine']);
+});
+
+it.skipIf(process.platform === 'win32' || process.getuid?.() === 0 || !!process.env.TEST_POSTGRES || !!process.env.TEST_MYSQL)('writes again once somebody repairs the rights of the database file alone', async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'pressa-rights-'));
+  const file = path.join(folder, 'site.db');
+  await configure({ driver: 'sqlite', file, prefix: 't_' });
+  await closeDb();
+  for (const end of ['-wal', '-shm']) writeFileSync(file + end, '', { mode: 0o444 });
+  await configure({ driver: 'sqlite', file, prefix: 't_' });
+  await loadOptions();
+  await setOption('tagline', 'Again');
+  expect(option('tagline')).toBe('Again');
+  await closeDb();
+  rmSync(folder, { recursive: true, force: true });
 });

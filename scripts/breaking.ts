@@ -100,7 +100,7 @@ await start().catch(() => undefined);
 await stop();
 chmodSync(file, 0o644);
 await start();
-check('and everything works again once it is repaired', (await guest('/licznik/')).status === 200 && [302, 303].includes((await save(id, { title: 'Po naprawie', slug: 'licznik', content: '<p>ok</p>' })).status));
+{ const [page, saved] = [await guest('/licznik/'), await save(id, { title: 'Po naprawie', slug: 'licznik', content: '<p>ok</p>' })]; check('and everything works again once it is repaired', page.status === 200 && [302, 303].includes(saved.status), `${page.status} ${saved.status} ${said.slice(-400)}`); }
 
 // The database is not a database any more.
 await stop();
