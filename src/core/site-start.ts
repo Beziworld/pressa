@@ -1,5 +1,6 @@
 import { all } from './db.ts';
 import { labels, t } from './i18n.ts';
+import { fillKit, kitOf, startPlugins } from './site-kits.ts';
 import { isColor } from './colors.ts';
 import { library, readyPages } from './library.ts';
 import { findMedia, mediaUrl } from './media.ts';
@@ -12,7 +13,7 @@ import { escapeHtml } from './util.ts';
 
 /** A site to begin with, made from a few answers: pages out of ready sections, a menu, a look. Everything in it is ordinary content. */
 export interface Kind { id: string; label: string; icon: string; theme: string; color: string; /** Ready pages; the first one becomes the front page. */ pages: string[]; blog?: boolean }
-const NAMES: Record<string, string> = labels({ company: 'Firma lub usługi', person: 'Osoba lub freelancer', restaurant: 'Restauracja lub kawiarnia', school: 'Szkoła lub kursy', doctor: 'Gabinet', ngo: 'Fundacja lub stowarzyszenie', event: 'Wydarzenie', blog: 'Blog lub magazyn', product: 'Jeden produkt' });
+const NAMES: Record<string, string> = labels({ company: 'Firma lub usługi', person: 'Osoba lub freelancer', restaurant: 'Restauracja lub kawiarnia', school: 'Szkoła lub kursy', doctor: 'Gabinet', ngo: 'Fundacja lub stowarzyszenie', event: 'Wydarzenie', blog: 'Blog lub magazyn', product: 'Jeden produkt', estate: 'Biuro nieruchomości', office: 'Urząd lub instytucja', parish: 'Parafia', hotel: 'Hotel lub pensjonat', workshop: 'Warsztat i naprawy', law: 'Kancelaria lub biuro', club: 'Klub sportowy', jobs: 'Oferty pracy', directory: 'Katalog firm', photo: 'Fotograf', artist: 'Twórca lub zespół' });
 const TITLES: Record<string, string> = labels({ about: 'O nas', services: 'Usługi', service: 'Usługa', pricing: 'Cennik', contact: 'Kontakt', team: 'Zespół', portfolio: 'Realizacje', menu: 'Menu', course: 'Kurs', faq: 'Pytania', booking: 'Rezerwacje', project: 'Realizacja' });
 export const kinds = (): Kind[] => {
   const list: Omit<Kind, 'label'>[] = [
@@ -20,6 +21,10 @@ export const kinds = (): Kind[] => {
     { id: 'restaurant', icon: 'recipe', theme: 'table', color: '#a3341c', pages: ['restaurant', 'menu', 'about', 'contact'] }, { id: 'school', icon: 'post', theme: 'class', color: '#1f5fae', pages: ['school', 'course', 'team', 'contact'] },
     { id: 'doctor', icon: 'shield', theme: 'practice', color: '#0b6b74', pages: ['doctor', 'team', 'pricing', 'contact'] }, { id: 'ngo', icon: 'users', theme: 'one', color: '#8a2b6e', pages: ['ngo', 'about', 'contact'], blog: true },
     { id: 'event', icon: 'calendar', theme: 'stage', color: '#b0301f', pages: ['event', 'faq', 'contact'] }, { id: 'blog', icon: 'news', theme: 'paper', color: '#8a2b0e', pages: ['blog', 'about', 'contact'], blog: true }, { id: 'product', icon: 'star', theme: 'one', color: '#5a32c8', pages: ['product', 'pricing', 'faq', 'contact'] },
+    { id: 'estate', icon: 'map', theme: 'one', color: '#1d5c4a', pages: ['company', 'about', 'contact'] }, { id: 'office', icon: 'logos', theme: 'class', color: '#1b4d89', pages: ['company', 'about', 'contact'], blog: true }, { id: 'parish', icon: 'calendar', theme: 'class', color: '#6b3fa0', pages: ['company', 'about', 'contact'], blog: true },
+    { id: 'hotel', icon: 'moon', theme: 'practice', color: '#7a4b00', pages: ['company', 'about', 'contact'] }, { id: 'workshop', icon: 'wrench', theme: 'one', color: '#a3341c', pages: ['company', 'services', 'about', 'contact'] }, { id: 'law', icon: 'shield', theme: 'practice', color: '#1c2b4a', pages: ['company', 'services', 'about', 'contact'], blog: true },
+    { id: 'club', icon: 'star', theme: 'stage', color: '#0b6644', pages: ['company', 'about', 'contact'], blog: true }, { id: 'jobs', icon: 'job', theme: 'one', color: '#2145d6', pages: ['company', 'about', 'contact'] }, { id: 'directory', icon: 'pages', theme: 'market', color: '#5a32c8', pages: ['company', 'about', 'contact'] },
+    { id: 'photo', icon: 'gallery', theme: 'studio', color: '#14182a', pages: ['portfolio', 'pricing', 'about', 'contact'] }, { id: 'artist', icon: 'audio', theme: 'studio', color: '#a12b6b', pages: ['portfolio', 'about', 'contact'], blog: true },
   ];
   return list.map((kind) => ({ ...kind, label: NAMES[kind.id], theme: themes().some((theme) => theme.slug === kind.theme) ? kind.theme : 'one' }));
 };
@@ -47,6 +52,8 @@ export async function startSite(answers: Answers, author: number): Promise<{ pag
   const sections = new Map(library().map((section) => [section.id, section.html]));
   const wanted = [kind.pages[0], ...new Set(answers.pages.filter((id) => id !== kind.pages[0] && readyPages().some((page) => page.id === id)))].slice(0, 12);
   const cleared = answers.clear ? await clearSamples() : [];
+  const kit = kitOf(kind.id);
+  if (kit) await startPlugins(kit);
   const pictures = await Promise.all([0, 2, 3, 5].map(async (index) => mediaUrl(await findMedia(await cover(index, author)), 'large')));
   const pages: Post[] = [];
   for (const [index, id] of wanted.entries()) {
@@ -55,8 +62,15 @@ export async function startSite(answers: Answers, author: number): Promise<{ pag
     const own = !index && answers.tagline ? html.replace(/(<h[12][^>]*>)[\s\S]*?(<\/h[12]>)/, (_, open: string, close: string) => `${open}${escapeHtml(answers.tagline)}${close}`) : html;
     pages.push(await savePost({ type: 'page', status: 'publish', title: index ? pageTitle(id) : t('Strona główna'), content: await fill(own, answers, [...pictures.slice(index % 4), ...pictures.slice(0, index % 4)]), comments_open: 0, position: index, template: 'landing' }, undefined, author));
   }
+  for (const extra of kit?.pages ?? []) {
+    // A page of the kit takes the place of the general one with the same name.
+    const same = pages.find((page, index) => index > 0 && page.title === extra.title);
+    if (same) pages[pages.indexOf(same)] = await savePost({ content: extra.html }, same.id, author);
+    else pages.push(await savePost({ type: 'page', status: 'publish', title: extra.title, content: extra.html, comments_open: 0, position: pages.length }, undefined, author));
+  }
+  if (kit) await fillKit(kit, author);
   await setOption('front_page', pages[0].id);
-  const blog = answers.blog ? await savePost({ type: 'page', status: 'publish', title: t('Aktualności'), content: '', comments_open: 0, position: wanted.length }, undefined, author) : null;
+  const blog = answers.blog ? await savePost({ type: 'page', status: 'publish', title: t('Aktualności'), content: '', comments_open: 0, position: pages.length }, undefined, author) : null;
   if (blog) { await setOption('posts_page', blog.id); pages.push(blog); }
   const item = { kind: 'post', ref: null as number | null, url: '', label: '', blank: false, depth: 0 };
   const menu = await saveMenu(t('Menu główne'), pages.slice(1).map((page) => ({ ...item, ref: page.id })));

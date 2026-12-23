@@ -99,6 +99,8 @@ export interface Filters {
   robots: [value: string];
   /** Whether a finished page may be kept for other visitors; return false when it differs from visit to visit. */
   'cache.page': [value: boolean, url: URL];
+  /** Structured data of a page for search engines; `post` is the entry it shows, when there is one. */
+  'seo.graph': [value: Record<string, unknown>[], post: Post | undefined, image: string];
   /** Address of a mailbox the site reads, so that people can answer remarks by an ordinary letter. */
   'mail.answers': [value: string];
   /** Rules offered in the editor for entries meant for some people. */

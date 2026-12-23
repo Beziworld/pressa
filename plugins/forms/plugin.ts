@@ -22,9 +22,9 @@ import { choices, keyOf, lines, nameOf, numbers, sumText, visible, type Input, t
 
 const TYPES = (): string[] => contentTypes().map((type) => type.name);
 interface Route { field: string; value: string; recipient: string }
-type Form = { title: string; slug: string; recipient: string; routes?: Route[]; button: string; thanks: string; confirm?: boolean; confirm_text?: string; /** Whether a started form can be finished later. */ save?: boolean; inputs: Input[] } & Making;
+type Form = { title: string; slug: string; recipient: string; routes?: Route[]; button: string; thanks: string; confirm?: boolean; confirm_text?: string; /** The answers stay in the panel and never travel by mail or to other services. */ quiet?: boolean; /** Whether a started form can be finished later. */ save?: boolean; inputs: Input[] } & Making;
 interface Answer { label: string; value: string; /** Name of the stored attachment. */ file?: string; /** Exact text somebody agreed to, with its mark. */ consent?: string; version?: string; /** The stored file is a signature drawn by hand. */ signature?: boolean }
-interface Entry { /** The entry made out of the message, or what stood in the way. */ made?: number; problem?: string; form: string; slug?: string; values: Answer[]; /** A held entry remembers why, and who was to hear about it. */ held?: string[]; to?: string[]; code?: string }
+interface Entry { /** The entry made out of the message, or what stood in the way. */ made?: number; problem?: string; /** Path of the page it was sent from. */ page?: string; form: string; slug?: string; values: Answer[]; /** A held entry remembers why, and who was to hear about it. */ held?: string[]; to?: string[]; code?: string }
 /** A form somebody has begun. It is found only by the hash of the token in the link. */
 interface Draft { slug: string; form: string; values: Values }
 const DRAFT_DAYS = 30;
@@ -67,6 +67,7 @@ export default {
       { name: 'routes', label: 'Inni odbiorcy zależnie od odpowiedzi', type: 'repeater', button: 'Dodaj odbiorcę', fields: [{ name: 'field', label: 'Pole', type: 'text', required: true, help: 'Etykieta pola.' }, { name: 'value', label: 'Odpowiedź', type: 'text', required: true }, { name: 'recipient', label: 'Powiadomienie na adres', type: 'email', required: true }] },
       { name: 'confirm', label: 'Wyślij potwierdzenie osobie, która wypełniła formularz', type: 'toggle', help: 'Na adres z pierwszego pola E-mail.' },
       { name: 'confirm_text', label: 'Treść potwierdzenia', type: 'textarea', when: { field: 'confirm', is: ['1'] }, help: 'Puste: komunikat po wysłaniu.' },
+      { name: 'quiet', label: 'Kontakt poufny', type: 'toggle', help: 'E-mail powie tylko, że przyszło zgłoszenie. Treść zobaczysz wyłącznie w panelu i nie przekażemy jej innym usługom.' },
       { name: 'save', label: 'Pozwól zapisać zaczęty formularz', type: 'toggle', help: 'Osoba dostanie link, pod którym dokończy go w ciągu 30 dni. Zgód, podpisów i załączników nie zapisujemy.' },
       { name: 'thanks', label: 'Komunikat po wysłaniu', type: 'textarea', get default() { return t(THANKS); } },
       { name: 'entry_type', label: 'Utwórz z wysłanego formularza treść typu', type: 'select', get options() { return Object.fromEntries(contentTypes().map((type) => [type.name, type.label])); }, help: 'Odpowiedzi trafią do pól o tej samej nazwie. Zgłoszenie i tak zostanie na liście.' },
@@ -203,25 +204,25 @@ export default {
       if (TOKEN.test(read('draft'))) await dropDraft(read('draft'));
       const chosen = (form.routes ?? []).filter((route) => { const index = form.inputs.findIndex((input) => keyOf(input) === nameOf(route.field)); return index >= 0 && shown[index] && (given[keyOf(form.inputs[index])] ?? []).some((value) => value.toLowerCase() === route.value.trim().toLowerCase()); }).map((route) => route.recipient).filter(Boolean);
       const to = chosen.length ? chosen : [form.recipient || option('admin_email')];
-      const entry: Entry = { form: form.title, slug: form.slug, values };
+      const entry: Entry = { form: form.title, slug: form.slug, values, ...(back === '/' ? {} : { page: back.split('?')[0].slice(0, 300) }) };
       if (held) {
         const id = await api.records.add('held', { ...entry, held: opinion.reasons, to, code } satisfies Entry, ref);
         await noteHeld(`form:${id}`, opinion.reasons);
       } else {
         Object.assign(entry, await publishEntry(form, entry));
         await api.records.add('entry', entry, ref);
-        await api.doAction('forms:sent', form.title, { values: entry.values, sender: senderOf(form, entry.values) });
+        if (!form.quiet) await api.doAction('forms:sent', form.title, { values: entry.values, sender: senderOf(form, entry.values) });
         announce(form, { ...entry, to, code });
       }
       return finish('ok');
     });
     /** Tells the right people about an entry, and its sender that it has come. */
-    const announce = (form: Form, { values, to = [], code = mainLanguage() }: Entry): void => {
+    const announce = (form: Form, { values, page, to = [], code = mainLanguage() }: Entry): void => {
       const sender = senderOf(form, values);
-      const files = values.filter((item) => item.file).length;
-      const html = `<p>${escapeHtml(tell('Nowe zgłoszenie z formularza „{title}”.', { title: form.title }))}</p>${values.map((item) => `<p><strong>${escapeHtml(item.label)}</strong><br>${escapeHtml(item.value || '-').replace(/\n/g, '<br>')}</p>`).join('')}${files ? `<p>${escapeHtml(tell('Załączniki pobierzesz w panelu:'))} <a href="${siteUrl('/admin/x/forms/entries')}">${siteUrl('/admin/x/forms/entries')}</a></p>` : ''}`;
+      const files = form.quiet ? 0 : values.filter((item) => item.file).length;
+      const html = `<p>${escapeHtml(tell('Nowe zgłoszenie z formularza „{title}”.', { title: form.title }))}${page ? ` <a href="${escapeHtml(siteUrl(page))}">${escapeHtml(page)}</a>` : ''}</p>${form.quiet ? `<p><a href="${siteUrl('/admin/x/forms/entries')}">${escapeHtml(tell('Treść jest w panelu.'))}</a></p>` : ''}${(form.quiet ? [] : values).map((item) => `<p><strong>${escapeHtml(item.label)}</strong><br>${escapeHtml(item.value || '-').replace(/\n/g, '<br>')}</p>`).join('')}${files ? `<p>${escapeHtml(tell('Załączniki pobierzesz w panelu:'))} <a href="${siteUrl('/admin/x/forms/entries')}">${siteUrl('/admin/x/forms/entries')}</a></p>` : ''}`;
       const deliver = (message: Parameters<typeof sendMail>[0]): void => void sendMail(message).catch((error) => console.error('[forms]', error.message));
-      for (const address of new Set(to)) if (address) deliver({ to: address, subject: tell('{title}: nowe zgłoszenie', { title: form.title }), replyTo: sender || undefined, html });
+      for (const address of new Set(to)) if (address) deliver({ to: address, subject: tell('{title}: nowe zgłoszenie', { title: form.title }), replyTo: (!form.quiet && sender) || undefined, html });
       // The answers are left out, so nobody can use the form to send own words to a stranger.
       if (form.confirm && sender) deliver({ to: sender, subject: t('Mamy Twoje zgłoszenie: {site}', { site: option('site_title') }, code), html: `<p>${escapeHtml(t(form.confirm_text || form.thanks || THANKS, {}, code)).replace(/\n/g, '<br>')}</p>` });
     };
@@ -350,7 +351,7 @@ export default {
         const page = Math.max(1, Number(params.get('page')) || 1);
         const entries = await api.records.list<Entry>(kind, { page, perPage: 25 });
         if (!entries.length) return `${tabs}<div class="panel empty">${kind === 'held' ? t('Nic nie zostało zatrzymane.') : t('Nikt nie wysłał jeszcze formularza.')}</div>`;
-        const cards = entries.map((entry) => `<section class="panel"><div class="panel-head"><h2>${escapeHtml(entry.data.form)}</h2>${entry.data.made ? `<a href="/admin/open/${entry.data.made}">${t('Utworzona treść')}</a>` : ''}<small>${formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></div>${entry.data.problem ? `<p class="notice warning">${escapeHtml(t('Treść nie powstała: {problem}', { problem: entry.data.problem }))}</p>` : ''}${kind === 'held' ? `<p class="notice warning">${escapeHtml(entry.data.held?.length ? t('Powód: {reasons}.', { reasons: reasonText(entry.data.held) }) : t('Oznaczone ręcznie jako spam.'))}</p>` : ''}<dl class="answers">${entry.data.values.map((item) => `<div><dt>${escapeHtml(item.label)}</dt><dd>${item.signature ? `${escapeHtml(item.value)}<br><img class="signature" src="/pressa/forms/file?entry=${entry.id}&amp;name=${escapeHtml(item.file!)}&amp;view=1" alt="${escapeHtml(t('Podpis: {name}', { name: item.value }))}" width="300" height="100">` : item.file ? `<a href="/pressa/forms/file?entry=${entry.id}&amp;name=${escapeHtml(item.file)}">${escapeHtml(item.value)}</a>` : EMAIL.test(item.value) ? `<a href="mailto:${escapeHtml(item.value)}">${escapeHtml(item.value)}</a>` : escapeHtml(item.value || t('bez odpowiedzi')).replace(/\n/g, '<br>')}${item.consent ? `<br><small>${escapeHtml(item.consent)} (${t('wersja {version}', { version: item.version ?? '' })})</small>` : ''}</dd></div>`).join('')}</dl><form method="post" class="form-foot"><input type="hidden" name="id" value="${entry.id}">${kind === 'held' ? `<button name="_action" value="release">${t('To nie spam')}</button>` : `<button class="plain" name="_action" value="spam">${t('To spam')}</button>`}<button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć zgłoszenie na stałe?')}">${t('Usuń')}</button></form></section>`).join('');
+        const cards = entries.map((entry) => `<section class="panel"><div class="panel-head"><h2>${escapeHtml(entry.data.form)}</h2>${entry.data.made ? `<a href="/admin/open/${entry.data.made}">${t('Utworzona treść')}</a>` : ''}${entry.data.page ? `<a href="${escapeHtml(entry.data.page)}" target="_blank">${escapeHtml(entry.data.page)}</a>` : ''}<small>${formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></div>${entry.data.problem ? `<p class="notice warning">${escapeHtml(t('Treść nie powstała: {problem}', { problem: entry.data.problem }))}</p>` : ''}${kind === 'held' ? `<p class="notice warning">${escapeHtml(entry.data.held?.length ? t('Powód: {reasons}.', { reasons: reasonText(entry.data.held) }) : t('Oznaczone ręcznie jako spam.'))}</p>` : ''}<dl class="answers">${entry.data.values.map((item) => `<div><dt>${escapeHtml(item.label)}</dt><dd>${item.signature ? `${escapeHtml(item.value)}<br><img class="signature" src="/pressa/forms/file?entry=${entry.id}&amp;name=${escapeHtml(item.file!)}&amp;view=1" alt="${escapeHtml(t('Podpis: {name}', { name: item.value }))}" width="300" height="100">` : item.file ? `<a href="/pressa/forms/file?entry=${entry.id}&amp;name=${escapeHtml(item.file)}">${escapeHtml(item.value)}</a>` : EMAIL.test(item.value) ? `<a href="mailto:${escapeHtml(item.value)}">${escapeHtml(item.value)}</a>` : escapeHtml(item.value || t('bez odpowiedzi')).replace(/\n/g, '<br>')}${item.consent ? `<br><small>${escapeHtml(item.consent)} (${t('wersja {version}', { version: item.version ?? '' })})</small>` : ''}</dd></div>`).join('')}</dl><form method="post" class="form-foot"><input type="hidden" name="id" value="${entry.id}">${kind === 'held' ? `<button name="_action" value="release">${t('To nie spam')}</button>` : `<button class="plain" name="_action" value="spam">${t('To spam')}</button>`}<button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć zgłoszenie na stałe?')}">${t('Usuń')}</button></form></section>`).join('');
         const pages = Math.ceil(total / 25);
         const titles = [...new Set((await all<{ data: string }>("SELECT data FROM {plugin_records} WHERE plugin = 'forms' AND kind = 'entry'")).map((row) => json<Entry>(row.data, { form: '', values: [] }).form))].filter(Boolean).sort();
         const exports = `<div class="filters"><p class="muted">${t('Pobierz zgłoszenia jako arkusz (CSV):')} ${titles.map((title) => `<a data-sure href="/pressa/forms/export?form=${encodeURIComponent(title)}">${escapeHtml(title)}</a>`).join(', ')}</p></div>`;

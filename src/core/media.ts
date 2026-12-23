@@ -189,7 +189,7 @@ export async function finishPictures(html: string): Promise<string> {
   const known = new Map((await all<Media>(`SELECT * FROM {media} WHERE file IN (${files.map(() => '?').join(', ')})`, ...files)).map((media) => [media.file, media]));
   return html.replace(/<img\b[^>]*>/g, (tag) => {
     const media = known.get(/\ssrc="\/uploads\/([\w./-]+)/.exec(tag)?.[1] ?? '');
-    if (!media || !media.width || /\s(srcset|style)=/.test(tag)) return tag;
+    if (!media || !media.width || /\s(srcset|style)=/.test(tag) || /\ssrc="[^"]*[?&](?:amp;)?key=/.test(tag)) return tag;
     const add = [sourcesOf(media, /\sloading="lazy"/.test(tag) ? 'auto, (max-width: 60rem) 100vw, 60rem' : '(max-width: 60rem) 100vw, 60rem'), /\s(width|height)=/.test(tag) ? '' : ` width="${media.width}" height="${media.height}"`, lookOf(media), /\sdecoding=/.test(tag) ? '' : ' decoding="async"'].join('');
     return tag.replace(/\s*\/?>$/, `${add}>`);
   });

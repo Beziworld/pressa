@@ -44,6 +44,10 @@ export interface OrderData {
   access?: number;
   /** The gift this order was made for. It is no sale: there are no invoices, points or messages of the shop. */
   giving?: number;
+  /** The order of meals this one pays for. */
+  meal?: number;
+  /** The company in a directory whose highlight this order pays for, and for how many days. */
+  highlight?: { post: number; days: number };
   /** Later payments will come by themselves, so the operator is asked to keep the card. */
   keep?: boolean;
   /** The subscription this order was made for. */

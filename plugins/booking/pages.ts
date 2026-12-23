@@ -167,3 +167,12 @@ export async function bookingHtml(): Promise<string> {
     ${move}${live ? `${one.order_id ? `<p class="bk-note">${escapeHtml(freeText(one))}</p>` : ''}<details class="block-details"><summary>${say('Odwołaj')}</summary><div class="block-details-body"><p>${say('Miejsce od razu dostanie ktoś inny.')}</p>${act('cancel', say('Odwołuję rezerwację'))}</div></details>` : ''}</div>`;
 }
 export const itemOf = (one: Booking): string => `booking-${one.id}@${new URL(siteUrl('/')).hostname}`;
+/** What a room is like, above its description. */
+export async function roomHtml(post: Post, perks: Record<string, string>): Promise<string> {
+  const { fields } = await about(post);
+  const rows = [[t('Powierzchnia'), Number(fields.bk_size) ? `${Number(fields.bk_size)} m²` : ''], [t('Łóżka'), String(fields.bk_beds ?? '')], [t('Najwięcej osób'), String(fields.bk_guests ?? '')]].filter(([, value]) => value);
+  const list = [fields.bk_perks ?? []].flat().filter((name: string) => name in perks);
+  const photos = (await Promise.all(String([fields.bk_photos ?? []].flat().join(',')).split(',').map(Number).filter(Boolean).slice(0, 40).map((id) => imageTag(id, { size: 'medium', sizes: '(min-width: 900px) 33vw, 50vw' })))).filter(Boolean);
+  if (!list.length && !photos.length && !fields.bk_size && !fields.bk_beds) return '';
+  return `<dl class="bk-room">${rows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>${list.length ? `<ul class="bk-perks">${list.map((name: string) => `<li>${say(perks[name])}</li>`).join('')}</ul>` : ''}${photos.length ? `<div class="block-gallery cols-3">${photos.join('')}</div>` : ''}`;
+}

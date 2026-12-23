@@ -166,6 +166,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Remarks become tasks, take reactions, explain suggestions and are answered straight from a letter. What the AI assistant writes waits as a suggestion.
 - Documents of Word and Google Docs come in with pictures, comments and tracked changes, and leave as Word or PDF.
 - A backup with data of several plugins is restored on SQLite without errors.
+- Ready solutions for fourteen kinds of sites: restaurant with takeaway orders, estate agency, practice, school, public office, parish, hotel, workshop, law firm, sports club, jobs, company directory with paid highlights, photographer with client galleries, and artist. The wizard switches on what is needed and adds examples.
+- Forms can be confidential: the content stays in the panel and never goes by e-mail. Every message shows the page it was sent from.
 
 ### Polski
 
@@ -329,6 +331,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Uwagi stają się zadaniami, przyjmują reakcje, uzasadniają sugestie, a odpowiesz na nie prosto z wiadomości. To, co pisze asystent AI, czeka jako sugestia.
 - Dokumenty Worda i Google wchodzą razem z obrazami, komentarzami i śledzonymi zmianami, a wychodzą jako Word albo PDF.
 - Kopia zapasowa z danymi kilku wtyczek przywraca się na SQLite bez błędów.
+- Gotowe rozwiązania dla czternastu rodzajów witryn: restauracja z zamówieniami na wynos, biuro nieruchomości, gabinet, szkoła, urząd, parafia, hotel, warsztat, kancelaria, klub sportowy, oferty pracy, katalog firm z płatnym wyróżnieniem, fotograf z galeriami dla klientów i twórca. Kreator włącza, co trzeba, i dodaje przykłady.
+- Formularz może być poufny: treść zostaje w panelu i nie wychodzi e-mailem. Każde zgłoszenie pokazuje stronę, z której przyszło.
 
 ### Deutsch
 
@@ -492,6 +496,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Anmerkungen werden zu Aufgaben, nehmen Reaktionen an, begründen Vorschläge und werden direkt aus der Nachricht beantwortet. Was der KI-Assistent schreibt, wartet als Vorschlag.
 - Dokumente aus Word und Google kommen mit Bildern, Kommentaren und nachverfolgten Änderungen herein und gehen als Word oder PDF hinaus.
 - Eine Sicherung mit Daten mehrerer Plugins wird unter SQLite fehlerfrei wiederhergestellt.
+- Fertige Lösungen für vierzehn Arten von Websites: Restaurant mit Bestellungen zum Mitnehmen, Immobilienbüro, Praxis, Schule, Behörde, Pfarrei, Hotel, Werkstatt, Kanzlei, Sportverein, Stellenangebote, Firmenverzeichnis mit bezahlter Hervorhebung, Fotograf mit Kundengalerien und Künstler. Der Assistent schaltet das Nötige ein und fügt Beispiele hinzu.
+- Formulare können vertraulich sein: Der Inhalt bleibt im Adminbereich und geht nie per E-Mail hinaus. Jede Nachricht zeigt die Seite, von der sie kam.
 
 ## 0.7.0 (2026-12-22)
 

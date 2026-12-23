@@ -55,3 +55,9 @@
 .bk-code { display: grid; gap: 8px; width: min(240px, 100%); }
 .bk-code svg { width: 100%; height: auto; border-radius: 6px; background: #fff; }
 @media (max-width: 560px) { .bk-month td small { font-size: 10px; } .bk-month :is(td, th) { padding: 6px 2px; } }
+
+.bk-room { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 0 0 1em; }
+.bk-room dt { font-size: 0.86em; opacity: 0.78; }
+.bk-room dd { margin: 0; font-weight: 600; }
+.bk-perks { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 0 0 1.5em; padding: 0; list-style: none; }
+.bk-perks li { padding: 2px 12px; border: 1px solid currentColor; border-radius: 1em; font-size: 0.9em; }

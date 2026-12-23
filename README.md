@@ -185,6 +185,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [Podcasts and films](docs/podcast.md)
 - [Protection](docs/protection.md)
 - [Documents and working together](docs/documents.md)
+- [Sites for one kind of business](docs/trades.md)
 - [Newsroom: front page, live reports, series](docs/newsroom.md)
 - [Help centre and customer requests](docs/support.md)
 - [Donations, volunteers and membership fees](docs/giving.md)

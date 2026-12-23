@@ -16,7 +16,7 @@ import { calendar, type CalendarItem } from './ics';
 import { about, book, bookingOf, bookingsWhere, dueNow, EVENT, eventOf, expireBookings, freeUntil, moveVisit, offerPlaces, refreshDates, SERVICE, setStatus, STAY, writeDates, type Booking, type Status } from './model';
 import { followPayment, payFor, refundFor, waysFor } from './money';
 import { feedOf, finishJoin, syncCalendars } from './outside';
-import { bookingHtml, boxHtml, eventsHtml, itemOf } from './pages';
+import { bookingHtml, boxHtml, eventsHtml, itemOf, roomHtml } from './pages';
 import { linkOf, remind, tellMade, tellMoved, tellStatus, usePath } from './tell';
 import css from './booking.css?raw';
 
@@ -24,6 +24,7 @@ const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const PAY = { name: 'bk_pay', label: 'Płatność', type: 'select' as const, default: '', options: labels({ '': 'Na miejscu', part: 'Zaliczka przy rezerwacji', full: 'Całość przy rezerwacji' }), help: 'Płatności przyjmuje wtyczka Sklep. Bez niej rezerwacja jest od razu potwierdzona.' };
 const DEPOSIT = { name: 'bk_deposit', label: 'Zaliczka (%)', type: 'number' as const, default: 30, min: 1, max: 100, when: { field: 'bk_pay', is: ['part'] } };
 const free = (hours: number) => ({ name: 'bk_free', label: 'Odwołanie bez kosztów do (godz. przed)', type: 'number' as const, default: hours, min: 0, max: 8760, help: 'Kto odwoła wcześniej, dostanie wpłatę z powrotem. Obowiązuje to, co klient widział przy rezerwacji.' });
+const PERKS = labels({ breakfast: 'Śniadanie', bath: 'Własna łazienka', wifi: 'Wi-Fi', parking: 'Parking', air: 'Klimatyzacja', balcony: 'Balkon', kitchen: 'Aneks kuchenny', view: 'Widok', pets: 'Zwierzęta mile widziane', access: 'Bez barier' });
 const WEEK = labels({ 1: 'Poniedziałek', 2: 'Wtorek', 3: 'Środa', 4: 'Czwartek', 5: 'Piątek', 6: 'Sobota', 7: 'Niedziela' });
 
 export default {
@@ -79,6 +80,8 @@ export default {
     api.addPostFields('Rezerwacja', [
       { name: 'bk_units', label: 'Ile takich pokoi lub domków', type: 'number', default: 1, min: 1, max: 500 }, { name: 'bk_guests', label: 'Najwięcej osób', type: 'number', default: 2, min: 1, max: 100 }, { name: 'bk_night', label: 'Cena za noc brutto (zł)', type: 'text' }, { name: 'bk_least', label: 'Najkrótszy pobyt (noce)', type: 'number', default: 1, min: 1, max: 60 },
       { name: 'bk_seasons', label: 'Ceny w sezonie', type: 'repeater', button: 'Dodaj sezon', max: 40, fields: [{ name: 'from', label: 'Od dnia', type: 'date', required: true }, { name: 'to', label: 'Do dnia', type: 'date', required: true }, { name: 'price', label: 'Cena za noc (zł)', type: 'text' }, { name: 'least', label: 'Najkrótszy pobyt (noce)', type: 'number', min: 1 }] },
+      { name: 'bk_size', label: 'Powierzchnia (m²)', type: 'number', min: 0, max: 2000 }, { name: 'bk_beds', label: 'Łóżka', type: 'text', placeholder: '1 podwójne i sofa' },
+      { name: 'bk_perks', label: 'W cenie i w pokoju', type: 'checkbox', options: PERKS }, { name: 'bk_photos', label: 'Zdjęcia pokoju', type: 'gallery' },
       { name: 'bk_arrive', label: 'Przyjazd od', type: 'time', default: '15:00' }, { name: 'bk_leave', label: 'Wyjazd do', type: 'time', default: '11:00' }, { name: 'bk_ahead', label: 'Najwcześniej (dni przed)', type: 'number', default: 365, min: 1, max: 1095 }, PAY, DEPOSIT, free(72),
     ], { types: [STAY] });
 
@@ -94,7 +97,7 @@ export default {
     api.addFilter('content', async (html, post) => {
       const visit = currentVisit();
       if (!post || ![EVENT, SERVICE, STAY].includes(post.type) || !visit || decodeURI(new URL(siteUrl(await permalink(post))).pathname) !== decodeURI(new URL(siteUrl(visit.url.pathname)).pathname)) return html;
-      return `${html}${await boxHtml(post)}`;
+      return `${post.type === STAY ? await roomHtml(post, PERKS) : ''}${html}${await boxHtml(post)}`;
     }, 50);
     api.addFilter('head', (html) => `${html}<style>${css}</style>`);
     // Free times change without any change of the content, so these pages are made anew for everybody.
