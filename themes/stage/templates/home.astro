@@ -1,0 +1,30 @@
+---
+import { formatDate, language, option, own, Pagination, permalink, t, titleHtml, type TemplateProps } from '@/theme';
+import Base from '../../one/parts/Base.astro';
+import Entry from '../../one/parts/Entry.astro';
+type Props = TemplateProps;
+const { query, context, options } = Astro.props;
+const { posts } = query.result;
+const first = query.page === 1;
+const lead = options.intro_text || own(option('tagline'));
+const today = new Date().toLocaleDateString('sv-SE', { timeZone: option('timezone') });
+const dates = first ? (options.programme ?? []).filter((item: any) => item.name && (!item.day || item.day >= today)).sort((a: any, b: any) => String(a.day || '9').localeCompare(String(b.day || '9'))) : [];
+const rows = first && !dates.length ? await Promise.all(posts.slice(0, 6).map(async (post) => ({ post, url: await permalink(post), title: await titleHtml(post) }))) : [];
+const cards = dates.length || !first ? posts : posts.slice(6);
+const day = (value: string): string => new Intl.DateTimeFormat(language(), { day: 'numeric', month: 'short', weekday: 'short', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`));
+---
+<Base context={context} options={{ ...options, intro_title: 'own' }}>
+  {first ? <section class="wrap poster" data-look="intro_title"><h1>{options.intro_title || own(option('site_title'))}</h1>{lead && <p>{lead}</p>}</section> : <header class="wrap list-head"><h1>{query.root ? t('Wszystkie wpisy') : query.title}</h1></header>}
+  {(dates.length > 0 || rows.length > 0) && (
+    <section class="wrap block" data-look="programme">
+      {dates.length > 0 && options.programme_title && <div class="block-head"><h2>{options.programme_title}</h2></div>}
+      <ol class="programme">
+        {dates.map((item: any) => <li>{item.day ? <time datetime={item.day}>{day(item.day)}</time> : <span />}<div><b>{item.name}</b>{item.place && <small>{item.place}</small>}</div>{item.link?.url && <a class="button small" href={item.link.url} target={item.link.target || undefined}>{item.link.label || t('Bilety')}</a>}</li>)}
+        {rows.map(({ post, url, title }) => <li><time datetime={post.published_at}>{formatDate(post.published_at, { day: 'numeric', month: 'short', year: 'numeric' })}</time><div><b><a href={url} set:html={title} /></b></div></li>)}
+      </ol>
+    </section>
+  )}
+  {cards.length > 0 && <section class="wrap block"><div class="cards">{cards.map((post) => <Entry post={post} />)}</div></section>}
+  {!posts.length && !dates.length && <p class="wrap nothing">{t('Nie ma tu jeszcze żadnych wpisów.')}</p>}
+  <div class="wrap"><Pagination query={query} /></div>
+</Base>

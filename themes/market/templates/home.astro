@@ -1,0 +1,35 @@
+---
+import { applyFilters, Image, option, own, Pagination, permalink, queryPosts, t, titleHtml, type TemplateProps } from '@/theme';
+import { isPublicType } from '@/core/types';
+import Base from '../../one/parts/Base.astro';
+import Entry from '../../one/parts/Entry.astro';
+type Props = TemplateProps;
+const { query, context, options } = Astro.props;
+const { posts } = query.result;
+const first = query.page === 1;
+/** Without the shop turned on the page still works, as the front of a blog. */
+const goods = first && isPublicType('product') ? await Promise.all((await queryPosts({ type: 'product', perPage: options.products_count })).posts.map(async (post) => ({ post, card: await applyFilters('entry.card', '', post), url: await permalink(post), title: await titleHtml(post) }))) : [];
+const promises = (options.promises ?? []).filter((item: any) => item.title);
+const lead = options.intro_text || own(option('tagline'));
+---
+<Base context={context} options={{ ...options, intro_title: 'own' }}>
+  {first && (
+    <section class="wrap" data-look="intro_title">
+      <div class="shop-front">
+        <div><h1>{options.intro_title || own(option('site_title'))}</h1>{lead && <p>{lead}</p>}{options.intro_link?.url && <a class="button" href={options.intro_link.url} target={options.intro_link.target || undefined}>{options.intro_link.label || t('Zobacz ofertę')}</a>}</div>
+        {options.intro_image && <Image id={options.intro_image} sizes="(min-width: 760px) 50vw, 100vw" eager alt="" />}
+      </div>
+    </section>
+  )}
+  {first && promises.length > 0 && <ul class="wrap promises" data-look="promises">{promises.map((item: any) => <li><b>{item.title}</b>{item.about && <span>{item.about}</span>}</li>)}</ul>}
+  {goods.length > 0 && (
+    <section class="wrap block">
+      {options.products_title && <div class="block-head"><h2>{options.products_title}</h2></div>}
+      <div class="goods">{goods.map(({ post, card, url, title }) => (card ? <Fragment set:html={card} /> : <article class="entry card">{post.featured_id && <a class="entry-image" href={url} tabindex="-1" aria-hidden="true"><Image id={post.featured_id} size="medium" sizes="(min-width: 1000px) 280px, 46vw" alt="" /></a>}<div class="entry-body"><h3 class="entry-title"><a href={url} set:html={title} /></h3></div></article>))}</div>
+    </section>
+  )}
+  {!first && <header class="wrap list-head"><h1>{query.root ? t('Wszystkie wpisy') : query.title}</h1></header>}
+  {posts.length > 0 && <section class="wrap block">{first && <div class="block-head"><h2>{t('Ostatnio na blogu')}</h2></div>}<div class="cards">{(first && goods.length ? posts.slice(0, 3) : posts).map((post) => <Entry post={post} author={options.show_author} />)}</div></section>}
+  {!posts.length && !goods.length && <p class="wrap nothing">{t('Nie ma tu jeszcze żadnych treści.')}</p>}
+  <div class="wrap"><Pagination query={query} /></div>
+</Base>

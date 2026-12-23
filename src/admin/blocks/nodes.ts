@@ -18,7 +18,9 @@ export const STYLES: Record<string, { prefix: string; values: string[] }> = {
   ink: { prefix: 'ink', values: ['muted', 'accent', 'light', 'dark'] }, bg: { prefix: 'bg', values: ['band', 'accent', 'dark', 'sun', 'coral', 'mint'] }, pad: { prefix: 'pad', values: ['s', 'm', 'l'] },
   move: { prefix: 'move', values: ['fade', 'up', 'left', 'right', 'zoom'] },
 };
-const OWN = /^(is|align|size|ink|bg|pad|cols|ratio|dim|block|has|wrap|move)-|^(embed|is-current|ProseMirror.*)$/;
+const OWN = /^(is|align|size|ink|bg|pad|cols|ratio|dim|block|has|wrap|move|tablet|phone|wide)-|^(embed|is-current|ProseMirror.*)$/;
+/** What a block does differently on a tablet and a phone, such as `phone-align-center`, and where it is hidden. */
+export const DEVICE_CLASS = /^(?:(?:tablet|phone)-(?:hide|(?:align|size|ink|bg|pad|width|height|cols|first)-[a-z0-9]+)|wide-hide)$/;
 const flag = (prefix: string, values: string[], fallback: string | null) => ({
   default: fallback, parseHTML: (element: HTMLElement) => values.find((value) => element.classList.contains(`${prefix}-${value}`)) ?? fallback,
 });
@@ -36,6 +38,7 @@ export const BlockStyles = Extension.create({
       types: BLOCKS,
       attributes: {
         ...Object.assign({}, ...Object.entries(STYLES).map(([name, { prefix, values }]) => classed(name, prefix, values))),
+        on: { default: null, parseHTML: (element) => [...element.classList].filter((item) => DEVICE_CLASS.test(item)).join(' ') || null, renderHTML: (attributes) => (attributes.on ? { class: String(attributes.on).split(' ').filter((item) => DEVICE_CLASS.test(item)).join(' ') } : {}) },
         anchor: { default: null, parseHTML: (element) => element.id || null, renderHTML: (attributes) => (attributes.anchor ? { id: attributes.anchor } : {}) },
         extra: { default: null, parseHTML: (element) => [...element.classList].filter((item) => !OWN.test(item)).join(' ') || null, renderHTML: (attributes) => (attributes.extra ? { class: attributes.extra } : {}) },
       },

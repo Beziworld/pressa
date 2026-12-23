@@ -1,0 +1,30 @@
+/* A school: notices like cards on a board, shortcuts for parents next to them. */
+body { font-size: 18px; }
+h1, h2, h3, h4 { letter-spacing: -0.015em; line-height: 1.2; }
+.site-head { border-bottom: 4px solid var(--accent); }
+.site-name { font-size: 27px; letter-spacing: -0.02em; }
+.site-nav a { font-size: 17px; font-weight: 700; }
+.board { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: clamp(24px, 3.4vw, 48px); padding-block: calc(var(--space, 1) * clamp(28px, 4vw, 56px)); }
+.board h1 { grid-column: 1 / -1; max-width: 24ch; font-size: calc(var(--scale, 1) * clamp(32px, 4.2vw, 54px)); }
+.board > .board-lead { grid-column: 1 / -1; max-width: 60ch; margin-top: -10px; color: var(--muted); font-size: 21px; }
+.board h2 { margin-bottom: 14px; font-size: calc(var(--scale, 1) * 25px); }
+.notices { display: grid; gap: 12px; padding: 0; list-style: none; }
+.notices li { padding: 18px 22px; border-radius: var(--radius); background: var(--band); }
+.notices li:first-child { background: #ffd95a; color: #12263a; }
+.notices li:first-child :is(a, time, p) { color: inherit; }
+.notices a { font-size: 20px; font-weight: 800; text-decoration: none; }
+.notices a:hover { text-decoration: underline; }
+.notices time { display: block; margin-top: 2px; color: var(--muted); font-size: 16px; }
+.notices p { margin-top: 6px; }
+.shortcuts { display: grid; gap: 10px; padding: 0; list-style: none; }
+.shortcuts a { display: block; padding: 14px 20px; border: 2px solid var(--line); border-radius: var(--radius); color: var(--text); font-weight: 800; text-decoration: none; }
+.shortcuts a:hover { border-color: var(--accent); color: var(--accent); }
+.shortcuts small { display: block; color: var(--muted); font-size: 16px; font-weight: 500; }
+.facts { display: grid; gap: 8px; margin-top: 24px; padding: 22px; border-radius: var(--radius); background: var(--deep); color: #eef5fb; }
+.facts a { color: #fff; font-size: 24px; font-weight: 800; text-decoration: none; }
+.facts dl { display: grid; gap: 4px; margin: 0; }
+.facts dl div { display: flex; justify-content: space-between; gap: 16px; }
+.facts dd { margin: 0; font-weight: 700; }
+.card .entry-image { border-radius: var(--radius); }
+.list-head { border-bottom: 0; }
+@media (max-width: 860px) { .board { grid-template-columns: minmax(0, 1fr); } }

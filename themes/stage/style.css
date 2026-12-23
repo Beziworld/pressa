@@ -1,0 +1,22 @@
+/* A stage: letters as large as the screen allows, dates in rows. */
+.site-head { border-bottom: 0; }
+.site-name { font-size: 26px; font-weight: 800; }
+.site-nav a { font-weight: 600; }
+.poster { padding-block: calc(var(--space, 1) * clamp(30px, 5vw, 80px)) calc(var(--space, 1) * clamp(24px, 3vw, 44px)); }
+.poster h1 { font-size: calc(var(--scale, 1) * clamp(52px, 13.5vw, 230px)); font-weight: 800; letter-spacing: -0.06em; line-height: 0.84; overflow-wrap: anywhere; }
+.poster p { max-width: 50ch; margin-top: 28px; color: var(--muted); font-size: clamp(19px, 2vw, 26px); line-height: 1.35; }
+.programme { padding: 0; list-style: none; }
+.programme li { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 6px 28px; align-items: center; padding: 24px 0; border-top: 1px solid var(--line); }
+.programme li:last-child { border-bottom: 1px solid var(--line); }
+.programme time { color: var(--accent); font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.programme b { display: block; font-size: calc(var(--scale, 1) * clamp(27px, 4.4vw, 60px)); font-weight: 700; letter-spacing: -0.045em; line-height: 1; }
+.programme b a { color: inherit; text-decoration: none; }
+.programme b a:hover { color: var(--accent); }
+.programme small { display: block; margin-top: 8px; color: var(--muted); font-size: 17px; }
+.block-head h2 { font-size: calc(var(--scale, 1) * clamp(26px, 3vw, 40px)); }
+.entry-image { border-radius: var(--radius); }
+.card .entry-title { font-size: calc(var(--scale, 1) * 26px); letter-spacing: -0.035em; }
+.list-head.band { background: none; }
+.list-head h1, .article-head h1 { font-size: calc(var(--scale, 1) * clamp(42px, 8vw, 118px)); letter-spacing: -0.055em; line-height: 0.92; }
+.site-foot { border-top: 1px solid var(--line); }
+@media (max-width: 760px) { .programme li { grid-template-columns: minmax(0, 1fr); } .programme .button { justify-self: start; } }
