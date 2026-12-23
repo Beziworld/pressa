@@ -135,6 +135,8 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     ...(live ? {} : { content: area.value }),
     editorProps: {
       attributes: { 'aria-label': t('Treść'), class: 'entry-content' },
+      // A second click on a chosen block would move the selection beside it and close its settings.
+      handleClickOn: (view, _, node, pos, _event, direct) => direct && node.isAtom && view.state.selection instanceof NodeSelection && view.state.selection.from === pos,
       handleKeyDown: (_, event) => slash.key(event) || mentions.key(event),
       handlePaste: (view, event) => {
         const text = event.clipboardData?.getData('text/plain').trim() ?? '';

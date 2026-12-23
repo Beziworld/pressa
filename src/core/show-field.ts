@@ -13,7 +13,7 @@ export async function fieldText(field: Field, value: any, raw = false): Promise<
     case 'toggle': return raw ? (value ? '1' : '0') : value ? t('Tak') : t('Nie');
     case 'select': case 'radio': return raw ? String(value) : t(field.options?.[value] ?? String(value));
     case 'checkbox': return list(value).map((item) => (raw ? String(item) : t(field.options?.[item] ?? String(item)))).join(raw ? '|' : ', ');
-    case 'number': case 'range': case 'computed': return typeof value === 'number' && !raw ? `${new Intl.NumberFormat(language()).format(value)}${field.unit ? ` ${field.unit}` : ''}` : String(value);
+    case 'number': case 'range': case 'computed': return typeof value === 'number' && !raw ? `${new Intl.NumberFormat(language()).format(value)}${field.unit ? `\u00a0${field.unit}` : ''}` : String(value);
     case 'date': return raw ? String(value) : formatDate(`${value}T12:00:00.000Z`, { dateStyle: 'medium' });
     case 'post': case 'relationship': return (await Promise.all(list(value).map(async (id) => { const post = await findPost(Number(id)); return post && post.status !== 'trash' ? (raw ? String(id) : post.title) : ''; }))).filter(Boolean).join(raw ? '|' : ', ');
     case 'term': return raw ? String(value) : (await findTerm(Number(value)))?.name ?? '';

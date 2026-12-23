@@ -782,3 +782,5 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration-line: line
 .place-field { display: grid; gap: 8px; }
 .place-field .inline input { flex: 1; min-width: 0; }
 @media (max-width: 640px) { .board { grid-auto-columns: 82vw; } .view-bar > .drop { margin-left: 0; } }
+.view-more button:not(.plain) { justify-self: start; width: auto; padding: 8px 14px; border: 1px solid var(--line-strong, var(--line)); border-radius: 8px; background: var(--panel); font-weight: 600; }
+.view-more .choices { max-height: 220px; overflow: auto; }

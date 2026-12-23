@@ -18,6 +18,7 @@ if (!allows(user, 'others', type.name) || !allows(user, 'publish', type.name)) r
 const targets = await targetsOf(type.name);
 const here = `/admin/content/${type.name}/import`;
 let check = null as Check | null;
+let tried = null as Record<string, any> | null;
 const planOf = (input: Record<string, any>, sheet: Sheet): Plan => {
   const map = Object.fromEntries(targets.flatMap((target) => { const from = String(input.map?.[target.key] ?? ''); return sheet.columns.includes(from) ? [[target.key, from]] : []; }));
   const key = String(input.key ?? '');
@@ -33,15 +34,15 @@ const { response, notice, values } = await handle(Astro, {
     if (file.size > 60 * 1048576) throw new Error('Plik jest za duży, najwyżej 60 MB.');
     return { to: `${here}?file=${keepSheet(Buffer.from(await file.arrayBuffer()))}` };
   },
-  try: async (input) => { const sheet = openSheet(String(input.file)); check = await tryRows(sheet, planOf(input, sheet)); return { text: '' }; },
+  try: async (input) => { const sheet = openSheet(String(input.file)); check = await tryRows(sheet, planOf(input, sheet)); tried = input; return { text: '' }; },
   start: async (input) => { const sheet = openSheet(String(input.file)); if (await isBusy('csv-import')) throw new Error('Inny import jeszcze trwa. Poczekaj, aż się skończy.'); await startImport(String(input.file), planOf(input, sheet), t('Import: {label}, {count}', { label: type.label, count: sheet.rows.length })); return { to: here, text: t('Import ruszył. Możesz zamknąć tę stronę.') }; },
   undo: async (input) => { const id = Number(input.job); if (!(await reportOf(id))) throw new Error('Nie ma takiego importu.'); await undoImport(id, user.id); return { to: here, text: t('Dodane treści trafiają do kosza.') }; },
 });
-const token = String((check || notice ? values?.file : null) ?? Astro.url.searchParams.get('file') ?? '');
+const token = String((tried ?? (notice ? values : null))?.file ?? Astro.url.searchParams.get('file') ?? '');
 if (response && !check) return response;
 let sheet = null as Sheet | null;
 if (token) try { sheet = openSheet(token); } catch { return Astro.redirect(here); }
-const sent = values && (check || (notice && !notice.ok)) ? values : null;
+const sent = tried ?? (notice && !notice.ok ? values ?? null : null);
 const map: Record<string, string> = sent?.map ?? (sheet ? guessMap(sheet.columns, targets) : {});
 const key = sent ? String(sent.key ?? '') : ['id', 'slug', ...targets.filter((target) => target.field?.unique).map((target) => target.key)].find((name) => map[name]) ?? '';
 const keys = targets.filter((target) => ['id', 'slug', 'title'].includes(target.key) || (target.field && ['text', 'number', 'email', 'url'].includes(target.field.type)));

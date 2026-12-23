@@ -90,7 +90,7 @@ it('filters, sorts and finds what is near', async () => {
   expect(html.indexOf('Kraków</a></h3>')).toBeGreaterThan(-1);
   expect(html.indexOf('Kraków</a></h3>')).toBeLessThan(html.indexOf('Gdańsk</a></h3>'));
   expect(html).not.toContain('Wieliczka');
-  expect(html).toContain('100 zł');
+  expect(html).toMatch(/100\s zł|100\szł/);
   expect(html).not.toContain('tajne');
   expect(html).toContain('data-use="map"');
   expect(await show('?l_q=<script>x</script>&l_cena_min=abc&l_page=-3')).not.toContain('<script>');

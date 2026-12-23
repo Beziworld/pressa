@@ -13,6 +13,6 @@ const { response, notice } = await handle(Astro, {
 if (response) return response;
 const list = await listUndo(user.id);
 ---
-<Layout title={t('Ostatnie operacje')} notice={notice} intro={t('Przez dobę możesz cofnąć to, co zrobiłeś zbiorczo albo przeciągnięciem. Zmiany zrobione później przez innych zostają.')}>
+<Layout title={t('Ostatnie operacje')} notice={notice} intro={t('Przez dobę możesz cofnąć zmiany zbiorcze i przeciągnięcia. To, co ktoś zmienił później, zostaje.')}>
   {list.length ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Operacja')}</th><th>{t('Kiedy')}</th><th></th></tr></thead><tbody>{list.map((item) => <tr><td>{item.label}</td><td class="num">{formatDate(item.at, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post"><input type="hidden" name="id" value={item.id} /><button name="_action" value="undo" aria-label={t('Cofnij: {label}', { label: item.label })}>{t('Cofnij')}</button></form></td></tr>)}</tbody></table></div> : <Empty icon="undo" text={t('Nie ma czego cofać.')} />}
 </Layout>
