@@ -3,7 +3,7 @@ import { noteQuery } from './reads.ts';
 import { noteSlow } from './slow.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Pool, PoolConnection } from 'mysql2/promise';
@@ -58,8 +58,7 @@ export async function configure(config: DbConfig): Promise<void> {
   const previous = store.__pressaConfig;
   store.__pressaConfig = config;
   try {
-    const driver = await connect(config, true);
-    await migrate(driver);
+    const driver = await prepared(config, true);
     await closeDb();
     store.__pressaConfig = config;
     store.__pressaDb = Promise.resolve(driver);
@@ -77,6 +76,11 @@ export async function configure(config: DbConfig): Promise<void> {
 const connect = (config: DbConfig, create = false): Promise<Driver> =>
   config.driver === 'sqlite' ? openSqlite(config) : config.driver === 'postgres' ? openPostgres(config, create) : openMysql(config, create);
 
+/** A connection with its tables ready. One that could not be prepared is closed, or a long break of the database would leave thousands of them behind. */
+async function prepared(config: DbConfig, create = false): Promise<Driver> {
+  const connection = await connect(config, create);
+  try { await migrate(connection); return connection; } catch (error) { await connection.close().catch(() => undefined); throw error; }
+}
 /** Steps this copy of the code knows; a connection made by an older copy may still lack some of them. */
 let checked = false;
 function driver(): Promise<Driver> {
@@ -90,9 +94,7 @@ function driver(): Promise<Driver> {
   return (store.__pressaDb ??= (async () => {
     const config = dbConfig();
     if (!config) throw new Error('The database is not configured yet.');
-    const connection = await connect(config);
-    await migrate(connection);
-    return connection;
+    return prepared(config);
   })().catch((error) => { store.__pressaDb = undefined; throw error; }));
 }
 export async function closeDb(): Promise<void> {
@@ -102,10 +104,20 @@ export async function closeDb(): Promise<void> {
   if (current) await (await current).close();
 }
 
+/**
+ * SQLite gives the files beside the database the rights the database had when they were made. When
+ * somebody repairs the rights of the database alone, these still refuse every change.
+ */
+function freeHelpers(file: string): void {
+  if (process.platform === 'win32' || !existsSync(file)) return;
+  try { accessSync(file, constants.W_OK); } catch { return; }
+  for (const helper of [`${file}-wal`, `${file}-shm`]) if (existsSync(helper)) try { accessSync(helper, constants.W_OK); } catch { try { chmodSync(helper, statSync(file).mode & 0o777); } catch { /* they belong to another account, and the error of the database says the rest */ } }
+}
 async function openSqlite(config: DbConfig): Promise<Driver> {
+  if (config.file !== ':memory:') freeHelpers(path.resolve(dataDir(), config.file || 'pressa.db'));
   const { DatabaseSync: Database } = await import('node:sqlite');
   const connection: DatabaseSync = new Database(config.file === ':memory:' ? ':memory:' : path.resolve(dataDir(), config.file || 'pressa.db'));
-  connection.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  try { connection.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;'); } catch (error) { connection.close(); throw error; }
   const inside = new AsyncLocalStorage<boolean>();
   // One connection serves the process, so queries from outside wait until a transaction ends.
   let tail: Promise<unknown> = Promise.resolve();

@@ -29,9 +29,26 @@ export type Options = typeof DEFAULTS;
 const store = globalThis as unknown as { __pressaOptions?: Map<string, unknown> };
 const cache = (): Map<string, unknown> => (store.__pressaOptions ??= new Map());
 
+const kindOf = (value: unknown): string => (Array.isArray(value) ? 'list' : value === null || value === undefined ? 'nothing' : typeof value);
+/**
+ * Whether a stored value has the shape the application counts on. One that was damaged, or written
+ * by hand, gives way to the initial value, so a single bad row never closes the whole site.
+ */
+export function isSound(name: string, value: unknown): boolean {
+  const known = Object.hasOwn(DEFAULTS, name) ? kindOf((DEFAULTS as Record<string, unknown>)[name]) : /^(plugin|theme|strings)_[\w-]+$/.test(name) ? 'settings' : '';
+  if (known === 'settings') return kindOf(value) === 'object';
+  // A value that begins as nothing may become anything, and single values are checked where they are used.
+  return !['list', 'object'].includes(known) || kindOf(value) === known;
+}
+const told = new Set<string>();
 /** Reads every option once per request, so several processes see each other's changes. */
 export async function loadOptions(): Promise<void> {
-  store.__pressaOptions = new Map((await all('SELECT name, value FROM {options}')).map((row) => [row.name as string, json<unknown>(row.value, null)]));
+  store.__pressaOptions = new Map((await all('SELECT name, value FROM {options}')).flatMap((row): [string, unknown][] => {
+    const [name, value] = [row.name as string, json<unknown>(row.value, null)];
+    if (isSound(name, value)) return [[name, name === 'active_plugins' ? (value as unknown[]).filter((item) => typeof item === 'string') : value]];
+    if (!told.has(name)) { told.add(name); console.error(`[options] The setting ${name} is damaged, so its initial value is used`); }
+    return [];
+  }));
 }
 export const resetOptions = (): void => { store.__pressaOptions = undefined; };
 
