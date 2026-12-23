@@ -342,6 +342,9 @@ table.list { width: 100%; border-collapse: collapse; }
 .list td > a:first-child:hover { color: var(--accent); }
 .list td > a.button:first-child { color: var(--text); font-weight: 560; }
 .list td > br + small { display: inline-block; margin-top: 2px; }
+label.check { display: flex; gap: 9px; align-items: center; width: fit-content; margin: 9px 0; }
+label.check input { flex: none; margin: 0; }
+.inline label.check { margin: 0; }
 .list .check { width: 46px; padding-right: 0; }
 .list .check input { display: block; }
 .list .actions { display: flex; flex-wrap: wrap; gap: 2px 8px; }

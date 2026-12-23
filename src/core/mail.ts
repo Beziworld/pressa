@@ -7,7 +7,7 @@ import { isTest, option } from './options.ts';
 import { demand } from './permissions.ts';
 
 /** `private` marks a message that opens an account, such as a password link: its text is never stored. */
-export interface Message { to: string; subject: string; html: string; text?: string; from?: string; replyTo?: string; private?: boolean }
+export interface Message { to: string; subject: string; html: string; text?: string; from?: string; replyTo?: string; private?: boolean; /** Additional headers, such as the address for leaving a list. */ headers?: Record<string, string> }
 export interface Transport { name: string; send: (message: Message) => Promise<void> }
 
 const sendmail: Transport = {
@@ -68,6 +68,19 @@ async function attempt(id: number, message: Message, attempts: number, again: bo
   }
   // The message is out. A failure to write that down must not send it for the second time.
   await update('mail_log', id, { status: 'sent', error: '', attempts, next_at: null, updated_at: now() }).catch((error) => console.error('[mail]', error));
+  return 'sent';
+}
+
+/**
+ * Sends one of many letters, such as a newsletter, without a trace in the log: whoever sends them
+ * keeps count. Problems are thrown, and `isPassing` tells which of them are worth another attempt.
+ */
+export async function sendLetter(message: Message): Promise<'sent' | 'held'> {
+  demand('mail');
+  const prepared = await prepare(message);
+  if (await isHeld(prepared.to)) return 'held';
+  const transport = (await applyFilters('mail.transport', null)) ?? sendmail;
+  await transport.send({ ...prepared, html: await dress(prepared.html) });
   return 'sent';
 }
 
