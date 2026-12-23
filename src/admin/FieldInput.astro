@@ -83,7 +83,7 @@ const common = { id, name, required: field.required && !('' in (field.options ??
     )}
     {type === 'group' && <div class="group"><Fields fields={field.fields ?? []} values={value ?? {}} prefix={name} depth={depth} /></div>}
     {(type === 'repeater' || type === 'flexible') && (
-      <div class="repeater" data-repeater data-token={token} data-next={rows.length} data-max={field.max}>
+      <div class="repeater" data-repeater data-name={name} data-token={token} data-next={rows.length} data-max={field.max}>
         <ol>
           {rows.map((row, index) => {
             const layout = type === 'flexible' ? layouts.find((item) => item.name === row._layout) : layouts[0];

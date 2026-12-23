@@ -22,7 +22,7 @@ import { isMultilingual, language, LANGUAGES, mainLanguage, siteLanguages, t } f
 import { findMedia, mediaUrl } from '@/core/media';
 import { findPost, formatDate, meta, permalink, postTerms, queryPosts, savePost, STATUS, terms, translations, trashPost, type Post, type QueryArgs, type Status } from '@/core/posts';
 import { postActions } from '@/core/plugins';
-import { contentType, PART, PATTERN, taxonomies } from '@/core/types';
+import { contentType, PART, PATTERN, taxonomies, DOCUMENT } from '@/core/types';
 import { icon } from '@/icons';
 import '@/admin/seo.css';
 import { scoresOf } from '@/core/seo';
@@ -32,6 +32,7 @@ import { can, findUser, listUsers } from '@/core/users';
 const user = Astro.locals.user!;
 const type = contentType(Astro.params.type!);
 if (!type) return Astro.redirect('/admin');
+if (type.name === DOCUMENT) return Astro.redirect('/admin/docs');
 if (!canCreate(user, type.name)) return denied();
 const { searchParams } = Astro.url;
 

@@ -60,6 +60,7 @@ export default {
     }, 50);
     const shown = new Set<string>();
     const personal = <T>(value: T): T => { const visit = currentVisit(); if (visit) shown.add(visit.url.pathname); return value; };
+    api.addFilter('mail.answers', (box) => (hasMailbox() ? String(api.settings().mailbox ?? '').trim() || box : box));
     api.addFilter('cache.page', async (keep, url) => {
       if (!keep || shown.has(url.pathname) || ['ticket', 'voted', 'hd', 'said', 'problem'].some((name) => url.searchParams.has(name))) return false;
       const slug = decodeURIComponent(url.pathname.split('/').filter(Boolean).at(-1) ?? '');

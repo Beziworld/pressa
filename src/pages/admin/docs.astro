@@ -1,0 +1,105 @@
+---
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { canCreate, canDelete } from '@/core/access';
+import { askedOf, DOC_ROLES, hasShared, listDocs, star, type Shelf } from '@/core/doc-access';
+import { bringDocument, dropFolder, foldersOf, fromGoogle, kindOf, newDocument, ownTemplates, putInFolder, saveFolder, starts, TEMPLATE } from '@/core/documents';
+import { t } from '@/core/i18n';
+import { findPost, formatDate, meta, savePost, trashPost } from '@/core/posts';
+import { waitingFor } from '@/core/notes';
+import { allTypes, DOCUMENT, PART, PATTERN } from '@/core/types';
+import { plain } from '@/core/util';
+import { icon } from '@/icons';
+
+const user = Astro.locals.user!;
+const writes = canCreate(user, DOCUMENT);
+if (!writes && !(await hasShared(user))) return denied();
+const { searchParams } = Astro.url;
+const here = `/admin/docs${Astro.url.search}`;
+const editor = (post: { type: string; id: number }): string => `/admin/content/${post.type}/${post.id}`;
+const ids = (input: Record<string, any>): number[] => [input.ids ?? []].flat().map(Number).filter(Boolean);
+const { response, notice, values } = await handle(Astro, {
+  new: async (input) => ({ to: editor(await newDocument(user, String(input.from ?? ''))) }),
+  bring: async (input, form) => {
+    const file = form.get('file');
+    const address = String(input.address ?? '').trim();
+    if (!(file instanceof File && file.size) && !address) throw new Error('Wybierz plik albo wklej adres.');
+    const [name, bytes] = file instanceof File && file.size ? [file.name, Buffer.from(await file.arrayBuffer())] as const : ['google.docx', await fromGoogle(address)] as const;
+    const made = await bringDocument(user, name, bytes);
+    return { to: editor(made.post), text: [t('Dokument wczytany.'), made.pictures && t('Obrazy: {count}.', { count: made.pictures }), made.remarks && t('Komentarze: {count}.', { count: made.remarks }), made.suggestions && t('Sugestie: {count}.', { count: made.suggestions }), made.lost && t('Nie udało się przenieść obrazów: {count}.', { count: made.lost })].filter(Boolean).join(' ') };
+  },
+  star: async (input) => { await star(user, Number(input.id), input.on === '1'); return { to: here }; },
+  folder: async (input) => { const id = await saveFolder(user, String(input.name ?? ''), Number(input.folder) || 0); return { to: `/admin/docs?folder=${id}` }; },
+  'folder-drop': async (input) => { await dropFolder(user, Number(input.folder)); return { to: '/admin/docs?shelf=all', text: t('Folder usunięty. Dokumenty zostały.') }; },
+  put: async (input) => { const list = ids(input); if (!list.length) throw new Error('Zaznacz dokumenty.'); await putInFolder(user, list, Number(input.target) || 0); return { to: here, text: t('Przeniesione: {count}.', { count: list.length }) }; },
+  template: async (input) => {
+    for (const id of ids(input)) { const post = await findPost(id); if (post?.type !== DOCUMENT || !canDelete(user, post)) throw new Error('Szablonem może być tylko Twój dokument roboczy.'); await savePost({ meta: { [TEMPLATE]: (await meta(id))[TEMPLATE] ? null : true } }, id, user.id); }
+    return { to: here, text: t('Zapisano.') };
+  },
+  trash: async (input) => {
+    const list = ids(input);
+    if (!list.length) throw new Error('Zaznacz dokumenty.');
+    for (const id of list) { const post = await findPost(id); if (!post || !canDelete(user, post)) throw new Error('Nie masz prawa usuwać tych treści.'); await trashPost(id); }
+    return { to: here, text: t('Przeniesiono do kosza.') };
+  },
+});
+if (response) return response;
+const SHELVES: [Shelf, string][] = [['recent', t('Ostatnie')], ['mine', t('Moje')], ['shared', t('Udostępnione')], ['starred', t('Z gwiazdką')], ['all', t('Wszystkie')]];
+const search = (searchParams.get('q') ?? '').trim().slice(0, 200);
+const folder = Number(searchParams.get('folder')) || 0;
+const wanted = searchParams.get('shelf') as Shelf;
+const shelf: Shelf = folder || search ? 'all' : SHELVES.some(([name]) => name === wanted) ? wanted : 'recent';
+const page = Math.max(1, Number(searchParams.get('page')) || 1);
+const SIZE = 40;
+const types = allTypes().filter((type) => type.supports.includes('editor') && ![PATTERN, PART].includes(type.name)).map((type) => type.name);
+const found = await listDocs(user, { shelf, search, folder, types, limit: SIZE + 1, offset: (page - 1) * SIZE });
+const docs = found.slice(0, SIZE);
+const [folders, templates, asked, waiting] = await Promise.all([foldersOf(user), writes ? ownTemplates(user) : [], askedOf(user), waitingFor(user)]);
+const current = folders.find((item) => item.id === folder);
+const names = new Map(folders.map((item) => [item.id, item.name]));
+/** The place in a text where the searched words are, so a person knows whether it is the right one. */
+const around = (content: string): string => {
+  const text = plain(String(content));
+  const at = text.toLowerCase().indexOf(search.toLowerCase().split(/\s+/)[0]);
+  return at < 0 ? '' : `${at > 60 ? '…' : ''}${text.slice(Math.max(0, at - 60), at + 120)}…`;
+};
+const link = (more: Record<string, string>) => `?${new URLSearchParams({ ...(search ? { q: search } : {}), ...(folder ? { folder: String(folder) } : { shelf }), ...more })}`;
+---
+<Layout title={t('Dokumenty')} notice={notice}>
+  {writes && <section class="doc-start">
+    <form method="post"><button class="doc-new" name="_action" value="new"><Fragment set:html={icon('plus', 28)} /><span>{t('Pusty dokument')}</span></button></form>
+    {[...starts().map((item) => ({ id: item.key, title: item.title })), ...templates.map((item) => ({ id: String(item.id), title: item.title }))].slice(0, 9).map((item) => <form method="post"><input type="hidden" name="from" value={item.id} /><button class="doc-new" name="_action" value="new"><Fragment set:html={icon('page', 24)} /><span>{item.title}</span></button></form>)}
+  </section>}
+  {asked.length > 0 && <section class="panel"><h2>{t('Prośby o dostęp')}</h2><ul class="plain-list">{asked.map((item) => <li><span><b>{item.name}</b>: {item.post.title}<br /><small>{[t(DOC_ROLES[item.role]), item.note].filter(Boolean).join(', ')}</small></span><a class="button" href={editor(item.post)}>{t('Zdecyduj w dokumencie')}</a></li>)}</ul></section>}
+  {waiting.notes.length > 0 && <details class="panel" open={!writes}><summary>{t('Uwagi i zadania dla Ciebie ({count})', { count: waiting.notes.length })}</summary><ul class="plain-list">{waiting.notes.map((note) => <li><span><b>{note.author}</b>: {note.content.slice(0, 140)}<br /><small>{note.post.title}</small></span><a href={`${editor(note.post)}#note-${note.parent_id ?? note.id}`}>{t('Otwórz')}</a></li>)}</ul></details>}
+  <div class="docs-head">
+    <nav class="tabs" aria-label={t('Półki')}>{SHELVES.map(([name, label]) => <a href={`?shelf=${name}`} aria-current={!search && !folder && shelf === name ? 'page' : undefined}>{label}</a>)}</nav>
+    <form class="inline" role="search"><input type="search" name="q" value={search} placeholder={t('Szukaj w tytułach i treści')} aria-label={t('Szukaj w dokumentach')} /><button>{t('Szukaj')}</button></form>
+  </div>
+  <div class="docs">
+    <aside class="panel docs-folders"><h2>{t('Foldery')}</h2>
+      {folders.length > 0 && <ul>{folders.map((item) => <li><a href={`?folder=${item.id}`} aria-current={item.id === folder ? 'page' : undefined}><Fragment set:html={icon('folder', 16)} /><span>{item.name}</span><small>{item.count}</small></a></li>)}</ul>}
+      <form method="post" class="docs-add"><input name="name" maxlength="80" required aria-label={t('Nazwa folderu')} placeholder={t('Nowy folder')} /><button name="_action" value="folder">{t('Dodaj')}</button></form>
+      <small class="muted">{t('Foldery widzisz tylko Ty.')}</small>
+    </aside>
+    <div class="docs-list">
+      {current && <form method="post" class="inline docs-current"><input type="hidden" name="folder" value={current.id} /><input name="name" value={current.name} maxlength="80" aria-label={t('Nazwa folderu')} /><button name="_action" value="folder">{t('Zmień nazwę')}</button><button class="plain danger" name="_action" value="folder-drop" data-confirm-text={t('Usunąć folder? Dokumenty zostaną.')}>{t('Usuń folder')}</button></form>}
+      {docs.length ? <form method="post" id="docs">
+        <div class="table-wrap"><table class="list docs-table"><thead><tr><th class="tick"><input type="checkbox" data-check-all aria-label={t('Zaznacz wszystkie')} /></th><th>{t('Dokument')}</th><th>{t('Autor')}</th><th>{t('Zmiana')}</th><th><span class="sr-only">{t('Gwiazdka')}</span></th></tr></thead><tbody>
+          {docs.map((doc) => <tr><td class="tick"><input type="checkbox" name="ids[]" value={doc.id} aria-label={t('Zaznacz: {title}', { title: doc.title })} /></td>
+            <td><a href={editor(doc)}><b>{doc.title || t('(bez tytułu)')}</b></a><br /><small>{[kindOf(doc.type), doc.role && t(DOC_ROLES[doc.role]), doc.folder_id && !folder && names.get(doc.folder_id)].filter(Boolean).join(', ')}</small>{search && around(doc.content) && <><br /><small class="muted">{around(doc.content)}</small></>}</td>
+            <td>{doc.author}</td><td>{formatDate(doc.updated_at, { dateStyle: 'medium', timeStyle: 'short' })}</td>
+            <td><button class="tool star" form={`star-${doc.id}`} aria-pressed={doc.starred ? 'true' : 'false'} aria-label={doc.starred ? t('Zdejmij gwiazdkę: {title}', { title: doc.title }) : t('Dodaj gwiazdkę: {title}', { title: doc.title })} set:html={icon('star', 18)} /></td></tr>)}
+        </tbody></table></div>
+        <div class="inline form-foot"><select name="target" aria-label={t('Folder docelowy')}><option value="">{t('Bez folderu')}</option>{folders.map((item) => <option value={item.id}>{item.name}</option>)}</select><button name="_action" value="put">{t('Przenieś')}</button>{writes && <><button name="_action" value="template">{t('Szablon: włącz lub wyłącz')}</button><button class="plain danger" name="_action" value="trash" data-confirm-text={t('Przenieść do kosza?')}>{t('Do kosza')}</button></>}</div>
+      </form> : <Empty icon={search ? 'search' : 'page'} text={search ? t('Nic nie znaleźliśmy.') : shelf === 'shared' ? t('Nikt jeszcze nic Ci nie udostępnił.') : t('Nie ma tu jeszcze dokumentów.')} />}
+      {docs.map((doc) => <form method="post" id={`star-${doc.id}`} hidden><input type="hidden" name="_action" value="star" /><input type="hidden" name="id" value={doc.id} /><input type="hidden" name="on" value={doc.starred ? '0' : '1'} /></form>)}
+      {(page > 1 || found.length > SIZE) && <nav class="inline" aria-label={t('Strony listy')}>{page > 1 && <a class="button" href={link({ page: String(page - 1) })}>{t('Nowsze')}</a>}{found.length > SIZE && <a class="button" href={link({ page: String(page + 1) })}>{t('Starsze')}</a>}</nav>}
+    </div>
+  </div>
+  {writes && <form method="post" enctype="multipart/form-data" class="panel" id="bring"><h2>{t('Wczytaj z Worda albo Dokumentów Google')}</h2><div class="fields rows">
+    <div><label class="label" for="bring-file">{t('Plik')}</label><div><input id="bring-file" type="file" name="file" accept=".docx,.md,.markdown,.txt,.html,.htm" /><small>{t('Word (.docx), Markdown, zwykły tekst albo HTML. Z Worda przejdą też obrazy, przypisy, komentarze i śledzone zmiany.')}</small></div></div>
+    <div><label class="label" for="bring-address">{t('albo adres z Dokumentów Google')}</label><div><input id="bring-address" type="url" name="address" value={values?.address} placeholder="https://docs.google.com/document/d/…" /><small>{t('Dokument musi być dostępny dla każdego, kto ma link. Inaczej pobierz go jako Word i wczytaj plik.')}</small></div></div>
+  </div><div class="form-foot"><button class="primary" name="_action" value="bring" data-busy>{t('Wczytaj')}</button></div></form>}
+</Layout>

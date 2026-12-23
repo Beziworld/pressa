@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core';
+import type { Notes } from '../notes';
 import { t } from '../t';
 import { listSuggestions, setSuggesting, settle, suggesting, type Suggestion } from './suggest';
 
@@ -6,7 +7,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 const short = (text: string): string => (text.length > 120 ? `${text.slice(0, 120)}…` : text);
 
 /** The switch, the list and the card of suggestions. */
-export function startSuggesting(editor: Editor, panel: HTMLElement, { stage, mount, toast, author }: { stage: HTMLElement; mount: HTMLElement; toast: (text: string, ok?: boolean) => void; author: string }): { toggle(): void; busy(): boolean } {
+export function startSuggesting(editor: Editor, panel: HTMLElement, { stage, mount, toast, author, notes, decides, only }: { stage: HTMLElement; mount: HTMLElement; toast: (text: string, ok?: boolean) => void; author: string; notes?: Notes; /** Whether this person accepts and rejects suggestions of others. */ decides: boolean; /** Whether this person can do nothing else than suggest. */ only: boolean }): { toggle(): void; busy(): boolean } {
   (editor.storage as unknown as Record<string, { author: { name: string } }>).suggestions.author = { name: author };
   const list = panel.querySelector('ul')!;
   const counter = panel.querySelector('.badge')!;
@@ -19,13 +20,26 @@ export function startSuggesting(editor: Editor, panel: HTMLElement, { stage, mou
   let drawn = '';
 
   const on = (): boolean => !!suggesting.getState(editor.state);
-  const decide = (accept: boolean, ids?: string[]): void => { card.hidden = true; editor.view.dispatch(settle(editor.state, accept, ids)); editor.commands.focus(); };
+  const reasons = (id: string) => (notes?.all() ?? []).filter((note) => !note.parent_id && note.suggestion === id);
+  const decide = (accept: boolean, ids?: string[]): void => { card.hidden = true; for (const note of (ids ?? all.map((item) => item.id)).flatMap(reasons)) if (!note.resolved) void notes!.send('resolve', { id: note.id }); editor.view.dispatch(settle(editor.state, accept, ids)); editor.commands.focus(); };
   const when = (value: string): string => (Number.isNaN(Date.parse(value)) ? '' : new Date(value).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' }));
   const describe = ({ added, removed }: Suggestion): HTMLElement => el('p', { className: 'note-text' }, ...(removed ? [el('del', { textContent: short(removed) }), ' '] : []), ...(added ? [el('ins', { textContent: short(added) })] : []), ...(added || removed ? [] : [t('Zmiana bloku bez tekstu')]));
   const row = (item: Suggestion): Node[] => [
     el('p', { className: 'note-head' }, el('strong', { textContent: item.by || t('Ktoś') }), el('small', { textContent: when(item.at) })), describe(item),
-    el('div', { className: 'note-tools' }, el('button', { type: 'button', className: 'plain', textContent: t('Przyjmij'), onclick: () => decide(true, [item.id]) }), el('button', { type: 'button', className: 'plain danger', textContent: t('Odrzuć'), onclick: () => decide(false, [item.id]) })),
+    ...reasons(item.id).map((note) => el('p', { className: 'note-text suggest-why' }, el('small', { textContent: `${note.author}: ` }), note.content)),
+    el('div', { className: 'note-tools' },
+      ...(decides ? [el('button', { type: 'button', className: 'plain', textContent: t('Przyjmij'), onclick: () => decide(true, [item.id]) }), el('button', { type: 'button', className: 'plain danger', textContent: t('Odrzuć'), onclick: () => decide(false, [item.id]) })] : item.by === author && only ? [el('button', { type: 'button', className: 'plain danger', textContent: t('Wycofaj'), onclick: () => decide(false, [item.id]) })] : []),
+      ...(notes ? [el('button', { type: 'button', className: 'plain', textContent: item.by === author ? t('Uzasadnij') : t('Skomentuj'), onclick: (event) => explain(item, event.currentTarget as HTMLElement) })] : [])),
   ];
+  /** Asks for the reason of a suggestion, which is kept as a remark tied to it. */
+  function explain(item: Suggestion, button: HTMLElement): void {
+    const field = el('textarea', { rows: 2, maxLength: 4000, placeholder: t('Dlaczego tak będzie lepiej?') });
+    field.setAttribute('aria-label', t('Uzasadnienie'));
+    const save = async (): Promise<void> => { if (!field.value.trim()) return field.focus(); if (await notes!.send('add', { text: field.value, suggestion: item.id, quote: short(item.added || item.removed) })) { drawn = ''; card.hidden = true; draw(); } };
+    field.addEventListener('keydown', (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); event.stopPropagation(); void save(); } });
+    button.parentElement!.replaceWith(el('div', {}, field, el('div', { className: 'inline' }, el('button', { type: 'button', className: 'primary', textContent: t('Zapisz'), onclick: () => void save() }))));
+    field.focus();
+  }
   function show(item: Suggestion, place: Element): void {
     card.replaceChildren(el('div', {}, ...row(item)));
     const [box, base] = [place.getBoundingClientRect(), stage.getBoundingClientRect()];
@@ -36,13 +50,14 @@ export function startSuggesting(editor: Editor, panel: HTMLElement, { stage, mou
   const placeOf = (id: string): Element | null => mount.querySelector(`[data-suggest$=":${CSS.escape(id)}"], [data-suggestion="${CSS.escape(id)}"]`);
   function draw(): void {
     all = listSuggestions(editor.state.doc);
-    const now = JSON.stringify(all.map(({ id, by, at, added, removed }) => [id, by, at, added, removed]));
+    const now = JSON.stringify(all.map(({ id, by, at, added, removed }) => [id, by, at, added, removed, reasons(id).map((note) => note.id)]));
     if (now === drawn) return;
     drawn = now;
     panel.hidden = !all.length;
     counter.textContent = all.length ? String(all.length) : '';
     list.replaceChildren(...all.map((item) => { const node = el('li', {}, ...row(item)); node.addEventListener('click', (event) => { if ((event.target as Element).closest('button')) return; const place = placeOf(item.id); if (place) { place.scrollIntoView({ block: 'center' }); show(item, place); } }); return node; }));
   }
+  notes?.onDraw(() => { if (drawn) draw(); });
   let waiting = 0;
   editor.on('transaction', ({ transaction }) => { if (!transaction.docChanged) return; card.hidden = true; clearTimeout(waiting); waiting = window.setTimeout(draw, 150); });
   mount.addEventListener('click', (event) => {
@@ -55,9 +70,12 @@ export function startSuggesting(editor: Editor, panel: HTMLElement, { stage, mou
   });
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !card.hidden) { card.hidden = true; editor.commands.focus(); } });
   panel.addEventListener('click', (event) => { const what = (event.target as Element).closest<HTMLElement>('[data-all]')?.dataset.all; if (what) decide(what === 'accept'); });
+  if (!decides) panel.querySelectorAll<HTMLElement>('[data-all]').forEach((node) => { node.hidden = true; });
+  if (only) { setSuggesting(editor, true); mount.classList.add('is-suggesting'); }
   draw();
   return {
     toggle() {
+      if (only) return;
       setSuggesting(editor, !on());
       button?.setAttribute('aria-pressed', String(on()));
       mount.classList.toggle('is-suggesting', on());

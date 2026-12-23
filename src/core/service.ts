@@ -1,4 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { AI_USED } from './ai-used.ts';
+import { levelOf, reaches } from './doc-access.ts';
+import { addNote } from './notes.ts';
+import { markWords } from './words-in.ts';
 import { authorsOf, linksOf } from './authors.ts';
 import { noteAssistant, type Step } from './undo.ts';
 import { demandChecklist } from './checklist.ts';
@@ -17,6 +21,7 @@ import { contentHtml, siteUrl } from './render.ts';
 import { tokenUser } from './tokens.ts';
 import { contentTypes, taxonomies, type ContentType } from './types.ts';
 import { can, findUser, type User } from './users.ts';
+import { escapeHtml } from './util.ts';
 
 /**
  * Operations shared by the REST API, GraphQL and the server for AI assistants. Every rule about
@@ -216,6 +221,27 @@ export async function updateEntry(access: Access, name: string, id: string | num
   await keepAct(access, 'update_entry', t('zmieniono „{title}”', { title: saved.title }), [{ what: 'post', id: post.id, version: saved.version, before }]);
   await note(access, t('zmieniono „{title}”', { title: saved.title }));
   return saved;
+}
+/**
+ * Puts a change into a text as a suggestion, which a person accepts or rejects in the editor.
+ * Visitors see nothing of it. The words have to stand in one place and in one piece.
+ */
+export async function suggestChange(access: Access, name: string, id: string | number, { find, replace = '', why = '' }: { find?: unknown; replace?: unknown; why?: unknown }): Promise<{ suggestion: string; entry: number }> {
+  const user = writer(access);
+  typeOf(name);
+  const post = await findPost(Number(id) || null);
+  if (!post || post.type !== name) throw new Refusal(404, NOT_FOUND);
+  if (post.status === 'trash' || !reaches(await levelOf(user, post), 'suggest')) throw new Refusal(403, FORBIDDEN);
+  const [was, now_] = [String(find ?? ''), String(replace ?? '')];
+  if (!was.trim()) throw new Refusal(422, t('Podaj fragment, który trzeba zmienić.'));
+  const mark = randomBytes(5).toString('hex').slice(0, 8);
+  const label = `data-by="${escapeHtml(t('Asystent AI ({name})', { name: user.name }))}" data-at="${new Date().toISOString()}"`;
+  const html = markWords(workingText(post), was, (words) => `<del data-suggest="removed:${mark}" ${label}>${words}</del>${now_ ? `<ins data-suggest="added:${mark}" ${label}>${escapeHtml(now_)}</ins>` : ''}`);
+  if (html === null) throw new Refusal(422, t('Ten fragment musi wystąpić w treści dokładnie raz, w jednym akapicie i bez innych sugestii.'));
+  const saved = await savePost({ content: html }, post.id, user.id, post.version).catch((error) => { throw error instanceof StaleVersion ? new Refusal(409, error.message) : error; });
+  if (String(why ?? '').trim()) await addNote(saved, user, String(why), null, { suggestion: mark, quote: now_ || was });
+  await note(access, t('zaproponowano zmianę w „{title}”', { title: saved.title }));
+  return { suggestion: mark, entry: saved.id };
 }
 export async function deleteEntry(access: Access, name: string, id: string | number): Promise<void> {
   const user = writer(access);

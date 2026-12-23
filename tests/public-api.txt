@@ -374,6 +374,9 @@ export interface Filters {
         value: boolean,
         url: URL
     ];
+    'mail.answers': [
+        value: string
+    ];
     'access.rules': [
         value: {
             value: string;
@@ -987,6 +990,8 @@ moderate_comment {"properties":{"id":{"type":"integer","description":"Number of 
 search_media {"properties":{"search":{"type":"string","description":"Part of the name, title or description"},"folder":{"type":"integer","description":"Number of a folder from list_media_folders; 0 means files outside of folders"},"page":{"type":"integer","description":"Page, from 1"}}}
 
 site_info {}
+
+suggest_change {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"id":{"type":"integer","description":"Number of the entry"},"find":{"type":"string","description":"Words of the text to replace, without tags"},"replace":{"type":"string","description":"New words; empty to propose a removal"},"why":{"type":"string","description":"Reason, shown beside the suggestion"}},"required":["type","id","find"]}
 
 trash_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"id":{"type":"integer","description":"Number of the entry"}},"required":["type","id"]}
 

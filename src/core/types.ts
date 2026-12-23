@@ -25,8 +25,10 @@ export const resetTypes = (): void => { codeTypes().clear(); codeTaxonomies().cl
 export const PATTERN = 'pressa__pattern';
 /** Parts of a site, such as a header, laid out in the editor. */
 export const PART = 'pressa__part';
+/** A working text that is not a part of the site: notes, plans, drafts of anything. It can become an entry later. */
+export const DOCUMENT = 'pressa__document';
 /** Content people edit in the panel that has no pages of its own, so nothing that lists the site ever sees it. */
-const INNER = (): ContentType[] => [{ name: PATTERN, label: t('Wzory'), singular: t('Wzór'), slug: '', supports: ['editor', 'revisions'], taxonomies: [], builtin: true }, { name: PART, label: t('Części witryny'), singular: t('Część witryny'), slug: '', supports: ['editor', 'revisions'], taxonomies: [], builtin: true }];
+const INNER = (): ContentType[] => [{ name: PATTERN, label: t('Wzory'), singular: t('Wzór'), slug: '', supports: ['editor', 'revisions'], taxonomies: [], builtin: true }, { name: PART, label: t('Części witryny'), singular: t('Część witryny'), slug: '', supports: ['editor', 'revisions'], taxonomies: [], builtin: true }, { name: DOCUMENT, label: t('Dokumenty'), singular: t('Dokument'), slug: '', supports: ['editor', 'revisions'], taxonomies: [], builtin: true }];
 /** Adds taxonomies registered for types somebody else has made. */
 function join(types: ContentType[]): ContentType[] {
   const added = [...codeTaxonomies().values()].filter((item) => item.types);

@@ -239,6 +239,7 @@ A filter gets a value and returns it, changed or not.
 | `comment.status` | `[ value: Comment['status'], comment: { author: string; email: string; content: string; } ]` |  |
 | `robots` | `[ value: string ]` |  |
 | `cache.page` | `[ value: boolean, url: URL ]` | Whether a finished page may be kept for other visitors; return false when it differs from visit to visit. |
+| `mail.answers` | `[ value: string ]` | Address of a mailbox the site reads, so that people can answer remarks by an ordinary letter. |
 | `access.rules` | `[ value: { value: string; label: string; }[] ]` | Rules offered in the editor for entries meant for some people. |
 | `access.open` | `[ value: boolean, post: Post, user: User \| null ]` | Whether a person meets a rule of a closed entry that the core does not know. |
 | `access.wall` | `[ value: string, post: Post, user: User \| null ]` | What people without access see in place of the closed part. |

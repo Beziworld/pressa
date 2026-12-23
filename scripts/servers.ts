@@ -2,6 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
+import * as Y from 'yjs';
 
 /**
  * Starts two servers of one site and checks that they behave like one. They share the database
@@ -77,6 +78,32 @@ if (file) check('both servers give the file', (await Promise.all([one, two].map(
 const sent = await Promise.all(Array.from({ length: 6 }, (_, turn) => ask(turn % 2 ? two.base : one.base, `/admin/content/post/${id}`, form({ _action: 'publish', title: `Równoczesny ${turn}`, slug: 'wspolny', content: `<p>${turn}</p>`, version: '2' }))));
 check('people who save at the same moment do not overwrite each other in silence', sent.filter((answer) => answer.status === 303).length >= 1 && (await Promise.all(sent.map((answer) => answer.status))).every((status) => status < 500), sent.map((answer) => answer.status));
 
+// Two people write in one document, each through another server, and one of the servers goes away in the middle.
+class Writer {
+  doc = new Y.Doc(); epoch = 0; after = 0; version = 0; base: string;
+  constructor(base: string) { this.base = base; }
+  async say(more: Record<string, unknown> = {}): Promise<Record<string, any>> {
+    const body = new FormData();
+    body.set('post', id);
+    body.set('message', JSON.stringify({ epoch: this.epoch, after: this.after, client: String(this.doc.clientID), ...more }));
+    const answer = await (await ask(this.base, '/admin/api/live', { method: 'POST', body })).json() as Record<string, any>;
+    for (const update of answer.updates ?? []) Y.applyUpdate(this.doc, Buffer.from(update, 'base64'));
+    Object.assign(this, { epoch: answer.epoch ?? this.epoch, after: answer.seq ?? this.after, version: answer.version });
+    return answer;
+  }
+  async open(): Promise<this> {
+    const first = await this.say();
+    if (!first.seq) { const seed = new Y.Doc(); seed.getText('text').insert(0, 'start'); await this.say({ update: Buffer.from(Y.encodeStateAsUpdate(seed)).toString('base64'), seed: true, from: first.version }); }
+    return this;
+  }
+  async write(text: string): Promise<void> { const before = Y.encodeStateVector(this.doc); const shared = this.doc.getText('text'); shared.insert(shared.length, text); await this.say({ update: Buffer.from(Y.encodeStateAsUpdate(this.doc, before)).toString('base64') }); }
+  get text(): string { return this.doc.getText('text').toString(); }
+}
+const [left, right] = [await new Writer(one.base).open(), await new Writer(two.base).open()];
+for (let turn = 0; turn < 5; turn++) await Promise.all([left.write(` L${turn}`), right.write(` P${turn}`)]);
+await Promise.all([left.say(), right.say()]);
+check('people on two servers write in one document', left.text === right.text && [0, 1, 2, 3, 4].every((turn) => left.text.includes(`L${turn}`) && left.text.includes(`P${turn}`)), `${left.text} | ${right.text}`);
+
 // One server goes away while people keep coming.
 if (process.platform !== 'win32') {
   one.child.kill('SIGTERM');
@@ -86,5 +113,9 @@ if (process.platform !== 'win32') {
   await wait(2500);
 } else { one.child.kill(); await wait(500); }
 check('the other server goes on alone', (await fetch(`${two.base}/pressa/health`)).ok && (await ask(two.base, '/admin')).status === 200);
+left.base = two.base;
+await left.write(' po restarcie');
+await right.say();
+check('and whoever wrote through the first one goes on with every word', right.text === left.text && right.text.includes('po restarcie'), `${left.text} | ${right.text}`);
 console.log(failed ? `FAILED ${failed}` : 'all passed');
 process.exit(failed ? 1 : 0);

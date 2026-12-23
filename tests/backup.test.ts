@@ -1,3 +1,4 @@
+import { schema, TABLES } from '../src/core/schema.ts';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
@@ -361,4 +362,14 @@ describe('another server', () => {
     if (real) expect(left).not.toContain(`${first}.enc`); else expect(left).toHaveLength(1);
     expect([...files.keys()].some((name) => name.endsWith('.part'))).toBe(false);
   }, 30_000);
+});
+
+it('creates and fills tables after those they point to', () => {
+  const steps = schema('sqlite').flat().filter((step): step is string => typeof step === 'string');
+  for (const step of steps) {
+    const [, name] = /^CREATE TABLE (?:IF NOT EXISTS )?\{(\w+)\}/.exec(step) ?? [];
+    if (!name) continue;
+    expect(TABLES, name).toContain(name);
+    for (const [, target] of step.matchAll(/REFERENCES \{(\w+)\}/g)) if (target !== name) expect(TABLES.indexOf(target), `${name} before ${target}`).toBeLessThan(TABLES.indexOf(name));
+  }
 });

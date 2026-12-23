@@ -67,7 +67,7 @@ export async function giveBack(user: User, post: Post, mark: string, text: strin
   if (!mayApprove(user, approval)) throw new Error('Teraz kolej na kogoś innego.');
   if (!text.trim()) throw new Error('Napisz, co poprawić.');
   const { addNote } = await import('./notes.ts');
-  await addNote(post, user, text.trim(), null, approval.author ? [approval.author] : []);
+  await addNote(post, user, text.trim(), null, { others: approval.author ? [approval.author] : [] });
   await run('DELETE FROM {approvals} WHERE post_id = ?', post.id);
   if (!approval.planned) { const { savePost } = await import('./posts.ts'); await savePost({ status: 'revise' }, post.id, user.id); }
 }

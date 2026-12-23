@@ -4,7 +4,7 @@ import { setCommentStatus, type CommentStatus } from './comments.ts';
 import { t } from './i18n.ts';
 import { option } from './options.ts';
 import { plain } from './util.ts';
-import { about, createEntry, deleteEntry, entryBase, entryJson, explain, findEntry, keepAct, listEntries, listTerms, mediaFolders, note, Refusal, searchMedia, typeOf, updateEntry, writer, type Access } from './service.ts';
+import { about, createEntry, deleteEntry, entryBase, entryJson, explain, findEntry, keepAct, listEntries, listTerms, mediaFolders, note, Refusal, searchMedia, typeOf, suggestChange, updateEntry, writer, type Access } from './service.ts';
 import { contentTypes } from './types.ts';
 import { can, type User } from './users.ts';
 import { VERSION } from './updates.ts';
@@ -64,6 +64,11 @@ const TOOLS: Tool[] = [
     name: 'update_entry', title: 'Change an entry', description: 'Changes the given properties of an entry; the rest stays. Read the entry first and give its version, so that nothing written in the meantime is lost. Earlier versions are kept in the history of the entry.', writes: true, allowed: writesAnything,
     input: { properties: { type, id: number('Number of the entry'), version: number('Version from get_entry that the change started from'), ...ENTRY }, required: ['type', 'id', 'version'] },
     run: async ({ type: name, id, ...args }, access) => entryJson(access, await updateEntry(access, String(name), id, args), false),
+  },
+  {
+    name: 'suggest_change', title: 'Suggest a change', description: 'Proposes new words in place of old ones. The change waits in the editor until a person accepts it, so prefer it to update_entry when correcting a text of somebody else. Give words that stand in the text exactly once.', writes: true,
+    input: { properties: { type, id: number('Number of the entry'), find: string('Words of the text to replace, without tags'), replace: string('New words; empty to propose a removal'), why: string('Reason, shown beside the suggestion') }, required: ['type', 'id', 'find'] },
+    run: (args, access) => suggestChange(access, String(args.type), args.id, args),
   },
   {
     name: 'trash_entry', title: 'Move an entry to the trash', description: 'The entry disappears from the site and can be brought back in the panel.', writes: true, destructive: true, allowed: (user) => contentTypes().some((item) => allows(user, 'delete', item.name)),

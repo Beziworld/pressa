@@ -25,7 +25,7 @@ export function keepNotes(incoming: string, stored: string): string {
 const same = (a: string, b: string): boolean => a.trim() === b.trim();
 
 /** Pairs of positions of the longest common sequence of two lists. */
-function pairs(a: string[], b: string[]): [number, number][] {
+export function pairs(a: string[], b: string[]): [number, number][] {
   let start = 0;
   while (start < a.length && start < b.length && same(a[start], b[start])) start++;
   let end = 0;
@@ -42,6 +42,33 @@ function pairs(a: string[], b: string[]): [number, number][] {
     }
   }
   for (let index = end; index > 0; index--) found.push([a.length - index, b.length - index]);
+  return found;
+}
+
+/**
+ * The same for long lists of words. Runs of words found exactly once in both texts divide them
+ * into parts small enough to compare word by word.
+ */
+export function pairWords(a: string[], b: string[]): [number, number][] {
+  if (a.length * b.length <= 1_000_000) return pairs(a, b);
+  const LENGTH = 5;
+  const once = (list: string[]): Map<string, number> => { const seen = new Map<string, number>(); for (let index = 0; index + LENGTH <= list.length; index++) { const key = list.slice(index, index + LENGTH).join(' '); seen.set(key, seen.has(key) ? -1 : index); } return seen; };
+  const [left, right] = [once(a), once(b)];
+  const common = [...left].flatMap(([key, x]) => { const y = right.get(key); return x >= 0 && y !== undefined && y >= 0 ? [[x, y] as [number, number]] : []; });
+  // The longest run of anchors that go forward in both texts.
+  const ends: number[] = [];
+  const before = new Int32Array(common.length).fill(-1);
+  common.forEach(([, y], index) => { let [low, high] = [0, ends.length]; while (low < high) { const middle = (low + high) >> 1; if (common[ends[middle]][1] < y) low = middle + 1; else high = middle; } before[index] = low ? ends[low - 1] : -1; ends[low] = index; });
+  const anchors: [number, number][] = [];
+  for (let index = ends.at(-1) ?? -1; index >= 0; index = before[index]) anchors.unshift(common[index]);
+  const found: [number, number][] = [];
+  let [i, j] = [0, 0];
+  for (const [x, y] of [...anchors, [a.length, b.length] as [number, number]]) {
+    if (x < i || y < j) continue;
+    for (const [p, q] of pairs(a.slice(i, x), b.slice(j, y))) found.push([i + p, j + q]);
+    if (x < a.length) found.push([x, y]);
+    [i, j] = [x + 1, y + 1];
+  }
   return found;
 }
 
@@ -149,4 +176,20 @@ export function compareText(before: string, after: string): { html: string; chan
   }
   rest();
   return { html, changes };
+}
+
+/** A place where an earlier text differs from the present one. */
+export interface Fragment { index: number; was: string; now: string }
+const shape = (blocks: string[]): string => blocks.join('').trim();
+/** Differences between the present text and an earlier one, each of which can be brought back alone. */
+export const fragmentsOf = (present: string, earlier: string): Fragment[] => {
+  const blocks = blocksOf(present);
+  return hunks(blocks, blocksOf(earlier)).flatMap((hunk, index) => { const [was, now] = [shape(hunk.blocks), shape(blocks.slice(hunk.from, hunk.to))]; return was === now ? [] : [{ index, was, now }]; });
+};
+/** The present text with one fragment as it was in the earlier one. Everything else stays. */
+export function bringFragment(present: string, earlier: string, index: number): string {
+  const blocks = blocksOf(present);
+  const hunk = hunks(blocks, blocksOf(earlier))[index];
+  if (!hunk) throw new Error('Nie ma już tego fragmentu. Odśwież stronę.');
+  return [...blocks.slice(0, hunk.from), ...hunk.blocks, ...blocks.slice(hunk.to)].join('');
 }

@@ -55,16 +55,21 @@ function addRow(repeater: HTMLElement, layout: string): void {
   const list = $(':scope > ol', repeater)!;
   const max = Number(repeater.dataset.max) || Infinity;
   if (list.children.length >= max) return;
-  const template = $$<HTMLTemplateElement>(':scope > template', repeater).find((item) => item.dataset.layout === layout)!;
   const index = Number(repeater.dataset.next);
   repeater.dataset.next = String(index + 1);
+  addRowAt(repeater, layout, index);
+  $<HTMLElement>('input:not([type=hidden]), select, textarea', list.lastElementChild!)?.focus();
+  touch();
+}
+/** Adds a row under a given number, also for a row that somebody else has added. */
+function addRowAt(repeater: HTMLElement, layout: string, index: number): void {
+  const template = $$<HTMLTemplateElement>(':scope > template', repeater).find((item) => item.dataset.layout === layout);
+  if (!template) return;
   const holder = document.createElement('template');
   holder.innerHTML = template.innerHTML.replaceAll(repeater.dataset.token!, `r${index}`);
   const row = holder.content.firstElementChild as HTMLElement;
-  list.append(row);
+  $(':scope > ol', repeater)!.append(row);
   enhance(row);
-  $<HTMLElement>('input:not([type=hidden]), select, textarea', row)?.focus();
-  touch();
 }
 
 interface Choice { id: number; label: string; image?: string; url?: string; detail?: string }
@@ -142,19 +147,16 @@ function toast(text: string, ok = false): void {
   $$('.notice.floating').forEach((item) => item.remove());
   const box = Object.assign(document.createElement('p'), { className: `notice floating ${ok ? 'ok' : 'error'}`, textContent: text });
   box.setAttribute('role', ok ? 'status' : 'alert');
-  (picker?.open ? picker : document.body).append(box);
+  ($('dialog[open]') ?? document.body).append(box);
   setTimeout(() => box.remove(), ok ? 3500 : 8000);
 }
 const storePick = (pick: HTMLElement): void => {
   $<HTMLInputElement>('input[type=hidden]', pick)!.value = $$('li', pick).map((item) => item.dataset.id).join(',');
   touch();
 };
-async function pickInto(pick: HTMLElement): Promise<void> {
+function addPicks(pick: HTMLElement, items: Choice[]): void {
   const many = 'many' in pick.dataset;
-  const items = await openPicker(pick.dataset.pick as 'media' | 'posts', pick.dataset.kind ?? '', many);
-  if (!items.length) return;
   const list = $('ul', pick)!;
-  if (!many) list.replaceChildren();
   for (const item of items) {
     if ($(`[data-id="${item.id}"]`, list)) continue;
     const row = document.createElement('li');
@@ -167,6 +169,27 @@ async function pickInto(pick: HTMLElement): Promise<void> {
     row.append(remove);
     list.append(row);
   }
+}
+/** Shows what somebody else has chosen. */
+function drawPick(pick: HTMLElement, items: Choice[]): void {
+  $('ul', pick)!.replaceChildren();
+  addPicks(pick, items);
+  $<HTMLInputElement>('input[type=hidden]', pick)!.value = items.map((item) => item.id).join(',');
+}
+/** Brings the form in line after a value has come from somebody else. */
+function settled(node: HTMLElement): void {
+  const set = node.closest<HTMLElement>('[data-fields]');
+  if (set) applyConditions(set);
+  const row = node.closest<HTMLElement>('.row');
+  if (row) titleRow(row);
+}
+async function pickInto(pick: HTMLElement): Promise<void> {
+  const many = 'many' in pick.dataset;
+  const items = await openPicker(pick.dataset.pick as 'media' | 'posts', pick.dataset.kind ?? '', many);
+  if (!items.length) return;
+  const list = $('ul', pick)!;
+  if (!many) list.replaceChildren();
+  addPicks(pick, items);
   storePick(pick);
 }
 
@@ -540,7 +563,7 @@ if (desk) {
       const status = $<HTMLSelectElement>('#status', desk);
       if (action === 'publish' && status) status.value = 'publish';
       if (result.merged || desk.dataset.reopened !== undefined) sessionStorage.setItem('pressa:say', result.text);
-      if (!typed && (result.merged || desk.dataset.reopened !== undefined || action === 'publish' || action === 'plan' || changed || fresh)) return location.assign(at(result.url!));
+      if (!typed && (result.merged || desk.dataset.reopened !== undefined || action === 'publish' || action === 'plan' || action === 'become' || changed || fresh)) return location.assign(at(result.url!));
       $<HTMLInputElement>('[name=version]', desk)!.value = String(result.version);
       state.textContent = typed ? `- ${t('niezapisane zmiany')}` : `- ${t('zapisano')}`;
       desk.dataset.saved = '';
@@ -554,7 +577,7 @@ if (desk) {
       together.resume(dirty);
     }
   });
-  document.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && event.key === 's') { event.preventDefault(); desk.requestSubmit($<HTMLButtonElement>('.ed-actions [value=save]', desk)); } });
+  document.addEventListener('keydown', (event) => { if ((event.ctrlKey || event.metaKey) && event.key === 's') { event.preventDefault(); const save = $<HTMLButtonElement>('.ed-actions [value=save]', desk); if (save) desk.requestSubmit(save); } });
   title.addEventListener('input', () => { title.value = title.value.replace(/\n/g, ' '); });
   const side = $('.ed-side', desk)!;
   if (innerWidth <= 1000) side.hidden = true;
@@ -564,12 +587,12 @@ if (desk) {
     $('#tab-entry')!.hidden = tab.dataset.tab !== 'entry';
     $('#tab-block')!.hidden = tab.dataset.tab !== 'block';
   }));
-  const live = desk.dataset.live && desk.dataset.reopened === undefined ? { ...(JSON.parse(desk.dataset.live) as { build: string; user: { id: number; name: string } }), post: desk.dataset.entry! } : undefined;
-  const share = $('[data-share]');
+  const live = desk.dataset.live && desk.dataset.reopened === undefined ? { ...(JSON.parse(desk.dataset.live) as { build: string; user: { id: number; name: string; photo?: string }; level: 'read' | 'comment' | 'suggest' | 'edit' }), post: desk.dataset.entry! } : undefined;
+  const share = $<HTMLDialogElement>('dialog[data-share]');
   if (share) void import('./share').then(({ startSharing }) => startSharing(share, toast));
   const remarks = $('[data-notes]');
   const notes = remarks ? import('./notes').then(({ startNotes }) => startNotes(remarks, toast)) : undefined;
-  if (area) writing = Promise.all([import('./blocks/app'), notes]).then(([{ start }, list]) => start(area, { touch, live, notes: list, toast, pickMedia: (kind, many = false) => openPicker('media', kind, many) }));
+  if (area) writing = Promise.all([import('./blocks/app'), notes]).then(([{ start }, list]) => start(area, { touch, live, notes: list, toast, form: { drawPick, addRowAt, settled }, pickMedia: (kind, many = false) => openPicker('media', kind, many) }));
 }
 
 enhance(document);

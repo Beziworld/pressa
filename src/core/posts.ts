@@ -13,6 +13,7 @@ import { remembered } from './memo.ts';
 import { option, siteAddress } from './options.ts';
 import { contentType, contentTypes, taxonomies, taxonomy } from './types.ts';
 import { cleanHtml, forVisitors, localLinks, plain, slugify, trimWords } from './util.ts';
+import { noteWriters, writersOf, type Word } from './writers.ts';
 
 export type Status = 'draft' | 'pending' | 'revise' | 'publish' | 'future' | 'private' | 'trash';
 export const STATUS: Record<Status, string> = labels({ publish: 'Opublikowany', future: 'Zaplanowany', draft: 'Szkic', pending: 'Do przeglądu', revise: 'Do poprawy', private: 'Prywatny', trash: 'W koszu' });
@@ -100,10 +101,11 @@ export class StaleVersion extends Error {
  * Saves an entry. With `expected` the change goes in only while the entry still has that version.
  * Without it the given values are laid over whatever is stored, also when another save comes first.
  */
-export async function savePost(data: PostInput, id?: number, actor?: number, expected?: number): Promise<Post> {
+/** `together` are the words of a text written by several people, each with its author. */
+export async function savePost(data: PostInput, id?: number, actor?: number, expected?: number, together?: Word[]): Promise<Post> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await writePost(data, id, actor, expected);
+      return await writePost(data, id, actor, expected, together);
     } catch (error) {
       if (attempt === 5) throw error;
       // Two saves crossed in the database and it turned this one away; nothing of it has been written.
@@ -112,8 +114,9 @@ export async function savePost(data: PostInput, id?: number, actor?: number, exp
     }
   }
 }
-async function writePost(data: PostInput, id?: number, actor?: number, expected?: number): Promise<Post> {
+async function writePost(data: PostInput, id?: number, actor?: number, expected?: number, together?: Word[]): Promise<Post> {
   const previous = id ? ((await findPost(id)) ?? null) : null;
+  const voices = previous ? await writersOf(previous) : [];
   const input = await applyFilters('post.data', data, previous);
   if (id && !previous) throw new Error('Nie ma takiej treści.');
   if (previous && expected !== undefined && previous.version !== expected) throw new StaleVersion();
@@ -190,6 +193,8 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
     if (fresh) await writeFacts(result, own_, fields, !!input.meta);
     return result;
   });
+  if (definition.supports.includes('revisions') && (!previous || workingText(saved) !== workingText(previous) || together)) await noteWriters(saved, previous ? { html: workingText(previous), runs: voices } : null, actor ?? null, together).catch((error) => console.error('[writers]', error));
+  else if (voices.length) await run('UPDATE {doc_writers} SET version = ? WHERE post_id = ?', saved.version, saved.id);
   // The entry is stored by now, so a trouble with the other side is noted and does not look like a failed save.
   if (input.meta) await mirrorLinks(saved.id, fields, old, own_).catch((error) => console.error('[relations]', error));
   await doAction('post.saved', saved, previous, address, changed);
@@ -218,7 +223,7 @@ export async function settingsOf(post: Post): Promise<Record<string, unknown>> {
   return { ...Object.fromEntries(SETTINGS.map((name) => [name, post[name]])), terms };
 }
 async function addRevision(post: Post, keep: number): Promise<void> {
-  await insert('revisions', { post_id: post.id, author_id: post.editor_id ?? post.author_id, title: post.title, content: workingText(post), excerpt: post.excerpt, meta: await meta(post.id), settings: { ...(await settingsOf(post)), saved_at: post.updated_at }, version: post.version, created_at: now() });
+  await insert('revisions', { post_id: post.id, author_id: post.editor_id ?? post.author_id, title: post.title, content: workingText(post), excerpt: post.excerpt, meta: await meta(post.id), settings: { ...(await settingsOf(post)), saved_at: post.updated_at }, writers: JSON.stringify(await writersOf(post)), version: post.version, created_at: now() });
   const [limit] = await all('SELECT id FROM {revisions} WHERE post_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?', post.id, keep);
   if (limit) await run('DELETE FROM {revisions} WHERE post_id = ? AND id <= ?', post.id, limit.id);
 }
@@ -235,6 +240,7 @@ export async function restoreRevision(postId: number, revisionId: number, actor:
 const move = (post: Post, values: Row): Promise<void> => transaction(async () => {
   await addRevision(post, contentType(post.type)?.supports.includes('revisions') ? KEEP_REVISIONS : KEEP_HIDDEN);
   await run('UPDATE {posts} SET version = version + 1 WHERE id = ?', post.id);
+  await run('UPDATE {doc_writers} SET version = version + 1 WHERE post_id = ? AND version = ?', post.id, post.version);
   await update('posts', post.id, { ...values, updated_at: now() });
 });
 export async function trashPost(id: number): Promise<void> {

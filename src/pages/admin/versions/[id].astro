@@ -1,47 +1,78 @@
 ---
-import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
-import { canEdit } from '@/core/access';
-import { compareVersions, versionsOf } from '@/core/editing';
+import { canCreate, canEdit } from '@/core/access';
+import { levelOf } from '@/core/doc-access';
+import { compareVersions } from '@/core/editing';
 import { groupsFor, type Field } from '@/core/fields';
+import { compareTexts, copyPoint, namePoint, paintedAt, piecesOf, pointsOf, restoreMoment, restorePiece, type Point } from '@/core/history';
 import { t } from '@/core/i18n';
 import { isActive, postBoxes } from '@/core/plugins';
 import { findPost, formatDate, restoreRevision } from '@/core/posts';
 import { seoEntryFields } from '@/core/seo/settings';
 import { contentType } from '@/core/types';
+import { plain } from '@/core/util';
+import { colorOf } from '@/core/writers';
 
 const user = Astro.locals.user!;
 const post = await findPost(Number(Astro.params.id));
 const type = post && contentType(post.type);
 if (!post || !type) return Astro.redirect('/admin');
-if (!canEdit(user, post)) return denied();
+if (!(await levelOf(user, post))) return denied();
+const edits = canEdit(user, post);
 const back = `/admin/content/${post.type}/${post.id}`;
+const here = `/admin/versions/${post.id}`;
+const demand = (): void => { if (!edits) throw new Error('Nie masz uprawnień do tej operacji.'); };
 const { response, notice } = await handle(Astro, {
-  restore: async (input) => { await restoreRevision(post.id, Number(input.revision), user.id); return { to: back, text: t('Przywrócono wersję.') }; },
+  restore: async (input) => { demand(); const id = Number(input.point); if (id > 0) await restoreRevision(post.id, id, user.id); else await restoreMoment(post, id, user); return { to: back, text: t('Przywrócono wersję.') }; },
+  piece: async (input) => { demand(); await restorePiece(post, Number(input.point), Number(input.piece), String(input.was ?? ''), user); return { text: t('Fragment wrócił, a reszta tekstu została bez zmian.') }; },
+  name: async (input) => { demand(); await namePoint(post, Number(input.point), String(input.name ?? '')); return { to: here, text: t('Zapisano.') }; },
+  copy: async (input) => { if (!canCreate(user, post.type)) throw new Error('Nie masz uprawnień do tej operacji.'); const made = await copyPoint(post, Number(input.point), user); return { to: `/admin/content/${made.type}/${made.id}`, text: t('To jest kopia wybranej wersji.') }; },
 });
 if (response) return response;
 
-const list = type.supports.includes('revisions') ? await versionsOf(post) : [];
-const pick = (name: string, other: number): number => { const value = Number(Astro.url.searchParams.get(name) ?? NaN); return list.some((item) => item.id === value) ? value : other; };
-const from = pick('from', list[1]?.id ?? 0);
+const points = await pointsOf(post);
+const { searchParams } = Astro.url;
+const pick = (name: string, other: number): number => { const value = Number(searchParams.get(name) ?? NaN); return points.some((item) => item.id === value) ? value : other; };
 const to = pick('to', 0);
+const from = pick('from', points[points.findIndex((item) => item.id === to) + 1]?.id ?? points[1]?.id ?? 0);
+const who = searchParams.get('view') === 'who';
 const groups = isActive('fields') ? await groupsFor({ type: type.name, page: String(post.id), template: post.template ?? '' }) : [];
 const fields: Field[] = [...groups.flatMap((group) => group.fields), ...postBoxes(type.name, post.template ?? '').flatMap((box) => box.fields), ...(type.supports.includes('editor') ? seoEntryFields(type.name) : [])];
-const result = list.length > 1 ? await compareVersions(post, from, to, fields) : null;
-const label = (item: (typeof list)[number]) => `${item.current ? `${t('Obecna')}: ` : ''}${formatDate(item.at, { dateStyle: 'medium', timeStyle: 'short' })}${item.author ? `, ${item.author}` : ''}`;
+const settings = from >= 0 && to >= 0 && from !== to && edits ? (await compareVersions(post, from, to, fields))?.settings ?? [] : [];
+const texts = who || from === to ? null : await compareTexts(post, from, to);
+const painted = who ? await paintedAt(post, to) : null;
+const pieces = !who && to === 0 && from !== 0 && edits ? await piecesOf(post, from) : [];
+const when = (item: Point) => formatDate(item.at, { dateStyle: 'medium', timeStyle: 'short' });
+const label = (item: Point) => `${item.kind === 'now' ? `${t('Obecna')}: ` : ''}${item.name ? `${item.name}, ` : ''}${when(item)}${item.author ? `, ${item.author}` : ''}`;
+const chosen = points.find((item) => item.id === from)!;
+const short = (html: string) => { const text = plain(html); return text.length > 220 ? `${text.slice(0, 220)}…` : text; };
 ---
 <Layout title={t('Wersje: {title}', { title: post.title || t('(bez tytułu)') })} notice={notice} back={{ label: t('Wróć do edycji'), url: back }}>
-  {result ? (
-    <div class="versions">
-      <form class="inline versions-pick">
-        <div><label class="label" for="from">{t('Od')}</label><select id="from" name="from">{list.map((item) => <option value={item.id} selected={item.id === from}>{label(item)}</option>)}</select></div>
-        <div><label class="label" for="to">{t('Do')}</label><select id="to" name="to">{list.map((item) => <option value={item.id} selected={item.id === to}>{label(item)}</option>)}</select></div>
-        <button>{t('Porównaj')}</button>
-      </form>
-      {result.settings.length > 0 && <section class="panel"><h2>{t('Ustawienia i pola')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>{t('Co')}</th><th>{t('Przed')}</th><th>{t('Po')}</th></tr></thead><tbody>{result.settings.map((item) => <tr><td>{item.name}</td><td><del>{item.before}</del></td><td><ins>{item.after}</ins></td></tr>)}</tbody></table></div></section>}
-      <section class="panel"><h2>{t('Treść')}</h2>{result.changes ? <><p class="muted">{t('Dodany tekst jest podkreślony, a usunięty przekreślony.')}</p><div class="diff" set:html={result.html} /></> : <p>{t('Treść jest taka sama.')}</p>}</section>
-      {from > 0 && <form method="post"><input type="hidden" name="revision" value={from} /><button name="_action" value="restore" data-confirm-text={t('Przywrócić tekst i pola z wersji „Od”? Obecna treść zostanie w historii.')}>{t('Przywróć wersję „Od”')}</button></form>}
+  <div class="history">
+    <nav class="panel history-line" aria-label={t('Oś czasu')}><h2>{t('Oś czasu')}</h2><ol>
+      {points.map((item) => <li class:list={[{ named: !!item.name }]}><a href={who ? `?view=who&to=${item.id}` : `?from=${item.id}&to=0`} aria-current={(who ? to : from) === item.id && (who || item.id !== 0) ? 'true' : undefined}><b>{item.kind === 'now' ? t('Obecna') : item.name || when(item)}</b><small>{[item.name || item.kind === 'now' ? when(item) : '', item.author, item.kind === 'save' ? t('zapis') : item.kind === 'moment' && !item.name ? t('w trakcie pisania') : ''].filter(Boolean).join(', ')}</small></a></li>)}
+    </ol></nav>
+    <div class="history-view">
+      <nav class="tabs" aria-label={t('Widok')}><a href={`?from=${from}&to=${to}`} aria-current={who ? undefined : 'page'}>{t('Zmiany')}</a><a href={`?view=who&to=${who ? to : from}`} aria-current={who ? 'page' : undefined}>{t('Kto co napisał')}</a></nav>
+      {who && painted ? <section class="panel">
+        <h2>{label(points.find((item) => item.id === to)!)}</h2>
+        {painted.people.length ? <ul class="written-people">{painted.people.map((person) => <li><span class="person-dot" style={`--person:${colorOf(person.id)}`}></span>{person.name} <small>{t('słowa: {count}', { count: person.words })}</small></li>)}</ul> : <p class="muted">{t('Ten tekst powstał, zanim zaczęliśmy zapisywać autorów fragmentów.')}</p>}
+        <div class="diff written" set:html={painted.html} />
+      </section> : <>
+        {points.length > 1 && <form class="inline versions-pick">
+          <div><label class="label" for="from">{t('Od')}</label><select id="from" name="from">{points.map((item) => <option value={item.id} selected={item.id === from}>{label(item)}</option>)}</select></div>
+          <div><label class="label" for="to">{t('Do')}</label><select id="to" name="to">{points.map((item) => <option value={item.id} selected={item.id === to}>{label(item)}</option>)}</select></div>
+          <button>{t('Porównaj')}</button>
+        </form>}
+        {settings.length > 0 && <section class="panel"><h2>{t('Ustawienia i pola')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>{t('Co')}</th><th>{t('Przed')}</th><th>{t('Po')}</th></tr></thead><tbody>{settings.map((item) => <tr><td>{item.name}</td><td><del>{item.before}</del></td><td><ins>{item.after}</ins></td></tr>)}</tbody></table></div></section>}
+        <section class="panel"><h2>{t('Treść')}</h2>{texts?.changes ? <><p class="muted">{t('Dodany tekst jest podkreślony, a usunięty przekreślony.')}</p><div class="diff" set:html={texts.html} /></> : <p>{points.length > 1 ? t('Treść jest taka sama.') : t('Ta treść ma na razie jedną wersję.')}</p>}</section>
+        {pieces.length > 0 && <section class="panel"><h2>{t('Przywróć jeden fragment')}</h2><p class="muted">{t('Wróci tylko wybrany fragment. Późniejsza praca w innych miejscach zostanie.')}</p><ul class="plain-list pieces">{pieces.slice(0, 40).map((item) => <li><div>{item.was ? <p>{short(item.was) || t('Blok bez tekstu')}</p> : <p class="muted">{t('Tego fragmentu wtedy nie było. Usuniemy go.')}</p>}{item.now && <small><del>{short(item.now)}</del></small>}</div><form method="post"><input type="hidden" name="point" value={from} /><input type="hidden" name="piece" value={item.index} /><input type="hidden" name="was" value={item.was} /><button name="_action" value="piece">{t('Przywróć')}</button></form></li>)}</ul></section>}
+      </>}
+      {(edits || canCreate(user, post.type)) && <section class="panel"><h2>{t('Wersja: {name}', { name: label(who ? points.find((item) => item.id === to)! : chosen) })}</h2>
+        {edits && <form method="post" class="inline"><input type="hidden" name="point" value={who ? to : from} /><input name="name" maxlength="120" value={(who ? points.find((item) => item.id === to) : chosen)?.name} aria-label={t('Nazwa wersji')} placeholder={t('np. przed korektą')} /><button name="_action" value="name">{t('Nazwij')}</button></form>}
+        <form method="post" class="inline form-foot"><input type="hidden" name="point" value={who ? to : from} />{edits && (who ? to : from) !== 0 && <button class="primary" name="_action" value="restore" data-confirm-text={t('Przywrócić tę wersję? Obecna treść zostanie zapisana w historii.')}>{t('Przywróć całość')}</button>}{canCreate(user, post.type) && <button name="_action" value="copy">{t('Utwórz kopię z tej wersji')}</button>}</form>
+      </section>}
     </div>
-  ) : <Empty icon="clock" text={t('Ta treść ma na razie jedną wersję.')} />}
+  </div>
 </Layout>

@@ -1,0 +1,29 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { handle } from '@/admin/page';
+import { roleNames } from '@/admin/share-people';
+import { get } from '@/core/db';
+import { askAccess, isDocRole, levelOf } from '@/core/doc-access';
+import { t } from '@/core/i18n';
+import { findPost } from '@/core/posts';
+
+const user = Astro.locals.user!;
+const post = await findPost(Number(Astro.params.id));
+if (!post || post.status === 'trash') return Astro.redirect('/admin');
+if (await levelOf(user, post)) return Astro.redirect(`/admin/content/${post.type}/${post.id}`);
+const here = `/admin/ask/${post.id}`;
+const { response, notice } = await handle(Astro, {
+  ask: async (input) => { const role = isDocRole(input.role) ? input.role : 'read'; await askAccess(user, post, role, String(input.note ?? '')); return { to: here, text: t('Prośba wysłana. Dostaniesz e-mail, gdy autor się zgodzi.') }; },
+});
+if (response) return response;
+const asked = await get("SELECT role, note FROM {doc_access} WHERE post_id = ? AND user_id = ? AND state = 'asked'", post.id, user.id);
+---
+<Layout title={t('Nie masz dostępu do tego dokumentu')} notice={notice}>
+  <form method="post" action={here} class="panel fields" style="max-width:560px">
+    {asked && <p class="notice info">{t('Twoja prośba czeka na decyzję autora.')}</p>}
+    <p>{t('Autor zobaczy, kto prosi, i wybierze, co możesz robić.')}</p>
+    <div><label class="label" for="role">{t('Chcę')}</label><select id="role" name="role">{Object.entries(roleNames()).map(([role, label]) => <option value={role} selected={role === (asked?.role ?? 'read')}>{label}</option>)}</select></div>
+    <div><label class="label" for="note">{t('Wiadomość')}</label><textarea id="note" name="note" rows="3" maxlength="240">{asked?.note}</textarea></div>
+    <div class="form-foot"><button class="primary" name="_action" value="ask">{asked ? t('Zmień prośbę') : t('Poproś o dostęp')}</button><a class="button" href="/admin">{t('Wróć do kokpitu')}</a></div>
+  </form>
+</Layout>

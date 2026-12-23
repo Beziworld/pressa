@@ -9,7 +9,7 @@ import { option } from '@/core/options';
 import { formatDate, meta, permalink, type Post } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { plain } from '@/core/util';
-import { fonts } from '../shop/invoice-pdf';
+import { fonts } from '@/core/pdf-font';
 
 interface Piece { kind: 'p' | 'h' | 'li' | 'quote'; text: string }
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" };
