@@ -102,7 +102,8 @@ it('stops a plugin that hangs or falls, and the page goes on without it', async 
   expect(await doShortcodes('[zyje]')).toBe('tak');
   for (let round = 0; round < 2; round++) await applyFilters('title', 'T', { id: 1 } as any);
   await expect.poll(() => isActive('wisi')).toBe(false);
-  expect(packageNews()[0][1]).toContain('wyłączona');
+  // The plugin is off a moment before the owner is told about it.
+  await expect.poll(() => packageNews()[0]?.[1] ?? '').toContain('wyłączona');
 }, 30_000);
 it('asks again when the owner of the key or the needs change', async () => {
   await installPackage(await made('zmiana', '', "needs: { mail: true },"));
