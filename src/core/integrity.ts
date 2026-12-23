@@ -80,7 +80,7 @@ export async function watchFiles(): Promise<FileReport> {
   await setOption('files_state', report);
   if (mark && mark !== option('files_told', '') && option('admin_email')) {
     const url = siteUrl('/admin/tools#files');
-    await sendMail({ to: option('admin_email'), subject: t('Zmienione pliki Pressy: {site}', { site: option('site_title') }), html: `<p>${escapeHtml(tellFiles(full))}</p><p>${escapeHtml(t('Jeśli to nie Ty je zmieniasz, ktoś mógł włamać się na serwer. Lista jest tutaj:'))} <a href="${url}">${url}</a></p>` });
+    await sendMail({ topic: 'system', to: option('admin_email'), subject: t('Zmienione pliki Pressy: {site}', { site: option('site_title') }), html: `<p>${escapeHtml(tellFiles(full))}</p><p>${escapeHtml(t('Jeśli to nie Ty je zmieniasz, ktoś mógł włamać się na serwer. Lista jest tutaj:'))} <a href="${url}">${url}</a></p>` });
   }
   await setOption('files_told', mark);
   return report;

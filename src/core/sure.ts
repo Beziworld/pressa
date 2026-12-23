@@ -22,6 +22,8 @@ const RISKY: [path: RegExp, actions: string[]][] = [
   [/^\/admin\/hub$/, ['make']],
   [/^\/admin\/scripts$/, ['allow']],
   [/^\/admin\/shield$/, ['save']],
+  [/^\/admin\/copy$/, ['bring', 'live', 'repository']],
+  [/^\/admin\/changes$/, ['undo']],
   // Where copies and messages go, and how many guesses of a password are allowed.
   [/^\/admin\/plugins\/(backup|limit-login|smtp)$/, ['save']],
   [/^\/admin\/themes$/, ['activate']],
@@ -53,5 +55,5 @@ export function sureFor(session = '', mark = '', now = Date.now()): number {
   return given.length === real.length && timingSafeEqual(given, real) ? until - now : 0;
 }
 /** Where to go after the password: a screen of the panel or an address of a plugin, never another site. */
-export const safeNext = (next: string | null): string => (next && /^\/(admin|pressa)(?:[/?]|$)/.test(next) && !next.includes('\\') ? next : '/admin');
+export const safeNext = (next: string | null): string => (next && /^\/(admin|pressa|pressa-test)(?:[/?]|$)/.test(next) && !next.includes('\\') ? next : '/admin');
 export const sureAddress = (next: string): string => `/admin/sure?next=${encodeURIComponent(next)}`;

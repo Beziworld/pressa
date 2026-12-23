@@ -80,7 +80,7 @@ export async function approvalsFor(user: User): Promise<Approval[]> {
   return list.sort((a, b) => Number(mayApprove(user, b)) - Number(mayApprove(user, a)));
 }
 async function tell(people: Pick<User, 'email'>[], subject: string, text: string, post: Post): Promise<void> {
-  await withLanguage(mainLanguage(), true, async () => { for (const person of people.slice(0, 30)) await sendMail({ to: person.email, subject, html: `<p>${escapeHtml(text)}</p><p><a href="${siteAddress()}/admin/approvals">${escapeHtml(post.title)}</a></p>` }).catch((error) => console.error('[approvals]', error.message)); });
+  await withLanguage(mainLanguage(), true, async () => { for (const person of people.slice(0, 30)) await sendMail({ topic: 'content', to: person.email, subject, html: `<p>${escapeHtml(text)}</p><p><a href="${siteAddress()}/admin/approvals">${escapeHtml(post.title)}</a></p>` }).catch((error) => console.error('[approvals]', error.message)); });
 }
 /** Writes to the people whose turn it is. */
 export async function tellNext(approval: Approval): Promise<void> {

@@ -63,7 +63,7 @@ export async function tellOfDevice(user: User, address: string, agent: string): 
   const say = (text: string, values?: Record<string, string>): string => t(text, values, user.language || undefined);
   const rows = [[say('Kiedy'), formatDate(new Date().toISOString(), { dateStyle: 'medium', timeStyle: 'short' })], [say('Adres IP'), address], [say('Przeglądarka'), agent.slice(0, 200)]];
   await sendMail({
-    to: user.email, subject: say('Nowe urządzenie na Twoim koncie: {site}', { site: option('site_title') }),
+    topic: 'system', to: user.email, subject: say('Nowe urządzenie na Twoim koncie: {site}', { site: option('site_title') }),
     html: `<p>${escapeHtml(say('Ktoś zalogował się na konto {login} z urządzenia, którego nie znamy.', { login: user.login }))}</p><p>${rows.map(([label, value]) => `${escapeHtml(label)}: ${escapeHtml(value)}`).join('<br>')}</p><p>${escapeHtml(say('Jeśli to Ty, nic nie rób. Jeśli nie, zmień hasło i zakończ inne sesje:'))} <a href="${siteUrl('/admin/security')}">${siteUrl('/admin/security')}</a></p>`,
   });
 }

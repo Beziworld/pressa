@@ -12,6 +12,8 @@ import { holdActions } from './hooks.ts';
 import { mainLanguage, siteLanguages, t } from './i18n.ts';
 import { findMedia, MIME, restoreMedia, type Media } from './media.ts';
 import { keepNotes } from './merge.ts';
+import { isSetting, partsOf } from './option-log.ts';
+import { DEFAULTS, dropOption, option, optionNames, setOption } from './options.ts';
 import { findPost, meta, restorePost, savePost, translationOf, workingText, type Post } from './posts.ts';
 import { relink, type Kind } from './references.ts';
 import { blocks } from './transfer.ts';
@@ -269,3 +271,21 @@ export const toldOf = ({ post, media, files, lost }: Returned): string => [
   media ? t('Plik „{title}” jest znowu w bibliotece.', { title: media.title }) : t('Treść „{title}” jest przywrócona.', { title: post!.title || t('(bez tytułu)') }),
   post?.status === 'draft' ? t('Jest szkicem, więc opublikuj ją, gdy będzie gotowa.') : '', post && files ? t('Wróciły też jej pliki: {count}.', { count: files }) : '', lost ? t('Odnośników do rzeczy, których już nie ma: {count}.', { count: lost }) : '',
 ].filter(Boolean).join(' ');
+
+/** Settings of a copy that differ from those of the site, so one of them can come back without the rest. */
+export interface OldOption { name: string; parts: ReturnType<typeof partsOf>; mark: string }
+const markOfOption = (value: unknown): string => createHash('sha256').update(JSON.stringify(value ?? null)).digest('hex').slice(0, 16);
+const optionsOf = (data: Stored): Map<string, unknown> => new Map(rows(data, 'options').map((row) => [String(row.name), json<unknown>(row.value, null)]));
+export async function optionsIn(archive: Source): Promise<{ created: string; options: OldOption[] }> {
+  const data = await storedOf(archive);
+  const there = optionsOf(data);
+  const names = [...new Set([...there.keys(), ...optionNames()])].filter(isSetting).sort();
+  return { created: data.created ?? '', options: names.flatMap((name) => { const now_ = option<unknown>(name, undefined); const parts = partsOf(now_, there.has(name) ? there.get(name) : (DEFAULTS as Record<string, unknown>)[name]); return parts.length ? [{ name, parts, mark: markOfOption(now_) }] : []; }) };
+}
+/** Takes one setting from the copy. `mark` tells which value the person saw as the present one. */
+export async function restoreOption(archive: Source, name: string, mark: string): Promise<void> {
+  const there = optionsOf(await storedOf(archive));
+  if (!isSetting(name)) throw new Error('Nie ma już tego wpisu.');
+  if (markOfOption(option<unknown>(name, undefined)) !== mark) throw new Error('To ustawienie zmieniło się w międzyczasie. Obejrzyj je jeszcze raz.');
+  if (there.has(name)) await setOption(name, there.get(name)); else await dropOption(name);
+}

@@ -22,7 +22,7 @@ const server = createServer((request, response) => {
     if (request.headers['x-pressa-ping']) return response.writeHead(204).end();
   }
   // A site in a subfolder: index.php names the folder, or BASE_PATH does when the hosting runs Node.js itself.
-  const base = secret ? String(request.headers['x-pressa-base'] ?? '') : fixedBase;
+  const base = secret || process.env.PRESSA_COPY_SECRET ? String(request.headers['x-pressa-base'] ?? '') : fixedBase;
   delete request.headers['x-pressa-base'];
   if (FOLDER.test(base)) inFolder(base, request, response);
   handler(request, response);

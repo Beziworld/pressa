@@ -29,6 +29,7 @@ import { phraseUsers, suggestLinks } from '@/core/seo/links';
 import { allows, canCreate, canEdit, isWriter } from '@/core/access';
 import { giveAccess, hasShared, isDocRole, levelOf, reaches, takeAccess } from '@/core/doc-access';
 import { peopleItems, personFor } from '@/admin/share-people';
+import { checkTexts } from '@/core/spelling';
 import { can } from '@/core/users';
 import { forVisitors, parseForm } from '@/core/util';
 
@@ -245,6 +246,15 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     const saved = await savePost({ type: PATTERN, title, content: forVisitors(String(form.get('html') ?? '')), status: allows(user, 'publish', PATTERN) ? 'publish' : 'pending' }, undefined, user.id);
     await record(user, t('Nowy wzór: {title}', { title: saved.title }), `/admin/content/${PATTERN}/${saved.id}`, locals.address);
     return Response.json({ id: saved.id, ready: saved.status === 'publish' });
+  }
+  if (params.name === 'keys') {
+    const wanted = JSON.parse(String(form.get('keys') ?? '{}')) as Record<string, unknown>;
+    await setOption(`prefs_keys_${locals.user!.id}`, Object.fromEntries(Object.entries(wanted ?? {}).filter(([id, combo]) => /^[a-z]{2,20}$/.test(id) && typeof combo === 'string' && /^(Ctrl\+)?(Alt\+)?(Shift\+)?[A-Za-z0-9]{1,20}$/.test(combo)).slice(0, 60)));
+    return Response.json({ ok: true });
+  }
+  if (params.name === 'spelling') {
+    if (!isWriter(locals.user)) return refuse('Nieznana operacja.');
+    try { return Response.json({ hints: await checkTexts((JSON.parse(String(form.get('texts') ?? '[]')) as unknown[]).map(String), String(form.get('language') ?? '')) }); } catch (error) { return refuse((error as Error).message, 502); }
   }
   if (params.name === 'push') {
     const user = locals.user!;

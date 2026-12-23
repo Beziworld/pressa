@@ -73,7 +73,7 @@ export async function checkExpiry(): Promise<Expiry> {
   await setOption('expiry_told', now.map((worry) => worry.mark));
   if (fresh.length && option('admin_email')) {
     const say = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
-    await sendMail({ to: option('admin_email'), subject: say('Coś się kończy na Twojej stronie: {site}', { site: option('site_title') }), html: `<ul>${fresh.map((worry) => `<li>${escapeHtml(worry.text)}</li>`).join('')}</ul>` }).catch((error) => console.error('[mail]', error.message));
+    await sendMail({ topic: 'system', to: option('admin_email'), subject: say('Coś się kończy na Twojej stronie: {site}', { site: option('site_title') }), html: `<ul>${fresh.map((worry) => `<li>${escapeHtml(worry.text)}</li>`).join('')}</ul>` }).catch((error) => console.error('[mail]', error.message));
   }
   return found;
 }

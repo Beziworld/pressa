@@ -7,7 +7,7 @@ import { isTest, option } from './options.ts';
 import { demand } from './permissions.ts';
 
 /** `private` marks a message that opens an account, such as a password link: its text is never stored. */
-export interface Message { to: string; subject: string; html: string; text?: string; from?: string; replyTo?: string; private?: boolean; /** Additional headers, such as the address for leaving a list. */ headers?: Record<string, string> }
+export interface Message { to: string; subject: string; html: string; text?: string; from?: string; replyTo?: string; private?: boolean; /** What it is about, when it is written to people who work on the site: `content`, `comments`, `system` or a plugin. Known by itself from a link to the panel. */ topic?: string; /** Goes by e-mail whatever the person has chosen, such as a test of the mail itself. */ direct?: boolean; /** Additional headers, such as the address for leaving a list. */ headers?: Record<string, string> }
 export interface Transport { name: string; send: (message: Message) => Promise<void> }
 
 const sendmail: Transport = {
@@ -51,7 +51,10 @@ const isHeld = async (to: string): Promise<boolean> => isTest() && !(await get('
  */
 export async function sendMail(message: Message): Promise<'sent' | 'held'> {
   demand('mail');
-  const { private: secret, ...prepared } = await prepare(message);
+  const { private: secret, topic, direct, ...prepared } = await prepare(message);
+  // Kept in the panel before anything can go wrong with the mail. A list that fails never stops a letter.
+  const wanted = direct || secret || (!topic && !prepared.html.includes('/admin')) || (await import('./news.ts').then(({ noteNews }) => noteNews({ ...prepared, topic, private: secret })).catch((error) => { console.error('[news]', error.message); return true; }));
+  if (!wanted) { void import('./push.ts').then(({ pushForMail }) => pushForMail(prepared)).catch((error) => console.error('[push]', error.message)); return 'sent'; }
   const id = await insert('mail_log', { recipient: prepared.to.slice(0, 190), subject: prepared.subject.slice(0, 480), status: 'sending', error: '', body: secret ? '' : JSON.stringify(prepared), attempts: 0, created_at: now(), updated_at: now() });
   // Links that open an account are never mentioned on a screen that can be locked.
   if (!secret) void import('./push.ts').then(({ pushForMail }) => pushForMail(prepared)).catch((error) => console.error('[push]', error.message));

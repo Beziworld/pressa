@@ -35,7 +35,7 @@ export async function publishChecked(): Promise<number> {
     if (!author) continue;
     const say = (text: string, values?: Record<string, string>): string => t(text, values, author.language || mainLanguage());
     const url = siteUrl(`/admin/content/${post.type}/${post.id}`);
-    await sendMail({ to: author.email, subject: say('Treść nie wyszła o czasie: {title}', { title: post.title }), html: `<p>${escapeHtml(say('Przed publikacją odhacz na liście: {items}.', { items: open.map((item) => item.text).join(', ') }))}</p><p><a href="${url}">${url}</a></p>` }).catch((error) => console.error('[checklist]', error));
+    await sendMail({ topic: 'content', to: author.email, subject: say('Treść nie wyszła o czasie: {title}', { title: post.title }), html: `<p>${escapeHtml(say('Przed publikacją odhacz na liście: {items}.', { items: open.map((item) => item.text).join(', ') }))}</p><p><a href="${url}">${url}</a></p>` }).catch((error) => console.error('[checklist]', error));
   }
   return publishDue();
 }

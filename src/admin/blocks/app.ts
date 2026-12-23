@@ -18,6 +18,9 @@ import type { Pasted } from './paste';
 import { sourceOf as sourceOfPaste } from './paste-source';
 import { escapeHtml } from '@/core/links';
 import { startFinding } from './find-panel';
+import { startKeys, type Action } from './keys';
+import { startStyle } from './style-panel';
+import { startVoice } from './voice';
 import { startSuggesting } from './suggest-panel';
 import { startWriting } from './writing';
 import { DIRECT, suggestions } from './suggest';
@@ -663,7 +666,12 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   }
 
   /* Left panel: inserter and outline */
-  let mode: 'add' | 'patterns' | 'outline' | 'bin' | null = null;
+  let mode: 'add' | 'patterns' | 'outline' | 'bin' | 'style' | null = null;
+  const spoken = (): string => document.querySelector<HTMLSelectElement>('#language')?.value || $('.canvas').lang || document.documentElement.lang;
+  // The dictionary of the browser follows the language of the entry.
+  document.querySelector('#language')?.addEventListener('change', () => { $('.canvas').lang = spoken(); });
+  const style = startStyle(editor, { language: spoken, toast: tools.toast });
+  const voice = startVoice(editor, { language: spoken, toast: tools.toast });
   const finding = startFinding(editor, $('.ed-stage'));
   const bin = startBin(editor, $('.ed').dataset.user ?? '', location.pathname, () => { if (mode === 'bin') drawLeft(); });
   function openLeft(next: typeof mode): void {
@@ -772,6 +780,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   const matches = (info: { label: string; keywords?: string }, query: string): boolean => `${info.label} ${info.keywords ?? ''}`.toLowerCase().includes(query.toLowerCase().trim());
   function drawLeft(): void {
     if (!mode) return;
+    if (mode === 'style') return style.draw(left);
     if (mode === 'bin') {
       const items = bin.all();
       left.replaceChildren(h('h2', {}, t('Usunięte bloki')), h('p', { className: 'muted' }, t('Bloki usunięte przez Ciebie w tej przeglądarce. Znikną po 7 dniach.')),
@@ -930,9 +939,38 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   }
   const KEYS: [string, string][] = [
     ['/', t('lista bloków')], [`@${t('tytuł')}`, t('odnośnik do treści witryny')], ['## ', t('nagłówek, tyle znaków #, jaki poziom')], ['- ', t('lista punktowana')], ['1. ', t('lista numerowana')], ['> ', t('cytat')], ['``` ', t('blok kodu')], ['--- ', t('linia')], ['**x**', t('pogrubienie')], ['*x*', t('kursywa')], ['~~x~~', t('przekreślenie')], ['`x`', t('kod w tekście')],
-    ['Ctrl+B', t('pogrubienie')], ['Ctrl+I', t('kursywa')], ['Ctrl+U', t('podkreślenie')], ['Ctrl+K', t('odnośnik')], ['Ctrl+Alt+M', t('uwaga do zaznaczonego fragmentu')], ['Ctrl+F', t('znajdź i zamień')], ['Ctrl+Alt+0', t('zwykły tekst')], ['Ctrl+\\', t('usunięcie formatowania')], ['Alt+Shift+5', t('przekreślenie')], ['Ctrl+] [', t('głębiej lub płycej na liście')], ['Ctrl+Shift+L E R', t('do lewej, na środek, do prawej')], ['Ctrl+Alt+F', t('przypis')], ['Ctrl+Shift+C', t('liczba słów')], ['Ctrl+Shift+V', t('wklejenie bez formatowania')], ['Ctrl+/', t('ta lista skrótów')], ['Alt+Shift+F', t('tylko tekst')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Alt+Shift+↑ ↓', t('przesunięcie bloku')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
+['Ctrl+Shift+V', t('wklejenie bez formatowania')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
   ];
-  const help = h('dialog', { className: 'ed-help', 'aria-label': t('Skróty i znaki') }, h('h2', {}, t('Skróty i znaki')), h('dl', {}, ...KEYS.map(([keys, label]) => h('div', {}, h('dt', {}, h('kbd', {}, keys)), h('dd', {}, label)))), h('button', { type: 'button', className: 'primary', onclick: () => help.close() }, t('Zamknij')));
+  const align = (value: string | null) => (): void => { if (['paragraph', 'heading'].includes(current(editor.state)?.node.type.name ?? '')) set({ align: value }); };
+  const level_ = (deeper: boolean) => (): void => { if (!editor.isActive('listItem')) return; const chain = editor.chain().focus(); if (deeper) chain.sinkListItem('listItem').run(); else chain.liftListItem('listItem').run(); };
+  const ACTIONS: Action[] = [
+    { id: 'bold', label: t('pogrubienie'), keys: 'Ctrl+KeyB', run: () => editor.chain().focus().toggleBold().run() },
+    { id: 'italic', label: t('kursywa'), keys: 'Ctrl+KeyI', run: () => editor.chain().focus().toggleItalic().run() },
+    { id: 'underline', label: t('podkreślenie'), keys: 'Ctrl+KeyU', run: () => editor.chain().focus().toggleUnderline().run() },
+    { id: 'strike', label: t('przekreślenie'), keys: 'Alt+Shift+Digit5', run: () => editor.chain().focus().toggleStrike().run() },
+    { id: 'link', label: t('odnośnik'), keys: 'Ctrl+KeyK', run: () => { const link = bar.querySelector('[data-link]'); if (link) editLink(link); } },
+    { id: 'clear', label: t('usunięcie formatowania'), keys: 'Ctrl+Backslash', run: () => editor.chain().focus().unsetAllMarks().run() },
+    { id: 'plain', label: t('zwykły tekst'), keys: 'Ctrl+Alt+Digit0', run: () => editor.chain().focus().setParagraph().run() },
+    { id: 'left', label: t('do lewej'), keys: 'Ctrl+Shift+KeyL', run: align(null) },
+    { id: 'center', label: t('na środek'), keys: 'Ctrl+Shift+KeyE', run: align('center') },
+    { id: 'right', label: t('do prawej'), keys: 'Ctrl+Shift+KeyR', run: align('right') },
+    { id: 'deeper', label: t('głębiej na liście'), keys: 'Ctrl+BracketRight', run: level_(true) },
+    { id: 'shallower', label: t('płycej na liście'), keys: 'Ctrl+BracketLeft', run: level_(false) },
+    { id: 'up', label: t('blok w górę'), keys: 'Alt+Shift+ArrowUp', run: () => move(-1) },
+    { id: 'down', label: t('blok w dół'), keys: 'Alt+Shift+ArrowDown', run: () => move(1) },
+    ...(remarks ? [{ id: 'remark', label: t('uwaga do zaznaczonego fragmentu'), keys: 'Ctrl+Alt+KeyM', run: () => remarks.ask() }] : []),
+    { id: 'note', label: t('przypis'), keys: 'Ctrl+Alt+KeyF', run: () => editNote(bar) },
+    { id: 'find', label: t('znajdź i zamień'), keys: 'Ctrl+KeyF', run: () => finding.open() },
+    { id: 'replace', label: t('znajdź i zamień, drugi skrót'), keys: 'Ctrl+KeyH', run: () => finding.open() },
+    { id: 'style', label: t('pisownia i styl'), keys: 'Ctrl+Alt+KeyP', run: () => openLeft('style') },
+    { id: 'dictate', label: t('dyktowanie'), keys: 'Ctrl+Alt+KeyD', run: () => voice.dictate() },
+    { id: 'read', label: t('czytanie na głos'), keys: 'Ctrl+Alt+KeyR', run: () => voice.read() },
+    { id: 'count', label: t('liczba słów'), keys: 'Ctrl+Shift+KeyC', run: () => { const count = editor.storage.characterCount; tools.toast(t('Słowa: {words}. Znaki: {letters}.', { words: count.words(), letters: count.characters() }), true); } },
+    { id: 'calm', label: t('tylko tekst'), keys: 'Alt+Shift+KeyF', run: () => calm(!desk.classList.contains('is-calm')) },
+    { id: 'help', label: t('ta lista skrótów'), keys: 'Ctrl+Slash', run: () => help.showModal() },
+  ];
+  const keys = startKeys(ACTIONS);
+  const help = h('dialog', { className: 'ed-help', 'aria-label': t('Skróty i znaki') }, h('h2', {}, t('Skróty i znaki')), h('p', { className: 'muted' }, t('Skróty z przyciskiem możesz zmienić. Zostaną na Twoim koncie. Backspace przywraca skrót początkowy.')), h('dl', { className: 'ed-keys' }, ...keys.rows()), h('h3', {}, t('Znaki i skróty stałe')), h('dl', {}, ...KEYS.map(([keys, label]) => h('div', {}, h('dt', {}, h('kbd', {}, keys)), h('dd', {}, label)))), h('button', { type: 'button', className: 'primary', onclick: () => help.close() }, t('Zamknij')));
   document.body.append(help);
   /** Hides everything but the text. Escape or the button brings the tools back. */
   const desk = $('.ed');
@@ -941,7 +979,6 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   function calm(on: boolean): void { desk.classList.toggle('is-calm', on); back.hidden = !on; if (writing === 'visual') editor.commands.focus(); }
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && desk.classList.contains('is-calm')) calm(false);
-    if (event.altKey && event.shiftKey && event.code === 'KeyF') { event.preventDefault(); calm(!desk.classList.contains('is-calm')); }
   });
   /** Downloads show the last saved text, and the person should know about it. */
   const fetchFile = (format: string): void => {
@@ -955,7 +992,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     undo: () => editor.chain().focus().undo().run(), redo: () => editor.chain().focus().redo().run(),
     more: (button) => openMenu(button, [
       ...([['visual', 'blocks', t('Edytor wizualny')], ['markdown', 'markdown', t('Zwykły tekst (Markdown)')], ['html', 'html', t('Edytor kodu')]] as const).filter(([mode]) => mode !== writing).map(([mode, picture, label]) => entry(picture, label, () => void write(mode))), entry('copy', t('Kopiuj całą treść'), () => { void navigator.clipboard.writeText(writing === 'visual' ? output() : writing === 'html' ? area.value : notes.value).then(() => tools.toast(t('Skopiowano treść.'), true)); }),
-      ...(writing === 'visual' ? [entry('search', t('Znajdź i zamień'), () => finding.open()), entry('trash', t('Usunięte bloki'), () => { if (mode !== 'bin') openLeft('bin'); })] : []), entry('eye', t('Tylko tekst'), () => calm(true)),
+      ...(writing === 'visual' ? [entry('search', t('Znajdź i zamień'), () => finding.open()), entry('check', t('Pisownia i styl'), () => { if (mode !== 'style') openLeft('style'); }), entry('mic', t('Dyktuj'), () => voice.dictate()), entry('play', t('Czytaj na głos'), () => voice.read()), entry('trash', t('Usunięte bloki'), () => { if (mode !== 'bin') openLeft('bin'); })] : []), entry('eye', t('Tylko tekst'), () => calm(true)),
       ...(people ? [entry('users', people.quiet() ? t('Zapowiadaj zmiany innych') : t('Nie zapowiadaj zmian innych'), () => people.turn())] : []),
       ...(/^\d+$/.test($('.ed').dataset.entry ?? '') ? [entry('file', t('Pobierz jako Word'), () => fetchFile('docx')), entry('file', t('Pobierz jako PDF'), () => fetchFile('pdf'))] : []),
       entry('question', t('Skróty i znaki'), () => help.showModal()),
@@ -967,20 +1004,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     else if (button) commands[button.dataset.run!]?.(button);
   });
   mount.addEventListener('keydown', (event) => {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.code === 'KeyF' || event.code === 'KeyH')) { event.preventDefault(); finding.open(); }
-    if ((event.ctrlKey || event.metaKey) && event.altKey && event.code === 'KeyM' && remarks) { event.preventDefault(); remarks.ask(); }
-    if ((event.ctrlKey || event.metaKey) && event.key === 'k') { const link = bar.querySelector('[data-link]'); if (link) { event.preventDefault(); event.stopPropagation(); editLink(link); } }
-    const [control, code] = [event.ctrlKey || event.metaKey, event.code];
-    const run = (action: () => void): void => { event.preventDefault(); event.stopPropagation(); action(); };
-    if (control && event.altKey && code === 'Digit0') run(() => editor.chain().focus().setParagraph().run());
-    else if (control && !event.altKey && !event.shiftKey && code === 'Backslash') run(() => editor.chain().focus().unsetAllMarks().run());
-    else if (event.altKey && event.shiftKey && !control && code === 'Digit5') run(() => editor.chain().focus().toggleStrike().run());
-    else if (control && !event.altKey && !event.shiftKey && (code === 'BracketRight' || code === 'BracketLeft') && editor.isActive('listItem')) run(() => { const chain = editor.chain().focus(); if (code === 'BracketRight') chain.sinkListItem('listItem').run(); else chain.liftListItem('listItem').run(); });
-    else if (control && event.shiftKey && !event.altKey && ['KeyL', 'KeyE', 'KeyR'].includes(code) && ['paragraph', 'heading'].includes(current(editor.state)?.node.type.name ?? '')) run(() => set({ align: code === 'KeyL' ? null : code === 'KeyE' ? 'center' : 'right' }));
-    else if (control && event.shiftKey && !event.altKey && code === 'KeyC') run(() => { const count = editor.storage.characterCount; tools.toast(t('Słowa: {words}. Znaki: {letters}.', { words: count.words(), letters: count.characters() }), true); });
-    else if (control && event.altKey && code === 'KeyF') run(() => editNote(bar));
-    else if (control && !event.altKey && code === 'Slash') run(() => help.showModal());
-    if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { event.preventDefault(); move(event.key === 'ArrowUp' ? -1 : 1); }
+    if (!(event.target as Element).closest('input, textarea, select')) keys.handle(event);
   }, true);
   $<HTMLElement>('.canvas').addEventListener('click', (event) => { if (event.target === event.currentTarget) editor.commands.focus('end'); });
   $<HTMLTextAreaElement>('#post-title').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); editor.commands.setTextSelection(1); editor.view.focus(); } });

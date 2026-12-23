@@ -40,7 +40,7 @@ export interface Actions {
   'user.deleted': [user: User];
   /** A visitor has got an answer of the site, also one kept in memory. Not called for the panel. */
   'page.served': [visit: { request: Request; url: URL; user: User | null; address: string; status: number; type: string }];
-  'option.saved': [name: string, value: unknown];
+  'option.saved': [name: string, value: unknown, before?: unknown];
   'plugin.activated': [slug: string];
   'plugin.deactivated': [slug: string];
   'user.login': [user: User, address: string];

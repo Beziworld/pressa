@@ -142,6 +142,28 @@ The command copies the database, the files and the encryption key into another d
 
 A copy is marked as a test environment: it is hidden from search engines, writes only to people who have an account in it, and has no API keys and no webhooks. On a hosting package, install Pressa in a second folder, restore a backup and use **Transfer → Mark as a test site**. A backup of the live site restored into a test one later leaves it a test.
 
+### A copy from the panel
+
+**System → Test copy** makes the same thing without a terminal. The copy runs beside the site on the same server and opens under `/pressa-test`, only for people who work on the site. It sleeps after an hour without visits.
+
+- **Hide the data of customers** replaces names, addresses, phones and messages of customers, readers and donors with invented ones, the same person everywhere the same way. Accounts of the team stay as they are.
+- **Move the changes to the site** brings content, looks and settings of the copy. Orders, bookings, forms, comments, accounts and everything else that came in on the live site in the meantime stays. Entries written on the live site after the copy was made are replaced, so agree with others who writes where. A backup is made first.
+- The copy needs as much disk as the uploads and about 200 MB of memory while it is open.
+
+### Changes from a repository
+
+Settings kept in git (see below) can reach the site by themselves. On the screen **Test copy** enter the address of a repository on GitHub, GitLab, Gitea or Forgejo and a branch. Pressa reads `config/*.json` and `packages/*.pressa` from it:
+
+1. a new commit goes to the test copy, within an hour or at once when you add the webhook shown on the screen,
+2. you look at the copy and at the list of differences,
+3. **Approve** puts exactly that commit on the site, after a backup.
+
+A plugin by an author the site does not know yet, or one that asks for new permissions, is never installed this way.
+
+### History of settings
+
+**System → History of settings** shows for a year who changed what, with the value before and after. **Take back** returns one change and leaves later changes of other fields. Passwords and keys are never shown.
+
 ### Settings as files
 
 ```bash
@@ -182,6 +204,9 @@ A copy on the same disk is lost together with the server. In the settings of the
 - Over SFTP the server is recognised by its key. **Check the connection** on the Backups screen first: it shows the fingerprint of that key without sending the password. Compare it with the one from the hosting and accept it. When the key changes, nothing is sent until you accept the new one. Signing in works with a password; keys of users are not supported yet.
 - Every site needs a folder of its own. Without one in the settings, Pressa makes a name from the domain and a random ending and shows it on the screen; write it down with the password.
 - A test copy of the site never writes to the storage.
+- **Block deletion for this many days** asks an S3 storage with Object Lock to refuse the removal of a copy until then, also to you and to anybody who has your key. Switch Object Lock on when you make the bucket.
+- When the connection breaks, the parts that have arrived wait and the transfer goes on within an hour from where it stopped.
+- **Between whole copies keep only changed files** saves space with a large library: the database is whole in every copy, and unchanged files are taken from the last whole one. On a site with 2 GB of pictures such a copy took 5 seconds instead of a minute and held only the database. Its name says which whole copy it needs, and that one is never removed while it is needed.
 - While a new copy is much smaller than usual, no older one is removed, and the last copy that passed the trial always stays.
 - Copies are read piece by piece, so their size is limited by the disk, not by memory. A restore needs free space for the files of the copy, because nothing on the site changes until the whole copy has been read and proved. Two things are still held in memory: the data of the database, and a file sent through the form in the panel. Restore a large file from your disk with the command line, or, when it is not encrypted, put it into `data/backups` under its original name and choose it from the list.
 
@@ -199,7 +224,19 @@ npm run pressa restore pressa-2026-12-22-02-30-00.tar.gz.enc -- --yes
 
 4. Sign in with an account from the copy. Passwords of outside services, such as SMTP or the storage, are encrypted with the key of the old server (`.key` in the data folder or `APP_KEY`). Bring that key along, or enter those passwords again. Two-factor sign-in depends on the same key: without it, sign in with a recovery code or run `npm run pressa user:2fa-off <login>`.
 
-Practise this once before you need it.
+When it is a copy of changes only (`…-since-…`), download the whole copy named in it as well and put both in one folder.
+
+Practise this once before you need it. One command does the whole exercise beside the running site and measures it:
+
+```bash
+npm run pressa backup:drill pressa-2026-12-22-02-30-00.tar.gz.enc
+```
+
+Measured on a desktop computer with an SSD: a site with 10,000 entries and 4,000 pictures (2 GB) was back 2 minutes and 21 seconds after its sealed copy was at hand. The time to download the copy comes on top of that.
+
+### One thing from a copy
+
+**Backups → Content of the copy** brings back a single entry, a file or a setting, and leaves the rest of the site alone.
 
 ### By hand
 

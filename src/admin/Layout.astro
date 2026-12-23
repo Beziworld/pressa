@@ -6,7 +6,8 @@ import { panelLogo, panelStyle } from './brand';
 import { language, t } from '@/core/i18n';
 import '@fontsource-variable/schibsted-grotesk';
 import './admin.css';
-import { canCreate } from '@/core/access';
+import { canCreate, isWriter } from '@/core/access';
+import { unreadNews } from '@/core/news';
 import { isSafe, isTest, option } from '@/core/options';
 import { contentTypes } from '@/core/types';
 import { applyFilters } from '@/core/hooks';
@@ -37,6 +38,7 @@ import Picker from './Picker.astro';
 interface Props { title: string; notice?: Notice | null; intro?: string; back?: { label: string; url: string } }
 const { title, notice = null, intro } = Astro.props;
 const user = Astro.locals.user!;
+const unread = isWriter(user) && user.id > 0 ? await unreadNews(user.id) : 0;
 const path = Astro.url.pathname.replace(/\/$/, '');
 const groups = await navigation(user);
 const look = lookOf(Astro.cookies);
@@ -69,6 +71,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
       <button class="side-toggle icon-only" type="button" aria-label={look['data-side'] ? t('Rozwiń menu') : t('Zwiń menu')} data-tip={look['data-side'] ? t('Rozwiń menu') : t('Zwiń menu')} set:html={icon('sidebar')} />
       <button class="finder" type="button" data-palette><Fragment set:html={icon('search', 16)} /><span>{t('Szukaj treści i ekranów')}</span><kbd>Ctrl K</kbd></button>
       {isTest() && <span class="status pending">{t('Środowisko testowe')}</span>}
+      {isWriter(user) && <a class="button icon-only bell" href="/admin/news" aria-label={unread ? t('Powiadomienia, nowe: {count}', { count: unread }) : t('Powiadomienia')} data-tip={t('Powiadomienia')}><Fragment set:html={icon('bell')} />{unread > 0 && <b class="badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</b>}</a>}
       <button class="icon-only" type="button" data-help aria-expanded="false" aria-controls="help" aria-label={t('Pomoc')} data-tip={t('Pomoc')} set:html={icon('help')} />
       <a class="button icon-only hide-small" href="/" target="_blank" aria-label={t('Otwórz stronę')} data-tip={t('Otwórz stronę')} set:html={icon('external')} />
       <details class="drop"><summary class="icon-only modes-now" aria-label={t('Wygląd panelu')} data-tip={t('Wygląd panelu')}><Fragment set:html={icon('monitor') + icon('sun').replace('<svg', '<svg class="is-light"') + icon('moon').replace('<svg', '<svg class="is-dark"')} /></summary><div class="look-menu"><Looks /></div></details>

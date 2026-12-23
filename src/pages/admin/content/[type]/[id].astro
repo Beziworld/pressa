@@ -278,7 +278,7 @@ const photo = portrait ? mediaUrl(portrait, 'thumbnail') : '';
     <title>{shown.title || t('{singular}: nowa pozycja', { singular: type.singular })} - {option('site_title')}</title>
   </head>
   <body>
-    <form method="post" class:list={['ed', { 'is-locked': locked, 'is-limited': limited }]} data-level={level} data-guard data-type={type.name} data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} data-place={own} data-user={user.id} data-draft={draft && !reopened ? draft.updated_at : undefined} data-draft-date={draft && formatDate(draft.updated_at, { dateStyle: 'medium', timeStyle: 'short' })} data-reopened={reopened || planOpen ? '' : undefined} data-live={post && post.status !== 'trash' && visual ? JSON.stringify({ build: BUILD, user: { id: user.id, name: user.name, photo }, level }) : undefined} style={`--theme-accent:${accent}`}>
+    <form method="post" class:list={['ed', { 'is-locked': locked, 'is-limited': limited }]} data-level={level} data-guard data-type={type.name} data-block-editor data-keys={JSON.stringify(option(`prefs_keys_${user.id}`, {}))} data-spelling={option('spelling_url') ? '1' : undefined} data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} data-place={own} data-user={user.id} data-draft={draft && !reopened ? draft.updated_at : undefined} data-draft-date={draft && formatDate(draft.updated_at, { dateStyle: 'medium', timeStyle: 'short' })} data-reopened={reopened || planOpen ? '' : undefined} data-live={post && post.status !== 'trash' && visual ? JSON.stringify({ build: BUILD, user: { id: user.id, name: user.name, photo }, level }) : undefined} style={`--theme-accent:${accent}`}>
       {!limited && <button name="_action" value="save" tabindex="-1" aria-hidden="true" hidden></button>}
       <input type="hidden" name="place" value={own} />
       {planOpen && <input type="hidden" name="planned" value={values?.planned} />}
@@ -314,7 +314,7 @@ const photo = portrait ? mediaUrl(portrait, 'thumbnail') : '';
       <main class="ed-canvas">
         {said && <p class:list={['notice', 'floating', said.ok ? 'ok' : 'error']} role={said.ok ? 'status' : 'alert'} data-fade={said.ok || undefined}>{said.text}</p>}
         <div class="ed-stage">
-          <div class:list={['canvas', { 'is-page': type.name === 'page' }]} style={style} data-scheme={look.scheme} data-font={look.body_font}>
+          <div class:list={['canvas', { 'is-page': type.name === 'page' }]} lang={code} style={style} data-scheme={look.scheme} data-font={look.body_font}>
             <div class="canvas-column"><textarea id="post-title" name="title" rows="1" placeholder={t('Tytuł')} aria-label={t('Tytuł')} maxlength="500" autofocus={isNew} readonly={limited}>{shown.title}</textarea></div>
             {visual && <><div id="blocks"></div><textarea name="content" id="content" aria-label={t('Treść w HTML')} spellcheck="false" hidden>{shown.content}</textarea></>}
           </div>

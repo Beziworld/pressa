@@ -1,0 +1,63 @@
+---
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { isWriter } from '@/core/access';
+import { t } from '@/core/i18n';
+import { listNews, readNews, saveWays, topicName, topicsOf, TOPICS, unreadAgain, unreadNews, wayFor, WAYS } from '@/core/news';
+import { noticesFor } from '@/core/notices';
+import { formatDate } from '@/core/posts';
+
+const user = Astro.locals.user!;
+if (!isWriter(user)) return denied();
+const { searchParams } = Astro.url;
+const found: { open?: string } = {};
+const { response, notice } = await handle(Astro, {
+  open: async (input) => { found.open = await readNews(user.id, Number(input.id)); return { to: found.open || '/admin/news' }; },
+  read: async (input) => { await readNews(user.id, Number(input.id)); },
+  again: async (input) => { await unreadAgain(user.id, Number(input.id)); },
+  all: async () => { await readNews(user.id); return { text: t('Wszystko oznaczone jako przeczytane.') }; },
+  ways: async (input) => { await saveWays(user.id, (input.ways ?? {}) as Record<string, unknown>); return { text: t('Zapisano.') }; },
+});
+if (response) return response;
+const topic = searchParams.get('topic') ?? '';
+const unread = searchParams.has('unread');
+const page = Math.max(1, Number(searchParams.get('page')) || 1);
+const [{ items, pages }, topics, waiting] = await Promise.all([listNews(user.id, { topic, unread, page }), topicsOf(user.id), unreadNews(user.id)]);
+const chosen = [...Object.keys(TOPICS).filter((name) => name !== 'other'), ...topics.filter((name) => !TOPICS[name]), 'other'];
+const link = (values: Record<string, string>) => { const next = new URLSearchParams({ ...(topic ? { topic } : {}), ...(unread ? { unread: '' } : {}), ...values }); for (const [name, value] of Object.entries(values)) if (value === 'no') next.delete(name); return `?${next}`; };
+const standing = noticesFor(user);
+---
+<Layout title={t('Powiadomienia')} notice={notice} intro={t('Wszystko, co strona ma Ci do powiedzenia. Zostaje tutaj także wtedy, gdy poczta nie działa.')}>
+  {standing.length > 0 && <section class="panel"><h2>{t('Wymaga uwagi teraz')}</h2><ul class="plain-list">{standing.map((item) => <li><span>{item.text}</span>{item.url && <a href={item.url}>{item.label}</a>}</li>)}</ul></section>}
+  <div class="filters">
+    <nav class="tabs" aria-label={t('Rodzaj')}><a href={link({ topic: 'no', page: 'no' })} aria-current={topic ? undefined : 'page'}>{t('Wszystkie')}</a>{topics.map((name) => <a href={link({ topic: name, page: 'no' })} aria-current={topic === name ? 'page' : undefined}>{topicName(name)}</a>)}</nav>
+    <div class="inline"><a class="button plain" href={link({ unread: unread ? 'no' : '', page: 'no' })}>{unread ? t('Pokaż też przeczytane') : t('Tylko nieprzeczytane: {count}', { count: waiting })}</a>{waiting > 0 && <form method="post"><button name="_action" value="all">{t('Oznacz wszystkie jako przeczytane')}</button></form>}</div>
+  </div>
+  {items.length ? <ul class="news panel">{items.map((item) => <li class:list={[{ fresh: !item.read_at }]}>
+    <form method="post"><input type="hidden" name="id" value={item.id} />
+      <div><p class="news-title">{!item.read_at && <span class="sr-only">{t('Nieprzeczytane:')} </span>}{item.url ? <button class="link" name="_action" value="open">{item.title}</button> : <b>{item.title}</b>}</p>
+      {item.body && item.body !== item.title && <details><summary>{t('Treść')}</summary><p class="news-body">{item.body}</p></details>}
+      <small>{topicName(item.topic)}, {formatDate(item.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></div>
+      <button class="plain" name="_action" value={item.read_at ? 'again' : 'read'}>{item.read_at ? t('Oznacz jako nieprzeczytane') : t('Oznacz jako przeczytane')}</button>
+    </form></li>)}</ul> : <Empty icon="bell" text={unread ? t('Wszystko przeczytane.') : t('Nie ma jeszcze żadnych powiadomień.')} />}
+  {pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a class="button" href={link({ page: String(page - 1) })}>{t('Poprzednia')}</a>}<span>{page} / {pages}</span>{page < pages && <a class="button" href={link({ page: String(page + 1) })}>{t('Następna')}</a>}</nav>}
+  <form method="post" class="panel" id="ways"><h2>{t('Co przychodzi e-mailem')}</h2><p class="muted">{t('Tutaj zobaczysz wszystko. Wybierz, o czym mamy też napisać. Listy z hasłem i potwierdzeniem konta wysyłamy zawsze.')} <a href={`/admin/users/${user.id}#push`}>{t('Powiadomienia w telefonie')}</a></p>
+    <div class="fields rows">{chosen.map((name) => <div><label class="label" for={`way-${name}`}>{topicName(name)}</label><select id={`way-${name}`} name={`ways[${name}]`}>{Object.entries(WAYS).map(([way, label]) => <option value={way} selected={wayFor(user.id, name) === way}>{t(label)}</option>)}</select></div>)}</div>
+    <div class="form-foot"><button class="primary" name="_action" value="ways">{t('Zapisz')}</button></div></form>
+</Layout>
+<style>
+  .news { padding: 0; list-style: none; }
+  .news li { padding: 14px 18px; border-top: 1px solid var(--line); }
+  .news li:first-child { border-top: 0; }
+  .news form { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .news form > div { display: grid; gap: 4px; min-width: 0; }
+  .news-title { margin: 0; overflow-wrap: anywhere; }
+  .news .link { min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--accent); font-weight: 400; text-align: left; white-space: normal; }
+  .news .fresh .link, .news .fresh b { font-weight: 650; }
+  .news b { font-weight: 400; }
+  .news .fresh { box-shadow: inset 3px 0 0 var(--accent); }
+  .news-body { margin: 6px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+  .news form > button { flex: none; }
+  @media (max-width: 640px) { .news form { flex-direction: column; } }
+</style>

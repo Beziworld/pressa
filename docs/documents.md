@@ -62,3 +62,11 @@ The editor says who joins and what they change. **More → Do not announce chang
 ## Limits
 
 One document holds 20 people at once and about 12 MB of changes that are not yet saved. Set the option `live_people_max` for more people. Several servers of one site and a restart in the middle of writing lose nothing.
+
+## Tools for writing
+
+They are in the menu **More** of the editor.
+
+- **Spelling and style** lists common mistakes, wordy phrases, repeated words, missing commas, wrong spaces and quotation marks, and sentences over 30 words, in Polish, English and German. Each hint can be applied with one click or skipped. Single typos are underlined by the browser, in the language of the entry. For a full dictionary and grammar run your own [LanguageTool](https://languagetool.org/) server and enter its address in **Settings → Writing**; the text goes there and nowhere else.
+- **Dictate** turns speech into text in Chrome, Edge and Safari. Say "comma", "full stop" or "new paragraph" in the language of the entry. Chrome and Edge send the recording to their makers, and the editor says so before the first use. **Read aloud** reads the selected text, or everything from the cursor on.
+- **Shortcuts and signs** (`Ctrl+/`) lists the shortcuts. Each person can change them; they are kept with the account and work the same on every keyboard layout.

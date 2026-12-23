@@ -1,15 +1,29 @@
 import type { Dialect } from './db.ts';
 import { schema, TABLES } from './schema.ts';
 
+/** The end of addresses given to people who are hidden on a copy for tests. */
+export const MASKED = '@masked.invalid';
+
 type Row = Record<string, any>;
 export type Tables = Record<string, Row[]>;
-/** What visitors and customers leave on the live site. A test copy has only an old or an invented version of it. */
-const BORN_LIVE = ['users', 'two_factor', 'passkeys', 'comments', 'plugin_records', 'activity', 'vitals', 'searches', 'not_found', 'mail_log', 'spam_words', 'spam_marks', 'spam_log'];
-/** The part of a shop that describes goods, which people prepare on a test copy. */
-const GOODS = ['shop_items', 'shop_prices', 'shop_features', 'shop_group_prices', 'shop_price_changes'];
-export const isKept = (table: string): boolean => BORN_LIVE.includes(table) || (table.startsWith('shop_') && !GOODS.includes(table)) || (table.startsWith('bk_') && table !== 'bk_dates') || table.startsWith('mb_') || table.startsWith('nl_') || table.startsWith('st_') || table.startsWith('hub_');
+/** What visitors, customers and the team leave on the live site. A test copy has only an old or an invented version of it. */
+const BORN_LIVE = [
+  'users', 'sessions', 'two_factor', 'passkeys', 'identities', 'sso_marks', 'scim_groups', 'scim_members', 'api_tokens', 'push_devices', 'comments', 'reactions', 'plugin_records', 'activity', 'vitals', 'searches', 'not_found', 'mail_log', 'outbox', 'api_events', 'jobs',
+  'spam_words', 'spam_marks', 'spam_log', 'blocks', 'ai_usage', 'bot_visits', 'doc_access', 'doc_folders', 'doc_visits', 'option_log', 'news', 'pc_plays', 'nr_live', 'rs_orders', 'pf_picks',
+];
+/** Families of tables that belong to people: orders, bookings, memberships, letters, visits, gifts and requests for help. */
+const LIVE_FAMILIES = /^(shop|bk|mb|nl|st|hub|gv|hd)_/;
+/** The part of a shop that describes goods, which people prepare on a test copy, and dates of events, which follow their entries. */
+const GOODS = ['shop_items', 'shop_prices', 'shop_features', 'shop_group_prices', 'shop_price_changes', 'bk_dates'];
+/** Content, looks and settings, which are what a test copy is for. Every other table has to be named above, so nothing new is lost by accident. */
+export const FROM_TEST = [
+  'options', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'media_texts', 'co_authors', 'menus', 'field_groups', 'schedule', 'outer_links', 'editorial_notes', 'note_marks', 'redirects', 'links', 'drafts', 'planned_changes', 'approvals', 'packages', 'moments', 'doc_writers', ...GOODS,
+  // Made anew, or of no use to anybody after a while.
+  'password_resets', 'faults', 'login_challenges', 'passkey_challenges', 'presence', 'live_docs', 'live_updates', 'live_people', 'live_authors', 'share_links', 'search_words', 'search_state', 'field_facts', 'fact_state',
+];
+export const isKept = (table: string): boolean => BORN_LIVE.includes(table) || (LIVE_FAMILIES.test(table) && !GOODS.includes(table));
 /** Settings with keys, numbering and states of the live shop, and the address of the site. */
-const keepsOption = (name: string): boolean => /^(plugin_shop|shop_)/.test(name) || ['site_url', 'environment', 'cloned_at'].includes(name);
+const keepsOption = (name: string): boolean => /^(plugin_shop|shop_|backup_|plugin_backup$|api_hooks$|webhook_inboxes$|pc_salt$|nr_rates$|deploy$|test_copy$|push_keys$|shield_)/.test(name) || ['site_url', 'environment', 'cloned_at'].includes(name);
 
 interface Tie { column: string; target: string; required: boolean }
 /** Which columns point at other tables, read from the schema itself, so new tables are covered as well. */
@@ -50,6 +64,8 @@ export function withLive(test: Tables, live: Tables, dialect: Dialect): Tables {
   const users = [...(live.users ?? [])];
   const boss = users.find((row) => row.role === 'administrator') ?? null;
   for (const row of test.users ?? []) {
+    // People hidden on the copy kept their numbers, and nobody invented there comes to the live site.
+    if (String(row.email).endsWith(MASKED)) { people.set(Number(row.id), (live.users ?? []).some((one) => Number(one.id) === Number(row.id)) ? Number(row.id) : boss ? Number(boss.id) : null); continue; }
     const known = (live.users ?? []).find((one) => String(one.email).toLowerCase() === String(row.email).toLowerCase());
     const taken = users.some((one) => Number(one.id) === Number(row.id) || ['login', 'email', 'slug'].some((name) => String(one[name]).toLowerCase() === String(row[name]).toLowerCase()));
     if (known) people.set(Number(row.id), Number(known.id)); else if (taken) people.set(Number(row.id), boss ? Number(boss.id) : null); else { users.push(row); people.set(Number(row.id), Number(row.id)); }

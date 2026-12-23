@@ -183,7 +183,7 @@ async function tellLate(names: string[], since: string): Promise<void> {
   if (!option('admin_email')) return;
   const say = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
   const at = (value: string): string => new Date(value).toLocaleString(mainLanguage(), { timeZone: option('timezone'), dateStyle: 'medium', timeStyle: 'short' });
-  await sendMail({ to: option('admin_email'), subject: say('Zadania witryny ruszyły z opóźnieniem'), html: `<p>${escapeHtml(say('Od {from} do {to} serwer nie wykonywał zadań. Zaległe wykonaliśmy teraz:', { from: at(since), to: at(new Date().toISOString()) }))}</p><ul>${names.map((name) => `<li>${escapeHtml(name)}</li>`).join('')}</ul><p>${escapeHtml(say('Zaplanowane treści mogły wyjść później, niż chcesz. Jeśli to się powtarza, sprawdź, czy serwer nie usypia aplikacji.'))}</p>` }).catch((error) => console.error('[mail]', error.message));
+  await sendMail({ topic: 'system', to: option('admin_email'), subject: say('Zadania witryny ruszyły z opóźnieniem'), html: `<p>${escapeHtml(say('Od {from} do {to} serwer nie wykonywał zadań. Zaległe wykonaliśmy teraz:', { from: at(since), to: at(new Date().toISOString()) }))}</p><ul>${names.map((name) => `<li>${escapeHtml(name)}</li>`).join('')}</ul><p>${escapeHtml(say('Zaplanowane treści mogły wyjść później, niż chcesz. Jeśli to się powtarza, sprawdź, czy serwer nie usypia aplikacji.'))}</p>` }).catch((error) => console.error('[mail]', error.message));
 }
 /** Runs a task at once, outside its schedule. */
 export async function runNow(name: string): Promise<TaskState> {
@@ -224,7 +224,7 @@ async function execute(task: Task, slot?: string): Promise<boolean> {
   if (failed && !before?.failures && option('admin_email')) {
     const say = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
     const label = say(task.label);
-    await sendMail({ to: option('admin_email'), subject: say('Zadanie nie powiodło się: {label}', { label }), html: `<p>${escapeHtml(say('Zadanie „{label}” zakończyło się błędem:', { label }))}</p><p>${escapeHtml(output)}</p><p>${escapeHtml(say('O kolejnych błędach z rzędu nie napiszemy. Szczegóły są w panelu, na ekranie Zadania.'))}</p>` }).catch((error) => console.error('[mail]', error.message));
+    await sendMail({ topic: 'system', to: option('admin_email'), subject: say('Zadanie nie powiodło się: {label}', { label }), html: `<p>${escapeHtml(say('Zadanie „{label}” zakończyło się błędem:', { label }))}</p><p>${escapeHtml(output)}</p><p>${escapeHtml(say('O kolejnych błędach z rzędu nie napiszemy. Szczegóły są w panelu, na ekranie Zadania.'))}</p>` }).catch((error) => console.error('[mail]', error.message));
   }
   return true;
 }

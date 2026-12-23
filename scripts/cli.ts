@@ -77,6 +77,13 @@ function scaffold(kind: 'theme' | 'plugin', slug: string | undefined): string {
 }
 const titleOf = (slug: string): string => slug.replace(/-/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
 
+/** Finds the whole copy a copy of changes is based on in the same folder, sealed or not. */
+const beside = (folder: string, open: typeof import('../src/core/archive.ts').openArchive): import('../src/core/archive.ts').OpenBase => async (name, use) => {
+  const file = [name, `${name}.enc`].map((item) => path.join(folder, item)).find((item) => existsSync(item));
+  if (!file) throw new Problem(`Ta kopia zawiera tylko zmiany. Połóż obok niej kopię ${name}.`);
+  return use(await open(createReadStream(file) as AsyncIterable<Buffer>, process.env.BACKUP_PASSWORD ?? ''));
+};
+
 const commands: Record<string, Command> = {
   serve: {
     usage: 'serve [--port 4321] [--host 127.0.0.1] [--prod]', about: 'Uruchamia serwer lokalny. Z --prod buduje projekt i startuje wersję produkcyjną.',
@@ -184,8 +191,8 @@ const commands: Record<string, Command> = {
       if (!file || !existsSync(file)) throw new Problem('Podaj ścieżkę do archiwum.');
       if (!flags.yes) throw new Problem('Obecne treści i ustawienia znikną. Dodaj --yes, aby potwierdzić.');
       await connected();
-      const { openArchive, restoreBackup } = await import('../src/core/archive.ts');
-      await restoreBackup(await openArchive(createReadStream(file) as AsyncIterable<Buffer>, process.env.BACKUP_PASSWORD ?? ''));
+      const { completed, openArchive, restoreBackup } = await import('../src/core/archive.ts');
+      await restoreBackup(completed(await openArchive(createReadStream(file) as AsyncIterable<Buffer>, process.env.BACKUP_PASSWORD ?? ''), beside(path.dirname(file), openArchive)));
       console.log('Kopia przywrócona.');
     },
   },
@@ -193,10 +200,21 @@ const commands: Record<string, Command> = {
     usage: 'backup:check <plik>', about: 'Sprawdza, czy kopię da się przywrócić, bez zmian w witrynie. Hasło do zaszyfrowanej kopii podaj w zmiennej BACKUP_PASSWORD.',
     run: async ([file]) => {
       if (!file || !existsSync(file)) throw new Problem('Podaj ścieżkę do archiwum.');
-      const { checkBackup, openArchive } = await import('../src/core/archive.ts');
-      const found = await checkBackup(await openArchive(createReadStream(file) as AsyncIterable<Buffer>, process.env.BACKUP_PASSWORD ?? ''));
+      const { checkBackup, completed, openArchive } = await import('../src/core/archive.ts');
+      const found = await checkBackup(completed(await openArchive(createReadStream(file) as AsyncIterable<Buffer>, process.env.BACKUP_PASSWORD ?? ''), beside(path.dirname(file), openArchive)));
       if (found.missing) throw new Problem(`Bazę da się przywrócić, ale w kopii brakuje plików z biblioteki: ${found.missing} z ${found.files}.`);
       console.log(`Kopia jest dobra. Treści: ${found.posts}, konta: ${found.users}, pliki: ${found.files}.`);
+    },
+  },
+  'backup:drill': {
+    usage: 'backup:drill <plik> [--keep]', about: 'Ćwiczenie awarii: odtwarza witrynę z kopii w osobnym katalogu, uruchamia ją i mierzy czas. Działającej witryny nie zmienia. Hasło do kopii podaj w zmiennej BACKUP_PASSWORD.',
+    run: async ([file], flags) => {
+      if (!file || !existsSync(file)) throw new Problem('Podaj ścieżkę do archiwum.');
+      const { drill } = await import('./drill.ts');
+      const { completed, openArchive } = await import('../src/core/archive.ts');
+      const report = await drill(completed(await openArchive(createReadStream(file) as AsyncIterable<Buffer>, process.env.BACKUP_PASSWORD ?? ''), beside(path.dirname(file), openArchive)), { keep: flags.keep === true, say: (text) => console.log(text) });
+      console.log(`\nStrona wróciła po ${report.total} s: kopia odczytana po ${report.read} s, baza i pliki przywrócone po ${report.restored} s, sprawdzonych stron: ${report.pages}.`);
+      if (report.folder) console.log(`Odtworzona witryna została w katalogu ${report.folder}.`);
     },
   },
   'config:export': {

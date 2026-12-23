@@ -29,7 +29,7 @@ export async function confirmPublication(post: Post): Promise<void> {
   const author = wentAlone(post) && option('publish_mail') ? await findUser(post.editor_id ?? post.author_id) : null;
   if (author) {
     const say = (text: string, values?: Record<string, string>): string => t(text, values, author.language || mainLanguage());
-    await sendMail({ to: author.email, subject: say('Opublikowano: {title}', { title: post.title }), html: `<p>${escapeHtml(say('Zaplanowana treść jest już na stronie:'))} <a href="${escapeHtml(url)}">${escapeHtml(post.title)}</a></p>` }).catch((error) => console.error('[confirm]', error.message));
+    await sendMail({ topic: 'content', to: author.email, subject: say('Opublikowano: {title}', { title: post.title }), html: `<p>${escapeHtml(say('Zaplanowana treść jest już na stronie:'))} <a href="${escapeHtml(url)}">${escapeHtml(post.title)}</a></p>` }).catch((error) => console.error('[confirm]', error.message));
   }
   await tellChat(`${chat(t('Opublikowano: {title}', { title: post.title }, mainLanguage()))}\n${url}`).catch((error) => console.error('[confirm]', error.message));
 }
@@ -52,7 +52,7 @@ export async function withdrawDue(): Promise<number> {
     if (!author) continue;
     const say = (text: string, values?: Record<string, string>): string => t(text, values, author.language || mainLanguage());
     const url = siteUrl(`/admin/content/${post.type}/${post.id}`);
-    await sendMail({ to: author.email, subject: say('Wycofano ze strony: {title}', { title: post.title }), html: `<p>${escapeHtml(say('Minęła data wycofania, więc treść jest teraz szkicem:'))} <a href="${url}">${escapeHtml(post.title)}</a></p>` }).catch((error) => console.error('[confirm]', error.message));
+    await sendMail({ topic: 'content', to: author.email, subject: say('Wycofano ze strony: {title}', { title: post.title }), html: `<p>${escapeHtml(say('Minęła data wycofania, więc treść jest teraz szkicem:'))} <a href="${url}">${escapeHtml(post.title)}</a></p>` }).catch((error) => console.error('[confirm]', error.message));
   }
   return done;
 }

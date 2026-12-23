@@ -42,6 +42,8 @@ async function visit<T>(server: Server, work: (sftp: SFTPWrapper, alive: () => v
       client.on('close', () => fail(new Error(t('Serwer przerwał połączenie.'))));
       client.connect({ host: server.host, port: server.port, username: server.user, password: server.password, readyTimeout: 15_000, keepaliveInterval: 20_000, hostVerifier: (key: Buffer) => { seen = printOf(key); return seen === server.print; } });
     });
+    // A line that is cut ends the work at once, without waiting for the silence.
+    client.on('close', () => (watch.onSilence ?? stalled)(new Error(t('Serwer przerwał połączenie.'))));
     alive();
     return await Promise.race([work(sftp, alive, watch), silent]);
   } catch (error) {
@@ -72,17 +74,31 @@ export async function meetServer(server: Omit<Server, 'print'>): Promise<string>
   try { await visit({ ...server, password: '', print: '' }, async () => undefined); } catch (error) { if (error instanceof UnknownServer) return error.print; throw error; }
   throw new Error(t('Serwer przerwał połączenie.'));
 }
-export const putRemote = (server: Server, name: string, source: AsyncIterable<Buffer>): Promise<number> => visit(server, async (sftp, alive) => {
+/** Name of the unfinished file on the server, by which a broken transfer can go on. */
+export interface Going { known?: string; save?: (draft: string) => Promise<void> }
+export const putRemote = (server: Server, name: string, source: AsyncIterable<Buffer>, { known, save }: Going = {}): Promise<number> => visit(server, async (sftp, alive, watch) => {
   let folder = '';
   for (const part of path.posix.dirname(name).split('/').filter(Boolean)) { folder = folder ? `${folder}/${part}` : `${name.startsWith('/') ? '/' : ''}${part}`; await ask<void>((done) => sftp.mkdir(folder, done)).catch(() => undefined); }
   let size = 0;
-  async function* counted(): AsyncGenerator<Buffer> { for await (const part of source) { alive(); size += part.length; yield part; } }
   // The name appears only when the whole file is there, so a broken transfer never looks like a copy.
-  const draft = `${name}.${randomBytes(4).toString('hex')}.part`;
+  const draft = known || `${name}.${randomBytes(4).toString('hex')}.part`;
+  const there = known ? await ask<{ size: number }>((done) => sftp.stat(known, done)).then((file) => file.size, () => 0) : 0;
+  async function* counted(): AsyncGenerator<Buffer> {
+    for await (const part of source) {
+      alive();
+      const skipped = Math.min(part.length, Math.max(0, there - size));
+      size += part.length;
+      if (skipped < part.length) yield part.subarray(skipped);
+    }
+  }
   try {
-    const target = sftp.createWriteStream(draft, { mode: 0o600 });
+    const target = sftp.createWriteStream(draft, there ? { flags: 'r+', start: there, mode: 0o600 } : { mode: 0o600 });
+    if (!known) await save?.(draft);
     const closed = shut(target);
-    await pipeline(Readable.from(counted()), target);
+    // Stops the reading of the file here as well, which would otherwise stay open.
+    const cut = new AbortController();
+    watch.onSilence = (error) => cut.abort(error);
+    try { await pipeline(Readable.from(counted()), target, { signal: cut.signal }); } catch (error) { throw cut.signal.aborted ? cut.signal.reason : error; } finally { watch.onSilence = undefined; }
     await closed;
     alive();
     const stored = await ask<{ size: number }>((done) => sftp.stat(draft, done));
@@ -95,7 +111,8 @@ export const putRemote = (server: Server, name: string, source: AsyncIterable<Bu
       if (aside) await ask<void>((done) => sftp.unlink(old, done)).catch(() => undefined);
     });
   } catch (error) {
-    await ask<void>((done) => sftp.unlink(draft, done)).catch(() => undefined);
+    // What has arrived waits for the next attempt when somebody remembers its name.
+    if (!save) await ask<void>((done) => sftp.unlink(draft, done)).catch(() => undefined);
     throw error;
   }
   return size;

@@ -6,14 +6,14 @@ import type { AddressInfo } from 'node:net';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import ssh2 from 'ssh2';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { acceptServer, alarm, folderOf, knownPrint, make, metPrint, useCopy, regionOf, remoteCopies, RHYTHMS, spare, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
-import { checkBackup, createBackup, guard, isGuard, listBackups, openArchive, readBackup, removeBackup, restoreBackup, tarEntries, tarFile } from '../src/core/archive.ts';
+import { acceptServer, alarm, finish, openHere, unfinished, folderOf, knownPrint, make, metPrint, useCopy, regionOf, remoteCopies, RHYTHMS, spare, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
+import { baseOf, checkBackup, completed, createBackup, guard, isGuard, listBackups, openArchive, readBackup, removeBackup, restoreBackup, tarEntries, tarFile } from '../src/core/archive.ts';
 import { closeDb, run } from '../src/core/db.ts';
-import { encrypt, setOption } from '../src/core/options.ts';
+import { encrypt, option, setOption } from '../src/core/options.ts';
 import { emptyTrashNow } from '../src/core/trash.ts';
 import { findPost, savePost, trashPost } from '../src/core/posts.ts';
 import { addTask, removeTasks } from '../src/core/schedule.ts';
-import { deleteFile, getFile, listFiles, putFile, sign, type Bucket } from '../src/core/s3.ts';
+import { deleteFile, getFile, listFiles, putFile, sign, type Bucket, type Transfer } from '../src/core/s3.ts';
 import { isSealed, seal, unseal, unsealStream } from '../src/core/vault.ts';
 import { account, freshSite } from './setup.ts';
 
@@ -169,7 +169,7 @@ describe('trial of a copy', () => {
     removeBackup(name);
     const sealed = await collect(seal(stream(archive), PASSWORD));
     expect(await checkBackup(await openArchive(sealed, PASSWORD))).toMatchObject({ posts: 1, users: 1, files: 1, missing: 1 });
-    const data = JSON.parse([...tarEntries(gunzipSync(archive))][0].data.toString());
+    const data = JSON.parse([...tarEntries(gunzipSync(archive))].find((entry) => entry.name === 'database.json')!.data.toString());
     const pack = (change: (tables: Record<string, any[]>) => void): Buffer => { const copy = structuredClone(data); change(copy.tables); return gzipSync(tarFile([{ name: 'database.json', data: Buffer.from(JSON.stringify(copy)) }])); };
     await expect(checkBackup(archive.subarray(0, archive.length - 60))).rejects.toThrow('uszkodzone');
     await expect(checkBackup(Buffer.concat([archive.subarray(0, -8), Buffer.alloc(8)]))).rejects.toThrow('uszkodzone');
@@ -185,6 +185,8 @@ describe('storage', () => {
   let server: Server;
   let place: Bucket;
   let failures = 0;
+  let bytes = 0;
+  let seen: Record<string, unknown> = {};
   const files = new Map<string, Buffer>();
   const uploads = new Map<string, Buffer[]>();
   const real = process.env.TEST_S3 ? new URL(process.env.TEST_S3) : null;
@@ -195,6 +197,8 @@ describe('storage', () => {
       const url = new URL(request.url!, 'http://x');
       const name = decodeURIComponent(url.pathname.replace(/^\/copies\/?/, ''));
       const body = await read(request);
+      bytes += body.length;
+      if (request.method === 'PUT') seen = request.headers;
       const id = url.searchParams.get('uploadId') ?? '';
       const say = (status: number, text = '', headers = {}): void => { response.writeHead(status, headers).end(text); };
       if (!request.headers.authorization?.includes('Credential=key/')) return say(403, '<Error><Code>InvalidAccessKeyId</Code></Error>');
@@ -222,7 +226,7 @@ describe('storage', () => {
   it('takes small and large files, lists them and gives them back', async () => {
     const [small, large] = [randomBytes(1000), randomBytes(12 * 1024 * 1024 + 5)];
     await putFile(place, 'site.pl/ż ó+(1).enc', stream(small));
-    await putFile(place, 'site.pl/large.enc', stream(large), 5 * 1024 * 1024);
+    await putFile(place, 'site.pl/large.enc', stream(large), { part: 5 * 1024 * 1024 });
     expect((await listFiles(place, 'site.pl/')).map((file) => [file.name, file.size]).sort()).toEqual([['site.pl/large.enc', large.length], ['site.pl/ż ó+(1).enc', small.length]].sort());
     expect(await listFiles(place, 'other/')).toEqual([]);
     expect((await getFile(place, 'site.pl/large.enc')).equals(large)).toBe(true);
@@ -237,6 +241,29 @@ describe('storage', () => {
     await deleteFile(place, 'again');
     await expect(listFiles({ ...place, key: 'nobody' }, '')).rejects.toThrow(/Magazyn odmówił: InvalidAccessKeyId/);
     await expect(getFile(place, 'absent')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('goes on from the last part that has arrived', async () => {
+    const large = randomBytes(12 * 1024 * 1024);
+    async function* broken(): AsyncGenerator<Buffer> { yield* stream(large.subarray(0, 11 * 1024 * 1024)); throw new Error('cable'); }
+    let kept: Transfer | undefined;
+    const save = async (state: Transfer): Promise<void> => { kept = structuredClone(state); };
+    await expect(putFile(place, 'long.enc', broken(), { part: 5 * 1024 * 1024, save })).rejects.toThrow('cable');
+    expect(kept!.parts).toHaveLength(1);
+    const sent = bytes;
+    await putFile(place, 'long.enc', stream(large), { part: 5 * 1024 * 1024, known: kept, save });
+    if (!real) expect(bytes - sent).toBeLessThan(8 * 1024 * 1024);
+    expect((await getFile(place, 'long.enc')).equals(large)).toBe(true);
+    // Another content under the same name never gets mixed with the old parts.
+    await expect(putFile(place, 'long.enc', stream(randomBytes(12 * 1024 * 1024)), { part: 5 * 1024 * 1024, known: kept, save })).rejects.toThrow('Zmieniła się');
+    await deleteFile(place, 'long.enc');
+  });
+  it.skipIf(!!real)('asks the storage to keep a file from being deleted', async () => {
+    await putFile(place, 'locked', stream(Buffer.from('x')), { lockUntil: new Date('2030-01-01') });
+    expect(seen).toMatchObject({ 'x-amz-object-lock-mode': 'COMPLIANCE', 'x-amz-object-lock-retain-until-date': '2030-01-01T00:00:00.000Z' });
+    expect(seen['content-md5']).toBeTruthy();
+    expect(seen.authorization).toContain('SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-object-lock-mode;x-amz-object-lock-retain-until-date');
+    await deleteFile(place, 'locked');
   });
 
   describe('of a site', () => {
@@ -272,6 +299,41 @@ describe('storage', () => {
       expect(state().made!.small).toBe(false);
       expect(listBackups().map((copy) => copy.name).sort()).toEqual([first, third].sort());
     });
+    it('between whole ones hold only changed files, here and in the storage', async () => {
+      const uploads = `${process.env.DATA_DIR}/uploads/2026`;
+      mkdirSync(uploads, { recursive: true });
+      for (const [name, size] of [['same.bin', 300_000], ['edited.bin', 1000], ['removed.bin', 1000]] as const) writeFileSync(`${uploads}/${name}`, randomBytes(size));
+      const same = readFileSync(`${uploads}/same.bin`);
+      const only: Settings = { ...settings(), changes: true, keep: 1, keep_offsite: 1 };
+      const first = await make(only);
+      expect(baseOf(first)).toBe('');
+      await new Promise((next) => setTimeout(next, 1100));
+      writeFileSync(`${uploads}/edited.bin`, 'new');
+      rmSync(`${uploads}/removed.bin`);
+      const second = await make(only);
+      expect(baseOf(second)).toBe(first);
+      const weight = (name: string): number => listBackups().find((copy) => copy.name === name)!.size;
+      expect(weight(second)).toBeLessThan(weight(first) - 250_000);
+      expect(state().made!.small).toBe(false);
+      // The limit is one copy, and the whole one stays because the other needs it.
+      expect(listBackups().map((copy) => copy.name).sort()).toEqual([first, second].sort());
+      expect((await remoteCopies(only)).map((file) => file.name).sort()).toEqual([`${first}.enc`, `${second}.enc`].sort());
+      await expect(checkBackup(await readBackup(second))).rejects.toThrow('tylko zmiany');
+      expect((await checkBackup(openHere(second))).users).toBe(1);
+      const names = async (source: AsyncIterable<Buffer>): Promise<string[]> => [...tarEntries(gunzipSync(await collect(source)))].map((entry) => entry.name).filter((name) => /^uploads\/2026\/\w+\.bin$/.test(name)).sort();
+      expect(await names(openHere(second))).toEqual(['uploads/2026/edited.bin', 'uploads/2026/same.bin']);
+      const aside = await readBackup(first);
+      removeBackup(first);
+      await expect(checkBackup(openHere(second))).rejects.toThrow(first);
+      expect(await useCopy(only, `${second}.enc`, names)).toEqual(['uploads/2026/edited.bin', 'uploads/2026/same.bin']);
+      writeFileSync(`${uploads}/same.bin`, 'lost');
+      await useCopy(only, `${second}.enc`, restoreBackup);
+      expect(readFileSync(`${uploads}/same.bin`).equals(same)).toBe(true);
+      expect(readFileSync(`${uploads}/edited.bin`, 'utf8')).toBe('new');
+      expect(aside.length).toBeGreaterThan(300_000);
+      expect((await collect(completed(aside))).length).toBeGreaterThan(300_000);
+      rmSync(uploads, { recursive: true, force: true });
+    }, 30_000);
     it('are never written by a test copy', async () => {
       const name = await make({ ...settings(), offsite: '' });
       await setOption('environment', 'test');
@@ -290,6 +352,8 @@ describe('storage', () => {
 describe('another server', () => {
   const real = process.env.TEST_SFTP ? new URL(process.env.TEST_SFTP) : null;
   const files = new Map<string, Buffer>();
+  let dropAfter = 0;
+  let written = 0;
   const { STATUS_CODE: { OK, NO_SUCH_FILE, EOF } } = ssh2.utils.sftp;
   let server: InstanceType<typeof ssh2.Server> | null = null;
   let port = 0;
@@ -308,8 +372,8 @@ describe('another server', () => {
         const at = (handle: Buffer) => handles[handle.readUInt32BE(0)];
         const give = (id: number, item: { name: string; list?: string[] }): void => { const handle = Buffer.alloc(4); handle.writeUInt32BE(handles.push(item) - 1, 0); sftp.handle(id, handle); };
         const attrs = (name: string) => ({ mode: 0o100600, uid: 0, gid: 0, size: files.get(name)!.length, atime: 0, mtime: 1_767_225_600 });
-        sftp.on('OPEN', (id, name, flags) => { if (flags & 2) files.set(name, Buffer.alloc(0)); if (!files.has(name)) return void sftp.status(id, NO_SUCH_FILE); give(id, { name }); })
-          .on('WRITE', (id, handle, offset, data) => { const { name } = at(handle); const old = files.get(name)!; const next = Buffer.alloc(Math.max(old.length, offset + data.length)); old.copy(next); data.copy(next, offset); files.set(name, next); sftp.status(id, OK); })
+        sftp.on('OPEN', (id, name, flags) => { if (flags & 2 && (flags & 16 || !files.has(name))) files.set(name, Buffer.alloc(0)); if (!files.has(name)) return void sftp.status(id, NO_SUCH_FILE); give(id, { name }); })
+          .on('WRITE', (id, handle, offset, data) => { written += data.length; if (dropAfter && offset > dropAfter) return void client.end(); const { name } = at(handle); const old = files.get(name)!; const next = Buffer.alloc(Math.max(old.length, offset + data.length)); old.copy(next); data.copy(next, offset); files.set(name, next); sftp.status(id, OK); })
           .on('READ', (id, handle, offset, length) => { const data = files.get(at(handle).name)!.subarray(offset, offset + length); if (data.length) sftp.data(id, data); else sftp.status(id, EOF); })
           .on('CLOSE', (id) => void sftp.status(id, OK)).on('MKDIR', (id) => void sftp.status(id, OK)).on('FSETSTAT', (id) => void sftp.status(id, OK))
           .on('FSTAT', (id, handle) => void sftp.attrs(id, attrs(at(handle).name)))
@@ -361,6 +425,27 @@ describe('another server', () => {
     expect(left).toContain(`${second}.enc`);
     if (real) expect(left).not.toContain(`${first}.enc`); else expect(left).toHaveLength(1);
     expect([...files.keys()].some((name) => name.endsWith('.part'))).toBe(false);
+  }, 30_000);
+  it.skipIf(!!real)('goes on with a broken transfer after a while', async () => {
+    await meet();
+    const uploads = `${process.env.DATA_DIR}/uploads/2026`;
+    mkdirSync(uploads, { recursive: true });
+    writeFileSync(`${uploads}/large.bin`, randomBytes(3_000_000));
+    const name = await createBackup();
+    dropAfter = 1_000_000;
+    await expect(send(settings(), name)).rejects.toThrow();
+    dropAfter = 0;
+    const left = unfinished()!;
+    const draft = files.get(left.draft!)!;
+    expect(draft.length).toBeGreaterThan(100_000);
+    expect(await finish(settings())).toBe(false);
+    await setOption('backup_transfer', { ...left, at: new Date(Date.now() - 36e5).toISOString() });
+    written = 0;
+    expect(await finish(settings())).toBe(true);
+    expect(written).toBeLessThan(3_000_000 - draft.length + 200_000);
+    expect(option('backup_transfer', null) ?? null).toBeNull();
+    expect((await useCopy(settings(), `${name}.enc`, checkBackup)).users).toBe(1);
+    rmSync(uploads, { recursive: true, force: true });
   }, 30_000);
 });
 

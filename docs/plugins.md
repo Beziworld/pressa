@@ -111,6 +111,22 @@ api.notice({ type: 'warning', text: 'The key expires in 3 days.', link: { screen
 
 The panel is a place of work, so a plugin cannot advertise in it. A notice has a type (`error`, `warning`, `success`, `info`), a plain text of up to 200 characters and at most one link, which leads to a screen of the same plugin or to its settings. HTML and web addresses in the text are refused. A plugin has one notice at a time, only people who manage plugins see it, and whoever closes it will not see it again until the text changes. `api.notice(null)` removes it. Do not use the `admin.head` and `admin.footer` filters to work around this.
 
+### What holds in every 1.x version
+
+These rules do not change before Pressa 2.0, neither for plugins nor for Pressa itself:
+
+1. A plugin has one notice at a time, in plain text, about the work of the site. It never advertises, asks for a review or sells a higher plan in the panel.
+2. Every notice can be closed, and a closed one does not come back until its text changes.
+3. Links in notices lead to screens of the same plugin.
+4. A plugin says in its manifest which servers it connects to. Pressa sends no telemetry, and a plugin sends none without the consent of the owner.
+5. Switching a plugin off removes its screens, notices and tasks at once. Its data stays until somebody deletes it.
+
+A plugin that breaks them is removed from the catalogue.
+
+### Messages to the team
+
+Letters sent with `sendMail()` to people who work on the site also appear under the bell in the panel, where each person chooses what comes by e-mail. A link to a screen of your plugin (`/admin/x/<plugin>/…`) is enough for Pressa to know what the message is about.
+
 ## Tasks
 
 The tasks of the site are listed in [`schedule.ts`](../schedule.ts). A plugin adds its own:

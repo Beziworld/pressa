@@ -129,7 +129,7 @@ export async function tellOfFlaws(): Promise<void> {
   const url = siteUrl('/admin/updates');
   const { fix } = updateOffers();
   await sendMail({
-    to: option('admin_email'), subject: t('Ważne: znana luka w Pressie {version} na {site}', { version: VERSION, site: option('site_title') }),
+    topic: 'system', to: option('admin_email'), subject: t('Ważne: znana luka w Pressie {version} na {site}', { version: VERSION, site: option('site_title') }),
     html: `<ul>${fresh.map((item) => `<li><a href="${escapeHtml(item.url)}">${escapeHtml(item.title || item.id)}</a></li>`).join('')}</ul><p>${escapeHtml(fix ? t('Poprawka {version} już jest. Zainstaluj ją jak najszybciej:', { version: fix.version }) : t('Poprawki jeszcze nie ma. W opisie luki sprawdź, jak ograniczyć ryzyko, i zaglądaj tutaj:'))} <a href="${url}">${url}</a></p>`,
   });
   await setOption('update_flaws_told', [...told, ...fresh.map((item) => item.id)]);
@@ -331,7 +331,7 @@ export async function dailyUpdate(): Promise<string> {
   if (option('update_announced', '') !== release.version && option('admin_email')) {
     await setOption('update_announced', release.version);
     const text = release === next ? t('Możesz przejść na nową wersję albo zostać na obecnej. Co się zmieni, przeczytasz na ekranie Aktualizacje:') : t('Poprawka czeka na ekranie Aktualizacje:');
-    await sendMail({ to: option('admin_email'), subject: t('Pressa {version} jest gotowa do instalacji', { version: release.version }), html: `<p>${escapeHtml(text)} <a href="${siteUrl('/admin/updates')}">${siteUrl('/admin/updates')}</a></p>` });
+    await sendMail({ topic: 'system', to: option('admin_email'), subject: t('Pressa {version} jest gotowa do instalacji', { version: release.version }), html: `<p>${escapeHtml(text)} <a href="${siteUrl('/admin/updates')}">${siteUrl('/admin/updates')}</a></p>` });
   }
   return release.version;
 }

@@ -25,7 +25,7 @@ const { response, notice, values } = await handle(Astro, {
     const to = checkEmail(input.to);
     let result: string;
     try {
-      result = await sendMail({ to, subject: t('Wiadomość testowa'), html: `<p>${t('Poczta z Twojej witryny działa.')}</p>` });
+      result = await sendMail({ direct: true, to, subject: t('Wiadomość testowa'), html: `<p>${t('Poczta z Twojej witryny działa.')}</p>` });
     } catch (error) {
       throw new Error(t('Serwer nie przyjął wiadomości: {message}', { message: (error as Error).message }));
     }

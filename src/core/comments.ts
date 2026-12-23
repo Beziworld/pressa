@@ -58,7 +58,7 @@ export async function addComment(post: Post, input: CommentInput, user: User | n
   await doAction('comment.created', comment);
   if (status === 'approved') await tellAnswer(comment);
   if (option('comments_notify') && status !== 'spam' && option('admin_email')) {
-    sendMail({ to: option('admin_email'), subject: t('Nowy komentarz: {title}', { title: post.title }, mainLanguage()), html: `<p>${escapeHtml(t('{author} pisze:', { author }, mainLanguage()))}</p><p>${escapeHtml(content)}</p>` }).catch((error) => console.error('[mail]', error.message));
+    sendMail({ topic: 'comments', to: option('admin_email'), subject: t('Nowy komentarz: {title}', { title: post.title }, mainLanguage()), html: `<p>${escapeHtml(t('{author} pisze:', { author }, mainLanguage()))}</p><p>${escapeHtml(content)}</p>` }).catch((error) => console.error('[mail]', error.message));
   }
   return comment;
 }
@@ -152,7 +152,7 @@ export async function reportComment(id: number, address: string): Promise<boolea
     if (hide) await setCommentStatus(id, 'pending');
     if ((total === 1 || hide) && option('comments_notify') && option('admin_email')) {
       const say = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
-      sendMail({ to: option('admin_email'), subject: hide ? say('Ukryliśmy zgłoszony komentarz') : say('Ktoś zgłosił komentarz'), html: `<p>${escapeHtml(say('{author} pisze:', { author: comment.author }))}</p><p>${escapeHtml(comment.content)}</p><p><a href="${escapeHtml(siteUrl('/admin/comments?status=reported'))}">${escapeHtml(say('Zdecyduj w panelu'))}</a></p>` }).catch((error) => console.error('[mail]', error.message));
+      sendMail({ topic: 'comments', to: option('admin_email'), subject: hide ? say('Ukryliśmy zgłoszony komentarz') : say('Ktoś zgłosił komentarz'), html: `<p>${escapeHtml(say('{author} pisze:', { author: comment.author }))}</p><p>${escapeHtml(comment.content)}</p><p><a href="${escapeHtml(siteUrl('/admin/comments?status=reported'))}">${escapeHtml(say('Zdecyduj w panelu'))}</a></p>` }).catch((error) => console.error('[mail]', error.message));
     }
   });
   return true;
