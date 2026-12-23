@@ -2,7 +2,7 @@
 import { frameSource } from '@/core/embed';
 import { roleLabel } from '@/core/roles';
 import { can } from '@/core/users';
-import { t } from '@/core/i18n';
+import { language, t } from '@/core/i18n';
 import type { Field } from '@/core/fields';
 import { findMedia, mediaUrl } from '@/core/media';
 import { findPost, terms } from '@/core/posts';
@@ -17,7 +17,7 @@ const barred = !!field.roles?.length && !can(me, '*') && !field.roles.includes(m
 const id = `f-${name.replace(/[^\w]+/g, '-')}`;
 const token = `r__${depth}__`;
 const native: Partial<Record<string, 'text' | 'number' | 'range' | 'email' | 'password' | 'date' | 'time' | 'color'>> = { text: 'text', number: 'number', range: 'range', email: 'email', url: 'text', secret: 'password', date: 'date', time: 'time' };
-const composite = ['group', 'repeater', 'flexible', 'checkbox', 'radio', 'image', 'file', 'gallery', 'post', 'relationship', 'link'].includes(type);
+const composite = ['group', 'repeater', 'flexible', 'checkbox', 'radio', 'image', 'file', 'gallery', 'post', 'relationship', 'link', 'computed', 'place'].includes(type);
 const rows: any[] = Array.isArray(value) ? value : [];
 
 const chosen = type === 'post' || type === 'relationship' ? (await Promise.all([value].flat().filter(Boolean).map(findPost))).flatMap((post) => (post ? [{ id: post.id, label: post.title || t('(bez tytułu)'), image: '' }] : []))
@@ -71,6 +71,14 @@ const common = { id, name, required: field.required && !('' in (field.options ??
         <input type="hidden" name={name} value={chosen.map((item) => item.id).join(',')} />
         <ul>{chosen.map((item) => <li data-id={item.id} draggable={many ? 'true' : undefined}>{item.image && <img src={item.image} alt="" />}<span>{item.label}</span><button type="button" class="plain" data-unpick aria-label={t('Usuń: {label}', { label: item.label })}>{t('Usuń')}</button></li>)}</ul>
         <button type="button" data-open-picker>{many ? t('Dodaj') : t('Wybierz')}</button>
+      </div>
+    )}
+    {type === 'computed' && <p class="computed" aria-labelledby={`${id}-label`}>{value === null || value === undefined || value === '' ? <span class="muted">{t('Policzymy przy zapisie.')}</span> : `${typeof value === 'number' ? new Intl.NumberFormat(language()).format(value) : value}${field.unit ? ` ${field.unit}` : ''}`}</p>}
+    {type === 'place' && (
+      <div class="place-field" data-place>
+        <div class="inline"><input name={`${name}[label]`} value={value?.label ?? ''} placeholder={t('Adres, na przykład Rynek 1, Kraków')} aria-label={t('Adres')} maxlength="300" /><button type="button" data-locate>{t('Znajdź na mapie')}</button></div>
+        <div class="inline"><input name={`${name}[lat]`} value={value?.lat ?? ''} inputmode="decimal" placeholder="50.061700" aria-label={t('Szerokość geograficzna')} /><input name={`${name}[lng]`} value={value?.lng ?? ''} inputmode="decimal" placeholder="19.937300" aria-label={t('Długość geograficzna')} /></div>
+        <small role="status"></small>
       </div>
     )}
     {type === 'group' && <div class="group"><Fields fields={field.fields ?? []} values={value ?? {}} prefix={name} depth={depth} /></div>}

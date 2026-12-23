@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['shop_links', 'shop_payouts', 'options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots', 'shop_subscriptions', 'bk_dates', 'bk_sources', 'bk_bookings', 'bk_holds', 'bk_counts', 'bk_calendars', 'bk_sent', 'mb_access', 'mb_seats', 'mb_codes', 'mb_progress', 'mb_works', 'mb_papers', 'mb_files', 'nl_people', 'nl_lists', 'nl_links', 'nl_issues', 'nl_sends', 'nl_hits', 'st_events', 'st_sums', 'st_notes', 'st_search', 'approvals', 'hub_sites', 'packages', 'api_events'];
+export const TABLES = ['shop_links', 'shop_payouts', 'options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots', 'shop_subscriptions', 'bk_dates', 'bk_sources', 'bk_bookings', 'bk_holds', 'bk_counts', 'bk_calendars', 'bk_sent', 'mb_access', 'mb_seats', 'mb_codes', 'mb_progress', 'mb_works', 'mb_papers', 'mb_files', 'nl_people', 'nl_lists', 'nl_links', 'nl_issues', 'nl_sends', 'nl_hits', 'st_events', 'st_sums', 'st_notes', 'st_search', 'approvals', 'hub_sites', 'packages', 'api_events', 'field_facts', 'fact_state'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -394,6 +394,14 @@ export function schema(dialect: Dialect): Step[][] {
     [
       table('api_events', [`id ${id}`, `name ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL`, `data ${long} NOT NULL`, `created_at ${date} NOT NULL`]),
       index('api_events_date', 'api_events', 'created_at'),
+    ],
+    [
+      // Values of custom fields in a form that can be searched; made again from `post_meta` whenever needed. `single` keeps unique values unique.
+      table('field_facts', [`id ${id}`, `post_id ${ref} NOT NULL`, `name ${mysql ? 'VARCHAR(80)' : 'TEXT'} NOT NULL`, `word ${key} NULL`, `number ${mysql ? 'DOUBLE' : postgres ? 'DOUBLE PRECISION' : 'REAL'} NULL`, `single ${mysql ? 'VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin' : 'TEXT'} NULL UNIQUE`, foreign('post_id', 'posts', 'CASCADE')]),
+      index('field_facts_post', 'field_facts', 'post_id, name'),
+      index('field_facts_word', 'field_facts', 'name, word'),
+      index('field_facts_number', 'field_facts', 'name, number'),
+      table('fact_state', [`post_id ${ref} NOT NULL PRIMARY KEY`, `rules ${mysql ? 'VARCHAR(20)' : 'TEXT'} NOT NULL`, foreign('post_id', 'posts', 'CASCADE')]),
     ],
   ];
 }

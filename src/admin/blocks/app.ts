@@ -519,6 +519,11 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   function fieldControl(field: Field, value: any, save: (value: any) => void): HTMLElement {
     const now = value ?? field.default ?? '';
     if (field.type === 'toggle') return switcher(field.label, !!now, save);
+    if (field.type === 'checkbox') {
+      const chosen: string[] = Array.isArray(value) ? value : field.default ?? [];
+      const list = h('div', { className: 'choices', role: 'group', 'aria-label': field.label }, ...Object.entries(field.options ?? {}).map(([key, title]) => { const input = h('input', { type: 'checkbox', checked: chosen.includes(key) }); input.onchange = () => save(Object.keys(field.options!).filter((item) => (item === key ? input.checked : chosen.includes(item)))); return h('label', {}, input, title); }));
+      return h('div', {}, h('span', { className: 'label' }, field.label), Object.keys(field.options ?? {}).length ? list : h('small', {}, t('Ten typ nie ma pól do wyboru.')), ...(field.help ? [h('small', {}, field.help)] : []));
+    }
     const control = field.type === 'select' || field.type === 'term' ? h('select', {}, ...(field.required ? [] : [h('option', { value: '' }, t('Wszystkie'))]), ...Object.entries(field.options ?? {}).map(([key, title]) => h('option', { value: key, selected: String(now) === key }, title)))
       : field.type === 'textarea' || field.type === 'code' ? h('textarea', { value: now, rows: 7, className: field.type === 'code' ? 'code' : '', spellcheck: field.type !== 'code' })
         : h('input', { type: field.type === 'number' ? 'number' : field.type === 'color' ? 'color' : 'text', value: now, min: field.min ?? '', max: field.max ?? '', placeholder: field.placeholder ?? '' });
@@ -598,7 +603,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     if (name === 'button') own.push(text(t('Adres'), attrs.href, (href) => set({ href }), { placeholder: t('https:// albo /strona/') }), choice(t('Wygląd'), attrs.look, { '': t('Pełny'), outline: t('Obrys') }, (look) => set({ look })), switcher(t('Otwieraj w nowej karcie'), attrs.blank, (blank) => set({ blank })));
     if (name === 'callout') own.push(choice(t('Rodzaj'), attrs.tone, { '': t('Informacja'), warning: t('Uwaga'), success: t('Sukces') }, (tone) => set({ tone })));
     if (name === 'spacer') own.push(choice(t('Wysokość'), attrs.height, { s: t('Mała'), '': t('Średnia'), l: t('Duża') }, (height) => set({ height })));
-    if (name === 'dynamic') own.push(...(dynamic.find((item) => item.name === attrs.block)?.fields ?? []).map((field) => fieldControl(field, attrs.data[field.name], (value) => set({ data: { ...current(editor.state)!.node.attrs.data, [field.name]: value } }))));
+    if (name === 'dynamic') own.push(...(dynamic.find((item) => item.name === attrs.block)?.fields ?? []).map((field: Field & { lists?: Record<string, Record<string, string>> }) => fieldControl(field.lists ? { ...field, options: field.lists[attrs.data.type ?? 'post'] ?? {} } : field, attrs.data[field.name], (value) => set({ data: { ...current(editor.state)!.node.attrs.data, [field.name]: value } }))));
     const placed = attrs.block === 'pattern';
     const boxed = ['group', 'cover', 'column', 'paragraph', 'heading'].includes(name);
     const look: HTMLElement[] = [];

@@ -23,6 +23,7 @@ const bar = !preview && isWriter(user);
 {bar && can(user, 'manage_themes') && <script>import './look-here';</script>}
 {!user && !preview && context.query.kind !== '404' && <Fragment set:html={vitalsScript(Astro.url.pathname)} />}
 <script>import './plugin-scripts';
+import './block-scripts';
 if (document.querySelector('input[name=work]')) void import('./proof');</script>
 {option('search_suggest') && <script>import './hints';</script>}
 {option('search_suggest') && (

@@ -1,3 +1,5 @@
+import { computed, dropFacts, hasRules, writeFacts, wrongFields } from './facts.ts';
+import type { Field } from './fields.ts';
 import { can, findUser } from './users.ts';
 import { demandLayout, LOCK, mayRearrange } from './layout-lock.ts';
 import { entryFields } from './entry-fields.ts';
@@ -148,6 +150,19 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
   };
   // The address may depend on categories, which change below, so it is noted while it is still the old one.
   const address = previous?.status === 'publish' ? await permalink(previous) : undefined;
+  const template = input.template ?? previous?.template ?? '';
+  const fresh = !previous || !!input.meta || input.template !== undefined || input.status !== undefined;
+  const fields = fresh ? await entryFields(type, id ?? '', template) : [];
+  const old = id && fresh ? await meta(id) : {};
+  let own_ = { ...old, ...input.meta };
+  if (input.meta && hasRules(fields)) {
+    own_ = computed(fields, own_);
+    const given = new Set(Object.keys(input.meta));
+    for (const field of fields) if (field.type === 'computed' || field.fields) if (JSON.stringify(own_[field.name]) !== JSON.stringify(old[field.name])) input.meta[field.name] = own_[field.name];
+    // Fields nobody touches may hold values from before the rule, and must not stop a change of something else.
+    const wrong = wrongFields(fields.filter((field) => given.has(field.name)), own_);
+    if (wrong.length) throw new Error(wrong.join(' '));
+  }
   const saved = await transaction(async () => {
     // Holds the row until the end, so two saves can never both count as the next version.
     if (previous && !(await run('UPDATE {posts} SET version = version + 1 WHERE id = ? AND version = ?', previous.id, previous.version)).changes) throw new StaleVersion();
@@ -160,8 +175,11 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
     for (const [name, value] of Object.entries(input.meta ?? {})) await setMeta(postId, name, value);
     for (const [name, list] of Object.entries(input.terms ?? {})) if (definition.taxonomies.includes(name)) await setTerms(postId, name, list);
     if (previous?.status === 'publish' && previous.slug !== values.slug) await setMeta(postId, '_old_slugs', [...new Set([...(await field<string[]>('_old_slugs', postId, [])), previous.slug])]);
-    return (await findPost(postId))!;
+    const result = (await findPost(postId))!;
+    if (fresh) await writeFacts(result, own_, fields, !!input.meta);
+    return result;
   });
+  if (input.meta) await mirrorLinks(saved.id, fields, old, own_);
   await doAction('post.saved', saved, previous, address);
   if (saved.status === 'publish' && previous?.status !== 'publish') await doAction('post.published', saved);
   return saved;
@@ -211,11 +229,39 @@ export async function trashPost(id: number): Promise<void> {
   const post = await findPost(id);
   if (!post || post.status === 'trash') return;
   await move(post, { status: 'trash' });
+  await dropFacts(id);
   await doAction('post.trashed', post);
 }
 export async function restorePost(id: number): Promise<void> {
   const post = await findPost(id);
-  if (post?.status === 'trash') await move(post, { status: 'draft', slug: await uniqueSlug(post.slug, post.type, id, post.parent_id, post.language || undefined) });
+  if (post?.status !== 'trash') return;
+  await move(post, { status: 'draft', slug: await uniqueSlug(post.slug, post.type, id, post.parent_id, post.language || undefined) });
+  await writeFacts({ ...post, status: 'draft' }, await meta(id));
+}
+/**
+ * Keeps the other side of two-way relations in step: an entry added here gets this one in its own
+ * field, and one removed here loses it. A change is saved only where it is missing, so two sides
+ * that follow each other come to rest.
+ */
+export async function mirrorLinks(id: number, fields: Field[], before: Record<string, any>, after: Record<string, any>): Promise<void> {
+  for (const field of fields) {
+    if (!field.mirror || !['post', 'relationship'].includes(field.type)) continue;
+    const list = (values: Record<string, any>): number[] => [values[field.name] ?? []].flat().map(Number).filter((item) => item > 0 && item !== id);
+    const [was, is] = [new Set(list(before)), new Set(list(after))];
+    for (const other of new Set([...was, ...is])) if (was.has(other) !== is.has(other)) await mirror(other, field.mirror, id, is.has(other));
+  }
+}
+async function mirror(id: number, name: string, other: number, linked: boolean): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const post = await findPost(id);
+    const target = post && post.status !== 'trash' ? (await entryFields(post.type, id, post.template ?? '')).find((field) => field.name === name) : undefined;
+    if (!post || !target || !['post', 'relationship'].includes(target.type)) return;
+    const value = (await meta(id))[name];
+    const list = [value ?? []].flat().map(Number).filter((item) => item > 0);
+    if (list.includes(other) === linked) return;
+    const next = target.type === 'post' ? (linked ? other : null) : linked ? [...list, other] : list.filter((item) => item !== other);
+    try { await savePost({ meta: { [name]: next } }, id, undefined, post.version); return; } catch (error) { if (!(error instanceof StaleVersion)) throw error; }
+  }
 }
 /** With `trashedBefore` the entry goes only if it is still in the trash since then, so one restored a moment ago stays. */
 export async function deletePost(id: number, trashedBefore?: string): Promise<boolean> {

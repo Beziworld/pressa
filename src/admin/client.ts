@@ -311,6 +311,21 @@ if (frame) {
   });
 }
 
+/** Fields with a place: the address is looked up by the server and gives the numbers. */
+document.addEventListener('click', async (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-locate]');
+  if (!button) return;
+  const [address, lat, lng] = $$<HTMLInputElement>('input', button.closest<HTMLElement>('[data-place]')!);
+  const said = $('[role=status]', button.closest<HTMLElement>('[data-place]')!)!;
+  button.disabled = true;
+  try {
+    const response = await fetch(at(`/admin/api/locate?${new URLSearchParams({ q: address.value })}`));
+    const spot = await response.json() as { lat?: number; lng?: number; label?: string; error?: string };
+    if (spot.lat === undefined) said.textContent = spot.error ?? '';
+    else { lat.value = String(spot.lat); lng.value = String(spot.lng); said.textContent = spot.label ?? ''; address.dispatchEvent(new Event('input', { bubbles: true })); }
+  } catch { said.textContent = t('Nie udało się połączyć. Spróbuj ponownie.'); }
+  button.disabled = false;
+});
 /** Colour fields: the picker and the code follow each other, and the contrast is counted with every change. */
 {
   const boxes = $$<HTMLElement>('[data-color]');

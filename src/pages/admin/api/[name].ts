@@ -4,6 +4,7 @@ import { siteUrl } from '@/core/render';
 import type { APIRoute } from 'astro';
 import { readFields } from '@/core/fields';
 import { folderExists } from '@/core/folders';
+import { locate } from '@/core/geocode';
 import { mainLanguage, t } from '@/core/i18n';
 import { dismissNotice } from '@/core/notices';
 import { findMedia, findTwin, listMedia, mediaUrl, rendition, storeFile, type Media } from '@/core/media';
@@ -39,6 +40,9 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
   const kind = url.searchParams.get('kind') ?? '';
   const folder = url.searchParams.get('folder') ?? '';
   const page = Math.max(1, Number(url.searchParams.get('page')) || 1);
+  if (params.name === 'locate') {
+    try { const spot = await locate(search); return spot ? Response.json(spot) : refuse('Nie znaleźliśmy tego miejsca.', 404); } catch (error) { return refuse((error as Error).message, 502); }
+  }
   if (params.name === 'media') {
     const result = await listMedia({ search, kind, page, ...(folder ? { folder: Number(folder) || null } : {}) });
     return Response.json({ items: result.items.map(mediaItem), pages: result.pages });

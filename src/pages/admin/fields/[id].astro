@@ -4,8 +4,9 @@ import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { insert, update } from '@/core/db';
+import { orderFacts } from '@/core/facts';
 import { fieldGroup, readFields, type Field } from '@/core/fields';
-import { buildFields, buildLocation, builderFields, describeFields, describeLocation, locationFields } from '@/core/field-builder';
+import { buildFields, fieldProblems, buildLocation, builderFields, describeFields, describeLocation, locationFields } from '@/core/field-builder';
 import { isActive } from '@/core/plugins';
 import { activeTheme } from '@/core/themes';
 import { can } from '@/core/users';
@@ -20,11 +21,15 @@ const { response, notice } = await handle(Astro, {
   save: async (input) => {
     const title = String(input.title ?? '').trim();
     if (!title) throw new Error('Podaj nazwę grupy.');
+    const built = buildFields(readFields(fields, input).fields);
     const location = buildLocation(readFields(place, input).location);
+    const problem = fieldProblems(built);
+    if (problem) throw new Error(problem);
     if (!location.length) throw new Error('Wskaż, przy jakich treściach pokazywać grupę.');
-    const values = { title, active: input.active ? 1 : 0, position: Number(input.position) || 0, location, fields: buildFields(readFields(fields, input).fields) };
+    const values = { title, active: input.active ? 1 : 0, position: Number(input.position) || 0, location, fields: built };
     if (group) await update('field_groups', group.id, values);
     const id = group?.id ?? (await insert('field_groups', { ...values, name: `${slugify(title).slice(0, 60) || 'grupa'}-${Date.now().toString(36)}` }));
+    await orderFacts();
     return { to: `/admin/fields/${id}`, text: t('Grupa zapisana.') };
   },
 });
