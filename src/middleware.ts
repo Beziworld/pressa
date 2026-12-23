@@ -8,7 +8,7 @@ import { isInstalled, prepare } from '@/core/boot';
 import { mayEnter } from '@/core/door';
 import { errorResponse } from '@/core/error-page';
 import { freshAddresses } from '@/core/media';
-import { applyFilters } from '@/core/hooks';
+import { applyFilters, doAction } from '@/core/hooks';
 import { isLanguage, own, SOURCE, splitPath, t, withLanguage } from '@/core/i18n';
 import { option } from '@/core/options';
 import { countRedirect, findRedirect } from '@/core/redirects';
@@ -80,7 +80,11 @@ const handle: MiddlewareHandler = async (context, next) => {
   const code = !admin ? place.language : isLanguage(locals.user?.language) ? locals.user.language : SOURCE;
   // Only somebody who manages plugins can switch them off for themselves; the cookie alone means nothing.
   const off = can(locals.user, 'manage_plugins') ? (cookies.get('pressa_without')?.value ?? '').split('.').filter((slug) => /^[\w-]{1,60}$/.test(slug)).slice(0, 50) : [];
-  return withoutPlugins(off, () => duringVisit({ request, url, user: locals.user, address: locals.address }, () => withLanguage(code, !admin, async () => complete(await serve(context, next, path, admin, place.path), admin))));
+  return withoutPlugins(off, () => duringVisit({ request, url, user: locals.user, address: locals.address }, () => withLanguage(code, !admin, async () => {
+    const response = await complete(await serve(context, next, path, admin, place.path), admin);
+    if (!admin && !SIGNED.includes(path)) void doAction('page.served', { request, url, user: locals.user, address: locals.address, status: response.status, type: response.headers.get('content-type') ?? '' }).catch((error) => console.error('[served]', error));
+    return response;
+  })));
 };
 
 /** Reads the whole page while its language is still set and before the headers are sent, so a failing template becomes an error page. */

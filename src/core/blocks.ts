@@ -169,7 +169,8 @@ export async function renderBlocks(html: string, post: Post | null): Promise<str
   if (!html.includes('data-block=')) return html;
   let output = '';
   let position = 0;
-  for (const match of html.matchAll(/<div([^>]*\sdata-block="([\w-]+)"[^>]*)><\/div>/g)) {
+  // A quoted value may hold the sign that ends a tag, because browsers write it there as it is.
+  for (const match of html.matchAll(/<div((?:[^>"]|"[^"]*")*?\sdata-block="([\w-]+)"(?:[^>"]|"[^"]*")*)><\/div>/g)) {
     let attributes: Record<string, any> = {};
     try { attributes = JSON.parse(decode(match[1].match(/data-attrs="([^"]*)"/)?.[1] ?? '{}')); } catch { attributes = {}; }
     const body = await renderBlock(match[2], attributes, post);

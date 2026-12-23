@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['shop_links', 'shop_payouts', 'options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots', 'shop_subscriptions', 'bk_dates', 'bk_sources', 'bk_bookings', 'bk_holds', 'bk_counts', 'bk_calendars', 'bk_sent', 'mb_access', 'mb_seats', 'mb_codes', 'mb_progress', 'mb_works', 'mb_papers', 'mb_files', 'nl_people', 'nl_lists', 'nl_links', 'nl_issues', 'nl_sends', 'nl_hits'];
+export const TABLES = ['shop_links', 'shop_payouts', 'options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots', 'shop_subscriptions', 'bk_dates', 'bk_sources', 'bk_bookings', 'bk_holds', 'bk_counts', 'bk_calendars', 'bk_sent', 'mb_access', 'mb_seats', 'mb_codes', 'mb_progress', 'mb_works', 'mb_papers', 'mb_files', 'nl_people', 'nl_lists', 'nl_links', 'nl_issues', 'nl_sends', 'nl_hits', 'st_events', 'st_sums', 'st_notes', 'st_search'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -366,6 +366,19 @@ export function schema(dialect: Dialect): Step[][] {
       index('nl_sends_person', 'nl_sends', 'person_id'),
       // Sums without names: how often a letter was opened and each of its links used.
       table('nl_hits', [`name ${mysql ? 'VARCHAR(60)' : 'TEXT'} NOT NULL PRIMARY KEY`, `issue_id ${ref} NOT NULL`, `version ${ref} NOT NULL`, `link ${ref} NOT NULL`, `hits ${ref} NOT NULL`, foreign('issue_id', 'nl_issues', 'CASCADE')]),
+    ],
+    [
+      // What happened on the site, without anything that leads to a person: `who` comes from a secret that is thrown away every day.
+      table('st_events', [`id ${id}`, `day ${mysql ? 'VARCHAR(10)' : 'TEXT'} NOT NULL`, `at ${date} NOT NULL`, `who ${mysql ? 'VARCHAR(24)' : 'TEXT'} NOT NULL`, `kind ${mysql ? 'VARCHAR(10)' : 'TEXT'} NOT NULL`, `path ${short} NOT NULL`, `post_id ${ref} NULL`, `source ${short} NOT NULL`, `campaign ${short} NOT NULL`, `device ${mysql ? 'VARCHAR(10)' : 'TEXT'} NOT NULL`, `country ${mysql ? 'VARCHAR(2)' : 'TEXT'} NOT NULL`, `name ${short} NOT NULL`, `value ${ref} NOT NULL`]),
+      index('st_events_day', 'st_events', 'day, kind'),
+      index('st_events_at', 'st_events', 'at'),
+      index('st_events_who', 'st_events', 'who, at'),
+      // Sums of finished days. They stay for good and hold what was brought from other programs.
+      table('st_sums', [`make_key ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL PRIMARY KEY`, `day ${mysql ? 'VARCHAR(10)' : 'TEXT'} NOT NULL`, `part ${mysql ? 'VARCHAR(12)' : 'TEXT'} NOT NULL`, `name ${short} NOT NULL`, `views ${ref} NOT NULL`, `people ${ref} NOT NULL`, `value ${ref} NOT NULL`, `origin ${mysql ? 'VARCHAR(12)' : 'TEXT'} NOT NULL`]),
+      index('st_sums_day', 'st_sums', 'part, day'),
+      table('st_notes', [`id ${id}`, `day ${mysql ? 'VARCHAR(10)' : 'TEXT'} NOT NULL`, `text ${short} NOT NULL`, `created_at ${date} NOT NULL`]),
+      table('st_search', [`make_key ${mysql ? 'VARCHAR(64)' : 'TEXT'} NOT NULL PRIMARY KEY`, `month ${mysql ? 'VARCHAR(7)' : 'TEXT'} NOT NULL`, `path ${short} NOT NULL`, `query ${short} NOT NULL`, `clicks ${ref} NOT NULL`, `shown ${ref} NOT NULL`, `place ${ref} NOT NULL`]),
+      index('st_search_month', 'st_search', 'month'),
     ],
   ];
 }
