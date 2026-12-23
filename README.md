@@ -172,6 +172,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [Newsletter](docs/newsletter.md)
 - [Statistics](docs/statistics.md)
 - [A site for a client](docs/clients.md)
+- [Many sites](docs/sites.md)
 - [Memberships and courses](docs/members.md)
 - [Bookings and events](docs/booking.md)
 - [Shop: payments, accounting, Allegro and Amazon](docs/shop.md)

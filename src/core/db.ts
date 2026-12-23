@@ -354,6 +354,9 @@ export const json = <T>(value: unknown, fallback: T): T => {
     return fallback;
   }
 };
+const CROSSED = ['ER_LOCK_DEADLOCK', 'ER_CHECKREAD', 'ER_LOCK_WAIT_TIMEOUT', '40P01', '40001', 'SQLITE_BUSY'];
+/** Two changes crossed in the database and one of them was turned away. Nothing is wrong with it, so another attempt may succeed. */
+export const isCrossed = (error: unknown): boolean => CROSSED.includes((error as { code?: string } | null)?.code ?? '');
 export const now = (): string => new Date().toISOString();
 /** Keeps a row for the current transaction, so that others wait before they read and change it. SQLite runs transactions one by one anyway. */
 export const lockRow = async (table: string, id: number): Promise<void> => { if ((await dialect()) !== 'sqlite') await get(`SELECT id FROM {${table}} WHERE id = ? FOR UPDATE`, id); };

@@ -580,6 +580,18 @@ schedule:run [zadanie]
 
 serve [--port 4321] [--host 127.0.0.1] [--prod]
 
+sites:add <nazwa> --domain example.com[,www.example.com] [--url https://example.com] [--from wzorcowa] [--title "Nazwa"]
+
+sites:list
+
+sites:out <nazwa> <katalog>
+
+sites:serve [--port 8080] [--host 0.0.0.0]
+
+sites:status [--group nazwa]
+
+sites:update [--group nazwa] [--version 1.0.1]
+
 strings
 
 user:2fa-off <login>

@@ -90,6 +90,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Consent before publication in several steps, also for changes of published content.
 - Scripts from other servers can be held until an administrator agrees to them.
 - A monthly report for the owner of a site: backups, updates, content and traffic.
+- Many sites: one panel sees the state of separate installations, makes backups, updates them one after another and stops at the first failure, shares settings and writes by e-mail, Slack and Teams when a site is down.
+- Several sites from one copy of the application, each with its own database, domain and process. A new one can be made from a pattern, and any can be taken out with one command.
 - Memberships and courses: plans with a trial, renewal, fair changes and one-click cancelling, places for companies, access codes, free articles each month, lessons in order or in time, films, tests, tasks checked by a teacher, certificates and an account with files and invoices. Progress survives a lost connection.
 - Bookings and events: a calendar of repeated events with tickets, waiting lists, codes for the entrance and a programme; visits with people, rooms and equipment; stays by the night. Two people never get the same time. Deposits, free cancellation, reminders by email and SMS, and calendars of Google, Outlook and phones are included.
 - The shop hands invoices over to Fakturownia, wFirma and Subiekt, works with BaseLinker, and sells on Allegro and Amazon from one stock.
@@ -188,6 +190,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Zatwierdzanie przed publikacją w kilku krokach, także zmian w opublikowanych treściach.
 - Skrypty z obcych serwerów mogą czekać na zgodę administratora.
 - Miesięczny raport dla właściciela strony: kopie, aktualizacje, treści i ruch.
+- Wiele witryn: jeden panel widzi stan osobnych instalacji, robi kopie, aktualizuje je po kolei z zatrzymaniem po pierwszym błędzie, przekazuje wspólne ustawienia i pisze e-mailem, na Slacka i do Teams, gdy witryna nie działa.
+- Kilka witryn z jednej kopii aplikacji, każda z własną bazą, domeną i procesem. Nowa może powstać z wzorcowej, a każdą wyjmiesz jednym poleceniem.
 - Członkostwa i kursy: plany z okresem próbnym, odnawianiem, uczciwą zmianą i rezygnacją jednym kliknięciem, miejsca dla firm, kody dostępu, darmowe artykuły w miesiącu, lekcje po kolei albo w czasie, filmy, testy, zadania sprawdzane przez prowadzącego, zaświadczenia oraz konto z plikami i fakturami. Postęp przetrwa utratę połączenia.
 - Rezerwacje i wydarzenia: kalendarz powtarzanych wydarzeń z biletami, listą rezerwową, kodami na wejście i programem, wizyty z pracownikami, pomieszczeniami i sprzętem oraz noclegi. Dwie osoby nigdy nie dostaną tego samego terminu. Są zaliczki, odwołanie bez kosztów, przypomnienia e-mailem i SMS-em oraz kalendarze Google, Outlook i w telefonie.
 - Sklep przekazuje faktury do Fakturowni, wFirmy i Subiekta, współpracuje z BaseLinkerem i sprzedaje na Allegro i Amazon z jednego stanu.
@@ -286,6 +290,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Freigabe vor der Veröffentlichung in mehreren Schritten, auch für Änderungen veröffentlichter Inhalte.
 - Skripte von fremden Servern können auf die Zustimmung eines Administrators warten.
 - Monatsbericht für Eigentümer der Website: Backups, Updates, Inhalte und Besuche.
+- Viele Websites: Ein Panel sieht den Zustand getrennter Installationen, macht Backups, aktualisiert sie nacheinander mit Halt beim ersten Fehler, teilt Einstellungen und meldet Ausfälle per E-Mail, Slack und Teams.
+- Mehrere Websites aus einer Kopie der Anwendung, jede mit eigener Datenbank, Domain und eigenem Prozess. Eine neue kann nach einem Muster entstehen, und jede lässt sich mit einem Befehl herauslösen.
 - Mitgliedschaften und Kurse: Pläne mit Probezeit, Verlängerung, fairem Wechsel und Kündigung mit einem Klick, Plätze für Firmen, Zugangscodes, kostenlose Artikel im Monat, Lektionen der Reihe nach oder nach Zeit, Filme, Tests, von der Leitung geprüfte Aufgaben, Zertifikate und ein Konto mit Dateien und Rechnungen. Der Fortschritt übersteht Verbindungsabbrüche.
 - Buchungen und Veranstaltungen: ein Kalender mit wiederkehrenden Veranstaltungen, Tickets, Warteliste, Einlasscodes und Programm, Termine mit Personen, Räumen und Geräten sowie Übernachtungen. Zwei Personen bekommen nie denselben Termin. Dazu Anzahlungen, kostenlose Absage, Erinnerungen per E-Mail und SMS sowie Kalender von Google, Outlook und Telefonen.
 - Der Shop übergibt Rechnungen an Fakturownia, wFirma und Subiekt, arbeitet mit BaseLinker zusammen und verkauft auf Allegro und Amazon aus einem Bestand.

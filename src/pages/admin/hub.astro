@@ -1,0 +1,30 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { isTied, makeCode, tiedSince, untie } from '@/core/hub';
+import { t } from '@/core/i18n';
+import { formatDate } from '@/core/posts';
+import { can } from '@/core/users';
+if (!can(Astro.locals.user, '*')) return denied();
+let code = '';
+const { response, notice } = await handle(Astro, {
+  make: async () => { code = await makeCode(); throw new Error(''); },
+  end: async () => { await untie(); return { text: t('Odłączone. Dawny kod już nie działa.') }; },
+});
+if (response) return response;
+---
+<Layout title={t('Podłączenie do panelu')} notice={code ? null : notice} intro={t('Jeden panel może opiekować się wieloma witrynami: widzi ich stan, robi kopie i aktualizuje. Treści ani kont nie przejmuje.')}>
+  {code ? (
+    <section class="panel">
+      <h2>{t('Kod dla panelu')}</h2>
+      <p>{t('Wklej go w panelu, który ma opiekować się tą witryną, na ekranie Witryny. Pokazujemy go tylko teraz. Kto go ma, może aktualizować tę witrynę i zmieniać jej ustawienia.')}</p>
+      <textarea class="code" rows="4" readonly aria-label={t('Kod dla panelu')}>{code}</textarea>
+      <div class="form-foot"><button type="button" class="primary" data-copy={code}>{t('Kopiuj')}</button><a class="button" href="/admin/hub">{t('Gotowe')}</a></div>
+    </section>
+  ) : (
+    <section class="panel">
+      <p>{isTied() ? t('Kod wydany {date}. Panel, który go ma, opiekuje się tą witryną.', { date: formatDate(tiedSince(), { dateStyle: 'medium', timeStyle: 'short' }) }) : t('Ta witryna nie jest podłączona.')}</p>
+      <form method="post" class="form-foot"><button class="primary" name="_action" value="make" data-confirm-text={isTied() ? t('Dawny kod przestanie działać. Utworzyć nowy?') : undefined}>{isTied() ? t('Utwórz nowy kod') : t('Utwórz kod')}</button>{isTied() && <button class="plain danger" name="_action" value="end">{t('Odłącz')}</button>}</form>
+    </section>
+  )}
+</Layout>

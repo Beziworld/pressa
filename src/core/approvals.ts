@@ -49,7 +49,8 @@ export async function approve(user: User, post: Post, mark: string): Promise<boo
   if (approval.planned) {
     const { applyPlans } = await import('./planned.ts');
     await run('UPDATE {planned_changes} SET due_at = ? WHERE post_id = ? AND revision = ?', now(), post.id, mark);
-    await applyPlans();
+    // Somebody may be saving the same entry at this moment. What is still left after these tries goes in within a minute.
+    for (let turn = 0; turn < 5; turn++) { await applyPlans(); if (!(await get("SELECT 1 AS found FROM {planned_changes} WHERE post_id = ? AND revision = ? AND error = ''", post.id, mark))) break; await new Promise((resolve) => { setTimeout(resolve, 40 * (turn + 1)); }); }
   } else {
     const { savePost } = await import('./posts.ts');
     await duringApproval(() => savePost({ status: 'publish' }, post.id, user.id, post.version));
