@@ -2,6 +2,20 @@
 
 Every version is described in English, Polish and German. The panel shows the part in the language of the account before an update.
 
+## 1.1.0 (in preparation)
+
+### English
+
+- Opening hours in bookings and restaurants accept English and German names of days, such as `mon-fri 9:00-17:00`.
+
+### Polski
+
+- Godziny otwarcia w rezerwacjach i restauracji przyjmują też angielskie i niemieckie nazwy dni, na przykład `mon-fri 9:00-17:00`.
+
+### Deutsch
+
+- Öffnungszeiten in Buchungen und im Restaurant nehmen auch deutsche und englische Tagesnamen an, zum Beispiel `mo-fr 9:00-17:00`.
+
 ## 1.0.0 (2026-12-24)
 
 ### English
