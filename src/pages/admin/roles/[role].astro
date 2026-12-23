@@ -1,4 +1,5 @@
 ---
+import { fullNavigation } from '@/admin/nav';
 import { t } from '@/core/i18n';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
@@ -16,9 +17,11 @@ const role = key ? all[key] : undefined;
 const source = all[Astro.url.searchParams.get('from') ?? ''];
 const locked = key === 'administrator' ? t('Administrator ma zawsze wszystkie uprawnienia. Dzięki temu nikt nie odetnie sobie dostępu do panelu.') : key === me.role ? t('To Twoja rola. Zmienić ją może tylko ktoś z inną rolą.') : '';
 
+/** Everything the menu may hold, as the person who sets the role sees it. */
+const menu = await fullNavigation(me);
 const { response, notice, values } = await handle(Astro, {
   save: async (input) => {
-    const id = await saveRole(me.role, String(input.label ?? ''), [input.caps ?? []].flat().map(String), key);
+    const id = await saveRole(me.role, String(input.label ?? ''), [input.caps ?? []].flat().map(String), key, input.menu ? menu.flatMap((group) => group.items.map((item) => item.url)).filter((url) => url !== '/admin' && ![input.shown ?? []].flat().includes(url)) : undefined);
     if (can(me, 'manage_options') && option('two_factor_roles').includes(id) !== !!input.two_factor) await setOption('two_factor_roles', [...option('two_factor_roles').filter((item) => item !== id), ...(input.two_factor ? [id] : [])]);
     return { to: `/admin/roles/${id}`, text: t('Rola „{label}” zapisana.', { label: roles()[id].label }) };
   },
@@ -55,6 +58,11 @@ const heirs = Object.entries(all).filter(([other]) => other !== key && outranks(
           <li><label class="toggle tick"><input type="checkbox" name="caps[]" value={item.name} checked={has(item.name)} disabled={!holds(me.role, item.name)} /><span>{item.label}{item.powerful && <span class="status pending">{t('Pełna kontrola')}</span>}{item.help && <small>{item.help}</small>}</span></label></li>
         ))}</ul></section>
       ))}</div>
+      {key !== 'administrator' && (
+        <details class="panel"><summary><b>{t('Ekrany w menu')}</b></summary><p class="muted">{t('Odznacz ekrany, których ta rola nie potrzebuje. To prostsze menu, a nie zabezpieczenie: o dostępie decydują uprawnienia wyżej.')}</p><input type="hidden" name="menu" value="1" />
+          <div class="cap-groups">{menu.map((group) => ({ ...group, items: group.items.filter((item) => item.url !== '/admin') })).filter((group) => group.items.length).map((group) => <div>{group.label && <h3>{group.label}</h3>}<ul class="caps">{group.items.map((item) => <li><label class="toggle tick"><input type="checkbox" name="shown[]" value={item.url} checked={!(role ?? source)?.hidden?.includes(item.url)} /><span>{item.label}</span></label></li>)}</ul></div>)}</div>
+        </details>
+      )}
     </fieldset>
     {!locked && <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz rolę')}</button>{key && isChanged(key) && <button class="plain" name="_action" value="reset" formnovalidate data-confirm-text={t('Przywrócić domyślną nazwę i uprawnienia tej roli?')}>{t('Przywróć domyślne')}</button>}</div>}
   </form>

@@ -1,3 +1,7 @@
+import { approvalsFor, mayApprove } from '@/core/approvals';
+import { option } from '@/core/options';
+import { roles } from '@/core/roles';
+import { isGuarded, wantedScripts } from '@/core/scripts';
 import { t } from '@/core/i18n';
 import { count } from '@/core/db';
 import { applyFilters } from '@/core/hooks';
@@ -12,7 +16,13 @@ export interface NavItem { label: string; url: string; icon: string; badge?: num
 export interface NavGroup { name?: string; label: string; items: NavItem[]; open?: boolean }
 
 /** Panel menu for an account; screens without permission are left out. */
+/** Menu without the screens that the role of the account has left out. The start screen and the present one always stay. */
 export async function navigation(user: User): Promise<NavGroup[]> {
+  const hidden = new Set(can(user, '*') ? [] : roles()[user.role]?.hidden ?? []);
+  const groups = await fullNavigation(user);
+  return hidden.size ? groups.map((group) => ({ ...group, items: group.items.filter((item) => item.url === '/admin' || !hidden.has(item.url)) })).filter((group) => group.items.length) : groups;
+}
+export async function fullNavigation(user: User): Promise<NavGroup[]> {
   const show = (capability: string, ...items: NavItem[]): NavItem[] => (can(user, capability) ? items : []);
   const names = taxonomies();
   const typeItem = (type: ContentType): NavItem => ({
@@ -24,7 +34,7 @@ export async function navigation(user: User): Promise<NavGroup[]> {
   /** Screens of plugins stand where people look for them; those that do not say where go to the extensions. */
   const own = (group: ScreenGroup): NavItem[] => screens().filter((screen) => (screen.group ?? 'extend') === group && can(user, screen.capability ?? 'manage_options')).map((screen) => ({ label: t(screen.label), url: `/admin/x/${screen.plugin}/${screen.slug}`, icon: screen.icon ?? 'plug' }));
   const groups: NavGroup[] = [
-    { label: '', items: [{ label: t('Kokpit'), url: '/admin', icon: 'dashboard' }] },
+    { label: '', items: [{ label: t('Kokpit'), url: '/admin', icon: 'dashboard' }, ...(option('approvals').length ? await approvalsFor(user).then((list) => (list.length || can(user, '*') ? [{ label: t('Do zatwierdzenia'), url: '/admin/approvals', icon: 'check', badge: list.filter((item) => mayApprove(user, item)).length }] : [])) : [])] },
     { name: 'content', label: t('Treść'), items: [
       ...types.filter((type) => ![PATTERN, PART].includes(type.name) && type.group !== 'shop').map(typeItem), ...(types.some((type) => ![PATTERN, PART].includes(type.name)) ? [{ label: t('Kalendarz'), url: '/admin/calendar', icon: 'clock' }] : []), ...show('upload', { label: t('Media'), url: '/admin/media', icon: 'image' }),
       ...show('moderate', { label: t('Komentarze'), url: '/admin/comments', icon: 'comments', badge: pending }), ...own('content'),
@@ -44,7 +54,7 @@ export async function navigation(user: User): Promise<NavGroup[]> {
       ...(isActive('fields') ? show('manage_types', { label: t('Pola własne'), url: '/admin/fields', icon: 'form' }) : []), ...own('extend'),
     ] },
     { name: 'system', label: t('System'), open: false, items: [
-      ...show('manage_options', { label: t('Ustawienia'), url: '/admin/settings/general', icon: 'settings' }, { label: t('Poczta'), url: '/admin/mail', icon: 'mail' }, { label: t('Zadania'), url: '/admin/schedule', icon: 'clock' }), ...own('system'),
+      ...show('manage_options', { label: t('Ustawienia'), url: '/admin/settings/general', icon: 'settings' }, { label: t('Poczta'), url: '/admin/mail', icon: 'mail' }, { label: t('Zadania'), url: '/admin/schedule', icon: 'clock' }, { label: t('Raport o stronie'), url: '/admin/report', icon: 'news' }), ...(can(user, '*') && isGuarded() ? [{ label: t('Skrypty na stronie'), url: '/admin/scripts', icon: 'code', badge: wantedScripts().length }] : []), ...own('system'),
       ...(can(user, '*') ? [{ label: t('Przenoszenie'), url: '/admin/transfer', icon: 'transfer' }] : []),
       ...show('manage_options', { label: t('Narzędzia'), url: '/admin/tools', icon: 'wrench' }, { label: t('Aktualizacje'), url: '/admin/updates', icon: 'update', badge: availableUpdate() ? 1 : 0 }),
     ] },

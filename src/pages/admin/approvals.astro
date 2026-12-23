@@ -1,0 +1,33 @@
+---
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { approvalsFor, approve, giveBack, mayApprove } from '@/core/approvals';
+import { t } from '@/core/i18n';
+import { findPost, formatDate } from '@/core/posts';
+import { roleLabel } from '@/core/roles';
+import { contentType } from '@/core/types';
+import { findUser } from '@/core/users';
+const user = Astro.locals.user!;
+const read = async (form: FormData) => { const post = await findPost(Number(form.get('post'))); if (!post) throw new Error('Nie ma takiej treści.'); return { post, mark: String(form.get('mark') ?? '') }; };
+const { response, notice } = await handle(Astro, {
+  approve: async (_, form) => { const { post, mark } = await read(form); return { text: (await approve(user, post, mark)) ? t('Zatwierdzone. Treść jest już na stronie.') : t('Zatwierdzone. Teraz kolej na następny krok.') }; },
+  back: async (_, form) => { const { post, mark } = await read(form); await giveBack(user, post, mark, String(form.get('text') ?? '')); return { text: t('Oddane do poprawy.') }; },
+});
+if (response) return response;
+const list = await approvalsFor(user);
+if (!list.length && user.role === 'subscriber') return denied();
+const rows = await Promise.all(list.map(async (item) => ({ ...item, writer: (await findUser(item.author))?.name ?? '', mine: mayApprove(user, item) })));
+---
+<Layout title={t('Do zatwierdzenia')} notice={notice}>
+  {rows.length ? <div class="stack">{rows.map((item) => (
+    <section class="panel">
+      <h2>{item.post.title || t('(bez tytułu)')}</h2>
+      <p class="muted">{[contentType(item.post.type)?.singular, item.planned ? t('zmiany opublikowanej treści') : t('nowa treść'), item.writer, formatDate(item.post.updated_at, { dateStyle: 'medium', timeStyle: 'short' })].filter(Boolean).join(', ')}</p>
+      <ol class="steps-way">{item.steps.map((role, index) => <li>{index < item.done.length ? <span class="status ok">{roleLabel(role)}: {item.done[index].name}</span> : <span class:list={['status', { pending: index === item.done.length }]}>{roleLabel(role)}</span>}</li>)}</ol>
+      <div class="inline"><a class="button" href={`/?preview=${item.post.id}${item.planned ? '&plan=1' : ''}`} target="_blank">{t('Zobacz')}</a><a class="button" href={`/admin/content/${item.post.type}/${item.post.id}${item.planned ? '?plan=open' : ''}`}>{t('Otwórz w edytorze')}</a>
+        {item.mine && <form method="post" class="inline"><input type="hidden" name="post" value={item.post.id} /><input type="hidden" name="mark" value={item.mark} /><button class="primary" name="_action" value="approve">{t('Zatwierdź')}</button></form>}</div>
+      {item.mine && <details><summary>{t('Oddaj do poprawy')}</summary><form method="post" class="fields"><input type="hidden" name="post" value={item.post.id} /><input type="hidden" name="mark" value={item.mark} /><textarea name="text" rows="3" required aria-label={t('Co poprawić')} placeholder={t('Co poprawić')}></textarea><div class="form-foot"><button name="_action" value="back">{t('Oddaj')}</button></div></form></details>}
+    </section>
+  ))}</div> : <Empty icon="check" text={t('Nic nie czeka na decyzję.')} />}
+</Layout>

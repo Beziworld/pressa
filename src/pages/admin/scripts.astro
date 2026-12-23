@@ -1,0 +1,24 @@
+---
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { t } from '@/core/i18n';
+import { formatDate } from '@/core/posts';
+import { allowedScripts, allowScript, isGuarded, refuseScript, wantedScripts, withdrawScript } from '@/core/scripts';
+import { can } from '@/core/users';
+const user = Astro.locals.user!;
+if (!can(user, '*')) return denied();
+const { response, notice } = await handle(Astro, {
+  allow: async (_, form) => { await allowScript(String(form.get('key')), user.name); return { text: t('Skrypt może działać.') }; },
+  refuse: async (_, form) => { await refuseScript(String(form.get('key'))); return { text: t('Usunięte z listy. Skrypt nadal nie działa.') }; },
+  withdraw: async (_, form) => { await withdrawScript(String(form.get('key'))); return { text: t('Zgoda cofnięta.') }; },
+});
+if (response) return response;
+const [wanted, allowed] = [wantedScripts(), allowedScripts()];
+---
+<Layout title={t('Skrypty na stronie')} notice={notice} intro={t('Skrypt z obcego serwera widzi wszystko, co robi gość na stronie. Zgódź się tylko na te, które znasz.')}>
+  {!isGuarded() && <p class="notice warning">{t('Zgody są wyłączone, więc działa każdy skrypt.')} <a class="button" href="/admin/settings/security">{t('Włącz')}</a></p>}
+  <h2>{t('Czekają na zgodę')}</h2>
+  {wanted.length ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Skrypt')}</th><th>{t('Gdzie')}</th><th>{t('Kiedy')}</th><th></th></tr></thead><tbody>{wanted.map((item) => <tr><td>{item.kind === 'server' ? <code>{item.key}</code> : <code style="overflow-wrap:anywhere">{item.about}</code>}</td><td>{item.page}</td><td>{formatDate(item.at, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="inline"><input type="hidden" name="key" value={item.key} /><button class="primary" name="_action" value="allow">{t('Zgoda')}</button><button name="_action" value="refuse">{t('Usuń z listy')}</button></form></td></tr>)}</tbody></table></div> : <Empty icon="check" text={t('Nic nie czeka.')} />}
+  {allowed.length > 0 && <><h2>{t('Zgody')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>{t('Skrypt')}</th><th>{t('Kto się zgodził')}</th><th>{t('Kiedy')}</th><th></th></tr></thead><tbody>{allowed.map((item) => <tr><td><code style="overflow-wrap:anywhere">{item.key.startsWith('code:') ? item.about : item.key}</code></td><td>{item.by}</td><td>{formatDate(item.at, { dateStyle: 'medium' })}</td><td><form method="post"><input type="hidden" name="key" value={item.key} /><button class="plain danger" name="_action" value="withdraw">{t('Cofnij')}</button></form></td></tr>)}</tbody></table></div></>}
+</Layout>

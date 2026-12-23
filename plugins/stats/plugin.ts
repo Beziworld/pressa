@@ -83,6 +83,7 @@ export default {
     api.schedule('close', 'Sumy odwiedzin z poprzednich dni', closeDays).dailyAt('00:20');
     api.schedule('search', 'Pytania z Google Search Console', async () => { const month = dayOf().slice(0, 7); if (Number(dayOf().slice(8)) <= 5) await bringSearch(nextDay(`${month}-01`, -1).slice(0, 7)); return bringSearch(month); }).dailyAt('05:15').when(isJoined);
     api.schedule('month', 'Podsumowanie miesiąca', () => monthly(String(api.settings().monthly))).monthlyOn(1, '08:00').when(() => !!api.settings().monthly);
+    api.addFilter('report.rows', async (rows, { from, to }) => { const data = await report(from, to); const group = t('Ruch na stronie'); return [...rows, { group, label: t('Osoby'), value: data.people.toLocaleString(language()) }, { group, label: t('Odsłony'), value: data.views.toLocaleString(language()) }, ...(data.parts.page[0] ? [{ group, label: t('Najczęściej czytana strona'), value: data.parts.page[0].name }] : []), ...data.parts.goal.slice(0, 4).map((goal) => ({ group, label: goal.name, value: goal.views.toLocaleString(language()) }))]; });
     addScreens(api);
     // Nothing here leads to a person, so there is nothing to give or to remove when somebody asks.
     api.addAction('plugin.deactivated', async (slug) => { if (slug === 'stats') { await flush(); await run("DELETE FROM {options} WHERE name = 'stats_salt'"); } });

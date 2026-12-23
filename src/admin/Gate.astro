@@ -1,4 +1,6 @@
 ---
+import { option } from '@/core/options';
+import { panelLogo, panelStyle } from './brand';
 import { language } from '@/core/i18n';
 import '@fontsource-variable/schibsted-grotesk';
 import './admin.css';
@@ -10,19 +12,19 @@ interface Props { title: string; notice?: Notice | null; intro?: string; wide?: 
 const { title, notice, intro, wide, aside } = Astro.props;
 ---
 <!doctype html>
-<html lang={language()} class="admin" {...lookOf(Astro.cookies)}>
+<html lang={language()} class="admin" {...lookOf(Astro.cookies)} style={panelStyle()}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/favicon.svg" />
-    <title>{title} - Pressa</title>
+    <title>{title} - {option('panel_name') || 'Pressa'}</title>
     <slot name="head" />
   </head>
   <body class:list={['gate', { 'has-aside': aside }]}>
     {aside && <aside class="gate-aside" set:html={aside} />}
     <main class:list={['gate-box', { wide }]}>
-      <p class="brand"><img src="/favicon.svg" alt="" />Pressa</p>
+      <p class="brand"><img src={await panelLogo()} alt="" />{option('panel_name') || 'Pressa'}</p>
       <h1>{title}</h1>
       {intro && <p class="intro">{intro}</p>}
       {notice && <p class:list={['notice', notice.ok ? 'ok' : 'error']} role="alert">{notice.text}</p>}

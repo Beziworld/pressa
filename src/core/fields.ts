@@ -19,6 +19,10 @@ export interface Field {
   pick?: string;
   /** For people who edit the entry only: the API never gives it to others. */
   inner?: boolean;
+  /** Roles that may change the field; empty for everybody who edits the entry. */
+  roles?: string[];
+  /** Address of a short film that shows how to fill the field in. */
+  video?: string;
   /** For a colour: names of fields with backgrounds it is read on, or a colour itself. The panel shows the contrast. */
   against?: string[];
   /** For a colour: it may be left empty. */

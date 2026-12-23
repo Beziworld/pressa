@@ -1,4 +1,5 @@
 import { FIELD_LABELS, type Field, type FieldType, type LocationRule } from './fields.ts';
+import { roles } from './roles.ts';
 import { contentTypes, taxonomies } from './types.ts';
 import { slugify } from './util.ts';
 
@@ -20,7 +21,8 @@ export function builderFields(depth = 2): Field[] {
     { name: 'label', label: 'Etykieta', type: 'text' },
     { name: 'name', label: 'Nazwa techniczna', type: 'text', placeholder: 'z etykiety', help: 'Tą nazwą odczytasz wartość w szablonie. Nie zmieniaj jej, gdy pole ma już dane.' },
     { name: 'type', label: 'Rodzaj', type: 'select', required: true, default: 'text', options: labels(FIELD_LABELS, depth > 0) },
-    { name: 'help', label: 'Podpowiedź', type: 'text' },
+    { name: 'help', label: 'Podpowiedź', type: 'text' }, { name: 'video', label: 'Film z instrukcją', type: 'url', help: 'Adres z YouTube, Vimeo albo pliku MP4 z biblioteki. Pokażemy go przy polu.' },
+    ...(depth === 2 ? [{ name: 'roles', label: 'Kto może zmieniać', type: 'checkbox', options: Object.fromEntries(Object.entries(roles()).filter(([key]) => key !== 'administrator').map(([key, role]) => [key, role.label])), help: 'Puste: każdy, kto edytuje tę treść. Administrator może zawsze.' } satisfies Field] : []),
     { name: 'required', label: 'Wymagane do publikacji', type: 'toggle' },
     { name: 'default', label: 'Wartość domyślna', type: 'text', when: { field: 'type', is: ['text', 'textarea', 'number', 'range', 'select', 'radio', 'color'] } },
     { name: 'options', label: 'Opcje', type: 'textarea', help: 'Jedna w wierszu, w postaci wartosc : Etykieta.', when: { field: 'type', is: CHOICE } },
@@ -47,6 +49,8 @@ export function buildFields(rows: Record<string, any>[]): Field[] {
     used.add(name);
     const field: Field = { name, label: row.label || name, type };
     for (const key of ['help', 'postType', 'taxonomy', 'button'] as const) if (row[key]) field[key] = row[key];
+    if (row.video) field.video = row.video;
+    if (Array.isArray(row.roles) && row.roles.length) field.roles = row.roles;
     if (row.required) field.required = true;
     if (row.default !== '' && row.default !== undefined) field.default = NUMERIC.includes(type) ? Number(row.default) || 0 : row.default;
     for (const key of ['min', 'max'] as const) if (typeof row[key] === 'number') field[key] = row[key];

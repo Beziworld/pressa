@@ -1,3 +1,7 @@
+import { can, findUser } from './users.ts';
+import { isLocked, LOCK, mayRearrange, sameLayout } from './layout-lock.ts';
+import { entryFields } from './entry-fields.ts';
+import { isAgreed, needsApproval } from './approvals.ts';
 import { cleanRules, openPart } from './closed.ts';
 import { all, count, dialect, get, insert, json, now, run, transaction, update, upsert, type Param, type Row } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
@@ -117,6 +121,17 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
   const code = input.language || previous?.language || mainLanguage();
   if (!siteLanguages().includes(code) && code !== previous?.language) throw new Error('Tego języka nie ma w ustawieniach witryny.');
   if (previous?.translation && code !== previous.language && (await translationOf(previous, code))) throw new Error('Ta treść ma już wersję w tym języku.');
+  if (actor) {
+    const user = (await findUser(actor)) ?? null;
+    // Somebody who may not publish without consent hands the entry over instead, whichever way the save came.
+    if ((status === 'publish' || status === 'future') && !isAgreed() && needsApproval(user, type)) {
+      if (previous?.status === 'publish') throw new Error('Zmiany tej treści wymagają zatwierdzenia. Otwórz ją w edytorze i zapisz.');
+      status = 'pending';
+    }
+    if (user && input.meta) for (const field of await entryFields(type, id ?? '', input.template ?? previous?.template ?? '')) if (field.roles?.length && field.name in input.meta && !can(user, '*') && !field.roles.includes(user.role)) delete input.meta[field.name];
+    if (user && input.meta && LOCK in input.meta && !mayRearrange(user)) delete input.meta[LOCK];
+    if (user && previous && input.content !== undefined && !mayRearrange(user) && isLocked(type, await meta(previous.id)) && !sameLayout(forVisitors(workingText(previous)), forVisitors(cleanHtml(input.content)))) throw new Error('Układ tej strony jest zablokowany. Zmień teksty i zdjęcia, a budowę zostaw taką, jaka jest.');
+  }
   const title = (input.title ?? previous?.title ?? '').trim().slice(0, 500);
   const working = localLinks(cleanHtml(input.content ?? (previous ? workingText(previous) : '')), siteAddress());
   const content = forVisitors(working);

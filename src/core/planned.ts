@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { allows, canEdit } from './access.ts';
+import { duringApproval, WAITING } from './approvals.ts';
 import { all, get, insert, json, now, run, transaction } from './db.ts';
 import { reconcile } from './editing.ts';
 import { mainLanguage, t } from './i18n.ts';
@@ -47,6 +48,7 @@ export async function planChanges(user: User, post: Post, { input, tags }: PlanD
 
 export async function movePlan(postId: number, revision: string, due: string): Promise<void> {
   if (due <= now()) throw new Error('Podaj datę w przyszłości.');
+  if ((await findPlan(postId))?.due_at === WAITING) throw new Error('Te zmiany czekają na zatwierdzenie.');
   if (!(await run("UPDATE {planned_changes} SET due_at = ?, revision = ?, error = '' WHERE post_id = ? AND revision = ?", due, randomUUID(), postId, revision)).changes) throw new Error(CHANGED);
 }
 
@@ -65,7 +67,8 @@ export async function applyPlans(): Promise<number> {
         if (!user || !canEdit(user, post) || !allows(user, 'publish', post.type)) throw new Error('Osoba, która zaplanowała zmiany, nie ma już do nich prawa.');
         const { input, tags } = plan.data;
         for (const [name, names] of Object.entries(tags)) input.terms = { ...input.terms, [name]: await termIds(name, names.split(','), input.language || post.language || undefined) };
-        await savePost(await reconcile(input, post, plan.version), post.id, user.id, post.version);
+        const joined = await reconcile(input, post, plan.version);
+        await duringApproval(() => savePost(joined, post.id, user.id, post.version));
         return true;
       })) done++;
     } catch (error) {

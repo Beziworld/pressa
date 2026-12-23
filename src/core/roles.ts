@@ -11,7 +11,8 @@ import { slugify } from './util.ts';
 export type Capability = string;
 export const CONTENT_ACTIONS = labels({ edit: 'Tworzenie i edycja', publish: 'Publikowanie', others: 'Treści innych osób', delete: 'Usuwanie' });
 export type ContentAction = keyof typeof CONTENT_ACTIONS;
-export interface Role { label: string; caps: Capability[]; builtin?: boolean }
+/** `hidden` are addresses of screens left out of the menu, which makes the panel simpler; permissions decide about access. */
+export interface Role { label: string; caps: Capability[]; builtin?: boolean; hidden?: string[] }
 /** A powerful permission lets its holder take over the site indirectly, so the panel warns about it. */
 export interface CapabilityInfo { name: Capability; label: string; help?: string; powerful?: boolean }
 export interface CapabilityGroup { title: string; items: CapabilityInfo[] }
@@ -25,11 +26,11 @@ const BUILTIN: Record<string, Role> = {
 };
 const GROUPS: CapabilityGroup[] = [
   { title: 'Treść i media', items: [
-    { name: 'manage_terms', label: 'Kategorie i tagi' }, { name: 'read_private', label: 'Czytanie treści prywatnych' },
+    { name: 'skip_approval', label: 'Publikowanie bez zatwierdzania', help: 'Omija kroki ustawione w Zatwierdzaniu.' }, { name: 'manage_terms', label: 'Kategorie i tagi' }, { name: 'read_private', label: 'Czytanie treści prywatnych' },
     { name: 'upload', label: 'Dodawanie plików' }, { name: 'edit_media', label: 'Edycja i usuwanie cudzych plików' }, { name: 'manage_folders', label: 'Foldery w bibliotece mediów' },
     { name: 'moderate', label: 'Moderowanie komentarzy' }, { name: 'translate', label: 'Tłumaczenia tekstów witryny' }, { name: 'manage_seo', label: 'SEO: przegląd, edycja zbiorcza, przekierowania' }, { name: 'use_ai', label: 'Automatyczne tłumaczenie', help: 'Każde użycie kosztuje w wybranej usłudze. Miesięczny limit jest w ustawieniach.' },
   ] },
-  { title: 'Wygląd', items: [{ name: 'edit_menus', label: 'Menu' }, { name: 'manage_themes', label: 'Motywy, wygląd i widgety' }] },
+  { title: 'Wygląd', items: [{ name: 'edit_layout', label: 'Zmiana układu zablokowanych stron', help: 'Bez tego na zablokowanej stronie zmienisz tekst i zdjęcia, ale nie jej budowę.' }, { name: 'edit_menus', label: 'Menu' }, { name: 'manage_themes', label: 'Motywy, wygląd i widgety' }] },
   { title: 'API i asystenci AI', items: [
     { name: 'use_api', label: 'Klucze API: REST i GraphQL', help: 'Aplikacja działa z uprawnieniami konta, które utworzyło klucz.' },
     { name: 'use_mcp', label: 'Asystenci AI przez MCP: odczyt' },
@@ -83,7 +84,7 @@ export const outranks = (actor: string, target: string): boolean => (roles()[tar
 
 const TOO_MUCH = 'Możesz nadać i odebrać tylko te uprawnienia, które sam masz.';
 /** Saves a role on behalf of an account, which can neither change its own role nor hand out more than it holds. */
-export async function saveRole(actor: string, label: string, caps: Capability[], key?: string): Promise<string> {
+export async function saveRole(actor: string, label: string, caps: Capability[], key?: string, hidden?: string[]): Promise<string> {
   const current = key ? roles()[key] : undefined;
   if (key && !current) throw new Error('Nie ma takiej roli.');
   if (key === 'administrator') throw new Error('Administrator ma zawsze wszystkie uprawnienia.');
@@ -99,7 +100,7 @@ export async function saveRole(actor: string, label: string, caps: Capability[],
   let id = key ?? base;
   if (!key) for (let suffix = 2; roles()[id]; suffix++) id = `${base}-${suffix}`;
   if (Object.entries(roles()).some(([other, role]) => other !== id && role.label.toLowerCase() === name.toLowerCase())) throw new Error('Rola o takiej nazwie już istnieje.');
-  await setOption('roles', { ...option('roles'), [id]: { label: name, caps: next } });
+  await setOption('roles', { ...option('roles'), [id]: { label: name, caps: next, ...((hidden ?? current?.hidden)?.length ? { hidden: (hidden ?? current!.hidden!).filter((url) => /^\/admin[\w/-]*$/.test(url)).slice(0, 200) } : {}) } });
   return id;
 }
 const without = (key: string): Record<string, Role> => Object.fromEntries(Object.entries(option('roles')).filter(([name]) => name !== key));
