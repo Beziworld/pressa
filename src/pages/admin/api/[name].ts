@@ -8,7 +8,8 @@ import { mainLanguage, t } from '@/core/i18n';
 import { dismissNotice } from '@/core/notices';
 import { findMedia, findTwin, listMedia, mediaUrl, rendition, storeFile, type Media } from '@/core/media';
 import { setOption } from '@/core/options';
-import { renderBlock } from '@/core/blocks';
+import { blockTypes, renderBlock } from '@/core/blocks';
+import { library, readyPages } from '@/core/library';
 import { record } from '@/core/activity';
 import { shareEntry, shareItems, stopSharing } from '@/core/share';
 import { beHere, isPlace, keepDraft, leave } from '@/core/editing';
@@ -44,6 +45,12 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
   }
   if (params.name === 'part' && can(locals.user, 'upload')) try { return Response.json({ size: received(locals.user!.id, url.searchParams.get('id') ?? '') }); } catch (error) { return refuse((error as Error).message, 422); }
   if (params.name === 'find') return Response.json({ items: await findAnything(search, locals.user!, locals.address) });
+  if (params.name === 'library') {
+    // A section made of a block that is not on this site would be empty.
+    const known = new Set(blockTypes().map((block) => block.name));
+    const sections = library().filter((item) => [...item.html.matchAll(/data-block="([\w-]+)"/g)].every(([, name]) => known.has(name)));
+    return Response.json({ sections, pages: readyPages() });
+  }
   if (params.name === 'posts') {
     // Patterns are offered to everybody who writes, but only finished ones.
     if (kind === PATTERN) { const found = await queryPosts({ type: PATTERN, language: null, open: true, search, page, perPage: 20, order: 'title' }); return Response.json({ items: found.posts.map((post) => ({ id: post.id, type: post.type, link: '', label: post.title || t('(bez tytułu)'), detail: t('Wzór') })), pages: found.pages }); }

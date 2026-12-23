@@ -1,3 +1,4 @@
+import { contrast } from '@/core/colors';
 import { at } from '../base';
 import { t } from '../t';
 import { createDocument, Editor, Extension, getHTMLFromFragment, getSchema, type AnyExtension } from '@tiptap/core';
@@ -11,7 +12,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 import type { Field } from '@/core/fields';
 import { icon } from '@/icons';
-import { CATALOG, CATEGORIES, PARTS, PATTERNS, type BlockInfo } from './catalog';
+import { CATALOG, CATEGORIES, PARTS, type BlockInfo } from './catalog';
 import { startBin } from './bin';
 import type { Pasted } from './paste';
 import { sourceOf as sourceOfPaste } from './paste-source';
@@ -517,6 +518,57 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     return h('div', { className: 'fields' }, row(field.label, control, field.help), choose);
   }
   const section = (title: string, ...items: HTMLElement[]): HTMLElement => h('details', { className: 'ed-section', open: title !== t('Zaawansowane') }, h('summary', {}, title), h('div', { className: 'fields' }, ...items));
+  /* Settings for a tablet and a phone */
+  type Device = 'desktop' | 'tablet' | 'phone';
+  let device: Device = 'desktop';
+  const WIDTHS: Record<Device, number> = { desktop: Infinity, tablet: 820, phone: 390 };
+  const queries = new Map<CSSMediaRule, string>();
+  /** Shows the text as on another screen: narrower, with the rules of the theme for that width working as if the window had it. */
+  function lookAs(next: Device): void {
+    device = next;
+    $('.canvas').style.maxWidth = next === 'desktop' ? '' : `${WIDTHS[next]}px`;
+    $('.canvas').dataset.device = next;
+    if (!queries.size) {
+      // Rules of the panel itself stay as they are; only those of the theme and of blocks follow the chosen width.
+      const mine = (rule: CSSMediaRule): boolean => [...rule.cssRules].some((inner) => inner instanceof CSSStyleRule && /\.(?:block-|phone-|tablet-|wide-hide)/.test(inner.selectorText));
+      const collect = (rules: CSSRuleList, whole: boolean): void => { for (const rule of rules) { if (rule instanceof CSSMediaRule && /\bwidth\b|-width/.test(rule.media.mediaText) && (whole || mine(rule))) queries.set(rule, rule.media.mediaText); if (rule instanceof CSSImportRule && rule.styleSheet) collect(rule.styleSheet.cssRules, whole); } };
+      for (const sheet of document.styleSheets) try { collect(sheet.cssRules, sheet.ownerNode instanceof HTMLElement && sheet.ownerNode.id === 'theme-editor'); } catch { /* A sheet of another server cannot be read; it stays as it is. */ }
+    }
+    for (const [rule, text] of queries) {
+      const [most, least] = [/(?:max-width:|width\s*<=?)\s*([\d.]+)px/.exec(text)?.[1], /(?:min-width:|width\s*>=?)\s*([\d.]+)px/.exec(text)?.[1]].map((one) => (one ? Number(one) : undefined));
+      rule.media.mediaText = next === 'desktop' ? text : (most === undefined || WIDTHS[next] <= most) && (least === undefined || WIDTHS[next] >= least) ? 'all' : 'not all';
+    }
+    drawSide(current(editor.state));
+  }
+  const ownOn = (attrs: Record<string, any>, name: string): string => new RegExp(`(?:^| )${device}-${name}-([a-z0-9]+)`).exec(attrs.on ?? '')?.[1] ?? '';
+  const setOn = (attrs: Record<string, any>, name: string, value: string | null): void => set({ on: [...String(attrs.on ?? '').split(' ').filter((item) => item && !(value === null || value === '' ? item.startsWith(`${device}-${name}`) : item.startsWith(`${device}-${name}-`))), ...(value ? [name === 'hide' ? `${device}-hide` : `${device}-${name}-${value}`] : [])].join(' ') || null });
+  function deviceControls(name: string, attrs: Record<string, any>): HTMLElement[] {
+    const as = t('Bez zmian');
+    const pick = (label: string, key: string, options: Record<string, string>): HTMLElement => choice(label, ownOn(attrs, key), { '': as, ...options }, (value) => setOn(attrs, key, value));
+    const text = ['paragraph', 'heading'].includes(name);
+    const list = [switcher(device === 'phone' ? t('Ukryj na telefonie') : t('Ukryj na tablecie'), new RegExp(`(?:^| )${device}-hide`).test(attrs.on ?? ''), (value) => setOn(attrs, 'hide', value ? 'yes' : null))];
+    if (!['spacer', 'horizontalRule', 'dynamic', 'embed', 'video'].includes(name)) list.push(pick(t('Wyrównanie'), 'align', { left: t('Lewo'), center: t('Środek'), right: t('Prawo') }));
+    if (text) list.push(pick(t('Wielkość tekstu'), 'size', { sm: 'S', md: 'M', lg: 'L', xl: 'XL' }), swatches(t('Kolor tekstu'), ownOn(attrs, 'ink'), { '': as, text: t('Domyślny'), muted: t('Stonowany'), accent: t('Główny'), light: t('Biały'), dark: t('Ciemny') }, (value) => setOn(attrs, 'ink', value)));
+    if (text || ['group', 'cover', 'column'].includes(name)) list.push(swatches(t('Tło'), ownOn(attrs, 'bg'), { '': as, none: t('Brak'), band: t('Jasne'), accent: t('Główne'), dark: t('Ciemne'), sun: t('Żółte'), coral: t('Koralowe'), mint: t('Miętowe') }, (value) => setOn(attrs, 'bg', value)));
+    if (['group', 'cover'].includes(name)) list.push(pick(t('Odstęp wewnątrz'), 'pad', { none: t('Brak'), s: 'S', m: 'M', l: 'L' }));
+    if (['gallery', 'columns'].includes(name)) list.push(pick(t('Kolumny'), 'cols', { 1: '1', 2: '2', 3: '3', 4: '4' }));
+    if (['spacer', 'cover'].includes(name)) list.push(pick(t('Wysokość'), 'height', { s: t('Mała'), m: t('Średnia'), l: t('Duża') }));
+    if (name === 'mediaText') list.push(pick(t('Najpierw'), 'first', { image: t('Obraz'), text: t('Tekst') }));
+    if (!(name in PARTS) && !['spacer', 'paragraph'].includes(name)) list.push(pick(t('Szerokość'), 'width', { text: t('Tekst'), wide: t('Szeroka'), full: t('Pełna') }));
+    return list;
+  }
+  const devices = (): HTMLElement => h('div', { className: 'segments ed-devices', role: 'group', 'aria-label': t('Ustawienia dla urządzenia') }, ...(['desktop', 'tablet', 'phone'] as Device[]).map((key) => h('button', { type: 'button', 'aria-pressed': String(device === key), onclick: () => lookAs(key) }, { desktop: t('Komputer'), tablet: t('Tablet'), phone: t('Telefon') }[key])));
+  const hexOf = (color: string): string => { const parts = color.match(/[\d.]+/g)?.map(Number) ?? []; return parts.length < 3 || parts[3] === 0 ? '' : `#${parts.slice(0, 3).map((one) => Math.round(one).toString(16).padStart(2, '0')).join('')}`; };
+  /** A word of warning when the text of a block is hard to read on its background. A picture behind it cannot be judged. */
+  function weakText(unit: Unit): HTMLElement[] {
+    const dom = editor.view.nodeDOM(unit.pos);
+    if (!(dom instanceof HTMLElement) || dom.querySelector(':scope > img')) return [];
+    let back = '';
+    for (let step: HTMLElement | null = dom; step && !back; step = step.parentElement) { if (step !== dom && step.matches('.block-cover') && step.querySelector(':scope > img')) return []; back = hexOf(getComputedStyle(step).backgroundColor); }
+    const color = hexOf(getComputedStyle(dom).color);
+    const value = color && back ? contrast(color, back) : 21;
+    return value < 4.5 ? [h('p', { className: 'ed-weak', role: 'status' }, t('Tekst słabo widać na tym tle: kontrast {value}:1, a potrzeba 4,5:1. Zmień kolor tekstu albo tło.', { value: (Math.floor(value * 10) / 10).toLocaleString() }))] : [];
+  }
   function drawSide(unit: Unit | undefined): void {
     if (side.contains(document.activeElement) && document.activeElement!.matches('input:not([type=checkbox]), textarea')) return;
     if (!unit) return side.replaceChildren(h('p', { className: 'ed-none' }, t('Kliknij blok, aby zobaczyć jego ustawienia.')));
@@ -524,6 +576,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     const { attrs } = node;
     const name = node.type.name;
     const info = infos.find((item) => item.name === (name === 'dynamic' ? attrs.block : name));
+    if (device !== 'desktop' && attrs.block !== 'pattern') return side.replaceChildren(h('div', { className: 'ed-about' }, h('span', { icon: about(node).icon }), h('div', {}, h('strong', {}, about(node).label), h('p', {}, device === 'phone' ? t('Tylko to, co na telefonie ma być inaczej.') : t('Tylko to, co na tablecie i telefonie ma być inaczej.')))), devices(), section(device === 'phone' ? t('Na telefonie') : t('Na tablecie'), ...deviceControls(name, attrs)));
     const own: HTMLElement[] = [];
     if (name === 'heading') own.push(choice(t('Poziom'), String(attrs.level), { 1: 'H1', 2: 'H2', 3: 'H3', 4: 'H4' }, (value) => set({ level: Number(value) })));
     if (name === 'image') own.push(choice(t('Wielkość'), attrs.shape, { small: t('Mała'), medium: t('Średnia'), '': t('Pełna') }, (shape) => set({ shape })), choice(t('Tekst obok'), attrs.wrap, { '': t('Nie'), left: t('Obraz z lewej'), right: t('Obraz z prawej') }, (wrap) => set({ wrap, ...(wrap ? { width: null } : {}) })), text(t('Odnośnik obrazu'), attrs.href, (href) => set({ href: href || null }), { placeholder: t('https:// albo /strona/') }));
@@ -547,8 +600,8 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     if (!placed && !(name in PARTS) && name !== 'spacer') look.push(row(t('Pojawianie się przy przewijaniu'), (() => { const list = h('select', {}, ...Object.entries({ '': t('Bez ruchu'), fade: t('Rozjaśnienie'), up: t('Od dołu'), left: t('Z lewej'), right: t('Z prawej'), zoom: t('Powiększenie') }).map(([key, title]) => h('option', { value: key, selected: (attrs.move ?? '') === key }, title))); list.onchange = () => set({ move: list.value || null }); return list; })()));
     side.replaceChildren(
       h('div', { className: 'ed-about' }, h('span', { icon: about(node).icon }), h('div', {}, h('strong', {}, about(node).label), ...(info?.description ? [h('p', {}, info.description)] : []))),
-      ...(own.length ? [section(t('Ustawienia'), ...own)] : []), ...(look.length ? [section(t('Wygląd'), ...look)] : []),
-      ...(placed ? [] : [section(t('Zaawansowane'), text(t('Kotwica'), attrs.anchor, (anchorName) => set({ anchor: anchorName.replace(/\s+/g, '-').replace(/[^\w-]/g, '') || null }), { help: t('Nazwa, do której prowadzi odnośnik #nazwa.') }), text(t('Klasy CSS'), attrs.extra, (extra) => set({ extra: extra || null })))]),
+      ...(placed ? [] : [devices()]), ...weakText(unit), ...(own.length ? [section(t('Ustawienia'), ...own)] : []), ...(look.length ? [section(t('Wygląd'), ...look)] : []),
+      ...(placed ? [] : [section(t('Zaawansowane'), switcher(t('Ukryj na komputerze'), / wide-hide /.test(` ${attrs.on ?? ''} `), (value) => set({ on: [...String(attrs.on ?? '').split(' ').filter((item) => item && item !== 'wide-hide'), ...(value ? ['wide-hide'] : [])].join(' ') || null })), text(t('Kotwica'), attrs.anchor, (anchorName) => set({ anchor: anchorName.replace(/\s+/g, '-').replace(/[^\w-]/g, '') || null }), { help: t('Nazwa, do której prowadzi odnośnik #nazwa.') }), text(t('Klasy CSS'), attrs.extra, (extra) => set({ extra: extra || null })))]),
     );
   }
 
@@ -595,8 +648,38 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   function sampleOf(html: string): HTMLElement {
     const sample = h('div', { className: 'canvas-sample entry-content', inert: true });
     sample.style.cssText = $('.canvas').style.cssText;
+    sample.style.maxWidth = '';
     sample.innerHTML = html.replace(/<div class="block-dynamic[^>]*><\/div>/g, '<div class="block-spacer"></div>');
     return h('span', { className: 'ed-pattern-view' }, sample);
+  }
+  interface Ready { sections: { id: string; label: string; group: string; html: string }[]; pages: { id: string; label: string; about: string; sections: string[] }[] }
+  let shelves: Promise<Ready | null> | undefined;
+  /** Ready sections and pages. Only one group is drawn at a time, because a hundred small pages would slow the panel down. */
+  let shelf = '';
+  function library(): HTMLElement {
+    const box = h('div', { className: 'ed-library' }, h('p', { className: 'muted' }, t('Wczytuję…')));
+    shelves ??= fetch(at('/admin/api/library')).then((response): Promise<Ready | null> | null => (response.ok ? response.json() : null)).catch(() => null);
+    void shelves.then((data) => {
+      if (!data) { shelves = undefined; box.replaceChildren(h('p', { className: 'muted' }, t('Nie udało się wczytać wzorów.'))); return; }
+      const byId = new Map(data.sections.map((item) => [item.id, item]));
+      const groups = [...new Set(data.sections.map((item) => item.group))];
+      const search = h('input', { type: 'search', placeholder: t('Szukaj wśród {count} sekcji', { count: data.sections.length }), 'aria-label': t('Szukaj sekcji') });
+      const choose = h('select', { 'aria-label': t('Rodzaj') }, h('option', { value: '', selected: !shelf }, t('Całe strony')), ...groups.map((name) => h('option', { value: name, selected: shelf === name }, name)));
+      const list = h('div', {});
+      const one = (label: string, html: string, about = ''): HTMLElement => h('button', { type: 'button', className: 'ed-pattern', onclick: () => insert(html) }, sampleOf(html), h('span', {}, label), ...(about ? [h('small', {}, about)] : []));
+      const draw = (): void => {
+        const words = search.value.trim().toLowerCase();
+        shelf = choose.value;
+        choose.hidden = !!words;
+        const sections = words ? data.sections.filter((item) => `${item.label} ${item.group}`.toLowerCase().includes(words)).slice(0, 20) : data.sections.filter((item) => item.group === shelf);
+        const pages = words ? data.pages.filter((item) => `${item.label} ${item.about}`.toLowerCase().includes(words)) : shelf ? [] : data.pages;
+        list.replaceChildren(...pages.map((item) => one(item.label, item.sections.flatMap((id) => byId.get(id)?.html ?? []).join(''), item.about)), ...sections.map((item) => one(words ? `${item.group}: ${item.label}` : item.label, item.html)), ...(pages.length + sections.length ? [] : [h('p', { className: 'muted' }, t('Nic nie znaleziono.'))]));
+      };
+      search.oninput = choose.onchange = draw;
+      draw();
+      box.replaceChildren(h('h3', {}, t('Gotowe sekcje i strony')), search, choose, list);
+    });
+    return box;
   }
   /** A saved pattern goes in as a copy with a life of its own, or as a place that always shows the pattern. */
   const ownPattern = ({ id, label, html }: Pattern): HTMLElement => h('div', { className: 'ed-pattern' }, sampleOf(html), label,
@@ -656,9 +739,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     }
     const tabs = h('div', { className: 'ed-tabs', role: 'group', 'aria-label': t('Biblioteka') }, h('button', { type: 'button', 'aria-pressed': String(mode === 'add'), onclick: () => { mode = 'add'; drawLeft(); } }, t('Bloki')), h('button', { type: 'button', 'aria-pressed': String(mode === 'patterns'), onclick: () => { mode = 'patterns'; drawLeft(); } }, t('Wzory')));
     if (mode === 'patterns') {
-      left.replaceChildren(tabs, ownPatterns(), ...[...new Set(PATTERNS.map((item) => item.category))].flatMap((category) => [h('h3', {}, category), ...PATTERNS.filter((item) => item.category === category).map((item) => {
-        return h('button', { type: 'button', className: 'ed-pattern', onclick: () => insert(item.html) }, sampleOf(item.html), item.label);
-      })]));
+      left.replaceChildren(tabs, ownPatterns(), library());
       return;
     }
     const list = h('div', {});

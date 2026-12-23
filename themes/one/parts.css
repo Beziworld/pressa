@@ -13,10 +13,10 @@
 .site-nav ul ul { display: none; position: absolute; left: -16px; top: 100%; flex-direction: column; gap: 0; min-width: 210px; padding: 8px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
 .site-nav li:is(:hover, :focus-within) > ul { display: flex; }
 .head-search { position: relative; }
-.head-search input { width: 170px; min-height: 40px; padding: 6px 40px 6px 13px; border-color: transparent; background: var(--band); font-size: 15px; }
-.head-search input:focus { border-color: var(--accent); outline: none; }
-.head-search button { position: absolute; inset: 0 0 0 auto; min-height: 0; padding: 0 12px; background: none; color: var(--muted); }
-.head-search button:hover { color: var(--accent); }
+.head-search.head-search input { width: 170px; min-height: 40px; padding: 6px 40px 6px 13px; border-color: transparent; background: var(--band); font-size: 15px; }
+.head-search.head-search input:focus { border-color: var(--accent); outline: none; }
+.head-search.head-search button { position: absolute; inset: 0 0 0 auto; min-height: 0; padding: 0 12px; background: none; color: var(--muted); }
+.head-search.head-search button:hover { color: var(--accent); }
 .menu-button { display: none; }
 @media (max-width: 1080px) {
   .menu-button { display: inline-flex; min-height: 40px; padding-inline: 16px; border-color: var(--line); background: none; color: var(--text); }
@@ -27,7 +27,7 @@
   .site-nav ul { flex-direction: column; gap: 0; }
   .site-nav a { padding: 11px 0; font-size: 19px; }
   .site-nav ul ul { display: flex; position: static; padding: 0 0 0 18px; border: 0; }
-  .head-search input { width: 100%; min-height: 46px; }
+  .head-search.head-search input { width: 100%; min-height: 46px; }
 }
 
 /* Parts made in the editor */
@@ -36,6 +36,7 @@
 .site-head.is-made .entry-content { font: 400 17px/1.55 var(--sans); }
 .site-head.over { position: absolute; inset: 0 0 auto; border: 0; background: none; }
 .site-foot.is-made { padding: 0; }
+.site-foot.is-made .entry-content { font: 400 17px/1.55 var(--sans); }
 .site-foot.is-made a { color: inherit; }
 .is-part .entry-content > * { margin-block: 14px 0; }
 .is-part .entry-content > :first-child { margin-top: calc(var(--space, 1) * clamp(32px, 4.6vw, 64px)); }
@@ -43,7 +44,7 @@
 .is-part .entry-content > .block-dynamic.is-wide { margin-top: 32px; }
 .entry-content .site-nav ul { padding: 0; }
 .entry-content .site-nav ul ul { padding: 8px 16px; }
-.entry-content .head-search { margin: 0; }
+.entry-content .head-search.head-search { margin: 0; }
 .is-part .entry-content > .part-content { margin-top: 32px; }
 .part-content > .part-inner { display: block; }
 .part-inner > :is(.is-wide, .is-full) { margin-inline: 0; }
@@ -82,3 +83,19 @@
   .part-menu.open .part-menu-inside { display: block; }
 }
 .canvas .head-row .menu-button { display: none; }
+
+:is(.site-name, .site-nav, .head-search, .meta, .tags, .author-box, .part-card) { font-family: var(--sans); }
+.entry-image { display: block; overflow: hidden; border-radius: var(--radius); background: var(--band); }
+.entry-image img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.entry-title a { color: inherit; text-decoration: none; }
+.entry-title a:hover { color: var(--accent); }
+.entry-text { color: var(--muted); }
+.meta { display: flex; flex-wrap: wrap; gap: 2px 16px; color: var(--muted); font-size: 15px; }
+.meta a { color: inherit; font-weight: 580; }
+.tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 40px; padding: 0; list-style: none; }
+.tags a { display: block; padding: 6px 13px; border-radius: var(--radius); background: var(--band); color: var(--text); font-size: 15px; text-decoration: none; }
+.tags a:hover { color: var(--accent); }
+.author-box { display: flex; gap: 18px; margin-top: 36px; padding: 24px; border-radius: var(--radius); background: var(--band); }
+.author-box img { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; }
+.author-box h2 { font-size: 20px; }
+.author-box a { color: inherit; }

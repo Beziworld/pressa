@@ -83,6 +83,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - The whole site in the editor: the header, footer, lists, the page of a post, cards, the 404 page, sign-in and maintenance are laid out from blocks, also differently for chosen pages. Windows and bars open at most once, never while somebody writes, and stay closed.
 - Wide menus with columns, pictures and notes.
 - The published site can be downloaded as plain HTML that works without Pressa.
+- More than a hundred ready sections and twenty whole pages in the editor.
+- Blocks can look different on a tablet and a phone, or be hidden there, and the editor shows the text in that width. It also warns when a text is hard to read on its background.
 - Memberships and courses: plans with a trial, renewal, fair changes and one-click cancelling, places for companies, access codes, free articles each month, lessons in order or in time, films, tests, tasks checked by a teacher, certificates and an account with files and invoices. Progress survives a lost connection.
 - Bookings and events: a calendar of repeated events with tickets, waiting lists, codes for the entrance and a programme; visits with people, rooms and equipment; stays by the night. Two people never get the same time. Deposits, free cancellation, reminders by email and SMS, and calendars of Google, Outlook and phones are included.
 - The shop hands invoices over to Fakturownia, wFirma and Subiekt, works with BaseLinker, and sells on Allegro and Amazon from one stock.
@@ -174,6 +176,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Cała witryna w edytorze: nagłówek, stopkę, listy, stronę wpisu, karty, stronę 404, logowanie i prace techniczne ułożysz z bloków, także inaczej dla wybranych stron. Okna i paski otwierają się najwyżej raz, nigdy podczas pisania, i po zamknięciu nie wracają.
 - Szerokie menu z kolumnami, obrazami i dopiskami.
 - Opublikowaną witrynę pobierzesz jako zwykły HTML, który działa bez Pressy.
+- Ponad sto gotowych sekcji i dwadzieścia całych stron w edytorze.
+- Bloki mogą wyglądać inaczej na tablecie i telefonie albo się tam nie pojawiać, a edytor pokazuje tekst w tej szerokości. Ostrzega też, gdy tekst słabo widać na jego tle.
 - Członkostwa i kursy: plany z okresem próbnym, odnawianiem, uczciwą zmianą i rezygnacją jednym kliknięciem, miejsca dla firm, kody dostępu, darmowe artykuły w miesiącu, lekcje po kolei albo w czasie, filmy, testy, zadania sprawdzane przez prowadzącego, zaświadczenia oraz konto z plikami i fakturami. Postęp przetrwa utratę połączenia.
 - Rezerwacje i wydarzenia: kalendarz powtarzanych wydarzeń z biletami, listą rezerwową, kodami na wejście i programem, wizyty z pracownikami, pomieszczeniami i sprzętem oraz noclegi. Dwie osoby nigdy nie dostaną tego samego terminu. Są zaliczki, odwołanie bez kosztów, przypomnienia e-mailem i SMS-em oraz kalendarze Google, Outlook i w telefonie.
 - Sklep przekazuje faktury do Fakturowni, wFirmy i Subiekta, współpracuje z BaseLinkerem i sprzedaje na Allegro i Amazon z jednego stanu.
@@ -265,6 +269,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Die ganze Website im Editor: Kopf, Fuß, Listen, Beitragsseite, Karten, 404-Seite, Anmeldung und Wartung entstehen aus Blöcken, auf Wunsch anders für ausgewählte Seiten. Fenster und Leisten öffnen sich höchstens einmal, nie beim Schreiben, und bleiben danach geschlossen.
 - Breite Menüs mit Spalten, Bildern und Zusätzen.
 - Die veröffentlichte Website gibt es als einfaches HTML zum Herunterladen, das ohne Pressa funktioniert.
+- Mehr als hundert fertige Abschnitte und zwanzig ganze Seiten im Editor.
+- Blöcke können auf Tablet und Telefon anders aussehen oder dort fehlen, und der Editor zeigt den Text in dieser Breite. Er warnt auch, wenn Text auf seinem Grund schlecht lesbar ist.
 - Mitgliedschaften und Kurse: Pläne mit Probezeit, Verlängerung, fairem Wechsel und Kündigung mit einem Klick, Plätze für Firmen, Zugangscodes, kostenlose Artikel im Monat, Lektionen der Reihe nach oder nach Zeit, Filme, Tests, von der Leitung geprüfte Aufgaben, Zertifikate und ein Konto mit Dateien und Rechnungen. Der Fortschritt übersteht Verbindungsabbrüche.
 - Buchungen und Veranstaltungen: ein Kalender mit wiederkehrenden Veranstaltungen, Tickets, Warteliste, Einlasscodes und Programm, Termine mit Personen, Räumen und Geräten sowie Übernachtungen. Zwei Personen bekommen nie denselben Termin. Dazu Anzahlungen, kostenlose Absage, Erinnerungen per E-Mail und SMS sowie Kalender von Google, Outlook und Telefonen.
 - Der Shop übergibt Rechnungen an Fakturownia, wFirma und Subiekt, arbeitet mit BaseLinker zusammen und verkauft auf Allegro und Amazon aus einem Bestand.

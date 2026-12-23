@@ -223,7 +223,7 @@ const visual = type.supports.includes('editor');
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/favicon.svg" />
-    {editorCss && <link rel="stylesheet" href={editorCss} />}
+    {editorCss && <link rel="stylesheet" href={editorCss} id="theme-editor" />}
     {faces.flatMap((key) => typeface(key)?.sheet ?? []).map((href) => <link rel="stylesheet" href={href} />)}
     <Fragment set:html={`<style>${await fontFaces(faces)}</style>`} />
     <title>{shown.title || t('{singular}: nowa pozycja', { singular: type.singular })} - {option('site_title')}</title>
