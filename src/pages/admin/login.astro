@@ -2,6 +2,10 @@
 import { t } from '@/core/i18n';
 import Gate from '@/admin/Gate.astro';
 import { icon } from '@/icons';
+import { lookVariables } from '@/core/look';
+import { pieces, placeHtml } from '@/core/parts';
+import { activeTheme, editorStyle, themeOptions } from '@/core/themes';
+import { escapeHtml } from '@/core/util';
 import { cookieOptions, handle, signIn, takeNotice } from '@/admin/page';
 import { record } from '@/core/activity';
 import { applyFilters, doAction } from '@/core/hooks';
@@ -88,6 +92,11 @@ async function enter(user: User, remember: boolean) {
 }
 if (response) return response;
 if (Astro.locals.user && !rescue) return Astro.redirect(target);
+/** Text beside the form, laid out in the editor. In the safe mode the panel does not depend on it. */
+const looks = themeOptions();
+const beside = rescue ? '' : pieces(await placeHtml('login', { url: Astro.url, query: { kind: '404', title: '', path: '/', root: false, page: 1, result: { posts: [], total: 0, pages: 0, page: 1 } } }, looks).catch(() => '')).map((item) => item.html).join('');
+const aside = beside && `<div class="canvas" data-scheme="auto" style="${escapeHtml(Object.entries(lookVariables(looks, activeTheme())).filter(([name]) => !['--bg', '--text'].includes(name)).map(([name, value]) => `${name}:${value}`).join(';'))};background:none"><div class="entry-content">${beside}</div></div>`;
+const sheet = beside && editorStyle(activeTheme());
 const waiting = await findChallenge(Astro.cookies.get(PENDING)?.value);
 ---
 {waiting ? (
@@ -98,7 +107,8 @@ const waiting = await findChallenge(Astro.cookies.get(PENDING)?.value);
   </form>
 </Gate>
 ) : (
-<Gate title={rescue ? t('Tryb awaryjny') : t('Zaloguj się')} notice={notice ?? takeNotice(Astro)} intro={rescue ? t('Po zalogowaniu administratora wtyczki i motyw przestaną działać, żeby można było naprawić witrynę.') : undefined}>
+<Gate title={rescue ? t('Tryb awaryjny') : t('Zaloguj się')} notice={notice ?? takeNotice(Astro)} intro={rescue ? t('Po zalogowaniu administratora wtyczki i motyw przestaną działać, żeby można było naprawić witrynę.') : undefined} aside={aside || undefined}>
+  {sheet && <link slot="head" rel="stylesheet" href={sheet} />}
   <form method="post">
     <div class="fields">
       <div class="field"><label class="label" for="login">{t('Login lub e-mail')}</label><input id="login" name="login" autocomplete="username" value={values?.login} required autofocus /></div>

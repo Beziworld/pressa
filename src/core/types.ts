@@ -20,8 +20,10 @@ export const resetTypes = (): void => { codeTypes().clear(); codeTaxonomies().cl
 
 /** A name no site could have given to a type of its own, because names there start with a letter and never hold a double underscore. */
 export const PATTERN = 'pressa__pattern';
+/** Parts of a site, such as a header, laid out in the editor. */
+export const PART = 'pressa__part';
 /** Content people edit in the panel that has no pages of its own, so nothing that lists the site ever sees it. */
-const INNER = (): ContentType[] => [{ name: PATTERN, label: t('Wzory'), singular: t('Wzór'), slug: '', supports: ['editor', 'revisions'], taxonomies: [], builtin: true }];
+const INNER = (): ContentType[] => [{ name: PATTERN, label: t('Wzory'), singular: t('Wzór'), slug: '', supports: ['editor', 'revisions'], taxonomies: [], builtin: true }, { name: PART, label: t('Części witryny'), singular: t('Część witryny'), slug: '', supports: ['editor', 'revisions'], taxonomies: [], builtin: true }];
 /** Types with pages on the site. */
 export const contentTypes = (): ContentType[] => [
   { name: 'post', label: t('Wpisy'), singular: t('Wpis'), slug: '', supports: ['editor', 'excerpt', 'thumbnail', 'comments', 'revisions'], taxonomies: ['category', 'tag'], builtin: true },

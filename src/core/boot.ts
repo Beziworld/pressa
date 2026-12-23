@@ -1,3 +1,4 @@
+import { watchParts } from './parts.ts';
 import { watchPublications } from './confirm.ts';
 import { configure, dbConfig } from './db.ts';
 import { doAction } from './hooks.ts';
@@ -38,6 +39,7 @@ export async function prepare(): Promise<void> {
   await loadOptions();
   startSeo();
   watchContent();
+  watchParts();
   watchSearch();
   watchPublications();
   syncPlugins();

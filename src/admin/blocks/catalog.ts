@@ -1,6 +1,6 @@
 import { t } from '../t';
 export interface BlockInfo { name: string; label: string; icon: string; category: string; description?: string; keywords?: string; html: string }
-export const CATEGORIES: Record<string, string> = { text: t('Tekst'), media: t('Media'), layout: t('Układ'), dynamic: t('Dynamiczne') };
+export const CATEGORIES: Record<string, string> = { text: t('Tekst'), media: t('Media'), layout: t('Układ'), dynamic: t('Dynamiczne'), site: t('Witryna i wpis') };
 
 const column = (content = '<p></p>'): string => `<div class="block-column">${content}</div>`;
 export const CATALOG: BlockInfo[] = [

@@ -1,0 +1,84 @@
+/* Header, menus and parts made in the editor. The editor reads this file as well, so a part looks there as on the site. */
+.site-head { z-index: 20; border-bottom: 1px solid var(--line); background: var(--bg); }
+
+.head-row { display: flex; align-items: center; justify-content: space-between; gap: 28px; min-height: 72px; }
+.site-name { font-size: 25px; font-weight: 800; letter-spacing: -0.05em; line-height: 1; }
+.site-name a { color: inherit; text-decoration: none; }
+.site-name img { width: auto; height: 38px; }
+.head-menu { display: flex; align-items: center; gap: 26px; }
+.site-nav ul { display: flex; gap: 26px; padding: 0; list-style: none; }
+.site-nav li { position: relative; }
+.site-nav a { display: block; padding: 8px 0; color: var(--text); font-size: 16px; font-weight: 540; text-decoration: none; white-space: nowrap; }
+.site-nav a:hover, .site-nav a[aria-current] { color: var(--accent); }
+.site-nav ul ul { display: none; position: absolute; left: -16px; top: 100%; flex-direction: column; gap: 0; min-width: 210px; padding: 8px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.site-nav li:is(:hover, :focus-within) > ul { display: flex; }
+.head-search { position: relative; }
+.head-search input { width: 170px; min-height: 40px; padding: 6px 40px 6px 13px; border-color: transparent; background: var(--band); font-size: 15px; }
+.head-search input:focus { border-color: var(--accent); outline: none; }
+.head-search button { position: absolute; inset: 0 0 0 auto; min-height: 0; padding: 0 12px; background: none; color: var(--muted); }
+.head-search button:hover { color: var(--accent); }
+.menu-button { display: none; }
+@media (max-width: 1080px) {
+  .menu-button { display: inline-flex; min-height: 40px; padding-inline: 16px; border-color: var(--line); background: none; color: var(--text); }
+  .menu-button:hover { background: var(--band); }
+  .head-row { flex-wrap: wrap; min-height: 64px; }
+  .head-menu { display: none; flex-direction: column; align-items: stretch; gap: 14px; width: 100%; padding-bottom: 22px; }
+  .open .head-menu { display: flex; }
+  .site-nav ul { flex-direction: column; gap: 0; }
+  .site-nav a { padding: 11px 0; font-size: 19px; }
+  .site-nav ul ul { display: flex; position: static; padding: 0 0 0 18px; border: 0; }
+  .head-search input { width: 100%; min-height: 46px; }
+}
+
+/* Parts made in the editor */
+.is-made .page-body, .is-part.page-body { padding-block: 0; }
+.site-head.is-made .entry-content > *, .site-foot.is-made .entry-content > * { margin-block: 0; }
+.site-head.is-made .entry-content { font: 400 17px/1.55 var(--sans); }
+.site-head.over { position: absolute; inset: 0 0 auto; border: 0; background: none; }
+.site-foot.is-made { padding: 0; }
+.site-foot.is-made a { color: inherit; }
+.is-part .entry-content > * { margin-block: 14px 0; }
+.is-part .entry-content > :first-child { margin-top: calc(var(--space, 1) * clamp(32px, 4.6vw, 64px)); }
+.is-part .entry-content > :last-child { margin-bottom: calc(var(--space, 1) * clamp(32px, 4.6vw, 64px)); }
+.is-part .entry-content > .block-dynamic.is-wide { margin-top: 32px; }
+.entry-content .site-nav ul { padding: 0; }
+.entry-content .site-nav ul ul { padding: 8px 16px; }
+.entry-content .head-search { margin: 0; }
+.is-part .entry-content > .part-content { margin-top: 32px; }
+.part-content > .part-inner { display: block; }
+.part-inner > :is(.is-wide, .is-full) { margin-inline: 0; }
+.is-part .meta { font-size: 16px; }
+.head-row.is-middle { display: grid; grid-template-columns: 1fr auto 1fr; }
+.head-row.is-middle .head-menu { display: contents; }
+.head-row .site-name img, .entry-content .site-name img { width: auto; height: var(--logo, 38px); }
+.site-nav.is-column ul { display: grid; gap: 4px; padding: 0; }
+.site-nav.is-column ul ul { display: grid; position: static; padding: 0 0 0 14px; border: 0; background: none; }
+.site-nav.is-column a { white-space: normal; }
+.entry-content .site-nav li + li { margin-top: 0; }
+.entry-image.is-square img { aspect-ratio: 1; } .entry-image.is-tall img { aspect-ratio: 4 / 5; } .entry-image.is-free img { aspect-ratio: auto; }
+.part-card > * + * { margin-top: 10px; }
+.part-card .entry-title { font-size: calc(var(--scale, 1) * 22px); }
+
+/* Wide panel of a menu */
+.site-nav .has-panel { position: static; }
+.site-head .has-panel > ul { left: 0; right: 0; flex-flow: row wrap; gap: 26px clamp(20px, 3vw, 44px); max-width: var(--width, 1240px); max-height: calc(100vh - 110px); margin-inline: auto; padding: 26px clamp(18px, 2.6vw, 30px); overflow: auto; box-shadow: 0 24px 40px -20px rgb(0 0 0 / 0.22); }
+.site-head .has-panel > ul > li { flex: 1 1 190px; max-width: 320px; }
+.site-head .has-panel > ul > li > a { font-weight: 680; }
+.site-head .has-panel ul ul { display: grid; position: static; min-width: 0; padding: 0; border: 0; }
+.site-head .has-panel a { white-space: normal; }
+.site-nav a > img { width: 100%; aspect-ratio: 16 / 10; margin-bottom: 10px; border-radius: var(--radius); object-fit: cover; }
+.site-nav a > small { display: block; margin-top: 2px; color: var(--muted); font-size: 14px; font-weight: 400; line-height: 1.4; }
+.site-head { position: relative; }
+.site-head.sticky { position: sticky; top: 0; }
+.site-head.over { position: absolute; }
+@media (max-width: 1080px) {
+  .site-head .has-panel > ul { flex-direction: column; gap: 0; max-height: none; padding: 0 0 0 18px; box-shadow: none; }
+  .site-head .has-panel > ul > li { flex: none; }
+  .site-nav a > img { max-width: 220px; }
+  .head-row.is-middle { display: flex; }
+  .open .head-row.is-middle .head-menu { display: flex; }
+  .head-row.is-middle .head-menu { display: none; }
+  .part-menu-inside { display: none; }
+  .part-menu.open .part-menu-inside { display: block; }
+}
+.canvas .head-row .menu-button { display: none; }

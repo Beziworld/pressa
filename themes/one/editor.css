@@ -1,6 +1,7 @@
 @import '@fontsource-variable/literata';
 @import '@fontsource-variable/schibsted-grotesk';
 @import '../../src/blocks.css';
+@import './parts.css';
 
 html:not(.admin), .canvas {
   color-scheme: light;

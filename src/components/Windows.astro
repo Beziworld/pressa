@@ -1,0 +1,9 @@
+---
+import type { PageContext } from '@/core/hooks';
+import { windowsHtml } from '@/core/parts';
+interface Props { context: PageContext; options: Record<string, any> }
+const { context, options } = Astro.props;
+const html = await windowsHtml(context, options, !!Astro.locals.user);
+---
+{html && <Fragment set:html={html} />}
+{html && <script>import './windows';</script>}

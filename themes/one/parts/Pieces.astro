@@ -1,0 +1,22 @@
+---
+import { Comments, Content, Languages, ModeSwitch, Pagination, pieces, queryPosts, t, type TemplateProps } from '@/theme';
+import Entry from './Entry.astro';
+/** Prints a part made in the editor and puts components of the theme in the places that wait for them. */
+interface Props extends Pick<TemplateProps, 'context' | 'options'> { html: string; notice?: TemplateProps['notice'] }
+const { html, context, options, notice = null } = Astro.props;
+const { query } = context;
+const items = await Promise.all(pieces(html).map(async (item) => ({ ...item, posts: item.piece?.name !== 'entries' ? [] : item.piece.from === 'page' ? query.result.posts : (await queryPosts({ term: item.piece.term ?? undefined, exclude: query.post ? [query.post.id] : [], perPage: item.piece.count })).posts })));
+---
+{items.map(({ html: text, piece, posts }) => {
+  if (!piece) return <Fragment set:html={text} />;
+  if (piece.name === 'languages') return <Languages context={context} short />;
+  if (piece.name === 'mode') return <ModeSwitch options={piece.always ? { ...options, look_switch: true } : options} />;
+  if (piece.name === 'content' && query.post) return <div class="part-content"><Content post={query.post} notice={notice} class="entry-content part-inner" /></div>;
+  if (piece.name === 'comments' && query.post) return <Comments post={query.post} notice={notice} />;
+  if (piece.name === 'pages') return <Pagination query={query} />;
+  if (piece.name !== 'entries') return null;
+  if (!posts.length) return piece.from === 'page' ? <p class="nothing">{t('Nie ma tu jeszcze żadnych treści.')}</p> : null;
+  if (piece.layout === 'rows') return <div class="part-rows">{posts.map((post) => <Entry post={post} look="row" author={options.show_author} heading="h2" />)}</div>;
+  const [lead, ...rest] = piece.layout === 'lead' ? posts : [undefined, ...posts];
+  return <div class="part-entries">{lead && <div class="front alone"><Entry post={lead} look="lead" author={options.show_author} heading="h2" /></div>}<div class="cards">{rest.map((post) => <Entry post={post!} heading="h2" />)}</div></div>;
+})}

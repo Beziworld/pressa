@@ -1,0 +1,52 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { all } from '@/core/db';
+import { canCreate } from '@/core/access';
+import { mainLanguage, t } from '@/core/i18n';
+import { PLACES, isSingle, starter, type Place } from '@/core/parts';
+import { formatDate, savePost, STATUS, type Post } from '@/core/posts';
+import { activeTheme } from '@/core/themes';
+import { hasTemplate } from '@/core/templates';
+import { PART } from '@/core/types';
+import { can } from '@/core/users';
+import { icon } from '@/icons';
+const user = Astro.locals.user;
+if (!can(user, 'manage_themes') || !canCreate(user, PART)) return denied();
+const { response, notice } = await handle(Astro, {
+  create: async (_, form) => {
+    const place = String(form.get('place')) as Place;
+    if (!Object.hasOwn(PLACES, place)) throw new Error('Nie ma takiego miejsca.');
+    // A draft first, so nothing changes on the site before the owner has looked at it.
+    const post = await savePost({ type: PART, title: t(PLACES[place]), content: starter(place), status: 'draft', language: mainLanguage(), meta: { part_place: place } }, undefined, user!.id);
+    return { to: `/admin/content/${PART}/${post.id}` };
+  },
+});
+if (response) return response;
+const rows = await all<Post & { place: string }>("SELECT p.*, m.value AS place FROM {posts} p LEFT JOIN {post_meta} m ON m.post_id = p.id AND m.name = 'part_place' WHERE p.type = ? AND p.status <> 'trash' ORDER BY p.title", PART);
+const own = new Map<string, typeof rows>();
+for (const row of rows) { const place = JSON.parse(row.place ?? '"header"'); own.set(place, [...(own.get(place) ?? []), row]); }
+const about: Record<Place, string> = {
+  header: t('Góra każdej strony. Możesz mieć osobny dla wybranych stron.'), footer: t('Dół każdej strony, także inny dla wybranych stron.'), list: t('Blog, kategorie, tagi, autorzy i wyszukiwanie.'), single: t('Układ wokół treści wpisu.'), card: t('Jeden wpis na liście: co widać i w jakiej kolejności.'),
+  lost: t('Co widzi ktoś, kto trafił na zły adres.'), login: t('Tekst obok formularza logowania do panelu.'), works: t('Strona dla gości, gdy witryna jest zamknięta na czas prac.'), popup: t('Okno, które otwiera się po czasie, przewinięciu albo kliknięciu.'), bar: t('Wąski pasek na górze albo na dole ekranu.'),
+};
+const icons: Record<Place, string> = { header: 'menu', footer: 'line', list: 'news', single: 'post', card: 'group', lost: 'route', login: 'key', works: 'clock', popup: 'widgets', bar: 'info' };
+const ready = hasTemplate('part');
+---
+<Layout title={t('Części witryny')} notice={notice} intro={t('Ułóż je z bloków w tym samym edytorze co wpisy. Bez własnej części działa ta z motywu, a wersja robocza niczego nie zmienia na stronie.')}>
+  <a slot="actions" class="button" href="/admin/customize">{t('Kolory i kroje')}</a><a slot="actions" class="button" href="/admin/menus">{t('Menu')}</a>
+  {!ready && <p class="notice warning">{t('Motyw {name} nie obsługuje własnych układów list, wpisów i strony błędu.', { name: activeTheme().name })}</p>}
+  <div class="cards parts">
+    {(Object.keys(PLACES) as Place[]).map((place) => {
+      const list = own.get(place) ?? [];
+      return (
+        <section class="panel">
+          <h2><Fragment set:html={icon(icons[place], 18)} /> {t(PLACES[place])}</h2>
+          <p class="muted">{about[place]}</p>
+          {list.length > 0 ? <ul class="plain-list">{list.map((item) => <li><a href={`/admin/content/${PART}/${item.id}`}>{item.title || t('(bez tytułu)')}</a> <small class="muted">{STATUS[item.status]}, {formatDate(item.updated_at, { dateStyle: 'medium' })}</small></li>)}</ul> : isSingle(place) && <p><span class="status">{t('Z motywu')}</span></p>}
+          <form method="post"><input type="hidden" name="place" value={place} /><button name="_action" value="create">{list.length ? t('Dodaj kolejną') : t('Ułóż własną')}</button></form>
+        </section>
+      );
+    })}
+  </div>
+</Layout>

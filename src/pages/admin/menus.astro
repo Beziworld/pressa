@@ -19,6 +19,8 @@ const fields: Field[] = [{ name: 'items', label: t('Pozycje'), type: 'repeater',
   { name: 'term', label: t('Kategoria lub tag'), type: 'term', when: { field: 'kind', is: ['term'] } },
   { name: 'url', label: t('Adres'), type: 'url', placeholder: 'https:// albo /strona/', when: { field: 'kind', is: ['url'] } },
   { name: 'depth', label: t('Poziom'), type: 'select', required: true, default: '0', options: { 0: t('Główny'), 1: t('Podmenu'), 2: t('Podmenu, poziom 2'), 3: t('Podmenu, poziom 3') } },
+  { name: 'wide', label: t('Szeroki panel z kolumnami'), type: 'toggle', when: { field: 'depth', is: ['0'] }, help: t('Pozycje poziomu Podmenu będą nagłówkami kolumn, a te pod nimi ich odnośnikami.') },
+  { name: 'image', label: t('Obraz'), type: 'image' }, { name: 'text', label: t('Dopisek pod nazwą'), type: 'text' },
   { name: 'blank', label: t('Otwieraj w nowej karcie'), type: 'toggle' },
 ] }];
 const spots: [string, string][] = Object.entries(activeTheme().menus ?? {}).flatMap(([key, label]) => siteLanguages().map((code): [string, string] => [placeKey(key, code), isMultilingual() ? `${t(label)}: ${LANGUAGES[code]}` : t(label)]));

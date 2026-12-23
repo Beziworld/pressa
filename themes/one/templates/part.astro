@@ -1,0 +1,10 @@
+---
+import type { TemplateProps } from '@/theme';
+import Base from '../parts/Base.astro';
+import Pieces from '../parts/Pieces.astro';
+type Props = TemplateProps;
+const { context, options, notice, made = '' } = Astro.props;
+---
+<Base context={context} options={options}>
+  <article class="page-body landing is-page is-part"><div class="entry-content"><Pieces html={made} context={context} options={options} notice={notice} /></div></article>
+</Base>

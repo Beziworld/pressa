@@ -6,8 +6,8 @@ import { lookOf } from './look';
 import Modes from './Modes.astro';
 import Texts from './Texts.astro';
 import type { Notice } from './page';
-interface Props { title: string; notice?: Notice | null; intro?: string; wide?: boolean }
-const { title, notice, intro, wide } = Astro.props;
+interface Props { title: string; notice?: Notice | null; intro?: string; wide?: boolean; /** Text of the owner beside the form, as HTML. */ aside?: string }
+const { title, notice, intro, wide, aside } = Astro.props;
 ---
 <!doctype html>
 <html lang={language()} class="admin" {...lookOf(Astro.cookies)}>
@@ -17,8 +17,10 @@ const { title, notice, intro, wide } = Astro.props;
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/favicon.svg" />
     <title>{title} - Pressa</title>
+    <slot name="head" />
   </head>
-  <body class="gate">
+  <body class:list={['gate', { 'has-aside': aside }]}>
+    {aside && <aside class="gate-aside" set:html={aside} />}
     <main class:list={['gate-box', { wide }]}>
       <p class="brand"><img src="/favicon.svg" alt="" />Pressa</p>
       <h1>{title}</h1>

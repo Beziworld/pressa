@@ -2,7 +2,10 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { User } from './users.ts';
 
 /** The request a page is being made for. */
-export interface Visit { request: Request; url: URL; user: User | null; address: string; /** Entry opened with a link for people without an account. */ shared?: number }
+export interface Visit {
+  /** The page being made, known once its address has been read. */
+  page?: { context: import('./hooks.ts').PageContext; options: Record<string, any> };
+  request: Request; url: URL; user: User | null; address: string; /** Entry opened with a link for people without an account. */ shared?: number }
 const store = ((globalThis as unknown as { __pressaVisit?: AsyncLocalStorage<Visit> }).__pressaVisit ??= new AsyncLocalStorage());
 export const duringVisit = <T>(visit: Visit, work: () => T): T => store.run(visit, work);
 /**

@@ -7,6 +7,8 @@ import { activeTheme } from './themes.ts';
  */
 const templates = import.meta.glob<{ default: AstroComponentFactory }>('/themes/*/templates/**/*.astro');
 
+/** Whether a theme or its parent has a template. */
+export const hasTemplate = (name: string, theme = activeTheme()): boolean => [theme.slug, theme.parent].some((slug) => slug && `/themes/${slug}/templates/${name}.astro` in templates);
 export async function loadTemplate(names: string[], theme = activeTheme()): Promise<AstroComponentFactory> {
   for (const name of names) {
     for (const slug of [theme.slug, theme.parent].filter(Boolean)) {

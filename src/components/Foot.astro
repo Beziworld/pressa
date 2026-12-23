@@ -6,6 +6,7 @@ import { isTest, option } from '@/core/options';
 import { footerHtml, siteUrl } from '@/core/render';
 import { activeTheme, findTheme, themeOptions } from '@/core/themes';
 import { can } from '@/core/users';
+import Windows from './Windows.astro';
 import { vitalsScript } from '@/core/vitals';
 interface Props { context: PageContext }
 const { context } = Astro.props;
@@ -14,6 +15,7 @@ const { post } = context.query;
 const look = themeOptions(preview?.values, activeTheme(findTheme(preview?.theme)?.slug));
 const bar = !preview && isWriter(user);
 ---
+<Windows context={context} options={look} />
 <Fragment set:html={await footerHtml(context)} />
 <p class="print-end">{look.print_note && <>{look.print_note} </>}{siteUrl(Astro.url.pathname)}</p>
 {preview?.phone && <nav class="pressa-bar" aria-label={t('Podgląd wyglądu')}><span>{t('Podgląd wyglądu')}</span><a href="/?look=">{t('Zakończ')}</a></nav>}

@@ -24,7 +24,7 @@ const title: Field = { name: 'title', label: 'Tytuł', type: 'text' };
 const link = (url: string, label: string): string => `<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>`;
 const list = (items: string[]): string => (items.length ? `<ul>${items.map((item) => `<li>${item}</li>`).join('')}</ul>` : '');
 export const menuHtml = (nodes: MenuNode[]): string =>
-  list(nodes.map((node) => `<a href="${escapeHtml(node.url)}"${node.current ? ' aria-current="page"' : ''}${node.blank ? ' target="_blank" rel="noopener"' : ''}>${escapeHtml(node.label)}</a>${menuHtml(node.children)}`));
+  (nodes.length ? `<ul>${nodes.map((node) => `<li${node.wide && node.children.length ? ' class="has-panel"' : ''}><a href="${escapeHtml(node.url)}"${node.current ? ' aria-current="page"' : ''}${node.blank ? ' target="_blank" rel="noopener"' : ''}>${node.image ?? ''}${node.image || node.text ? `<span>${escapeHtml(node.label)}</span>` : escapeHtml(node.label)}${node.text ? `<small>${escapeHtml(node.text)}</small>` : ''}</a>${menuHtml(node.children)}</li>`).join('')}</ul>` : '');
 
 const BUILTIN: Widget[] = [
   {

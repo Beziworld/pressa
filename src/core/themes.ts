@@ -64,7 +64,7 @@ const SIZES = ['text_size', 'radius'];
 function withLook(theme: Theme): Theme {
   const own = (theme.options ?? []).map((section) => ({ ...section, fields: section.fields.flatMap((field) => (SIZES.includes(field.name) ? forDevices(field) : [AGAINST[field.name] && field.type === 'color' && !field.against ? { ...field, against: AGAINST[field.name] } : field])) }));
   const taken = new Set(own.flatMap((section) => section.fields.map((field) => field.name)));
-  return { ...theme, options: [...own, ...lookSections(theme).map((section) => ({ ...section, fields: section.fields.filter((field) => !taken.has(field.name)) })).filter((section) => section.fields.length)] };
+  return { ...theme, menus: { ...theme.menus, extra: 'Menu dodatkowe' }, options: [...own, ...lookSections(theme).map((section) => ({ ...section, fields: section.fields.filter((field) => !taken.has(field.name)) })).filter((section) => section.fields.length)] };
 }
 export const optionFields = (theme: Theme): Field[] => (theme.options ?? []).flatMap((section) => section.fields);
 export const themeOptions = <T extends Record<string, any> = Record<string, any>>(preview?: Record<string, any>, theme = activeTheme()): T =>
