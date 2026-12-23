@@ -136,6 +136,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Changes made by assistants are listed and can be taken back. Texts made with AI can say so, and one switch turns all AI off.
 - People can ask for an email when somebody answers their comment, correct their own words for a few minutes and report a comment. Reactions work without cookies.
 - An entry can have several authors, and authors have full profiles that search engines understand.
+- Company accounts: signing in with Google, Microsoft, OpenID Connect and SAML, and accounts kept by the firm over SCIM. An account switched off there loses access here within a minute.
+- Passwords and sessions have rules for each role. The event log is sealed, so changes in it show, and it can be sent to another system.
 
 ### Polski
 
@@ -269,6 +271,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Zmiany asystentów są na liście i da się je cofnąć. Teksty z pomocą AI można oznaczyć, a całą AI wyłącza jeden przełącznik.
 - Komentujący może poprosić o e-mail, gdy ktoś odpowie, poprawić własne słowa przez kilka minut i zgłosić komentarz. Reakcje działają bez ciasteczek.
 - Wpis może mieć kilku autorów, a autorzy mają pełne profile, zrozumiałe dla wyszukiwarek.
+- Konta firmowe: logowanie przez Google, Microsoft, OpenID Connect i SAML oraz konta zarządzane przez firmę po SCIM. Konto wyłączone w firmie traci dostęp w ciągu minuty.
+- Hasła i sesje mają zasady dla każdej roli. Dziennik zdarzeń jest pieczętowany, więc widać w nim każdą ingerencję, i można go wysyłać do innego systemu.
 
 ### Deutsch
 
@@ -402,6 +406,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Änderungen von Assistenten stehen in einer Liste und lassen sich zurücknehmen. Texte mit KI können gekennzeichnet werden, und ein Schalter schaltet die gesamte KI aus.
 - Wer kommentiert, kann sich bei Antworten eine E-Mail schicken lassen, eigene Worte einige Minuten lang korrigieren und Kommentare melden. Reaktionen funktionieren ohne Cookies.
 - Ein Beitrag kann mehrere Autoren haben, und Autoren haben vollständige Profile, die Suchmaschinen verstehen.
+- Firmenkonten: Anmeldung über Google, Microsoft, OpenID Connect und SAML sowie von der Firma über SCIM verwaltete Konten. Ein dort abgeschaltetes Konto verliert hier binnen einer Minute den Zugang.
+- Für Passwörter und Sitzungen gelten Regeln je Rolle. Das Ereignisprotokoll ist versiegelt, sodass Änderungen auffallen, und lässt sich an ein anderes System senden.
 
 ## 0.7.0 (2026-12-22)
 

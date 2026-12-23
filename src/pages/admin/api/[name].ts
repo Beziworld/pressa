@@ -12,7 +12,7 @@ import { findMedia, findTwin, listMedia, mediaUrl, rendition, storeFile, type Me
 import { setOption } from '@/core/options';
 import { blockTypes, renderBlock } from '@/core/blocks';
 import { library, readyPages } from '@/core/library';
-import { record } from '@/core/activity';
+import { exportActivity, record } from '@/core/activity';
 import { shareEntry, shareItems, stopSharing } from '@/core/share';
 import { beHere, isPlace, keepDraft, leave } from '@/core/editing';
 import { findAnything } from '@/admin/find';
@@ -35,6 +35,12 @@ const refuse = (error: string, status = 403): Response => Response.json({ error:
 
 /** Lists for the picker dialog. */
 export const GET: APIRoute = async ({ params, url, locals }) => {
+  if (params.name === 'activity') {
+    if (!can(locals.user, 'view_activity')) return refuse('Brak uprawnień.');
+    const lines = exportActivity();
+    const body = new ReadableStream<Uint8Array>({ pull: async (out) => { const { value, done } = await lines.next(); if (done) out.close(); else out.enqueue(new TextEncoder().encode(value)); } });
+    return new Response(body, { headers: { 'Content-Type': 'application/jsonl; charset=utf-8', 'Content-Disposition': `attachment; filename="activity-${new Date().toISOString().slice(0, 10)}.jsonl"`, 'Cache-Control': 'private, no-store' } });
+  }
   // People who only look after settings search as well, each within what they may open.
   if (!isWriter(locals.user) && params.name !== 'find') return refuse('Brak uprawnień.');
   const search = url.searchParams.get('q') ?? '';
