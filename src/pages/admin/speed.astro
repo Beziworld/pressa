@@ -28,7 +28,7 @@ const order = async (kind: string, label: string, night: boolean): Promise<void>
 const { response, notice } = await handle(Astro, {
   weigh: async (input) => { const path = String(input.path ?? ''); if (path) { if (!path.startsWith('/') || path.startsWith('//')) throw new Error('Podaj adres strony tej witryny, na przykład /kontakt/.'); await weighOne(path); return { text: t('Strona zważona.') }; } return { text: t('Zważone strony: {count}.', { count: (await weighSite()).length }) }; },
   clear: async () => { clearPages(); if (hasEdge()) await clearEdge(null); return { text: t('Kopie usunięte. Strony powstaną na nowo przy najbliższych wejściach.') }; },
-  drop: async (input) => { dropPage(String(input.key)); return { text: t('Kopia usunięta.') }; },
+  drop: async (input) => { dropPage(String(input.key)); return { text: t('Zapisana strona usunięta.') }; },
   warm: async () => ({ text: t('Przygotowane strony: {count}.', { count: await warmPages() }) }),
   layers: async () => {
     const answer = await askSelf('/', { outside: true, headers: { 'Accept-Encoding': 'gzip, br' } }).catch(() => null);

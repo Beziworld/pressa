@@ -186,7 +186,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [Your first plugin](docs/first-plugin.md), [examples](docs/examples.md) and [reference](docs/reference-plugins.md)
 - [Plugins, hooks, blocks and tasks](docs/plugins.md)
 - [For developers who know WordPress](docs/from-wordpress.md)
-- [Podcasts and films](docs/podcast.md)
+- [Podcasts and videos](docs/podcast.md)
 - [Protection](docs/protection.md)
 - [Documents and working together](docs/documents.md)
 - [Sites for one kind of business](docs/trades.md)
@@ -209,7 +209,7 @@ What each version brought is in the [changelog](CHANGELOG.md), in English, Polis
 - [Releases and branches](docs/releasing.md)
 - [Compatibility](docs/compatibility.md)
 - Manual for people who run a site: [English](manual/en/01-start.md), [Polski](manual/pl/01-start.md), [Deutsch](manual/de/01-start.md). The panel shows it under Help
-- [Health of the site](docs/health.md): errors, metrics, the database, what happens when a plugin fails
+- [Site health](docs/health.md): errors, metrics, the database, what happens when a plugin fails
 
 ## Taking part
 
