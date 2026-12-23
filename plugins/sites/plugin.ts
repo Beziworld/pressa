@@ -5,7 +5,7 @@ import { formatDate } from '@/core/posts';
 import { findJob, isBusy, JOB_STATUS, listJobs } from '@/core/queue';
 import { isSigned } from '@/core/signed';
 import { escapeHtml as e } from '@/core/util';
-import { addSite, dropSite, findSite, groups, refresh, refreshAll, sites, tell, watch, worries, type Site } from './model';
+import { addSite, dropSite, findSite, groups, refresh, refreshAll, sites, watch, worries, type Site } from './model';
 import { backupRound, PARTS, shareRound, updateRound } from './work';
 
 const PART_NAMES = (): Record<string, string> => ({ theme: t('Motyw i wygląd'), plugins: t('Wtyczki i ich ustawienia'), roles: t('Role'), content: t('Typy treści i pola'), seo: 'SEO', settings: t('Pozostałe ustawienia') });
@@ -32,7 +32,7 @@ export default {
       return api.addJob('update', t('Aktualizacja witryn: {count}', { count: ids.length }), { sites: ids, ...(version ? { version } : {}) }, user);
     };
     // The command line asks the running server, because only it knows the plugins.
-    api.addRoute('run', async ({ request, url }) => {
+    api.addRoute('run', async ({ request }) => {
       const body = await request.text();
       if (!isSigned(request, `sites:${body}`)) return errorResponse(404, { request });
       try {
@@ -41,8 +41,7 @@ export default {
         if (input.list) return Response.json({ sites: (await sites(input.group ?? '')).map((site) => ({ name: site.name, url: site.url, group: site.group_name, version: site.status?.version ?? '', fix: site.status?.fix ?? '', worries: [...(site.problem ? [site.problem] : []), ...worries(site)] })) });
         return Response.json({ job: await start((await sites(input.group ?? '')).map((site) => site.id), input.version) });
       } catch (error) { return Response.json({ error: (error as Error).message }, { status: 422 }); }
-      void url;
-    });
+    }, { foreign: true });
 
     const ids = (form: FormData): number[] => form.getAll('ids[]').map(Number).filter(Boolean);
     const row = (site: Site): string => {
@@ -76,6 +75,5 @@ export default {
       check: async (form) => { const chosen = ids(form); if (!chosen.length) return `${t('Sprawdzone:')} ${await refreshAll()}`; let good = 0; for (const id of chosen) { const site = await findSite(id); if (site) await refresh(site, 'check').then(() => { good++; }, () => undefined); } return `${t('Sprawdzone:')} ${good}/${chosen.length}`; },
       share: async (form) => { const parts = form.getAll('parts[]').map(String).filter((part) => (PARTS as readonly string[]).includes(part)); if (!ids(form).length || !parts.length) throw new Error('Wybierz witryny i części ustawień.'); await api.addJob('share', t('Wspólne ustawienia: {count}', { count: ids(form).length }), { sites: ids(form), from: Number(form.get('from')) || 0, parts }); return 'Ustawienia ruszyły w drogę.'; },
     } });
-    void tell;
   },
 } satisfies Plugin;

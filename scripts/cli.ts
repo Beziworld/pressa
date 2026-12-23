@@ -50,6 +50,10 @@ async function callServer(path: string, subject: string, flags: Flags, body = ''
 const callSchedule = (task: string, flags: Flags): Promise<any> => callServer(`schedule?task=${encodeURIComponent(task)}`, `schedule:${task}`, flags);
 const callConfig = (mode: string, flags: Flags, files: unknown = {}): Promise<any> => { const body = JSON.stringify(files); return callServer(`config?mode=${mode}`, `config:${mode}:${body}`, flags, body); };
 
+/** Folder with the sites that share this copy of the application. */
+const SITES = process.env.SITES_DIR || 'sites';
+const callSites = (input: unknown, flags: Flags): Promise<any> => { const body = JSON.stringify(input); return callServer('sites/run', `sites:${body}`, flags, body); };
+
 async function connected() {
   const db = await import('../src/core/db.ts');
   if (!db.dbConfig()) throw new Problem('Pressa nie jest jeszcze zainstalowana. Użyj: npm run pressa install');
@@ -225,7 +229,90 @@ const commands: Record<string, Command> = {
       const url = text(flags, 'url', 'http://127.0.0.1:4322');
       if (!URL.canParse(url)) throw new Problem('Podaj pełny adres kopii, na przykład --url https://test.example.com');
       await (await import('../src/core/clone.ts')).cloneSite(dir, config, url);
+      if (flags.live) {
+        // From here on this process works on the copy, which becomes a site of its own instead of a place for tests.
+        const { loadOptions, setOption } = await import('../src/core/options.ts');
+        await loadOptions();
+        await setOption('environment', 'live');
+        await setOption('site_url', url);
+        if (text(flags, 'title')) await setOption('site_title', text(flags, 'title'));
+        console.log(`Witryna jest gotowa w katalogu ${path.resolve(dir)}.`);
+        return;
+      }
       console.log(`Kopia jest gotowa. Wyszukiwarki jej nie zobaczą, a poczta wyjdzie tylko do osób z kontem.\nUruchom ją ze zmiennymi: DATA_DIR=${path.resolve(dir)} PORT=${new URL(url).port || '4322'} SITE_URL=${url}${process.env.DB_DRIVER ? ' oraz bez zmiennych DB_*, bo wskazują bazę oryginału' : ''}`);
+    },
+  },
+  'sites:serve': {
+    usage: 'sites:serve [--port 8080] [--host 0.0.0.0]', about: 'Uruchamia wszystkie witryny z katalogu SITES_DIR (domyślnie sites). Każda ma własny proces, bazę i domenę.',
+    run: async (_, flags) => {
+      if (!existsSync('dist/server/entry.mjs')) throw new Problem('Najpierw zbuduj projekt: npm run build');
+      const { serveSites, readSites } = await import('./sites-server.ts');
+      const port = Number(text(flags, 'port', process.env.PORT || '8080'));
+      const all = await serveSites({ root: SITES, port, host: text(flags, 'host', '0.0.0.0') });
+      console.log(`Witryny: ${readSites(SITES).sites.length}. Port: ${port}.`);
+      await new Promise<void>((resolve) => { for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => void all.stop().then(resolve)); });
+    },
+  },
+  'sites:add': {
+    usage: 'sites:add <nazwa> --domain example.com[,www.example.com] [--url https://example.com] [--from wzorcowa] [--title "Nazwa"]', about: 'Dodaje witrynę do katalogu witryn: pustą albo na wzór innej. Bazę i konto podasz jak w poleceniu install.',
+    run: async ([name = ''], flags) => {
+      const { checkEntry, readSites, siteFolder, writeSites } = await import('./sites-server.ts');
+      const data = readSites(SITES);
+      const domains = text(flags, 'domain').toLowerCase().split(',').map((item) => item.trim()).filter(Boolean);
+      const entry = { name, domains, url: text(flags, 'url', `https://${domains[0] ?? ''}`).replace(/\/+$/, '') };
+      checkEntry(data, entry);
+      if (!URL.canParse(entry.url)) throw new Problem('Podaj pełny adres, na przykład --url https://example.com');
+      const folder = path.resolve(siteFolder(SITES, name));
+      if (existsSync(folder) && readdirSync(folder).length) throw new Problem(`Katalog ${folder} nie jest pusty.`);
+      const pass = (...names: string[]): string[] => names.flatMap((item) => (text(flags, item) ? [`--${item}`, text(flags, item)] : []));
+      const database = ['driver', 'db-host', 'db-port', 'db-name', 'db-user', 'db-password', 'db-prefix'];
+      const from = text(flags, 'from');
+      if (from && !data.sites.some((site) => site.name === from)) throw new Problem(`Nie ma witryny ${from}.`);
+      const code = from
+        ? await start('scripts/cli.ts', ['clone', folder, '--live', '--url', entry.url, ...pass('title', ...database)], { DATA_DIR: path.resolve(siteFolder(SITES, from)) })
+        : await start('scripts/cli.ts', ['install', ...pass('title', 'login', 'email', 'password', ...database), ...(flags.empty ? ['--empty'] : [])], { DATA_DIR: folder, SITE_URL: entry.url });
+      if (code) throw new Problem('Nie udało się utworzyć witryny. Lista jest bez zmian.');
+      const now = readSites(SITES);
+      checkEntry(now, entry);
+      writeSites(SITES, { ...now, sites: [...now.sites, entry] });
+      console.log(`Dodana: ${name} (${domains.join(', ')}). Działający serwer witryn zobaczy ją sam.`);
+    },
+  },
+  'sites:list': {
+    usage: 'sites:list', about: 'Wypisuje witryny z katalogu witryn.',
+    run: async () => { const { readSites } = await import('./sites-server.ts'); for (const site of readSites(SITES).sites) console.log(`${site.name.padEnd(24)} ${site.url.padEnd(36)} ${site.domains.join(', ')}`); },
+  },
+  'sites:out': {
+    usage: 'sites:out <nazwa> <katalog>', about: 'Wyjmuje witrynę z grupy: kopiuje ją do osobnego katalogu i skreśla z listy. Dawny katalog zostaje, dopóki go nie usuniesz.',
+    run: async ([name = '', target = ''], flags) => {
+      const { readSites, siteFolder, writeSites } = await import('./sites-server.ts');
+      const data = readSites(SITES);
+      const site = data.sites.find((item) => item.name === name);
+      if (!site) throw new Problem(`Nie ma witryny ${name || '(podaj nazwę)'}.`);
+      if (!target) throw new Problem('Podaj katalog, do którego przenieść witrynę.');
+      const source = path.resolve(siteFolder(SITES, name));
+      const code = await start('scripts/cli.ts', ['clone', target, '--live', '--url', site.url, ...['driver', 'db-host', 'db-port', 'db-name', 'db-user', 'db-password', 'db-prefix'].flatMap((item) => (text(flags, item) ? [`--${item}`, text(flags, item)] : []))], { DATA_DIR: source });
+      if (code) throw new Problem('Nie udało się skopiować witryny. Nadal działa w grupie.');
+      writeSites(SITES, { ...readSites(SITES), sites: readSites(SITES).sites.filter((item) => item.name !== name) });
+      console.log(`Wyjęta: ${name}. Uruchom ją osobno: DATA_DIR=${path.resolve(target)} SITE_URL=${site.url} npm start\nDawne dane zostały w ${source}.`);
+    },
+  },
+  'sites:status': {
+    usage: 'sites:status [--group nazwa]', about: 'Wypisuje stan witryn, którymi opiekuje się ten panel (wtyczka Witryny).',
+    run: async (_, flags) => { for (const site of (await callSites({ list: true, group: text(flags, 'group') }, flags)).sites) console.log(`${site.name.padEnd(28)} ${String(site.version).padEnd(12)} ${site.fix ? `poprawka ${site.fix}`.padEnd(20) : ''.padEnd(20)} ${site.worries.join(', ') || 'w porządku'}`); },
+  },
+  'sites:update': {
+    usage: 'sites:update [--group nazwa] [--version 1.0.1]', about: 'Aktualizuje po kolei wszystkie witryny panelu albo jednej grupy. Pierwszy błąd zatrzymuje resztę.',
+    run: async (_, flags) => {
+      const { job } = await callSites({ group: text(flags, 'group'), version: text(flags, 'version') || undefined }, flags);
+      for (let last = ''; ;) {
+        const state = await callSites({ job }, flags);
+        const line = `${state.done} / ${state.total || '?'}`;
+        if (line !== last) console.log(last = line);
+        if (state.status === 'done') return console.log(state.note);
+        if (state.status === 'failed' || state.status === 'stopped') throw new Problem(state.note || 'Aktualizacja zatrzymana.');
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
     },
   },
   'make:theme': {
@@ -275,7 +362,7 @@ export default {
 
 const { values: flags, positionals: [name = 'help', ...args] } = parseArgs({
   allowPositionals: true, strict: false,
-  options: { prod: { type: 'boolean' }, yes: { type: 'boolean' }, empty: { type: 'boolean' }, ...Object.fromEntries(['port', 'host', 'from', 'driver', 'title', 'url', 'login', 'email', 'password', 'db-host', 'db-port', 'db-name', 'db-user', 'db-password', 'db-prefix'].map((item) => [item, { type: 'string' as const }])) },
+  options: { live: { type: 'boolean' }, ...Object.fromEntries(['domain', 'group', 'version', 'sleep'].map((name) => [name, { type: 'string' }])), prod: { type: 'boolean' }, yes: { type: 'boolean' }, empty: { type: 'boolean' }, ...Object.fromEntries(['port', 'host', 'from', 'driver', 'title', 'url', 'login', 'email', 'password', 'db-host', 'db-port', 'db-name', 'db-user', 'db-password', 'db-prefix'].map((item) => [item, { type: 'string' as const }])) },
 });
 const command = Object.hasOwn(commands, name) ? commands[name] : undefined;
 if (!command) {
