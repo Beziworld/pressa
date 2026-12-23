@@ -13,6 +13,8 @@ import { installed } from '@/core/packages';
 import { reportAddresses, sendClientReport } from '@/core/client-report';
 import { pruneReactions } from '@/core/reactions';
 import { pruneReports } from '@/core/comments';
+import { checkExpiry } from '@/core/expiry';
+import { pruneFaults } from '@/core/faults';
 import { pruneBots } from '@/core/bots';
 import { pruneActivity, sealActivity, sendActivity } from '@/core/activity';
 import { pruneEditing } from '@/core/editing';
@@ -78,6 +80,8 @@ schedule.call('searches', 'Usuwanie starych wyszukiwań', pruneSearches).nightly
 schedule.call('seal', 'Pieczętowanie dziennika zdarzeń', async () => { await sealActivity(); }).everyMinute();
 schedule.call('activity-out', 'Wysyłanie dziennika zdarzeń do systemu firmy', async () => { await sendActivity(); }).everyMinute().when(() => !!option('activity_url'));
 schedule.call('activity', 'Porządkowanie dziennika zdarzeń', pruneActivity).nightly(10);
+schedule.call('faults', 'Usuwanie starych błędów z dziennika', pruneFaults).nightly(22);
+schedule.call('expiry', 'Sprawdzanie miejsca, certyfikatu i domeny', async () => { await checkExpiry(); }).dailyAt('07:10');
 schedule.call('bots', 'Usuwanie starych danych o botach', pruneBots).nightly(20);
 schedule.call('assistant', 'Porządkowanie dziennika asystentów', pruneAssistant).nightly(12);
 schedule.call('updates', 'Sprawdzanie aktualizacji', dailyUpdate).follow(() => `20 ${Math.min(23, Math.max(0, Math.trunc(Number(option('update_hour'))) || 0))} * * *`);

@@ -140,6 +140,10 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Passwords and sessions have rules for each role. The event log is sealed, so changes in it show, and it can be sent to another system.
 - One site can run on several servers, with an address that tells a load balancer whether a server works.
 - A plugin for the Polish Bulletin of Public Information, and buttons for high contrast and larger text on every theme.
+- One file checks a hosting before the installation and then installs Pressa from a signed package. There is also a package for servers without the internet.
+- A site moves to another server with one code. A change of the domain corrects addresses in content and redirects from the old one.
+- The panel lists faults in plain words and warns about space, the certificate and the domain running out.
+- Ready configurations for Docker, Coolify, systemd, Nginx and Caddy. Pressa fits in 256 MB of memory.
 
 ### Polski
 
@@ -277,6 +281,10 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Hasła i sesje mają zasady dla każdej roli. Dziennik zdarzeń jest pieczętowany, więc widać w nim każdą ingerencję, i można go wysyłać do innego systemu.
 - Jedna witryna może działać na kilku serwerach, a osobny adres mówi, czy serwer działa.
 - Wtyczka Biuletynu Informacji Publicznej oraz przyciski wysokiego kontrastu i większego tekstu w każdym motywie.
+- Jeden plik sprawdza hosting przed instalacją, a potem instaluje Pressę z podpisanej paczki. Jest też paczka dla serwerów bez internetu.
+- Strona przenosi się na inny serwer jednym kodem. Zmiana domeny poprawia adresy w treściach i przekierowuje ze starego.
+- Panel pokazuje błędy zwykłymi słowami i ostrzega o kończącym się miejscu, certyfikacie i domenie.
+- Gotowe konfiguracje dla Dockera, Coolify, systemd, Nginx i Caddy. Pressa mieści się w 256 MB pamięci.
 
 ### Deutsch
 
@@ -414,6 +422,10 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Für Passwörter und Sitzungen gelten Regeln je Rolle. Das Ereignisprotokoll ist versiegelt, sodass Änderungen auffallen, und lässt sich an ein anderes System senden.
 - Eine Website kann auf mehreren Servern laufen, mit einer Adresse, die einem Load Balancer sagt, ob ein Server arbeitet.
 - Ein Plugin für das polnische Bulletin der öffentlichen Information sowie Schaltflächen für hohen Kontrast und größeren Text in jedem Theme.
+- Eine einzige Datei prüft das Hosting vor der Installation und installiert Pressa dann aus einem signierten Paket. Für Server ohne Internet gibt es ein eigenes Paket.
+- Eine Website zieht mit einem Code auf einen anderen Server um. Ein Domainwechsel korrigiert Adressen in Inhalten und leitet von der alten weiter.
+- Das Panel nennt Fehler in einfachen Worten und warnt, wenn Speicherplatz, Zertifikat oder Domain zu Ende gehen.
+- Fertige Konfigurationen für Docker, Coolify, systemd, Nginx und Caddy. Pressa kommt mit 256 MB Speicher aus.
 
 ## 0.7.0 (2026-12-22)
 

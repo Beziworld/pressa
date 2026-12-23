@@ -1,0 +1,73 @@
+---
+import FieldInput from '@/admin/FieldInput.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { countAddress, moveAddress, readAddress, tryAddress, type Trial } from '@/core/address';
+import { guard } from '@/core/archive';
+import { count } from '@/core/db';
+import { checkExpiry, lastExpiry, worries } from '@/core/expiry';
+import { language, t } from '@/core/i18n';
+import { option, setOption, siteAddress } from '@/core/options';
+import { formatDate } from '@/core/posts';
+import { dropOffer, makeOffer, offerNow } from '@/core/relocate';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, 'manage_options')) return denied();
+const all = can(user, '*');
+/** Filled by an action and shown in the answer to it. */
+const found: { trial?: Trial; address?: string; texts?: number; code?: string } = {};
+const { response, notice, values } = await handle(Astro, {
+  try: async (input) => { const address = readAddress(String(input.address ?? '')); if (address === siteAddress()) throw new Error('Strona działa już pod tym adresem.'); Object.assign(found, { address, trial: await tryAddress(address), texts: await countAddress(siteAddress()) }); },
+  move: async (input) => {
+    if (process.env.SITE_URL) throw new Error('Adres ustawiono na serwerze zmienną SITE_URL. Zmień ją tam i uruchom Pressę ponownie.');
+    const address = readAddress(String(input.address ?? ''));
+    await guard();
+    const done = await moveAddress(address);
+    return { to: '/admin/server', text: t('Strona ma nowy adres: {address}. Poprawione teksty: {count}.', { address, count: done }) };
+  },
+  offer: async () => { if (!all) throw new Error('Nie masz uprawnień do tej operacji.'); found.code = await makeOffer(); },
+  'offer-off': async () => { await dropOffer(); return { text: t('Kod odwołany.') }; },
+  check: async () => { await checkExpiry(); return { text: t('Sprawdzone.') }; },
+  watch: async (input) => { await setOption('watch_domain', input.watch_domain === '1'); await checkExpiry(); return { text: t('Zapisano.') }; },
+});
+if (response && !found.trial && !found.code) return response;
+const { trial, address, texts, code } = found;
+const expiry = lastExpiry();
+const bad = worries(expiry);
+const offer = offerNow();
+const keys = await count('SELECT COUNT(*) FROM {passkeys}');
+const size = (bytes: number): string => `${(bytes / 1073741824).toLocaleString(language(), { maximumFractionDigits: 1 })} GB`;
+const day = (value: string): string => formatDate(value, { dateStyle: 'long' });
+const node = process.versions.node;
+const old = Number(node.split('.')[0]) < 24;
+---
+<Layout title={t('Adres i serwer')} notice={notice}>
+  <section class="panel"><h2>{t('Co się kończy')}</h2>
+    {bad.map((item) => <p class={`notice ${item.urgent ? 'error' : 'warning'}`}>{item.text}</p>)}
+    <ul class="plain-list">
+      <li><span>{t('Miejsce na dysku')}</span><span class:list={['status', bad.some((item) => item.what === 'disk') ? 'bad' : 'ok']}>{expiry?.disk ? t('wolne {free} z {total}', { free: size(expiry.disk.free), total: size(expiry.disk.total) }) : t('jeszcze nie sprawdzone')}</span></li>
+      <li><span>{t('Certyfikat')}</span><span class:list={['status', bad.some((item) => item.what === 'certificate') ? 'bad' : expiry?.certificate ? 'ok' : '']}>{expiry?.certificate ? t('do {date}', { date: day(expiry.certificate.until) }) : siteAddress().startsWith('https:') ? t('jeszcze nie sprawdzone') : t('strona działa bez szyfrowania')}</span></li>
+      <li><span>{t('Domena')}</span><span class:list={['status', bad.some((item) => item.what === 'domain') ? 'bad' : expiry?.domain ? 'ok' : '']}>{expiry?.domain ? t('{name} do {date}', { name: expiry.domain.name, date: day(expiry.domain.until) }) : option('watch_domain') ? t('rejestr nie podał daty') : t('nie sprawdzamy')}</span></li>
+      <li><span>Node.js{old && <><br /><small>{t('Potrzebna jest wersja 24 lub nowsza.')}</small></>}</span><span class:list={['status', old ? 'bad' : 'ok']}>{node}</span></li>
+    </ul>
+    <form method="post"><FieldInput field={{ name: 'watch_domain', label: t('Sprawdzaj ważność domeny'), type: 'toggle', help: t('Raz dziennie pytamy publiczny rejestr domen (rdap.org) o nazwę tej domeny. Nic więcej nie wysyłamy.') }} name="watch_domain" value={option('watch_domain')} depth={0} />
+      <div class="form-foot"><button class="primary" name="_action" value="watch">{t('Zapisz')}</button><button name="_action" value="check" data-busy>{t('Sprawdź teraz')}</button></div></form>
+  </section>
+  <section class="panel" id="address"><h2>{t('Zmiana adresu strony')}</h2><p class="muted">{t('Nowa domena albo przejście na https. Zamienimy adres w treściach, menu i ustawieniach, a stary będzie przekierowywał na nowy, dopóki jego domena prowadzi na ten serwer.')}</p>
+    <ul class="plain-list"><li><span>{t('Obecny adres')}</span><span><code>{siteAddress()}</code></span></li></ul>
+    <form method="post" class="inline"><label for="address">{t('Nowy adres')}</label><input id="address-new" name="address" value={address ?? values?.address ?? ''} placeholder={siteAddress().startsWith('http:') ? siteAddress().replace('http:', 'https:') : 'https://example.com'} aria-label={t('Nowy adres')} required /><button name="_action" value="try" data-busy>{t('Sprawdź adres')}</button></form>
+    {trial && <><ul class="plain-list">
+      <li><span class:list={['status', trial.name ? 'ok' : 'bad']}>{trial.name ? t('Domena prowadzi na jakiś serwer.') : t('Domena nie prowadzi jeszcze nigdzie. Ustaw jej rekord DNS u rejestratora.')}</span></li>
+      {trial.name && <li><span class:list={['status', trial.answers ? 'ok' : 'bad']}>{trial.answers ? t('Serwer odpowiada, a certyfikat jest dobry.') : t('Serwer nie odpowiada albo nie ma dobrego certyfikatu: {reason}.', { reason: trial.problem })}</span></li>}
+      {trial.answers && <li><span class:list={['status', trial.same ? 'ok' : 'bad']}>{trial.same ? t('Pod tym adresem jest ta strona.') : t('Pod tym adresem jest coś innego niż ta strona. Dodaj domenę w panelu hostingu.')}</span></li>}
+      <li><span>{t('Teksty z obecnym adresem')}</span><span class="num">{texts}</span></li>
+    </ul>
+    {keys > 0 && new URL(address!).hostname !== new URL(siteAddress()).hostname && <p class="notice warning">{t('Klucze dostępu działają tylko w jednej domenie. Po zmianie zalogujecie się hasłem i dodacie je na nowo: {count}.', { count: keys })}</p>}
+    <form method="post" class="form-foot"><input type="hidden" name="address" value={address} /><button class:list={[trial.same ? 'primary' : 'danger']} name="_action" value="move" data-confirm-text={trial.same ? t('Zmienić adres strony na {address}?', { address: address! }) : t('Ten adres nie prowadzi jeszcze do tej strony. Po zmianie możesz stracić dostęp do panelu. Zmienić mimo to?')}>{t('Zmień adres')}</button></form></>}
+  </section>
+  {all && <section class="panel" id="move"><h2>{t('Przenosiny na inny serwer')}</h2><p class="muted">{t('Zainstaluj Pressę na nowym serwerze i w instalatorze wklej kod. Nowy serwer pobierze stąd wszystko: treści, pliki, konta i hasła do usług. Ta strona działa dalej bez zmian.')}</p>
+    {code ? <><p class="notice warning">{t('Kto ma ten kod, może pobrać całą stronę razem z danymi ludzi. Działa dobę. Nie pokażemy go drugi raz.')}</p><p><code class="file-name">{code}</code></p></> : offer && <p>{t('Kod działa do {date}.', { date: formatDate(offer.until, { dateStyle: 'medium', timeStyle: 'short' }) })}</p>}
+    <form method="post" class="form-foot"><button name="_action" value="offer">{offer ? t('Utwórz nowy kod') : t('Utwórz kod')}</button>{offer && <button class="plain danger" name="_action" value="offer-off">{t('Odwołaj kod')}</button>}</form>
+  </section>}
+</Layout>

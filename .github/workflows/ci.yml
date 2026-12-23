@@ -99,3 +99,21 @@ jobs:
       - name: Stop a change that makes pages slower
         working-directory: now
         run: node --no-warnings scripts/bench.ts --posts 5000 --against ../before --limit 25
+  platforms:
+    # The package promises to run on servers with ARM processors and on Windows Server as well.
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.system }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Fit in the memory of a small server
+        run: node --no-warnings scripts/memory.ts --limit ${{ matrix.system == 'windows-latest' && 320 || 256 }}

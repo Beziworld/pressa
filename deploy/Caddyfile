@@ -1,0 +1,16 @@
+# Caddy in front of Pressa. It gets and renews the certificate by itself.
+example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:4321 {
+		header_up X-Forwarded-For {remote_host}
+		lb_try_duration 10s
+	}
+	handle_errors 502 503 504 {
+		root * /srv/pressa/deploy
+		rewrite * /starting.html
+		file_server
+	}
+}
+www.example.com {
+	redir https://example.com{uri} permanent
+}

@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { createPrivateKey, sign } from 'node:crypto';
+import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
 import { tarFile } from '../src/core/archive.ts';
+import { PUBLIC_KEY } from '../src/core/release-key.ts';
 import { FILE_LIST, listFiles } from '../src/core/integrity.ts';
 
 /**
@@ -88,16 +89,38 @@ for (const file of files(stage)) if (file.includes('/node_modules/') && NEEDLESS
 const list = files(stage).map((file) => ({ name: file.slice(stage.length + 1), data: readFileSync(file) }));
 const key = process.env.RELEASE_KEY || (process.env.RELEASE_KEY_FILE ? readFileSync(process.env.RELEASE_KEY_FILE, 'utf8') : '');
 const signed = (data: Buffer): string => sign(null, data, createPrivateKey(key)).toString('base64');
-// A running site compares its files with this list.
-const known = Buffer.from(listFiles(version, list));
-list.push({ name: `pressa-app/${FILE_LIST}`, data: known });
-if (key) list.push({ name: `pressa-app/${FILE_LIST}.sig`, data: Buffer.from(signed(known)) });
-const archive = gzipSync(tarFile(list), { level: 9 });
+/** Writes one package: the files, a list of them for the running site, and the signatures. */
+function pack(base: string, content: { name: string; data: Buffer }[], zip = true): void {
+  // A running site compares its files with this list.
+  const known = Buffer.from(listFiles(version, content));
+  const whole = [...content, { name: `pressa-app/${FILE_LIST}`, data: known }, ...(key ? [{ name: `pressa-app/${FILE_LIST}.sig`, data: Buffer.from(signed(known)) }] : [])];
+  const archive = gzipSync(tarFile(whole), { level: 9 });
+  writeFileSync(`${base}.tar.gz`, archive);
+  if (zip) writeFileSync(`${base}.zip`, zipFile(whole));
+  if (key) writeFileSync(`${base}.tar.gz.sig`, signed(archive));
+}
 const base = `release/pressa-${version}`;
-writeFileSync(`${base}.tar.gz`, archive);
-writeFileSync(`${base}.zip`, zipFile(list));
+pack(base, list);
 
-if (key) writeFileSync(`${base}.tar.gz.sig`, signed(archive));
+/** For a server without the internet: the same package with Node.js inside, for example `npm run package -- --offline linux-x64`. */
+const offline = process.argv.flatMap((word, at) => (word === '--offline' ? [process.argv[at + 1]] : []));
+for (const platform of offline) {
+  const { url, files: builds } = JSON.parse(readFileSync(`${stage}/pressa-app/node.json`, 'utf8')) as { url: string; files: Record<string, [string, string]> };
+  if (!builds[platform]) throw new Error(`Offline packages can be made for ${Object.keys(builds).join(', ')}`);
+  const [name, digest] = builds[platform];
+  const bytes = Buffer.from(await (await fetch(url + name)).arrayBuffer());
+  if (createHash('sha256').update(bytes).digest('hex') !== digest) throw new Error(`The digest of ${name} does not match`);
+  writeFileSync(`release/${name}`, bytes);
+  const inner = `${name.replace(/\.(tar\.gz|zip)$/, '')}/${platform.startsWith('win') ? 'node.exe' : 'bin/node'}`;
+  if (name.endsWith('.zip') && process.platform !== 'win32') execFileSync('unzip', ['-q', name, inner], { cwd: 'release' });
+  // The one that comes with Windows reads both kinds of archives.
+  else execFileSync(process.platform === 'win32' ? `${process.env.SystemRoot}\\System32\\tar.exe` : 'tar', ['-xf', name, inner], { cwd: 'release' });
+  pack(`${base}-with-node-${platform}`, [...list, { name: `pressa-app/node/${platform.startsWith('win') ? 'node.exe' : 'bin/node'}`, data: readFileSync(`release/${inner}`) }]);
+  rmSync(`release/${name}`); rmSync(`release/${inner.split('/')[0]}`, { recursive: true });
+}
+// One file that checks a hosting and installs the package from it.
+writeFileSync('release/pressa-setup.php', readFileSync('hosting/pressa-setup.php', 'utf8').replace('@@KEY@@', process.env.RELEASE_PUBLIC || PUBLIC_KEY));
+
 // Everything the package is made of, in the CycloneDX format that scanners of known flaws read.
 const parts = JSON.parse(npm(['sbom', '--sbom-format', 'cyclonedx', '--sbom-type', 'application', '--omit', 'dev', '--package-lock-only']));
 // npm names the project after its folder.

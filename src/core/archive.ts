@@ -16,7 +16,7 @@ import { isSealed, once, Reader, unsealStream } from './vault.ts';
 
 const FORMAT = 1;
 /** Sessions and unfinished sign-ins never leave the site, and the index of the search is made anew. */
-const PRIVATE = ['sessions', 'sso_marks', 'password_resets', 'login_challenges', 'presence', 'live_people', 'share_links', 'search_words', 'search_state', 'api_events', 'field_facts', 'fact_state', 'push_devices'];
+const PRIVATE = ['sessions', 'sso_marks', 'faults', 'password_resets', 'login_challenges', 'presence', 'live_people', 'share_links', 'search_words', 'search_state', 'api_events', 'field_facts', 'fact_state', 'push_devices'];
 export const NAME = /^pressa-[\w-]+\.tar\.gz$/;
 
 function header(name: string, size: number): Buffer {

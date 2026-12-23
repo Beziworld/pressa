@@ -1,4 +1,6 @@
 ---
+import { freshFaults } from '@/core/faults';
+import { worries } from '@/core/expiry';
 import { arranged, resetArrangement, saveArrangement } from '@/core/dashboard';
 import { dashboardTiles } from '@/core/plugins';
 import { clearSamples, untouched } from '@/core/samples';
@@ -82,6 +84,7 @@ function lastCopy(): { value: string; state: string } {
   } catch (error) { console.error('[admin]', error); return { value: t('Nie udało się odczytać'), state: 'pending' }; }
 }
 const update = admin && availableUpdate();
+const faults = admin ? await freshFaults(option('faults_seen', '')) : 0;
 /** What keeps the site going, each with the screen where it can be changed. */
 const health = admin ? [
   ...(can(user, isActive('backup') ? 'manage_backups' : 'manage_plugins') ? [{ label: t('Kopia zapasowa'), url: isActive('backup') ? '/admin/x/backup/list' : '/admin/plugins', ...lastCopy() }] : []),
@@ -90,6 +93,7 @@ const health = admin ? [
   { label: t('Dla odwiedzających'), url: '/admin/settings/maintenance', value: option('maintenance') ? t('Zamknięta') : t('Otwarta'), state: option('maintenance') ? 'pending' : 'ok' },
   { label: t('Motyw'), url: can(user, 'manage_themes') ? '/admin/themes' : '', value: activeTheme().name, state: '' }, { label: t('Włączone wtyczki'), url: can(user, 'manage_plugins') ? '/admin/plugins' : '', value: String(plugins().filter((plugin) => isActive(plugin.slug)).length), state: '' },
   ...(weights().length ? [{ label: t('Waga stron'), url: '/admin/speed', value: weights().some(isHeavy) ? t('Za ciężkie: {count}', { count: weights().filter(isHeavy).length }) : t('W normie'), state: weights().some(isHeavy) ? 'pending' : 'ok' }] : []),
+  { label: t('Dziennik błędów'), url: '/admin/faults', value: faults ? t('Nowe: {count}', { count: faults }) : t('Bez nowych'), state: faults ? 'pending' : 'ok' }, ...(worries().length ? [{ label: t('Coś się kończy'), url: '/admin/server', value: worries().map((item) => ({ disk: t('miejsce'), certificate: t('certyfikat'), domain: t('domena') })[item.what]).join(', '), state: 'bad' }] : []),
   { label: t('Baza danych'), url: '/admin/tools', value: { sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' }[dbConfig()?.driver ?? 'sqlite'], state: '' },
 ] : [];
 /** How long ago, in the largest unit that makes sense; the exact time is in the title of the element. */

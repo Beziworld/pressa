@@ -1,0 +1,22 @@
+# Pressa with Docker Compose. Coolify, Portainer and similar panels read this file as well.
+#
+#   SITE_URL=https://example.com docker compose -f deploy/compose.yml up -d
+services:
+  pressa:
+    build: ..
+    restart: unless-stopped
+    environment:
+      SITE_URL: ${SITE_URL:?Set the address of the site}
+      # Set only when the proxy in front replaces the X-Forwarded-For header, as Coolify and Caddy do.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      PRESSA_DRAIN: 10
+    ports: ['127.0.0.1:${PORT:-4321}:4321']
+    volumes: ['data:/data']
+    stop_grace_period: 30s
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:4321/pressa/health').then((answer) => process.exit(answer.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+volumes:
+  data:

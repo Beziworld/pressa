@@ -1,3 +1,4 @@
+import { PUBLIC_KEY } from './release-key.ts';
 import { createPublicKey, verify } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -17,7 +18,7 @@ import { t } from './i18n.ts';
 export const REPOSITORY = 'Beziworld/pressa';
 export const VERSION: string = packed.version;
 /** Releases are signed; a package signed with another key is never installed. */
-const KEY = createPublicKey({ key: Buffer.from('MCowBQYDK2VwAyEAevNHy97ie3IiTj+mUY7FouXJMENI4FppgXSLPtVM7MM=', 'base64'), format: 'der', type: 'spki' });
+const KEY = createPublicKey({ key: Buffer.from(PUBLIC_KEY, 'base64'), format: 'der', type: 'spki' });
 const LIMIT = 200 * 1048576;
 
 export interface Release { version: string; notes: string; url: string; published: string; archive: string; signature: string }
