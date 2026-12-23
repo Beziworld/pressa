@@ -1,10 +1,12 @@
+import { subscribe, subscriptions, unsubscribe } from '@/core/happenings';
+import { can } from '@/core/users';
 import type { APIContext, APIRoute } from 'astro';
 import { mainLanguage, withLanguage } from '@/core/i18n';
 import { openapi } from '@/core/api-description';
 import { EVENTS, eventsAfter, eventStream, isFull, lastEvent } from '@/core/events';
 import { previewEntry, previewStream } from '@/core/headless';
 import { option } from '@/core/options';
-import { about, authenticate, createEntry, deleteEntry, entryJson, explain, findEntry, listAuthors, listEntries, listTerms, mediaFolders, Refusal, searchMedia, updateEntry, uploadMedia } from '@/core/service';
+import { about, authenticate, createEntry, deleteEntry, entryJson, explain, findEntry, listAuthors, listEntries, listTerms, mediaFolders, Refusal, searchMedia, updateEntry, uploadMedia, writer } from '@/core/service';
 
 const HEADERS = { 'Access-Control-Allow-Origin': '*' };
 const send = (data: unknown, status = 200): Response => Response.json(data, { status, headers: HEADERS });
@@ -72,6 +74,14 @@ async function respond({ params, url, request, locals }: APIContext): Promise<Re
     const file = form?.get('file');
     if (!form || !(file instanceof File)) throw new Refusal(400, 'Wyślij plik w polu „file” formularza.');
     return send(await uploadMedia(access, file.name, Buffer.from(await file.arrayBuffer()), { alt: String(form.get('alt') ?? ''), title: String(form.get('title') ?? ''), folder: Math.floor(Number(form.get('folder'))) || undefined }), 201);
+  }
+  if (resource === 'hooks') {
+    const user = method === 'GET' ? access.user : writer(access);
+    // What comes this way holds data of people who wrote to the site or bought something.
+    if (!can(user, 'manage_options')) throw new Refusal(user ? 403 : 401, 'Nie masz uprawnień do tej operacji.');
+    if (method === 'GET' && !name) return send({ items: subscriptions().map(({ id, url: address, event, created_at }) => ({ id, url: address, event, created_at })) });
+    if (method === 'POST' && !name) { const { url: address = '', event = '' } = await body(request); return send(await subscribe(String(address), String(event), user!.id), 201); }
+    if (method === 'DELETE' && name) { if (!(await unsubscribe(name))) throw new Refusal(404, 'Nie znaleziono zasobu.'); return new Response(null, { status: 204, headers: HEADERS }); }
   }
   if (method === 'GET' && resource === 'folders') return send({ items: await mediaFolders(access) });
   if (method === 'GET' && resource === 'terms') return send({ items: await listTerms(name) });

@@ -1,0 +1,10 @@
+{
+  "name": "pressa-zapier",
+  "version": "1.0.0",
+  "description": "Pressa in Zapier: entries, comments, forms and orders.",
+  "license": "MIT",
+  "private": true,
+  "main": "index.js",
+  "scripts": { "test": "node --test", "push": "zapier push" },
+  "dependencies": { "zapier-platform-core": "19.4.0" }
+}

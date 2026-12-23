@@ -3,6 +3,7 @@ import { watchImports } from './csv-import.ts';
 import { watchSources } from './sources.ts';
 import { watchFacts } from './facts.ts';
 import { watchEvents } from './events.ts';
+import { watchHappenings } from './happenings.ts';
 import { watchApprovals } from './approvals.ts';
 import { watchParts } from './parts.ts';
 import { watchPublications } from './confirm.ts';
@@ -50,6 +51,7 @@ export async function prepare(): Promise<void> {
   watchSearch();
   watchPublications();
   watchEvents();
+  watchHappenings();
   watchFacts();
   watchImports();
   watchSources();

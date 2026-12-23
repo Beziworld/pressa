@@ -126,6 +126,28 @@ What has changed. With `Accept: text/event-stream` the connection stays open and
 | `after` | `integer` | Number of the last event you have. |
 | `names` | `string` | Names of events, separated by commas. |
 
+### `GET /hooks`
+
+Addresses that hear about what happens. Needs an account that may change settings.
+
+- Key: needed.
+- Answer: [HookList](#hooklist).
+
+### `POST /hooks`
+
+Sends every event of a kind to an address, signed with the returned secret in `X-Pressa-Signature`. An answer `410` ends the subscription.
+
+- Key: needed, with the right to write.
+- Answer: [HookSecret](#hooksecret), status 201.
+- Body: [HookInput](#hookinput) as JSON.
+
+### `DELETE /hooks/{id}`
+
+Ends a subscription.
+
+- Key: needed, with the right to write.
+- Answer: empty, status 204.
+
 ### `GET /preview`
 
 An entry with the unsaved work of the person who has opened the preview. `/preview/events` sends it again after each change, as the event `preview`.
@@ -348,6 +370,43 @@ Something that has changed.
 | `name` | `string` | `content.published`, `content.updated`, `content.removed`, `menu.updated`, `settings.updated` or `media.replaced`. |
 | `data` | `map` | What it was: for content the number, type, title, slug, language, url and version. |
 | `at` | `date` | When. |
+
+### Hook
+
+An address that hears about events.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `id` | `string` | Identifier. |
+| `url` | `string` | Address. |
+| `event` | `string` | `post.published`, `post.updated`, `post.removed`, `comment.created`, `form.sent`, `order.created`, `order.status` or `booking.made`. |
+| `created_at` | `date` | When it was added. |
+
+### HookList
+
+All subscriptions.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `items` | `Hook[]` | Subscriptions. |
+
+### HookInput
+
+A new subscription.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `url` | `string` | Address that begins with https://. |
+| `event` | `string` | Name of the event. |
+
+### HookSecret
+
+A subscription that has just been made.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `id` | `string` | Identifier. |
+| `secret` | `string` | Key of the signatures, shown once. |
 
 ### EventList
 

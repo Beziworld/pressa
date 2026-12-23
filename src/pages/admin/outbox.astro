@@ -1,0 +1,32 @@
+---
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { EVENTS, subscriptions, unsubscribe } from '@/core/happenings';
+import { t } from '@/core/i18n';
+import { dropSending, listOutbox, repeatSending, type Sending } from '@/core/outbox';
+import { findPlugin } from '@/core/plugins';
+import { formatDate } from '@/core/posts';
+import { can } from '@/core/users';
+
+if (!can(Astro.locals.user, 'manage_options')) return denied();
+const { response, notice } = await handle(Astro, {
+  again: async (input) => { await repeatSending(Number(input.id) || undefined); return { text: t('Próbujemy jeszcze raz.') }; },
+  drop: async (input) => { await dropSending(Number(input.id)); return { text: t('Wiadomość usunięta.') }; },
+  unhook: async (input) => { await unsubscribe(String(input.id)); return { text: t('Powiadomienie wyłączone.') }; },
+});
+if (response) return response;
+const list = await listOutbox();
+const hooks = subscriptions();
+const failed = list.some((item) => item.status === 'failed');
+const moment = (value: string): string => formatDate(value, { dateStyle: 'medium', timeStyle: 'short' });
+const state = (item: Sending) => (item.status === 'failed' ? ['bad', t('Poddaliśmy się')] : item.attempts ? ['pending', t('Następna próba: {date}', { date: moment(item.next_at) })] : ['', t('W drodze')]);
+---
+<Layout title={t('Wysyłka')} notice={notice} intro={t('Wiadomości do innych systemów: komunikatorów, CRM i webhooków. Każda czeka tu, aż druga strona ją przyjmie. Próbujemy przez trzy dni.')}>
+  {failed && <form slot="actions" method="post"><button name="_action" value="again">{t('Ponów wszystkie nieudane')}</button></form>}
+  {list.length > 0 ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Co')}</th><th>{t('Dokąd')}</th><th>{t('Stan')}</th><th>{t('Od kiedy')}</th><th></th></tr></thead><tbody>
+    {list.map((item) => { const [look, label] = state(item); return <tr><td>{item.label}</td><td>{item.owner === 'core' ? t('Aplikacja przez API') : t(findPlugin(item.owner)?.name ?? item.owner)}</td><td><span class={`status ${look}`}>{label}</span>{item.note && <><br /><small>{item.note}</small></>}</td><td class="num">{moment(item.created_at)}</td>
+      <td><form method="post" class="inline"><input type="hidden" name="id" value={item.id} /><button name="_action" value="again" aria-label={`${t('Ponów')}: ${item.label}`}>{t('Ponów')}</button><button class="plain danger" name="_action" value="drop" aria-label={`${t('Usuń')}: ${item.label}`}>{t('Usuń')}</button></form></td></tr>; })}
+  </tbody></table></div> : <Empty icon="webhook" text={t('Wszystko dotarło.')} />}
+  {hooks.length > 0 && <section class="panel"><h2>{t('Aplikacje, które słuchają przez API')}</h2><ul class="plain-list">{hooks.map((hook) => <li><span>{t(EVENTS[hook.event])}<br /><small>{hook.url}</small></span><form method="post"><input type="hidden" name="id" value={hook.id} /><button name="_action" value="unhook">{t('Wyłącz')}</button></form></li>)}</ul></section>}
+</Layout>

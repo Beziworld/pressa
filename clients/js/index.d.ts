@@ -243,6 +243,36 @@ export interface SiteEvent {
   /** When. */
   at: string;
 }
+/** An address that hears about events. */
+export interface Hook {
+  /** Identifier. */
+  id: string;
+  /** Address. */
+  url: string;
+  /** `post.published`, `post.updated`, `post.removed`, `comment.created`, `form.sent`, `order.created`, `order.status` or `booking.made`. */
+  event: string;
+  /** When it was added. */
+  created_at: string;
+}
+/** All subscriptions. */
+export interface HookList {
+  /** Subscriptions. */
+  items: Hook[];
+}
+/** A new subscription. */
+export interface HookInput {
+  /** Address that begins with https://. */
+  url: string;
+  /** Name of the event. */
+  event: string;
+}
+/** A subscription that has just been made. */
+export interface HookSecret {
+  /** Identifier. */
+  id: string;
+  /** Key of the signatures, shown once. */
+  secret: string;
+}
 /** Events after the given one. */
 export interface EventList {
   /** Events, oldest first. */
@@ -284,6 +314,12 @@ export interface ClientOptions { /** Address of the site. */ url: string; /** Ke
 export interface Client {
   /** Types, taxonomies and languages of the site. */
   site(): Promise<Site>;
+  /** Addresses that hear about what happens. Needs an account that may change settings. */
+  hooks(): Promise<HookList>;
+  /** Sends every event of a kind to an address, signed with the returned secret in `X-Pressa-Signature`. An answer `410` ends the subscription. */
+  subscribe(): Promise<HookSecret>;
+  /** Ends a subscription. */
+  unsubscribe(): Promise<>;
   list(type: string, query?: ListQuery): Promise<EntryList>;
   /** Every entry of a list, read page by page. */
   all(type: string, query?: ListQuery): AsyncGenerator<Entry, void, void>;

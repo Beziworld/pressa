@@ -38,6 +38,10 @@ export const SHAPES: Record<string, { about: string; properties: Record<string, 
   AuthorList: { about: 'Authors.', properties: { items: p('Author[]', 'Authors.') } },
   FolderList: { about: 'Folders of the library.', properties: { items: p('Folder[]', 'Folders.') } },
   Event: { about: 'Something that has changed.', properties: { id: p('integer', 'Number, always growing.'), name: p('string', '`content.published`, `content.updated`, `content.removed`, `menu.updated`, `settings.updated` or `media.replaced`.'), data: p('map', 'What it was: for content the number, type, title, slug, language, url and version.'), at: p('date', 'When.') } },
+  Hook: { about: 'An address that hears about events.', properties: { id: p('string', 'Identifier.'), url: p('string', 'Address.'), event: p('string', '`post.published`, `post.updated`, `post.removed`, `comment.created`, `form.sent`, `order.created`, `order.status` or `booking.made`.'), created_at: p('date', 'When it was added.') } },
+  HookList: { about: 'All subscriptions.', properties: { items: p('Hook[]', 'Subscriptions.') } },
+  HookInput: { about: 'A new subscription.', properties: { url: p('string', 'Address that begins with https://.'), event: p('string', 'Name of the event.') } },
+  HookSecret: { about: 'A subscription that has just been made.', properties: { id: p('string', 'Identifier.'), secret: p('string', 'Key of the signatures, shown once.') } },
   EventList: { about: 'Events after the given one.', properties: { items: p('Event[]', 'Events, oldest first.'), last: p('integer', 'Number to ask after next time.') } },
 };
 const paging = { page: p('integer', 'Page, from 1.'), per_page: p('integer', 'Items on a page, up to 100.') };
@@ -54,6 +58,9 @@ export const ROUTES: Route[] = [
   { method: 'POST', path: '/media', name: 'upload', about: 'Adds a file.', key: 'write', form: { file: p('file', 'The file.'), title: p('string', 'Title.', true), alt: p('string', 'Text that stands for a picture.', true), folder: p('integer', 'Number of a folder.', true) }, answer: 'Media', status: 201 },
   { method: 'GET', path: '/folders', name: 'folders', about: 'Folders of the library.', key: 'read', answer: 'FolderList' },
   { method: 'GET', path: '/events', name: 'events', about: 'What has changed. With `Accept: text/event-stream` the connection stays open and events come as they happen; the header `Last-Event-ID` brings those missed, up to a week back. Otherwise a list.', key: 'none', query: { after: p('integer', 'Number of the last event you have.'), names: p('string', 'Names of events, separated by commas.') }, answer: 'EventList' },
+  { method: 'GET', path: '/hooks', name: 'hooks', about: 'Addresses that hear about what happens. Needs an account that may change settings.', key: 'read', answer: 'HookList' },
+  { method: 'POST', path: '/hooks', name: 'subscribe', about: 'Sends every event of a kind to an address, signed with the returned secret in `X-Pressa-Signature`. An answer `410` ends the subscription.', key: 'write', body: 'HookInput', answer: 'HookSecret', status: 201 },
+  { method: 'DELETE', path: '/hooks/{id}', name: 'unsubscribe', about: 'Ends a subscription.', key: 'write', answer: '', status: 204 },
   { method: 'GET', path: '/preview', name: 'preview', about: 'An entry with the unsaved work of the person who has opened the preview. `/preview/events` sends it again after each change, as the event `preview`.', key: 'preview', query: { token: p('string', 'The pass from the address opened by the editor.') }, answer: 'Entry' },
 ];
 
