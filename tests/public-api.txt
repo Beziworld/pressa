@@ -30,6 +30,7 @@ export interface PluginApi {
     addBlock: (block: Omit<Block, 'owner'>) => void;
     addScreen: (screen: Screen) => void;
     addTile: (tile: Tile) => void;
+    addLivePart: (name: string, run: import('./live-parts.ts').LivePart) => void;
     addTool: (tool: Tool) => void;
     removeAction: <K extends keyof Actions & string>(name: K, run?: (...args: Actions[K]) => unknown) => void;
     removeFilter: <K extends keyof Filters & string>(name: K, run?: (...args: Filters[K]) => unknown) => void;
@@ -118,7 +119,8 @@ export interface Actions {
     'post.saved': [
         post: Post,
         previous: Post | null,
-        address?: string
+        address?: string,
+        changed?: string[]
     ];
     'post.published': [
         post: Post

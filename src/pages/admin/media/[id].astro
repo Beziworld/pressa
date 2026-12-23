@@ -7,6 +7,7 @@ import { usesOf } from '@/core/media-uses';
 import { isReady } from '@/core/ai';
 import { icon } from '@/icons';
 import { cropImage, deleteMedia, findMedia, timedUrl, freshAddresses, mediaUrl, replaceFile, restoreMedia, trashMedia, updateMedia } from '@/core/media';
+import { bringOriginal, hasOriginal } from '@/core/pictures';
 import { formatDate } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { can } from '@/core/users';
@@ -45,6 +46,7 @@ const { response, notice } = await handle(Astro, {
     await replaceFile(media, file.name, Buffer.from(await file.arrayBuffer()));
     return { text: t('Plik podmieniony. Nowy widać już wszędzie, gdzie był stary.') };
   },
+  original: async () => { if (!allowed) requireCap(user, 'edit_media'); await bringOriginal(media); return { text: t('Oryginał wrócił.') }; },
   trash: async () => { if (!allowed) requireCap(user, 'edit_media'); await trashMedia(media.id); return { to: '/admin/media', text: t('Plik przeniesiony do kosza.') }; },
   restore: async () => { if (!allowed) requireCap(user, 'edit_media'); await restoreMedia(media.id); return { text: t('Plik przywrócony.') }; },
   delete: async () => {
@@ -77,6 +79,7 @@ const shown = (size?: string): string => freshAddresses(mediaUrl(media, size)).r
       <div class="crop-sides">{[['left', t('Od lewej'), 0], ['top', t('Od góry'), 0], ['width', t('Szerokość'), 100], ['height', t('Wysokość'), 100]].map(([name, label, value]) => <label>{label}<input type="range" name={name as string} min="0" max="100" step="0.5" value={value} /></label>)}</div>
       <div><label class="toggle"><input type="checkbox" name="fresh" value="1" checked />{t('Zapisz jako nowy plik')}</label></div><small>{t('Bez tego przycięty obraz zastąpi obecny we wszystkich miejscach, a całości nie da się odzyskać.')}</small>
       <div class="form-foot"><button name="_action" value="crop" data-busy>{t('Przytnij')}</button></div></form>}
+    {allowed && hasOriginal(media) && <form class="panel" method="post"><h2>{t('Oryginał')}</h2><p class="muted">{t('To zdjęcie jest odchudzone. Oryginał waży {value} KB i czeka na serwerze.', { value: Math.round(Number(media.original_bytes) / 1024) })}</p><div class="form-foot"><button name="_action" value="original">{t('Przywróć oryginał')}</button></div></form>}
     {allowed && media.access && <form class="panel" method="post"><h2>{t('Link z datą ważności')}</h2><p class="muted">{t('Otworzy plik bez logowania. Kto go ma, może go przekazać dalej.')}</p>
       <div class="inline"><label for="days">{t('Ważny przez (dni)')}</label><input id="days" type="number" name="days" min="1" max="365" value="7" /><button name="_action" value="link">{t('Utwórz link')}</button></div>{timed && <input value={timed} readonly aria-label={t('Link z datą ważności')} class="timed" />}</form>}
     <section class="panel"><h2>{t('Gdzie użyto')}</h2>

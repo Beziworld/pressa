@@ -204,7 +204,10 @@ describe('kept pages', () => {
     expect(cachedPage(`${key}data`)).toBeNull();
     await setOption('schedule_off', []);
     expect(cachedPage(key)).not.toBeNull();
+    // What visitors cannot see changes nothing for them.
     await savePost({ title: 'New' }, post.id, boss.id);
+    expect(cachedPage(key)).not.toBeNull();
+    await savePost({ status: 'publish' }, post.id, boss.id);
     expect(cachedPage(key)).toBeNull();
     for (const [response, personal] of [[page(), true], [page({ 'Set-Cookie': 'a=1' }), false], [page({}, 404), false], [page({ 'Cache-Control': 'no-store' }), false]] as const) { await keepPage(key, response, personal); expect(cachedPage(key)).toBeNull(); }
     await keepPage(key, page(), false);

@@ -29,10 +29,24 @@ const COVERS: string[] = [
   rect(0, 0, 1600, 1000, 'paper') + rect(150, 640, 230, 360, 'blue') + rect(430, 460, 230, 540, 'red') + rect(710, 290, 230, 710, 'yellow') + rect(990, 110, 230, 890, 'blue') + circle(1240, 330, 260, 'red') + halftone(80, 60, 520, 340, 'dark'),
   rect(0, 0, 1600, 1000, 'mint') + circle(420, 420, 300, 'yellow') + circle(780, 580, 300, 'blue') + circle(1140, 420, 300, 'red') + stripes(0, 830, 1600, 170, 'dark', 5),
 ];
+/** Pictures drawn already; mixing the inks takes about a second each, and a new site uses the same ones twice. */
+const drawn = new Map<number, Promise<Buffer>>();
+function draw(index: number): Promise<Buffer> {
+  const number = index % COVERS.length;
+  let image = drawn.get(number);
+  if (!image) {
+    const art = COVERS[number].replace(/<(circle|rect|path) /g, '<$1 style="mix-blend-mode:multiply" ').replace('<rect style="mix-blend-mode:multiply" ', '<rect ');
+    image = sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">${art}</svg>`)).webp({ quality: 90 }).toBuffer();
+    drawn.set(number, image);
+    image.catch(() => drawn.delete(number));
+  }
+  return image;
+}
+/** Starts drawing several pictures at once, so that adding them one after another does not wait for each. */
+export const drawCovers = (indexes: number[]): void => { for (const index of indexes) void draw(index).catch(() => undefined); };
 /** Artwork by its number, as a file of the library. */
 export async function cover(index: number, author: number): Promise<number> {
-  const art = COVERS[index % COVERS.length].replace(/<(circle|rect|path) /g, '<$1 style="mix-blend-mode:multiply" ').replace('<rect style="mix-blend-mode:multiply" ', '<rect ');
-  const image = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">${art}</svg>`)).webp({ quality: 90 }).toBuffer();
+  const image = await draw(index);
   return (await storeFile(`okladka-${index + 1}.webp`, image, author, { alt: 'Abstrakcyjna kompozycja z nakładających się kolorowych kształtów', title: `Okładka ${index + 1}` })).id;
 }
 
@@ -71,6 +85,7 @@ const ENTRIES: Sample[] = [
 /** Fills a new site with posts, pages, menus and widgets that also explain the system. */
 export async function addSamples(author: number): Promise<void> {
   const [post, media] = [await highest('posts'), await highest('media')];
+  drawCovers(COVERS.map((_, index) => index));
   await makeSamples(author);
   // Written down, so that they can be cleared away with one button when the site has its own content.
   await setOption('samples', { posts: await newer('posts', post), media: await newer('media', media), terms: (await all("SELECT id FROM {terms} WHERE taxonomy = 'category' OR taxonomy = 'tag'")).map((row) => row.id) });

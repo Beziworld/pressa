@@ -20,6 +20,7 @@ import { activeTheme, themeOptions } from '@/core/themes';
 import { contentType } from '@/core/types';
 import { waitingFor } from '@/core/notes';
 import { can } from '@/core/users';
+import { isHeavy, weights } from '@/core/weight';
 import { gradeOf, speedReport, type Metric } from '@/core/vitals';
 import { icon } from '@/icons';
 
@@ -88,6 +89,7 @@ const health = admin ? [
   { label: t('Wyszukiwarki'), url: '/admin/settings/reading', value: isTest() || option('discourage_search') ? t('Ukryta') : t('Widoczna'), state: isTest() || option('discourage_search') ? 'pending' : 'ok' },
   { label: t('Dla odwiedzających'), url: '/admin/settings/maintenance', value: option('maintenance') ? t('Zamknięta') : t('Otwarta'), state: option('maintenance') ? 'pending' : 'ok' },
   { label: t('Motyw'), url: can(user, 'manage_themes') ? '/admin/themes' : '', value: activeTheme().name, state: '' }, { label: t('Włączone wtyczki'), url: can(user, 'manage_plugins') ? '/admin/plugins' : '', value: String(plugins().filter((plugin) => isActive(plugin.slug)).length), state: '' },
+  ...(weights().length ? [{ label: t('Waga stron'), url: '/admin/speed', value: weights().some(isHeavy) ? t('Za ciężkie: {count}', { count: weights().filter(isHeavy).length }) : t('W normie'), state: weights().some(isHeavy) ? 'pending' : 'ok' }] : []),
   { label: t('Baza danych'), url: '/admin/tools', value: { sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' }[dbConfig()?.driver ?? 'sqlite'], state: '' },
 ] : [];
 /** How long ago, in the largest unit that makes sense; the exact time is in the title of the element. */

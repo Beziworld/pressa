@@ -166,6 +166,9 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
     const wrong = wrongFields(fields.filter((field) => given.has(field.name)), own_);
     if (wrong.length) throw new Error(wrong.join(' '));
   }
+  const changed = previous ? (Object.keys(values) as (keyof Post)[]).filter((name) => (values[name] ?? null) !== (previous[name] ?? null)) as string[] : ['*'];
+  for (const [name, value] of Object.entries(input.meta ?? {})) if (JSON.stringify(value ?? null) !== JSON.stringify(old[name] ?? null)) changed.push(`meta:${name}`);
+  if (previous && input.terms) for (const [name, list] of Object.entries(input.terms)) { const now_ = (await postTerms(previous.id, name)).map((term) => Number(term.id)).sort((a, b) => a - b).join(); if (now_ !== [...new Set(list.map(Number))].sort((a, b) => a - b).join()) changed.push(`terms:${name}`); }
   const saved = await transaction(async () => {
     // Holds the row until the end, so two saves can never both count as the next version.
     if (previous && !(await run('UPDATE {posts} SET version = version + 1 WHERE id = ? AND version = ?', previous.id, previous.version)).changes) throw new StaleVersion();
@@ -184,7 +187,7 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
   });
   // The entry is stored by now, so a trouble with the other side is noted and does not look like a failed save.
   if (input.meta) await mirrorLinks(saved.id, fields, old, own_).catch((error) => console.error('[relations]', error));
-  await doAction('post.saved', saved, previous, address);
+  await doAction('post.saved', saved, previous, address, changed);
   if (saved.status === 'publish' && previous?.status !== 'publish') await doAction('post.published', saved);
   return saved;
 }

@@ -56,7 +56,7 @@ export async function fullNavigation(user: User): Promise<NavGroup[]> {
     { name: 'system', label: t('System'), open: false, items: [
       ...show('manage_options', { label: t('Ustawienia'), url: '/admin/settings/general', icon: 'settings' }, { label: t('Poczta'), url: '/admin/mail', icon: 'mail' }, { label: t('Zadania'), url: '/admin/schedule', icon: 'clock' }, { label: t('Raport o stronie'), url: '/admin/report', icon: 'news' }), ...(can(user, '*') && isGuarded() ? [{ label: t('Skrypty na stronie'), url: '/admin/scripts', icon: 'code', badge: wantedScripts().length }] : []), ...own('system'), ...(can(user, '*') ? [{ label: t('Podłączenie do panelu'), url: '/admin/hub', icon: 'external' }] : []),
       ...(can(user, '*') ? [{ label: t('Przenoszenie'), url: '/admin/transfer', icon: 'transfer' }] : []),
-      ...show('manage_options', { label: t('Narzędzia'), url: '/admin/tools', icon: 'wrench' }, { label: t('Aktualizacje'), url: '/admin/updates', icon: 'update', badge: availableUpdate() ? 1 : 0 }),
+      ...show('manage_options', { label: t('Szybkość'), url: '/admin/speed', icon: 'gauge' }, { label: t('Narzędzia'), url: '/admin/tools', icon: 'wrench' }, { label: t('Aktualizacje'), url: '/admin/updates', icon: 'update', badge: availableUpdate() ? 1 : 0 }),
     ] },
   ];
   return (await applyFilters('admin.menu', groups, user)).filter((group) => group.items.length);

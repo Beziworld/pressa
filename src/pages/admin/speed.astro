@@ -1,0 +1,142 @@
+---
+import { language, t } from '@/core/i18n';
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import { jobList } from '@/admin/jobs';
+import { denied, handle } from '@/admin/page';
+import { clearEdge, EDGES, foreignLayers, hasEdge, type Layer } from '@/core/edge';
+import { option } from '@/core/options';
+import { clearPages, dropPage, keptWeight, listPages, warmPages } from '@/core/page-cache';
+import { bringOriginal, expectedSavings, forgetOriginals, originalsWeight, pictureWeight, type Savings } from '@/core/pictures';
+import { formatDate } from '@/core/posts';
+import { addJob, isBusy, listJobs } from '@/core/queue';
+import { nextQuiet, quietHour } from '@/core/quiet';
+import { askSelf } from '@/core/self';
+import { clearSlow, SLOW, slowQueries } from '@/core/slow';
+import { findMedia } from '@/core/media';
+import { gradeOf, speedReport } from '@/core/vitals';
+import { carbonOf, isHeavy, tips, weighOne, weighSite, weights, type Tip } from '@/core/weight';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, 'manage_options')) return denied();
+interface Around { home: Layer[]; packed: boolean; files: boolean | null }
+/** Filled by an action, so they live only as long as the answer to it. */
+const found: { savings?: Savings; layers?: Around } = {};
+const order = async (kind: string, label: string, night: boolean): Promise<void> => { if (await isBusy(kind)) throw new Error('Ta praca już trwa.'); await addJob(kind, label, {}, { user: user.id, ...(night ? { at: nextQuiet() } : {}) }); };
+const { response, notice } = await handle(Astro, {
+  weigh: async (input) => { const path = String(input.path ?? ''); if (path) { if (!path.startsWith('/') || path.startsWith('//')) throw new Error('Podaj adres strony tej witryny, na przykład /kontakt/.'); await weighOne(path); return { text: t('Strona zważona.') }; } return { text: t('Zważone strony: {count}.', { count: (await weighSite()).length }) }; },
+  clear: async () => { clearPages(); if (hasEdge()) await clearEdge(null); return { text: t('Kopie usunięte. Strony powstaną na nowo przy najbliższych wejściach.') }; },
+  drop: async (input) => { dropPage(String(input.key)); return { text: t('Kopia usunięta.') }; },
+  warm: async () => ({ text: t('Przygotowane strony: {count}.', { count: await warmPages() }) }),
+  layers: async () => {
+    const answer = await askSelf('/', { outside: true, headers: { 'Accept-Encoding': 'gzip, br' } }).catch(() => null);
+    if (!answer) throw new Error('Serwer nie może otworzyć publicznego adresu witryny. Sprawdź adres w ustawieniach.');
+    const file = /<(?:script|link)\b[^>]*\s(?:src|href)="([^"]*\/_astro\/[^"]+\.(?:js|css))"/.exec(answer.headers.get('content-encoding') ? (await askSelf('/').catch(() => answer)).body.toString() : answer.body.toString())?.[1];
+    const other = file ? await askSelf(file, { outside: true, headers: { 'Accept-Encoding': 'gzip, br' } }).catch(() => null) : null;
+    found.layers = { home: foreignLayers(answer.headers), packed: !!answer.headers.get('content-encoding'), files: other ? !!other.headers.get('content-encoding') : null };
+  },
+  savings: async () => { found.savings = await expectedSavings(); },
+  slim: async (input) => { await order('slim', 'Odchudzanie starych zdjęć', input.night === '1'); return { text: input.night === '1' ? t('Zaczniemy o {hour}:00.', { hour: quietHour() }) : t('Praca trwa w tle. Możesz zamknąć ten ekran.') }; },
+  prepare: async (input) => { await order('pictures', 'Przygotowanie wszystkich wersji obrazów', input.night === '1'); return { text: input.night === '1' ? t('Zaczniemy o {hour}:00.', { hour: quietHour() }) : t('Praca trwa w tle. Możesz zamknąć ten ekran.') }; },
+  bring: async (input) => { const media = await findMedia(Number(input.id)); if (media) await bringOriginal(media); return { text: t('Oryginał wrócił.') }; },
+  forget: async () => ({ text: t('Usunięte oryginały: {count}.', { count: await forgetOriginals() }) }),
+  slow: () => { clearSlow(); return { text: t('Lista wyczyszczona.') }; },
+});
+if (response && !found.layers && !found.savings) return response;
+const { savings, layers } = found;
+const TABS = { pages: t('Waga stron'), visitors: t('U odwiedzających'), copies: t('Gotowe strony'), pictures: t('Obrazy'), queries: t('Zapytania do bazy') };
+const wanted = Astro.url.searchParams.get('tab') ?? '';
+const tab = (layers ? 'copies' : savings ? 'pictures' : Object.hasOwn(TABS, wanted) ? wanted : 'pages') as keyof typeof TABS;
+const size = (bytes: number): string => (bytes >= 1048576 ? `${(bytes / 1048576).toLocaleString(language(), { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(bytes / 1000)).toLocaleString(language())} KB`);
+const list = tab === 'pages' ? weights() : [];
+const open = list.find((item) => item.path === Astro.url.searchParams.get('page')) ?? null;
+const KINDS = { page: t('Treść strony'), style: t('Style'), script: t('Skrypty'), font: t('Czcionki'), picture: t('Obrazy'), frame: t('Ramki innych serwisów') };
+const ADVICE: Record<Tip['what'], (tip: Tip) => { text: string; to?: string; action?: string }> = {
+  picture: (tip) => ({ text: t('Obraz {name} waży {size}. Odchudź stare zdjęcia albo podmień ten plik.', { name: tip.name.split('?')[0].split('/').at(-1) ?? '', size: size(tip.bytes) }), to: '?tab=pictures', action: t('Obrazy') }),
+  script: (tip) => ({ text: t('Skrypty z {name} ważą {size}. Usuń je, jeśli ich nie potrzebujesz.', { name: tip.name, size: size(tip.bytes) }), to: '/admin/plugins', action: t('Wtyczki') }),
+  plugin: (tip) => ({ text: t('Wtyczka {name} dopisuje do strony ok. {size} tekstu.', { name: tip.name, size: size(tip.bytes) }), to: '/admin/plugins', action: t('Wtyczki') }),
+  font: (tip) => ({ text: t('Czcionki ważą {size}. Wybierz jeden krój zamiast dwóch albo mniej grubości.', { size: size(tip.bytes) }), to: '/admin/customize', action: t('Dostosuj') }),
+  style: (tip) => ({ text: t('Style ważą {size}.', { size: size(tip.bytes) }) }),
+  frame: (tip) => ({ text: t('Ramka z {name} wczytuje się od razu. Włącz wczytywanie filmów i map po kliknięciu.', { name: tip.name }), to: '/admin/settings/speed', action: t('Ustawienia') }),
+};
+const advice = tab === 'pages' ? tips(list).map((tip) => ADVICE[tip.what](tip)) : [];
+const heavy = list.filter(isHeavy);
+const speed = tab === 'visitors' ? (await speedReport()).slice(0, 100) : [];
+const pages = tab === 'copies' ? listPages(100) : [];
+const kept = tab === 'copies' ? keptWeight() : null;
+const originals = tab === 'pictures' ? await originalsWeight() : null;
+const jobs = tab === 'pictures' ? (await listJobs('site', 30)).filter((job) => ['pictures', 'slim'].includes(job.kind)).slice(0, 4) : [];
+const queries = tab === 'queries' ? slowQueries() : [];
+const grams = (bytes: number): string => (carbonOf(bytes) * 1000).toLocaleString(language(), { maximumFractionDigits: 0 });
+const LOOK = { ok: 'ok', pending: 'pending', bad: 'bad' } as const;
+---
+<Layout title={t('Szybkość')} notice={notice} intro={t('Co spowalnia witrynę i co z tym zrobić.')}>
+  <a slot="actions" class="button" href="/admin/settings/speed">{t('Ustawienia')}</a>
+  <nav class="tabs" aria-label={t('Rodzaj')}>{Object.entries(TABS).map(([key, label]) => <a href={`?tab=${key}`} aria-current={key === tab ? 'page' : undefined}>{label}</a>)}</nav>
+
+  {tab === 'pages' && (<>
+    {heavy.length > 0 && <p class="notice error">{t('Strony cięższe niż {limit}: {count}.', { limit: size(option('weight_budget') * 1000), count: heavy.length })}</p>}
+    {advice.length > 0 && <section class="panel"><h2>{t('Zacznij od tego')}</h2><ul class="plain-list">{advice.map((item) => <li><span>{item.text}</span>{item.to && <a href={item.to}>{item.action}</a>}</li>)}</ul></section>}
+    {open && <section class="panel"><div class="panel-head"><h2>{open.path}</h2><small>{size(open.total)}</small></div>
+      <ul class="plain-list">{Object.entries(KINDS).map(([kind, label]) => { const parts = open.parts.filter((part) => part.kind === kind && !part.plain); return parts.length > 0 && <li><span>{label}<br /><small>{t('Pliki: {count}', { count: parts.length })}</small></span><span class="num">{size(parts.reduce((sum, part) => sum + part.bytes, 0))}</span></li>; })}</ul>
+      <div class="table-wrap"><table class="list"><thead><tr><th>{t('Plik')}</th><th>{t('Skąd')}</th><th>{t('Waga')}</th></tr></thead><tbody>{open.parts.slice(0, 25).map((part) => <tr><td><strong class="file-name">{part.plain ? t('Tekst dopisany do strony') : part.url.split('?')[0].split('/').at(-1) || part.url}</strong><br /><small>{KINDS[part.kind]}{part.later && `, ${t('dopiero po przewinięciu')}`}</small></td><td>{part.owner || t('Pressa i motyw')}</td><td class="num">{part.bytes ? size(part.bytes) : t('nieznana')}</td></tr>)}</tbody></table></div>
+      <form method="post" class="form-foot"><input type="hidden" name="path" value={open.path} /><button name="_action" value="weigh" data-busy>{t('Zważ ponownie')}</button><a href="?tab=pages">{t('Wszystkie strony')}</a></form>
+    </section>}
+    {list.length > 0 ? !open && <div class="table-wrap"><table class="list"><thead><tr><th>{t('Strona')}</th><th>{t('Na start')}</th><th>{t('Razem')}</th><th>{t('CO₂ na 1000 odsłon')}</th><th>{t('Zważona')}</th></tr></thead><tbody>{list.map((item) => <tr><td><a href={`?tab=pages&page=${encodeURIComponent(item.path)}`}><strong>{item.path}</strong></a></td><td class="num">{size(item.first)}</td><td><span class:list={['status', isHeavy(item) ? 'bad' : 'ok']}>{size(item.total)}</span></td><td class="num">{t('ok. {value} g', { value: grams(item.total) })}</td><td class="num">{formatDate(item.made, { dateStyle: 'medium' })}</td></tr>)}</tbody></table></div>
+      : <Empty icon="gauge" text={t('Nie ma jeszcze pomiarów.')} />}
+    <section class="panel"><h2>{t('Zważ strony')}</h2><p class="muted">{t('Liczymy to, co pobiera telefon: treść, style, skrypty, czcionki i obrazy. Strony ważymy też sami, raz w tygodniu.')}</p>
+      <form method="post" class="inline"><label for="path">{t('Adres strony')}</label><input id="path" name="path" placeholder="/" /><button class="primary" name="_action" value="weigh" data-busy>{t('Zważ')}</button></form>
+      <small class="muted">{t('Puste: strona główna, najczęściej odwiedzane i ostatnio zmienione.')} {t('Emisję szacujemy modelem Sustainable Web Design 4: {value} g CO₂ na gigabajt.', { value: Math.round(carbonOf(1e9)) })}</small>
+    </section>
+  </>)}
+
+  {tab === 'visitors' && (speed.length > 0 ? <><p class="muted">{t('Pomiary z przeglądarek z ostatnich 28 dni. Trzy na cztery wejścia były szybsze niż podany czas.')}</p><div class="table-wrap"><table class="list"><thead><tr><th>{t('Strona')}</th><th>{t('Wejścia')}</th><th>{t('Główna treść (LCP)')}</th><th>{t('Reakcja (INP)')}</th><th>{t('Skoki układu (CLS)')}</th><th>{t('Praca serwera')}</th></tr></thead><tbody>
+    {speed.map((page) => <tr><td><a href={page.path} target="_blank" rel="noopener">{page.path}</a></td><td class="num">{page.views}</td>{(['lcp', 'inp', 'cls', 'server'] as const).map((metric) => <td>{page.values[metric] === undefined ? '-' : <span class:list={['status', LOOK[gradeOf(metric, page.values[metric]!)]]}>{metric === 'cls' ? (Number(page.values.cls) / 1000).toLocaleString(language(), { maximumFractionDigits: 2 }) : `${page.values[metric]} ms`}</span>}</td>)}</tr>)}
+  </tbody></table></div></> : <Empty icon="gauge" text={option('vitals') ? t('Pomiary pojawią się po pierwszych wejściach.') : t('Pomiar u odwiedzających jest wyłączony.')} />)}
+
+  {tab === 'copies' && (<>
+    <section class="panel"><h2>{t('Strony gotowe od razu')}</h2><p class="muted">{option('cache_pages') ? t('Strona powstaje raz, a kolejne osoby dostają jej kopię. Kopii: {count}, na dysku {size}.', { count: kept!.pages, size: size(kept!.bytes) }) : t('Kopie są wyłączone, więc każda strona powstaje przy każdym wejściu.')} {t('Zalogowani zawsze widzą stronę zrobioną dla nich.')}</p>
+      <form method="post" class="inline"><button name="_action" value="clear">{t('Usuń kopie')}</button><button name="_action" value="warm">{t('Przygotuj najczęściej odwiedzane')}</button></form>
+    </section>
+    <section class="panel"><h2>{t('Inne pamięci po drodze')}</h2><p class="muted">{t('Hosting albo sieć CDN może trzymać własne kopie i pokazywać starą treść.')} {hasEdge() && t('Połączona sieć: {name}. Czyścimy ją po każdej zmianie.', { name: EDGES[option('edge')] })}</p>
+      {layers && <ul class="plain-list">
+        {layers.home.map((layer) => <li><span>{layer.name}<br /><small><code>{layer.clue}</code></small></span><span class:list={['status', layer.keeps && !hasEdge() ? 'bad' : 'ok']}>{layer.keeps ? t('Trzyma stronę główną') : t('Przepuszcza')}</span></li>)}
+        {!layers.home.length && <li><span>{t('Między witryną a odwiedzającym nie ma innej pamięci.')}</span><span class="status ok">{t('Dobrze')}</span></li>}
+        <li><span>{t('Strony wychodzą skompresowane')}</span><span class:list={['status', layers.packed ? 'ok' : 'pending']}>{layers.packed ? t('Tak') : t('Nie')}</span></li>
+        {layers.files !== null && <li><span>{t('Style i skrypty wychodzą skompresowane')}{!layers.files && <><br /><small>{t('Włącz kompresję plików w panelu hostingu albo w ustawieniach serwera.')}</small></>}</span><span class:list={['status', layers.files ? 'ok' : 'pending']}>{layers.files ? t('Tak') : t('Nie')}</span></li>}
+        {layers.home.some((layer) => layer.keeps) && !hasEdge() && <li><span>{t('Wyłącz pamięć stron w panelu hostingu albo podłącz sieć w ustawieniach, żeby zmiany było widać od razu.')}</span><a href="/admin/settings/speed">{t('Ustawienia')}</a></li>}
+      </ul>}
+      <form method="post"><button name="_action" value="layers" data-busy>{t('Sprawdź')}</button></form>
+    </section>
+    {pages.length > 0 && <div class="table-wrap"><table class="list"><thead><tr><th>{t('Strona')}</th><th>{t('Powstała')}</th><th>{t('Wejścia')}</th><th>{t('Waga')}</th><th>{t('Odświeży ją')}</th><th></th></tr></thead><tbody>{pages.map((page) => <tr>
+      <td><a href={`${page.path}?kept=1`} target="_blank" rel="noopener">{decodeURI(page.path)}</a>{pages.some((other) => other.host !== page.host) && <><br /><small>{page.host}</small></>}</td><td class="num">{formatDate(page.made, { timeStyle: 'medium' })}<br /><small>{page.from === 'memory' ? t('w pamięci') : t('na dysku')}</small></td><td class="num">{page.hits}</td><td class="num">{size(page.bytes)}</td>
+      <td>{page.marks.includes('*') || page.marks.includes('post:*') ? t('każda zmiana') : t('zmiana jednej z {count} treści', { count: Math.max(1, page.marks.filter((mark) => mark.startsWith('post:')).length) })}</td>
+      <td><form method="post" class="actions"><input type="hidden" name="key" value={page.key} /><button name="_action" value="drop" aria-label={`${t('Usuń kopię')}: ${page.path}`}>{t('Usuń kopię')}</button></form></td></tr>)}</tbody></table></div>}
+  </>)}
+
+  {tab === 'pictures' && (<>
+    <section class="panel"><h2>{t('Mniejsze wersje')}</h2><p class="muted">{t('Każdy obraz ma kilka rozmiarów w lekkich formatach. Zajmują {size} z {limit} MB. Gdy zabraknie miejsca, znikają te, których nikt nie ogląda, i powstaną ponownie, gdy ktoś o nie poprosi.', { size: size(pictureWeight()), limit: option('image_space_mb') })}</p>
+      <form method="post" class="inline"><label class="check"><input type="checkbox" name="night" value="1" />{t('Zacznij w nocy, o {hour}:00', { hour: quietHour() })}</label><button name="_action" value="prepare">{t('Przygotuj wszystkie')}</button></form></section>
+    <section class="panel"><h2>{t('Odchudź stare zdjęcia')}</h2><p class="muted">{t('Zdjęcia prosto z aparatu ważą po kilka megabajtów. Zmniejszymy je do {size} px, pod tym samym adresem. Oryginał zostanie na serwerze i w każdej chwili możesz go przywrócić.', { size: option('image_max') || 2560 })}</p>
+      {savings && (savings.files ? <>
+        <p><strong>{t('Zdjęć do odchudzenia: {count}, razem {size}. Zysk: ok. {saved}.', { count: savings.files, size: size(savings.bytes), saved: size(savings.saved) })}</strong></p>
+        <div class="table-wrap"><table class="list"><thead><tr><th>{t('Próbka')}</th><th>{t('Teraz')}</th><th>{t('Potem')}</th></tr></thead><tbody>{savings.sample.map((item) => <tr><td><a href={`/admin/media/${item.id}`}>{item.name}</a></td><td class="num">{size(item.before)}</td><td class="num">{size(item.after)}</td></tr>)}</tbody></table></div>
+        <p class="muted">{t('Potrzebne miejsce na oryginały: do {size}.', { size: size(savings.bytes) })}</p>
+        <form method="post" class="inline"><label class="check"><input type="checkbox" name="night" value="1" />{t('Zacznij w nocy, o {hour}:00', { hour: quietHour() })}</label><button class="primary" name="_action" value="slim">{t('Odchudź')}</button></form>
+      </> : <p>{t('Nie ma zdjęć, które warto odchudzić.')}</p>)}
+      {!savings && <form method="post"><button name="_action" value="savings" data-busy>{t('Sprawdź, ile zyskasz')}</button></form>}
+      {originals!.files > 0 && <form method="post" class="inline"><span>{t('Oryginały: {count}, {size}.', { count: originals!.files, size: size(originals!.bytes) })}</span><button class="danger plain" name="_action" value="forget" data-confirm-text={t('Usunąć oryginały na stałe? Odchudzone zdjęcia zostaną.')}>{t('Usuń oryginały')}</button></form>}
+    </section>
+    {jobs.length > 0 && <section><div class="section-title"><h2>{t('Prace')}</h2></div><Fragment set:html={jobList(jobs)} /></section>}
+    <p><a href="/admin/settings/pictures">{t('Formaty, znak wodny i zdjęcia z telefonu')}</a></p>
+  </>)}
+
+  {tab === 'queries' && (<>
+    <p class="muted">{t('Zapytania, które trwały dłużej niż {limit} ms. Zapisujemy sam wzór zapytania, bez danych. Pokaż tę listę autorowi wtyczki albo hostingowi.', { limit: SLOW })}</p>
+    {queries.length > 0 ? <>
+      <div class="table-wrap"><table class="list"><thead><tr><th>{t('Zapytanie')}</th><th>{t('Skąd')}</th><th>{t('Ile razy')}</th><th>{t('Średnio')}</th><th>{t('Najdłużej')}</th><th>{t('Ostatnio')}</th></tr></thead><tbody>{queries.map((item) => <tr><td><details><summary><code>{item.sql.slice(0, 90)}{item.sql.length > 90 && '…'}</code></summary><code>{item.sql}</code></details></td><td>{item.owner === 'core' ? 'Pressa' : item.owner}</td><td class="num">{item.times}</td><td class="num">{Math.round(item.total / item.times)} ms</td><td class="num">{Math.round(item.longest)} ms</td><td class="num">{formatDate(item.last, { dateStyle: 'short', timeStyle: 'short' })}</td></tr>)}</tbody></table></div>
+      <form method="post"><button name="_action" value="slow">{t('Wyczyść')}</button></form>
+    </> : <Empty icon="database" text={t('Żadne zapytanie nie trwało tak długo.')} />}
+  </>)}
+</Layout>

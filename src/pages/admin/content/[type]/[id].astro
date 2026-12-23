@@ -237,7 +237,7 @@ const machine = isMultilingual() && isReady() && can(user, 'use_ai');
 const visual = type.supports.includes('editor');
 ---
 <!doctype html>
-<html lang={language()} class="admin" {...lookOf(Astro.cookies)} style={panelStyle()}>
+<html lang={language()} class="admin" {...lookOf(Astro.cookies)} style={panelStyle()} data-image-max={option('image_max') || undefined}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />

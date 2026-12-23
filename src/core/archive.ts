@@ -223,7 +223,7 @@ export async function restoreBackup(archive: Source, copy?: { url: string }): Pr
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
-  rmSync(dataDir('cache'), { recursive: true, force: true });
+  for (const name of ['cache', 'pages']) rmSync(dataDir(name), { recursive: true, force: true });
   await loadOptions();
 }
 async function restoreData(data: Stored, copy?: { url: string }): Promise<void> {
