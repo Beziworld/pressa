@@ -20,6 +20,7 @@ import { countRedirect, findRedirect } from '@/core/redirects';
 import { indexKey } from '@/core/seo';
 import { siteUrl } from '@/core/render';
 import { noteVisit } from '@/core/rest';
+import { health, watchLeaving } from '@/core/health';
 import { guard, isWelcome, noteCost, type Guard } from '@/core/bots';
 import { rebaseHtml, requestBase } from '@/core/base';
 import { countHit, keepPage, keptPage, madeAgain, mayMake, pagePlace, startPage } from '@/core/page-cache';
@@ -76,6 +77,8 @@ const handle: MiddlewareHandler = async (context, next) => {
   let { url } = context;
   if (url.pathname.startsWith('/_')) return next();
   let path = url.pathname.replace(/\/+$/, '') || '/';
+  if (path === '/pressa/health') return health();
+  watchLeaving();
   locals.user = null;
   const forwarded = process.env.TRUST_PROXY === '1' ? request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() : undefined;
   locals.address = forwarded || context.clientAddress;

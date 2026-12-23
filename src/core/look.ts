@@ -29,6 +29,7 @@ export function lookSections(theme: Theme): { title: string; fields: Field[] }[]
     ] },
     { title: 'Tryb ciemny', fields: [
       { name: 'look_switch', label: 'Przycisk do zmiany trybu dla czytelnika', type: 'toggle', default: start('look_switch', false), help: 'Wybór zostaje tylko w przeglądarce tej osoby.' },
+      { name: 'look_ease', label: 'Przyciski wysokiego kontrastu i wielkości tekstu', type: 'toggle', default: start('look_ease', false), help: 'Oczekiwane na stronach instytucji. Wybór zostaje tylko w przeglądarce tej osoby.' },
       { name: 'logo_dark', label: 'Logo na ciemne tło', type: 'image' },
       { name: 'dark_accent', label: 'Kolor główny', type: 'color', default: start('dark_accent', ''), against: ['dark_bg'], optional: true, help: 'Pusty: rozjaśnimy kolor główny, żeby dało się go przeczytać.' },
       color(dark.bg, { name: 'dark_bg', label: 'Tło' }), color(dark.band, { name: 'dark_band', label: 'Tło sekcji i ramek' }), color(dark.text, { name: 'dark_text', label: 'Tekst', against: ['dark_bg', 'dark_band'] }), color(dark.muted, { name: 'dark_muted', label: 'Tekst drugorzędny', against: ['dark_bg', 'dark_band'] }), color(dark.line, { name: 'dark_line', label: 'Linie' }),
@@ -97,7 +98,8 @@ export async function lookHtml(options: Values, theme: Theme): Promise<string> {
     PRINT, options.print_images === false ? '@media print{main img,main video,main svg{display:none!important}}' : '', options.print_links === false ? '' : `@media print{.entry-content a[href^=http]::after{content:' (' attr(href) ')';font-size:.8em;overflow-wrap:anywhere}}`,
   ].join('');
   const mode = options.look_switch ? `<script>try{const m=localStorage.getItem('pressa-mode');if(m==='light'||m==='dark')document.documentElement.dataset.scheme=m}catch{}</script>` : '';
-  return `${sheets.map((sheet) => `<link rel="stylesheet" href="${escapeHtml(sheet)}">`).join('')}<style id="look">${css}</style>${mode}`;
+  const ease = options.look_ease ? `<script>try{const p=document.documentElement.dataset;if(localStorage.getItem('pressa-contrast')==='1')p.contrast='1';const s=localStorage.getItem('pressa-size');if(s==='1'||s==='2')p.size=s}catch{}</script>` : '';
+  return `${sheets.map((sheet) => `<link rel="stylesheet" href="${escapeHtml(sheet)}">`).join('')}<style id="look">${css}</style>${mode}${ease}`;
 }
 const PRINT = '@media print{html:root:root{color-scheme:light;--bg:#fff;--band:#fff;--text:#000;--muted:#333;--accent:#000;--deep:#fff}body{background:#fff;color:#000}.head-menu,.menu-button,.site-foot,.skip,.pressa-bar,.toc,.share,.comments,.comment-form,.pagination,.breadcrumbs,.search-form,.side,.consent,.consent-open,.block-buttons,.embed,video,audio,form,dialog,[class*=on-screen]{display:none!important}.site-head{position:static!important;border:0}.article-grid,.list-page{display:block!important}main{max-width:none}h1,h2,h3,h4{break-after:avoid}img,table,blockquote,pre,figure{break-inside:avoid}.print-end{display:block!important;margin-top:2em;padding-top:1em;border-top:1px solid #000}details:not([open])::details-content{content-visibility:visible;height:auto}[class*=bg-]{border:1px solid #999}}@media not print{.print-end{display:none}}';
 /** Colours of a set of options that would be hard to read, with their contrast. */

@@ -56,6 +56,21 @@ docker build -t pressa .
 docker run -p 4321:4321 -e SITE_URL=http://localhost:4321 -v pressa:/data pressa
 ```
 
+## Several servers
+
+One site can run on several servers behind a load balancer. They need:
+
+- one PostgreSQL, MariaDB or MySQL database,
+- one data folder on a shared disk, set in `DATA_DIR` on every server,
+- the same `APP_KEY` and `SITE_URL`, and `TRUST_PROXY=1`,
+- the same version of Pressa.
+
+Sessions, settings, ready pages, scheduled tasks and writing together then work on all of them, and requests may go to any server. A task runs on one server at a time.
+
+`/pressa/health` answers `200` when a server works and `503` when it cannot reach the database or is about to stop. With `PRESSA_DRAIN=10` a server that gets `SIGTERM` reports `503` and serves people for ten more seconds.
+
+To update, stop all servers but one, update that one, and then start the others with the new version. `node scripts/servers.ts` starts two servers and checks that they behave like one.
+
 ## Schedule
 
 A running application performs its tasks by itself. On a site with little traffic on shared hosting, the process may be stopped. Add the address from **System → Schedule** to the cron of the hosting, or call `npm run pressa schedule:run` every minute and set `SCHEDULER=cron`.

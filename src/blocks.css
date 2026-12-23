@@ -499,3 +499,18 @@ body:has(> .site-bar.is-top) { display: flex; flex-direction: column; }
 .comment-waiting { padding-inline: 18px; border: 1px dashed var(--line); border-radius: var(--radius); }
 .author-photo img { width: 96px; height: 96px; margin-bottom: 16px; border-radius: 50%; object-fit: cover; }
 .author-job { color: var(--muted); }
+
+/* What readers can choose for themselves: strong contrast and larger text */
+.ease { display: flex; gap: 2px; }
+.ease [aria-pressed=true] { outline: 2px solid currentColor; outline-offset: -4px; }
+html[data-size='1'] body { zoom: 1.2; }
+html[data-size='2'] body { zoom: 1.45; }
+html[data-contrast]:root:root:root { color-scheme: dark; --bg: #000; --band: #000; --deep: #000; --on-deep: #fff; --text: #fff; --muted: #fff; --line: #fff; --accent: #ff0; --on-accent: #000; --accent-base: #ff0; }
+html[data-contrast] body :is(header, footer, section, article, aside, nav, div, p, li, td, th, figure, blockquote, details, summary, h1, h2, h3, h4, small, span, label, dt, dd) { border-color: #fff; background-color: #000 !important; background-image: none !important; color: #fff !important; box-shadow: none !important; text-shadow: none !important; }
+html[data-contrast] body a:not(.button, .block-button) { color: #ff0 !important; background-color: #000 !important; text-decoration: underline; }
+html[data-contrast] body a:not(.button, .block-button) * { color: #ff0 !important; }
+html[data-contrast] body :is(button, .button, .block-button) { border: 2px solid #ff0; background: #000 !important; color: #ff0 !important; }
+html[data-contrast] body :is(button, .button, .block-button) * { background-color: transparent !important; color: #ff0 !important; }
+html[data-contrast] body :is(input, textarea, select) { border: 2px solid #fff; background: #000 !important; color: #fff !important; }
+html[data-contrast] body .visually-hidden { background: none !important; }
+html[data-contrast] body ::placeholder { color: #fff !important; opacity: 1; }
