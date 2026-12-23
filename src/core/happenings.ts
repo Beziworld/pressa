@@ -13,7 +13,7 @@ import { can, findUser } from './users.ts';
 /** What happens on the site, told in one form to everything that wants to pass it on: webhooks, chats, CRM and applications such as Zapier. */
 export const EVENTS = labels({
   'post.published': 'Publikacja treści', 'post.updated': 'Zmiana opublikowanej treści', 'post.removed': 'Usunięcie lub ukrycie treści', 'comment.created': 'Nowy komentarz',
-  'form.sent': 'Zgłoszenie z formularza', 'order.created': 'Nowe zamówienie', 'order.status': 'Zmiana stanu zamówienia', 'booking.made': 'Nowa rezerwacja',
+  'form.sent': 'Zgłoszenie z formularza', 'order.created': 'Nowe zamówienie', 'order.status': 'Zmiana stanu zamówienia', 'booking.made': 'Nowa rezerwacja', 'gift.paid': 'Wpłacona darowizna',
 });
 export type EventName = keyof typeof EVENTS;
 export type Listener = (event: EventName, data: Record<string, any>) => unknown;
@@ -65,8 +65,9 @@ export function watchHappenings(): void {
   addAction('comment.created', (comment: Comment) => { if (comment.status !== 'spam') later('comment.created', () => ({ id: comment.id, post_id: comment.post_id, author: comment.author, email: comment.email, status: comment.status, content: comment.content, created_at: comment.created_at })); }, 300, 'core');
   listen('forms:sent', (title: string, entry?: { values: { label: string; value: string; type?: string }[]; sender?: string }) => later('form.sent', () => ({ form: title, email: entry?.sender ?? '', fields: Object.fromEntries((entry?.values ?? []).map((item) => [item.label, item.value])), sent_at: new Date().toISOString() })), 300, 'core');
   const order = (one: any): Record<string, any> => ({ id: one.id, number: one.number, status: one.status, email: one.email, total: one.total / 100, currency: one.currency, payment: one.payment, shipping: one.shipping, customer: { name: one.data?.address?.name ?? '', phone: one.data?.phone ?? '', company: one.data?.company ?? '' }, paid_at: one.paid_at, created_at: one.created_at });
-  listen('shop:order', (one: any) => later('order.created', () => order(one)), 300, 'core');
-  listen('shop:status', (one: any, before: string) => later('order.status', () => ({ ...order(one), before })), 300, 'core');
+  listen('shop:order', (one: any) => { if (!one.data?.giving) later('order.created', () => order(one)); }, 300, 'core');
+  listen('giving:paid', (one: any) => later('gift.paid', () => ({ id: one.id, number: one.receipt, amount: one.amount / 100, currency: 'PLN', name: one.name, email: one.email, title: one.title, message: one.message, regular: !!one.plan_id, url: one.url, paid_on: one.paid_on })), 300, 'core');
+  listen('shop:status', (one: any, before: string) => { if (!one.data?.giving) later('order.status', () => ({ ...order(one), before })); }, 300, 'core');
   listen('booking:made', (one: any) => later('booking.made', async () => ({ id: one.id, service: (await findPost(one.post_id))?.title ?? '', starts_at: one.start_at, people: one.people, name: one.name, email: one.email, phone: one.phone, status: one.status })), 300, 'core');
   addChannel('hook', async ({ id, url, secret, event, data, at }) => {
     // Somebody may have switched the application off while the message was waiting.

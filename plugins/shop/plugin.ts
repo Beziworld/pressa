@@ -589,6 +589,8 @@ export default {
     });
     /** Cards and points follow the state of an order. */
     const settleExtras = async (order: Order): Promise<void> => {
+      // A gift to an organisation is outside of VAT like a gift card, but buys nothing and earns no points.
+      if (order.data.giving) return;
       if (order.paid_at && ['paid', 'packing', 'sent', 'done'].includes(order.status)) await deliverVouchers(order);
       if (['cancelled', 'refunded'].includes(order.status)) await dropVouchers(order.id);
       await settlePoints(order);

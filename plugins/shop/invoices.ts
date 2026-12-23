@@ -170,7 +170,7 @@ export async function issueFor(order: Order): Promise<Invoice | null> {
   const settings = settingsOf();
   const who = String(settings.invoices ?? 'off');
   const at = settings.invoice_when === 'paid' ? ['paid'] : ['sent', 'done'];
-  if (who === 'off' || !at.includes(order.status) || order.total <= 0 || (who === 'companies' && !order.data.company)) return null;
+  if (who === 'off' || order.data.giving || !at.includes(order.status) || order.total <= 0 || (who === 'companies' && !order.data.company)) return null;
   try {
     const { invoice, fresh } = await issue(order, who === 'receipts' && !order.data.company ? 'receipt' : 'invoice', null);
     if (fresh && !invoice.ksef_status) await mailInvoice(invoice.id);
