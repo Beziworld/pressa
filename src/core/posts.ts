@@ -85,7 +85,7 @@ export async function uniqueSlug(wanted: string, type: string, id = 0, parent: n
     const taken = shared
       ? await get(`SELECT 1 AS found FROM {posts} WHERE slug = ? AND type IN ('post', 'page') AND id != ? AND status != 'trash' AND COALESCE(parent_id, 0) = ? AND ${filter}`, slug, id, parent ?? 0, ...codes)
       : await get(`SELECT 1 AS found FROM {posts} WHERE slug = ? AND type = ? AND id != ? AND status != 'trash' AND ${filter}`, slug, type, id, ...codes);
-    const reserved = shared && !parent && (RESERVED.includes(slug) || contentTypes().some((item) => item.slug && baseSlug(item.slug, code) === slug) || taxonomies().some((item) => baseSlug(item.slug, code) === slug));
+    const reserved = shared && !parent && (RESERVED.includes(slug) || (type !== 'page' && contentTypes().some((item) => item.slug && baseSlug(item.slug, code) === slug)) || taxonomies().some((item) => baseSlug(item.slug, code) === slug));
     if (!taken && !reserved) return slug;
   }
 }

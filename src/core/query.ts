@@ -69,10 +69,11 @@ export async function resolve(url: URL, staff = false): Promise<SiteQuery> {
     return listing({ kind: 'term', title: term.name, path, term, taxonomy, result: await queryPosts({ type, term: term.id, page, main: true }) }, page);
   }
   const type = contentTypes().find((item) => item.slug && baseSlug(item.slug) === first);
-  if (type && segments.length === 1 && type.archive !== false) return listing({ kind: 'archive', title: own(type.label), path, type, result: await queryPosts({ type: type.name, page, main: true }) }, page);
+  // A page made under the address of a list takes its place, because somebody has arranged it on purpose.
+  if (type && segments.length === 1 && type.archive !== false && !(await pageByPath(segments, staff))) return listing({ kind: 'archive', title: own(type.label), path, type, result: await queryPosts({ type: type.name, page, main: true }) }, page);
   if (type && segments.length === 2) {
     const post = await bySlug(second, [type.name], staff);
-    return post && page === 1 ? { kind: 'single', title: post.title, path, root: false, post, type, result: EMPTY, page } : notFound(path);
+    if (post && page === 1) return { kind: 'single', title: post.title, path, root: false, post, type, result: EMPTY, page };
   }
 
   const found = await pageByPath(segments, staff);

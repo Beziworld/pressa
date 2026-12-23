@@ -1,3 +1,4 @@
+import { applyFilters } from '../hooks.ts';
 import { authorsOf, linksOf } from '../authors.ts';
 import { AI_USED, sourceType } from '../ai-used.ts';
 import { json } from '../db.ts';
@@ -118,7 +119,7 @@ export async function seoHead({ query }: PageContext, base: { title: string; can
     if (article && !post!.password) parts.push(tag('article:published_time', post!.published_at, 'property'), tag('article:modified_time', post!.updated_at, 'property'));
     if (image) parts.push(tag('og:image', absolute(mediaUrl(image, 'large')), 'property'), tag('og:image:width', image.width, 'property'), tag('og:image:height', image.height, 'property'), tag('og:image:alt', image.alt, 'property'));
     parts.push(tag('twitter:card', image ? 'summary_large_image' : 'summary'));
-    const graph = await schemaGraph(query, single, fields, texts, canonical, settings, image ? absolute(mediaUrl(image, 'large')) : '');
+    const graph = await applyFilters('seo.graph', await schemaGraph(query, single, fields, texts, canonical, settings, image ? absolute(mediaUrl(image, 'large')) : ''), post && !post.password && !post.closed ? post : undefined, image ? absolute(mediaUrl(image, 'large')) : '');
     if (graph.length) parts.push(`<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c')}</script>`);
   }
   return { title: texts.title || base.title, canonical, robots, html: parts.filter(Boolean).join('\n') };

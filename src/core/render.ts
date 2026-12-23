@@ -39,7 +39,24 @@ export async function contentHtml(post: Post, user: User | null = currentVisit()
   return dress(`${await make(openPart(post.content))}${await wallHtml(post, user)}`);
 }
 /** Touches meant for a browser that shows a page of this site; feeds, letters and other programs get the plain text. */
-const dress = async (html: string): Promise<string> => (currentVisit()?.page ? laterFrames(await finishPictures(html)) : html);
+const dress = async (html: string): Promise<string> => (currentVisit()?.page ? evenHeadings(laterFrames(await finishPictures(html))) : html);
+/**
+ * Tells programs that read a page aloud the true level of a heading when the text skips one. The
+ * title of the page comes first, so a text that begins with a third level is announced as the second.
+ */
+export function evenHeadings(html: string): string {
+  const given: number[] = [];
+  const told: number[] = [];
+  return html.replace(/<h([1-6])(\s[^>]*)?>/gi, (tag, digit: string, rest = '') => {
+    if (/aria-level=/i.test(rest)) return tag;
+    const level = Number(digit);
+    while (given.length && given.at(-1)! >= level) { given.pop(); told.pop(); }
+    const now = Math.min(level, (told.at(-1) ?? 1) + 1);
+    given.push(level);
+    told.push(now);
+    return now === level ? tag : `<h${digit}${rest} aria-level="${now}">`;
+  });
+}
 export const titleHtml = (post: Post): Promise<string> => applyFilters('title', escapeHtml(post.title || t('(bez tytułu)')), post);
 
 /** Text of an entry before its blocks are filled in. */

@@ -374,6 +374,11 @@ export interface Filters {
         value: boolean,
         url: URL
     ];
+    'seo.graph': [
+        value: Record<string, unknown>[],
+        post: Post | undefined,
+        image: string
+    ];
     'mail.answers': [
         value: string
     ];

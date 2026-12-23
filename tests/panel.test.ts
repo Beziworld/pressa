@@ -136,7 +136,7 @@ it('builds a site from a few answers and clears samples nobody has touched', asy
   expect(samples.length).toBeGreaterThan(6);
   await savePost({ title: 'Mój wpis' }, samples[0].id, boss.id);
   const { pages } = await startSite({ kind: 'restaurant', title: 'Bistro <b>', tagline: 'Kuchnia domowa', phone: '600 100 200', email: 'bistro@example.com', address: 'Długa 5, Kraków', color: '#a3341c', theme: 'table', pages: ['menu', 'contact', 'nieznana'], blog: true, clear: true, closed: true }, boss.id);
-  expect(pages.map((page) => page.title)).toEqual(['Strona główna', 'Menu', 'Kontakt', 'Aktualności']);
+  expect(pages.map((page) => page.title)).toEqual(['Strona główna', 'Menu', 'Kontakt', 'Na wynos', 'Aktualności']);
   expect((await findPost(samples[0].id))!.status).toBe('publish');
   expect((await untouched())).toEqual([]);
   const all_ = pages.map((page) => page.content).join('');
@@ -144,7 +144,7 @@ it('builds a site from a few answers and clears samples nobody has touched', asy
   expect(all_).toContain('600 100 200');
   // Nothing is left that a visitor would see as a hole.
   expect(all_).not.toMatch(/<img>|<div class="block-gallery[^"]*"><\/div>|00-000 Miasto/);
-  expect([option('front_page'), option('posts_page'), option('theme'), option('maintenance')]).toEqual([pages[0].id, pages[3].id, 'table', true]);
+  expect([option('front_page'), option('posts_page'), option('theme'), option('maintenance')]).toEqual([pages[0].id, pages.at(-1)!.id, 'table', true]);
   expect((await findMenu(option('menu_locations').primary))!.items.map((item) => item.ref)).toEqual(pages.slice(1).map((page) => page.id));
   await expect(startSite({ kind: 'x' } as never, boss.id)).rejects.toThrow('Wybierz');
   for (const kind of kinds()) for (const page of kind.pages) expect(readyPages().some((item) => item.id === page), `${kind.id}/${page}`).toBe(true);
