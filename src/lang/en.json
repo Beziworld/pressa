@@ -9258,5 +9258,6 @@
  "Zajrzyj tu po aktualizacji. Pionowa kreska pokazuje, kiedy zmieniła się wersja.": "Look here after an update. A vertical line shows when the version changed.",
  "Zapis plików": "Writing files",
  "Zdrowie strony": "Health of the site",
- "Zrób kopię i napraw": "Make a backup and repair"
+ "Zrób kopię i napraw": "Make a backup and repair",
+ "Obraz ma za duże wymiary: {width} na {height} pikseli. Najwięcej {most} milionów pikseli.": "The picture is too large: {width} by {height} pixels. The most is {most} million pixels."
 }

@@ -89,10 +89,28 @@ it('refuses what is missing, wrong or too big, and says which field', async () =
   for (const [change, words] of cases) expect((await send({ ...base, ...change })).text, words).toContain(words);
   expect([await entries(), attached(), sent]).toEqual([[], [], []]);
 });
+it('takes a form sent twice by an impatient hand once', async () => {
+  const values = { f0: 'ola@example.com', f1: 'Wycena', f3: '2', f4: 'Zwykły', f6: '1' };
+  const [one, two] = await Promise.all([send(values, '10.9.9.9'), send(values, '10.9.9.9')]);
+  const three = await send(values, '10.9.9.9');
+  expect([one.state, two.state, three.state]).toEqual(['ok', 'ok', 'ok']);
+  expect(await entries()).toHaveLength(1);
+  await send({ ...values, f3: '3' }, '10.9.9.9');
+  await send(values, '10.9.9.8');
+  expect(await entries()).toHaveLength(3);
+});
+it('keeps what people have sent when the mail does not work', async () => {
+  const broken = () => ({ name: 'broken', send: async () => { throw Object.assign(new Error('off'), { code: 'ECONNREFUSED' }); } });
+  addFilter('mail.transport', broken, 20, 'broken');
+  expect((await send({ f0: 'ola@example.com', f1: 'Wycena', f3: '2', f4: 'Zwykły', f6: '1' })).state).toBe('ok');
+  expect(await entries()).toHaveLength(1);
+  await vi.waitFor(async () => expect((await all<{ status: string }>("SELECT status FROM {mail_log}")).every((row) => row.status === 'retry')).toBe(true));
+  removeFilter('mail.transport', broken);
+});
 it('stops a flood from one address', async () => {
   const values = { f0: 'a@example.com', f1: 'Wycena', f6: 'Tak' };
-  for (let index = 0; index < 5; index++) expect((await send(values, '10.9.9.9')).state).toBe('ok');
-  expect((await send(values, '10.9.9.9')).state).toBe('error');
+  for (let index = 0; index < 5; index++) expect((await send({ ...values, f3: String(index + 1) }, '10.9.9.9')).state).toBe('ok');
+  expect((await send({ ...values, f3: '6' }, '10.9.9.9')).state).toBe('error');
 });
 it('shows the form without telling who gets the message', async () => {
   const html = await renderBlocks('<div data-block="form" data-attrs="{&quot;form&quot;:&quot;oferta&quot;}"></div>', null);

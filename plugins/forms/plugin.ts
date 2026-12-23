@@ -24,7 +24,7 @@ const TYPES = (): string[] => contentTypes().map((type) => type.name);
 interface Route { field: string; value: string; recipient: string }
 type Form = { title: string; slug: string; recipient: string; routes?: Route[]; button: string; thanks: string; confirm?: boolean; confirm_text?: string; /** The answers stay in the panel and never travel by mail or to other services. */ quiet?: boolean; /** Whether a started form can be finished later. */ save?: boolean; inputs: Input[] } & Making;
 interface Answer { label: string; value: string; /** Name of the stored attachment. */ file?: string; /** Exact text somebody agreed to, with its mark. */ consent?: string; version?: string; /** The stored file is a signature drawn by hand. */ signature?: boolean }
-interface Entry { /** The entry made out of the message, or what stood in the way. */ made?: number; problem?: string; /** Path of the page it was sent from. */ page?: string; form: string; slug?: string; values: Answer[]; /** A held entry remembers why, and who was to hear about it. */ held?: string[]; to?: string[]; code?: string }
+interface Entry { /** Mark of the answers, by which the same form sent twice is recognised. */ print?: string; /** The entry made out of the message, or what stood in the way. */ made?: number; problem?: string; /** Path of the page it was sent from. */ page?: string; form: string; slug?: string; values: Answer[]; /** A held entry remembers why, and who was to hear about it. */ held?: string[]; to?: string[]; code?: string }
 /** A form somebody has begun. It is found only by the hash of the token in the link. */
 interface Draft { slug: string; form: string; values: Values }
 const DRAFT_DAYS = 30;
@@ -128,6 +128,8 @@ export default {
     api.addShortcode('formularz', ({ id = 'kontakt' }) => render(id));
     api.addBlock({ name: 'form', label: 'Formularz', icon: 'form', category: 'dynamic', description: 'Formularz utworzony w ustawieniach wtyczki.', keywords: 'kontakt zapytanie', fields: [{ name: 'form', label: 'Identyfikator formularza', type: 'text', default: 'kontakt' }], render: (attributes) => render(attributes.form) });
 
+    /** Forms being taken in at this moment. */
+    const under = new Map<string, Promise<void>>();
     api.addRoute('send', async ({ request, url, address }) => {
       if (request.method !== 'POST') return new Response(null, { status: 302, headers: { Location: '/' } });
       // Refused before it is read, so nobody fills the memory of the server with one request.
@@ -185,36 +187,46 @@ export default {
         values.push({ label: input.label, value, ...(text ? { consent: text, version: createHash('sha256').update(text).digest('hex').slice(0, 8) } : {}) });
         if (file) uploads.set(index, file);
       }
-      const opinion = await examine({ purpose: 'form', read, address, agent: request.headers.get('user-agent') ?? '', ...said({ form: form.title, values }) });
-      const held = opinion.state === 'hold';
-      // Beyond what is kept in a day, a program only learns that everything went well.
-      if (held && !(await hasRoom())) return finish('ok');
-      // Files are written only once the whole form is right.
-      let place = 0;
-      for (const [index, input] of form.inputs.entries()) {
-        if (!shown[index] || input.type === 'step') continue;
-        const answer = values[place++];
-        const file = uploads.get(index);
-        // Programs could fill the disk with files, so what fell into the trap keeps only their names.
-        if (!file || !['file', 'signature'].includes(input.type) || opinion.reasons.includes('trap')) continue;
-        if (input.type === 'signature') answer.signature = true;
-        answer.file = `${randomBytes(16).toString('hex')}${path.extname(input.type === 'signature' ? file.name : answer.value).toLowerCase()}`;
-        writeFileSync(path.join(attachments(), answer.file), Buffer.from(await file.arrayBuffer()), { mode: 0o600 });
-      }
-      if (TOKEN.test(read('draft'))) await dropDraft(read('draft'));
-      const chosen = (form.routes ?? []).filter((route) => { const index = form.inputs.findIndex((input) => keyOf(input) === nameOf(route.field)); return index >= 0 && shown[index] && (given[keyOf(form.inputs[index])] ?? []).some((value) => value.toLowerCase() === route.value.trim().toLowerCase()); }).map((route) => route.recipient).filter(Boolean);
-      const to = chosen.length ? chosen : [form.recipient || option('admin_email')];
-      const entry: Entry = { form: form.title, slug: form.slug, values, ...(back === '/' ? {} : { page: back.split('?')[0].slice(0, 300) }) };
-      if (held) {
-        const id = await api.records.add('held', { ...entry, held: opinion.reasons, to, code } satisfies Entry, ref);
-        await noteHeld(`form:${id}`, opinion.reasons);
-      } else {
-        Object.assign(entry, await publishEntry(form, entry));
-        await api.records.add('entry', entry, ref);
-        if (!form.quiet) await api.doAction('forms:sent', form.title, { values: entry.values, sender: senderOf(form, entry.values) });
-        announce(form, { ...entry, to, code });
-      }
-      return finish('ok');
+      // The same answers from the same place within ten minutes are one form sent twice.
+      const print = createHash('sha256').update(JSON.stringify([form.slug, values.map((item) => [item.label, item.value]), [...uploads].map(([index, file]) => [index, file.size])])).digest('hex').slice(0, 24);
+      const twin = `${ref}:${print}`;
+      while (under.has(twin)) await under.get(twin);
+      let done = (): void => undefined;
+      under.set(twin, new Promise<void>((resolve) => { done = resolve; }));
+      try {
+        const recent = [...await api.records.list<Entry>('entry', { ...lately, perPage: 10 }), ...await api.records.list<Entry>('held', { ...lately, perPage: 10 })];
+        if (recent.some((row) => row.data.print === print)) return finish('ok');
+        const opinion = await examine({ purpose: 'form', read, address, agent: request.headers.get('user-agent') ?? '', ...said({ form: form.title, values }) });
+        const held = opinion.state === 'hold';
+        // Beyond what is kept in a day, a program only learns that everything went well.
+        if (held && !(await hasRoom())) return finish('ok');
+        // Files are written only once the whole form is right.
+        let place = 0;
+        for (const [index, input] of form.inputs.entries()) {
+          if (!shown[index] || input.type === 'step') continue;
+          const answer = values[place++];
+          const file = uploads.get(index);
+          // Programs could fill the disk with files, so what fell into the trap keeps only their names.
+          if (!file || !['file', 'signature'].includes(input.type) || opinion.reasons.includes('trap')) continue;
+          if (input.type === 'signature') answer.signature = true;
+          answer.file = `${randomBytes(16).toString('hex')}${path.extname(input.type === 'signature' ? file.name : answer.value).toLowerCase()}`;
+          writeFileSync(path.join(attachments(), answer.file), Buffer.from(await file.arrayBuffer()), { mode: 0o600 });
+        }
+        if (TOKEN.test(read('draft'))) await dropDraft(read('draft'));
+        const chosen = (form.routes ?? []).filter((route) => { const index = form.inputs.findIndex((input) => keyOf(input) === nameOf(route.field)); return index >= 0 && shown[index] && (given[keyOf(form.inputs[index])] ?? []).some((value) => value.toLowerCase() === route.value.trim().toLowerCase()); }).map((route) => route.recipient).filter(Boolean);
+        const to = chosen.length ? chosen : [form.recipient || option('admin_email')];
+        const entry: Entry = { form: form.title, slug: form.slug, values, print, ...(back === '/' ? {} : { page: back.split('?')[0].slice(0, 300) }) };
+        if (held) {
+          const id = await api.records.add('held', { ...entry, held: opinion.reasons, to, code } satisfies Entry, ref);
+          await noteHeld(`form:${id}`, opinion.reasons);
+        } else {
+          Object.assign(entry, await publishEntry(form, entry));
+          await api.records.add('entry', entry, ref);
+          if (!form.quiet) await api.doAction('forms:sent', form.title, { values: entry.values, sender: senderOf(form, entry.values) });
+          announce(form, { ...entry, to, code });
+        }
+        return finish('ok');
+      } finally { under.delete(twin); done(); }
     });
     /** Tells the right people about an entry, and its sender that it has come. */
     const announce = (form: Form, { values, page, to = [], code = mainLanguage() }: Entry): void => {

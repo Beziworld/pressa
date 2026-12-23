@@ -3785,6 +3785,7 @@
   "Obraz",
   "Obraz (adres albo numer)",
   "Obraz {name} waży {size}. Odchudź stare zdjęcia albo podmień ten plik.",
+  "Obraz ma za duże wymiary: {width} na {height} pikseli. Najwięcej {most} milionów pikseli.",
   "Obraz obok hasła",
   "Obraz przycięty.",
   "Obraz udostępnień",
