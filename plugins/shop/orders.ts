@@ -230,7 +230,7 @@ async function giveBack(orderId: number, userId: number | null, at: string): Pro
 /** Lets go of pieces kept for orders nobody paid for in time. */
 export async function expireOrders(): Promise<number> {
   let done = 0;
-  for (const row of await all("SELECT * FROM {shop_orders} WHERE status IN ('new', 'held') AND expires_at IS NOT NULL AND expires_at <= ? ORDER BY id LIMIT 200", now())) if (await moveOrder(hydrate(row), 'cancelled', null, 'late')) done++;
+  for (const row of await all("SELECT * FROM {shop_orders} o WHERE status IN ('new', 'held') AND expires_at IS NOT NULL AND expires_at <= ? AND NOT EXISTS (SELECT 1 FROM {shop_payments} p WHERE p.order_id = o.id AND p.status = 'paid') ORDER BY id LIMIT 200", now())) if (await moveOrder(hydrate(row), 'cancelled', null, 'late')) done++;
   return done;
 }
 export const recentOrders = (visitor: string, minutes: number): Promise<number> => count('SELECT COUNT(*) FROM {shop_orders} WHERE visitor = ? AND created_at >= ?', visitor, new Date(Date.now() - minutes * 6e4).toISOString());

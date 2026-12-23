@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { itemsOf, priceOf, setStock } from '../plugins/shop/catalog.ts';
 import { p24Sign, payuSigned, stripeSigned } from '../plugins/shop/gateways.ts';
 import { findOrder, fits, moveOrder, placeOrder, type Order } from '../plugins/shop/orders.ts';
-import { expireUnpaid, onlinePayments, paymentsOf, refreshWays, refundPayment, refundsOf, sendRefund, startPayment } from '../plugins/shop/payments.ts';
+import { expireUnpaid, finishPaid, onlinePayments, paymentsOf, refreshWays, refundPayment, refundsOf, sendRefund, startPayment } from '../plugins/shop/payments.ts';
 import { bringPayouts, missingPayouts, readStatement } from '../plugins/shop/payouts.ts';
 import { all, count, insert, run } from '../src/core/db.ts';
 import { addFilter, removeOwner } from '../src/core/hooks.ts';
@@ -228,4 +228,35 @@ it('reads payouts of Przelewy24 page by page', async () => {
   await setOption('plugin_shop', { ...KEYS, stripe: false, payu: false });
   answer = (url) => (url.pathname.endsWith('/report/history') ? json({ data: [{ type: 'batch', amount: 4900, currency: 'PLN', details: [{ batchId: 5, dateOut: '2026-01-07 10:00:00', commision: 100, charge: 0 }] }], responseCode: 0 }) : url.pathname.endsWith('/batch/details') ? json({ data: { transactions: [{ amount: 5000, details: [{ sessionId: 'S1', orderId: 777 }] }] }, responseCode: 0 }) : p24(url));
   expect([await bringPayouts(), (await all('SELECT problems FROM {shop_payouts}'))[0].problems]).toEqual([1, '[]']);
+});
+it('never lets go of an order whose money has come, also when the server stops at that very moment', async () => {
+  answer = p24;
+  const one = await order('p24');
+  await startPayment(one, 'http://localhost:4321/x');
+  // The payment is written down, and the process ends before the order hears about it.
+  await run("UPDATE {shop_payments} SET status = 'paid', checked_at = ? WHERE order_id = ?", new Date().toISOString(), one.id);
+  await run('UPDATE {shop_orders} SET expires_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), one.id);
+  await expireUnpaid();
+  expect([await status(one), await stock(one)]).toEqual(['new', 2]);
+  expect(await finishPaid(Date.now() + 3 * 6e4)).toBe(1);
+  expect([await status(one), await stock(one)]).toEqual(['paid', 2]);
+  expect(await finishPaid(Date.now() + 3 * 6e4)).toBe(0);
+});
+it('takes the same report ten times at once and changes the order once', async () => {
+  answer = p24;
+  const one = await order('p24');
+  await startPayment(one, 'http://localhost:4321/x');
+  const [{ reference }] = await paymentsOf(one.id);
+  const body = p24Fields(reference);
+  await Promise.all(Array.from({ length: 10 }, () => report('p24', body)));
+  expect(await status(one)).toBe('paid');
+  expect(await count("SELECT COUNT(*) FROM {shop_events} WHERE order_id = ? AND kind = 'status' AND text = 'paid'", one.id)).toBe(1);
+  expect(sent.filter((message) => message.to === 'office@example.com' && message.subject.startsWith('Sprawdź płatność'))).toEqual([]);
+});
+it('leaves the other ways to pay when one operator is down', async () => {
+  answer = (url) => { if (url.hostname.includes('przelewy24')) throw new Error('down'); return json({ id: 'cs_1', url: 'https://checkout.stripe.com/c/1' }); };
+  const one = await order('p24');
+  await expect(startPayment(one, 'http://localhost:4321/x')).rejects.toThrow();
+  expect(await status(one)).toBe('new');
+  expect(await startPayment({ ...one, payment: 'stripe' }, 'http://localhost:4321/x')).toContain('stripe.com');
 });

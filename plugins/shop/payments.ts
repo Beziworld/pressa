@@ -104,10 +104,21 @@ export async function settle(operator: string, said: Said): Promise<void> {
   const order = (await findOrder(row.order_id))!;
   const say = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
   if (said.amount !== row.amount || said.currency !== row.currency) { await tellOwner(order, say('Operator zgłosił inną kwotę niż zamówienie: {amount}. Zamówienie nie zostało oznaczone jako opłacone.', { amount: money(said.amount || 0, said.currency || row.currency) })); return; }
-  if (!(await run("UPDATE {shop_payments} SET status = 'paid', outside_id = ? WHERE id = ? AND status != 'paid'", said.outside || row.outside_id, row.id)).changes) return;
+  if (!(await run("UPDATE {shop_payments} SET status = 'paid', outside_id = ?, checked_at = ? WHERE id = ? AND status != 'paid'", said.outside || row.outside_id, now(), row.id)).changes) return;
   if (order.status === 'new' && (await moveOrder(order, 'paid', null))) return;
   // The money has come for an order that no longer waits for it: it was let go, cancelled or paid already.
   await tellOwner(order, (await findOrder(order.id))!.status === 'cancelled' ? say('Płatność przyszła po anulowaniu zamówienia. Towar wrócił już na stan. Zwróć pieniądze albo umów się z klientem.') : say('Zamówienie zostało opłacone drugi raz. Zwróć jedną z płatności.'));
+}
+/**
+ * Finishes orders whose money has come although nobody wrote it down in the order, because the
+ * server stopped at that very moment. The two minutes leave time to whoever is doing it now.
+ */
+export async function finishPaid(at = Date.now()): Promise<number> {
+  let done = 0;
+  for (const { id } of await all<{ id: number }>("SELECT o.id FROM {shop_orders} o WHERE o.status = 'new' AND EXISTS (SELECT 1 FROM {shop_payments} p WHERE p.order_id = o.id AND p.status = 'paid' AND (p.checked_at IS NULL OR p.checked_at < ?)) ORDER BY o.id LIMIT 200", new Date(at - 2 * 6e4).toISOString())) {
+    try { const order = await findOrder(id); if (order?.status === 'new' && (await moveOrder(order, 'paid', null))) done++; } catch (error) { console.error('[shop]', (error as Error).message); }
+  }
+  return done;
 }
 /** Asks the operator about attempts that have not ended, because a report can get lost. */
 export async function refreshPayments(orderId?: number): Promise<void> {
@@ -122,6 +133,7 @@ export async function refreshPayments(orderId?: number): Promise<void> {
 }
 /** Before the pieces of an unpaid order are let go, the operator is asked once more. */
 export async function expireUnpaid(): Promise<number> {
+  await finishPaid();
   for (const { id } of await all<{ id: number }>("SELECT o.id FROM {shop_orders} o WHERE o.status = 'new' AND o.expires_at IS NOT NULL AND o.expires_at <= ? AND EXISTS (SELECT 1 FROM {shop_payments} p WHERE p.order_id = o.id AND p.status = 'started') LIMIT 50", now())) await refreshPayments(Number(id));
   return expireOrders();
 }
