@@ -1,10 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { renderBlock } from '../src/core/blocks.ts';
+import { BUILTIN, renderBlock } from '../src/core/blocks.ts';
 import { chartHtml, dataOf } from '../src/core/chart.ts';
 import { count } from '../src/core/db.ts';
 import { finishText } from '../src/core/finish-text.ts';
-import { questionsOf } from '../src/core/more-blocks.ts';
+import { moreBlocks, questionsOf } from '../src/core/more-blocks.ts';
 import * as outside from '../src/core/outside.ts';
+import { partBlocks } from '../src/core/part-blocks.ts';
 import { savePost } from '../src/core/posts.ts';
 import { pollId, votes } from '../src/core/polls.ts';
 import { contentHtml } from '../src/core/render.ts';
@@ -15,6 +16,10 @@ import { GET, POST } from '../src/pages/pressa/poll.ts';
 import { freshSite } from './setup.ts';
 
 beforeEach(freshSite);
+it('gives every block a name of its own', () => {
+  const names = [...BUILTIN, ...moreBlocks(), ...partBlocks()].map((block) => block.name);
+  expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([]);
+});
 const attrs = (data: object): string => JSON.stringify(data).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 const block = (name: string, data: object = {}): string => `<div class="block-dynamic" data-block="${name}" data-attrs="${attrs(data)}"></div>`;
 const show = async (content: string) => contentHtml(await savePost({ title: 'Wpis', status: 'publish', content }));
@@ -92,11 +97,11 @@ it('reads questions of a quiz', () => {
 it('keeps a social post as words after asking once', async () => {
   const spy = vi.spyOn(outside, 'fetchOutside').mockResolvedValue({ body: Buffer.from(JSON.stringify({ author_name: 'Ola', html: '<blockquote><p>Cześć <a href="x">świecie</a><br>druga</p>&mdash; Ola</blockquote><script src="//t.co/x.js"></script>' })), headers: {} });
   expect(await socialPost('https://x.com/ola/status/123')).toMatchObject({ author: 'Ola', text: 'Cześć świecie druga' });
-  const html = await renderBlock('social', { url: 'https://x.com/ola/status/123' }, null);
+  const html = await renderBlock('social-post', { url: 'https://x.com/ola/status/123' }, null);
   expect(html).toContain('Cześć świecie druga');
   expect(html).not.toContain('script');
   expect(spy).toHaveBeenCalledTimes(1);
-  expect(await renderBlock('social', { url: 'https://www.instagram.com/p/abc/', text: 'Ręcznie', author: 'Jan' }, null)).toContain('Instagram');
+  expect(await renderBlock('social-post', { url: 'https://www.instagram.com/p/abc/', text: 'Ręcznie', author: 'Jan' }, null)).toContain('Instagram');
   expect(spy).toHaveBeenCalledTimes(1);
   spy.mockRestore();
 });

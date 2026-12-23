@@ -76,7 +76,7 @@ export const moreBlocks = (): Block[] => [
     render: ({ items }) => `<dl class="block-counters" data-use="counters">${lines(items).slice(0, 8).map((line) => { const [value, text = ''] = parts(line); return `<div><dt>${escapeHtml(text)}</dt><dd>${escapeHtml(value)}</dd></div>`; }).join('')}</dl>`,
   },
   {
-    name: 'social', label: 'Wpis z mediów społecznościowych', icon: 'social', category: 'media', description: 'Wpis jako zwykły tekst z odnośnikiem, bez skryptów śledzących.', keywords: 'twitter x facebook instagram tiktok mastodon bluesky linkedin',
+    name: 'social-post', label: 'Wpis z mediów społecznościowych', icon: 'social', category: 'media', description: 'Wpis jako zwykły tekst z odnośnikiem, bez skryptów śledzących.', keywords: 'twitter x facebook instagram tiktok mastodon bluesky linkedin',
     fields: [
       { name: 'url', label: 'Adres wpisu', type: 'url', placeholder: 'https://', help: 'Treść z X, Bluesky, Mastodona, Reddita i TikToka pobierzemy raz i zapamiętamy. Z innych serwisów przepisz ją niżej.' },
       { name: 'author', label: 'Autor', type: 'text' }, { name: 'text', label: 'Treść', type: 'textarea' }, { name: 'date', label: 'Data', type: 'text', placeholder: '2026-05-10' },
