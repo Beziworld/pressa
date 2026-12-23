@@ -14,7 +14,7 @@ import { doAction } from './hooks.ts';
 import { isSafe, loadOptions, option } from './options.ts';
 import { watchContent } from './page-cache.ts';
 import { countVisit } from './permissions.ts';
-import { syncPlugins } from './plugins.ts';
+import { hasForeignPlugins, syncPlugins } from './plugins.ts';
 import { runDue } from './schedule.ts';
 import { watchSearch } from './search.ts';
 import { startSeo } from './seo/index.ts';
@@ -60,7 +60,7 @@ export async function prepare(): Promise<void> {
   watchImports();
   watchSources();
   watchBulk();
-  startWatchdog();
+  startWatchdog(hasForeignPlugins);
   await afterStuck();
   syncPlugins();
   const theme = `${option('theme')}${isSafe() ? ':safe' : ''}`;
