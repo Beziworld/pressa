@@ -7,6 +7,7 @@ import type { Field } from './fields.ts';
 import { readFields, withDefaults } from './fields.ts';
 import { language, searchPath, t } from './i18n.ts';
 import { LISTING } from './listing.ts';
+import { moreBlocks } from './more-blocks.ts';
 import { imageTag } from './media.ts';
 import { noteOverride } from './overrides.ts';
 import { isMuted, noteUse, timed } from './permissions.ts';
@@ -26,7 +27,7 @@ export interface Block {
   fields: Field[]; render: (attributes: Record<string, any>, post: Post | null) => string | Promise<string>; owner?: string;
 }
 const store = globalThis as unknown as { __pressaBlocks?: Map<string, Block> };
-const registry = (): Map<string, Block> => (store.__pressaBlocks ??= new Map([...BUILTIN, ...partBlocks()].map((block) => [block.name, block])));
+const registry = (): Map<string, Block> => (store.__pressaBlocks ??= new Map([...BUILTIN, ...moreBlocks(), ...partBlocks()].map((block) => [block.name, block])));
 
 export const registerBlock = (block: Block): void => { noteOverride('block', block.name, registry().get(block.name)?.owner, block.owner); registry().set(block.name, block); };
 export const removeBlocks = (owner: string): void => { for (const [name, block] of registry()) if (block.owner === owner) registry().delete(name); };

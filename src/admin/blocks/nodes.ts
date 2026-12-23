@@ -29,7 +29,7 @@ const classed = (name: string, prefix: string, values: string[], fallback: strin
   [name]: { ...flag(prefix, values, fallback), renderHTML: (attributes: Record<string, any>) => (attributes[name] ? { class: `${prefix}-${attributes[name]}` } : {}) },
 });
 
-export const BLOCKS = ['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'codeBlock', 'table', 'image', 'gallery', 'video', 'file', 'embed', 'columns', 'column', 'group', 'cover', 'mediaText', 'buttons', 'button', 'callout', 'faq', 'howto', 'details', 'spacer', 'horizontalRule', 'dynamic'];
+export const BLOCKS = ['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'codeBlock', 'table', 'image', 'gallery', 'video', 'file', 'embed', 'columns', 'column', 'group', 'cover', 'mediaText', 'buttons', 'button', 'callout', 'faq', 'howto', 'timeline', 'details', 'spacer', 'horizontalRule', 'dynamic'];
 
 export const BlockStyles = Extension.create({
   name: 'blockStyles',
@@ -42,6 +42,9 @@ export const BlockStyles = Extension.create({
         anchor: { default: null, parseHTML: (element) => element.id || null, renderHTML: (attributes) => (attributes.anchor ? { id: attributes.anchor } : {}) },
         extra: { default: null, parseHTML: (element) => [...element.classList].filter((item) => !OWN.test(item)).join(' ') || null, renderHTML: (attributes) => (attributes.extra ? { class: attributes.extra } : {}) },
       },
+    }, {
+      types: ['table'],
+      attributes: { ...classed('sort', 'has', ['sort']), ...classed('cards', 'has', ['cards']), ...classed('chart', 'has-chart', ['bar', 'line', 'pie']) },
     }];
   },
 });
@@ -101,6 +104,14 @@ function chooser(props: NodeViewRendererProps, name: string, label: string, choo
   return box;
 }
 
+/** A footnote. The note is kept in the title, so it is not lost where nobody makes a list of notes, such as in a feed. */
+export const Footnote = Node.create({
+  name: 'footnote', group: 'inline', inline: true, atom: true, selectable: true,
+  addAttributes: () => ({ text: { default: '', parseHTML: (element: HTMLElement) => element.getAttribute('title') ?? '', renderHTML: () => ({}) } }),
+  parseHTML: () => [{ tag: 'sup.note' }],
+  renderHTML: ({ node }) => ['sup', { class: 'note', title: String(node.attrs.text ?? '') }, '*'],
+});
+
 export function blockNodes(tools: Tools) {
   const one = async (kind: string): Promise<Record<string, any> | null> => { const [item] = await tools.pickMedia(kind); return item?.url ? { src: item.url, alt: item.label } : null; };
   const container = (name: string, className: string, tag = 'div', content = 'block+', attributes = {}) => Node.create({
@@ -128,7 +139,7 @@ export function blockNodes(tools: Tools) {
       }),
     }),
     atom('gallery', {
-      attributes: { images: plain([], (element) => [...element.querySelectorAll('img')].map((image) => ({ src: image.getAttribute('src'), alt: image.alt, caption: image.closest('figure')?.querySelector('figcaption')?.textContent ?? '' }))), ...classed('cols', 'cols', ['2', '3', '4'], '3') },
+      attributes: { images: plain([], (element) => [...element.querySelectorAll('img')].map((image) => ({ src: image.getAttribute('src'), alt: image.alt, caption: image.closest('figure')?.querySelector('figcaption')?.textContent ?? '' }))), ...classed('cols', 'cols', ['2', '3', '4'], '3'), ...classed('look', 'is', ['slider', 'compare', 'logos']) },
       parse: [{ tag: 'div.block-gallery' }],
       html: (attributes, all) => ['div', mergeAttributes({ class: 'block-gallery' }, all), ...pictures(attributes.images).map((item: any) => (item.caption ? ['figure', {}, img(item), ['figcaption', {}, String(item.caption)]] : img(item)))],
       view: (props) => {
@@ -168,7 +179,9 @@ export function blockNodes(tools: Tools) {
     container('columns', 'block-columns', 'div', 'column+', { ...classed('ratio', 'ratio', ['left', 'right']), ...classed('middle', 'is', ['centered']) }),
     container('group', 'block-group', 'section'),
     container('callout', 'block-callout', 'div', 'block+', classed('tone', 'is', ['warning', 'success'])),
-    container('faq', 'block-faq', 'div', 'details+'),
+    container('faq', 'block-faq', 'div', 'details+', classed('look', 'is', ['tabs'])),
+    container('timeline', 'block-timeline', 'section'),
+    Footnote,
     container('howto', 'block-howto', 'section'),
     Node.create({
       name: 'cover', group: 'block', content: 'block+', defining: true, isolating: true,
