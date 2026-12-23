@@ -5,7 +5,7 @@ import { demandLayout, LOCK, mayRearrange } from './layout-lock.ts';
 import { entryFields } from './entry-fields.ts';
 import { isAgreed, needsApproval } from './approvals.ts';
 import { cleanRules, openPart } from './closed.ts';
-import { all, count, dialect, get, insert, json, now, run, transaction, update, upsert, type Param, type Row } from './db.ts';
+import { isCrossed, isInTransaction, all, count, dialect, get, insert, json, now, run, transaction, update, upsert, type Param, type Row } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { labels, baseSlug, homePath, language, localPath, mainLanguage, RESERVED_PARTS, siteLanguage, siteLanguages, t } from './i18n.ts';
 import { option, siteAddress } from './options.ts';
@@ -100,7 +100,10 @@ export async function savePost(data: PostInput, id?: number, actor?: number, exp
     try {
       return await writePost(data, id, actor, expected);
     } catch (error) {
-      if (!(error instanceof StaleVersion) || expected !== undefined || attempt === 5) throw error;
+      if (attempt === 5) throw error;
+      // Two saves crossed in the database and it turned this one away; nothing of it has been written.
+      if (isCrossed(error) && !isInTransaction()) { await new Promise((resolve) => { setTimeout(resolve, 10 * 2 ** attempt * Math.random() + 5); }); continue; }
+      if (!(error instanceof StaleVersion) || expected !== undefined) throw error;
     }
   }
 }

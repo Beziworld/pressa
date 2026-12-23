@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { all, count, get, insert, run, transaction, type Param } from './db.ts';
+import { all, count, get, run, transaction, upsert, type Param } from './db.ts';
 import { entryFields } from './entry-fields.ts';
 import type { Field } from './fields.ts';
 import { compute, FormulaError, isTrue } from './formula.ts';
@@ -42,8 +42,9 @@ const TAKEN = ['ER_DUP_ENTRY', '23505', 'ERR_SQLITE_ERROR'];
 export async function writeFacts(post: Post, values: Record<string, any>, fields?: Field[], strict = false): Promise<void> {
   const known = fields ?? await entryFields(post.type, post.id, post.template ?? '');
   const facts = post.status === 'trash' ? [] : factsOf(known, values);
-  await run('DELETE FROM {field_facts} WHERE post_id = ?', post.id);
-  await run('DELETE FROM {fact_state} WHERE post_id = ?', post.id);
+  // Rows are removed by their own numbers: removing by the entry when there is nothing yet would lock the place where others are adding theirs.
+  const old = (await all('SELECT id FROM {field_facts} WHERE post_id = ? ORDER BY id', post.id)).map((row) => row.id as number);
+  for (let at = 0; at < old.length; at += 200) { const part = old.slice(at, at + 200); await run(`DELETE FROM {field_facts} WHERE id IN (${part.map(() => '?').join(', ')})`, ...part); }
   const loose = facts.filter((fact) => !fact.only);
   for (let at = 0; at < loose.length; at += 50) { const part = loose.slice(at, at + 50); await run(`INSERT INTO {field_facts} (post_id, name, word, number) VALUES ${part.map(() => '(?, ?, ?, ?)').join(', ')}`, ...part.flatMap((fact) => [post.id, fact.name, fact.word, fact.number])); }
   for (const fact of facts.filter((item) => item.only)) {
@@ -53,7 +54,7 @@ export async function writeFacts(post: Post, values: Record<string, any>, fields
     // An older entry with a repeated value keeps it, and only a change has to mend it.
     try { await run('INSERT INTO {field_facts} (post_id, name, word, number, single) VALUES (?, ?, ?, ?, ?)', post.id, fact.name, fact.word, fact.number, other ? null : key); } catch (error) { if (TAKEN.includes((error as { code?: string }).code ?? '')) throw new Error(takenText(known, fact), { cause: error }); throw error; }
   }
-  await insert('fact_state', { post_id: post.id, rules: rulesOf(known) });
+  await upsert('fact_state', ['post_id'], { post_id: post.id, rules: rulesOf(known) });
 }
 const takenText = (fields: Field[], fact: Fact): string => t('{label}: „{value}” jest już w innej treści, a ma być tylko raz.', { label: fields.find((field) => field.name === fact.name)?.label ?? fact.name, value: fact.word ?? '' });
 

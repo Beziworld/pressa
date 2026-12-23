@@ -323,7 +323,10 @@ export const count = async (sql: string, ...params: Param[]): Promise<number> =>
 /** How many steps of its structure the database has been through. */
 export const schemaVersion = (): Promise<number> => count('SELECT COALESCE(MAX(version), 0) AS version FROM {schema_version}');
 /** Runs the work atomically; nested calls join the outer transaction. */
-export const transaction = async <T>(work: () => Promise<T>): Promise<T> => (await driver()).transaction(work);
+const within = new AsyncLocalStorage<boolean>();
+export const transaction = async <T>(work: () => Promise<T>): Promise<T> => (await driver()).transaction(() => within.run(true, work));
+/** Whether a transaction is open here. After a crossed change the database has already given it up, so only its beginning may try again. */
+export const isInTransaction = (): boolean => !!within.getStore();
 
 export const bind = (value: unknown): Param =>
   value === undefined ? null : typeof value === 'boolean' ? Number(value) : value !== null && typeof value === 'object' ? JSON.stringify(value) : (value as Param);
