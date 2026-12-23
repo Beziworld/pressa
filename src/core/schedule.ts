@@ -3,6 +3,8 @@ import { mainLanguage, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
 import { asOwner, noteUse } from './permissions.ts';
+import { quietHour } from './quiet.ts';
+import { isResting } from './rest.ts';
 import { escapeHtml } from './util.ts';
 
 type Work = () => unknown;
@@ -81,6 +83,8 @@ export class Task {
   hourlyAt(minute: number): this { return this.cron(`${minute} * * * *`); }
   daily(): this { return this.cron('0 0 * * *'); }
   dailyAt(time: string): this { return this.cron(`${clock(time)} * * *`); }
+  /** So many minutes after the quiet time of the site begins, when the fewest people visit it. */
+  nightly(minutes: number): this { return this.follow(() => `${minutes % 60} ${(quietHour() + Math.floor(minutes / 60)) % 24} * * *`); }
   /** Day of the week: 1 is Monday, 0 is Sunday. */
   weeklyOn(day: number, time = '00:00'): this { return this.cron(`${clock(time)} * * ${day}`); }
   monthlyOn(day: number, time = '00:00'): this { return this.cron(`${clock(time)} ${day} * *`); }
@@ -136,6 +140,7 @@ export async function pauseTask(name: string, paused: boolean): Promise<void> {
  * and a run missed while the site was down happens once, at the next opportunity.
  */
 export async function runDue(date = new Date()): Promise<string[]> {
+  if (isResting(date)) return [];
   const states = await taskStates();
   const missed: string[] = [];
   let since = '';
@@ -163,6 +168,7 @@ const MISSED = 60;
 const lateBy = (task: Task, date: Date): number => (task.time(date).getTime() - Date.parse(`${task.previous(date)}Z`)) / 6e4;
 /** Tasks that should have run a while ago and did not. */
 export async function lateTasks(date = new Date()): Promise<Task[]> {
+  if (isResting(date)) return [];
   const states = await taskStates();
   return tasks().filter((task) => {
     const state = states.get(task.name);

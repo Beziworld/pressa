@@ -7,7 +7,7 @@ const { query, context, options } = Astro.props;
 const { posts } = query.result;
 const first = query.page === 1;
 const works = first ? posts.slice(0, options.featured_count) : [];
-const older = first && options.by_category && query.result.pages > 1 ? (await queryPosts({ exclude: posts.map((post) => post.id), perPage: 6 })).posts : [];
+const older = first && options.by_category && query.result.pages > 1 ? (await queryPosts({ total: false, exclude: posts.map((post) => post.id), perPage: 6 })).posts : [];
 const rows = await Promise.all([...posts.slice(works.length), ...older].map(async (post) => ({ post, title: await titleHtml(post), url: await permalink(post), term: (await postTerms(post.id, 'category'))[0]?.name })));
 const intro = options.intro_text || own(option('tagline'));
 ---

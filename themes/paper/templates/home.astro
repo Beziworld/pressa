@@ -11,7 +11,7 @@ const [left, right] = [others.slice(0, 2), others.slice(2, 4)];
 const rest = first ? others.slice(4) : posts;
 const today = new Intl.DateTimeFormat(language(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: option('timezone') }).format(new Date());
 const desks = first && options.sections_count
-  ? (await Promise.all((await terms('category')).filter((term) => !term.parent_id && (term.posts ?? 0) > 0).slice(0, options.sections_count).map(async (term) => ({ term, items: await Promise.all((await queryPosts({ term: term.id, perPage: 5 })).posts.map(async (post) => ({ url: await permalink(post), title: await titleHtml(post) }))) })))).filter((desk) => desk.items.length)
+  ? (await Promise.all((await terms('category')).filter((term) => !term.parent_id && (term.posts ?? 0) > 0).slice(0, options.sections_count).map(async (term) => ({ term, items: await Promise.all((await queryPosts({ total: false, term: term.id, perPage: 5 })).posts.map(async (post) => ({ url: await permalink(post), title: await titleHtml(post) }))) })))).filter((desk) => desk.items.length)
   : [];
 ---
 {/* The name in the masthead is the main heading of the first page. */}

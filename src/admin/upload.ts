@@ -18,8 +18,30 @@ async function answer<T>(response: Response): Promise<T> {
   if (!response.ok) throw Object.assign(new Error(data.error), { final: response.status === 422 || response.status === 403 });
   return data as T;
 }
+/**
+ * A photo from a phone is made smaller before it is sent, which saves the time and the data of the
+ * person. Its original stays on the phone. A browser that cannot do it sends the file as it is.
+ */
+async function lighter(file: File): Promise<File> {
+  const limit = Number(document.documentElement.dataset.imageMax) || 0;
+  if (!limit || !/^image\/(jpeg|webp)$/.test(file.type) || file.size < 700_000) return file;
+  try {
+    const picture = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const share = limit / Math.max(picture.width, picture.height);
+    if (share >= 1) { picture.close(); return file; }
+    const canvas = document.createElement('canvas');
+    Object.assign(canvas, { width: Math.round(picture.width * share), height: Math.round(picture.height * share) });
+    const context = canvas.getContext('2d')!;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    picture.close();
+    const made = await new Promise<Blob | null>((resolve) => { canvas.toBlob(resolve, file.type, 0.9); });
+    return made && made.type === file.type && made.size < file.size * 0.9 ? new File([made], file.name, { type: file.type, lastModified: file.lastModified }) : file;
+  } catch { return file; }
+}
 /** Sends a file to the library and says how far it has got, from 0 to 1. */
-export async function sendFile<T>(file: File, folder: string, progress: (share: number) => void = () => undefined): Promise<T> {
+export async function sendFile<T>(given: File, folder: string, progress: (share: number) => void = () => undefined): Promise<T> {
+  const file = await lighter(given);
   if (file.size <= WHOLE) {
     const body = new FormData();
     body.append('file', file);

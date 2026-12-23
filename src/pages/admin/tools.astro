@@ -1,7 +1,8 @@
 ---
 import { isSafe, setOption } from '@/core/options';
 import { t } from '@/core/i18n';
-import { readdirSync, rmSync, statSync } from 'node:fs';
+import { pictureWeight } from '@/core/pictures';
+import { readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
@@ -21,7 +22,7 @@ const { response, notice, values } = await handle(Astro, {
   export: async (input) => { person = await exportPerson(checkEmail(input.email)); },
   erase: async (input) => { const email = checkEmail(input.email); return { text: t('Usunięte lub zanonimizowane dane: {count}.', { count: await erasePerson(email) }) }; },
   images: () => {
-    for (const name of readdirSync(dataDir('cache'))) rmSync(path.join(dataDir('cache'), name), { force: true });
+    for (const item of readdirSync(dataDir('cache'), { withFileTypes: true })) if (item.isFile()) rmSync(path.join(dataDir('cache'), item.name), { force: true });
     return { text: t('Mniejsze wersje obrazów utworzą się na nowo.') };
   },
   revisions: async () => ({ text: t('Usunięte wersje: {changes}.', { changes: (await run('DELETE FROM {revisions} WHERE created_at < ?', new Date(Date.now() - 90 * 864e5).toISOString())).changes }) }),
@@ -39,7 +40,7 @@ if (response) return response;
 const driver = dbConfig()?.driver ?? 'sqlite';
 const versionRow = await get(driver === 'sqlite' ? 'SELECT sqlite_version() AS v' : driver === 'postgres' ? 'SHOW server_version' : 'SELECT VERSION() AS v');
 const version = versionRow ? String(Object.values(versionRow)[0]) : '';
-const cache = readdirSync(dataDir('cache')).reduce((sum, name) => sum + statSync(path.join(dataDir('cache'), name)).size, 0);
+const cache = pictureWeight();
 const admins = await count("SELECT COUNT(*) FROM {users} WHERE role = 'administrator'");
 const secured = await count("SELECT COUNT(*) FROM {users} u JOIN {two_factor} t ON t.user_id = u.id AND t.confirmed = 1 WHERE u.role = 'administrator'");
 const checks = [
@@ -50,7 +51,7 @@ const checks = [
 ];
 const files = fileReport();
 const jobs = [
-  { name: 'images', label: t('Mniejsze wersje obrazów'), text: t('Zajmują {value} MB. Usuń je po zmianie rozmiarów w ustawieniach mediów.', { value: (cache / 1048576).toFixed(1) }), button: t('Usuń') },
+  { name: 'images', label: t('Mniejsze wersje obrazów'), text: t('Zajmują {value} MB. Usuń je po zmianie rozmiarów w ustawieniach obrazów.', { value: (cache / 1048576).toFixed(1) }), button: t('Usuń') },
   { name: 'revisions', label: t('Stare wersje treści'), text: t('Zapisane wersje: {value}. Usuniemy starsze niż 90 dni.', { value: await count('SELECT COUNT(*) FROM {revisions}') }), button: t('Usuń stare'), confirm: t('Usunąć wersje starsze niż 90 dni?') },
   { name: 'trash', label: t('Kosz'), text: t('Pozycje w koszu: {value}.', { value: (await count("SELECT COUNT(*) FROM {posts} WHERE status = 'trash'")) + (await count("SELECT COUNT(*) FROM {comments} WHERE status = 'trash'")) + (await count('SELECT COUNT(*) FROM {media} WHERE trashed_at IS NOT NULL')) }), button: t('Opróżnij'), confirm: t('Usunąć na stałe wszystko z kosza?') },
 ];

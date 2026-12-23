@@ -41,6 +41,7 @@ if (document.querySelector('input[name=work]')) void import('./proof');</script>
     <a href="/admin">{t('Panel')}</a>
     {post && canEdit(user, post) && <a href={`/admin/content/${post.type}/${post.id}`}>{t('Edytuj')}</a>}
     {can(user, 'manage_themes') && <a href="/admin/customize" data-look-here>{t('Dostosuj wygląd')}</a>}
+    {can(user, 'manage_options') && option('cache_pages') && context.query.kind !== '404' && <a href="?kept=1">{t('Kopia dla gości')}</a>}
   </nav>
 )}
 {(bar || preview?.phone) && (

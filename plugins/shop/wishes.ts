@@ -49,5 +49,5 @@ export async function relatedTo(post: Post, limit = 4): Promise<number[]> {
   const chosen = (Array.isArray(own) ? own : []).map(Number).filter((id) => id && id !== origin.id);
   if (chosen.length) return chosen.slice(0, 12);
   const [term] = await all<{ term_id: number }>("SELECT l.term_id FROM {term_links} l JOIN {terms} t ON t.id = l.term_id WHERE l.post_id = ? AND t.taxonomy = 'product_category' ORDER BY l.term_id DESC LIMIT 1", origin.id);
-  return term ? (await queryPosts({ type: TYPE, term: Number(term.term_id), exclude: [origin.id], perPage: limit, language: null })).posts.map((one) => one.id) : [];
+  return term ? (await queryPosts({ total: false, type: TYPE, term: Number(term.term_id), exclude: [origin.id], perPage: limit, language: null })).posts.map((one) => one.id) : [];
 }

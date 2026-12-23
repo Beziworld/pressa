@@ -9,7 +9,7 @@ import { escapeHtml } from '@/core/util';
 const cdata = (value: string): string => `<![CDATA[${value.replaceAll(']]>', ']]]]><![CDATA[>')}]]>`;
 
 export const GET: APIRoute = async () => {
-  const { posts } = await queryPosts({ perPage: option('feed_items') });
+  const { posts } = await queryPosts({ total: false, perPage: option('feed_items') });
   const items = await Promise.all(posts.map(async (post) => {
     const link = escapeHtml(siteUrl(await permalink(post)));
     return `<item><title>${escapeHtml(post.title)}</title><link>${link}</link><guid isPermaLink="true">${link}</guid><pubDate>${new Date(post.published_at!).toUTCString()}</pubDate><dc:creator>${cdata((await findUser(post.author_id))?.name ?? '')}</dc:creator><description>${cdata(await excerpt(post))}</description>${post.password ? '' : `<content:encoded>${cdata(await contentHtml(post))}</content:encoded>`}</item>`;

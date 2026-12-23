@@ -11,6 +11,7 @@ import type { SiteQuery } from './query.ts';
 import type { User } from './users.ts';
 import { isMuted, noteUse, timed } from './permissions.ts';
 import { measured } from './profile.ts';
+import { noteGrowth } from './weight-notes.ts';
 
 export interface PageContext { url: URL; query: SiteQuery }
 
@@ -18,8 +19,8 @@ export interface PageContext { url: URL; query: SiteQuery }
 export interface Actions {
   /** Plugins and the theme have started; runs once in a process and after a change of theme. */
   'site.ready': [];
-  /** `address` is where a published entry was before this save. */
-  'post.saved': [post: Post, previous: Post | null, address?: string];
+  /** `address` is where a published entry was before this save. `changed` names the columns, `meta:` fields and `terms:` groups that are different now, or `*` for a new entry. */
+  'post.saved': [post: Post, previous: Post | null, address?: string, changed?: string[]];
   'post.published': [post: Post];
   /** The entry as it was before it went to the trash. */
   'post.trashed': [post: Post];
@@ -154,6 +155,7 @@ export async function applyFilters<K extends keyof Filters & string>(name: K, va
       const value = current;
       current = await measured('hook', name, listener.owner, () => timed(listener.owner, () => listener.run(value, ...(rest as any[]))));
       if (current !== value) noteUse(listener.owner);
+      if (typeof current === 'string' && typeof value === 'string') noteGrowth(listener.owner, value, current);
     } catch (error) {
       console.error(`[hook] ${listener.owner} failed on ${name}`, error);
     }

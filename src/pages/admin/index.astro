@@ -20,6 +20,7 @@ import { activeTheme, themeOptions } from '@/core/themes';
 import { contentType } from '@/core/types';
 import { waitingFor } from '@/core/notes';
 import { can } from '@/core/users';
+import { isHeavy, weights } from '@/core/weight';
 import { gradeOf, speedReport, type Metric } from '@/core/vitals';
 import { icon } from '@/icons';
 
@@ -50,7 +51,7 @@ const recent = writes ? await all<Post>(`SELECT * FROM {posts} WHERE status != '
 // New entries and changes of published ones share one calendar, because both happen by themselves.
 const planned = writes ? [
   ...(await all<Post>(`SELECT * FROM {posts} WHERE status = 'future' AND ${open.sql} ORDER BY published_at LIMIT 6`, ...open.values)).map((post) => ({ post, date: post.published_at!, detail: contentType(post.type)?.singular ?? '', error: '' })),
-  ...(await all<Post & { due_at: string; error: string }>(`SELECT p.*, c.due_at, c.error FROM {planned_changes} c JOIN {posts} p ON p.id = c.post_id WHERE p.status = 'publish' AND c.due_at < '9999' AND ${editable(user, 'p').sql} ORDER BY c.due_at LIMIT 6`, ...open.values)).map((post) => ({ post, date: post.due_at, detail: t('Zmiany opublikowanej treści'), error: post.error })),
+  ...(await all<Post & { due_at: string; error: string }>(`SELECT p.*, c.due_at, c.error FROM {planned_changes} c JOIN {posts} p ON p.id = c.post_id WHERE COALESCE(p.status, '') = 'publish' AND c.due_at < '9999' AND ${editable(user, 'p').sql} ORDER BY c.due_at LIMIT 6`, ...open.values)).map((post) => ({ post, date: post.due_at, detail: t('Zmiany opublikowanej treści'), error: post.error })),
 ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6) : [];
 const pending = can(user, 'moderate') ? (await listComments('pending', 1, 4)).items : [];
 const admin = can(user, 'manage_options');
@@ -88,6 +89,7 @@ const health = admin ? [
   { label: t('Wyszukiwarki'), url: '/admin/settings/reading', value: isTest() || option('discourage_search') ? t('Ukryta') : t('Widoczna'), state: isTest() || option('discourage_search') ? 'pending' : 'ok' },
   { label: t('Dla odwiedzających'), url: '/admin/settings/maintenance', value: option('maintenance') ? t('Zamknięta') : t('Otwarta'), state: option('maintenance') ? 'pending' : 'ok' },
   { label: t('Motyw'), url: can(user, 'manage_themes') ? '/admin/themes' : '', value: activeTheme().name, state: '' }, { label: t('Włączone wtyczki'), url: can(user, 'manage_plugins') ? '/admin/plugins' : '', value: String(plugins().filter((plugin) => isActive(plugin.slug)).length), state: '' },
+  ...(weights().length ? [{ label: t('Waga stron'), url: '/admin/speed', value: weights().some(isHeavy) ? t('Za ciężkie: {count}', { count: weights().filter(isHeavy).length }) : t('W normie'), state: weights().some(isHeavy) ? 'pending' : 'ok' }] : []),
   { label: t('Baza danych'), url: '/admin/tools', value: { sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' }[dbConfig()?.driver ?? 'sqlite'], state: '' },
 ] : [];
 /** How long ago, in the largest unit that makes sense; the exact time is in the title of the element. */

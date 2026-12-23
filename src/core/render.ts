@@ -1,12 +1,13 @@
 import { finishText } from './finish-text.ts';
 import { embedSource } from './embed.ts';
+import { laterFrames } from './frames.ts';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { flowAround, renderBlocks } from './blocks.ts';
 import { mayRead, openFiles, openPart, wallHtml } from './closed.ts';
 import { applyFilters, type PageContext } from './hooks.ts';
 import { currentVisit } from './visit.ts';
 import type { User } from './users.ts';
-import { findMedia, mediaUrl, withCredits } from './media.ts';
+import { findMedia, finishPictures, mediaUrl, withCredits } from './media.ts';
 import { localPath, own, part, t } from './i18n.ts';
 import { encryptionKey, isTest, option, siteAddress } from './options.ts';
 import { languageLinks, type LanguageLink } from './query.ts';
@@ -30,11 +31,13 @@ export function visitedUrl(request: Request): string {
 /** Body of an entry with shortcodes and plugin filters applied. */
 export async function contentHtml(post: Post, user: User | null = currentVisit()?.user ?? null): Promise<string> {
   const make = async (text: string): Promise<string> => withCredits(finishText(await doShortcodes(await renderBlocks(await prepareText(text), post), post)));
-  if (!post.closed) return applyFilters('content', await make(post.content), post);
+  if (!post.closed) return dress(await applyFilters('content', await make(post.content), post));
   // Every way out of the site leads through here, so this is the one place that decides.
-  if (await mayRead(post, user)) return openFiles(await applyFilters('content', await make(post.content), post), !!user);
-  return `${await make(openPart(post.content))}${await wallHtml(post, user)}`;
+  if (await mayRead(post, user)) return dress(await openFiles(await applyFilters('content', await make(post.content), post), !!user));
+  return dress(`${await make(openPart(post.content))}${await wallHtml(post, user)}`);
 }
+/** Touches meant for a browser that shows a page of this site; feeds, letters and other programs get the plain text. */
+const dress = async (html: string): Promise<string> => (currentVisit()?.page ? laterFrames(await finishPictures(html)) : html);
 export const titleHtml = (post: Post): Promise<string> => applyFilters('title', escapeHtml(post.title || t('(bez tytułu)')), post);
 
 /** Text of an entry before its blocks are filled in. */

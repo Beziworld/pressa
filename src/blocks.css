@@ -469,3 +469,13 @@ body:has(> .site-bar.is-top) { display: flex; flex-direction: column; }
   table.has-cards [data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 14px; font-weight: 400; }
 }
 @media print { .slider-bar, .tab-bar, .block-poll button, .block-quiz > button { display: none; } .is-tabs.is-ready > details { display: block !important; } }
+
+/* Players and maps of other services wait for a click behind a picture. */
+.frame-later { position: relative; display: grid; place-content: center; justify-items: center; gap: 0.6rem; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: inherit; background: #171a21; color: #fff; text-align: center; }
+.frame-later > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.75; }
+.frame-later .frame-open { position: relative; display: inline-flex; align-items: center; gap: 0.6rem; min-height: 48px; padding: 0.6rem 1.2rem; border-radius: 999px; background: #fff; color: #14171f; font-weight: 600; text-decoration: none; }
+.frame-later .frame-open::after { content: ''; position: absolute; inset: -50vh -50vw; }
+.frame-later .frame-open:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.frame-later .frame-mark { width: 0; height: 0; border-block: 7px solid transparent; border-inline-start: 11px solid currentcolor; }
+.frame-later:not(.is-film) .frame-mark { width: 10px; height: 10px; border: 2px solid currentcolor; border-radius: 50%; }
+.frame-later small { position: relative; padding: 0.2rem 0.6rem; border-radius: 6px; background: rgb(23 26 33 / 0.8); color: #fff; }

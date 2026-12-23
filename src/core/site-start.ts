@@ -1,4 +1,4 @@
-import { count } from './db.ts';
+import { all } from './db.ts';
 import { labels, t } from './i18n.ts';
 import { isColor } from './colors.ts';
 import { library, readyPages } from './library.ts';
@@ -73,4 +73,9 @@ export async function startSite(answers: Answers, author: number): Promise<{ pag
   return { pages, cleared };
 }
 /** A new site that still has only samples, or nothing at all. */
-export const isFresh = async (): Promise<boolean> => !option('site_started', false) && (await count("SELECT COUNT(*) FROM {posts} WHERE status != 'trash' AND type IN ('post', 'page') AND version > 1")) === 0;
+export async function isFresh(): Promise<boolean> {
+  if (option('site_started', false)) return false;
+  // A site with many entries has begun long ago, so there is no need to look through them.
+  const some = await all("SELECT version FROM {posts} WHERE status != 'trash' AND type IN ('post', 'page') LIMIT 60");
+  return some.length < 60 && some.every((row) => Number(row.version) <= 1);
+}

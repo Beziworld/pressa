@@ -1,3 +1,4 @@
+import { registerLivePart, removeLiveParts } from './live-parts.ts';
 import type { TableDefinition } from '../box/package.ts';
 import { isOutdated, packagedPlugins, stopBox } from './packages.ts';
 import { syncTables, tableApi, type TableApi } from './own-tables.ts';
@@ -71,6 +72,8 @@ export interface PluginApi {
   addScreen: (screen: Screen) => void;
   /** A tile on the start screen, which people can move and put away. */
   addTile: (tile: Tile) => void;
+  /** A small part of pages that differs from person to person. Place it with `livePart('slug/name')`; the page around it stays in the memory. */
+  addLivePart: (name: string, run: import('./live-parts.ts').LivePart) => void;
   /** Tool for AI assistants; its name gets the slug of the plugin in front. */
   addTool: (tool: Tool) => void;
   removeAction: <K extends keyof Actions & string>(name: K, run?: (...args: Actions[K]) => unknown) => void;
@@ -156,6 +159,7 @@ export function apiFor(slug: string): PluginApi {
     addWidget: (widget) => registerWidget({ ...widget, owner: slug }),
     addBlock: (block) => registerBlock({ ...block, owner: slug }),
     addTile: (tile) => void registry().tiles.set(`${slug}/${tile.name}`, { ...tile, plugin: slug, render: (context) => asOwner(slug, () => tile.render(context)) }),
+    addLivePart: (name, run) => registerLivePart(`${slug}/${name}`, run, slug),
     addScreen: (screen) => void registry().screens.set(`${slug}/${screen.slug}`, { ...screen, plugin: slug, render: (context) => { noteUse(slug); return asOwner(slug, () => screen.render(context)); }, actions: screen.actions && Object.fromEntries(Object.entries(screen.actions).map(([name, run]) => [name, (form, context) => asOwner(slug, () => run(form, context))])) }),
     addTool: (tool) => registerTool(slug, { ...tool, run: (args, access) => asOwner(slug, () => tool.run(args, access)) }),
     removeAction: (name, run) => removeAction(name, run),
@@ -200,6 +204,7 @@ export function stopPlugin(slug: string): void {
   removeOwner(slug);
   removeShortcodes(slug);
   removeWidgets(slug);
+  removeLiveParts(slug);
   removeBlocks(slug);
   removeCapabilities(slug);
   removeTasks(slug);

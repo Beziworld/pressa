@@ -9,7 +9,7 @@ import { contentTypes, PATTERN } from '@/core/types';
 import type { User } from '@/core/users';
 
 /** Sections of the settings with their fields, for an account at an address. The screen shows them and the search of the panel looks through them. */
-export function settingsSections(user: User, address: string): Record<string, { title: string; fields: Field[] }> {
+export function settingsSections(user: User, address: string, folders: { id: number; name: string }[] = []): Record<string, { title: string; fields: Field[] }> {
   const roles = Object.fromEntries(Object.entries(allRoles()).filter(([key, role]) => outranks(user.role, key) && !role.caps.some(isSensitive)).map(([key, role]) => [key, role.label]));
   const zones = Object.fromEntries(Intl.supportedValuesOf('timeZone').map((zone) => [zone, zone.replaceAll('_', ' ')]));
   return {
@@ -106,11 +106,33 @@ export function settingsSections(user: User, address: string): Record<string, { 
       { name: 'ai_limit', label: t('Miesięczny limit znaków'), type: 'number', min: 0, max: 100_000_000, default: 200_000, help: t('Liczymy znaki tekstu źródłowego. Po przekroczeniu tłumaczenie czeka do następnego miesiąca. 0: bez limitu.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
     ] },
     speed: { title: t('Szybkość'), fields: [
-      { name: 'cache_pages', label: t('Pamiętaj gotowe strony dla odwiedzających'), type: 'toggle', help: t('Strona powstaje raz, a potem trafia do kolejnych osób od razu. Każda zmiana treści lub ustawień odświeża wszystkie strony.') },
+      { name: 'cache_pages', label: t('Pamiętaj gotowe strony dla odwiedzających'), type: 'toggle', help: t('Strona powstaje raz, a potem trafia do kolejnych osób od razu. Zmiana treści odświeża od razu strony, na których ją widać.') },
+      { name: 'cache_warm', label: t('Przygotowuj najczęściej odwiedzane strony po zmianie'), type: 'toggle', when: { field: 'cache_pages', is: ['1'] } },
+      { name: 'cache_skip_paths', label: t('Te strony twórz zawsze od nowa'), type: 'textarea', placeholder: '/kalkulator/*', help: t('Każdy adres w osobnym wierszu. Gwiazdka zastępuje dowolny ciąg.'), when: { field: 'cache_pages', is: ['1'] } },
+      { name: 'cache_params', label: t('Parametry, które zmieniają stronę'), type: 'text', placeholder: 'miasto, sort', help: t('Po przecinku. Strona z takim parametrem w adresie dostanie własną kopię. Parametry kampanii, na przykład utm_source, pomijamy sami.'), when: { field: 'cache_pages', is: ['1'] } },
+      { name: 'cache_skip_cookies', label: t('Ciasteczka, przy których strona powstaje od nowa'), type: 'text', placeholder: 'moja_wtyczka_*', help: t('Po przecinku. Logowanie i koszyk rozpoznajemy sami.'), when: { field: 'cache_pages', is: ['1'] } },
+      { name: 'edge', label: t('Sieć CDN przed witryną'), type: 'select', options: { '': t('Brak'), cloudflare: 'Cloudflare', bunny: 'Bunny', url: t('Inna: wyślij powiadomienie na adres') }, help: t('Po każdej zmianie poprosimy sieć o usunięcie starych kopii.') },
+      { name: 'edge_zone', label: t('Identyfikator strefy'), type: 'text', help: t('Cloudflare: Zone ID z zakładki Overview. Bunny: numer Pull Zone.'), when: { field: 'edge', is: ['cloudflare', 'bunny'] } },
+      { name: 'edge_url', label: t('Adres powiadomienia'), type: 'url', help: t('Wyślemy POST z listą adresów w JSON, podpisany kluczem w nagłówku X-Pressa-Signature.'), when: { field: 'edge', is: ['url'] } },
+      { name: 'edge_token', label: t('Klucz'), type: 'secret', help: t('Zapisane w postaci zaszyfrowanej. Puste: bez zmian.'), when: { field: 'edge', is: ['cloudflare', 'bunny', 'url'] } },
+      { name: 'frames_later', label: t('Wczytuj filmy i mapy dopiero po kliknięciu'), type: 'toggle', help: t('Do tego czasu widać obraz z Twojego serwera, a YouTube, Vimeo i Google nie wiedzą o odwiedzającym.') },
+      { name: 'weight_budget', label: t('Największa waga strony (KB)'), type: 'number', min: 0, max: 100_000, default: 1500, help: t('Cięższe strony pokażemy w kokpicie razem z winowajcą. 0: nie sprawdzaj.') },
+      { name: 'quiet_hour', label: t('Spokojna pora'), type: 'select', options: { '': t('Znajdź sama na podstawie ruchu'), ...Object.fromEntries(Array.from({ length: 24 }, (_, hour) => [String(hour), `${hour}:00`])) }, help: t('Wtedy robimy kopie, porządki i inne długie prace.') },
       { name: 'vitals', label: t('Mierz szybkość u odwiedzających'), type: 'toggle', help: t('Przeglądarka przysyła czas wczytania strony, bez ciasteczek i bez danych o osobie. Wynik jest w kokpicie.') },
     ] },
-    media: { title: t('Media'), fields: [
+    pictures: { title: t('Obrazy'), fields: [
       { name: 'image_sizes', label: t('Szerokości obrazów w pikselach'), type: 'group', fields: [{ name: 'thumbnail', label: t('Miniatura'), type: 'number', min: 50, max: 4000, default: 320 }, { name: 'medium', label: t('Średni'), type: 'number', min: 50, max: 4000, default: 768 }, { name: 'large', label: t('Duży'), type: 'number', min: 50, max: 4000, default: 1280 }] },
+      { name: 'image_format', label: t('Format mniejszych wersji'), type: 'select', required: true, options: { auto: t('AVIF, a dla starszych przeglądarek WebP'), webp: t('Tylko WebP') }, help: t('AVIF jest lżejszy, ale jego przygotowanie bardziej obciąża serwer. Robimy to w tle.') },
+      { name: 'image_ready', label: t('Przygotowuj wersje od razu po dodaniu pliku'), type: 'toggle', help: t('Wyłączone: powstaną dopiero, gdy ktoś otworzy stronę z obrazem.') },
+      { name: 'image_soft', label: t('Pokazuj rozmyty zarys, zanim obraz się wczyta'), type: 'toggle' },
+      { name: 'image_max', label: t('Zmniejszaj duże zdjęcia przed wysłaniem do (px)'), type: 'number', min: 0, max: 12_000, default: 2560, help: t('Dłuższy bok. Zdjęcie zmniejsza przeglądarka, więc z telefonu dojdzie szybciej. 0: wysyłaj bez zmian.') },
+      { name: 'image_space_mb', label: t('Miejsce na mniejsze wersje (MB)'), type: 'number', min: 0, max: 1_000_000, default: 2048, help: t('0: bez limitu.') },
+      { name: 'mark_image', label: t('Znak wodny'), type: 'image', help: t('Najlepiej PNG z przezroczystym tłem albo SVG. Oryginał zostaje czysty: znak widzą tylko odwiedzający. Puste: bez znaku.') },
+      { name: 'mark_place', label: t('Miejsce znaku'), type: 'select', required: true, options: { br: t('Na dole po prawej'), bl: t('Na dole po lewej'), tr: t('U góry po prawej'), tl: t('U góry po lewej'), center: t('Na środku') } },
+      { name: 'mark_size', label: t('Szerokość znaku (% obrazu)'), type: 'number', min: 5, max: 100, default: 20 }, { name: 'mark_opacity', label: t('Widoczność znaku (%)'), type: 'number', min: 5, max: 100, default: 60 },
+      ...(folders.length ? [{ name: 'mark_folders', label: t('Tylko w tych folderach'), type: 'checkbox', options: Object.fromEntries(folders.map((folder) => [String(folder.id), folder.name])), help: t('Nic nie zaznaczone: na wszystkich obrazach.') } satisfies Field] : []),
+    ] },
+    media: { title: t('Media'), fields: [
       { name: 'strip_place', label: t('Usuwaj ze zdjęć miejsce ich wykonania'), type: 'toggle', help: t('Telefony zapisują w zdjęciu współrzędne. Dotyczy nowych plików.') },
       { name: 'media_store', label: t('Gdzie trzymać pliki'), type: 'select', options: { '': t('Na tym serwerze'), s3: t('W magazynie zgodnym z S3') }, help: t('Amazon, Cloudflare R2, Backblaze B2, OVH, Hetzner, MinIO i inne. Adresy plików się nie zmienią.') },
       { name: 'store_endpoint', label: t('Adres magazynu'), type: 'url', placeholder: 'https://s3.eu-central-1.amazonaws.com', when: { field: 'media_store', is: ['s3'] } },

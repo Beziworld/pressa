@@ -14,6 +14,8 @@ import { option, setOption } from '@/core/options';
 import { isActive, plugins, pluginSettings, settingsFields } from '@/core/plugins';
 import { formatDate, labelLanguage } from '@/core/posts';
 import { siteUrl } from '@/core/render';
+import { listFolders } from '@/core/folders';
+import { purgeEdge } from '@/core/edge';
 import { checkSettings } from '@/core/settings';
 import { isSensitive, outranks, roles as allRoles } from '@/core/roles';
 import { jobList } from '@/admin/jobs';
@@ -22,7 +24,7 @@ import { addJob, isBusy, listJobs } from '@/core/queue';
 import { can } from '@/core/users';
 
 if (!can(Astro.locals.user, 'manage_options')) return denied();
-const sections = settingsSections(Astro.locals.user!, Astro.locals.address);
+const sections = settingsSections(Astro.locals.user!, Astro.locals.address, Astro.params.section === 'pictures' ? await listFolders() : []);
 const key = Astro.params.section!;
 const section = sections[key];
 if (!section) return Astro.redirect('/admin/settings/general');
@@ -50,7 +52,12 @@ const { response, notice, values } = await handle(Astro, {
     Object.assign(data, await checkSettings(data));
     // A secret taken back would come from a place that keeps no secrets, so those stay out.
     const before = optionsNow(Object.keys(data).filter((name) => section.fields.find((field) => field.name === name)?.type !== 'secret'));
+    const marks = (): string => JSON.stringify(['mark_image', 'mark_place', 'mark_size', 'mark_opacity', 'mark_folders'].map((name) => option(name, '')));
+    const marked = marks();
     for (const [name, value] of Object.entries(data)) await setOption(name, value);
+    // Browsers keep pictures for a year, so another watermark needs new addresses.
+    if (key === 'pictures' && marks() !== marked) await setOption('image_look', Date.now().toString(36));
+    if (key === 'speed') purgeEdge(null);
     if (key === 'media' && isStoring() && !(await isBusy('media-store'))) await addJob('media-store', 'Wysyłanie plików do magazynu', {}, { user: Astro.locals.user!.id });
     return { text: t('Ustawienia zapisane.'), undo: await offerUndo(Astro.locals.user!.id, `${t('Ustawienia')}: ${section.title}`, optionSteps(before)) };
   },
@@ -64,8 +71,8 @@ const MAP: { title: string; items: Record<string, [icon: string, about: string]>
     general: ['settings', t('Nazwa witryny, kontakt i sposób zapisu daty.')], reading: ['post', t('Co widać na stronie głównej i ile wpisów mieści jedna strona.')], permalinks: ['link', t('Jak powstają adresy wpisów, kategorii i tagów.')],
     languages: ['languages', t('W jakich językach prowadzisz witrynę.')], maintenance: ['construction', t('Zamknij witrynę na czas większych zmian.')],
   } },
-  { title: t('Treść'), items: { writing: ['suggest', t('Od czego zaczyna się nowa treść i co sprawdzić przed publikacją.')], discussion: ['comments', t('Kto może komentować i co trafia do sprawdzenia.')], spam: ['shield', t('Co zatrzymujemy, zanim do Ciebie dotrze.')], media: ['image', t('Rozmiary obrazów i miejsce na pliki.')], } },
-  { title: t('Działanie'), items: { speed: ['gauge', t('Szybsze otwieranie stron i pomiar u odwiedzających.')], security: ['shield', t('Kto i skąd może wejść do panelu.')], mail: ['mail', t('Logo i stopka wiadomości z witryny.')], retention: ['trash', t('Jak długo zostają dane każdego rodzaju. Starsze znikają same, każdej nocy.')] } },
+  { title: t('Treść'), items: { writing: ['suggest', t('Od czego zaczyna się nowa treść i co sprawdzić przed publikacją.')], discussion: ['comments', t('Kto może komentować i co trafia do sprawdzenia.')], spam: ['shield', t('Co zatrzymujemy, zanim do Ciebie dotrze.')], pictures: ['image', t('Rozmiary, formaty, znak wodny i zdjęcia z telefonu.')], media: ['folder', t('Gdzie leżą pliki i jak duże mogą być.')], } },
+  { title: t('Działanie'), items: { speed: ['gauge', t('Gotowe strony, sieć CDN, filmy po kliknięciu i pomiar u odwiedzających.')], security: ['shield', t('Kto i skąd może wejść do panelu.')], mail: ['mail', t('Logo i stopka wiadomości z witryny.')], retention: ['trash', t('Jak długo zostają dane każdego rodzaju. Starsze znikają same, każdej nocy.')] } },
   { title: t('Połączenia'), items: { ai: ['sparkles', t('Usługa, która przygotowuje tłumaczenia i opisy.')], api: ['api', t('Dostęp do treści dla innych aplikacji.')] } },
 ];
 // A section without a place of its own is still within reach.

@@ -1,3 +1,6 @@
+import { originalsWeight, prepareAll, slimAll, sweepPictures } from '@/core/pictures';
+import { sweepPages } from '@/core/page-cache';
+import { clearEdge } from '@/core/edge';
 import { prunePasses } from '@/core/guest';
 import { pruneVoters } from '@/core/polls';
 import { pruneUndo } from '@/core/undo';
@@ -17,7 +20,9 @@ import { pruneUsage } from '@/core/ai';
 import { pruneMail, retryMail } from '@/core/mail';
 import { pruneMissing } from '@/core/redirects';
 import { tellFiles, watchFiles } from '@/core/integrity';
-import { option } from '@/core/options';
+import { isTest, option } from '@/core/options';
+import { findQuiet } from '@/core/quiet';
+import { weighSite } from '@/core/weight';
 import { schedule } from '@/core/schedule';
 import { rateMissing } from '@/core/seo';
 import { pruneSearches, updateIndex } from '@/core/search';
@@ -39,6 +44,7 @@ import { pruneVitals } from '@/core/vitals';
  * Every periodic task of the site. Plugins add theirs with `api.schedule()`.
  *
  * Frequencies: everyMinute, everyMinutes(5), hourly, hourlyAt(15), daily, dailyAt('03:00'),
+ * nightly(10) for ten minutes into the quiet time of the site,
  * weeklyOn(1, '08:00'), monthlyOn(1, '06:00') and cron('0 6 * * 1-5').
  */
 schedule.call('publish', 'Publikacja zaplanowanych treści', publishChecked).everyMinute();
@@ -48,36 +54,43 @@ schedule.call('jobs', 'Długie prace z kolejki', () => runJobs()).everyMinute();
 schedule.call('client-report', 'Raport dla właściciela strony', sendClientReport).monthlyOn(2, '07:30').when(() => reportAddresses().length > 0);
 schedule.call('facts', 'Porządkowanie pól do filtrowania', seekFacts).everyMinutes(5);
 schedule.call('guests', 'Zamykanie linków do oglądania panelu', prunePasses).hourly();
-schedule.call('voters', 'Zapominanie, kto głosował w ankietach', pruneVoters).dailyAt('04:40');
-schedule.call('undo', 'Usuwanie starych kroków do cofnięcia', pruneUndo).dailyAt('04:45');
+schedule.call('pages', 'Usuwanie starych kopii stron', sweepPages).hourlyAt(25);
+schedule.call('pictures', 'Pilnowanie miejsca na mniejsze wersje obrazów', () => sweepPictures()).nightly(65);
+schedule.call('weight', 'Ważenie stron', async () => t('Zważone strony: {count}.', { count: (await weighSite()).length })).cron('40 4 * * 1').when(() => option('weight_budget') > 0 && !isTest());
+schedule.call('quiet', 'Szukanie spokojnej pory', async () => { await findQuiet(); }).weeklyOn(0, '12:00');
+schedule.call('voters', 'Zapominanie, kto głosował w ankietach', pruneVoters).nightly(100);
+schedule.call('undo', 'Usuwanie starych kroków do cofnięcia', pruneUndo).nightly(105);
 schedule.call('sources', 'Dane z innych programów', readDue).everyMinutes(10);
-schedule.call('api-events', 'Usuwanie starych zdarzeń API', pruneEvents).dailyAt('04:50');
-schedule.call('plugin-texts', 'Tłumaczenia wtyczek z katalogu', bringTranslations).dailyAt('04:55').when(() => Object.keys(installed()).length > 0);
-schedule.call('jobs-log', 'Usuwanie zakończonych prac z listy', pruneJobs).dailyAt('04:20');
+schedule.call('api-events', 'Usuwanie starych zdarzeń API', pruneEvents).nightly(110);
+schedule.call('plugin-texts', 'Tłumaczenia wtyczek z katalogu', bringTranslations).nightly(115).when(() => Object.keys(installed()).length > 0);
+schedule.call('jobs-log', 'Usuwanie zakończonych prac z listy', pruneJobs).nightly(80);
 schedule.call('search', 'Uzupełnianie indeksu wyszukiwarki', () => updateIndex()).everyMinute();
-schedule.call('searches', 'Usuwanie starych wyszukiwań', pruneSearches).dailyAt('03:55');
-schedule.call('activity', 'Porządkowanie dziennika zdarzeń', pruneActivity).dailyAt('03:10');
+schedule.call('searches', 'Usuwanie starych wyszukiwań', pruneSearches).nightly(55);
+schedule.call('activity', 'Porządkowanie dziennika zdarzeń', pruneActivity).nightly(10);
 schedule.call('updates', 'Sprawdzanie aktualizacji', dailyUpdate).follow(() => `20 ${Math.min(23, Math.max(0, Math.trunc(Number(option('update_hour'))) || 0))} * * *`);
-schedule.call('files', 'Sprawdzanie plików aplikacji', async () => tellFiles(await watchFiles())).dailyAt('04:50');
+schedule.call('files', 'Sprawdzanie plików aplikacji', async () => tellFiles(await watchFiles())).nightly(110);
 schedule.call('access', 'Usuwanie wygasłych sesji i linków', pruneAccess).hourlyAt(20);
 schedule.call('mail', 'Ponawianie nieudanych wiadomości', retryMail).everyMinutes(5);
-schedule.call('mail-log', 'Porządkowanie dziennika poczty', pruneMail).dailyAt('03:25');
-schedule.call('spam', 'Usuwanie starego spamu', pruneSpam).dailyAt('03:30');
-schedule.call('parts', 'Usuwanie porzuconych części plików', pruneParts).dailyAt('04:25');
+schedule.call('mail-log', 'Porządkowanie dziennika poczty', pruneMail).nightly(25);
+schedule.call('spam', 'Usuwanie starego spamu', pruneSpam).nightly(30);
+schedule.call('parts', 'Usuwanie porzuconych części plików', pruneParts).nightly(85);
 schedule.call('plugin-use', 'Notowanie, które wtyczki pracują', () => keepUses()).hourlyAt(45);
 schedule.call('media-store', 'Wysyłanie nowych plików do magazynu', async () => { await sendFiles(Date.now() + 40_000); }).everyMinute();
-schedule.call('media-free', 'Zwalnianie miejsca po plikach z magazynu', () => freeFiles()).dailyAt('04:35');
-schedule.call('trash', 'Opróżnianie kosza', pruneTrash).dailyAt('03:35');
-schedule.call('drafts', 'Usuwanie porzuconych kopii roboczych', pruneEditing).dailyAt('03:50');
-schedule.call('revisions', 'Usuwanie starych wersji treści', pruneRevisions).dailyAt('04:10');
-schedule.call('contacts', 'Usuwanie adresów z dawnych komentarzy', pruneContacts).dailyAt('04:15');
+schedule.call('media-free', 'Zwalnianie miejsca po plikach z magazynu', () => freeFiles()).nightly(95);
+schedule.call('trash', 'Opróżnianie kosza', pruneTrash).nightly(35);
+schedule.call('drafts', 'Usuwanie porzuconych kopii roboczych', pruneEditing).nightly(50);
+schedule.call('revisions', 'Usuwanie starych wersji treści', pruneRevisions).nightly(70);
+schedule.call('contacts', 'Usuwanie adresów z dawnych komentarzy', pruneContacts).nightly(75);
 schedule.call('ai-usage', 'Porządkowanie dziennika tłumaczeń', pruneUsage).monthlyOn(1, '03:45');
-schedule.call('vitals', 'Usuwanie starych pomiarów szybkości', pruneVitals).dailyAt('03:15');
-schedule.call('missing', 'Usuwanie starych wpisów o brakujących stronach', pruneMissing).dailyAt('03:40');
-schedule.call('links', 'Sprawdzanie odnośników między treściami', reindexLinks).dailyAt('04:40');
+schedule.call('vitals', 'Usuwanie starych pomiarów szybkości', pruneVitals).nightly(15);
+schedule.call('missing', 'Usuwanie starych wpisów o brakujących stronach', pruneMissing).nightly(40);
+schedule.call('links', 'Sprawdzanie odnośników między treściami', reindexLinks).nightly(100);
 schedule.call('seo', 'Ocena treści bez wyniku SEO', rateMissing).hourlyAt(35);
 
 /** Long jobs of the site, started from the panel. */
 handleJob('media-store', async ({ until, report }) => ((await sendFiles(until, report)) ? MORE : t('Wszystkie pliki są w magazynie.')));
 handleJob('media-return', async ({ until, report }) => ((await returnFiles(until, report)) ? MORE : t('Wszystkie pliki są na serwerze.')));
+handleJob('pictures', async ({ state, until, report }) => ((await prepareAll(state, until, report)) ? t('Obrazy gotowe: {count}.', { count: state.done }) : MORE));
+handleJob('slim', async ({ state, until, report }) => ((await slimAll(state, until, report)) ? t('Lżejsze obrazy: {count}. Oszczędność: {value} MB.', { count: (await originalsWeight()).files, value: (state.saved / 1048576).toFixed(1) }) : MORE));
+handleJob('edge', async ({ data }) => { const count = await clearEdge(Array.isArray(data.paths) ? data.paths : null); return t('Wysłane prośby: {count}.', { count }); });
 handleJob('update-trial', async ({ data, report }) => { const { error } = await tryUpdate(data.version, report); return error || t('Wynik jest na ekranie Aktualizacje.'); });

@@ -6,7 +6,7 @@ import Facts from '../../one/parts/Facts.astro';
 type Props = TemplateProps;
 const { query, context, options } = Astro.props;
 const first = query.page === 1;
-const found = first ? (await queryPosts({ term: options.notices_term || undefined, perPage: 4 })).posts : [];
+const found = first ? (await queryPosts({ total: false, term: options.notices_term || undefined, perPage: 4 })).posts : [];
 const notices = await Promise.all(found.map(async (post) => ({ post, url: await permalink(post), title: await titleHtml(post), text: await excerpt(post, 18) })));
 const posts = first ? query.result.posts.filter((post) => !found.some((item) => item.id === post.id)) : query.result.posts;
 const shortcuts = (options.shortcuts ?? []).filter((item: any) => item.link?.url);

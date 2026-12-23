@@ -245,7 +245,7 @@ export async function searchPosts(question: string, { page = 1, perPage = option
   if (!ranked && !first.length) return filters.fields ? { ...EMPTY, facets: [] } : { ...(await queryPosts({ type: filters.type ?? types, search: question, page, perPage, ...(filters.term ? { term: filters.term, language: siteLanguage() } : {}), ...(filters.year ? { year: Number(filters.year) } : {}) })), facets: [] };
   const list = ranked ?? [];
   const ids = [...first, ...(await narrow(list, filters)).map((item) => item.id).filter((id) => !first.includes(id))];
-  const { posts } = await queryPosts({ type: types, ids: ids.slice((page - 1) * perPage, page * perPage), perPage, language: null });
+  const { posts } = await queryPosts({ total: false, type: types, ids: ids.slice((page - 1) * perPage, page * perPage), perPage, language: null });
   return { posts, total: ids.length, pages: Math.ceil(ids.length / perPage), page, facets: facets ? await facetsOf(list, code) : [] };
 }
 /** The same search for the panel: entries of every status that the account may open. */
@@ -254,8 +254,8 @@ export async function searchOwn(question: string, user: User, limit = 8): Promis
   const ranked = await rank(question, mainLanguage(), `p.status != 'trash' AND ${sql}`, values);
   const statuses: Status[] = ['revise', 'publish', 'draft', 'pending', 'future', 'private'];
   const types = allTypes().map((type) => type.name);
-  if (ranked) return (await queryPosts({ type: types, status: statuses, ids: ranked.slice(0, limit).map((item) => item.id), perPage: limit, language: null })).posts;
-  return (await queryPosts({ type: types, status: statuses, search: question, perPage: 50, order: 'updated', language: null })).posts.filter((post) => canEdit(user, post)).slice(0, limit);
+  if (ranked) return (await queryPosts({ total: false, type: types, status: statuses, ids: ranked.slice(0, limit).map((item) => item.id), perPage: limit, language: null })).posts;
+  return (await queryPosts({ total: false, type: types, status: statuses, search: question, perPage: 50, order: 'updated', language: null })).posts.filter((post) => canEdit(user, post)).slice(0, limit);
 }
 
 export interface Asked { query: string; hits: number; found: number; last_at: string }

@@ -65,7 +65,7 @@ export const BUILTIN: Block[] = [
       { name: 'image', label: 'Obraz', type: 'toggle', default: true }, { name: 'excerpt', label: 'Zajawka', type: 'toggle', default: true }, { name: 'date', label: 'Data', type: 'toggle', default: true },
     ],
     render: async (attributes, post) => {
-      const { posts } = await queryPosts({ perPage: attributes.count, term: attributes.category ?? undefined, exclude: post ? [post.id] : [] });
+      const { posts } = await queryPosts({ total: false, perPage: attributes.count, term: attributes.category ?? undefined, exclude: post ? [post.id] : [] });
       if (!posts.length) return `<p>${escapeHtml(t('Nie ma jeszcze wpisów.'))}</p>`;
       const items = await Promise.all(posts.map(async (item) => {
         const card = attributes.layout === 'grid' ? await applyFilters('entry.card', '', item) : '';
@@ -109,11 +109,11 @@ export const BUILTIN: Block[] = [
         let level = post ? [post.id] : [];
         for (let depth = 0; level.length && depth < 10; depth++) {
           const next: number[] = [];
-          for (const parent of level.slice(0, 100)) for (const item of (await queryPosts({ type: 'page', parent, perPage: 200, order: 'position' })).posts) { add(parent, item); next.push(item.id); }
+          for (const parent of level.slice(0, 100)) for (const item of (await queryPosts({ total: false, type: 'page', parent, perPage: 200, order: 'position' })).posts) { add(parent, item); next.push(item.id); }
           level = next;
         }
       } else {
-        const { posts } = await queryPosts({ type: 'page', perPage: 500, order: 'position' });
+        const { posts } = await queryPosts({ total: false, type: 'page', perPage: 500, order: 'position' });
         const known = new Set(posts.map((item) => item.id));
         for (const item of posts) add(item.parent_id && known.has(item.parent_id) ? item.parent_id : 0, item);
       }

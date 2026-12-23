@@ -8,7 +8,7 @@ const post = query.post!;
 const category = await mainTerm(post, 'category');
 const tags = await postTerms(post.id, 'tag');
 const author = options.show_author ? await findUser(post.author_id) : undefined;
-const related = options.related && post.type === 'post' ? (await queryPosts({ term: category?.id, exclude: [post.id], perPage: 3 })).posts : [];
+const related = options.related && post.type === 'post' ? (await queryPosts({ total: false, term: category?.id, exclude: [post.id], perPage: 3 })).posts : [];
 const minutes = post.password ? 0 : Math.max(1, Math.round(plain(post.content).split(' ').length / 200));
 const link = encodeURIComponent(siteUrl(await permalink(post)));
 const toc = options.toc && !post.password && (post.content.match(/<h2/g) ?? []).length > 1;

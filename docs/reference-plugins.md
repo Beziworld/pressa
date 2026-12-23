@@ -102,6 +102,7 @@ What such a plugin may ask for in `needs`:
 | `addBlock` | `(block: Omit<Block, 'owner'>) => void` | A server-rendered block in the content editor. |
 | `addScreen` | `(screen: Screen) => void` |  |
 | `addTile` | `(tile: Tile) => void` | A tile on the start screen, which people can move and put away. |
+| `addLivePart` | `(name: string, run: import('./live-parts.ts').LivePart) => void` | A small part of pages that differs from person to person. Place it with `livePart('slug/name')`; the page around it stays in the memory. |
 | `addTool` | `(tool: Tool) => void` | Tool for AI assistants; its name gets the slug of the plugin in front. |
 | `removeAction` | `<K extends keyof Actions & string>(name: K, run?: (...args: Actions[K]) => unknown) => void` |  |
 | `removeFilter` | `<K extends keyof Filters & string>(name: K, run?: (...args: Filters[K]) => unknown) => void` |  |
@@ -170,7 +171,7 @@ An action tells that something has happened.
 | Name | What it gives | About |
 | --- | --- | --- |
 | `site.ready` | `[ ]` | Plugins and the theme have started; runs once in a process and after a change of theme. |
-| `post.saved` | `[ post: Post, previous: Post \| null, address?: string ]` | `address` is where a published entry was before this save. |
+| `post.saved` | `[ post: Post, previous: Post \| null, address?: string, changed?: string[] ]` | `address` is where a published entry was before this save. `changed` names the columns, `meta:` fields and `terms:` groups that are different now, or `*` for a new entry. |
 | `post.published` | `[ post: Post ]` |  |
 | `post.trashed` | `[ post: Post ]` | The entry as it was before it went to the trash. |
 | `post.deleted` | `[ post: Post ]` |  |

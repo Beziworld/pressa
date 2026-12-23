@@ -408,5 +408,16 @@ export function schema(dialect: Dialect): Step[][] {
       table('push_devices', [`id ${id}`, `user_id ${ref} NOT NULL`, `endpoint ${mysql ? 'VARCHAR(700) CHARACTER SET ascii COLLATE ascii_bin' : 'TEXT'} NOT NULL`, `p256dh ${short} NOT NULL`, `auth ${short} NOT NULL`, `name ${short} NOT NULL`, `created_at ${date} NOT NULL`, `seen_at ${date} NOT NULL`, foreign('user_id', 'users', 'CASCADE')]),
       index('push_devices_user', 'push_devices', 'user_id'),
     ],
+    [
+      // What the picture is like: the lowest quality nobody can tell from the original, a blurred drawing of a few bytes, and the size from before it was slimmed.
+      `ALTER TABLE {media} ADD COLUMN quality ${ref} NULL`,
+      `ALTER TABLE {media} ADD COLUMN outline ${mysql ? 'VARCHAR(700)' : 'TEXT'} NULL`,
+      `ALTER TABLE {media} ADD COLUMN original_bytes ${ref} NULL`,
+    ],
+    [
+      // Recently changed entries on the dashboard and in lists, without reading the texts of all of them.
+      index('posts_updated', 'posts', 'updated_at, id'),
+      index('posts_waiting', 'posts', mysql ? 'status(20), updated_at' : 'status, updated_at'),
+    ],
   ];
 }

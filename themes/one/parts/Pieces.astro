@@ -5,7 +5,7 @@ import Entry from './Entry.astro';
 interface Props extends Pick<TemplateProps, 'context' | 'options'> { html: string; notice?: TemplateProps['notice'] }
 const { html, context, options, notice = null } = Astro.props;
 const { query } = context;
-const items = await Promise.all(pieces(html).map(async (item) => ({ ...item, posts: item.piece?.name !== 'entries' ? [] : item.piece.from === 'page' ? query.result.posts : (await queryPosts({ term: item.piece.term ?? undefined, exclude: query.post ? [query.post.id] : [], perPage: item.piece.count })).posts })));
+const items = await Promise.all(pieces(html).map(async (item) => ({ ...item, posts: item.piece?.name !== 'entries' ? [] : item.piece.from === 'page' ? query.result.posts : (await queryPosts({ total: false, term: item.piece.term ?? undefined, exclude: query.post ? [query.post.id] : [], perPage: item.piece.count })).posts })));
 ---
 {items.map(({ html: text, piece, posts }) => {
   if (!piece) return <Fragment set:html={text} />;

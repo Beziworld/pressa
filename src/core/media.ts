@@ -11,12 +11,13 @@ import { checkContent, cleanSvg, scanFile } from './file-check.ts';
 import { withoutPlace } from './place.ts';
 import { sign, signedEquals } from './render.ts';
 import { option, setOption } from './options.ts';
+import { dropOriginal, isMarked, pictureFor, prepareLater, RESIZABLE } from './pictures.ts';
 import { escapeHtml, slugify } from './util.ts';
 
 // Cached handles would keep replaced files open.
 sharp.cache({ files: 0 });
 
-export interface Media { id: number; file: string; name: string; mime: string; bytes: number; width: number | null; height: number | null; alt: string; title: string; caption: string; source_url: string | null; user_id: number | null; folder_id: number | null; trashed_at: string | null; created_at: string; uuid: string; focus_x: number | null; focus_y: number | null; credit: string | null; license: string | null; access: string | null; stored_at: string | null }
+export interface Media { id: number; file: string; name: string; mime: string; bytes: number; width: number | null; height: number | null; alt: string; title: string; caption: string; source_url: string | null; user_id: number | null; folder_id: number | null; trashed_at: string | null; created_at: string; uuid: string; focus_x: number | null; focus_y: number | null; credit: string | null; license: string | null; access: string | null; stored_at: string | null; quality: number | null; outline: string | null; original_bytes: number | null }
 
 /** Formats a browser does not execute. A drawing in SVG is stripped of scripts before it is stored; HTML is left out. */
 export const MIME: Record<string, string> = {
@@ -24,7 +25,6 @@ export const MIME: Record<string, string> = {
   pdf: 'application/pdf', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav', zip: 'application/zip', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', csv: 'text/csv', txt: 'text/plain',
   doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
-const RESIZABLE = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
 
 export const findMedia = async (id: number | null | undefined): Promise<Media | undefined> => (id ? get<Media>('SELECT * FROM {media} WHERE id = ?', id) : undefined);
 /** `folder` null means files outside of folders; without it the whole library is searched. */
@@ -71,8 +71,10 @@ const replaced = (): Record<string, string> => option(REPLACED, {});
  */
 export function freshAddresses(html: string): string {
   const files = replaced();
-  if (!html.includes('/uploads/') || !Object.keys(files).length) return html;
-  return html.replace(/\/uploads\/([\w./-]+)(\?size=\w+)?/g, (whole, file: string, size?: string) => (Object.hasOwn(files, file) ? `${whole}${size ? '&amp;' : '?'}v=${files[file]}` : whole));
+  // A change of the watermark changes every picture at once.
+  const look = option('image_look');
+  if (!html.includes('/uploads/') || (!look && !Object.keys(files).length)) return html;
+  return html.replace(/\/uploads\/([\w./-]+)(\?size=\w+)?/g, (whole, file: string, size?: string) => { const mark = [Object.hasOwn(files, file) ? files[file] : '', look && /\.(jpe?g|png|webp|avif)$/i.test(file) ? look : ''].filter(Boolean).join('.'); return mark ? `${whole}${size ? '&amp;' : '?'}v=${mark}` : whole; });
 }
 /** Puts a new file in the place of an old one, under the same address. An image in another format is converted. */
 export async function replaceFile(media: Media, original: string, content: Buffer): Promise<Media> {
@@ -94,9 +96,11 @@ export async function replaceFile(media: Media, original: string, content: Buffe
   await writeFile(draft, bytes);
   await rename(draft, target);
   dropRenditions(media.id);
-  await update('media', media.id, { bytes: bytes.length, ...size, stored_at: null });
+  dropOriginal(media);
+  await update('media', media.id, { bytes: bytes.length, ...size, stored_at: null, quality: null, outline: null, original_bytes: null });
   await setOption(REPLACED, { ...replaced(), [media.file]: Date.now().toString(36) });
   const next = (await findMedia(media.id))!;
+  prepareLater(next);
   await doAction('media.replaced', next);
   return next;
 }
@@ -117,6 +121,7 @@ export async function storeFile(original: string, content: Buffer, userId: numbe
   await writeFile(path.join(dataDir('uploads', folder), path.basename(file)), bytes);
   const id = await insert('media', { file, name: name.slice(0, 300), mime, bytes: bytes.length, width, height, alt: extra.alt ?? '', title: extra.title || title, caption: extra.caption ?? '', source_url: extra.source_url ?? null, folder_id: extra.folder_id ?? null, user_id: userId, created_at: now() });
   const media = (await findMedia(id))!;
+  prepareLater(media);
   await doAction('media.added', media);
   return media;
 }
@@ -133,6 +138,7 @@ export async function deleteMedia(id: number, trashedBefore?: string): Promise<b
   await run('UPDATE {posts} SET featured_id = NULL WHERE featured_id = ?', id);
   rmSync(path.join(dataDir('uploads'), media.file), { force: true });
   dropRenditions(id);
+  dropOriginal(media);
   await dropStored(media);
   if (Object.hasOwn(replaced(), media.file)) { const { [media.file]: _, ...rest } = replaced(); await setOption(REPLACED, rest); }
   await doAction('media.deleted', media);
@@ -144,25 +150,37 @@ export const mediaUrl = (media: Media | null | undefined, size?: string): string
   const width = size ? option('image_sizes')[size] : undefined;
   return `/uploads/${media.file}${width && RESIZABLE.includes(media.mime) && (media.width ?? 0) > width ? `?size=${size}` : ''}`;
 };
-/** WebP rendition in one of the configured sizes, created on the first request. */
-export async function rendition(media: Media, size: string): Promise<string | null> {
-  const width = option('image_sizes')[size];
-  if (!width || !RESIZABLE.includes(media.mime)) return null;
-  const target = path.join(dataDir('cache'), `${media.id}-${width}.webp`);
-  if (!existsSync(target)) {
-    const draft = `${target}.${randomBytes(4).toString('hex')}`;
-    await sharp(await localFile(media)).rotate().resize({ width, withoutEnlargement: true }).webp({ quality: 82 }).toFile(draft);
-    await rename(draft, target);
-  }
-  return target;
+/** WebP version in one of the configured sizes, made on the first request. */
+export const rendition = async (media: Media, size: string): Promise<string | null> => (await pictureFor(media, size))?.file ?? null;
+/** Attributes that let a browser choose among the sizes of a picture. The whole file is left out when it carries a watermark, because its smaller versions are enough. */
+export function sourcesOf(media: Media, sizes: string): string {
+  if (!RESIZABLE.includes(media.mime)) return '';
+  const candidates = Object.entries(option('image_sizes')).filter(([, width]) => width < (media.width ?? 0)).sort((a, b) => a[1] - b[1]).map(([name, width]) => `${mediaUrl(media, name)} ${width}w`);
+  return candidates.length ? ` srcset="${escapeHtml([...candidates, ...(isMarked(media) ? [] : [`${mediaUrl(media)} ${media.width}w`])].join(', '))}" sizes="${escapeHtml(sizes)}"` : '';
+}
+/** Style of a picture: the point that stays in view and the blurred outline shown until the file comes. */
+export function lookOf(media: Media): string {
+  const focus = media.focus_x === null || media.focus_y === null || media.focus_x === undefined ? '' : `object-position:${media.focus_x}% ${media.focus_y}%`;
+  const soft = option('image_soft') && media.outline && /^data:image\/webp;base64,[\w+/=]+$/.test(media.outline) ? `background:url(${media.outline}) center/cover` : '';
+  return focus || soft ? ` style="${[focus, soft].filter(Boolean).join(';')}"${soft ? ' data-soft' : ''}` : '';
 }
 export interface ImageOptions { size?: string; sizes?: string; className?: string; eager?: boolean; alt?: string }
 export async function imageTag(id: number | null | undefined, { size = 'large', sizes = '100vw', className = '', eager = false, alt }: ImageOptions = {}): Promise<string> {
   const media = await findMedia(id);
   if (!media?.mime.startsWith('image/')) return '';
-  const candidates = RESIZABLE.includes(media.mime) ? Object.entries(option('image_sizes')).filter(([, width]) => width < (media.width ?? 0)).map(([name, width]) => `${mediaUrl(media, name)} ${width}w`) : [];
-  const srcset = candidates.length ? ` srcset="${escapeHtml([...candidates, `${mediaUrl(media)} ${media.width}w`].join(', '))}" sizes="${escapeHtml(sizes)}"` : '';
-  return `<img src="${escapeHtml(mediaUrl(media, size))}"${srcset} alt="${escapeHtml(alt ?? media.alt)}" width="${media.width}" height="${media.height}"${className ? ` class="${escapeHtml(className)}"` : ''}${media.focus_x === null || media.focus_y === null || media.focus_x === undefined ? '' : ` style="object-position:${media.focus_x}% ${media.focus_y}%"`} ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">`;
+  return `<img src="${escapeHtml(mediaUrl(media, size))}"${sourcesOf(media, eager ? sizes : `auto, ${sizes}`)} alt="${escapeHtml(alt ?? media.alt)}" width="${media.width}" height="${media.height}"${className ? ` class="${escapeHtml(className)}"` : ''}${lookOf(media)} ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">`;
+}
+/** Pictures in a text get their sizes, so that a phone does not download a file meant for a large screen and nothing jumps when they come. */
+export async function finishPictures(html: string): Promise<string> {
+  const files = [...new Set([...html.matchAll(/<img\b[^>]*\ssrc="\/uploads\/([\w./-]+)/g)].map((match) => match[1]))].slice(0, 300);
+  if (!files.length) return html;
+  const known = new Map((await all<Media>(`SELECT * FROM {media} WHERE file IN (${files.map(() => '?').join(', ')})`, ...files)).map((media) => [media.file, media]));
+  return html.replace(/<img\b[^>]*>/g, (tag) => {
+    const media = known.get(/\ssrc="\/uploads\/([\w./-]+)/.exec(tag)?.[1] ?? '');
+    if (!media || !media.width || /\s(srcset|style)=/.test(tag)) return tag;
+    const add = [sourcesOf(media, /\sloading="lazy"/.test(tag) ? 'auto, (max-width: 60rem) 100vw, 60rem' : '(max-width: 60rem) 100vw, 60rem'), /\s(width|height)=/.test(tag) ? '' : ` width="${media.width}" height="${media.height}"`, lookOf(media), /\sdecoding=/.test(tag) ? '' : ' decoding="async"'].join('');
+    return tag.replace(/\s*\/?>$/, `${add}>`);
+  });
 }
 
 /** A part of a picture, given in percent of its sides, as a new file or in the place of the old one. */

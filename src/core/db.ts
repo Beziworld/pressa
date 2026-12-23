@@ -1,4 +1,6 @@
 import { measured, ownerNow } from './profile.ts';
+import { noteQuery } from './reads.ts';
+import { noteSlow } from './slow.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -61,6 +63,8 @@ export async function configure(config: DbConfig): Promise<void> {
     await closeDb();
     store.__pressaConfig = config;
     store.__pressaDb = Promise.resolve(driver);
+    // Answers of the previous database say nothing about this one.
+    (globalThis as { __pressaMemo?: unknown }).__pressaMemo = undefined;
   } catch (error) {
     store.__pressaConfig = previous;
     throw error;
@@ -316,9 +320,15 @@ const CHANGES = {
 const named = (sql: string): string => sql.replace(/\{(\w+)\}/g, (_, table: string) => `${store.__pressaConfig?.prefix ?? ''}${table}`);
 
 export const dialect = async (): Promise<Dialect> => (await driver()).dialect;
-export const all = async <T = Row>(sql: string, ...params: Param[]): Promise<T[]> => { const connection = await driver(); return measured('query', sql, ownerNow(), () => connection.query(named(sql), params)) as Promise<T[]>; };
+/** Every statement goes through here: it is measured for the developer bar and for the list of slow ones. */
+async function timed<T>(sql: string, work: (connection: Driver) => Promise<T>): Promise<T> {
+  const connection = await driver();
+  const started = performance.now();
+  try { return await (measured('query', sql, ownerNow(), () => work(connection)) as Promise<T>); } finally { noteSlow(sql, performance.now() - started, ownerNow()); }
+}
+export const all = async <T = Row>(sql: string, ...params: Param[]): Promise<T[]> => { const rows = await timed(sql, (connection) => connection.query(named(sql), params)); noteQuery(sql, params, rows); return rows as T[]; };
 export const get = async <T = Row>(sql: string, ...params: Param[]): Promise<T | undefined> => (await all<T>(sql, ...params))[0];
-export const run = async (sql: string, ...params: Param[]): Promise<Result> => { const connection = await driver(); return measured('query', sql, ownerNow(), () => connection.run(named(sql), params)); };
+export const run = (sql: string, ...params: Param[]): Promise<Result> => timed(sql, (connection) => connection.run(named(sql), params));
 export const count = async (sql: string, ...params: Param[]): Promise<number> => Number(Object.values((await get(sql, ...params)) ?? { n: 0 })[0]);
 /** How many steps of its structure the database has been through. */
 export const schemaVersion = (): Promise<number> => count('SELECT COALESCE(MAX(version), 0) AS version FROM {schema_version}');
