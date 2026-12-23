@@ -38,6 +38,7 @@ import { checkOuter } from '@/core/seo/outer-links';
 import { seoSettings } from '@/core/seo/settings';
 import { pruneSpam } from '@/core/spam';
 import { dropPieces } from '@/core/relocate';
+import { pruneMoments } from '@/core/history';
 import { pruneBlocks } from '@/core/shield';
 import { pruneParts } from '@/core/upload-parts';
 import { keepUses } from '@/core/plugin-use';
@@ -98,6 +99,7 @@ schedule.call('mail', 'Ponawianie nieudanych wiadomości', retryMail).everyMinut
 schedule.call('mail-log', 'Porządkowanie dziennika poczty', pruneMail).nightly(25);
 schedule.call('spam', 'Usuwanie starego spamu', pruneSpam).nightly(30);
 schedule.call('parts', 'Usuwanie porzuconych części plików', () => pruneParts() + dropPieces()).nightly(85);
+schedule.call('moments', 'Porządki w historii treści', pruneMoments).nightly(87);
 schedule.call('shield', 'Porządki w blokadach', pruneBlocks).nightly(86);
 schedule.call('plugin-use', 'Notowanie, które wtyczki pracują', () => keepUses()).hourlyAt(45);
 schedule.call('media-store', 'Wysyłanie nowych plików do magazynu', async () => { await sendFiles(Date.now() + 40_000); }).everyMinute();

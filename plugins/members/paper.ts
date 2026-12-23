@@ -2,7 +2,7 @@ import PDFDocument from 'pdfkit';
 import { mainLanguage, own, t } from '@/core/i18n';
 import { option } from '@/core/options';
 import { siteUrl } from '@/core/render';
-import { fonts } from '../shop/invoice-pdf';
+import { fonts } from '@/core/pdf-font';
 import type { Paper } from './course';
 
 /** A certificate on one page, with an address where anybody can check it. */

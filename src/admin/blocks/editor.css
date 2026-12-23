@@ -266,3 +266,55 @@ div.ed-pattern .canvas-sample { width: 560px; padding: 20px; transform: scale(0.
 
 .canvas sup.note { padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-weight: 700; cursor: pointer; }
 .ed-note textarea { width: 300px; }
+
+/* People in the document and roles in it */
+.ed-faces { display: flex; align-items: center; }
+.ed-faces:empty { display: none; }
+.ed-person { position: relative; margin-inline-start: -6px; }
+.ed-face { display: grid; place-items: center; width: 32px; height: 32px; overflow: hidden; border: 2px solid var(--surface); border-radius: 50%; background: var(--person, var(--muted)); color: #fff; font-size: 12px; font-weight: 700; outline-offset: 1px; box-shadow: 0 0 0 2px var(--person, transparent); }
+.ed-face img { width: 100%; height: 100%; object-fit: cover; }
+.ed-face.more { box-shadow: none; margin-inline-start: 6px; background: var(--hover); color: var(--text); }
+.ed-person-menu > b { display: block; padding: 6px 10px; }
+.ed-following { position: fixed; inset-block-end: 20px; inset-inline-start: 50%; z-index: 60; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; transform: translateX(-50%); border: 2px solid var(--person); border-radius: var(--round); background: var(--raised, var(--surface)); box-shadow: 0 8px 30px rgb(0 0 0 / 0.16); white-space: nowrap; }
+[dir=rtl] .ed-following { transform: translateX(50%); }
+.ed-following[hidden] { display: none; }
+.ed-role { padding: 4px 10px; border-radius: var(--round); background: var(--accent-soft); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.share-open { display: inline-flex; align-items: center; gap: 8px; }
+.note-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0; }
+.note-mark, .note-more > summary { min-width: 28px; min-height: 28px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 14px; background: none; font-size: 13px; line-height: 22px; text-align: center; cursor: pointer; }
+.note-mark[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); }
+.note-more { display: flex; gap: 4px; }
+.note-more > summary { list-style: none; color: var(--muted); }
+.note-more > span { display: inline-flex; gap: 4px; }
+.note-task { margin: 2px 0; font-weight: 600; }
+.note-assign { width: auto; max-width: 150px; min-height: 28px; padding: 2px 26px 2px 8px; font-size: 13px; }
+.notes-task { display: grid; gap: 4px; margin-block: 8px; }
+.suggest-why { padding-inline-start: 10px; border-inline-start: 3px solid var(--line); }
+
+/* The look of a document: a sheet, its margin and formatting at the top */
+.ed-sheet-bar { display: none; grid-area: tools; align-items: center; gap: 2px; overflow-x: auto; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.ed-sheet-bar select { width: auto; min-width: 150px; min-height: 34px; margin-inline-end: 4px; }
+.ed-sheet-bar .tool { flex: none; }
+.ed-words { margin-inline-start: auto; padding-inline: 12px 4px; color: var(--muted); white-space: nowrap; }
+.ed-margin { display: none; }
+.is-sheet.ed { grid-template: 'top top top' var(--bar) 'tools tools tools' auto 'left canvas side' minmax(0, 1fr) 'path path path' 30px / auto minmax(0, 1fr) auto; }
+.is-sheet .ed-sheet-bar { display: flex; }
+.is-sheet .ed-canvas { background: light-dark(#eceff4, #0b0e15); }
+.is-sheet .ed-stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 816px) minmax(0, 1fr); padding: 28px 16px 60px; }
+.is-sheet .ed-stage > .canvas { grid-column: 2; min-height: 1056px; padding: 80px 0 96px; border: 1px solid var(--line); border-radius: 3px; background: light-dark(#fff, #161b27); color: var(--text); box-shadow: 0 1px 4px rgb(0 0 0 / 0.08); }
+.is-sheet .canvas-column, .is-sheet .ProseMirror > * { max-width: 100%; margin-inline: 0; padding-inline: clamp(20px, 9%, 84px); }
+.is-sheet .ProseMirror > :is(ul, ol) { padding-inline-start: calc(clamp(20px, 9%, 84px) + 24px); }
+.is-sheet #post-title { font-size: 32px; }
+.is-sheet .ed-bar, .is-sheet .ed-add, .is-sheet .ed-boxes { display: none; }
+.is-sheet .ProseMirror .is-current { outline: 0; box-shadow: none; }
+.is-sheet .ed-stage:has(.ed-margin-note) { grid-template-columns: minmax(0, 1fr) minmax(0, 816px) minmax(236px, 1fr); }
+.is-sheet .ed-margin { position: relative; display: block; grid-column: 3; grid-row: 1; }
+.ed-margin-note { position: absolute; inset-inline: 14px 0; display: grid; justify-content: start; justify-items: start; gap: 2px; max-width: 260px; min-height: 0; margin-top: -28px; padding: 10px 12px; border: 1px solid var(--line); border-inline-start: 3px solid var(--warn); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: 13px; font-weight: 400; line-height: 1.4; text-align: start; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+.ed-margin-note:hover { border-color: var(--warn); }
+.ed-margin-note small { color: var(--muted); }
+.is-calm .ed-sheet-bar { display: none; }
+@media (max-width: 1240px) { .is-sheet .ed-stage, .is-sheet .ed-stage:has(.ed-margin-note) { grid-template-columns: minmax(0, 1fr); } .is-sheet .ed-stage > .canvas { grid-column: 1; width: 100%; max-width: 816px; margin-inline: auto; } .is-sheet .ed-margin { display: none; } }
+@media (max-width: 640px) { .is-sheet .ed-stage { padding: 0; } .is-sheet .ed-stage > .canvas { border: 0; padding-top: 32px; } }
+.is-limited .ed-path { visibility: hidden; }
+.ed-sheet-bar > div { display: contents; }
+

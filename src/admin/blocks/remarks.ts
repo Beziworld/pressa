@@ -5,7 +5,7 @@ import { DIRECT } from './suggest';
 
 interface Box { stage: HTMLElement; scroller: HTMLElement; mount: HTMLElement; toast: (text: string, ok?: boolean) => void }
 /** Remarks next to the words they are about: adding one to a selection, and reading it after a click on the words. */
-export function startRemarks(editor: Editor, notes: Notes, { stage, scroller, mount, toast }: Box): { ask(): void } {
+export function startRemarks(editor: Editor, notes: Notes, { stage, scroller, mount, toast }: Box): { ask(): void; show(id: number): void } {
   const sheet = document.head.appendChild(document.createElement('style'));
   const card = Object.assign(document.createElement('div'), { className: 'ed-remark', hidden: true });
   card.setAttribute('role', 'dialog');
@@ -64,6 +64,7 @@ export function startRemarks(editor: Editor, notes: Notes, { stage, scroller, mo
   editor.on('transaction', ({ transaction }) => { if (asking && transaction.docChanged) Object.assign(asking, { from: transaction.mapping.map(asking.from, 1), to: transaction.mapping.map(asking.to, -1) }); });
 
   return {
+    show,
     ask() {
       const { from, to, empty } = editor.state.selection;
       if (empty || asking?.sent) return;

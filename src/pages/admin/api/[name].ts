@@ -17,7 +17,7 @@ import { shareEntry, shareItems, stopSharing } from '@/core/share';
 import { beHere, isPlace, keepDraft, leave } from '@/core/editing';
 import { findAnything } from '@/admin/find';
 import { noteItems } from '@/admin/note-items';
-import { addNote, deleteNote, listNotes, notesMark, resolveNote, returnPost } from '@/core/notes';
+import { addNote, assignNote, deleteNote, listNotes, markNote, marksOf, notesMark, resolveNote, returnPost, type Note } from '@/core/notes';
 import { findPost, formatDate, permalink, queryPosts, savePost, type Post } from '@/core/posts';
 import { findTheme, activeTheme, optionFields } from '@/core/themes';
 import { plainPattern, visiblePattern } from '@/core/patterns';
@@ -27,6 +27,8 @@ import { addPart, received, takeWhole } from '@/core/upload-parts';
 import { readFile } from 'node:fs/promises';
 import { phraseUsers, suggestLinks } from '@/core/seo/links';
 import { allows, canCreate, canEdit, isWriter } from '@/core/access';
+import { giveAccess, hasShared, isDocRole, levelOf, reaches, takeAccess } from '@/core/doc-access';
+import { peopleItems, personFor } from '@/admin/share-people';
 import { can } from '@/core/users';
 import { forVisitors, parseForm } from '@/core/util';
 
@@ -160,17 +162,22 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
   if (params.name === 'notes') {
     const user = locals.user!;
     const post = await findPost(Number(form.get('post')));
-    if (!post || !canEdit(user, post)) return refuse(t('Nie masz uprawnień do tej operacji.'));
+    const level = post && post.status !== 'trash' ? await levelOf(user, post) : null;
+    const action = String(form.get('action'));
+    if (!post || !level || !(reaches(level, 'comment') || action === 'list')) return refuse('Nie masz uprawnień do tej operacji.');
     const id = Number(form.get('id'));
     const text = String(form.get('text') ?? '');
+    const answer = async (notes: Note[], more: object = {}): Promise<Response> => Response.json({ notes: noteItems(notes, user, await marksOf(post.id)), ...more });
     try {
-      switch (form.get('action')) {
-        case 'add': { const list = await addNote(post, user, text, Number(form.get('parent')) || null, [], String(form.get('quote') ?? '')); return Response.json({ notes: noteItems(list, user), added: list.added }); }
-        case 'list': return Response.json({ notes: noteItems(await listNotes(post.id), user) });
+      switch (action) {
+        case 'add': { const list = await addNote(post, user, text, Number(form.get('parent')) || null, { quote: String(form.get('quote') ?? ''), assign: Number(form.get('assign')) || null, suggestion: String(form.get('suggestion') ?? '') }); return answer(list, { added: list.added }); }
+        case 'list': return answer(await listNotes(post.id));
         case 'return': await returnPost(post, user, text); return Response.json({ ok: true });
-        case 'resolve': case 'reopen': return Response.json({ notes: noteItems(await resolveNote(post, id, form.get('action') === 'resolve'), user) });
-        case 'delete': return Response.json({ notes: noteItems(await deleteNote(post, id, user), user) });
-        default: return refuse(t('Nieznana operacja.'), 422);
+        case 'resolve': case 'reopen': return answer(await resolveNote(post, id, action === 'resolve'));
+        case 'mark': return answer(await markNote(post, id, user, text));
+        case 'assign': return answer(await assignNote(post, id, user, Number(form.get('person')) || null));
+        case 'delete': return answer(await deleteNote(post, id, user));
+        default: return refuse('Nieznana operacja.', 422);
       }
     } catch (error) {
       return refuse(t((error as Error).message), 422);
@@ -183,9 +190,10 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     const [type, name] = place.split('/');
     const post = /^\d+$/.test(name) ? await findPost(Number(name)) : undefined;
     if (/^\d+$/.test(name) && post?.type !== type) return refuse('Nie znaleziono.', 404);
-    if (post ? !canEdit(user, post) : !canCreate(user, type)) return refuse('Brak uprawnień.');
+    const level = post && (await levelOf(user, post));
+    if (post ? !level : !canCreate(user, type)) return refuse('Brak uprawnień.');
     try {
-      const draft = form.get('draft');
+      const draft = !post || level === 'edit' ? form.get('draft') : null;
       const saved = typeof draft === 'string' ? await keepDraft(user, place, post, Number(form.get('version')) || 0, JSON.parse(draft)) : null;
       if (form.get('leave')) { if (post) await leave(user, post.id); return Response.json({ saved }); }
       const here = post && (await beHere(user, post, saved !== null));
@@ -200,15 +208,30 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     if (!post || !canEdit(user, post)) return refuse('Nie masz uprawnień do tej operacji.');
     try {
       const id = Number(form.get('id'));
+      const action = String(form.get('action'));
       const note = (text: string): Promise<void> => record(user, text, `/admin/content/${post.type}/${post.id}`, locals.address);
-      if (form.get('action') === 'create') {
-        const fresh = await shareEntry(user, post, Number(form.get('days')));
+      const state = async (more: object = {}): Promise<Response> => Response.json({ links: await shareItems(post.id), people: await peopleItems(post), ...more });
+      if (action === 'create') {
+        const role = String(form.get('role') ?? 'read');
+        const fresh = await shareEntry(user, post, Number(form.get('days')), { password: String(form.get('password') ?? ''), role: role === 'comment' ? 'comment' : 'read' });
         await note(t('Link do podglądu: {title}', { title: post.title }));
-        return Response.json({ fresh, links: await shareItems(post.id) });
+        return state({ fresh });
       }
-      if (form.get('action') !== 'stop') return refuse('Nieznana operacja.', 422);
-      if (await stopSharing(post.id, id)) await note(t('Wyłączony link do podglądu: {title}', { title: post.title }));
-      return Response.json({ links: await shareItems(post.id) });
+      if (action === 'stop') {
+        if (await stopSharing(post.id, id)) await note(t('Wyłączony link do podglądu: {title}', { title: post.title }));
+        return state();
+      }
+      if (action === 'invite') {
+        const role = form.get('role');
+        if (!isDocRole(role)) return refuse('Nieznana operacja.', 422);
+        const person = await personFor(user, String(form.get('person') ?? ''), id);
+        await giveAccess(user, post, person, role, String(form.get('note') ?? ''));
+        await note(t('Dostęp do „{title}” dla: {name}', { title: post.title, name: person.name }));
+        return state();
+      }
+      if (action === 'remove') { await takeAccess(user, post, id); await note(t('Koniec dostępu do: {title}', { title: post.title })); return state(); }
+      if (action === 'people') return state();
+      return refuse('Nieznana operacja.', 422);
     } catch (error) {
       return refuse((error as Error).message, 422);
     }
@@ -238,7 +261,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     return new Response(null, { status: 303, headers: { Location: URL.canParse(back) && new URL(back).host === request.headers.get('host') ? new URL(back).pathname + new URL(back).search : '/admin' } });
   }
   if (params.name === 'block') {
-    if (!isWriter(locals.user)) return refuse('Brak uprawnień.');
+    if (!isWriter(locals.user) && !(locals.user && await hasShared(locals.user))) return refuse('Brak uprawnień.');
     let data = {};
     try { data = JSON.parse(String(form.get('data') ?? '{}')) ?? {}; } catch { return refuse('Niepoprawne ustawienia bloku.', 422); }
     return new Response(await renderBlock(String(form.get('name') ?? ''), data, null), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });

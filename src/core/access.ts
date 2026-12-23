@@ -1,9 +1,16 @@
 import type { Post } from './posts.ts';
 import type { ContentAction } from './roles.ts';
-import { allTypes } from './types.ts';
+import { allTypes, contentTypes, DOCUMENT } from './types.ts';
 import { can, type User } from './users.ts';
 
-export const allows = (user: User | null | undefined, action: ContentAction, type: string): boolean => can(user, `${action}.${type}`);
+/**
+ * Whether a role allows something. Working documents are open to everybody who writes on the site,
+ * but only to their authors: others see them once they are shared, and administrators always.
+ */
+export function allows(user: User | null | undefined, action: ContentAction, type: string): boolean {
+  if (type !== DOCUMENT) return can(user, `${action}.${type}`);
+  return can(user, '*') || (action !== 'others' && action !== 'suggest' && contentTypes().some((item) => can(user, `edit.${item.name}`)));
+}
 /** Whether the account may create entries of a type. */
 export const canCreate = (user: User | null, type: string): boolean => allows(user, 'edit', type);
 /** Whether the account writes anything at all, which opens the editor tools to it. */

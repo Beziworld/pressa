@@ -48,6 +48,8 @@ export function startTogether(desk: HTMLFormElement, toast: (text: string, ok?: 
   const version = desk.querySelector<HTMLInputElement>('[name=version]')!;
   // People who write together see each other's words anyway, so a save by one of them is no news.
   const live = !!desk.dataset.live && desk.dataset.reopened === undefined;
+  // Whoever may not change the entry has nothing to keep; the request only says that they are here.
+  const limited = desk.dataset.level !== 'edit';
   let edits = 0;
   let kept = 0;
   let paused = false;
@@ -60,7 +62,7 @@ export function startTogether(desk: HTMLFormElement, toast: (text: string, ok?: 
     const data = new FormData();
     data.set('place', desk.dataset.place!);
     data.set('version', version.value);
-    if (edits !== kept) {
+    if (edits !== kept && !limited) {
       const secret = new Set([...desk.querySelectorAll<HTMLInputElement>('input[type=password]')].map((input) => input.name));
       data.set('draft', JSON.stringify([...new FormData(desk)].filter(([name, value]) => typeof value === 'string' && !secret.has(name))));
     }
@@ -69,7 +71,7 @@ export function startTogether(desk: HTMLFormElement, toast: (text: string, ok?: 
   function show(here: { people?: { name: string }[]; version?: number; by?: string; at?: string }): void {
     const names = (here.people ?? []).map((person) => person.name).join(', ');
     const newer = here.version && here.version > Number(version.value) ? t('Nowsza wersja: {name}, {time}. Przy zapisie połączymy zmiany.', { name: here.by || t('Ty, w innym oknie'), time: here.at ?? '' }) : '';
-    const text = [names && t('Edytuje też: {names}', { names }), newer && !live && t('jest nowsza wersja')].filter(Boolean).join(', ');
+    const text = [names && !live && t('Edytuje też: {names}', { names }), newer && !live && t('jest nowsza wersja')].filter(Boolean).join(', ');
     if (people.textContent !== text) people.textContent = text;
     if (newer && !live && told !== here.version) { told = here.version!; toast(newer, true); }
   }

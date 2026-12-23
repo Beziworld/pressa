@@ -29,6 +29,7 @@ export function mount(area: HTMLTextAreaElement, { pickMedia, touch }: Tools): v
     onUpdate: () => { area.value = editor.isEmpty ? '' : editor.getHTML(); touch(); },
   });
 
+  area.addEventListener('pressa:load', () => editor.commands.setContent(area.value, { emitUpdate: false }));
   const commands: Command[] = [
     heading(2), heading(3), heading(4),
     { label: 'B', title: t('Pogrubienie'), run: (e) => e.chain().focus().toggleBold().run(), active: (e) => e.isActive('bold') },

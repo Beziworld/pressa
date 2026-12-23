@@ -26,14 +26,17 @@ import { Flow } from './flow';
 import { announce, startMentions } from './mention';
 import { signs } from './signs';
 import { startRemarks } from './remarks';
+import { startPeople } from './people';
+import { headingsOf, startSheet } from './sheet';
+import { shareForm, type FormParts } from '../form-share';
 import type { Notes } from '../notes';
 import { BlockStyles, blockNodes, Named, Remark, TextColor, BLOCKS, type Tools as NodeTools } from './nodes';
-import { caret, FIELD, joinHtml, marked, openLive, shareText } from './live';
+import { caret, FIELD, joinHtml, marked, openLive, ownText, sendMoment, shareText, tellJoined } from './live';
 import { lookAfter } from './words';
 import { embedSource } from '@/core/embed';
 
 interface DynamicBlock { name: string; label: string; icon: string; category: string; description?: string; keywords?: string; fields: Field[] }
-interface Tools extends Omit<NodeTools, 'preview' | 'describe'> { notes?: Notes; touch: (live?: boolean) => void; live?: { post: string; build: string; user: { id: number; name: string } }; toast: (text: string, ok?: boolean) => void }
+interface Tools extends Omit<NodeTools, 'preview' | 'describe'> { notes?: Notes; touch: (live?: boolean) => void; live?: { post: string; build: string; user: { id: number; name: string; photo?: string }; level: 'read' | 'comment' | 'suggest' | 'edit' }; form: FormParts; toast: (text: string, ok?: boolean) => void }
 interface Unit { node: Block; pos: number }
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<Record<string, any>> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
@@ -130,7 +133,9 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
       }),
   ];
   const title = $<HTMLTextAreaElement>('#post-title');
-  const live = tools.live ? await openLive(tools.live.post, tools.live.build, tools.live.user, getSchema(extensions(true)), area.value) : null;
+  /** People let in to read, comment or suggest; without a live document there is nothing they could change. */
+  const level = tools.live?.level ?? 'edit';
+  const live = tools.live ? await openLive(tools.live.post, tools.live.build, tools.live.user, getSchema(extensions(true)), area.value, { edits: level === 'edit', refused: (reason) => tools.toast(reason) }) : null;
   const stored = live ? tidy(getHTMLFromFragment(createDocument(area.value, getSchema(extensions(true))).content, getSchema(extensions(true)))) : '';
   let held = -1;
   const editor = new Editor({
@@ -186,9 +191,12 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   }
   written = output();
   ready = true;
+  if (level === 'read' || level === 'comment' || (level === 'suggest' && !live)) editor.setEditable(false);
+  if (level !== 'edit' && !live) tools.toast(t('Nie udało się połączyć ze wspólnym dokumentem. Widzisz ostatnio zapisaną wersję.'));
   if (live) {
     const shown = title.value;
     shareText(live.doc, 'title', title, () => tools.touch(true));
+    if (level === 'edit') shareForm(live.doc, $<HTMLFormElement>('.ed'), tools.form, () => tools.touch(true));
     lookAfter(live.doc, live.doc.getXmlFragment(FIELD), (words, bringBack) => {
       const box = h('div', { className: 'notice floating warning', role: 'alert' }, t('Ktoś usunął blok, w którym piszesz: „{words}”.', { words: words.length > 80 ? `${words.slice(0, 80)}…` : words }), h('button', { type: 'button', className: 'plain', onclick: () => { bringBack(); box.remove(); } }, t('Przywróć')), h('button', { type: 'button', className: 'plain', onclick: () => box.remove() }, t('Zamknij')));
       document.body.append(box);
@@ -200,7 +208,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
       document.body.append(box);
     }
     // Words written together and not saved yet are what everybody sees here, so the form has to carry them as well.
-    if (written !== stored || title.value !== shown) {
+    if (level === 'edit' && (written !== stored || title.value !== shown)) {
       area.value = written;
       tools.touch(true);
       offerStored(live.unsaved);
@@ -369,7 +377,8 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     button.setAttribute('aria-expanded', 'true');
     popup.replaceChildren(...content);
     popup.hidden = false;
-    const box = button.getBoundingClientRect();
+    // A shortcut may open the menu of a tool that is not on the screen; it then comes up at the caret.
+    const box = button.getClientRects().length ? button.getBoundingClientRect() : editor.view.coordsAtPos(editor.state.selection.from);
     popup.style.left = `${Math.max(8, Math.min(box.left, innerWidth - popup.offsetWidth - 8))}px`;
     popup.style.top = `${box.bottom + popup.offsetHeight + 6 > innerHeight ? Math.max(8, box.top - popup.offsetHeight - 6) : box.bottom + 6}px`;
     popup.querySelector<HTMLElement>('input, button')?.focus();
@@ -488,8 +497,8 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   const remarks = tools.notes && startRemarks(editor, tools.notes, { stage: $('.ed-stage'), scroller, mount, toast: tools.toast });
   const panel = document.querySelector<HTMLElement>('[data-suggestions]');
   const helper = document.querySelector<HTMLElement>('[data-writing]');
-  const writer = helper && startWriting(editor, helper, { stage: $('.ed-stage'), toast: tools.toast, html: () => output() });
-  const suggest = panel && startSuggesting(editor, panel, { stage: $('.ed-stage'), mount, toast: tools.toast, author: tools.live?.user.name ?? '' });
+  const writer = helper && startWriting(editor, helper, { stage: $('.ed-stage'), toast: tools.toast, html: () => output(), author: tools.live?.user.name ?? '' });
+  const suggest = panel && startSuggesting(editor, panel, { stage: $('.ed-stage'), mount, toast: tools.toast, author: tools.live?.user.name ?? '', notes: tools.notes, decides: level === 'edit', only: level === 'suggest' && !!live });
   let used = false;
   function place(): void {
     const unit = current(editor.state);
@@ -770,6 +779,13 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
         ...(items.length ? [h('button', { type: 'button', className: 'plain danger', onclick: () => bin.clear() }, t('Opróżnij'))] : [h('p', { className: 'muted' }, t('Nic tu nie ma.'))]));
       return;
     }
+    if (mode === 'outline' && sheet.on()) {
+      const list = headingsOf(editor);
+      const active = list.filter((item) => item.pos <= editor.state.selection.from).at(-1)?.pos;
+      const least = Math.min(...list.map((item) => item.level));
+      left.replaceChildren(h('h2', {}, t('Konspekt')), list.length ? h('ul', { className: 'ed-tree' }, ...list.map((item) => h('li', {}, h('button', { type: 'button', style: `padding-left:${10 + (item.level - least) * 16}px`, 'aria-current': item.pos === active ? 'true' : undefined, onclick: () => { (editor.view.nodeDOM(item.pos) as HTMLElement | null)?.scrollIntoView({ block: 'start' }); editor.commands.setTextSelection(item.pos + 1); editor.view.focus(); } }, h('span', {}, item.text))))) : h('p', { className: 'muted' }, t('Dodaj nagłówki, a tutaj pojawi się spis rozdziałów.')));
+      return;
+    }
     if (mode === 'outline') {
       const items: HTMLElement[] = [];
       const active = current(editor.state)?.pos;
@@ -859,6 +875,18 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   new ResizeObserver(place).observe($('.canvas'));
   editor.on('focus', () => { document.querySelector<HTMLButtonElement>('[data-tab=block]')?.click(); });
 
+  const faces = document.querySelector<HTMLElement>('[data-faces]');
+  const people = live && faces ? startPeople(editor, live.awareness, live.here, { box: faces, scroller, mount, toast: tools.toast }) : null;
+  if (people) live!.onPeople(people.changed);
+
+  const sheet = startSheet(editor, {
+    desk: $('.ed'), stage: $('.ed-stage'), scroller, mount, notes: tools.notes, own: $('.ed').dataset.type === 'pressa__document', edits: level === 'edit' || level === 'suggest', toast: tools.toast,
+    link: (button) => editLink(button), footnote: (button) => editNote(button), picture: () => void tools.pickMedia('image/').then(([item]) => { if (item?.url) insert(`<figure class="block-image"><img src="${encodeURI(item.url)}" alt="${escapeHtml(item.label)}"><figcaption></figcaption></figure>`); }),
+    ask: () => remarks?.ask(), pick: (id) => remarks?.show(id), redraw: () => { if (mode === 'outline') drawLeft(); },
+  });
+  // The contents of a long document are at hand from the start, as long as there is room for them.
+  if (sheet.on() && innerWidth > 1300 && headingsOf(editor).length > 2) openLeft('outline');
+
   /* Writing in plain text: HTML, or Markdown for those who do not want blocks */
   const REMEMBERED = 'pressa:editor';
   const notes = h('textarea', { className: 'ed-markdown', hidden: true, spellcheck: true, 'aria-label': t('Treść w Markdown'), placeholder: t('Pisz zwykłym tekstem. ## nagłówek, - lista, **pogrubienie**, [odnośnik](adres).') });
@@ -902,7 +930,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   }
   const KEYS: [string, string][] = [
     ['/', t('lista bloków')], [`@${t('tytuł')}`, t('odnośnik do treści witryny')], ['## ', t('nagłówek, tyle znaków #, jaki poziom')], ['- ', t('lista punktowana')], ['1. ', t('lista numerowana')], ['> ', t('cytat')], ['``` ', t('blok kodu')], ['--- ', t('linia')], ['**x**', t('pogrubienie')], ['*x*', t('kursywa')], ['~~x~~', t('przekreślenie')], ['`x`', t('kod w tekście')],
-    ['Ctrl+B', t('pogrubienie')], ['Ctrl+I', t('kursywa')], ['Ctrl+U', t('podkreślenie')], ['Ctrl+K', t('odnośnik')], ['Ctrl+Alt+M', t('uwaga do zaznaczonego fragmentu')], ['Ctrl+F', t('znajdź i zamień')], ['Alt+Shift+F', t('tylko tekst')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Alt+Shift+↑ ↓', t('przesunięcie bloku')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
+    ['Ctrl+B', t('pogrubienie')], ['Ctrl+I', t('kursywa')], ['Ctrl+U', t('podkreślenie')], ['Ctrl+K', t('odnośnik')], ['Ctrl+Alt+M', t('uwaga do zaznaczonego fragmentu')], ['Ctrl+F', t('znajdź i zamień')], ['Ctrl+Alt+0', t('zwykły tekst')], ['Ctrl+\\', t('usunięcie formatowania')], ['Alt+Shift+5', t('przekreślenie')], ['Ctrl+] [', t('głębiej lub płycej na liście')], ['Ctrl+Shift+L E R', t('do lewej, na środek, do prawej')], ['Ctrl+Alt+F', t('przypis')], ['Ctrl+Shift+C', t('liczba słów')], ['Ctrl+Shift+V', t('wklejenie bez formatowania')], ['Ctrl+/', t('ta lista skrótów')], ['Alt+Shift+F', t('tylko tekst')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Alt+Shift+↑ ↓', t('przesunięcie bloku')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
   ];
   const help = h('dialog', { className: 'ed-help', 'aria-label': t('Skróty i znaki') }, h('h2', {}, t('Skróty i znaki')), h('dl', {}, ...KEYS.map(([keys, label]) => h('div', {}, h('dt', {}, h('kbd', {}, keys)), h('dd', {}, label)))), h('button', { type: 'button', className: 'primary', onclick: () => help.close() }, t('Zamknij')));
   document.body.append(help);
@@ -915,12 +943,21 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     if (event.key === 'Escape' && desk.classList.contains('is-calm')) calm(false);
     if (event.altKey && event.shiftKey && event.code === 'KeyF') { event.preventDefault(); calm(!desk.classList.contains('is-calm')); }
   });
+  /** Downloads show the last saved text, and the person should know about it. */
+  const fetchFile = (format: string): void => {
+    if (!/^(- )?(zapisano)?$/.test($('[data-state]').textContent!.trim()) && level === 'edit') tools.toast(t('Plik zawiera ostatnio zapisaną wersję.'), true);
+    dispatchEvent(new CustomEvent('pressa:leave'));
+    location.assign(at(`/admin/docs/${$('.ed').dataset.entry}.${format}`));
+  };
   const commands: Record<string, (button: HTMLElement) => void> = {
     suggest: () => { if (writing !== 'visual') return tools.toast(t('Sugestie działają w edytorze wizualnym.')); suggest?.toggle(); },
+    sheet: () => { if (writing !== 'visual') return tools.toast(t('Ten widok działa w edytorze wizualnym.')); sheet.turn(); },
     undo: () => editor.chain().focus().undo().run(), redo: () => editor.chain().focus().redo().run(),
     more: (button) => openMenu(button, [
       ...([['visual', 'blocks', t('Edytor wizualny')], ['markdown', 'markdown', t('Zwykły tekst (Markdown)')], ['html', 'html', t('Edytor kodu')]] as const).filter(([mode]) => mode !== writing).map(([mode, picture, label]) => entry(picture, label, () => void write(mode))), entry('copy', t('Kopiuj całą treść'), () => { void navigator.clipboard.writeText(writing === 'visual' ? output() : writing === 'html' ? area.value : notes.value).then(() => tools.toast(t('Skopiowano treść.'), true)); }),
       ...(writing === 'visual' ? [entry('search', t('Znajdź i zamień'), () => finding.open()), entry('trash', t('Usunięte bloki'), () => { if (mode !== 'bin') openLeft('bin'); })] : []), entry('eye', t('Tylko tekst'), () => calm(true)),
+      ...(people ? [entry('users', people.quiet() ? t('Zapowiadaj zmiany innych') : t('Nie zapowiadaj zmian innych'), () => people.turn())] : []),
+      ...(/^\d+$/.test($('.ed').dataset.entry ?? '') ? [entry('file', t('Pobierz jako Word'), () => fetchFile('docx')), entry('file', t('Pobierz jako PDF'), () => fetchFile('pdf'))] : []),
       entry('question', t('Skróty i znaki'), () => help.showModal()),
     ]),
   };
@@ -933,6 +970,16 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.code === 'KeyF' || event.code === 'KeyH')) { event.preventDefault(); finding.open(); }
     if ((event.ctrlKey || event.metaKey) && event.altKey && event.code === 'KeyM' && remarks) { event.preventDefault(); remarks.ask(); }
     if ((event.ctrlKey || event.metaKey) && event.key === 'k') { const link = bar.querySelector('[data-link]'); if (link) { event.preventDefault(); event.stopPropagation(); editLink(link); } }
+    const [control, code] = [event.ctrlKey || event.metaKey, event.code];
+    const run = (action: () => void): void => { event.preventDefault(); event.stopPropagation(); action(); };
+    if (control && event.altKey && code === 'Digit0') run(() => editor.chain().focus().setParagraph().run());
+    else if (control && !event.altKey && !event.shiftKey && code === 'Backslash') run(() => editor.chain().focus().unsetAllMarks().run());
+    else if (event.altKey && event.shiftKey && !control && code === 'Digit5') run(() => editor.chain().focus().toggleStrike().run());
+    else if (control && !event.altKey && !event.shiftKey && (code === 'BracketRight' || code === 'BracketLeft') && editor.isActive('listItem')) run(() => { const chain = editor.chain().focus(); if (code === 'BracketRight') chain.sinkListItem('listItem').run(); else chain.liftListItem('listItem').run(); });
+    else if (control && event.shiftKey && !event.altKey && ['KeyL', 'KeyE', 'KeyR'].includes(code) && ['paragraph', 'heading'].includes(current(editor.state)?.node.type.name ?? '')) run(() => set({ align: code === 'KeyL' ? null : code === 'KeyE' ? 'center' : 'right' }));
+    else if (control && event.shiftKey && !event.altKey && code === 'KeyC') run(() => { const count = editor.storage.characterCount; tools.toast(t('Słowa: {words}. Znaki: {letters}.', { words: count.words(), letters: count.characters() }), true); });
+    else if (control && event.altKey && code === 'KeyF') run(() => editNote(bar));
+    else if (control && !event.altKey && code === 'Slash') run(() => help.showModal());
     if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { event.preventDefault(); move(event.key === 'ArrowUp' ? -1 : 1); }
   }, true);
   $<HTMLElement>('.canvas').addEventListener('click', (event) => { if (event.target === event.currentTarget) editor.commands.focus('end'); });
@@ -943,7 +990,37 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   refresh();
   if (localStorage.getItem(REMEMBERED) === 'markdown') void write('markdown');
 
+  if (level !== 'edit' && localStorage.getItem(REMEMBERED) !== 'markdown') $('.ed').classList.add('is-guest');
+  const keepName = document.querySelector<HTMLElement>('[data-moment]');
+  keepName?.querySelector('button')!.addEventListener('click', async () => {
+    const field = keepName.querySelector('input')!;
+    if (!field.value.trim()) return field.focus();
+    if (await sendMoment($('.ed').dataset.entry!, title.value, output(), field.value)) { field.value = ''; tools.toast(t('Wersja zapisana w historii.'), true); } else tools.toast(t('Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.'));
+  });
+  for (const name of ['input', 'change']) keepName?.addEventListener(name, (event) => event.stopPropagation());
   if (!live) return { settle: async () => '' };
+  if (level === 'edit') {
+    // The history gets a state now and then, so a long day of writing is more than its last save. The server decides whether it is time.
+    let moved = false;
+    live.onChange(({ remote }) => { if (!remote) moved = true; });
+    setInterval(() => { if (moved && !document.hidden) { moved = false; void sendMoment(tools.live!.post, title.value, output()); } }, 300_000);
+    live.onOutside(async () => {
+      if (writing !== 'visual') return;
+      const source = await live.flush();
+      const epoch = source.split(':')[0];
+      const mine = output();
+      const joined = epoch ? await ownText(tools.live!.post, epoch, mine) : null;
+      // Somebody has written in the meantime; the next answer of the server brings another chance.
+      if (!joined || output() !== mine) return;
+      editor.commands.setContent(joined.html);
+      const shared = live.doc.getText('title');
+      if (joined.title !== joined.baseTitle && shared.toString() === joined.baseTitle) live.doc.transact(() => { shared.delete(0, shared.length); shared.insert(0, joined.title); });
+      if (shared.toString() !== title.value) title.value = shared.toString();
+      await live.flush();
+      await tellJoined(tools.live!.post, epoch, joined.version);
+      tools.toast(t('Do dokumentu dołączyły zmiany zapisane poza edytorem.'), true);
+    });
+  }
   const state = $('[data-state]');
   live.onChange(({ saved, waiting, offline }) => { state.textContent = `- ${offline ? t('brak połączenia, zmiany czekają w tej przeglądarce') : waiting ? t('zapisuję') : saved ? t('zapisano') : t('wspólna kopia zapisana')}`; });
   live.onReset((own) => {

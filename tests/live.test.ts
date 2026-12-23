@@ -107,7 +107,7 @@ describe('writing together', () => {
     const [a, b] = [new Browser(anna), new Browser(jan)];
     await a.open(); await b.open();
     await exchange(jan, post.id, { epoch: b.epoch, after: 1, client: String(b.doc.clientID), state: 'abc' });
-    expect((await a.sync()).people).toEqual([{ client: String(b.doc.clientID), name: 'jan', state: 'abc' }]);
+    expect((await a.sync()).people).toEqual([{ client: String(b.doc.clientID), id: jan.id, name: 'jan', state: 'abc' }]);
     await exchange(anna, post.id, { epoch: a.epoch, after: 1, client: String(b.doc.clientID), leave: true });
     expect((await a.sync()).people).toHaveLength(1);
     await exchange(jan, post.id, { epoch: b.epoch, after: 1, client: String(b.doc.clientID), leave: true });

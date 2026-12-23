@@ -100,7 +100,7 @@ describe('preview links', () => {
 });
 describe('remarks', () => {
   it('stand by their words, which visitors see without a trace of them', async () => {
-    const [note] = await addNote(post, boss, 'Check this', null, [], '  two\n words ');
+    const [note] = await addNote(post, boss, 'Check this', null, { quote: '  two\n words ' });
     expect(note.quote).toBe('two words');
     const html = `<p>one <span data-note="${note.id}">two <strong>words</strong></span> <span class="ink-accent">red <span data-note="x1" onclick="a()">deep</span></span></p>`;
     const saved = await savePost({ content: html, status: 'publish' }, post.id, boss.id);

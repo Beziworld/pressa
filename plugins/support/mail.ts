@@ -3,6 +3,7 @@ import { count, get } from '@/core/db';
 import { secret } from '@/core/fields';
 import { mainLanguage, t, withLanguage } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
+import { answerByMail } from '@/core/notes';
 import { option } from '@/core/options';
 import { sign, siteUrl } from '@/core/render';
 import { guess } from '@/core/spam';
@@ -74,6 +75,7 @@ export async function receive(mail: Incoming): Promise<Outcome> {
   const outside = mail.id.trim().slice(0, 180) || null;
   if (outside && (await get('SELECT 1 AS found FROM {hd_messages} WHERE outside_id = ?', outside))) return 'known';
   const text = freshText(mail.text) || t('(wiadomość bez treści)', {}, mainLanguage());
+  if (await answerByMail({ from: address, references: mail.references, text })) return 'added';
   const files = (await Promise.all(mail.files.slice(0, 10).map((file) => keepFile(file.name, file.bytes)))).filter((file): file is Kept => !!file);
   const ticket = await findTicket(idFromTag(mail.subject) || fromOwnId(mail.references));
   const name = (mail.from.name || address.split('@')[0]).slice(0, 190);

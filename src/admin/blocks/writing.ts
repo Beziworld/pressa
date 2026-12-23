@@ -2,13 +2,14 @@ import { getHTMLFromFragment, type Editor } from '@tiptap/core';
 import { DOMParser, Slice } from '@tiptap/pm/model';
 import { at } from '../base';
 import { t } from '../t';
+import { asSuggestion } from './suggest';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
 interface Setup { post: number; type: string; language: string }
 interface Part { heading: string; points: string[] }
 
 /** Help of a language model. It only ever proposes: nothing reaches the text before somebody says so. */
-export function startWriting(editor: Editor, panel: HTMLElement, { stage, toast, html }: { stage: HTMLElement; toast: (text: string, ok?: boolean) => void; html: () => string }): { ways: { label: string; run: () => void }[] } {
+export function startWriting(editor: Editor, panel: HTMLElement, { stage, toast, html, author }: { stage: HTMLElement; toast: (text: string, ok?: boolean) => void; html: () => string; author: string }): { ways: { label: string; run: () => void }[] } {
   const setup: Setup = JSON.parse(panel.dataset.writing!);
   const result = panel.querySelector<HTMLElement>('[data-result]')!;
   const used = document.querySelector<HTMLSelectElement>('[name=ai_used]');
@@ -19,6 +20,7 @@ export function startWriting(editor: Editor, panel: HTMLElement, { stage, toast,
   let busy = false;
 
   /** Says in the entry that a model had a part in it; what somebody has chosen before stays. */
+  const assistant = author ? t('Asystent AI ({name})', { name: author }) : t('Asystent AI');
   const mark = (): void => { if (used && !used.value) { used.value = 'helped'; used.dispatchEvent(new Event('change', { bubbles: true })); } };
   async function ask(what: string, more: Record<string, string>): Promise<any> {
     if (busy) return null;
@@ -62,7 +64,8 @@ export function startWriting(editor: Editor, panel: HTMLElement, { stage, toast,
       button(t('Wstaw nagłówki'), () => {
         const end = editor.state.doc.content.size;
         // The questions stay in the panel: in the text they could be published by mistake.
-        editor.chain().focus().insertContentAt(editor.isEmpty ? 0 : end, parts.flatMap((part) => [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: part.heading }] }, { type: 'paragraph' }])).run();
+        const headings = editor.schema.nodeFromJSON({ type: 'doc', content: parts.flatMap((part) => [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: part.heading }] }, { type: 'paragraph' }]) }).content;
+        editor.view.dispatch(asSuggestion(editor.state, editor.state.tr.insert(end, headings), assistant));
         mark();
         toast(t('Nagłówki są na końcu treści. Pytania do nich zostają tutaj.'), true);
       }, 'primary'),
@@ -96,7 +99,9 @@ export function startWriting(editor: Editor, panel: HTMLElement, { stage, toast,
       const same = editor.state.doc.textBetween(from, to, '\n') === before;
       close();
       if (!same) return toast(t('Ten fragment zmienił się w międzyczasie. Zaznacz go jeszcze raz.'));
-      editor.view.dispatch(editor.state.tr.replaceRange(from, to, new Slice(fresh, slice.openStart, slice.openEnd)).scrollIntoView());
+      // What the assistant proposes waits for a person like any other suggestion.
+      editor.view.dispatch(asSuggestion(editor.state, editor.state.tr.replaceRange(from, to, new Slice(fresh, slice.openStart, slice.openEnd)), assistant));
+      toast(t('Propozycja asystenta czeka w tekście jako sugestia. Przyjmij ją albo odrzuć.'), true);
       mark();
       editor.commands.focus();
     };

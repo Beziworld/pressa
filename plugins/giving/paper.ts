@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { mainLanguage, t } from '@/core/i18n';
 import { formatDate } from '@/core/posts';
-import { fonts } from '../shop/invoice-pdf';
+import { fonts } from '@/core/pdf-font';
 import { money } from '../shop/money';
 import { hoursText, settingsOf, type Gift } from './model';
 

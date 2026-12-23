@@ -9,8 +9,9 @@ import { count } from '@/core/db';
 import { applyFilters } from '@/core/hooks';
 import { isActive, screens, type ScreenGroup } from '@/core/plugins';
 import { availableUpdate } from '@/core/updates';
-import { allTypes, PART, PATTERN, taxonomies, type ContentType } from '@/core/types';
+import { allTypes, PART, PATTERN, taxonomies, type ContentType, DOCUMENT } from '@/core/types';
 import { can, type User } from '@/core/users';
+import { askedOf, hasShared } from '@/core/doc-access';
 import { canCreate } from '@/core/access';
 
 export interface NavItem { label: string; url: string; icon: string; badge?: number; children?: NavItem[] }
@@ -33,13 +34,15 @@ export async function fullNavigation(user: User): Promise<NavGroup[]> {
     label: type.label, url: `/admin/content/${type.name}`, icon: type.name === 'post' ? 'post' : type.name === 'page' ? 'page' : type.name === PATTERN ? 'blocks' : 'shapes',
     children: can(user, 'manage_terms') ? names.filter((item) => type.taxonomies.includes(item.name)).map((item) => ({ label: item.label, url: `/admin/terms/${item.name}`, icon: 'tag' })) : [],
   });
-  const types = allTypes().filter((type) => canCreate(user, type.name));
+  const types = allTypes().filter((type) => canCreate(user, type.name) && type.name !== DOCUMENT);
+  const documents = types.length || (await hasShared(user)) ? [{ label: t('Dokumenty'), url: '/admin/docs', icon: 'page', badge: (await askedOf(user)).length }] : [];
   const pending = can(user, 'moderate') ? await count("SELECT COUNT(*) FROM {comments} WHERE status = 'pending'") : 0;
   /** Screens of plugins stand where people look for them; those that do not say where go to the extensions. */
   const own = (group: ScreenGroup): NavItem[] => screens().filter((screen) => (screen.group ?? 'extend') === group && can(user, screen.capability ?? 'manage_options')).map((screen) => ({ label: t(screen.label), url: `/admin/x/${screen.plugin}/${screen.slug}`, icon: screen.icon ?? 'plug' }));
   const groups: NavGroup[] = [
     { label: '', items: [{ label: t('Kokpit'), url: '/admin', icon: 'dashboard' }, ...(option('approvals').length ? await approvalsFor(user).then((list) => (list.length || can(user, '*') ? [{ label: t('Do zatwierdzenia'), url: '/admin/approvals', icon: 'check', badge: list.filter((item) => mayApprove(user, item)).length }] : [])) : [])] },
     { name: 'content', label: t('Treść'), items: [
+      ...documents,
       ...types.filter((type) => ![PATTERN, PART].includes(type.name) && type.group !== 'shop').map(typeItem), ...(types.some((type) => ![PATTERN, PART].includes(type.name)) ? [{ label: t('Kalendarz'), url: '/admin/calendar', icon: 'clock' }] : []), ...show('upload', { label: t('Media'), url: '/admin/media', icon: 'image' }),
       ...show('moderate', { label: t('Komentarze'), url: '/admin/comments', icon: 'comments', badge: pending }), ...own('content'),
     ] },

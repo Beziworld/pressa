@@ -159,6 +159,13 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Work longer than 25 seconds goes on behind the request, and the browser shows how far it is.
 - Moving a site fetches it from the old server in pieces and goes on after a broken connection.
 - The Speed screen shows how much time the protection takes.
+- Documents: a place for working texts that are not on the site yet, with folders, stars, templates and a search in their content. The editor shows them as a sheet with an outline and remarks in the margin, and a finished one becomes a post or a page.
+- Sharing of a single entry with people who read, comment, suggest or edit, requests for access, and links with a password on which guests leave remarks. The server judges every change by the role of its sender.
+- Pictures of people in the document, a way to the place where they write, and following of their view. All fields of an entry are shared, not only its text.
+- A timeline with states kept while writing, named versions, the author of every word, and a return of a single part without losing later work.
+- Remarks become tasks, take reactions, explain suggestions and are answered straight from a letter. What the AI assistant writes waits as a suggestion.
+- Documents of Word and Google Docs come in with pictures, comments and tracked changes, and leave as Word or PDF.
+- A backup with data of several plugins is restored on SQLite without errors.
 
 ### Polski
 
@@ -315,6 +322,13 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Praca dłuższa niż 25 sekund toczy się dalej w tle, a przeglądarka pokazuje postęp.
 - Przenosiny pobierają stronę ze starego serwera w kawałkach i trwają dalej po zerwaniu połączenia.
 - Ekran Szybkość pokazuje, ile czasu zajmuje ochrona.
+- Dokumenty: miejsce na teksty robocze, których nie ma jeszcze na stronie, z folderami, gwiazdkami, szablonami i wyszukiwaniem w treści. Edytor pokazuje je jak kartkę, z konspektem i uwagami na marginesie, a gotowy dokument zamienisz we wpis albo stronę.
+- Udostępnianie jednej treści osobom, które czytają, komentują, sugerują albo edytują, prośby o dostęp oraz linki z hasłem, pod którymi goście zostawiają uwagi. Serwer ocenia każdą zmianę według roli osoby, która ją wysłała.
+- Zdjęcia osób obecnych w dokumencie, przejście do miejsca, w którym piszą, i śledzenie ich widoku. Wspólne są wszystkie pola treści, nie tylko tekst.
+- Oś czasu ze stanami z czasu pisania, nazwane wersje, autor każdego słowa i powrót jednego fragmentu bez utraty późniejszej pracy.
+- Uwagi stają się zadaniami, przyjmują reakcje, uzasadniają sugestie, a odpowiesz na nie prosto z wiadomości. To, co pisze asystent AI, czeka jako sugestia.
+- Dokumenty Worda i Google wchodzą razem z obrazami, komentarzami i śledzonymi zmianami, a wychodzą jako Word albo PDF.
+- Kopia zapasowa z danymi kilku wtyczek przywraca się na SQLite bez błędów.
 
 ### Deutsch
 
@@ -471,6 +485,13 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Arbeiten über 25 Sekunden laufen im Hintergrund weiter, und der Browser zeigt den Fortschritt.
 - Ein Umzug holt die Website in Stücken vom alten Server und geht nach einem Verbindungsabbruch weiter.
 - Die Seite Geschwindigkeit zeigt, wie viel Zeit der Schutz kostet.
+- Dokumente: ein Ort für Arbeitstexte, die noch nicht auf der Website sind, mit Ordnern, Sternen, Vorlagen und Suche im Inhalt. Der Editor zeigt sie als Blatt mit Gliederung und Anmerkungen am Rand, und ein fertiges Dokument wird zum Beitrag oder zur Seite.
+- Freigabe eines einzelnen Inhalts für Personen, die lesen, kommentieren, vorschlagen oder bearbeiten, Zugriffsanfragen und Links mit Passwort, unter denen Gäste Anmerkungen hinterlassen. Der Server prüft jede Änderung nach der Rolle ihres Absenders.
+- Bilder der Personen im Dokument, der Weg zu ihrer Schreibstelle und das Folgen ihrer Ansicht. Gemeinsam sind alle Felder eines Inhalts, nicht nur der Text.
+- Eine Zeitachse mit Ständen aus der Schreibzeit, benannte Versionen, der Autor jedes Wortes und die Rückkehr einer einzelnen Stelle ohne Verlust späterer Arbeit.
+- Anmerkungen werden zu Aufgaben, nehmen Reaktionen an, begründen Vorschläge und werden direkt aus der Nachricht beantwortet. Was der KI-Assistent schreibt, wartet als Vorschlag.
+- Dokumente aus Word und Google kommen mit Bildern, Kommentaren und nachverfolgten Änderungen herein und gehen als Word oder PDF hinaus.
+- Eine Sicherung mit Daten mehrerer Plugins wird unter SQLite fehlerfrei wiederhergestellt.
 
 ## 0.7.0 (2026-12-22)
 

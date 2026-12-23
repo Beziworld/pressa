@@ -9,7 +9,7 @@ import { slugify } from './util.ts';
  * `publish.*` covers every type, including the ones added later.
  */
 export type Capability = string;
-export const CONTENT_ACTIONS = labels({ edit: 'Tworzenie i edycja', publish: 'Publikowanie', others: 'Treści innych osób', delete: 'Usuwanie' });
+export const CONTENT_ACTIONS = labels({ edit: 'Tworzenie i edycja', publish: 'Publikowanie', others: 'Treści innych osób', delete: 'Usuwanie', suggest: 'Tylko sugerowanie w cudzych treściach' });
 export type ContentAction = keyof typeof CONTENT_ACTIONS;
 /** `hidden` are addresses of screens left out of the menu, which makes the panel simpler; permissions decide about access. */
 export interface Role { label: string; caps: Capability[]; builtin?: boolean; hidden?: string[] }
@@ -22,6 +22,7 @@ const BUILTIN: Record<string, Role> = {
   editor: { label: 'Redaktor', caps: ['edit.*', 'publish.*', 'others.*', 'delete.*', 'manage_terms', 'read_private', 'upload', 'edit_media', 'manage_folders', 'moderate', 'edit_menus', 'view_entries', 'use_ai', 'manage_seo'] },
   author: { label: 'Autor', caps: ['edit.post', 'publish.post', 'delete.post', 'upload'] },
   contributor: { label: 'Współpracownik', caps: ['edit.post', 'delete.post'] },
+  reviewer: { label: 'Recenzent', caps: ['suggest.*'] },
   subscriber: { label: 'Subskrybent', caps: [] },
 };
 const GROUPS: CapabilityGroup[] = [

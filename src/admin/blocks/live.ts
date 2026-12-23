@@ -6,12 +6,17 @@ import * as Y from 'yjs';
 import { at } from '../base';
 import { t } from '../t';
 
-interface Answer { epoch: number; seq: number; version: number; saved: number; outside: boolean; unsaved: { by: string; at: string } | null; updates: string[]; people: { client: string; name: string; state: string }[]; stored: { title: string; html: string } | null; error?: string }
+interface Answer { epoch: number; seq: number; version: number; saved: number; outside: boolean; unsaved: { by: string; at: string } | null; updates: string[]; people: { client: string; id: number; name: string; state: string }[]; stored: { title: string; html: string } | null; error?: string }
 export interface Left { base: string; html: string; forget(): void }
 export interface Live {
   doc: Y.Doc; awareness: Awareness; me: { name: string; color: string };
   /** Whether somebody else has the document open now. */
   others(): string[];
+  /** Everybody here, under the numbers of their windows. */
+  here(): { client: string; name: string }[];
+  onPeople(run: () => void): void;
+  /** Called in one of the windows when the entry was saved in another way, while words written here still wait. */
+  onOutside(run: () => Promise<void>): void;
   /** Sends what is left and tells which state the text comes from; empty when the connection is gone. */
   flush(): Promise<string>;
   onChange(run: (what: { remote: boolean; saved: boolean; waiting: boolean; offline: boolean }) => void): void;
@@ -30,7 +35,7 @@ const decode = (text: string): Uint8Array => Uint8Array.from(atob(text), (letter
 const COLORS = ['#b3261e', '#0b6644', '#7a4b00', '#6b3fa0', '#0b6b7a', '#a12b6b', '#2145d6', '#4d6100'];
 
 /** Joins the document of an entry. Returns null when that is not possible, and the editor then works alone as before. */
-export async function openLive(post: string, build: string, me: { id: number; name: string }, schema: Schema, html: string): Promise<Live | null> {
+export async function openLive(post: string, build: string, me: { id: number; name: string; photo?: string }, schema: Schema, html: string, { edits = true, refused = () => undefined }: { edits?: boolean; refused?: (reason: string) => void } = {}): Promise<Live | null> {
   const doc = new Y.Doc();
   const awareness = new Awareness(doc);
   const client = String(doc.clientID);
@@ -38,16 +43,20 @@ export async function openLive(post: string, build: string, me: { id: number; na
   const places = `pressa:live:${me.id}:${location.pathname}:`;
   const place = `${places}${client}`;
   let base = html;
-  const person = { name: me.name, color: COLORS[me.id % COLORS.length] };
+  const person = { id: me.id, name: me.name, color: COLORS[me.id % COLORS.length], photo: me.photo ?? '' };
   awareness.setLocalStateField('user', person);
   let [epoch, after, version, saved] = [0, 0, 0, 0];
   let waiting: Uint8Array[] = [];
   let moved = true;
   let offline = false;
+  let back = false;
   let stopped = false;
   let timer = 0;
   let going: Promise<void> | null = null;
-  let names: string[] = [];
+  let here: Answer['people'] = [];
+  let met: () => void = () => undefined;
+  let joinOutside: () => Promise<void> = async () => undefined;
+  let joining = false;
   const listeners: Parameters<Live['onChange']>[0][] = [];
   let reset: (own: boolean) => void = () => undefined;
   const tell = (remote = false): void => listeners.forEach((run) => run({ remote, saved: after <= saved && !waiting.length, waiting: waiting.length > 0, offline }));
@@ -65,11 +74,15 @@ export async function openLive(post: string, build: string, me: { id: number; na
   const take = (answer: Answer): void => {
     for (const change of answer.updates) Y.applyUpdate(doc, decode(change), 'remote');
     [after, version, saved] = [answer.seq, answer.version, answer.saved];
-    names = answer.people.map((item) => item.name);
+    here = answer.people;
     const present = new Set(answer.people.map((item) => Number(item.client)));
     const gone = [...awareness.getStates().keys()].filter((id) => id !== doc.clientID && !present.has(id));
     if (gone.length) removeAwarenessStates(awareness, gone, 'remote');
     for (const { state } of answer.people) if (state) try { applyAwarenessUpdate(awareness, decode(state), 'remote'); } catch { /* the mark of a person is not worth an error */ }
+    met();
+    // One window is enough to bring in what came from outside: the one with the lowest number.
+    const first = Math.min(doc.clientID, ...here.map((item) => Number(item.client))) === doc.clientID;
+    if (answer.outside && edits && first && !joining) { joining = true; setTimeout(() => void joinOutside().catch(() => undefined).finally(() => { setTimeout(() => { joining = false; }, 5000); }), 0); }
   };
 
   let first: Answer;
@@ -88,7 +101,8 @@ export async function openLive(post: string, build: string, me: { id: number; na
       if (!first.seq || first.epoch !== epoch) throw new Error();
     }
     take(first);
-  } catch {
+  } catch (error) {
+    if ((error as { refused?: boolean }).refused && (error as Error).message) refused((error as Error).message);
     awareness.destroy();
     doc.destroy();
     return null;
@@ -118,7 +132,8 @@ export async function openLive(post: string, build: string, me: { id: number; na
     const state = moved ? encode(encodeAwarenessUpdate(awareness, [doc.clientID])) : undefined;
     moved = false;
     try {
-      const answer = await talk({ ...(sending.length ? { update: encode(Y.mergeUpdates(sending)) } : {}), ...(state ? { state } : {}) });
+      const answer = await talk({ ...(sending.length ? { update: encode(Y.mergeUpdates(sending)) } : {}), ...(state ? { state } : {}), ...(back ? { back } : {}) });
+      back = false;
       offline = false;
       if (answer.epoch !== epoch) { stopped = true; reset(waiting.length > 0 || after > saved); return; }
       waiting = waiting.slice(sending.length);
@@ -128,17 +143,17 @@ export async function openLive(post: string, build: string, me: { id: number; na
       tell(news);
     } catch (error) {
       moved = true;
-      if ((error as { refused?: boolean }).refused) { stopped = true; offline = true; keep(); tell(); throw error; }
+      if ((error as { refused?: boolean }).refused) { stopped = true; offline = true; keep(); tell(); refused((error as Error).message); throw error; }
       offline = true;
       keep();
       tell();
     }
   }
   const beat = (): Promise<void> => (going ??= send().catch(() => undefined).finally(() => { going = null; }));
-  const rest = (): number => (offline ? 3000 : waiting.length ? 300 : document.hidden ? 15_000 : names.length ? 1000 : 4000);
+  const rest = (): number => (offline ? 3000 : waiting.length ? 300 : document.hidden ? 15_000 : here.length ? 1000 : 4000);
   const plan = (wait: number): void => { clearTimeout(timer); if (!stopped) timer = window.setTimeout(async () => { await beat(); plan(rest()); }, wait); };
   doc.on('update', (change: Uint8Array, origin: unknown) => { if (origin === 'remote') return; waiting.push(change); tell(); if (!going && !offline) plan(300); });
-  awareness.on('update', ({ added, updated }: { added: number[]; updated: number[] }, origin: unknown) => { if (origin !== 'remote' && [...added, ...updated].includes(doc.clientID)) { moved = true; if (names.length && !going && !offline) plan(300); } });
+  awareness.on('update', ({ added, updated }: { added: number[]; updated: number[] }, origin: unknown) => { if (origin !== 'remote' && [...added, ...updated].includes(doc.clientID)) { moved = true; if (here.length && !going && !offline) plan(300); } });
   document.addEventListener('visibilitychange', () => plan(0));
   addEventListener('online', () => plan(0));
   addEventListener('pagehide', () => {
@@ -149,12 +164,15 @@ export async function openLive(post: string, build: string, me: { id: number; na
     data.set('message', JSON.stringify({ epoch, after, client, build, leave: true, ...(waiting.length ? { update: encode(Y.mergeUpdates(waiting)) } : {}) }));
     navigator.sendBeacon(at('/admin/api/live'), data);
   });
-  addEventListener('pageshow', (event) => { if (event.persisted) plan(0); });
+  addEventListener('pageshow', (event) => { if (event.persisted) { back = moved = true; plan(0); } });
   plan(0);
   return {
     doc, awareness, me: person, unsaved: first.unsaved, left,
     onRead(run) { read = run; },
-    others: () => names,
+    others: () => here.map((item) => item.name),
+    here: () => here,
+    onPeople(run) { met = run; },
+    onOutside(run) { joinOutside = run; },
     async flush() {
       await going;
       if (!stopped) await beat();
@@ -187,6 +205,26 @@ export function caret(user: Record<string, any>): HTMLElement {
 }
 export const marked = (user: Record<string, any>): Record<string, string> => ({ class: 'live-selection', style: `--person: ${/^#[0-9a-f]{6}$/i.test(String(user.color)) ? user.color : '#2145d6'}` });
 
+/** The text of this window joined with an entry that was saved in another way, for example by an assistant or an import. */
+export async function ownText(post: string, epoch: string, mine: string): Promise<{ html: string; title: string; baseTitle: string; version: number } | null> {
+  const body = new FormData();
+  for (const [name, value] of Object.entries({ post, action: 'outside', epoch, mine })) body.set(name, value);
+  const response = await fetch(at('/admin/api/live'), { method: 'POST', body });
+  return response.ok ? response.json() : null;
+}
+/** Says that the document now holds the version saved in another way. */
+export async function tellJoined(post: string, epoch: string, version: number): Promise<void> {
+  const body = new FormData();
+  for (const [name, value] of Object.entries({ post, action: 'joined', epoch, version: String(version) })) body.set(name, value);
+  await fetch(at('/admin/api/live'), { method: 'POST', body });
+}
+/** Keeps the present state in the history: under a name, or by itself once in a while. */
+export async function sendMoment(post: string, title: string, html: string, name = ''): Promise<boolean> {
+  const body = new FormData();
+  for (const [key, value] of Object.entries({ post, action: 'moment', title, html, name })) body.set(key, value);
+  const response = await fetch(at('/admin/api/live'), { method: 'POST', body }).catch(() => null);
+  return !!response?.ok && !!((await response.json()) as { kept: boolean }).kept;
+}
 /** Joins a text written apart with what others did in the meantime; where both changed the same part, both stay. */
 export async function joinHtml(post: string, base: string, mine: string, theirs: string): Promise<string> {
   const body = new FormData();

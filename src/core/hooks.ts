@@ -99,6 +99,8 @@ export interface Filters {
   robots: [value: string];
   /** Whether a finished page may be kept for other visitors; return false when it differs from visit to visit. */
   'cache.page': [value: boolean, url: URL];
+  /** Address of a mailbox the site reads, so that people can answer remarks by an ordinary letter. */
+  'mail.answers': [value: string];
   /** Rules offered in the editor for entries meant for some people. */
   'access.rules': [value: { value: string; label: string }[]];
   /** Whether a person meets a rule of a closed entry that the core does not know. */
