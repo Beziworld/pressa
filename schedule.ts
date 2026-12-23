@@ -1,3 +1,4 @@
+import { pruneVoters } from '@/core/polls';
 import { pruneUndo } from '@/core/undo';
 import { readDue } from '@/core/sources';
 import { seekFacts } from '@/core/facts';
@@ -45,6 +46,7 @@ schedule.call('withdraw', 'Wycofywanie treści po terminie', withdrawDue).everyM
 schedule.call('jobs', 'Długie prace z kolejki', () => runJobs()).everyMinute();
 schedule.call('client-report', 'Raport dla właściciela strony', sendClientReport).monthlyOn(2, '07:30').when(() => reportAddresses().length > 0);
 schedule.call('facts', 'Porządkowanie pól do filtrowania', seekFacts).everyMinutes(5);
+schedule.call('voters', 'Zapominanie, kto głosował w ankietach', pruneVoters).dailyAt('04:40');
 schedule.call('undo', 'Usuwanie starych kroków do cofnięcia', pruneUndo).dailyAt('04:45');
 schedule.call('sources', 'Dane z innych programów', readDue).everyMinutes(10);
 schedule.call('api-events', 'Usuwanie starych zdarzeń API', pruneEvents).dailyAt('04:50');

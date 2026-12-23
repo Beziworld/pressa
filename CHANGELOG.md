@@ -113,6 +113,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Entries come from a CSV sheet with a preview, a choice of columns and a trial run, and can be changed by the next sheet or taken back. The same sheet can be exported. Lists of other programs in JSON or CSV can become content that refreshes itself.
 - The list of entries in the panel shows chosen fields, conditions and saved views, and can turn into a board or a calendar where entries are dragged. Many entries can get a new author, category or field at once, and such changes can be undone for a day.
 - A form can create an entry that waits for approval, and its sender hears when it is on the site.
+- New blocks for everyday writing: table of contents, footnotes with sources, formulas, coloured code, charts drawn from a table, sortable tables that become cards on a phone, a map, tabs, a timeline, counters, a carousel, a before-and-after comparison, logos, recipes, job offers, reviews, polls, quizzes and social media posts as plain cards. Each works with a keyboard and shows its content without scripts.
 
 ### Polski
 
@@ -223,6 +224,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Treści wczytasz z arkusza CSV z podglądem, wyborem kolumn i próbą, zmienisz je następnym arkuszem albo cofniesz import. Ten sam arkusz możesz też pobrać. Listy z innych programów w JSON albo CSV stają się treścią, która sama się odświeża.
 - Lista treści w panelu pokazuje wybrane pola, filtry i zapisane widoki, zmienia się też w tablicę albo kalendarz, na których przeciągasz treści. Wielu treściom naraz zmienisz autora, kategorię albo pole, a taką zmianę cofniesz przez dobę.
 - Formularz może utworzyć treść, która czeka na zatwierdzenie, a nadawca dowie się, gdy będzie na stronie.
+- Nowe bloki do codziennego pisania: spis treści, przypisy ze źródłami, wzory, kolorowany kod, wykresy rysowane z tabeli, tabele z sortowaniem, które na telefonie stają się kartami, mapa, zakładki, oś czasu, liczniki, karuzela, porównanie przed i po, logotypy, przepisy, oferty pracy, recenzje, ankiety, quizy i wpisy z mediów społecznościowych jako zwykłe karty. Każdy działa z klawiatury i bez skryptów pokazuje treść.
 
 ### Deutsch
 
@@ -333,6 +335,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Inhalte kommen aus einer CSV-Tabelle mit Vorschau, Spaltenwahl und Probelauf und lassen sich mit der nächsten Tabelle ändern oder zurücknehmen. Dieselbe Tabelle lässt sich exportieren. Listen anderer Programme in JSON oder CSV werden zu Inhalten, die sich selbst aktualisieren.
 - Die Inhaltsliste im Panel zeigt gewählte Felder, Filter und gespeicherte Ansichten und wird zur Tafel oder zum Kalender mit Ziehen und Ablegen. Viele Inhalte bekommen auf einmal einen neuen Autor, eine Kategorie oder ein Feld, und das lässt sich einen Tag lang rückgängig machen.
 - Ein Formular kann einen Inhalt erstellen, der auf Freigabe wartet, und der Absender erfährt, wenn er online ist.
+- Neue Blöcke für das tägliche Schreiben: Inhaltsverzeichnis, Fußnoten mit Quellen, Formeln, farbiger Code, Diagramme aus einer Tabelle, sortierbare Tabellen, die auf dem Telefon zu Karten werden, Karte, Reiter, Zeitachse, Zähler, Karussell, Vorher-nachher-Vergleich, Logos, Rezepte, Stellenangebote, Rezensionen, Umfragen, Quiz und Beiträge aus sozialen Medien als einfache Karten. Jeder funktioniert mit der Tastatur und zeigt seinen Inhalt ohne Skripte.
 
 ## 0.7.0 (2026-12-22)
 

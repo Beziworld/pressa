@@ -68,7 +68,7 @@ async function termTrail(id: number): Promise<Crumb[]> {
 /** Questions with answers, and instructions with steps, read from the blocks of the same names. */
 export function blockSchemas(html: string, title: string): Record<string, any>[] {
   const found: Record<string, any>[] = [];
-  const questions = [...html.matchAll(/<div class="[^"]*\bblock-faq\b[^"]*"[^>]*>([\s\S]*?)<\/details>\s*<\/div>/g)].flatMap(([whole]) => [...whole.matchAll(/<summary>([\s\S]*?)<\/summary>\s*<div class="block-details-body">([\s\S]*?)<\/div>\s*<\/details>/g)])
+  const questions = [...html.matchAll(/<div class="(?![^"]*\bis-tabs\b)[^"]*\bblock-faq\b[^"]*"[^>]*>([\s\S]*?)<\/details>\s*<\/div>/g)].flatMap(([whole]) => [...whole.matchAll(/<summary>([\s\S]*?)<\/summary>\s*<div class="block-details-body">([\s\S]*?)<\/div>\s*<\/details>/g)])
     .map(([, question, answer]) => ({ '@type': 'Question', name: plain(question), acceptedAnswer: { '@type': 'Answer', text: plain(answer) } })).filter((item) => item.name && item.acceptedAnswer.text);
   if (questions.length) found.push({ '@type': 'FAQPage', mainEntity: questions });
   for (const [, body] of html.matchAll(/<section class="[^"]*\bblock-howto\b[^"]*"[^>]*>([\s\S]*?)<\/section>/g)) {

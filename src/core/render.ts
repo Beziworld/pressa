@@ -1,3 +1,4 @@
+import { finishText } from './finish-text.ts';
 import { embedSource } from './embed.ts';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { flowAround, renderBlocks } from './blocks.ts';
@@ -28,7 +29,7 @@ export function visitedUrl(request: Request): string {
 
 /** Body of an entry with shortcodes and plugin filters applied. */
 export async function contentHtml(post: Post, user: User | null = currentVisit()?.user ?? null): Promise<string> {
-  const make = async (text: string): Promise<string> => withCredits(await doShortcodes(await renderBlocks(await prepareText(text), post), post));
+  const make = async (text: string): Promise<string> => withCredits(finishText(await doShortcodes(await renderBlocks(await prepareText(text), post), post)));
   if (!post.closed) return applyFilters('content', await make(post.content), post);
   // Every way out of the site leads through here, so this is the one place that decides.
   if (await mayRead(post, user)) return openFiles(await applyFilters('content', await make(post.content), post), !!user);

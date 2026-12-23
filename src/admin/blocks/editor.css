@@ -256,3 +256,6 @@ div.ed-pattern .canvas-sample { width: 560px; padding: 20px; transform: scale(0.
 
 /* A disabled control takes no clicks, and the block under it could not be chosen. */
 .block-dynamic :is(input, select, textarea, button) { pointer-events: none; }
+
+.canvas sup.note { padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-weight: 700; cursor: pointer; }
+.ed-note textarea { width: 300px; }

@@ -50,6 +50,8 @@ const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<Record<
 const tool = (name: string, label: string, run: () => void, pressed?: boolean): HTMLButtonElement => h('button', { type: 'button', className: 'tool', icon: name, 'aria-label': label, 'data-tip': label, 'aria-pressed': pressed === undefined ? undefined : String(pressed), onclick: run });
 
 /** Nodes whose inner paragraphs belong to the block itself. */
+/** Languages whose code gets colours on the site. */
+const CODES = ['bash', 'c', 'cpp', 'csharp', 'css', 'diff', 'go', 'graphql', 'html', 'ini', 'java', 'javascript', 'json', 'kotlin', 'less', 'lua', 'makefile', 'markdown', 'objectivec', 'perl', 'php', 'python', 'r', 'ruby', 'rust', 'scss', 'shell', 'sql', 'swift', 'typescript', 'vbnet', 'wasm', 'xml', 'yaml'];
 const CLOSED = new Set(['bulletList', 'orderedList', 'blockquote', 'table', 'codeBlock']);
 const units = (state: EditorState): Unit[] => {
   const { selection } = state;
@@ -129,6 +131,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   const title = $<HTMLTextAreaElement>('#post-title');
   const live = tools.live ? await openLive(tools.live.post, tools.live.build, tools.live.user, getSchema(extensions(true)), area.value) : null;
   const stored = live ? tidy(getHTMLFromFragment(createDocument(area.value, getSchema(extensions(true))).content, getSchema(extensions(true)))) : '';
+  let held = -1;
   const editor = new Editor({
     element: mount,
     extensions: live ? [...extensions(true), Collaboration.configure({ document: live.doc, field: FIELD }), CollaborationCaret.configure({ provider: { awareness: live.awareness }, user: live.me, render: caret, selectionRender: marked })] : extensions(false),
@@ -136,7 +139,8 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     editorProps: {
       attributes: { 'aria-label': t('Treść'), class: 'entry-content' },
       // A second click on a chosen block would move the selection beside it and close its settings.
-      handleClickOn: (view, _, node, pos, _event, direct) => direct && node.isAtom && view.state.selection instanceof NodeSelection && view.state.selection.from === pos,
+      handleDOMEvents: { mousedown: (view, event) => { const { selection } = view.state; held = selection instanceof NodeSelection && view.nodeDOM(selection.from)?.contains(event.target as Node) && selection.node.type.name === 'dynamic' ? selection.from : -1; return false; } },
+      handleClick: (view) => { if (held < 0) return false; view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, held))); return true; },
       handleKeyDown: (_, event) => slash.key(event) || mentions.key(event),
       handlePaste: (view, event) => {
         const text = event.clipboardData?.getData('text/plain').trim() ?? '';
@@ -401,6 +405,21 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   const divider = (): HTMLElement => h('i', { className: 'ed-divider' });
   const mark = (name: string, label: string, type: string): HTMLButtonElement => tool(name, label, () => editor.chain().focus().toggleMark(type).run(), editor.isActive(type));
 
+  /** A footnote where the caret is, or the one that is chosen. */
+  function footnote(): HTMLButtonElement {
+    const button = tool('notes', t('Przypis'), () => editNote(button));
+    return button;
+  }
+  function editNote(button: Element): void {
+    const { selection } = editor.state;
+    const present = selection instanceof NodeSelection && selection.node.type.name === 'footnote' ? selection.node.attrs.text as string : '';
+    const input = h('textarea', { value: present, rows: 3, placeholder: t('Treść przypisu, także z adresem źródła'), 'aria-label': t('Treść przypisu') });
+    const done = (value: string): void => { closeMenu(); const chain = editor.chain().focus(); if (value.trim()) chain.insertContent({ type: 'footnote', attrs: { text: value.trim() } }).run(); else if (present) chain.deleteSelection().run(); };
+    openMenu(button, [h('div', { className: 'ed-link ed-note' }, input, h('button', { type: 'button', className: 'primary', onclick: () => done(input.value) }, t('Zapisz')), ...(present ? [h('button', { type: 'button', className: 'plain', onclick: () => done('') }, t('Usuń'))] : []))]);
+    input.focus();
+  }
+  mount.addEventListener('dblclick', (event) => { const mark = (event.target as Element).closest('sup.note'); if (mark) editNote(mark); });
+
   /** Special characters and emoji, put where the caret is. */
   function sign(): HTMLButtonElement {
     const button: HTMLButtonElement = tool('sign', t('Znaki specjalne i emoji'), () => openMenu(button, signs((text) => { closeMenu(); editor.chain().focus().insertContent({ type: 'text', text }).run(); })));
@@ -435,7 +454,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     if (['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'table', 'image'].includes(name) && !(editor.state.selection instanceof NodeSelection)) {
       const link = tool('link', t('Odnośnik (Ctrl+K)'), () => editLink(link), editor.isActive('link'));
       link.dataset.link = '';
-      parts.push(divider(), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), mark('strike', t('Przekreślenie'), 'strike'), mark('code', t('Kod w tekście'), 'code'), link, sign());
+      parts.push(divider(), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), mark('strike', t('Przekreślenie'), 'strike'), mark('code', t('Kod w tekście'), 'code'), link, footnote(), sign());
     }
     const swap = (kindOf: string): HTMLButtonElement => h('button', { type: 'button', className: 'tool text', onclick: async () => { const [item] = await tools.pickMedia(kindOf); if (item?.url) set({ src: item.url, alt: item.label }); } }, node.attrs.src ? t('Zmień') : t('Wybierz obraz'));
     if (['image', 'cover', 'mediaText'].includes(name)) parts.push(divider(), swap('image/'));
@@ -454,7 +473,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     }
     const more = h('button', { type: 'button', className: 'tool', icon: 'more', 'aria-label': t('Więcej'), 'data-tip': t('Więcej'), onclick: () => openMenu(more, [
       entry('copy', t('Powiel'), duplicate), entry('up', t('Dodaj przed'), () => addNear(true)), entry('down', t('Dodaj po'), () => addNear(false)), ...(name in PARTS ? [] : unit.node.attrs.block === 'pattern' ? [entry('blocks', t('Zamień na zwykłe bloki'), () => void detachPattern(unit))] : [entry('blocks', t('Zapisz jako wzór'), () => savePattern(more))]),
-      ...(['group', 'callout', 'cover', 'howto'].includes(name) ? [entry('group', t('Rozgrupuj'), ungroup)] : name in PARTS ? [] : [entry('group', t('Zgrupuj'), group)]), entry('trash', t('Usuń'), remove, true),
+      ...(['group', 'callout', 'cover', 'howto', 'timeline'].includes(name) ? [entry('group', t('Rozgrupuj'), ungroup)] : name in PARTS ? [] : [entry('group', t('Zgrupuj'), group)]), entry('trash', t('Usuń'), remove, true),
     ]) });
     parts.push(divider(), more);
     bar.replaceChildren(...parts);
@@ -601,6 +620,10 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     if (name === 'cover') own.push(choice(t('Przyciemnienie obrazu'), attrs.dim, { '': t('Brak'), 30: '30%', 50: '50%', 70: '70%' }, (dim) => set({ dim })), choice(t('Wysokość'), attrs.height, { '': t('Zwykła'), tall: t('Wysoka') }, (height) => set({ height })), ...(attrs.src ? [h('button', { type: 'button', onclick: () => set({ src: null }) }, t('Usuń obraz'))] : []));
     if (name === 'mediaText') own.push(choice(t('Obraz po stronie'), attrs.side, { '': t('Lewej'), right: t('Prawej') }, (value) => set({ side: value })));
     if (name === 'gallery') own.push(choice(t('Kolumny'), attrs.cols, { 2: '2', 3: '3', 4: '4' }, (cols) => set({ cols })), h('ul', { className: 'ed-thumbs' }, ...attrs.images.map((item: any, index: number) => h('li', {}, h('img', { src: item.src, alt: item.alt }), h('input', { type: 'text', value: item.caption ?? '', placeholder: t('Podpis'), 'aria-label': t('Podpis obrazu {value}', { value: index + 1 }), onchange: (event: Event) => { const caption = (event.target as HTMLInputElement).value.trim(); set({ images: attrs.images.map((other: any, at: number) => (at === index ? { ...other, caption } : other)) }); } }), h('button', { type: 'button', className: 'plain', 'aria-label': t('Usuń obraz {value}', { value: index + 1 }), onclick: () => set({ images: attrs.images.filter((_: any, at: number) => at !== index) }) }, t('Usuń'))))));
+    if (name === 'gallery') own.unshift(choice(t('Wygląd'), attrs.look, { '': t('Siatka'), slider: t('Karuzela'), compare: t('Przed i po'), logos: t('Logotypy') }, (look) => set({ look })), ...(attrs.look === 'compare' && attrs.images.length !== 2 ? [h('small', {}, t('Porównanie potrzebuje dokładnie dwóch zdjęć.'))] : []));
+    if (name === 'faq') own.push(choice(t('Wygląd'), attrs.look, { '': t('Lista'), tabs: t('Zakładki') }, (look) => set({ look })));
+    if (name === 'table') own.push(choice(t('Wykres nad tabelą'), attrs.chart, { '': t('Brak'), bar: t('Słupki'), line: t('Linia'), pie: t('Koło') }, (chart) => set({ chart })), ...(attrs.chart ? [h('small', {}, t('Pierwsza kolumna to nazwy, pierwszy wiersz to serie. Wykres zobaczysz na stronie.'))] : []), switcher(t('Goście mogą sortować'), !!attrs.sort, (value) => set({ sort: value ? 'sort' : null })), switcher(t('Na telefonie wiersze jako karty'), !!attrs.cards, (value) => set({ cards: value ? 'cards' : null })));
+    if (name === 'codeBlock') own.push(row(t('Język'), (() => { const list = h('select', {}, h('option', { value: '' }, t('Bez kolorów')), ...CODES.map((code) => h('option', { value: code, selected: attrs.language === code }, code))); list.onchange = () => set({ language: list.value || null }); return list; })()));
     if (name === 'columns') own.push(...(node.childCount === 2 ? [choice(t('Proporcje'), attrs.ratio, { '': t('Równe'), left: '2 : 1', right: '1 : 2' }, (ratio) => set({ ratio }))] : []), choice(t('W pionie'), attrs.middle, { '': t('Do góry'), centered: t('Do środka') }, (middle) => set({ middle })));
     if (name === 'button') own.push(text(t('Adres'), attrs.href, (href) => set({ href }), { placeholder: t('https:// albo /strona/') }), choice(t('Wygląd'), attrs.look, { '': t('Pełny'), outline: t('Obrys') }, (look) => set({ look })), switcher(t('Otwieraj w nowej karcie'), attrs.blank, (blank) => set({ blank })));
     if (name === 'callout') own.push(choice(t('Rodzaj'), attrs.tone, { '': t('Informacja'), warning: t('Uwaga'), success: t('Sukces') }, (tone) => set({ tone })));
