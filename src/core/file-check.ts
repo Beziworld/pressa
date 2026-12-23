@@ -7,7 +7,7 @@ const at = (bytes: Buffer, text: string, start = 0): boolean => bytes.subarray(s
 const MARKS: Record<string, (bytes: Buffer) => boolean> = {
   'image/jpeg': (bytes) => bytes[0] === 0xff && bytes[1] === 0xd8, 'image/png': (bytes) => at(bytes, '\x89PNG'), 'image/gif': (bytes) => at(bytes, 'GIF8'), 'image/webp': (bytes) => at(bytes, 'RIFF') && at(bytes, 'WEBP', 8), 'image/avif': (bytes) => at(bytes, 'ftyp', 4),
   // Readers accept a PDF that begins a little later.
-  'application/pdf': (bytes) => bytes.subarray(0, 1024).includes('%PDF-'), 'application/zip': (bytes) => at(bytes, 'PK'), 'video/mp4': (bytes) => at(bytes, 'ftyp', 4), 'audio/mp4': (bytes) => at(bytes, 'ftyp', 4), 'video/webm': (bytes) => bytes.readUInt32BE(0) === 0x1a45dfa3,
+  'application/pdf': (bytes) => bytes.subarray(0, 1024).includes('%PDF-'), 'application/zip': (bytes) => at(bytes, 'PK'), 'font/woff2': (bytes) => at(bytes, 'wOF2'), 'font/woff': (bytes) => at(bytes, 'wOFF'), 'font/ttf': (bytes) => bytes.readUInt32BE(0) === 0x00010000 || at(bytes, 'true'), 'font/otf': (bytes) => at(bytes, 'OTTO') || bytes.readUInt32BE(0) === 0x00010000, 'video/mp4': (bytes) => at(bytes, 'ftyp', 4), 'audio/mp4': (bytes) => at(bytes, 'ftyp', 4), 'video/webm': (bytes) => bytes.readUInt32BE(0) === 0x1a45dfa3,
   'audio/mpeg': (bytes) => at(bytes, 'ID3') || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0), 'audio/ogg': (bytes) => at(bytes, 'OggS'), 'audio/wav': (bytes) => at(bytes, 'RIFF') && at(bytes, 'WAVE', 8),
 };
 for (const name of ['wordprocessingml.document', 'spreadsheetml.sheet']) MARKS[`application/vnd.openxmlformats-officedocument.${name}`] = MARKS['application/zip'];

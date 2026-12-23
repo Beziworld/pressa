@@ -400,6 +400,10 @@ export interface Field {
     button?: string;
     pick?: string;
     inner?: boolean;
+    against?: string[];
+    optional?: boolean;
+    devices?: boolean;
+    device?: 'tablet' | 'phone';
     when?: {
         field: string;
         is: string[];
@@ -488,6 +492,11 @@ export interface Theme {
         title: string;
         fields: Field[];
     }[];
+    palette?: {
+        light?: Partial<Palette>;
+        dark?: Partial<Palette>;
+    };
+    look?: Record<string, any>;
     editor?: (options: Record<string, any>) => Record<string, string>;
     setup?: (api: PluginApi) => void;
 }

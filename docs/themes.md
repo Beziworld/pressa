@@ -29,6 +29,28 @@ export default {
 
 `options` make the customizer. Values reach every template as `options`. `setup` receives the same API as a plugin.
 
+### Appearance every theme gets
+
+Colours of the page, dark mode, typefaces, sizes, motion and printing are added to the customizer of every theme. Pressa writes them as CSS variables in the head of the page: `--bg`, `--band`, `--text`, `--muted`, `--line`, `--accent`, `--on-accent`, `--deep`, `--radius`, `--size`, `--sans`, `--head`, `--serif`, `--scale`, `--space` and `--width`. Use them in `style.css`, and multiply large headings by `--scale` and the space between sections by `--space`:
+
+```css
+h1 { font-size: calc(var(--scale, 1) * clamp(36px, 5vw, 60px)); }
+section { padding-block: calc(var(--space, 1) * clamp(36px, 4.6vw, 68px)); }
+```
+
+A theme sets its starting values with `palette` and `look`:
+
+```ts
+palette: { light: { bg: '#fffaf2', text: '#2a1c12' }, dark: { bg: '#17110c' } },
+look: { look_head: 'fraunces', look_button: 'pill' },
+```
+
+A field named `accent` is the main colour, `dark` is the background of dark sections, `text_size` and `radius` get separate values for a tablet and a phone. The panel shows the contrast of each colour. For a colour of your own name the backgrounds in `against: ['look_bg']`.
+
+`<Logo options={options} />` prints the logo with its version for dark pages, and `<ModeSwitch options={options} />` the button that changes the mode. An element with `data-look="footer_text"` opens that setting when it is clicked in the preview.
+
+When the owner changes the theme, fields with the same name and type go along: the logo, texts, links and profiles always, colours and typefaces when asked.
+
 ## Child themes
 
 A child names its `parent` and contains only what differs:

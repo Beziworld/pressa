@@ -1,0 +1,10 @@
+---
+import { own } from '@/core/i18n';
+import { option } from '@/core/options';
+import Image from './Image.astro';
+/** Logo of the site with its version for dark pages, or the name of the site. */
+interface Props { options: Record<string, any>; size?: string }
+const { options, size = 'medium' } = Astro.props;
+const name = own(option('site_title'));
+---
+{options.logo ? (options.logo_dark ? <><span class="logo-light"><Image id={options.logo} size={size} alt={name} eager /></span><span class="logo-dark"><Image id={options.logo_dark} size={size} alt={name} eager /></span></> : <Image id={options.logo} size={size} alt={name} eager />) : name}

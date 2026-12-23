@@ -1,0 +1,22 @@
+---
+import { t } from '@/core/i18n';
+/** Button that changes a page between light and dark. The answer stays in the browser of the reader. */
+interface Props { options: Record<string, any> }
+---
+{Astro.props.options.look_switch && (
+  <button type="button" class="mode-switch" aria-label={t('Zmień na tryb jasny albo ciemny')} hidden>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" /></svg>
+  </button>
+)}
+{Astro.props.options.look_switch && (
+  <script is:inline>
+    document.querySelectorAll('.mode-switch').forEach((button) => {
+      const page = document.documentElement;
+      const isDark = () => page.dataset.scheme === 'dark' || (page.dataset.scheme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+      const tell = () => button.setAttribute('aria-pressed', String(isDark()));
+      button.hidden = false;
+      tell();
+      button.addEventListener('click', () => { const next = isDark() ? 'light' : 'dark'; page.dataset.scheme = next; try { localStorage.setItem('pressa-mode', next); } catch {} tell(); });
+    });
+  </script>
+)}

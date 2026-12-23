@@ -17,6 +17,7 @@ import { siteUrl } from '@/core/render';
 import { rebaseHtml, requestBase } from '@/core/base';
 import { cachedPage, keepPage, pageKey, version } from '@/core/page-cache';
 import { measure } from '@/core/vitals';
+import { PHONE_COOKIE, readPhoneLook } from '@/core/look-phone';
 import { isRequired } from '@/core/two-factor';
 import { can, sessionUser } from '@/core/users';
 
@@ -120,6 +121,14 @@ async function serve(context: APIContext, next: MiddlewareNext, path: string, ad
   if (url.searchParams.has('customize') && can(locals.user, 'manage_themes')) {
     locals.preview = { theme: url.searchParams.get('customize'), values: option(`customize_${locals.user!.id}`, {}) };
   }
+  // A signed link shows an appearance that is not saved yet on a phone where nobody is signed in.
+  const wantedLook = url.searchParams.get('look');
+  const phone = readPhoneLook(wantedLook ?? context.cookies.get(PHONE_COOKIE)?.value);
+  if (wantedLook !== null && !admin) {
+    if (phone) context.cookies.set(PHONE_COOKIE, wantedLook, { path: '/', httpOnly: true, sameSite: 'lax', secure: siteUrl().startsWith('https:'), maxAge: 3600 }); else context.cookies.delete(PHONE_COOKIE, { path: '/' });
+    return context.redirect(url.pathname, 303);
+  }
+  if (phone && !admin && !locals.preview) locals.preview = { theme: phone.theme, values: option(`customize_${phone.user}`, {}), phone: true };
   // Languages other than the main one share the feed.
   const feed = inner !== url.pathname && inner.replace(/\/$/, '') === '/feed';
   if (admin || locals.user) return secure(await (feed ? next('/feed') : next()), true);

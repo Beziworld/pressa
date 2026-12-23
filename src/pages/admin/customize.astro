@@ -5,33 +5,55 @@ import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { readFields } from '@/core/fields';
 import { option, setOption } from '@/core/options';
-import { activeTheme, findTheme, optionFields, switchTheme, themeOptions } from '@/core/themes';
+import { formatDate } from '@/core/posts';
+import { activeTheme, findTheme, lookVersions, optionFields, restoreLook, saveLook, switchTheme, themeOptions } from '@/core/themes';
 import { can } from '@/core/users';
 
 const user = Astro.locals.user;
 if (!can(user, 'manage_themes')) return denied();
 const theme = activeTheme(findTheme(Astro.url.searchParams.get('theme') ?? '')?.slug);
 const active = theme.slug === activeTheme().slug;
+const embedded = Astro.url.searchParams.has('embed');
+const here = `/admin/customize?${new URLSearchParams({ ...(active ? {} : { theme: theme.slug }), ...(embedded ? { embed: '1' } : {}) })}`.replace(/\?$/, '');
 const { response, notice } = await handle(Astro, {
   save: async (input) => {
-    await setOption(`theme_${theme.slug}`, readFields(optionFields(theme), input.options, option(`theme_${theme.slug}`, {})));
     if (!active) await switchTheme(theme.slug);
-    return { to: '/admin/customize', text: active ? t('Wygląd zapisany.') : t('Motyw włączony, wygląd zapisany.') };
+    await saveLook(theme.slug, readFields(optionFields(theme), input.options, option(`theme_${theme.slug}`, {})), user!.name);
+    return { to: embedded ? '/admin/customize?embed=1' : '/admin/customize', text: active ? t('Wygląd zapisany.') : t('Motyw włączony, wygląd zapisany.') };
   },
-  reset: async () => { await setOption(`theme_${theme.slug}`, {}); return { text: t('Przywrócono ustawienia domyślne motywu.') }; },
+  reset: async () => { await saveLook(theme.slug, {}, user!.name); return { text: t('Przywrócono ustawienia domyślne motywu.') }; },
+  restore: async (input) => { await restoreLook(theme.slug, String(input.at ?? ''), user!.name); return { to: here, text: t('Przywrócono wcześniejszy wygląd.') }; },
 });
 if (response) return response;
 const values = themeOptions(undefined, theme);
 await setOption(`customize_${user!.id}`, values);
+const versions = lookVersions(theme.slug);
 ---
 <Layout title={t('Dostosuj: {name}', { name: theme.name })} notice={notice} back={{ label: t('Motywy'), url: '/admin/themes' }}>
-  <div slot="actions" class="segments" role="group" aria-label={t('Szerokość podglądu')}><button type="button" data-width="100%" aria-pressed="true">{t('Komputer')}</button><button type="button" data-width="820px" aria-pressed="false">{t('Tablet')}</button><button type="button" data-width="390px" aria-pressed="false">{t('Telefon')}</button></div>
+  {embedded && <script is:inline slot="head">document.documentElement.classList.add('embedded');</script>}
+  <button slot="actions" type="button" data-phone>{t('Zobacz na telefonie')}</button>
+  <a slot="actions" class="button" href="/admin/figma">{t('Kolory z Figmy')}</a>
+  <div slot="actions" class="segments" role="group" aria-label={t('Szerokość podglądu')}><button type="button" data-width="100%" data-at="desktop" aria-pressed="true">{t('Komputer')}</button><button type="button" data-width="820px" data-at="tablet" aria-pressed="false">{t('Tablet')}</button><button type="button" data-width="390px" data-at="phone" aria-pressed="false">{t('Telefon')}</button></div>
   <div class="customizer">
-    <form method="post" class="panel" data-customize data-guard>
+    <form method="post" action={here} class="panel" data-customize data-guard>
       <input type="hidden" name="theme" value={theme.slug} />
       {(theme.options ?? []).map((section, index) => <details class="fold" open={index === 0}><summary>{t(section.title)}</summary><Fields fields={section.fields} values={values} prefix="options" /></details>)}
+      {versions.length > 0 && (
+        <details class="fold"><summary>{t('Wcześniejsze wersje')}</summary>
+          <ul class="look-versions">{versions.map((version) => <li><span>{formatDate(version.at, { dateStyle: 'medium', timeStyle: 'short' })}{version.by && <><br /><small class="muted">{t('przed zmianą: {name}', { name: version.by })}</small></>}</span><button form="look-restore" name="at" value={version.at}>{t('Przywróć')}</button></li>)}</ul>
+        </details>
+      )}
       <div class="form-foot"><button class="primary" name="_action" value="save">{active ? t('Zapisz') : t('Włącz i zapisz')}</button><button class="plain" name="_action" value="reset" data-confirm-text={t('Przywrócić domyślny wygląd motywu?')}>{t('Przywróć domyślne')}</button></div>
     </form>
-    <div class="preview"><small>{t('Podgląd widzisz tylko Ty, do czasu zapisania.')}</small><iframe id="customize-frame" src={`/?customize=${theme.slug}`} title={t('Podgląd witryny')}></iframe></div>
+    <form method="post" action={here} id="look-restore" hidden><input type="hidden" name="_action" value="restore" /></form>
+    <div class="preview"><small>{t('Podgląd widzisz tylko Ty, do czasu zapisania. Kliknij logo, przycisk albo stopkę, żeby przejść do ich ustawień.')}</small><iframe id="customize-frame" src={embedded ? 'about:blank' : `/?customize=${theme.slug}`} title={t('Podgląd witryny')}></iframe></div>
   </div>
+  <dialog id="phone-view" class="phone-view" aria-labelledby="phone-title">
+    <h2 id="phone-title">{t('Zobacz na telefonie')}</h2>
+    <p>{t('Zeskanuj kod aparatem telefonu. Link pokazuje ustawienia z tej chwili i działa godzinę.')}</p>
+    <div class="qr" role="img" aria-label={t('Kod QR z adresem podglądu')}></div>
+    <p><code></code></p>
+    <p class="notice warning" data-local hidden>{t('Ta witryna działa tylko na tym komputerze, więc telefon jej nie otworzy. Uruchom ją pod adresem widocznym w sieci.')}</p>
+    <form method="dialog"><button class="primary">{t('Zamknij')}</button></form>
+  </dialog>
 </Layout>

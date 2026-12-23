@@ -16,8 +16,9 @@ export interface Tools {
 export const STYLES: Record<string, { prefix: string; values: string[] }> = {
   width: { prefix: 'is', values: ['wide', 'full'] }, align: { prefix: 'align', values: ['center', 'right'] }, size: { prefix: 'size', values: ['sm', 'lg', 'xl'] },
   ink: { prefix: 'ink', values: ['muted', 'accent', 'light', 'dark'] }, bg: { prefix: 'bg', values: ['band', 'accent', 'dark', 'sun', 'coral', 'mint'] }, pad: { prefix: 'pad', values: ['s', 'm', 'l'] },
+  move: { prefix: 'move', values: ['fade', 'up', 'left', 'right', 'zoom'] },
 };
-const OWN = /^(is|align|size|ink|bg|pad|cols|ratio|dim|block|has|wrap)-|^(embed|is-current|ProseMirror.*)$/;
+const OWN = /^(is|align|size|ink|bg|pad|cols|ratio|dim|block|has|wrap|move)-|^(embed|is-current|ProseMirror.*)$/;
 const flag = (prefix: string, values: string[], fallback: string | null) => ({
   default: fallback, parseHTML: (element: HTMLElement) => values.find((value) => element.classList.contains(`${prefix}-${value}`)) ?? fallback,
 });

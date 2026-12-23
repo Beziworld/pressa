@@ -15,7 +15,7 @@ const groups = magazine && options.by_category
   : [];
 ---
 <Base context={context} options={options}>
-  {first && options.intro_title && <section class="wrap intro"><h1>{options.intro_title}</h1>{options.intro_text && <p>{options.intro_text}</p>}</section>}
+  {first && options.intro_title && <section class="wrap intro" data-look="intro_title"><h1>{options.intro_title}</h1>{options.intro_text && <p>{options.intro_text}</p>}</section>}
   {!first && <header class="wrap list-head"><h1>{query.root ? t('Wszystkie wpisy') : query.title}</h1></header>}
   {lead && (
     <section class:list={["wrap front", { alone: !side.length }]} aria-label={t('Najnowsze')}>

@@ -8,22 +8,22 @@
 .size-sm { font-size: 0.84em; }
 .size-lg { font-size: 1.22em; line-height: 1.5; }
 .size-xl { font-size: clamp(1.5em, 3.4vw, 2.2em); line-height: 1.25; }
-:is(h1, h2, h3).size-xl.size-xl { font-size: clamp(38px, 5.2vw, 68px); letter-spacing: -0.045em; line-height: 1.03; }
+:is(h1, h2, h3).size-xl.size-xl { font-size: calc(var(--scale, 1) * clamp(38px, 5.2vw, 68px)); letter-spacing: -0.045em; line-height: 1.03; }
 .ink-muted { color: var(--muted); }
 .ink-accent { color: var(--accent); }
 .ink-light { color: #fff; }
 .ink-dark { color: #141a2b; }
 :is(.bg-band, .bg-accent, .bg-dark, .bg-sun, .bg-coral, .bg-mint):not(.block-cover, .block-button) { padding: 1.2em 1.4em; border-radius: var(--radius); }
 .bg-band { background: var(--band); }
-.bg-accent { --text: #fff; --muted: rgb(255 255 255 / 0.84); --accent: #fff; --on-accent: #141a2b; --line: rgb(255 255 255 / 0.3); background: var(--accent-base); color: var(--text); }
+.bg-accent { --text: var(--on-base, #fff); --muted: color-mix(in srgb, var(--text) 88%, transparent); --accent: var(--text); --on-accent: var(--accent-base); --line: color-mix(in srgb, var(--text) 30%, transparent); background: var(--accent-base); color: var(--text); }
 .bg-dark { --text: #f1f3fa; --muted: #b4bccf; --accent: #fff; --on-accent: #141a2b; --line: rgb(255 255 255 / 0.2); --band: rgb(255 255 255 / 0.08); background: var(--deep); color: var(--text); }
 .bg-sun, .bg-coral, .bg-mint { --text: #141a2b; --muted: #3c4358; --accent: #141a2b; --on-accent: #fff; --line: rgb(20 26 43 / 0.25); color: var(--text); }
 .bg-sun { background: #ffd43d; }
 .bg-coral { background: #ff9d92; }
 .bg-mint { background: #b4ecdc; }
 :is(.block-group, .block-cover).pad-s { padding: 20px; }
-:is(.block-group, .block-cover).pad-m { padding: clamp(24px, 4vw, 56px); }
-:is(.block-group, .block-cover).pad-l { padding: clamp(36px, 7vw, 104px) clamp(20px, 4vw, 56px); }
+:is(.block-group, .block-cover).pad-m { padding: calc(var(--space, 1) * clamp(24px, 4vw, 56px)); }
+:is(.block-group, .block-cover).pad-l { padding: calc(var(--space, 1) * clamp(36px, 7vw, 104px)) clamp(20px, 4vw, 56px); }
 :is(.block-group, .block-column, .block-cover-inner, .block-callout, .block-details-body, .block-media > div) > * + * { margin-top: 1em; }
 :is(.block-group, .block-column, .block-cover-inner, .block-callout, .block-media > div) > :first-child { margin-top: 0; }
 
@@ -167,3 +167,22 @@ figcaption:empty { display: none; }
 .consent-media { display: grid; gap: 12px; place-content: center; justify-items: center; min-height: 240px; padding: 24px; border: 1px solid var(--line, rgb(128 128 128 / 0.4)); border-radius: var(--radius); text-align: center; }
 .consent-media p { margin: 0; }
 .image-credit { display: block; opacity: 0.8; font-size: 0.9em; }
+
+/* Logo in both modes */
+.logo-light, .logo-dark { display: contents; }
+html:not([data-scheme=dark], [data-scheme=auto]) .logo-dark, html[data-scheme=dark] .logo-light { display: none; }
+@media (prefers-color-scheme: dark) { html[data-scheme=auto] .logo-light { display: none; } }
+@media not (prefers-color-scheme: dark) { html[data-scheme=auto] .logo-dark { display: none; } }
+
+/*
+ * Blocks that appear while the page is scrolled. The browser does it by itself, so a page without
+ * scripts, an older browser and a reader who has limited motion get the finished page at once.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    :is(.move-fade, .move-up, .move-left, .move-right, .move-zoom) { animation: move-in linear both; animation-timeline: view(); animation-range: entry 0% entry min(100%, 260px); }
+    .move-up { --from: 0 36px; } .move-left { --from: -36px 0; } .move-right { --from: 36px 0; } .move-zoom { --start: 0.95; }
+  }
+}
+@keyframes move-in { from { opacity: 0; translate: var(--from, 0 0); scale: var(--start, 1); } }
+@media print { [class*=move-] { animation: none !important; } }

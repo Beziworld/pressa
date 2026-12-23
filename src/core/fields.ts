@@ -19,6 +19,12 @@ export interface Field {
   pick?: string;
   /** For people who edit the entry only: the API never gives it to others. */
   inner?: boolean;
+  /** For a colour: names of fields with backgrounds it is read on, or a colour itself. The panel shows the contrast. */
+  against?: string[];
+  /** For a colour: it may be left empty. */
+  optional?: boolean;
+  /** The value may differ on a tablet and a phone; `device` marks the places for those. */
+  devices?: boolean; device?: 'tablet' | 'phone';
   /** The field is shown only while another field of the same level has one of these values. */
   when?: { field: string; is: string[] };
 }
@@ -62,7 +68,7 @@ function readField(field: Field, value: any, previous: any): any {
     }
     case 'toggle': return value === '1' || value === 'on' || value === true;
     case 'secret': return text(value) ? encrypt(text(value)) : (previous ?? '');
-    case 'color': return /^#[0-9a-f]{3,8}$/i.test(text(value)) ? text(value) : (field.default ?? '');
+    case 'color': return /^#[0-9a-f]{3,8}$/i.test(text(value)) ? text(value) : field.optional ? '' : (field.default ?? '');
     case 'select': case 'radio': return field.options && !(text(value) in field.options) ? (field.default ?? '') : text(value);
     case 'checkbox': return (Array.isArray(value) ? value : value ? [value] : []).filter((item) => !field.options || item in field.options);
     case 'wysiwyg': return cleanHtml(typeof value === 'string' ? value : '');

@@ -31,7 +31,7 @@ export async function navigation(user: User): Promise<NavGroup[]> {
     ] },
     { name: 'shop', label: t('Sklep'), items: [...own('shop').slice(0, 1), ...types.filter((type) => type.group === 'shop').map(typeItem), ...own('shop').slice(1)] },
     { name: 'look', label: t('Wygląd'), items: [
-      ...show('manage_themes', { label: t('Motywy'), url: '/admin/themes', icon: 'theme' }, { label: t('Dostosuj'), url: '/admin/customize', icon: 'sliders' }), ...show('edit_menus', { label: t('Menu'), url: '/admin/menus', icon: 'menu' }),
+      ...show('manage_themes', { label: t('Motywy'), url: '/admin/themes', icon: 'theme' }, { label: t('Dostosuj'), url: '/admin/customize', icon: 'sliders' }, { label: t('Czcionki'), url: '/admin/fonts', icon: 'heading' }), ...show('edit_menus', { label: t('Menu'), url: '/admin/menus', icon: 'menu' }),
       ...show('manage_themes', { label: t('Widgety'), url: '/admin/widgets', icon: 'widgets' }), ...types.filter((type) => type.name === PATTERN).map(typeItem), ...own('look'),
     ] },
     { name: 'reach', label: t('Widoczność'), items: [...show('manage_seo', { label: 'SEO', url: '/admin/seo/overview', icon: 'seo' }, { label: t('Wyszukiwania'), url: '/admin/searches', icon: 'search' }), ...show('translate', { label: t('Tłumaczenia'), url: '/admin/translations', icon: 'languages' }), ...own('reach')] },
