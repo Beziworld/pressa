@@ -23,7 +23,7 @@ import { findPost, formatDate, meta, permalink, postTerms, restoreRevision, revi
 import { fontFaces, typeface } from '@/core/fonts';
 import { lookVariables } from '@/core/look';
 import { activeTheme, editorStyle, themeOptions } from '@/core/themes';
-import { contentType, isPublicType, taxonomies } from '@/core/types';
+import { contentType, isPublicType, PART, PATTERN, taxonomies } from '@/core/types';
 import { can, listUsers } from '@/core/users';
 import { parseForm } from '@/core/util';
 import { isReady } from '@/core/ai';
@@ -208,7 +208,7 @@ const faces = [look.look_head, look.look_sans, look.look_serif].filter(Boolean).
 const style = Object.entries({ ...lookVariables(look, theme), ...theme.editor?.(look) }).map(([name, value]) => `${name}:${value}`).join(';');
 const accent = String(look.accent ?? '#2145d6');
 const editorCss = editorStyle(theme);
-const blocks = await Promise.all(blockTypes().map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), keywords: block.keywords && t(block.keywords), fields: await Promise.all(block.fields.map((field) => ({ ...field, label: t(field.label), help: field.help && t(field.help), options: field.options && Object.fromEntries(Object.entries(field.options).map(([key, label]) => [key, t(label)])) })).map(async (field) => (field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
+const blocks = await Promise.all(blockTypes().filter((block) => block.category !== 'site' || type.name === PART || type.name === PATTERN).map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), keywords: block.keywords && t(block.keywords), fields: await Promise.all(block.fields.map((field) => ({ ...field, label: t(field.label), help: field.help && t(field.help), options: field.options && Object.fromEntries(Object.entries(field.options).map(([key, label]) => [key, t(label)])) })).map(async (field) => (field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
 const said = notice ?? takeNotice(Astro);
 const links = post ? await shareItems(post.id) : [];
 const notes = post ? noteItems(await listNotes(post.id), user) : [];
@@ -235,7 +235,7 @@ const visual = type.supports.includes('editor');
       {planOpen && <input type="hidden" name="planned" value={values?.planned} />}
       <input type="hidden" name="version" value={values?.version ?? post?.version ?? 0} />
       <header class="ed-top">
-        <a class="ed-home" href={`/admin/content/${type.name}`} aria-label={t('Wróć do listy: {label}', { label: type.label })} set:html={icon('back', 20)} />
+        <a class="ed-home" href={type.name === PART ? '/admin/parts' : `/admin/content/${type.name}`} aria-label={t('Wróć do listy: {label}', { label: type.label })} set:html={icon('back', 20)} />
         {visual && (
           <>
             <button type="button" class="primary insert" data-left="add" aria-label={t('Biblioteka bloków')} data-tip={t('Biblioteka bloków')} set:html={icon('plus', 20)} />

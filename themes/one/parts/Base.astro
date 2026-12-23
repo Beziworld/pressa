@@ -1,10 +1,15 @@
 ---
 import { Foot, Head, homePath, language, Languages, Logo, Menu, ModeSwitch, option, own, searchPath, styleSheets, t, Widgets, type TemplateProps } from '@/theme';
 import { bodyStartHtml } from '@/core/render';
+import { partFor, renderPart } from '@/core/parts';
+import Pieces from './Pieces.astro';
 type Props = Pick<TemplateProps, 'context' | 'options'>;
 const { context, options } = Astro.props;
 const Name = context.query.root && !options.intro_title ? 'h1' : 'p';
 const name = own(option('site_title'));
+const [top, bottom] = [await partFor('header', context), await partFor('footer', context)];
+const scope = { context, options };
+const [topHtml, bottomHtml] = [top ? await renderPart(top, scope) : '', bottom ? await renderPart(bottom, scope) : ''];
 ---
 <!doctype html>
 <html lang={language()} data-scheme={options.scheme} data-font={options.body_font}>
@@ -15,6 +20,9 @@ const name = own(option('site_title'));
   <body>
     <Fragment set:html={await bodyStartHtml(context)} />
     <a class="skip" href="#tresc">{t('Przejdź do treści')}</a>
+    {topHtml ? (
+    <header class:list={['site-head', 'is-made', { sticky: top!.settings.part_sticky, over: top!.settings.part_over }]}><div class="page-body"><div class="entry-content"><Pieces html={topHtml} context={context} options={options} /></div></div></header>
+    ) : (
     <header class:list={['site-head', { sticky: options.sticky }]}>
       <div class="wrap head-row">
         <Name class="site-name" data-look="logo"><a href={homePath()}><Logo options={options} /></a></Name>
@@ -34,7 +42,9 @@ const name = own(option('site_title'));
         </div>
       </div>
     </header>
+    )}
     <main id="tresc"><slot /></main>
+    {bottomHtml ? <footer class="site-foot is-made"><div class="page-body"><div class="entry-content"><Pieces html={bottomHtml} context={context} options={options} /></div></div></footer> : (
     <footer class="site-foot">
       <div class="wrap">
         <div class="foot-grid">
@@ -51,12 +61,13 @@ const name = own(option('site_title'));
         </div>
       </div>
     </footer>
+    )}
     <Foot context={context} />
     <script is:inline>
-      document.querySelector('.menu-button').addEventListener('click', (event) => {
-        const open = document.querySelector('.site-head').classList.toggle('open');
-        event.currentTarget.setAttribute('aria-expanded', String(open));
-      });
+      document.querySelectorAll('.menu-button').forEach((button) => button.addEventListener('click', () => {
+        const open = (button.closest('.part-menu') ?? button.closest('.site-head') ?? button.parentElement).classList.toggle('open');
+        button.setAttribute('aria-expanded', String(open));
+      }));
     </script>
   </body>
 </html>

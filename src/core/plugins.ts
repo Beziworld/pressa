@@ -1,3 +1,4 @@
+import { partFields } from './parts.ts';
 import { registerBlock, removeBlocks, type Block } from './blocks.ts';
 import { all, count, dataDir, insert, json, now, run } from './db.ts';
 import { readFields, withDefaults, type Field } from './fields.ts';
@@ -10,7 +11,7 @@ import { addTask, removeTasks, type Task } from './schedule.ts';
 import { addJob, handleJob, removeJobs, type JobRun } from './queue.ts';
 import { registerTool, removeTools, type Tool } from './mcp.ts';
 import { addShortcode, removeShortcodes, type Shortcode } from './shortcodes.ts';
-import { registerTaxonomy, registerType, type ContentType, type Taxonomy } from './types.ts';
+import { registerTaxonomy, registerType, type ContentType, type Taxonomy, PART } from './types.ts';
 import { registerCapability, removeCapabilities, type Capability, type CapabilityInfo } from './roles.ts';
 import { forgetOverrides } from './overrides.ts';
 import { asOwner, declareNeeds, demand, forgetNeeds, guardNetwork, isMuted, noteUse, type Needs } from './permissions.ts';
@@ -124,7 +125,7 @@ export const postActions = (): [string, PostAction][] => [...registry().postActi
 /** Whether a plugin takes data from other servers at an address. */
 export const isForeignRoute = (path: string): boolean => path.startsWith('/pressa/') && registry().foreign.has(path.slice(8));
 export const pluginRoute = (key: string) => (isMuted(key.split('/')[0]) ? undefined : registry().routes.get(key));
-export const postBoxes = (type: string, template = '') => registry().boxes.filter(({ where, owner }) => !isMuted(owner) && (!where.types || where.types.includes(type)) && (!where.template || where.template === template));
+export const postBoxes = (type: string, template = '') => [...(type === PART ? [{ title: 'Miejsce na stronie', fields: partFields(), where: { types: [PART] }, owner: 'core' }] : []), ...registry().boxes].filter(({ where, owner }) => !isMuted(owner) && (!where.types || where.types.includes(type)) && (!where.template || where.template === template));
 
 export function apiFor(slug: string): PluginApi {
   const filter = (kind: string, { ref, since }: { ref?: string; since?: string } = {}): [string, string[]] => {

@@ -517,6 +517,9 @@ dialog::backdrop { background: light-dark(rgb(21 26 40 / 0.4), rgb(4 6 10 / 0.6)
 form:not([data-at=tablet], [data-at=phone]) .field[data-device], form[data-at=tablet] .field:is([data-devices], [data-device=phone]), form[data-at=phone] .field:is([data-devices], [data-device=tablet]) { display: none; }
 .look-versions { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .look-versions li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.parts h2 { display: flex; align-items: center; gap: 8px; }
+.parts .panel { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.parts .panel > form { margin-top: auto; }
 .phone-view { max-width: 420px; }
 .theme-on { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .theme-on .check { flex-basis: 100%; }
@@ -559,6 +562,12 @@ html.embedded .customizer form { max-height: none; }
 .gate { display: grid; grid-template-rows: 1fr auto; place-items: center; gap: 24px; min-height: 100vh; padding: 24px; background: var(--side); }
 .gate-box { width: 100%; max-width: 420px; padding: 36px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 24px 60px light-dark(rgb(21 26 40 / 0.09), rgb(0 0 0 / 0.4)); }
 .gate-box.wide { max-width: 640px; }
+.gate.has-aside { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.gate-aside { align-self: center; width: 100%; max-width: 560px; }
+.gate.has-aside > .modes { grid-column: 1 / -1; }
+.gate-aside > * + * { margin-top: 1em; }
+.gate-aside img { max-width: 100%; height: auto; }
+@media (max-width: 860px) { .gate.has-aside { grid-template-columns: minmax(0, 1fr); } .gate-aside { max-width: 420px; order: 1; } }
 .gate-box .brand { height: auto; margin-bottom: 26px; padding: 0; font-size: 19px; }
 .gate-box .brand img { width: 32px; height: 32px; }
 .gate-box .intro { margin-top: 8px; color: var(--muted); text-wrap: pretty; }

@@ -17,6 +17,7 @@ import { siteUrl } from '@/core/render';
 import { rebaseHtml, requestBase } from '@/core/base';
 import { cachedPage, keepPage, pageKey, version } from '@/core/page-cache';
 import { measure } from '@/core/vitals';
+import { parts } from '@/core/parts';
 import { PHONE_COOKIE, readPhoneLook } from '@/core/look-phone';
 import { isRequired } from '@/core/two-factor';
 import { can, sessionUser } from '@/core/users';
@@ -103,6 +104,7 @@ async function serve(context: APIContext, next: MiddlewareNext, path: string, ad
     locals.user = null;
   }
   if (!admin && option('maintenance') && !isWriter(locals.user) && !SIGNED.includes(path)) {
+    if ((await parts('works')).length) return secure(await next('/pressa/works'), true);
     const response = errorResponse(503, { title: t('Trwają prace'), text: option('maintenance_text') ? own(option('maintenance_text')) : t('Zmieniamy coś na lepsze. Zajrzyj tu za chwilę.') });
     response.headers.set('Retry-After', '600');
     return secure(response, true);

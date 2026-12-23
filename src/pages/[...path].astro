@@ -13,7 +13,8 @@ import { seoSettings } from '@/core/seo/settings';
 import { resolve, type SiteQuery } from '@/core/query';
 import { shareCookie, sharedEntry } from '@/core/share';
 import { isUnlocked, sign, unlockCookie, siteUrl } from '@/core/render';
-import { loadTemplate } from '@/core/templates';
+import { placeHtml, type Place } from '@/core/parts';
+import { hasTemplate, loadTemplate } from '@/core/templates';
 import { activeTheme, findTheme, hierarchy, themeOptions } from '@/core/themes';
 import { contentType } from '@/core/types';
 import { can } from '@/core/users';
@@ -69,11 +70,16 @@ if (sent) notice = { ok: true, text: t(sent === 'dodany' ? 'Komentarz został do
 
 const theme = activeTheme(findTheme(locals.preview?.theme)?.slug);
 const context = { url, query };
-const Template = await loadTemplate(await applyFilters('template', hierarchy(query), context), theme);
+const options = themeOptions(locals.preview?.values, theme);
+currentVisit()!.page = { context, options };
+/** A layout made by the owner stands before the templates of the theme, except for a page that has chosen its own. */
+const place = ({ home: 'list', archive: 'list', term: 'list', author: 'list', date: 'list', search: 'list', single: 'single', 404: 'lost' } as Record<string, Place>)[query.kind];
+const made = place && hasTemplate('part', theme) && (place !== 'list' || query.kind !== 'archive' || query.type?.name === 'post' || !query.type) ? await placeHtml(place, context, options) : '';
+const Template = await loadTemplate(made ? ['part'] : await applyFilters('template', hierarchy(query), context), theme);
 if (query.kind === '404') {
   Astro.response.status = 404;
   if (seoSettings().log_missing) await noteMissing(url.pathname);
 }
 locals.query = query;
 ---
-<Template query={query} context={context} options={themeOptions(locals.preview?.values, theme)} notice={notice} />
+<Template query={query} context={context} options={options} notice={notice} {...(made ? { made } : {})} />

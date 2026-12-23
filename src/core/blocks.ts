@@ -1,4 +1,5 @@
 import { BESIDE } from './links.ts';
+import { partBlocks } from './part-blocks.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { applyFilters } from './hooks.ts';
 import type { Field } from './fields.ts';
@@ -18,11 +19,12 @@ import { cleanHtml, escapeHtml, safeUrl } from './util.ts';
  * so the output follows current data. `render` returns HTML and escapes what it prints.
  */
 export interface Block {
-  name: string; label: string; icon?: string; category?: 'text' | 'media' | 'layout' | 'dynamic'; description?: string; keywords?: string;
+  name: string; label: string; icon?: string; /** Blocks of the category `site` are offered only in parts of the site and in patterns. */
+  category?: 'text' | 'media' | 'layout' | 'dynamic' | 'site'; description?: string; keywords?: string;
   fields: Field[]; render: (attributes: Record<string, any>, post: Post | null) => string | Promise<string>; owner?: string;
 }
 const store = globalThis as unknown as { __pressaBlocks?: Map<string, Block> };
-const registry = (): Map<string, Block> => (store.__pressaBlocks ??= new Map(BUILTIN.map((block) => [block.name, block])));
+const registry = (): Map<string, Block> => (store.__pressaBlocks ??= new Map([...BUILTIN, ...partBlocks()].map((block) => [block.name, block])));
 
 export const registerBlock = (block: Block): void => { noteOverride('block', block.name, registry().get(block.name)?.owner, block.owner); registry().set(block.name, block); };
 export const removeBlocks = (owner: string): void => { for (const [name, block] of registry()) if (block.owner === owner) registry().delete(name); };
@@ -63,6 +65,8 @@ const BUILTIN: Block[] = [
       const { posts } = await queryPosts({ perPage: attributes.count, term: attributes.category ?? undefined, exclude: post ? [post.id] : [] });
       if (!posts.length) return `<p>${escapeHtml(t('Nie ma jeszcze wpisów.'))}</p>`;
       const items = await Promise.all(posts.map(async (item) => {
+        const card = attributes.layout === 'grid' ? await applyFilters('entry.card', '', item) : '';
+        if (card) return card;
         const url = escapeHtml(await permalink(item));
         return `<article>${attributes.image && item.featured_id ? `<a href="${url}" tabindex="-1" aria-hidden="true">${await imageTag(item.featured_id, { size: 'medium', sizes: '(min-width: 900px) 400px, 100vw', alt: '' })}</a>` : ''}<div><h3><a href="${url}">${escapeHtml(item.title)}</a></h3>${attributes.excerpt ? `<p>${escapeHtml(await excerpt(item, 22))}</p>` : ''}${attributes.date ? `<time datetime="${escapeHtml(item.published_at)}">${formatDate(item.published_at)}</time>` : ''}</div></article>`;
       }));
@@ -157,7 +161,7 @@ export async function renderBlock(name: string, attributes: Record<string, any>,
   if (!block || isMuted(block.owner)) return '';
   noteUse(block.owner);
   try {
-    return await applyFilters('block.html', await timed(block.owner ?? 'core', () => block.render(withDefaults(block.fields, readFields(block.fields, attributes)), post)), name, post);
+    return await applyFilters('block.html', await timed(block.owner ?? 'core', () => block.render(readFields(block.fields, withDefaults(block.fields, attributes)), post)), name, post);
   } catch (error) {
     console.error(`[block] ${name}`, error);
     return '';

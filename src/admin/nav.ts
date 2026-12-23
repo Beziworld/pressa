@@ -3,7 +3,7 @@ import { count } from '@/core/db';
 import { applyFilters } from '@/core/hooks';
 import { isActive, screens, type ScreenGroup } from '@/core/plugins';
 import { availableUpdate } from '@/core/updates';
-import { allTypes, PATTERN, taxonomies, type ContentType } from '@/core/types';
+import { allTypes, PART, PATTERN, taxonomies, type ContentType } from '@/core/types';
 import { can, type User } from '@/core/users';
 import { canCreate } from '@/core/access';
 
@@ -26,12 +26,12 @@ export async function navigation(user: User): Promise<NavGroup[]> {
   const groups: NavGroup[] = [
     { label: '', items: [{ label: t('Kokpit'), url: '/admin', icon: 'dashboard' }] },
     { name: 'content', label: t('Treść'), items: [
-      ...types.filter((type) => type.name !== PATTERN && type.group !== 'shop').map(typeItem), ...(types.some((type) => type.name !== PATTERN) ? [{ label: t('Kalendarz'), url: '/admin/calendar', icon: 'clock' }] : []), ...show('upload', { label: t('Media'), url: '/admin/media', icon: 'image' }),
+      ...types.filter((type) => ![PATTERN, PART].includes(type.name) && type.group !== 'shop').map(typeItem), ...(types.some((type) => ![PATTERN, PART].includes(type.name)) ? [{ label: t('Kalendarz'), url: '/admin/calendar', icon: 'clock' }] : []), ...show('upload', { label: t('Media'), url: '/admin/media', icon: 'image' }),
       ...show('moderate', { label: t('Komentarze'), url: '/admin/comments', icon: 'comments', badge: pending }), ...own('content'),
     ] },
     { name: 'shop', label: t('Sklep'), items: [...own('shop').slice(0, 1), ...types.filter((type) => type.group === 'shop').map(typeItem), ...own('shop').slice(1)] },
     { name: 'look', label: t('Wygląd'), items: [
-      ...show('manage_themes', { label: t('Motywy'), url: '/admin/themes', icon: 'theme' }, { label: t('Dostosuj'), url: '/admin/customize', icon: 'sliders' }, { label: t('Czcionki'), url: '/admin/fonts', icon: 'heading' }), ...show('edit_menus', { label: t('Menu'), url: '/admin/menus', icon: 'menu' }),
+      ...show('manage_themes', { label: t('Motywy'), url: '/admin/themes', icon: 'theme' }, { label: t('Dostosuj'), url: '/admin/customize', icon: 'sliders' }, { label: t('Części witryny'), url: '/admin/parts', icon: 'tree' }, { label: t('Czcionki'), url: '/admin/fonts', icon: 'heading' }), ...show('edit_menus', { label: t('Menu'), url: '/admin/menus', icon: 'menu' }),
       ...show('manage_themes', { label: t('Widgety'), url: '/admin/widgets', icon: 'widgets' }), ...types.filter((type) => type.name === PATTERN).map(typeItem), ...own('look'),
     ] },
     { name: 'reach', label: t('Widoczność'), items: [...show('manage_seo', { label: 'SEO', url: '/admin/seo/overview', icon: 'seo' }, { label: t('Wyszukiwania'), url: '/admin/searches', icon: 'search' }), ...show('translate', { label: t('Tłumaczenia'), url: '/admin/translations', icon: 'languages' }), ...own('reach')] },
