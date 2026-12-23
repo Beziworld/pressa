@@ -5,7 +5,7 @@ import { databaseVersion, programWorries, supportOf } from '../src/core/environm
 import { errorResponse } from '../src/core/error-page.ts';
 import { clean, flushFaults, listFaults, noteFault, numberOf, numberOfFault } from '../src/core/faults.ts';
 import { addAction, addFilter, applyFilters, doAction, removeOwner } from '../src/core/hooks.ts';
-import { encrypt, option, setOption } from '../src/core/options.ts';
+import { encrypt, loadOptions, option, setOption } from '../src/core/options.ts';
 import { ENOUGH, inTime, noteCall, putAside } from '../src/core/plugin-guard.ts';
 import { savePost } from '../src/core/posts.ts';
 import { afterUpdate, flushPulse, hours, isWatcher, judge, metrics, noteAnswer, watchUpdate } from '../src/core/pulse.ts';
@@ -157,4 +157,10 @@ it('knows how long programs on the server are looked after', async () => {
   expect(databaseVersion('postgres', '17.2 (Debian 17.2-1)')).toEqual({ kind: 'postgres', version: '17.2' });
   expect(programWorries([supportOf('php', '8.2.29', at)], (day) => day)[0]).toContain('2026-12-31');
   expect(await all('SELECT 1 AS x')).toHaveLength(1);
+});
+
+it('starts with initial values where settings are damaged', async () => {
+  for (const [name, value] of [['widgets', '"text"'], ['active_plugins', '["forms",7]'], ['plugin_forms', '[]'], ['theme_one', '{"cut'], ['menu_locations', 'null'], ['site_icon', 'null'], ['tagline', '"Mine"']]) await run('INSERT INTO {options} (name, value) VALUES (?, ?)', name, value);
+  await loadOptions();
+  expect([option('widgets'), option('active_plugins'), option('plugin_forms', { a: 1 }), option('theme_one', { b: 2 }), option('menu_locations'), option('tagline')]).toEqual([{}, ['forms'], { a: 1 }, { b: 2 }, {}, 'Mine']);
 });

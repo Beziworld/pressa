@@ -181,6 +181,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - REST: a request sent again under the same `Idempotency-Key` makes nothing twice.
 - Two entries saved at the same moment never share an address, a form sent twice counts once, and two administrators cannot take the last administrator away from a site.
 - Shop: a paid order is finished also when the server stops at the very moment the money comes, and is never cancelled as unpaid.
+- A damaged setting gives way to its initial value instead of closing the whole site, and a long break of the database no longer leaves open connections behind.
 
 ### Polski
 
@@ -359,6 +360,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - REST: zapytanie wysłane ponownie z tym samym `Idempotency-Key` niczego nie tworzy drugi raz.
 - Dwie treści zapisane w tej samej chwili nigdy nie dostają jednego adresu, formularz wysłany dwa razy liczy się raz, a strona nie zostanie bez administratora.
 - Sklep: opłacone zamówienie zostaje dokończone także wtedy, gdy serwer stanie w chwili wpłaty, i nigdy nie zostanie anulowane jako nieopłacone.
+- Uszkodzone ustawienie ustępuje wartości początkowej, zamiast zamykać całą stronę, a dłuższa przerwa bazy nie zostawia już otwartych połączeń.
 
 ### Deutsch
 
@@ -537,6 +539,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - REST: Eine Anfrage, die mit demselben `Idempotency-Key` erneut gesendet wird, legt nichts doppelt an.
 - Zwei im selben Moment gespeicherte Inhalte teilen sich nie eine Adresse, ein doppelt gesendetes Formular zählt einmal, und eine Website bleibt nie ohne Administrator.
 - Shop: Eine bezahlte Bestellung wird auch dann abgeschlossen, wenn der Server genau beim Zahlungseingang stehen bleibt, und nie als unbezahlt storniert.
+- Eine beschädigte Einstellung weicht ihrem Anfangswert, statt die ganze Website zu schließen, und eine längere Unterbrechung der Datenbank hinterlässt keine offenen Verbindungen mehr.
 
 ## 0.7.0 (2026-12-22)
 
