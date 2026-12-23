@@ -48,6 +48,18 @@ Every entry has a `version`, raised by each save. Send it back when you change a
 
 Errors have a matching status code and the body `{"error": "message"}`.
 
+### Sending a request again
+
+When the connection breaks, you do not know whether an entry was made. Send `POST` and `PATCH` with the header `Idempotency-Key` and a name of your own for that piece of work, from 8 to 200 characters:
+
+```bash
+curl -X POST https://example.com/api/v1/content/post \
+  -H "Authorization: Bearer pressa_..." -H "Content-Type: application/json" \
+  -H "Idempotency-Key: import-2026-12-23-0001" -d '{"title":"News"}'
+```
+
+A repeat within a day gets the first answer with the header `Idempotency-Replayed: true` and makes nothing new. The same name with another content gives 422, and 409 means that the first request is still going on.
+
 ## GraphQL
 
 `POST /api/graphql` with `{"query": "...", "variables": {}}`. Queries, not mutations, also work with `GET`. The schema can be read with introspection.

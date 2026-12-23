@@ -55,6 +55,7 @@ import { proposeSegments, translateEntry } from '@/core/translate';
 import { tryUpdate } from '@/core/updates';
 import { t } from '@/core/i18n';
 import { pruneTrash } from '@/core/trash';
+import { pruneRepeats } from '@/core/once';
 import { prunePulse } from '@/core/pulse';
 import { dailyUpdate, guardUpdate } from '@/core/updates';
 import { findUser, pruneAccess } from '@/core/users';
@@ -107,6 +108,7 @@ schedule.call('parts', 'Usuwanie porzuconych części plików', () => pruneParts
 schedule.call('news-daily', 'Podsumowanie dnia dla osób z panelu', () => sendDaily(sendMail)).dailyAt('07:00');
 schedule.call('news-prune', 'Porządki w powiadomieniach', pruneNews).nightly(89);
 schedule.call('update-guard', 'Pilnowanie strony po aktualizacji', () => guardUpdate()).everyMinutes(5).when(() => !!option('update_watch', null));
+schedule.call('api-repeats', 'Porządki w powtórzonych zapytaniach', pruneRepeats).nightly(91);
 schedule.call('pulse', 'Porządki w pomiarach', prunePulse).nightly(90);
 schedule.call('option-log', 'Porządki w historii ustawień', pruneOptionLog).nightly(88);
 schedule.call('deploy', 'Zmiany z repozytorium', () => deployToTest()).hourlyAt(25).when(() => !!deploySettings()?.on);

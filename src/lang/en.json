@@ -9259,5 +9259,9 @@
  "Zapis plików": "Writing files",
  "Zdrowie strony": "Health of the site",
  "Zrób kopię i napraw": "Make a backup and repair",
- "Obraz ma za duże wymiary: {width} na {height} pikseli. Najwięcej {most} milionów pikseli.": "The picture is too large: {width} by {height} pixels. The most is {most} million pixels."
+ "Obraz ma za duże wymiary: {width} na {height} pikseli. Najwięcej {most} milionów pikseli.": "The picture is too large: {width} by {height} pixels. The most is {most} million pixels.",
+ "Nagłówek Idempotency-Key ma od 8 do 200 liter, cyfr i znaków . : _ -": "The header Idempotency-Key has 8 to 200 letters, digits and the signs . : _ -",
+ "Porządki w powtórzonych zapytaniach": "Tidying repeated requests",
+ "Ten Idempotency-Key należy do innego zapytania.": "This Idempotency-Key belongs to another request.",
+ "To zapytanie jest właśnie wykonywane. Spróbuj ponownie za chwilę.": "This request is still being carried out. Try again in a moment."
 }

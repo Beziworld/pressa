@@ -178,6 +178,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Health of the site: errors, response time and memory of the last week, a check of the database with a repair, and metrics for Prometheus. Visitors see an error number that you find in the log.
 - When most pages fail after an update, the previous version comes back by itself. A plugin that keeps failing or never ends is switched off, and a broken theme gives way to a plain one.
 - `pressa update`, `pressa upgrade` and `pressa db:check`. A warning half a year before Node.js, PHP or the database lose support.
+- REST: a request sent again under the same `Idempotency-Key` makes nothing twice.
+- Two entries saved at the same moment never share an address, a form sent twice counts once, and two administrators cannot take the last administrator away from a site.
 
 ### Polski
 
@@ -353,6 +355,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Zdrowie strony: błędy, czas odpowiedzi i pamięć z ostatniego tygodnia, sprawdzenie bazy z naprawą i pomiary dla Prometheusa. Odwiedzający widzi numer błędu, który znajdziesz w dzienniku.
 - Gdy po aktualizacji większość stron nie działa, poprzednia wersja wraca sama. Wtyczka, która wciąż się przewraca albo nigdy nie kończy pracy, zostaje wyłączona, a zepsuty motyw ustępuje prostemu.
 - Polecenia `pressa update`, `pressa upgrade` i `pressa db:check`. Ostrzeżenie pół roku przed końcem wsparcia Node.js, PHP albo bazy.
+- REST: zapytanie wysłane ponownie z tym samym `Idempotency-Key` niczego nie tworzy drugi raz.
+- Dwie treści zapisane w tej samej chwili nigdy nie dostają jednego adresu, formularz wysłany dwa razy liczy się raz, a strona nie zostanie bez administratora.
 
 ### Deutsch
 
@@ -528,6 +532,8 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Zustand der Website: Fehler, Antwortzeit und Arbeitsspeicher der letzten Woche, eine Prüfung der Datenbank mit Reparatur und Messwerte für Prometheus. Besucher sehen eine Fehlernummer, die Sie im Protokoll wiederfinden.
 - Funktionieren nach einem Update die meisten Seiten nicht, kommt die vorige Version von selbst zurück. Ein Plugin, das ständig scheitert oder nie fertig wird, wird ausgeschaltet, und ein defektes Theme weicht einem einfachen.
 - Die Befehle `pressa update`, `pressa upgrade` und `pressa db:check`. Eine Warnung ein halbes Jahr, bevor Node.js, PHP oder die Datenbank ihre Unterstützung verlieren.
+- REST: Eine Anfrage, die mit demselben `Idempotency-Key` erneut gesendet wird, legt nichts doppelt an.
+- Zwei im selben Moment gespeicherte Inhalte teilen sich nie eine Adresse, ein doppelt gesendetes Formular zählt einmal, und eine Website bleibt nie ohne Administrator.
 
 ## 0.7.0 (2026-12-22)
 

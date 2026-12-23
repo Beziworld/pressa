@@ -9,7 +9,7 @@ export type Tables = Record<string, Row[]>;
 /** What visitors, customers and the team leave on the live site. A test copy has only an old or an invented version of it. */
 const BORN_LIVE = [
   'users', 'sessions', 'two_factor', 'passkeys', 'identities', 'sso_marks', 'scim_groups', 'scim_members', 'api_tokens', 'push_devices', 'comments', 'reactions', 'plugin_records', 'activity', 'vitals', 'searches', 'not_found', 'mail_log', 'outbox', 'api_events', 'jobs',
-  'spam_words', 'spam_marks', 'spam_log', 'blocks', 'ai_usage', 'bot_visits', 'doc_access', 'doc_folders', 'doc_visits', 'option_log', 'news', 'pulse', 'pc_plays', 'nr_live', 'rs_orders', 'pf_picks',
+  'spam_words', 'spam_marks', 'spam_log', 'blocks', 'ai_usage', 'bot_visits', 'doc_access', 'doc_folders', 'doc_visits', 'option_log', 'news', 'pulse', 'api_repeats', 'pc_plays', 'nr_live', 'rs_orders', 'pf_picks',
 ];
 /** Families of tables that belong to people: orders, bookings, memberships, letters, visits, gifts and requests for help. */
 const LIVE_FAMILIES = /^(shop|bk|mb|nl|st|hub|gv|hd)_/;

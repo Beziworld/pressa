@@ -374,5 +374,11 @@ export const isCrossed = (error: unknown): boolean => CROSSED.includes((error as
 export const now = (): string => new Date().toISOString();
 /** Keeps a row for the current transaction, so that others wait before they read and change it. SQLite runs transactions one by one anyway. */
 export const lockRow = async (table: string, id: number): Promise<void> => { if ((await dialect()) !== 'sqlite') await get(`SELECT id FROM {${table}} WHERE id = ? FOR UPDATE`, id); };
+/**
+ * Lets one transaction at a time do something that concerns more than one row, such as looking for
+ * a free address and taking it. Has to be the first thing a transaction does, because later reads
+ * then see what the one before it has written.
+ */
+export const holdName = async (name: string): Promise<void> => { if ((await dialect()) !== 'sqlite') await upsert('options', ['name'], { name: `lock_${name}`, value: 'null' }); };
 /** Moves data the way updates of the database do, for rows that came from an older version later. */
 export const moveOldData = async (names: ('mailLog' | 'seo')[]): Promise<void> => { const connection = await driver(); for (const name of names) await CHANGES[name](connection); };
