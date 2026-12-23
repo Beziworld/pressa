@@ -22,7 +22,7 @@ const list = themes().sort((a, b) => Number(b.slug === active) - Number(a.slug =
           <small>{theme.author}{theme.parent && `. ${t('Motyw potomny: {parent}', { parent: theme.parent })}`}</small>
           <div class="form-foot">
             {theme.slug === active ? <><span class="status ok">{t('Włączony')}</span><a class="button" href="/admin/customize">{t('Dostosuj')}</a></> : (
-              <><form method="post"><input type="hidden" name="slug" value={theme.slug} /><button class="primary" name="_action" value="activate">{t('Włącz')}</button><label class="check"><input type="checkbox" name="colours" value="1" />{t('Przenieś kolory i kroje')}</label></form><a class="button" href={`/admin/customize?theme=${theme.slug}`}>{t('Wypróbuj')}</a></>
+              <><form method="post" class="theme-on"><input type="hidden" name="slug" value={theme.slug} /><button class="primary" name="_action" value="activate">{t('Włącz')}</button><a class="button" href={`/admin/customize?theme=${theme.slug}`}>{t('Wypróbuj')}</a><label class="check"><input type="checkbox" name="colours" value="1" />{t('Przenieś kolory i kroje')}</label></form></>
             )}
           </div>
         </div>

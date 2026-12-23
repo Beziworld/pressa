@@ -518,6 +518,8 @@ form:not([data-at=tablet], [data-at=phone]) .field[data-device], form[data-at=ta
 .look-versions { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .look-versions li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .phone-view { max-width: 420px; }
+.theme-on { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.theme-on .check { flex-basis: 100%; }
 .phone-view .qr { width: 240px; margin: 14px auto; }
 .phone-view code { overflow-wrap: anywhere; }
 html.embedded :is(.topbar, .sidebar, .preview, .page-head) { display: none; }

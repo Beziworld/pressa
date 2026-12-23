@@ -21,17 +21,17 @@ export const forDevices = (field: Field): Field[] => [{ ...field, devices: true 
 export function lookSections(theme: Theme): { title: string; fields: Field[] }[] {
   const { light, dark } = paletteOf(theme);
   const start = (name: string, value: any): any => theme.look?.[name] ?? value;
-  const color = (name: string, label: string, value: string, against?: string[], help?: string): Field => ({ name, label, type: 'color', default: start(name, value), against, help });
+  const color = (value: string, field: Pick<Field, 'name' | 'label' | 'against'>): Field => ({ ...field, type: 'color', default: start(field.name, value) });
   const faces = { '': 'Z motywu', ...Object.fromEntries(typefaces().map((face) => [face.key, face.name])) };
   return [
     { title: 'Kolory strony', fields: [
-      color('look_bg', 'Tło', light.bg), color('look_band', 'Tło sekcji i ramek', light.band), color('look_text', 'Tekst', light.text, ['look_bg', 'look_band']), color('look_muted', 'Tekst drugorzędny', light.muted, ['look_bg', 'look_band']), color('look_line', 'Linie', light.line),
+      color(light.bg, { name: 'look_bg', label: 'Tło' }), color(light.band, { name: 'look_band', label: 'Tło sekcji i ramek' }), color(light.text, { name: 'look_text', label: 'Tekst', against: ['look_bg', 'look_band'] }), color(light.muted, { name: 'look_muted', label: 'Tekst drugorzędny', against: ['look_bg', 'look_band'] }), color(light.line, { name: 'look_line', label: 'Linie' }),
     ] },
     { title: 'Tryb ciemny', fields: [
       { name: 'look_switch', label: 'Przycisk do zmiany trybu dla czytelnika', type: 'toggle', default: start('look_switch', false), help: 'Wybór zostaje tylko w przeglądarce tej osoby.' },
       { name: 'logo_dark', label: 'Logo na ciemne tło', type: 'image' },
       { name: 'dark_accent', label: 'Kolor główny', type: 'color', default: start('dark_accent', ''), against: ['dark_bg'], optional: true, help: 'Pusty: rozjaśnimy kolor główny, żeby dało się go przeczytać.' },
-      color('dark_bg', 'Tło', dark.bg), color('dark_band', 'Tło sekcji i ramek', dark.band), color('dark_text', 'Tekst', dark.text, ['dark_bg', 'dark_band']), color('dark_muted', 'Tekst drugorzędny', dark.muted, ['dark_bg', 'dark_band']), color('dark_line', 'Linie', dark.line),
+      color(dark.bg, { name: 'dark_bg', label: 'Tło' }), color(dark.band, { name: 'dark_band', label: 'Tło sekcji i ramek' }), color(dark.text, { name: 'dark_text', label: 'Tekst', against: ['dark_bg', 'dark_band'] }), color(dark.muted, { name: 'dark_muted', label: 'Tekst drugorzędny', against: ['dark_bg', 'dark_band'] }), color(dark.line, { name: 'dark_line', label: 'Linie' }),
     ] },
     { title: 'Kroje pisma', fields: [
       { name: 'look_head', label: 'Nagłówki', type: 'select', required: true, default: start('look_head', ''), options: faces }, { name: 'look_sans', label: 'Menu, przyciski i strony', type: 'select', required: true, default: start('look_sans', ''), options: faces }, { name: 'look_serif', label: 'Tekst artykułów', type: 'select', required: true, default: start('look_serif', ''), options: faces },
@@ -99,7 +99,7 @@ export async function lookHtml(options: Values, theme: Theme): Promise<string> {
   const mode = options.look_switch ? `<script>try{const m=localStorage.getItem('pressa-mode');if(m==='light'||m==='dark')document.documentElement.dataset.scheme=m}catch{}</script>` : '';
   return `${sheets.map((sheet) => `<link rel="stylesheet" href="${escapeHtml(sheet)}">`).join('')}<style id="look">${css}</style>${mode}`;
 }
-const PRINT = '@media print{html:root:root{color-scheme:light;--bg:#fff;--band:#fff;--text:#000;--muted:#333;--accent:#000;--deep:#fff}body{background:#fff;color:#000}.site-head :not(.site-name,.site-name *),.site-foot,.site-head .menu-button,.skip,.pressa-bar,.toc,.share,.comments,.comment-form,.pagination,.breadcrumbs,.search-form,.side,.consent,.consent-open,.block-buttons,.embed,video,audio,form,dialog,[class*=on-screen]{display:none!important}.site-head{position:static!important;border:0}.article-grid,.list-page{display:block!important}main{max-width:none}h1,h2,h3,h4{break-after:avoid}img,table,blockquote,pre,figure{break-inside:avoid}.print-end{display:block!important;margin-top:2em;padding-top:1em;border-top:1px solid #000}details:not([open])::details-content{content-visibility:visible;height:auto}[class*=bg-]{border:1px solid #999}}@media not print{.print-end{display:none}}';
+const PRINT = '@media print{html:root:root{color-scheme:light;--bg:#fff;--band:#fff;--text:#000;--muted:#333;--accent:#000;--deep:#fff}body{background:#fff;color:#000}.head-menu,.menu-button,.site-foot,.skip,.pressa-bar,.toc,.share,.comments,.comment-form,.pagination,.breadcrumbs,.search-form,.side,.consent,.consent-open,.block-buttons,.embed,video,audio,form,dialog,[class*=on-screen]{display:none!important}.site-head{position:static!important;border:0}.article-grid,.list-page{display:block!important}main{max-width:none}h1,h2,h3,h4{break-after:avoid}img,table,blockquote,pre,figure{break-inside:avoid}.print-end{display:block!important;margin-top:2em;padding-top:1em;border-top:1px solid #000}details:not([open])::details-content{content-visibility:visible;height:auto}[class*=bg-]{border:1px solid #999}}@media not print{.print-end{display:none}}';
 /** Colours of a set of options that would be hard to read, with their contrast. */
 export function weakColors(fields: Field[], values: Values): { name: string; label: string; contrast: number }[] {
   return fields.flatMap((field) => (field.type === 'color' && isColor(values[field.name]) ? (field.against ?? AGAINST[field.name] ?? []).flatMap((name) => { const back = name.startsWith('#') ? name : values[name]; if (!isColor(back)) return []; const now = contrast(values[field.name], back); return now < 4.5 ? [{ name: field.name, label: field.label, contrast: Math.round(now * 10) / 10 }] : []; }).sort((a, b) => a.contrast - b.contrast).slice(0, 1) : []));
