@@ -1,4 +1,6 @@
 ---
+import { packageUpdates } from '@/core/catalog';
+import { forgetNews, forgetTables, goBackPackage, installed, packageNeeds, packageNews, removePackage } from '@/core/packages';
 import { t } from '@/core/i18n';
 import Layout from '@/admin/Layout.astro';
 import { cookieOptions, denied, handle } from '@/admin/page';
@@ -20,7 +22,10 @@ const { response, notice } = await handle(Astro, {
   off: async (_, form) => { await togglePlugin(String(form.get('slug')), false); return { text: t('Wtyczka wyłączona. Jej dane i ustawienia zostają.') }; },
   mute: async (_, form) => { const slug = String(form.get('slug')); if (!isActive(slug)) throw new Error('Nie ma takiej wtyczki.'); mute([...new Set([...mine, slug])]); return { text: t('Wtyczka nie działa tylko dla Ciebie, w tej przeglądarce. Odwiedzający widzą stronę bez zmian.') }; },
   unmute: async (_, form) => { const slug = String(form.get('slug') ?? ''); mute(slug ? mine.filter((item) => item !== slug) : []); return { text: t('Wtyczki działają u Ciebie jak u wszystkich.') }; },
-  purge: async (_, form) => { await removePluginData(String(form.get('slug'))); return { text: t('Dane wtyczki usunięte.') }; },
+  back: async (_, form) => { const version = await goBackPackage(String(form.get('slug'))); return { text: t('Wróciła wersja {version}.', { version }) }; },
+  remove: async (_, form) => { await removePackage(String(form.get('slug'))); return { text: t('Wtyczka usunięta. Jej dane możesz usunąć niżej.') }; },
+  read: async (_, form) => { await forgetNews(String(form.get('slug'))); return {}; },
+  purge: async (_, form) => { await forgetTables(String(form.get('slug'))); await removePluginData(String(form.get('slug'))); return { text: t('Dane wtyczki usunięte.') }; },
 });
 if (response) return response;
 const data = new Map((await pluginData()).map((item) => [item.slug, item]));
@@ -29,10 +34,15 @@ const orphans = [...data.values()].filter((item) => !plugins().some((plugin) => 
 const kept = (slug: string): string => { const item = data.get(slug); return item ? item.records ? t('Dane: {size}, zapisów: {count}.', { size: sizeText(item.bytes), count: item.records }) : t('Dane: {size}.', { size: sizeText(item.bytes) }) : ''; };
 const pace = (slug: string): string => { const time = timeOf(slug); return time === null ? '' : t('Czas pracy: średnio {time} ms na żądanie.', { time: new Intl.NumberFormat(language(), { maximumFractionDigits: time < 1 ? 2 : 0 }).format(time) }); };
 const clashes = pluginClashes();
+const packs = installed();
+const fresh = Object.keys(packs).length ? await packageUpdates().catch(() => []) : [];
 const running = plugins().filter((plugin) => isActive(plugin.slug));
 const groups = [{ title: t('Włączone'), list: running }, { title: t('Dostępne'), list: plugins().filter((plugin) => !running.includes(plugin)) }].filter((group) => group.list.length);
 ---
 <Layout title={t('Wtyczki')} notice={notice} intro={t('Wtyczki dodają witrynie nowe możliwości. Wyłączona zachowuje swoje dane i ustawienia.')}>
+  <a slot="actions" class="button primary" href="/admin/plugins/install">{t('Dodaj wtyczkę')}</a>
+  {packageNews().map(([slug, text]) => <div class="notice warning"><span>{text}</span><form method="post"><input type="hidden" name="slug" value={slug} /><button name="_action" value="read">{t('Rozumiem')}</button></form></div>)}
+  {fresh.length > 0 && <div class="notice"><span><b>{t('Nowe wersje wtyczek:')}</b> {fresh.map((item) => `${item.name} ${item.version}`).join(', ')}</span><a class="button" href="/admin/plugins/install">{t('Zobacz')}</a></div>}
   {clashes.length > 0 && <div class="notice warning"><div><b>{t('Te wtyczki wchodzą sobie w drogę')}</b><ul class="plain-list">{clashes.map((clash) => <li>{clash.slugs.map((slug) => t(plugins().find((plugin) => plugin.slug === slug)?.name ?? slug)).join(', ')}: {clash.reason}. {t('Zostaw jedną.')}</li>)}</ul></div></div>}
   {groups.map(({ title, list }) => (
     <section>
@@ -43,6 +53,7 @@ const groups = [{ title: t('Włączone'), list: running }, { title: t('Dostępne
             <div class="card-head"><div><h2>{t(plugin.name)}</h2><small>{plugin.version}, {plugin.author}</small></div><form method="post"><input type="hidden" name="slug" value={plugin.slug} /><button class:list={['switch', { 'is-on': on }]} name="_action" value={on ? 'off' : 'on'} aria-label={`${on ? t('Wyłącz') : t('Włącz')}: ${t(plugin.name)}`} data-tip={on ? t('Wyłącz') : t('Włącz')}></button></form></div>
             <p>{t(plugin.description)}</p>
             {describeNeeds(plugin.needs).length > 0 && <small>{t('Potrzebuje: {list}.', { list: describeNeeds(plugin.needs).join(', ') })}</small>}
+            {packs[plugin.slug] && <small>{t('Osobny proces.')} {packageNeeds(packs[plugin.slug].manifest.needs).length ? '' : t('Nie potrzebuje niczego poza własnymi danymi.')}</small>}
             {(kept(plugin.slug) || on) && <small>{[kept(plugin.slug), on ? pace(plugin.slug) : ''].filter(Boolean).join(' ')}</small>}
             {idleDays(plugin.slug) > 0 && <small class="hint">{t('Od {days} dni nic nie zrobiła. Jeśli jej nie potrzebujesz, wyłącz ją.', { days: idleDays(plugin.slug) })}</small>}
             {on && mine.includes(plugin.slug) && <p><span class="status pending">{t('Wyłączona dla Ciebie')}</span></p>}
@@ -56,6 +67,7 @@ const groups = [{ title: t('Włączone'), list: running }, { title: t('Dostępne
               <form method="post"><input type="hidden" name="slug" value={plugin.slug} /><button name="_action" value={mine.includes(plugin.slug) ? 'unmute' : 'mute'}>{mine.includes(plugin.slug) ? t('Włącz u mnie') : t('Wyłącz tylko dla mnie')}</button></form>
             </div></details>
           </footer>}
+          {packs[plugin.slug] && <footer class="card-foot">{packs[plugin.slug].previous && <form method="post"><input type="hidden" name="slug" value={plugin.slug} /><button class="plain" name="_action" value="back" data-confirm-text={t('Wrócić do wersji {version}?', { version: packs[plugin.slug].previous })}>{t('Wróć do {version}', { version: packs[plugin.slug].previous })}</button></form>}{!on && <form method="post"><input type="hidden" name="slug" value={plugin.slug} /><button class="plain danger" name="_action" value="remove" data-confirm-text={t('Usunąć wtyczkę {name}?', { name: plugin.name })}>{t('Usuń wtyczkę')}</button></form>}</footer>}
           {!on && data.has(plugin.slug) && <footer class="card-foot"><form method="post"><input type="hidden" name="slug" value={plugin.slug} /><button class="plain danger" name="_action" value="purge" data-confirm-text={t('Usunąć na stałe ustawienia, zapisy i pliki wtyczki {name}?', { name: t(plugin.name) })}>{t('Usuń dane')}</button></form></footer>}
         </article>
       ); })}</div>

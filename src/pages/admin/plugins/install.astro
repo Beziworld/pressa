@@ -1,0 +1,72 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { catalogUrl, readCatalog, takePackage, type Catalog } from '@/core/catalog';
+import { t } from '@/core/i18n';
+import { setOption } from '@/core/options';
+import { installed, installPackage, propose, type Proposal } from '@/core/packages';
+import { togglePlugin, isActive } from '@/core/plugins';
+import { keepUpload, takeUpload } from '@/core/transfer';
+import { can } from '@/core/users';
+import { fits, newer } from '../../../box/package';
+import { VERSION } from '@/core/updates';
+if (!can(Astro.locals.user, 'manage_plugins')) return denied();
+let ask: { proposal: Proposal; token: string } | null = null;
+const show = (data: Buffer): never => { ask = { proposal: propose(data), token: keepUpload(data) }; throw new Error(''); };
+const { response, notice } = await handle(Astro, {
+  file: async (_, form) => { const file = form.get('file'); if (!(file instanceof File) || !file.size) throw new Error('Wybierz plik wtyczki.'); show(Buffer.from(await file.arrayBuffer())); },
+  take: async (_, form) => { const entry = (await readCatalog()).plugins.find((item) => item.slug === String(form.get('slug'))); if (!entry) throw new Error('Tej wtyczki nie ma już w katalogu.'); show(await takePackage(entry)); },
+  install: async (_, form) => {
+    const data = takeUpload(String(form.get('token')));
+    const { manifest, from } = propose(data);
+    await installPackage(data, { agreedKey: String(form.get('key') ?? ''), agreedNeeds: form.get('needs') === '1' });
+    if (!from && form.get('start') === '1' && !isActive(manifest.slug)) await togglePlugin(manifest.slug, true);
+    return { to: '/admin/plugins', text: from ? t('{name}: jest już wersja {version}.', { name: manifest.name, version: manifest.version }) : t('Zainstalowana: {name}.', { name: manifest.name }) };
+  },
+  source: async (_, form) => { const url = String(form.get('url') ?? '').trim(); if (url && !/^https:\/\//.test(url)) throw new Error('Podaj adres zaczynający się od https.'); await setOption('catalog_url', url); return { text: t('Adres katalogu zapisany.') }; },
+});
+if (response) return response;
+let catalog: Catalog | null = null;
+let trouble = '';
+if (!ask) try { catalog = await readCatalog(Astro.url.searchParams.has('fresh')); } catch (error) { trouble = (error as Error).message; }
+const query = (Astro.url.searchParams.get('q') ?? '').toLowerCase();
+const here = installed();
+const list = (catalog?.plugins ?? []).filter((item) => !query || `${item.name} ${item.description} ${item.author}`.toLowerCase().includes(query));
+const question = ask as { proposal: Proposal; token: string } | null;
+---
+<Layout title={t('Dodaj wtyczkę')} notice={question ? null : notice} back={{ label: t('Wtyczki'), url: '/admin/plugins' }} intro={t('Taka wtyczka działa w osobnym procesie. Nie widzi dysku, sieci ani bazy, a o resztę musi prosić.')}>
+  {question ? (
+    <form method="post" class="panel fields">
+      <h2>{question.proposal.manifest.name} <small>{question.proposal.manifest.version}</small></h2>
+      <p>{question.proposal.manifest.description}</p>
+      <p class="muted">{t('Autor: {author}. Klucz: {key}', { author: question.proposal.manifest.author, key: question.proposal.key })}</p>
+      {question.proposal.problem ? <p class="notice error">{question.proposal.problem}</p> : <>
+        {question.proposal.from && <p>{t('Masz teraz wersję {version}. Zostanie pod ręką, gdyby nowa zawiodła.', { version: question.proposal.from })}</p>}
+        <div><b>{t('Będzie mogła:')}</b>{question.proposal.needs.length ? <ul class="plain-list">{question.proposal.needs.map((need) => <li><span>{need}</span>{question.proposal.addedNeeds.includes(need) && <span class="status pending">{t('nowe')}</span>}</li>)}</ul> : <p>{t('Czytać opublikowane treści i trzymać własne dane. Nic więcej.')}</p>}</div>
+        {question.proposal.newKey && <p class="notice warning"><span><b>{t('Tę wersję podpisał ktoś inny niż dotąd.')}</b> {t('Tak bywa po sprzedaży wtyczki, ale też po kradzieży konta autora. Sprawdź to u autora, zanim się zgodzisz.')}</span></p>}
+        {question.proposal.newKey && <label class="toggle tick"><input type="checkbox" name="key" value={question.proposal.key} required />{t('Ufam nowemu właścicielowi')}</label>}
+        {question.proposal.addedNeeds.length > 0 && <label class="toggle tick"><input type="checkbox" name="needs" value="1" required />{t('Zgadzam się na nowe uprawnienia')}</label>}
+        {!question.proposal.from && <label class="toggle"><input type="checkbox" name="start" value="1" checked />{t('Włącz od razu')}</label>}
+        <input type="hidden" name="token" value={question.token} />
+      </>}
+      <div class="form-foot">{!question.proposal.problem && <button class="primary" name="_action" value="install">{question.proposal.from ? t('Zaktualizuj') : t('Zainstaluj')}</button>}<a class="button" href="/admin/plugins/install">{t('Anuluj')}</a></div>
+    </form>
+  ) : <>
+    <form class="filters"><input type="search" name="q" value={query} placeholder={t('Szukaj wtyczki')} aria-label={t('Szukaj wtyczki')} /><button>{t('Szukaj')}</button></form>
+    {trouble && <p class="notice warning">{trouble}</p>}
+    {list.length > 0 && <div class="cards">{list.map((item) => { const mine = here[item.slug]; const works = fits(VERSION, item.pressa); return (
+      <article class="card"><div>
+        <h2>{item.name} <small>{item.version}</small></h2><small>{item.author}</small><p>{item.description}</p>
+        {item.needs.length > 0 && <small>{t('Potrzebuje: {list}.', { list: item.needs.join(', ') })}</small>}
+        <ul class="steps-way">{([['security', t('Bezpieczeństwo')], ['speed', t('Szybkość')], ['accessibility', t('Dostępność')]] as const).map(([key, label]) => <li><span class:list={['status', item.marks[key] >= 90 ? 'ok' : item.marks[key] >= 60 ? 'pending' : 'error']}>{label}: {item.marks[key]}</span></li>)}</ul>
+        {item.marks.remarks.length > 0 && <details><summary>{t('Uwagi z testu')}</summary><ul>{item.marks.remarks.map((text) => <li>{text}</li>)}</ul></details>}
+        <div class="form-foot">{!works ? <small class="danger">{t('Wymaga Pressy {range}', { range: item.pressa })}</small> : mine && !newer(item.version, mine.manifest.version) ? <span class="status ok">{t('Zainstalowana')}</span> : <form method="post"><input type="hidden" name="slug" value={item.slug} /><button class="primary" name="_action" value="take">{mine ? t('Zaktualizuj') : t('Zainstaluj')}</button></form>}{item.homepage && <a class="button" href={item.homepage} target="_blank" rel="noopener">{t('O wtyczce')}</a>}</div>
+      </div></article>
+    ); })}</div>}
+    {catalog && !list.length && <div class="panel empty">{query ? t('Nic nie pasuje do tych filtrów.') : t('Katalog jest jeszcze pusty.')}</div>}
+    <div class="two">
+      <form method="post" enctype="multipart/form-data" class="panel fields"><h2>{t('Z pliku')}</h2><p class="muted">{t('Plik .pressa od autora wtyczki. Najpierw pokażemy, czego chce.')}</p><input type="file" name="file" accept=".pressa" required aria-label={t('Plik wtyczki')} /><div class="form-foot"><button class="primary" name="_action" value="file">{t('Wczytaj')}</button></div></form>
+      <form method="post" class="panel fields"><h2>{t('Adres katalogu')}</h2><p class="muted">{t('Możesz wskazać własny katalog, na przykład swojej agencji. Puste: publiczny katalog Pressy.')}</p><input type="url" name="url" value={catalogUrl().includes('Beziworld/pressa') ? '' : catalogUrl()} placeholder="https://" aria-label={t('Adres katalogu')} /><div class="form-foot"><button name="_action" value="source">{t('Zapisz')}</button></div></form>
+    </div>
+  </>}
+</Layout>

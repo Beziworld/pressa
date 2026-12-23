@@ -41,7 +41,8 @@ export class Box {
     // The permission model compares real paths, so links in the way are followed first.
     const [place, program] = [realpathSync(folder), realpathSync(runner)];
     const child = spawn(process.execPath, ['--permission', `--allow-fs-read=${place}${path.sep}*`, `--allow-fs-read=${program}`, `--max-old-space-size=${memory}`, '--no-warnings', '--no-addons', program, pathToFileURL(path.join(place, entry)).href], {
-      cwd: place, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], serialization: 'json', windowsHide: true, env: process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {},
+      // Windows does not let a folder go while a process stands in it, so the plugin stands elsewhere.
+      cwd: path.dirname(program), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], serialization: 'json', windowsHide: true, env: process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {},
     });
     this.child = child;
     const say = (text: string): void => this.options.log?.(text.slice(0, 4000));

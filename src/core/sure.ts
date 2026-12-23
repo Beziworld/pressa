@@ -14,7 +14,11 @@ export const SURE_LIFE = 15 * 6e4;
 const RISKY: [path: RegExp, actions: string[]][] = [
   [/^\/admin\/users\/\d+$/, ['delete']],
   [/^\/admin\/roles\/[^/]+$/, ['save', 'reset', 'delete']],
-  [/^\/admin\/plugins$/, ['on', 'off', 'purge']],
+  [/^\/admin\/plugins$/, ['on', 'off', 'purge', 'remove', 'back']],
+  [/^\/admin\/plugins\/install$/, ['install', 'source']],
+  // Whoever holds the code can update this site and change its settings.
+  [/^\/admin\/hub$/, ['make']],
+  [/^\/admin\/scripts$/, ['allow']],
   // Where copies and messages go, and how many guesses of a password are allowed.
   [/^\/admin\/plugins\/(backup|limit-login|smtp)$/, ['save']],
   [/^\/admin\/themes$/, ['activate']],

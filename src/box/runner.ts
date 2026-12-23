@@ -24,7 +24,7 @@ registerHooks({ resolve(name, context, next) {
   return found;
 } });
 for (const name of Object.keys(process.env)) delete process.env[name];
-for (const name of ['getBuiltinModule', 'binding', '_linkedBinding', 'dlopen', 'mainModule', 'kill', 'abort', 'chdir', 'send', 'report', '_debugProcess', '_startProfilerIdleNotifier']) try { Object.defineProperty(process, name, { value: undefined, configurable: false, writable: false }); } catch { /* Not there in this version of Node. */ }
+for (const name of ['getBuiltinModule', 'binding', '_linkedBinding', 'dlopen', 'mainModule', 'kill', 'send', 'report', '_debugProcess', '_startProfilerIdleNotifier']) try { Object.defineProperty(process, name, { value: undefined, configurable: false, writable: false }); } catch { /* Not there in this version of Node. */ }
 
 let turn = 0;
 const waiting = new Map();
@@ -89,6 +89,7 @@ async function run({ key, args, context }) {
   }
   if (kind === 'screen') return job({ url: new URL(args[0].url), params: new URL(args[0].url).searchParams, user: args[0].user });
   if (kind === 'screen-action') return job(formOf(args[0].form), { url: new URL(args[0].url), params: new URL(args[0].url).searchParams, user: args[0].user });
+  if (kind === 'migrate') return job(args[0], api);
   if (kind === 'job') { const data = args[0]; return job({ ...data, report: (done, total) => ask('job.report', data.id, done, total) }); }
   return job(...args);
 }

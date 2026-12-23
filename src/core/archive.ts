@@ -10,6 +10,7 @@ import { t } from './i18n.ts';
 import { isActive, pluginSettings } from './plugins.ts';
 import { isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
 import { isFromTest, withLive, type Tables } from './keep.ts';
+import { dumpTables, fillTables, makeTables, tablesIn } from './own-tables.ts';
 import { PORTABLE, schema, TABLES } from './schema.ts';
 import { isSealed, once, Reader, unsealStream } from './vault.ts';
 
@@ -144,7 +145,7 @@ export async function createBackup(before?: string[]): Promise<string> {
   const tables = await transaction(async () => {
     const data: Record<string, unknown[]> = {};
     for (const table of TABLES) if (!PRIVATE.includes(table)) data[table] = await all(`SELECT * FROM {${table}}`);
-    return data;
+    return { ...data, ...(await dumpTables()) };
   });
   const content = Buffer.from(JSON.stringify({ format: FORMAT, created, tables }));
   const uploads = dataDir('uploads');
@@ -227,6 +228,9 @@ export async function restoreBackup(archive: Source, copy?: { url: string }): Pr
 }
 async function restoreData(data: Stored, copy?: { url: string }): Promise<void> {
   const place = copy ?? (isTest() ? { url: option('site_url') } : null);
+  // Made before the exchange, because MariaDB ends a transaction whenever a table is made.
+  const own = tablesIn(data.tables.options);
+  await makeTables(own);
   const restore = (): Promise<void> => transaction(async () => {
     let tables = data.tables as Tables;
     // Orders, accounts and other things that came in on the live site are never replaced by those of a test copy.
@@ -246,7 +250,8 @@ async function restoreData(data: Stored, copy?: { url: string }): Promise<void> 
       }
       for (const row of rows) if (row.parent_id) await run(`UPDATE {${table}} SET parent_id = ? WHERE id = ?`, bind(row.parent_id), bind(row.id));
     }
-    await syncIds(TABLES);
+    await fillTables(own, data.tables);
+    await syncIds([...TABLES, ...Object.keys(own)]);
     // An older version kept these as data of its plugins.
     await moveOldData([...(data.tables.media_folders ? [] : ['mailLog' as const]), ...(data.tables.redirects ? [] : ['seo' as const])]);
     // Settled before anybody can see the restored data, so a copy never acts as the live site.
