@@ -10,12 +10,13 @@ import { dropStored, localFile } from './file-store.ts';
 import { checkContent, cleanSvg, scanFile } from './file-check.ts';
 import { withoutPlace } from './place.ts';
 import { sign, signedEquals } from './render.ts';
+import { isSmall } from './memory.ts';
 import { option, setOption } from './options.ts';
 import { dropOriginal, isMarked, pictureFor, prepareLater, RESIZABLE } from './pictures.ts';
 import { escapeHtml, slugify } from './util.ts';
 
 // Cached handles would keep replaced files open.
-sharp.cache({ files: 0 });
+if (isSmall()) sharp.cache(false); else sharp.cache({ files: 0 });
 
 export interface Media { id: number; file: string; name: string; mime: string; bytes: number; width: number | null; height: number | null; alt: string; title: string; caption: string; source_url: string | null; user_id: number | null; folder_id: number | null; trashed_at: string | null; created_at: string; uuid: string; focus_x: number | null; focus_y: number | null; credit: string | null; license: string | null; access: string | null; stored_at: string | null; quality: number | null; outline: string | null; original_bytes: number | null }
 

@@ -99,7 +99,14 @@ The new server fetches content, files, accounts and settings, together with the 
 
 ## Small servers
 
-Pressa fits in 256 MB of memory. Start it with `--max-old-space-size=128`, or set `'memory' => 128` in `pressa-app/config.php`. `node scripts/memory.ts` measures it.
+Pressa fits in 256 MB of memory, also while large pictures are added. In the hosting package set `'memory' => 128` in `pressa-app/config.php`. Elsewhere start it like this:
+
+```sh
+UV_THREADPOOL_SIZE=2 MALLOC_ARENA_MAX=1 MALLOC_MMAP_THRESHOLD_=65536 MALLOC_TRIM_THRESHOLD_=65536 \
+  node --max-old-space-size=128 --max-semi-space-size=2 --optimize-for-size dist/server/entry.mjs
+```
+
+`node scripts/memory.ts` measures it.
 
 On a hosting that limits the processor switch on **Settings → Speed → Spare the processor**. Work in the background then rests after every step.
 
