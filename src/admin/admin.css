@@ -744,3 +744,10 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration-line: line
 .card-foot form { margin: 0; }
 .card-foot button.plain { padding-inline: 0; }
 .notice form { display: inline-block; margin: 0 0 0 12px; }
+
+.barred { min-width: 0; margin: 0; padding: 0; border: 0; opacity: 0.75; }
+.field-film summary, .guide summary { cursor: pointer; font-weight: 600; }
+.field-film :is(iframe, video), .guide :is(iframe, video) { width: 100%; max-width: 720px; margin-top: 10px; aspect-ratio: 16 / 9; border: 0; border-radius: var(--radius); }
+.guide > div { max-width: 75ch; margin-top: 10px; }
+.brand img { object-fit: contain; }
+.steps-way { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; padding: 0; list-style: none; }

@@ -1,4 +1,5 @@
 ---
+import { WAITING } from '@/core/approvals';
 import { demandChecklist } from '@/core/checklist';
 import { plansOf } from '@/core/planned';
 import Pager from '@/admin/Pager.astro';
@@ -92,7 +93,7 @@ const link = (values: Record<string, string | number>) => `?${new URLSearchParam
                 <td class="check"><input type="checkbox" name="ids[]" value={post.id} aria-label={t('Zaznacz: {title}', { title: post.title })} /></td>
                 <td><div class="title-cell">{type.supports.includes('thumbnail') && (image ? <img src={mediaUrl(image, 'thumbnail')} alt="" loading="lazy" /> : <span class="no-thumb" set:html={icon('image', 16)} />)}<div>
                   {canEdit(user, post) ? <a href={`/admin/content/${type.name}/${post.id}`}>{post.title || t('(bez tytułu)')}</a> : <strong>{post.title}</strong>}
-                  <div class="actions">{post.sticky ? <small>{t('Przypięty')}</small> : null}{plans.has(post.id) && <small class:list={{ danger: !!plans.get(post.id)!.error }}>{plans.get(post.id)!.error ? t('Zaplanowane zmiany nie weszły') : t('Zmiany {date}', { date: formatDate(plans.get(post.id)!.due_at, { dateStyle: 'medium', timeStyle: 'short' }) })}</small>}{post.status === 'publish' && <small><a href={url}>{t('Zobacz')}</a></small>}{canEdit(user, post) && post.status !== 'trash' && postActions().map(([key, action]) => <button class="row-action" name="row" value={`${key}:${post.id}`} aria-label={`${t(action.label)}: ${post.title}`}>{t(action.label)}</button>)}</div>
+                  <div class="actions">{post.sticky ? <small>{t('Przypięty')}</small> : null}{plans.has(post.id) && <small class:list={{ danger: !!plans.get(post.id)!.error }}>{plans.get(post.id)!.error ? t('Zaplanowane zmiany nie weszły') : plans.get(post.id)!.due_at === WAITING ? t('Zmiany czekają na zatwierdzenie') : t('Zmiany {date}', { date: formatDate(plans.get(post.id)!.due_at, { dateStyle: 'medium', timeStyle: 'short' }) })}</small>}{post.status === 'publish' && <small><a href={url}>{t('Zobacz')}</a></small>}{canEdit(user, post) && post.status !== 'trash' && postActions().map(([key, action]) => <button class="row-action" name="row" value={`${key}:${post.id}`} aria-label={`${t(action.label)}: ${post.title}`}>{t(action.label)}</button>)}</div>
                 </div></div></td>
                 <td><span class={`status ${post.status}`}>{STATUS[post.status]}</span></td>
                 <td>{author?.name}</td>

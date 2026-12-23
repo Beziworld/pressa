@@ -39,6 +39,7 @@ export function settingsSections(user: User, address: string): Record<string, { 
       { name: 'two_factor_roles', label: t('Wymagaj logowania dwuskładnikowego (2FA)'), type: 'checkbox', options: Object.fromEntries(Object.entries(allRoles()).map(([key, role]) => [key, role.label])), help: t('Konta z tych ról skonfigurują 2FA przy najbliższym wejściu do panelu.') },
       { name: 'device_alerts', label: t('Powiadamiaj właściciela konta o logowaniu z nowego urządzenia'), type: 'toggle' },
       { name: 'leak_check', label: t('Sprawdzaj nowe hasła w bazie wycieków'), type: 'toggle', help: t('Pytamy serwis Have I Been Pwned. Dostaje tylko pięć znaków skrótu hasła, wspólnych dla setek innych, więc nie pozna samego hasła.') },
+      { name: 'scripts_guard', label: t('Każdy nowy skrypt wymaga zgody administratora'), type: 'toggle', help: t('Przeglądarka nie uruchomi skryptu z serwera, na który nikt się nie zgodził, także wczytanego przez inny skrypt. Zgody są na ekranie Skrypty na stronie.') },
       { name: 'panel_addresses', label: t('Wpuszczaj do panelu tylko z tych adresów IP'), type: 'textarea', placeholder: '203.0.113.7\n198.51.100.0/24', help: t('Każdy w osobnym wierszu, także zakresy. Puste: z każdego. Twój obecny adres: {address}.', { address: bare(address) }) },
     ] },
     reading: { title: t('Czytanie'), fields: [
@@ -48,6 +49,18 @@ export function settingsSections(user: User, address: string): Record<string, { 
       { name: 'search_filters', label: t('Filtruj wyniki po polach własnych'), type: 'text', placeholder: 'kolor, rozmiar', help: t('Nazwy techniczne pól, najwyżej sześć. Wyniki zawsze można zawęzić do rodzaju treści, kategorii i roku.') },
       { name: 'search_suggest', label: t('Podpowiadaj wyniki w trakcie pisania'), type: 'toggle' },
       { name: 'discourage_search', label: t('Proś wyszukiwarki, aby nie indeksowały witryny'), type: 'toggle' },
+    ] },
+    approval: { title: t('Zatwierdzanie'), fields: [
+      { name: 'approvals', label: t('Kto zatwierdza przed publikacją'), type: 'repeater', button: t('Dodaj rodzaj treści'), help: t('Kroki idą po kolei. Zmiana już opublikowanej treści też czeka, a goście widzą do tego czasu poprzednią wersję. Role z uprawnieniem „Publikowanie bez zatwierdzania” omijają kroki.'), fields: [
+        { name: 'type', label: t('Rodzaj treści'), type: 'select', required: true, options: Object.fromEntries(contentTypes().map((type) => [type.name, type.label])) }, { name: 'steps', label: t('Kroki'), type: 'repeater', button: t('Dodaj krok'), max: 10, fields: [{ name: 'role', label: t('Zatwierdza'), type: 'select', required: true, options: Object.fromEntries(Object.entries(allRoles()).map(([key, role]) => [key, role.label])) }] },
+      ] },
+      { name: 'layout_lock', label: t('Zablokowany układ'), type: 'checkbox', options: Object.fromEntries(contentTypes().map((type) => [type.name, type.label])), help: t('W tych treściach osoby bez uprawnienia do zmiany układu poprawią tekst i zdjęcia, ale nie dodadzą, nie przesuną i nie usuną bloków. Pojedynczą stronę zablokujesz w edytorze.') },
+    ] },
+    panel: { title: t('Panel i raporty'), fields: [
+      { name: 'panel_name', label: t('Nazwa panelu'), type: 'text', placeholder: 'Pressa', help: t('Widać ją przy logowaniu i w tytule karty.') }, { name: 'panel_logo', label: t('Logo panelu'), type: 'image' },
+      { name: 'panel_color', label: t('Kolor panelu'), type: 'color', optional: true, against: ['#ffffff'], default: '' }, { name: 'panel_help', label: t('Kontakt w sprawie strony'), type: 'text', placeholder: 'pomoc@example.com', help: t('Pokażemy go w menu konta. Podaj e-mail albo adres strony.') },
+      { name: 'guides', label: t('Instrukcje na ekranach'), type: 'repeater', button: t('Dodaj instrukcję'), max: 60, fields: [{ name: 'screen', label: t('Adres ekranu'), type: 'text', required: true, placeholder: '/admin/media' }, { name: 'title', label: t('Tytuł'), type: 'text' }, { name: 'text', label: t('Treść'), type: 'wysiwyg' }, { name: 'video', label: t('Adres filmu'), type: 'url', help: t('YouTube, Vimeo albo plik MP4 z biblioteki.') }] },
+      { name: 'report_to', label: t('Raport miesięczny na adresy'), type: 'text', help: t('Po przecinku. Wyjdzie drugiego dnia miesiąca: kopie, aktualizacje, treści i ruch. Puste: bez raportu.') }, { name: 'report_text', label: t('Wstęp do raportu'), type: 'textarea' },
     ] },
     writing: { title: t('Pisanie'), fields: [
       { name: 'starters', label: t('Nowe treści zaczynają się od wzoru'), type: 'group', help: t('Wzór trafia do nowej treści jako kopia. Puste: pusta kartka.'), fields: contentTypes().filter((type) => type.supports.includes('editor')).map((type) => ({ name: type.name, label: type.label, type: 'post', postType: PATTERN })) },

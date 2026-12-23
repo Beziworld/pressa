@@ -42,7 +42,7 @@ const recent = writes ? await all<Post>(`SELECT * FROM {posts} WHERE status != '
 // New entries and changes of published ones share one calendar, because both happen by themselves.
 const planned = writes ? [
   ...(await all<Post>(`SELECT * FROM {posts} WHERE status = 'future' AND ${open.sql} ORDER BY published_at LIMIT 6`, ...open.values)).map((post) => ({ post, date: post.published_at!, detail: contentType(post.type)?.singular ?? '', error: '' })),
-  ...(await all<Post & { due_at: string; error: string }>(`SELECT p.*, c.due_at, c.error FROM {planned_changes} c JOIN {posts} p ON p.id = c.post_id WHERE p.status = 'publish' AND ${editable(user, 'p').sql} ORDER BY c.due_at LIMIT 6`, ...open.values)).map((post) => ({ post, date: post.due_at, detail: t('Zmiany opublikowanej treści'), error: post.error })),
+  ...(await all<Post & { due_at: string; error: string }>(`SELECT p.*, c.due_at, c.error FROM {planned_changes} c JOIN {posts} p ON p.id = c.post_id WHERE p.status = 'publish' AND c.due_at < '9999' AND ${editable(user, 'p').sql} ORDER BY c.due_at LIMIT 6`, ...open.values)).map((post) => ({ post, date: post.due_at, detail: t('Zmiany opublikowanej treści'), error: post.error })),
 ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6) : [];
 const pending = can(user, 'moderate') ? (await listComments('pending', 1, 4)).items : [];
 const admin = can(user, 'manage_options');

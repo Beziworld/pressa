@@ -1,3 +1,4 @@
+import { reportAddresses, sendClientReport } from '@/core/client-report';
 import { pruneActivity } from '@/core/activity';
 import { pruneEditing } from '@/core/editing';
 import { applyPlans } from '@/core/planned';
@@ -36,6 +37,7 @@ schedule.call('publish', 'Publikacja zaplanowanych treści', publishChecked).eve
 schedule.call('planned', 'Wprowadzanie zaplanowanych zmian', applyPlans).everyMinute();
 schedule.call('withdraw', 'Wycofywanie treści po terminie', withdrawDue).everyMinute();
 schedule.call('jobs', 'Długie prace z kolejki', () => runJobs()).everyMinute();
+schedule.call('client-report', 'Raport dla właściciela strony', sendClientReport).monthlyOn(2, '07:30').when(() => reportAddresses().length > 0);
 schedule.call('jobs-log', 'Usuwanie zakończonych prac z listy', pruneJobs).dailyAt('04:20');
 schedule.call('search', 'Uzupełnianie indeksu wyszukiwarki', () => updateIndex()).everyMinute();
 schedule.call('searches', 'Usuwanie starych wyszukiwań', pruneSearches).dailyAt('03:55');

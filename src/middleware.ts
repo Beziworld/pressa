@@ -11,6 +11,7 @@ import { freshAddresses } from '@/core/media';
 import { applyFilters, doAction } from '@/core/hooks';
 import { isLanguage, own, SOURCE, splitPath, t, withLanguage } from '@/core/i18n';
 import { option } from '@/core/options';
+import { scriptPolicy } from '@/core/scripts';
 import { countRedirect, findRedirect } from '@/core/redirects';
 import { indexKey } from '@/core/seo';
 import { siteUrl } from '@/core/render';
@@ -133,7 +134,7 @@ async function serve(context: APIContext, next: MiddlewareNext, path: string, ad
   if (phone && !admin && !locals.preview) locals.preview = { theme: phone.theme, values: option(`customize_${phone.user}`, {}), phone: true };
   // Languages other than the main one share the feed.
   const feed = inner !== url.pathname && inner.replace(/\/$/, '') === '/feed';
-  if (admin || locals.user) return secure(await (feed ? next('/feed') : next()), true);
+  if (admin || locals.user) return secure(await (feed ? next('/feed') : next()), true, !admin);
   const started = performance.now();
   const key = await pageKey(context.request, url);
   const content = version();
@@ -144,13 +145,13 @@ async function serve(context: APIContext, next: MiddlewareNext, path: string, ad
 
 /** Scripts stay open, because the owner may add analytics and chat; the rest closes the usual ways of abusing injected markup. */
 const POLICY = "object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
-function secure(response: Response, personal: boolean): Response {
+function secure(response: Response, personal: boolean, site = !personal): Response {
   const { headers } = response;
   headers.set('X-Content-Type-Options', 'nosniff');
   if (!headers.has('Referrer-Policy')) headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set('X-Frame-Options', 'SAMEORIGIN');
   headers.set('Permissions-Policy', `camera=(${personal ? 'self' : ''}), microphone=(), geolocation=()`);
-  if (!headers.has('Content-Security-Policy')) headers.set('Content-Security-Policy', personal ? `${POLICY}; form-action 'self'` : POLICY);
+  if (!headers.has('Content-Security-Policy')) headers.set('Content-Security-Policy', `${POLICY}${personal ? "; form-action 'self'" : ''}${site ? scriptPolicy() : ''}`);
   if (siteUrl().startsWith('https:')) headers.set('Strict-Transport-Security', 'max-age=31536000');
   if (personal && !headers.has('Cache-Control')) headers.set('Cache-Control', 'private, no-store');
   return response;

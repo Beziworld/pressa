@@ -1,4 +1,7 @@
 ---
+import { approvalOf, mayApprove } from '@/core/approvals';
+import { findPlan } from '@/core/planned';
+import { cleanHtml, forVisitors } from '@/core/util';
 import { canEdit } from '@/core/access';
 import { mayRead } from '@/core/closed';
 import { currentVisit } from '@/core/visit';
@@ -25,7 +28,14 @@ const entry = wanted ? await sharedEntry(cookies.get(shareCookie(wanted))?.value
 const shared = entry?.id === wanted ? entry : undefined;
 const draft = shared ?? await findPost(Number(url.searchParams.get('preview')) || null);
 let query: SiteQuery;
-if (draft && (shared || canEdit(locals.user, draft))) {
+// Changes of a published entry that wait for consent or for their day, for those who decide about them.
+const waiting = draft && url.searchParams.has('plan') && locals.user ? await findPlan(draft.id) : null;
+const judge = draft && waiting ? await approvalOf(draft) : null;
+if (draft && waiting && (canEdit(locals.user, draft) || (judge && mayApprove(locals.user, judge)))) {
+  const { title, content, excerpt, featured_id } = waiting.data.input;
+  Object.assign(draft, { title: title ?? draft.title, content: content === undefined ? draft.content : forVisitors(cleanHtml(content)), excerpt: excerpt ?? draft.excerpt, featured_id: featured_id === undefined ? draft.featured_id : featured_id });
+}
+if (draft && (shared || canEdit(locals.user, draft) || (await approvalOf(draft).then((approval) => !!approval && mayApprove(locals.user, approval))))) {
   query = { kind: draft.type === 'page' ? 'page' : 'single', title: draft.title, path: await permalink(draft), root: false, post: draft, type: contentType(draft.type), page: 1, result: { posts: [], total: 0, pages: 0, page: 1 } };
 } else {
   query = await resolve(url, can(locals.user, 'read_private'));

@@ -73,12 +73,12 @@ export const themeOptions = <T extends Record<string, any> = Record<string, any>
 /** One saved appearance of a theme that the owner can go back to. */
 export interface LookVersion { at: string; by: string; values: Record<string, any> }
 const VERSIONS = 20;
-export const lookVersions = (slug: string): LookVersion[] => option<LookVersion[]>(`theme_versions_${slug}`, []);
+export const lookVersions = (slug: string): LookVersion[] => option<LookVersion[]>(`look_versions_${slug}`, []);
 /** Saves the appearance of a theme and keeps the one from before. */
 export async function saveLook(slug: string, values: Record<string, any>, by: string): Promise<void> {
   const before = option<Record<string, any> | null>(`theme_${slug}`, null);
   if (JSON.stringify(before) === JSON.stringify(values)) return;
-  await setOption(`theme_versions_${slug}`, [{ at: new Date().toISOString(), by, values: before ?? {} }, ...lookVersions(slug)].slice(0, VERSIONS));
+  await setOption(`look_versions_${slug}`, [{ at: new Date().toISOString(), by, values: before ?? {} }, ...lookVersions(slug)].slice(0, VERSIONS));
   await setOption(`theme_${slug}`, values);
 }
 export async function restoreLook(slug: string, at: string, by: string): Promise<void> {

@@ -108,7 +108,17 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   /** Whether others changed the text while it was written here as plain HTML or Markdown, and what it looked like before. */
   let passed = false;
   let base = '';
+  /** The build of a text, without its words, pictures and addresses. Paragraphs, points, rows and questions in a row count as one. */
+  const shapeOf = (node: Block): string => {
+    const inside: string[] = [];
+    if (!node.isTextblock) node.forEach((child) => { const shape = shapeOf(child); if (!(['paragraph', 'listItem', 'tableRow', 'details'].includes(child.type.name) && inside.at(-1) === shape)) inside.push(shape); });
+    const { src: _, alt: __, href: ___, images: ____, caption: _____, blank: ______, ...looks } = node.attrs;
+    return `${node.type.name}${JSON.stringify(looks)}[${inside.join('')}]`;
+  };
+  /** Keeps the build of a locked page. What others change in the same text passes, because the server has already judged it. */
+  const Locked = Extension.create({ name: 'lockedLayout', addProseMirrorPlugins: () => [new Plugin({ filterTransaction: (transaction, state) => { if (!transaction.docChanged || transaction.getMeta('y-sync$') || !ready || shapeOf(state.doc) === shapeOf(transaction.doc)) return true; tools.toast(t('Układ tej strony jest zablokowany. Możesz zmieniać teksty i zdjęcia.')); return false; } })] });
   const extensions = (together: boolean): AnyExtension[] => [
+      ...($('.ed').classList.contains('is-locked') ? [Locked] : []),
       Flow, StarterKit.configure({ ...(together ? { undoRedo: false as const } : {}), link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, Remark, ...suggestions(BLOCKS), highlight, ...blockNodes({ ...tools, preview, describe }),
       Placeholder.configure({
         includeChildren: true, showOnlyCurrent: false,

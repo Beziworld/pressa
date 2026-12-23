@@ -1,4 +1,7 @@
 ---
+import { frameSource } from '@/core/embed';
+import { roleLabel } from '@/core/roles';
+import { can } from '@/core/users';
 import { t } from '@/core/i18n';
 import type { Field } from '@/core/fields';
 import { findMedia, mediaUrl } from '@/core/media';
@@ -9,6 +12,8 @@ import Fields from './Fields.astro';
 interface Props { field: Field; value: any; name: string; depth: number }
 const { field, value, name, depth } = Astro.props;
 const { type } = field;
+const me = Astro.locals.user;
+const barred = !!field.roles?.length && !can(me, '*') && !field.roles.includes(me?.role ?? '');
 const id = `f-${name.replace(/[^\w]+/g, '-')}`;
 const token = `r__${depth}__`;
 const native: Partial<Record<string, 'text' | 'number' | 'range' | 'email' | 'password' | 'date' | 'time' | 'color'>> = { text: 'text', number: 'number', range: 'range', email: 'email', url: 'text', secret: 'password', date: 'date', time: 'time' };
@@ -25,7 +30,7 @@ const layouts = type === 'flexible' ? field.layouts ?? [] : [{ name: '', label: 
 const many = type === 'gallery' || type === 'relationship';
 const common = { id, name, required: field.required && !('' in (field.options ?? {})), placeholder: field.placeholder && t(field.placeholder), 'aria-describedby': field.help ? `${id}-help` : undefined };
 ---
-{type === 'tab' ? <h3 class="field-tab">{t(field.label)}</h3> : type === 'message' ? <p class="field-message">{t(field.help ?? field.label)}</p> : (
+{barred ? <fieldset class="barred" disabled><Astro.self field={{ ...field, roles: undefined }} value={type === 'secret' ? '' : value} name={name} depth={depth} /><small>{t('To pole zmienia tylko: {roles}.', { roles: field.roles!.map(roleLabel).join(', ') })}</small></fieldset> : type === 'tab' ? <h3 class="field-tab">{t(field.label)}</h3> : type === 'message' ? <p class="field-message">{t(field.help ?? field.label)}</p> : (
   <div class:list={['field', `field-${type}`]} data-field={field.name} data-devices={field.devices || undefined} data-device={field.device} data-when={field.when && JSON.stringify(field.when)}>
     {type === 'toggle' ? (
       <label class="toggle"><input type="checkbox" name={name} value="1" checked={!!value} aria-describedby={common['aria-describedby']} /><span>{t(field.label)}</span></label>
@@ -101,6 +106,7 @@ const common = { id, name, required: field.required && !('' in (field.options ??
         <div class="adders">{layouts.map((layout) => <button type="button" data-add={layout.name}>{layout.label ? `+ ${t(layout.label)}` : t(field.button ?? 'Dodaj wiersz')}</button>)}</div>
       </div>
     )}
+    {field.video && <details class="field-film"><summary>{t('Zobacz film')}</summary>{frameSource(field.video) ? <iframe src={frameSource(field.video)} title={t('Film: {label}', { label: t(field.label) })} loading="lazy" allowfullscreen></iframe> : <video src={field.video} controls preload="none"></video>}</details>}
     {field.help && <small id={`${id}-help`}>{t(field.help)}</small>}
   </div>
 )}

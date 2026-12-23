@@ -1,3 +1,4 @@
+import { watchApprovals } from './approvals.ts';
 import { watchParts } from './parts.ts';
 import { watchPublications } from './confirm.ts';
 import { configure, dbConfig } from './db.ts';
@@ -40,6 +41,7 @@ export async function prepare(): Promise<void> {
   startSeo();
   watchContent();
   watchParts();
+  watchApprovals();
   watchSearch();
   watchPublications();
   syncPlugins();

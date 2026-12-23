@@ -252,3 +252,4 @@ div.ed-pattern .canvas-sample { width: 560px; padding: 20px; transform: scale(0.
 .canvas[data-device=phone] .phone-hide, .canvas:is([data-device=tablet], [data-device=phone]) .tablet-hide, .canvas:not([data-device=tablet], [data-device=phone]) .wide-hide { opacity: 0.4; }
 .ed-library { display: grid; gap: 10px; margin-top: 18px; }
 .ed-library small { color: var(--muted); font-weight: 400; text-align: left; white-space: normal; }
+.ed.is-locked :is([data-left=add], .grip, .ed-devices), .ed.is-locked ~ .ed-slash { display: none; }

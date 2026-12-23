@@ -1,4 +1,8 @@
 ---
+import { panelStyle } from '@/admin/brand';
+import { approvalOf, needsApproval, tellNext, WAITING } from '@/core/approvals';
+import { isLocked, LOCK, mayRearrange } from '@/core/layout-lock';
+import { roleLabel } from '@/core/roles';
 import '@fontsource-variable/schibsted-grotesk';
 import '@/admin/admin.css';
 import '@/blocks.css';
@@ -47,7 +51,9 @@ const post = isNew ? undefined : await findPost(Number(Astro.params.id));
 if (!isNew && post?.type !== type.name) return Astro.redirect(`/admin/content/${type.name}`);
 if (post ? !canEdit(user, post) : !canCreate(user, type.name)) return denied();
 
-const publishes = allows(user, 'publish', type.name);
+/** With steps of consent set for this type, saving hands the text over instead of putting it on the site. */
+const guarded = needsApproval(user, type.name);
+const publishes = allows(user, 'publish', type.name) && !guarded;
 const zone = option('timezone');
 const { searchParams } = Astro.url;
 // A new entry may start as a language version of another one, with its content copied.
@@ -102,6 +108,7 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
   if (!publishes && !status && post?.status === 'revise') data.status = 'revise';
   else if (!publishes && data.status !== 'draft') data.status = 'pending';
   if (type!.supports.includes('editor')) data.content = String(input.content ?? '');
+  if (mayRearrange(user) && type!.supports.includes('editor')) data.meta![LOCK] = !!input.layout_locked;
   if (type!.supports.includes('excerpt')) data.excerpt = String(input.excerpt ?? '');
   if (type!.supports.includes('thumbnail')) data.featured_id = Number(input.featured_id) || null;
   if (type!.supports.includes('comments')) data.comments_open = input.comments_open ? 1 : 0;
@@ -146,6 +153,12 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
 }
 const { response, notice, values: sent } = await handle(Astro, {
   save: async (input) => {
+    if (guarded && post?.status === 'publish') {
+      await store(input, undefined, { due: WAITING });
+      const approval = await approvalOf(post);
+      if (approval) await tellNext(approval);
+      return { to: `/admin/content/${type.name}/${post.id}`, text: t('Zmiany czekają na zatwierdzenie. Do tego czasu goście widzą poprzednią wersję.') };
+    }
     const saved = await store(input);
     return { to: `/admin/content/${type.name}/${saved.id}`, text: saved.status === 'future' ? t('Zaplanowano na {date}.', { date: formatDate(saved.published_at, { dateStyle: 'long', timeStyle: 'short' }) }) : t('Zapisano.') };
   },
@@ -209,6 +222,8 @@ const style = Object.entries({ ...lookVariables(look, theme), ...theme.editor?.(
 const accent = String(look.accent ?? '#2145d6');
 const editorCss = editorStyle(theme);
 const blocks = await Promise.all(blockTypes().filter((block) => block.category !== 'site' || type.name === PART || type.name === PATTERN).map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), keywords: block.keywords && t(block.keywords), fields: await Promise.all(block.fields.map((field) => ({ ...field, label: t(field.label), help: field.help && t(field.help), options: field.options && Object.fromEntries(Object.entries(field.options).map(([key, label]) => [key, t(label)])) })).map(async (field) => (field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
+const approval = post ? await approvalOf(post) : null;
+const locked = !!post && !mayRearrange(user) && isLocked(type.name, stored);
 const said = notice ?? takeNotice(Astro);
 const links = post ? await shareItems(post.id) : [];
 const notes = post ? noteItems(await listNotes(post.id), user) : [];
@@ -217,7 +232,7 @@ const machine = isMultilingual() && isReady() && can(user, 'use_ai');
 const visual = type.supports.includes('editor');
 ---
 <!doctype html>
-<html lang={language()} class="admin" {...lookOf(Astro.cookies)}>
+<html lang={language()} class="admin" {...lookOf(Astro.cookies)} style={panelStyle()}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -229,7 +244,7 @@ const visual = type.supports.includes('editor');
     <title>{shown.title || t('{singular}: nowa pozycja', { singular: type.singular })} - {option('site_title')}</title>
   </head>
   <body>
-    <form method="post" class="ed" data-guard data-type={type.name} data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} data-place={own} data-user={user.id} data-draft={draft && !reopened ? draft.updated_at : undefined} data-draft-date={draft && formatDate(draft.updated_at, { dateStyle: 'medium', timeStyle: 'short' })} data-reopened={reopened || planOpen ? '' : undefined} data-live={post && post.status !== 'trash' && visual ? JSON.stringify({ build: BUILD, user: { id: user.id, name: user.name } }) : undefined} style={`--theme-accent:${accent}`}>
+    <form method="post" class:list={['ed', { 'is-locked': locked }]} data-guard data-type={type.name} data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} data-place={own} data-user={user.id} data-draft={draft && !reopened ? draft.updated_at : undefined} data-draft-date={draft && formatDate(draft.updated_at, { dateStyle: 'medium', timeStyle: 'short' })} data-reopened={reopened || planOpen ? '' : undefined} data-live={post && post.status !== 'trash' && visual ? JSON.stringify({ build: BUILD, user: { id: user.id, name: user.name } }) : undefined} style={`--theme-accent:${accent}`}>
       <button name="_action" value="save" tabindex="-1" aria-hidden="true" hidden></button>
       <input type="hidden" name="place" value={own} />
       {planOpen && <input type="hidden" name="planned" value={values?.planned} />}
@@ -249,7 +264,7 @@ const visual = type.supports.includes('editor');
         <p class="ed-people" data-people role="status"></p>
         <div class="ed-actions">
           {post && <a class="button plain hide-small" href={post.status === 'publish' && isPublicType(type.name) ? url : `/?preview=${post.id}`} target="_blank"><Fragment set:html={icon('external', 16)} />{post.status === 'publish' && isPublicType(type.name) ? t('Zobacz') : t('Podgląd')}</a>}
-          <button class:list={{ primary: live }} name="_action" value="save">{live ? t('Zapisz zmiany') : t('Zapisz szkic')}</button>
+          <button class:list={{ primary: live }} name="_action" value="save">{live ? (guarded ? t('Oddaj do zatwierdzenia') : t('Zapisz zmiany')) : t('Zapisz szkic')}</button>
           {!live && <button class="primary" name="_action" value="publish">{publishes ? t('Opublikuj') : t('Do przeglądu')}</button>}
           <button type="button" class="tool" data-panel aria-pressed="true" aria-label={t('Panel ustawień')} data-tip={t('Ustawienia')} set:html={icon('panel')} />
           {visual && <button type="button" class="tool" data-run="more" aria-label={t('Więcej')} set:html={icon('more')} />}
@@ -283,7 +298,8 @@ const visual = type.supports.includes('editor');
             {publishes && <div><label class="label" for="status">{t('Status')}</label><select id="status" name="status">{(['draft', 'pending', 'revise', 'publish', 'private'] as Status[]).map((status) => <option value={status} selected={shown.status === status || (status === 'publish' && shown.status === 'future')}>{STATUS[status]}</option>)}</select></div>}
             {publishes && <div><label class="label" for="published_at">{t('Data publikacji')}</label><input id="published_at" type="datetime-local" name="published_at" value={shown.published_at} aria-describedby="date-help" /><small id="date-help">{t('Data w przyszłości zaplanuje publikację.')}</small></div>}
             {publishes && isPublicType(type.name) && <div><label class="label" for="expires_at">{t('Data wycofania')}</label><input id="expires_at" type="datetime-local" name="expires_at" value={shown.expires_at} aria-describedby="end-help" /><small id="end-help">{t('Wtedy treść zniknie ze strony i stanie się szkicem. Puste: zostaje.')}</small></div>}
-            {publishes && post && (planned || post.status === 'publish') && (planned && !planOpen
+            {approval && <div class="planned"><b>{approval.planned ? t('Zmiany czekają na zatwierdzenie') : t('Czeka na zatwierdzenie')}</b><ol class="steps-way">{approval.steps.map((role, index) => <li><span class:list={['status', index < approval.done.length ? 'ok' : index === approval.done.length ? 'pending' : '']}>{roleLabel(role)}</span></li>)}</ol><div class="inline">{approval.planned && !planOpen && <a class="button" href="?plan=open">{t('Otwórz zmiany')}</a>}<a class="button" href="/admin/approvals">{t('Do zatwierdzenia')}</a></div></div>}
+            {publishes && post && !approval?.planned && (planned || post.status === 'publish') && (planned && !planOpen
               ? <div class="planned"><b>{t('Zaplanowane zmiany')}</b><p>{planned.error ? <span class="danger">{t('Nie weszły: {reason}', { reason: t(planned.error) })}</span> : t('Wejdą {date}, {name}.', { date: formatDate(planned.due_at, { dateStyle: 'medium', timeStyle: 'short' }), name: planned.author })}</p><div class="inline"><input type="hidden" name="plan_revision" value={planned.revision} /><a class="button" href="?plan=open">{t('Otwórz zmiany')}</a><button class="plain danger" name="_action" value="unplan" data-confirm-text={t('Odwołać zaplanowane zmiany? Znikną na dobre.')}>{t('Odwołaj')}</button></div></div>
               : <details class="planned" open={planOpen}><summary>{t('Wprowadź zmiany później')}</summary><p><small>{t('Do tej chwili odwiedzający widzą stronę bez zmian. Czas: {zone}. Status i data publikacji zostają.', { zone })}</small></p><div class="inline"><input type="datetime-local" name="plan_at" aria-label={t('Kiedy wprowadzić zmiany')} value={values?.plan_at ?? (planOpen ? localDate(planned!.due_at, zone) : '')} /><button name="_action" value="plan">{planOpen ? t('Zaplanuj ponownie') : t('Zaplanuj')}</button></div></details>)}
             <div><label class="label" for="slug">{t('Adres')}</label><input id="slug" name="slug" value={shown.slug} placeholder={t('z tytułu')} />{url && isPublicType(type.name) && <small>{url}</small>}</div>
@@ -292,6 +308,8 @@ const visual = type.supports.includes('editor');
             {isPublicType(type.name) && <details open={closedNow.length > 0}><summary>{t('Kto może czytać')}: {closedNow.length ? t('wybrani') : t('wszyscy')}</summary><div style="display:grid;gap:8px;padding-top:8px">{doors.map((rule) => <label class="toggle tick"><input type="checkbox" name="closed[]" value={rule.value} checked={closedNow.includes(rule.value)} /><span>{rule.label}</span></label>)}<small>{t('Bez wyboru czytają wszyscy. Blok „Dalej tylko z dostępem” wyznacza, ile zobaczą pozostali.')}</small></div></details>}
             {type.name === 'post' && allows(user, 'others', type!.name) && <label class="toggle"><input type="checkbox" name="sticky" value="1" checked={values ? !!values.sticky : !!post?.sticky} />{t('Przypnij na górze listy')}</label>}
             {type.supports.includes('comments') && <label class="toggle"><input type="checkbox" name="comments_open" value="1" checked={values ? !!values.comments_open : post ? !!post.comments_open : type.name === 'post'} />{t('Pozwól komentować')}</label>}
+            {mayRearrange(user) && visual && <label class="toggle"><input type="checkbox" name="layout_locked" value="1" checked={values ? !!values.layout_locked : stored[LOCK] === true} />{t('Zablokuj układ tej strony')}</label>}
+            {locked && <p class="muted">{t('Układ tej strony jest zablokowany. Możesz zmieniać teksty i zdjęcia.')}</p>}
             {post && canDelete(user, post) && <button class="plain danger" name="_action" value="trash" data-confirm-text={t('Przenieść do kosza?')}>{t('Przenieś do kosza')}</button>}
           </div></details>
           {checking && <details class="ed-section" open><summary>{t('Przed publikacją')}</summary><div class="before-publishing">{checks.map((item) => <label class="toggle tick"><input type="checkbox" name="checklist[]" value={markOf(item)} checked={ticked.includes(markOf(item))} /><span>{item.text}{item.required && <small> {t('wymagane')}</small>}</span></label>)}</div></details>}

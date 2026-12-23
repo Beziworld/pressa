@@ -67,6 +67,8 @@ export interface Filters {
   content: [value: string, post: Post | null];
   /** HTML of an entry on lists; empty means the card of the theme. */
   'entry.card': [value: string, post: Post];
+  /** Lines of the monthly report for the owner of the site. */
+  'report.rows': [rows: import('./client-report.ts').ReportRow[], period: { from: string; to: string }];
   /** HTML between the heading of a list and its entries. */
   'list.before': [value: string, query: SiteQuery];
   /** Parts of the address that links to other pages of a list keep. */
