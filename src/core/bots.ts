@@ -113,7 +113,7 @@ export async function isGenuine(name: string, address: string, dns = { reverse, 
 }
 
 /** Addresses that exist for programs, and files, which cost next to nothing. */
-const FREE = /^\/(robots\.txt|llms\.txt|sitemap(-\d+)?\.xml|\.well-known\/|uploads\/|api\/|pressa\/|feed$|.*\/feed$)/;
+const FREE = /^\/(robots\.txt|llms\.txt|sitemap(-(\d+|news))?\.xml|\.well-known\/|uploads\/|api\/|pressa\/|feed$|.*\/feed$)/;
 export interface Guard { bot: Bot | null; /** Why the request is turned away. */ refuse?: 'rules' | 'limit'; /** Set when only a page that waits ready may be given. */ onlyKept?: boolean }
 /** Decides whether a request of a program may go on. People never wait for this. */
 export async function guard(request: Request, path: string, address: string): Promise<Guard> {

@@ -72,6 +72,12 @@ export interface Filters {
   'entry.card': [value: string, post: Post];
   /** Lines of the monthly report for the owner of the site. */
   'report.rows': [rows: import('./client-report.ts').ReportRow[], period: { from: string; to: string }];
+  /** Questions asked in a search engine and the pages that answered them; null when nobody knows. */
+  'seo.search': [rows: import('./seo/phrases.ts').SearchRow[] | null, ask: import('./seo/phrases.ts').SearchAsk];
+  /** Views of pages between two months, for a site without data of a search engine. */
+  'seo.visits': [rows: { path: string; views: number }[] | null, span: { from: string; to: string }];
+  /** People brought by each assistant, month after month. */
+  'seo.assistants': [rows: { month: string; name: string; people: number; pages: { path: string; people: number }[] }[] | null, span: { from: string; to: string }];
   /** HTML between the heading of a list and its entries. */
   'list.before': [value: string, query: SiteQuery];
   /** Parts of the address that links to other pages of a list keep. */

@@ -1,0 +1,27 @@
+---
+import type { Facts } from '@/core/seo/structured';
+import { t } from '@/core/i18n';
+
+/** Structured data of one page, or a list of pages with what is wrong in them. */
+interface Props { address: string; facts: Facts | null; checked: { path: string; title: string; bad: number; kinds: string[] }[] | null; error: string }
+const { address, facts, checked, error } = Astro.props;
+const bad = facts?.facts.reduce((sum, fact) => sum + fact.problems.filter((one) => one.grade === 'bad').length, 0) ?? 0;
+---
+<section class="panel"><h2>{t('Sprawdź stronę')}</h2>
+  <form class="inline seo-check"><input name="address" value={address} aria-label={t('Adres strony')} placeholder="/moj-wpis/" required /><button class="primary">{t('Sprawdź')}</button></form>
+  <p class="muted">{t('Dane strukturalne mówią wyszukiwarkom, że strona to na przykład produkt, wydarzenie albo przepis. Dzięki nim w wynikach widać cenę, datę albo zdjęcie.')}</p>
+  {error && <p class="notice error">{error}</p>}
+</section>
+{facts && <>
+  {facts.broken.length > 0 && <p class="notice error">{t('Część danych jest uszkodzona i żadna wyszukiwarka ich nie przeczyta: {error}', { error: facts.broken[0] })}</p>}
+  {facts.facts.length > 0 && bad === 0 && !facts.broken.length && <p class="notice ok">{t('Nie ma błędów.')}</p>}
+  {!facts.facts.length && !facts.broken.length && <p class="notice warning">{t('Na tej stronie nie ma danych strukturalnych.')}</p>}
+  {facts.facts.map((fact) => { const wrong = fact.problems.filter((one) => one.grade === 'bad'); return <section class="panel seo-fact"><h2>{fact.label}{fact.name && <small>{fact.name}</small>}<span class:list={['status', wrong.length ? 'bad' : fact.problems.length ? 'pending' : 'ok']}>{wrong.length ? t('Do naprawy') : fact.problems.length ? t('Można lepiej') : t('W porządku')}</span></h2>
+    {!fact.rich && <p class="muted">{t('Google czyta te dane, ale zwykle nie pokazuje ich w szczególny sposób.')}</p>}
+    {fact.problems.length > 0 && <ul class="checks">{fact.problems.map((one) => <li class={one.grade}>{one.text}</li>)}</ul>}
+    <details><summary>{t('Pokaż dane')}</summary><pre tabindex="0">{JSON.stringify(fact.data, null, 2)}</pre></details></section>; })}
+</>}
+<section class="panel"><h2>{t('Sprawdź najnowsze treści')}</h2><p class="muted">{t('Otworzymy po kolei 40 najnowszych stron, tak jak robi to wyszukiwarka.')}</p>
+  <form method="post"><button name="_action" value="facts" data-busy>{t('Sprawdź wszystkie')}</button></form>
+  {checked && (checked.length ? <div class="table-wrap plain-table"><table class="list"><thead><tr><th>{t('Strona')}</th><th>{t('Co opisuje')}</th><th>{t('Błędy')}</th></tr></thead><tbody>{checked.map((item) => <tr><td><a href={`?address=${encodeURIComponent(item.path)}`}>{item.title || item.path}</a></td><td>{item.kinds.join(', ')}</td><td><span class:list={['status', item.bad ? 'bad' : 'ok']}>{item.bad || t('brak')}</span></td></tr>)}</tbody></table></div> : <p>{t('Nie ma jeszcze opublikowanych treści.')}</p>)}
+</section>

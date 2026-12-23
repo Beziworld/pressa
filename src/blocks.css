@@ -514,3 +514,14 @@ html[data-contrast] body :is(button, .button, .block-button) * { background-colo
 html[data-contrast] body :is(input, textarea, select) { border: 2px solid #fff; background: #000 !important; color: #fff !important; }
 html[data-contrast] body .visually-hidden { background: none !important; }
 html[data-contrast] body ::placeholder { color: #fff !important; opacity: 1; }
+
+/* Places of a company and their hours */
+.block-branches > ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 20px; margin: 0 0 20px; padding: 0; list-style: none; }
+.block-branches > ul > li { padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--radius, 10px); }
+.block-branches h3 { margin: 0 0 8px; }
+.block-branches p { margin: 0 0 10px; overflow-wrap: anywhere; }
+.block-hours dl { margin: 0; font-family: var(--sans); font-size: 16px; }
+.block-hours dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border-top: 1px solid var(--line); }
+.block-hours dd { margin: 0; font-variant-numeric: tabular-nums; text-align: end; }
+.block-hours .hours-special dt { font-weight: 650; }
+.block-hours .hours-now { margin: 0 0 10px; font-weight: 650; }

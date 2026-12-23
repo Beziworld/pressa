@@ -1,9 +1,10 @@
 ---
 import { isReady } from '@/core/ai';
+import { positions } from '@/core/seo/phrases';
 import { language, mainLanguage, own, t, withLanguage } from '@/core/i18n';
 import { findMedia, mediaUrl } from '@/core/media';
 import { option, siteAddress } from '@/core/options';
-import { formatDate, mainTerm, type Post } from '@/core/posts';
+import { formatDate, mainTerm, permalink, type Post } from '@/core/posts';
 import { seoEntryFields, seoSettings } from '@/core/seo/settings';
 import { can, findUser } from '@/core/users';
 import Fields from './Fields.astro';
@@ -16,6 +17,7 @@ const settings = withLanguage(code, true, seoSettings);
 const front = !!post && post.id === option('front_page');
 const image = await findMedia(settings.image);
 const ai = isReady() && can(user, 'use_ai');
+const places = post?.status === 'publish' ? await positions(await permalink(post), String(values.seo_focus ?? '')) : null;
 const setup = {
   id: post?.id ?? 0, language: code || mainLanguage(), host: new URL(siteAddress()).host, crumb: post?.slug ?? '', site: withLanguage(code, true, () => own(option('site_title'))), tagline: withLanguage(code, true, () => own(option('tagline'))), sep: settings.separator,
   title: front ? settings.home_title || '%site% %sep% %tagline%' : settings[`title_${type}`] || '%title% %sep% %site%', description: (front && settings.home_description) || settings[`description_${type}`] || '%excerpt%',
@@ -47,6 +49,7 @@ const setup = {
     <div><h3>{t('Czytelność')}</h3><ul class="checks checks-reading"></ul>
       <div class="seo-line"><h3>{t('Warto podlinkować')}</h3><button type="button" data-seo="links">{t('Znajdź treści')}</button></div><ul class="plain-list seo-links"></ul></div>
   </div>
+  {places && <div><h3>{t('Pozycja w Google')}</h3>{places.length ? <div class="table-wrap plain-table"><table class="seo-places"><thead><tr><th>{t('Pytanie')}</th>{places[0].months.map((row) => <th>{formatDate(`${row.month}-15T12:00:00.000Z`, { month: 'short' })}</th>)}<th>{t('Kliknięcia')}</th></tr></thead><tbody>{places.map((row) => <tr><td>{row.focus ? <b>{row.query}</b> : row.query}</td>{row.months.map((one) => <td>{one.place === null ? '' : one.place.toLocaleString(language(), { maximumFractionDigits: 1 })}</td>)}<td>{row.months.reduce((sum, one) => sum + one.clicks, 0)}</td></tr>)}</tbody></table></div> : <p class="muted">{t('Google nie pokazał jeszcze tej strony w wynikach albo dane dopiero przyjdą.')}</p>}</div>}
   <div><h3>{t('Dostępność')}</h3><ul class="checks checks-access"></ul></div>
   <details><summary>{t('Udostępnianie')}</summary><Fields fields={pick('seo_image', 'seo_social_title', 'seo_social_description')} values={values} prefix="fields" /></details>
   <details><summary>{t('Zaawansowane')}</summary><Fields fields={pick('seo_cornerstone', 'seo_primary', 'seo_schema', 'seo_canonical', 'seo_noindex', 'seo_nofollow')} values={values} prefix="fields" /></details>

@@ -1,0 +1,39 @@
+---
+import { all } from '@/core/db';
+import { language, t } from '@/core/i18n';
+import { applyFilters } from '@/core/hooks';
+import { formatDate } from '@/core/posts';
+import { isActive } from '@/core/plugins';
+import { conflicts, fading, monthsBack, searchRows } from '@/core/seo/phrases';
+
+/** Phrases that compete, texts that lose readers, and people brought by assistants. */
+const [from, , , , , to] = monthsBack(6);
+const [rivals, fade, joined, helpers] = await Promise.all([conflicts(), fading(), searchRows({ from: to, to, by: [], limit: 1 }), applyFilters('seo.assistants', null, { from, to })]);
+const reads = await all("SELECT name, SUM(requests) AS requests FROM {bot_visits} WHERE kind = 'assistant' AND refused < requests AND day >= ? GROUP BY name ORDER BY requests DESC", new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10));
+const number = (value: number, digits = 0) => value.toLocaleString(language(), { maximumFractionDigits: digits, minimumFractionDigits: digits });
+const percent = (value: number) => `${value > 0 ? '+' : ''}${Math.round(value * 100)}%`;
+const edit = (entry: { type: string; id: number }) => `/admin/content/${entry.type}/${entry.id}`;
+const months = monthsBack(6);
+const monthName = (month: string) => formatDate(`${month}-15T12:00:00.000Z`, { month: 'short', year: 'numeric' });
+const names = [...new Set((helpers ?? []).map((row) => row.name))].map((name) => ({ name, total: (helpers ?? []).filter((row) => row.name === name).reduce((sum, row) => sum + row.people, 0) })).sort((a, b) => b.total - a.total);
+const pages = [...(helpers ?? []).flatMap((row) => row.pages).reduce((map, row) => map.set(row.path, (map.get(row.path) ?? 0) + row.people), new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 10);
+---
+{joined === null && <div class="notice info"><div>{t('Pozycje i kliknięcia pochodzą z Google Search Console. Połącz konto we wtyczce Statystyki, a zobaczysz je tutaj i przy każdej treści.')} <a href={isActive('stats') ? '/admin/plugins/stats' : '/admin/plugins'}>{t('Połącz')}</a></div></div>}
+<section class="panel"><h2>{t('Treści, które tracą czytelników')}</h2>
+  {fade.source === null ? <p class="muted">{t('Potrzebujemy danych z sześciu miesięcy: z Google Search Console albo z wtyczki Statystyki.')}</p> : <>
+    <p class="muted">{fade.yearly ? t('Porównujemy ostatnie trzy pełne miesiące z tymi samymi miesiącami rok temu.') : t('Porównujemy ostatnie trzy pełne miesiące z trzema wcześniejszymi.')} {t('Cała witryna: {change}.', { change: percent(fade.site) })}</p>
+    {fade.list.length ? <div class="table-wrap plain-table"><table class="list"><thead><tr><th>{t('Treść')}</th><th>{fade.source === 'search' ? t('Kliknięcia') : t('Odsłony')}</th><th>{t('Zmiana')}</th>{fade.source === 'search' && <th>{t('Pozycja')}</th>}<th>{t('Ostatnia poprawka')}</th></tr></thead><tbody>{fade.list.map((item) => <tr><td><a href={edit(item.entry)}>{item.entry.title}</a></td><td class="num">{number(item.before)} → {number(item.now)}</td><td class="num"><span class="status bad">{percent(item.now / item.before - 1)}</span></td>{fade.source === 'search' && <td class="num">{item.places ? `${number(item.places[0], 1)} → ${number(item.places[1], 1)}` : ''}</td>}<td>{item.age > 365 ? t('ponad rok temu') : item.age > 180 ? t('ponad pół roku temu') : t('{count} dni temu', { count: item.age })}</td></tr>)}</tbody></table></div>
+      : <p>{t('Żadna treść nie traci więcej niż cała witryna.')}</p>}
+  </>}
+</section>
+<section class="panel"><h2>{t('Treści, które ze sobą konkurują')}</h2>
+  <p class="muted">{t('Gdy dwie strony odpowiadają na to samo pytanie, wyszukiwarka pokazuje raz jedną, raz drugą. Połącz je albo nadaj im różne frazy.')}</p>
+  {rivals.length ? <ul class="plain-list seo-rivals">{rivals.map((item) => <li><div><b>{item.phrase}</b> {!item.seen && <small>{t('ta sama fraza główna')}</small>}<ul>{item.pages.map((page) => <li><a href={edit(page.entry)}>{page.entry.title}</a>{item.seen && <small> {t('kliknięcia: {clicks}, wyświetlenia: {shown}, pozycja: {place}', { clicks: number(page.clicks), shown: number(page.shown), place: number(page.place, 1) })}</small>}</li>)}</ul></div></li>)}</ul> : <p>{t('Żadne treści nie walczą o tę samą frazę.')}</p>}
+</section>
+<section class="panel"><h2>{t('Asystenci AI')}</h2>
+  <p class="muted">{t('Liczymy to, co da się zmierzyć: osoby, które kliknęły odnośnik w odpowiedzi asystenta, i strony czytane przez asystentów na czyjąś prośbę. Odpowiedzi, w których nikt nic nie kliknął, oraz podsumowań w Google nie widać osobno.')}</p>
+  {names.length > 0 && <div class="table-wrap plain-table"><table class="list"><thead><tr><th>{t('Osoby')}</th>{months.map((month) => <th class="num">{monthName(month)}</th>)}</tr></thead><tbody>{names.map(({ name }) => <tr><td>{name}</td>{months.map((month) => <td class="num">{number(helpers!.find((row) => row.name === name && row.month === month)?.people ?? 0)}</td>)}</tr>)}</tbody></table></div>}
+  {pages.length > 0 && <><h3>{t('Strony, na które prowadzą')}</h3><ul class="plain-list">{pages.map(([path, people]) => <li><a href={path}>{path}</a><b>{number(people)}</b></li>)}</ul></>}
+  {helpers === null ? <p>{t('Włącz wtyczkę Statystyki, żeby liczyć osoby.')}</p> : !names.length && <p>{t('Nikt jeszcze nie przyszedł od asystenta.')}</p>}
+  {reads.length > 0 && <><h3>{t('Odczyty na prośbę użytkowników, ostatnie 90 dni')}</h3><ul class="plain-list">{reads.map((row) => <li><span>{row.name}</span><b>{number(Number(row.requests))}</b></li>)}</ul></>}
+</section>

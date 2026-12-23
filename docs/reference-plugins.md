@@ -219,6 +219,9 @@ A filter gets a value and returns it, changed or not.
 | `ai.note` | `[ html: string, post: Post ]` |  |
 | `entry.card` | `[ value: string, post: Post ]` | HTML of an entry on lists; empty means the card of the theme. |
 | `report.rows` | `[ rows: import('./client-report.ts').ReportRow[], period: { from: string; to: string; } ]` | Lines of the monthly report for the owner of the site. |
+| `seo.search` | `[ rows: import('./seo/phrases.ts').SearchRow[] \| null, ask: import('./seo/phrases.ts').SearchAsk ]` | Questions asked in a search engine and the pages that answered them; null when nobody knows. |
+| `seo.visits` | `[ rows: { path: string; views: number; }[] \| null, span: { from: string; to: string; } ]` | Views of pages between two months, for a site without data of a search engine. |
+| `seo.assistants` | `[ rows: { month: string; name: string; people: number; pages: { path: string; people: number; }[]; }[] \| null, span: { from: string; to: string; } ]` | People brought by each assistant, month after month. |
 | `list.before` | `[ value: string, query: SiteQuery ]` | HTML between the heading of a list and its entries. |
 | `list.params` | `[ value: [ string, string ][], query: SiteQuery ]` | Parts of the address that links to other pages of a list keep. |
 | `title` | `[ value: string, post: Post ]` |  |

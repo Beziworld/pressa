@@ -8,10 +8,12 @@ export const deviceOf = (agent: string): Device => (/ipad|tablet|kindle|silk|and
 /** Pages opened ahead of a click were not read by anybody yet. */
 export const isAhead = (headers: Headers): boolean => /prefetch|preview|prerender/i.test(`${headers.get('sec-purpose') ?? ''} ${headers.get('purpose') ?? ''} ${headers.get('x-moz') ?? ''}`);
 
+/** Names of assistants among the places below. */
+export const ASSISTANTS = ['ChatGPT', 'Claude', 'Perplexity', 'Gemini', 'Copilot', 'Mistral', 'Grok', 'DeepSeek', 'Meta AI'];
 const PLACES: [RegExp, string][] = [
   [/(^|\.)google\.[a-z.]+$|^com\.google\.android\.googlequicksearchbox$/, 'Google'], [/(^|\.)bing\.com$/, 'Bing'], [/(^|\.)duckduckgo\.com$/, 'DuckDuckGo'], [/(^|\.)(search\.)?yahoo\.[a-z.]+$/, 'Yahoo'], [/(^|\.)ecosia\.org$/, 'Ecosia'], [/(^|\.)yandex\.[a-z.]+$/, 'Yandex'], [/(^|\.)search\.brave\.com$/, 'Brave'], [/(^|\.)startpage\.com$/, 'Startpage'], [/(^|\.)qwant\.com$/, 'Qwant'],
   [/(^|\.)(facebook\.com|fb\.me|fb\.com)$/, 'Facebook'], [/(^|\.)instagram\.com$/, 'Instagram'], [/(^|\.)(t\.co|twitter\.com|x\.com)$/, 'X'], [/(^|\.)(linkedin\.com|lnkd\.in)$|^com\.linkedin\.android$/, 'LinkedIn'], [/(^|\.)(youtube\.com|youtu\.be)$/, 'YouTube'], [/(^|\.)tiktok\.com$/, 'TikTok'], [/(^|\.)(pinterest\.[a-z.]+|pin\.it)$/, 'Pinterest'], [/(^|\.)reddit\.com$|^com\.reddit\.frontpage$/, 'Reddit'], [/(^|\.)wykop\.pl$/, 'Wykop'], [/(^|\.)(threads\.net|threads\.com)$/, 'Threads'], [/(^|\.)bsky\.app$/, 'Bluesky'],
-  [/(^|\.)(chatgpt\.com|chat\.openai\.com)$/, 'ChatGPT'], [/(^|\.)claude\.ai$/, 'Claude'], [/(^|\.)perplexity\.ai$/, 'Perplexity'], [/(^|\.)gemini\.google\.com$/, 'Gemini'], [/(^|\.)copilot\.microsoft\.com$/, 'Copilot'],
+  [/(^|\.)(chatgpt\.com|chat\.openai\.com)$/, 'ChatGPT'], [/(^|\.)claude\.ai$/, 'Claude'], [/(^|\.)perplexity\.ai$/, 'Perplexity'], [/(^|\.)gemini\.google\.com$/, 'Gemini'], [/(^|\.)copilot\.microsoft\.com$/, 'Copilot'], [/(^|\.)chat\.mistral\.ai$/, 'Mistral'], [/(^|\.)grok\.com$/, 'Grok'], [/(^|\.)chat\.deepseek\.com$/, 'DeepSeek'], [/(^|\.)meta\.ai$/, 'Meta AI'],
   [/(^|\.)(mail\.google\.com|outlook\.(live|office)\.com|poczta\.\w+\.pl|mail\.yahoo\.com)$|^com\.google\.android\.gm$/, 'E-mail'],
 ];
 /** Where somebody came from: a name people know, or the domain. Pages of the site itself are no source. */

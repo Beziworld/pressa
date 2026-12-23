@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { all, get } from '@/core/db';
+import { ASSISTANTS } from './visit';
 import { countDay, dayOf, flush, saltOf, whoIs, type Part, type Sum } from './store';
 
 export const nextDay = (day: string, count = 1): string => new Date(Date.parse(`${day}T12:00:00Z`) + count * 864e5).toISOString().slice(0, 10);
@@ -27,6 +28,18 @@ export async function report(from: string, to: string): Promise<Report> {
   const sorted = (part: Part): Sum[] => [...parts[part].values()].sort((a, b) => b.people - a.people || b.views - a.views || a.name.localeCompare(b.name));
   const list = Array.from({ length: Math.min(4000, daysIn(from, to)) }, (_, index) => nextDay(from, index)).filter((day) => day <= today || day === from).map((day) => ({ day, ...(days.get(day) ?? { views: 0, people: 0 }) }));
   return { days: list, views: list.reduce((sum, one) => sum + one.views, 0), people: list.reduce((sum, one) => sum + one.people, 0), single: parts.single.get('')?.people ?? 0, parts: Object.fromEntries(PARTS.map((part) => [part, sorted(part)])) as Record<Part, Sum[]> };
+}
+
+/** People brought by assistants. Pages are known only as long as details of visits are kept. */
+export async function assistants(from: string, to: string): Promise<{ month: string; name: string; people: number; pages: { path: string; people: number }[] }[]> {
+  await flush();
+  const marks = ASSISTANTS.map(() => '?').join(', ');
+  const sums = new Map<string, { month: string; name: string; people: number; pages: { path: string; people: number }[] }>();
+  const add = (month: string, name: string, people: number): void => { const key = `${month}|${name}`; const known = sums.get(key) ?? { month, name, people: 0, pages: [] }; known.people += people; sums.set(key, known); };
+  for (const row of await all(`SELECT SUBSTR(day, 1, 7) AS month, name, SUM(people) AS people FROM {st_sums} WHERE part = 'source' AND name IN (${marks}) AND day >= ? AND day <= ? GROUP BY SUBSTR(day, 1, 7), name`, ...ASSISTANTS, `${from}-01`, `${to}-31`)) add(row.month, row.name, Number(row.people));
+  if (to >= dayOf().slice(0, 7)) for (const { part, sum } of await countDay(dayOf())) if (part === 'source' && ASSISTANTS.includes(sum.name)) add(dayOf().slice(0, 7), sum.name, sum.people);
+  for (const row of await all(`SELECT SUBSTR(day, 1, 7) AS month, source, path, COUNT(DISTINCT who) AS people FROM {st_events} WHERE kind = 'view' AND source IN (${marks}) AND day >= ? AND day <= ? GROUP BY SUBSTR(day, 1, 7), source, path ORDER BY people DESC LIMIT 500`, ...ASSISTANTS, `${from}-01`, `${to}-31`)) sums.get(`${row.month}|${row.source}`)?.pages.push({ path: row.path, people: Number(row.people) });
+  return [...sums.values()];
 }
 
 /** Where people go from a page and where they come to it from, counted by visits of one day. */

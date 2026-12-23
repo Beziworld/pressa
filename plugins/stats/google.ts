@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { all, insert, json, run, transaction } from '@/core/db';
 import { secret } from '@/core/fields';
 import { decrypt, encrypt, option, setOption } from '@/core/options';
+import type { SearchAsk, SearchRow } from '@/core/seo/phrases';
 import { sign, signedEquals, siteUrl } from '@/core/render';
 import { askService } from '../shop/links';
 import { settingsOf } from './store';
@@ -67,6 +68,26 @@ export async function bringSearch(month: string): Promise<number> {
     }
   });
   return rows.length;
+}
+/** Months before the present one, brought once, so that places can be compared with the past. */
+export async function bringPast(count = 15): Promise<number> {
+  const had = new Set(option<string[]>('stats_search_months', []));
+  const now = new Date();
+  let total = 0;
+  for (let back = 1; back <= count; back++) {
+    const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1)).toISOString().slice(0, 7);
+    if (had.has(month)) continue;
+    total += await bringSearch(month);
+    had.add(month);
+    await setOption('stats_search_months', [...had].sort().slice(-40));
+  }
+  return total;
+}
+/** Sums of months for the SEO screens of the application. */
+export async function searchFor({ from, to, path, query, by, limit = 5000 }: SearchAsk): Promise<SearchRow[]> {
+  const parts = by.map((name) => `, ${name === 'path' ? 'path' : 'query'}`).join('');
+  const rows = await all(`SELECT month${parts}, SUM(clicks) AS clicks, SUM(shown) AS shown, SUM(place * shown) AS place FROM {st_search} WHERE month >= ? AND month <= ? ${path ? 'AND path = ?' : ''} ${query ? 'AND query = ?' : ''} GROUP BY month${parts} ORDER BY shown DESC LIMIT ?`, from, to, ...(path ? [path] : []), ...(query ? [query] : []), limit);
+  return rows.map((row) => ({ month: row.month, path: row.path ?? '', query: row.query ?? '', clicks: Number(row.clicks), shown: Number(row.shown), place: Number(row.shown) ? Number(row.place) / Number(row.shown) / 10 : 0 }));
 }
 export interface Asked { query: string; path: string; clicks: number; shown: number; place: number }
 export const askedFor = async (from: string, to: string, path?: string): Promise<Asked[]> => (await all<Asked>(`SELECT query, ${path ? '? AS path' : "'' AS path"}, SUM(clicks) AS clicks, SUM(shown) AS shown, SUM(place * shown) AS place FROM {st_search} WHERE month >= ? AND month <= ? ${path ? 'AND path = ?' : ''} GROUP BY query ORDER BY clicks DESC, shown DESC LIMIT 50`, ...(path ? [path] : []), from.slice(0, 7), to.slice(0, 7), ...(path ? [path] : []))).map((row) => ({ query: row.query, path: row.path, clicks: Number(row.clicks), shown: Number(row.shown), place: Number(row.shown) ? Math.round(Number(row.place) / Number(row.shown)) / 10 : 0 }));

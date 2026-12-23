@@ -177,7 +177,7 @@ async function settle(response: Response, admin: boolean, here: string, path: st
   if (!response.body || !/^(text\/(html|plain|markdown)|application\/([\w.+-]*xml))/.test(type) || path.startsWith('/uploads/')) return response;
   const body = await response.text();
   const own = here ? domainOf(here) : '';
-  return new Response(/^\/sitemap(-\d+)?\.xml$/.test(path) ? ownMap(body, here) : type.startsWith('text/html') ? outwardHtml(body, here) : path === '/robots.txt' && own ? body.replaceAll(siteUrl(), own) : wholeAddresses(body), response);
+  return new Response(/^\/sitemap(-(\d+|news))?\.xml$/.test(path) ? ownMap(body, here) : type.startsWith('text/html') ? outwardHtml(body, here) : path === '/robots.txt' && own ? body.replaceAll(siteUrl(), own) : wholeAddresses(body), response);
 }
 async function serve(context: APIContext, next: MiddlewareNext, url: URL, path: string, admin: boolean, inner: string, visitor: Guard | null): Promise<Response> {
   const { locals } = context;
