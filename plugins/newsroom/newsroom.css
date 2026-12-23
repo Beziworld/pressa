@@ -1,0 +1,54 @@
+.nr-bar { padding: 12px 20px; background: #12182a; color: #fff; font-family: var(--sans, inherit); text-align: center; }
+.nr-bar.is-loud { background: #a3231b; }
+.nr-bar p { margin: 0; }
+.nr-bar a { color: inherit; }
+.nr-bar strong { margin-inline-end: 8px; padding: 2px 8px; border-radius: 4px; background: #fff; color: #12182a; font-size: .85em; }
+.nr-kicker { display: block; margin: 0 0 6px; color: var(--accent, inherit); font: 650 .45em/1.3 var(--sans, inherit); letter-spacing: 0; }
+:is(h2, h3, h4) > a > .nr-kicker, :is(h2, h3, h4) > .nr-kicker { font-size: .7em; }
+.nr-front { display: grid; gap: 44px; }
+.nr-section h2:first-child { margin: 0 0 16px; }
+.nr-section ul { display: grid; gap: 28px; margin: 0; padding: 0; list-style: none; }
+.nr-section.is-grid ul { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
+.nr-section :is(h2, h3) { overflow-wrap: anywhere; }
+.nr-section li :is(h2, h3) { margin: 0 0 8px; }
+.nr-section li a { color: inherit; text-decoration: none; }
+.nr-section li a:hover { text-decoration: underline; }
+.nr-section li p { margin: 0 0 8px; }
+.nr-section small { color: var(--muted, inherit); }
+.nr-picture img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; border-radius: var(--radius, 6px); }
+.nr-section.is-lead li, .nr-section.is-list li { display: grid; gap: 16px 28px; align-items: start; }
+.nr-section.is-grid .nr-picture { display: block; margin-bottom: 12px; }
+@media (min-width: 760px) { .nr-section.is-lead li:has(.nr-picture) { grid-template-columns: 3fr 2fr; align-items: center; } }
+.nr-section.is-list li:has(.nr-picture) { grid-template-columns: minmax(96px, 180px) minmax(0, 1fr); }
+.nr-section.is-line ul { gap: 0; }
+.nr-section.is-line li > div { display: flex; gap: 14px; flex-direction: row-reverse; justify-content: flex-end; padding: 10px 0; border-bottom: 1px solid var(--line, #ccc); }
+.nr-section.is-line li :is(h2, h3) { margin: 0; font-size: 1.05em; }
+.nr-section.is-line small { flex: none; }
+.nr-notice { padding: 12px 18px; border-inline-start: 4px solid #c98a12; background: var(--band, #fbf4e4); font-family: var(--sans, inherit); font-size: 16px; }
+.nr-notice.is-loud { border-color: #a3231b; }
+.nr-corrections, .nr-series { margin: 32px 0 0; padding: 20px 24px; border: 1px solid var(--line, #ccc); border-radius: var(--radius, 6px); font-family: var(--sans, inherit); font-size: 16px; }
+.nr-corrections h2 { margin: 0 0 12px; font-size: 1.15em; }
+.nr-corrections ul { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.nr-corrections time { color: var(--muted, inherit); }
+.nr-series p { margin: 0; }
+.nr-series div { display: flex; justify-content: space-between; gap: 24px; margin-top: 12px; }
+.nr-series div a { display: grid; }
+.nr-series div a:last-child { text-align: end; }
+.nr-live { margin: 32px 0; font-family: var(--sans, inherit); }
+.nr-state { position: sticky; top: 8px; z-index: 2; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; min-height: 32px; }
+.nr-state strong::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-inline-end: 8px; border-radius: 50%; background: #c93a32; }
+.nr-short { padding: 18px 22px; border-radius: var(--radius, 6px); background: var(--band, #f3f5fa); }
+.nr-short h2 { margin: 0 0 8px; font-size: 1.1em; }
+.nr-short ul { margin: 0; padding-inline-start: 20px; }
+.nr-live ol { margin: 20px 0 0; padding: 0; list-style: none; }
+.nr-note { padding: 18px 0 18px 22px; border-inline-start: 2px solid var(--line, #ccc); scroll-margin-top: 70px; }
+.nr-note.is-strong { border-color: var(--accent, currentcolor); }
+.nr-note.is-new { animation: nr-new 2s; }
+@keyframes nr-new { from { background: var(--band, #fbf4e4); } }
+@media (prefers-reduced-motion: reduce) { .nr-note.is-new { animation: none; } }
+.nr-note h3 { margin: 4px 0 8px; }
+.nr-note p { margin: 0 0 10px; }
+.nr-when a { color: inherit; font-weight: 700; text-decoration: none; }
+.nr-when small { color: var(--muted, inherit); }
+.nr-archive ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 18px; padding: 8px 0 18px; list-style: none; }
+.nr-archive summary { padding: 8px 0; cursor: pointer; font-weight: 700; }
