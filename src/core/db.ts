@@ -1,6 +1,9 @@
+import { measured, ownerNow } from './profile.ts';
+import { noteQuery } from './reads.ts';
+import { noteSlow } from './slow.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Pool, PoolConnection } from 'mysql2/promise';
@@ -55,11 +58,12 @@ export async function configure(config: DbConfig): Promise<void> {
   const previous = store.__pressaConfig;
   store.__pressaConfig = config;
   try {
-    const driver = await connect(config, true);
-    await migrate(driver);
+    const driver = await prepared(config, true);
     await closeDb();
     store.__pressaConfig = config;
     store.__pressaDb = Promise.resolve(driver);
+    // Answers of the previous database say nothing about this one.
+    (globalThis as { __pressaMemo?: unknown }).__pressaMemo = undefined;
   } catch (error) {
     store.__pressaConfig = previous;
     throw error;
@@ -72,13 +76,25 @@ export async function configure(config: DbConfig): Promise<void> {
 const connect = (config: DbConfig, create = false): Promise<Driver> =>
   config.driver === 'sqlite' ? openSqlite(config) : config.driver === 'postgres' ? openPostgres(config, create) : openMysql(config, create);
 
+/** A connection with its tables ready. One that could not be prepared is closed, or a long break of the database would leave thousands of them behind. */
+async function prepared(config: DbConfig, create = false): Promise<Driver> {
+  const connection = await connect(config, create);
+  try { await migrate(connection); return connection; } catch (error) { await connection.close().catch(() => undefined); throw error; }
+}
+/** Steps this copy of the code knows; a connection made by an older copy may still lack some of them. */
+let checked = false;
 function driver(): Promise<Driver> {
+  // During development the code changes under a running server, and the connection stays.
+  if (!checked && store.__pressaDb) {
+    checked = true;
+    const open = store.__pressaDb;
+    return (store.__pressaDb = open.then(async (connection) => { await migrate(connection); return connection; }).catch((error) => { store.__pressaDb = undefined; throw error; }));
+  }
+  checked = true;
   return (store.__pressaDb ??= (async () => {
     const config = dbConfig();
     if (!config) throw new Error('The database is not configured yet.');
-    const connection = await connect(config);
-    await migrate(connection);
-    return connection;
+    return prepared(config);
   })().catch((error) => { store.__pressaDb = undefined; throw error; }));
 }
 export async function closeDb(): Promise<void> {
@@ -88,10 +104,20 @@ export async function closeDb(): Promise<void> {
   if (current) await (await current).close();
 }
 
+/**
+ * SQLite gives the files beside the database the rights the database had when they were made. When
+ * somebody repairs the rights of the database alone, these still refuse every change.
+ */
+function freeHelpers(file: string): void {
+  if (process.platform === 'win32' || !existsSync(file)) return;
+  try { accessSync(file, constants.W_OK); } catch { return; }
+  for (const helper of [`${file}-wal`, `${file}-shm`]) if (existsSync(helper)) try { accessSync(helper, constants.W_OK); } catch { try { chmodSync(helper, statSync(file).mode & 0o777); } catch { /* they belong to another account, and the error of the database says the rest */ } }
+}
 async function openSqlite(config: DbConfig): Promise<Driver> {
+  if (config.file !== ':memory:') freeHelpers(path.resolve(dataDir(), config.file || 'pressa.db'));
   const { DatabaseSync: Database } = await import('node:sqlite');
   const connection: DatabaseSync = new Database(config.file === ':memory:' ? ':memory:' : path.resolve(dataDir(), config.file || 'pressa.db'));
-  connection.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  try { connection.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;'); } catch (error) { connection.close(); throw error; }
   const inside = new AsyncLocalStorage<boolean>();
   // One connection serves the process, so queries from outside wait until a transaction ends.
   let tail: Promise<unknown> = Promise.resolve();
@@ -306,12 +332,23 @@ const CHANGES = {
 const named = (sql: string): string => sql.replace(/\{(\w+)\}/g, (_, table: string) => `${store.__pressaConfig?.prefix ?? ''}${table}`);
 
 export const dialect = async (): Promise<Dialect> => (await driver()).dialect;
-export const all = async <T = Row>(sql: string, ...params: Param[]): Promise<T[]> => { const connection = await driver(); return (await connection.query(named(sql), params)) as T[]; };
+/** Every statement goes through here: it is measured for the developer bar and for the list of slow ones. */
+async function timed<T>(sql: string, work: (connection: Driver) => Promise<T>): Promise<T> {
+  const connection = await driver();
+  const started = performance.now();
+  try { return await (measured('query', sql, ownerNow(), () => work(connection)) as Promise<T>); } finally { noteSlow(sql, performance.now() - started, ownerNow()); }
+}
+export const all = async <T = Row>(sql: string, ...params: Param[]): Promise<T[]> => { const rows = await timed(sql, (connection) => connection.query(named(sql), params)); noteQuery(sql, params, rows); return rows as T[]; };
 export const get = async <T = Row>(sql: string, ...params: Param[]): Promise<T | undefined> => (await all<T>(sql, ...params))[0];
-export const run = async (sql: string, ...params: Param[]): Promise<Result> => { const connection = await driver(); return connection.run(named(sql), params); };
+export const run = (sql: string, ...params: Param[]): Promise<Result> => timed(sql, (connection) => connection.run(named(sql), params));
 export const count = async (sql: string, ...params: Param[]): Promise<number> => Number(Object.values((await get(sql, ...params)) ?? { n: 0 })[0]);
+/** How many steps of its structure the database has been through. */
+export const schemaVersion = (): Promise<number> => count('SELECT COALESCE(MAX(version), 0) AS version FROM {schema_version}');
 /** Runs the work atomically; nested calls join the outer transaction. */
-export const transaction = async <T>(work: () => Promise<T>): Promise<T> => (await driver()).transaction(work);
+const within = new AsyncLocalStorage<boolean>();
+export const transaction = async <T>(work: () => Promise<T>): Promise<T> => (await driver()).transaction(() => within.run(true, work));
+/** Whether a transaction is open here. After a crossed change the database has already given it up, so only its beginning may try again. */
+export const isInTransaction = (): boolean => !!within.getStore();
 
 export const bind = (value: unknown): Param =>
   value === undefined ? null : typeof value === 'boolean' ? Number(value) : value !== null && typeof value === 'object' ? JSON.stringify(value) : (value as Param);
@@ -343,8 +380,17 @@ export const json = <T>(value: unknown, fallback: T): T => {
     return fallback;
   }
 };
+const CROSSED = ['ER_LOCK_DEADLOCK', 'ER_CHECKREAD', 'ER_LOCK_WAIT_TIMEOUT', '40P01', '40001', 'SQLITE_BUSY'];
+/** Two changes crossed in the database and one of them was turned away. Nothing is wrong with it, so another attempt may succeed. */
+export const isCrossed = (error: unknown): boolean => CROSSED.includes((error as { code?: string } | null)?.code ?? '');
 export const now = (): string => new Date().toISOString();
 /** Keeps a row for the current transaction, so that others wait before they read and change it. SQLite runs transactions one by one anyway. */
 export const lockRow = async (table: string, id: number): Promise<void> => { if ((await dialect()) !== 'sqlite') await get(`SELECT id FROM {${table}} WHERE id = ? FOR UPDATE`, id); };
+/**
+ * Lets one transaction at a time do something that concerns more than one row, such as looking for
+ * a free address and taking it. Has to be the first thing a transaction does, because later reads
+ * then see what the one before it has written.
+ */
+export const holdName = async (name: string): Promise<void> => { if ((await dialect()) !== 'sqlite') await upsert('options', ['name'], { name: `lock_${name}`, value: 'null' }); };
 /** Moves data the way updates of the database do, for rows that came from an older version later. */
 export const moveOldData = async (names: ('mailLog' | 'seo')[]): Promise<void> => { const connection = await driver(); for (const name of names) await CHANGES[name](connection); };

@@ -1,0 +1,78 @@
+---
+import { randomUUID } from 'node:crypto';
+import Layout from '@/admin/Layout.astro';
+import Empty from '@/admin/Empty.astro';
+import { jobList } from '@/admin/jobs';
+import { denied, handle } from '@/admin/page';
+import { guessMap, targetsOf, textOf, type Row } from '@/core/bring-rows';
+import { language, t } from '@/core/i18n';
+import { encrypt } from '@/core/options';
+import { formatDate, STATUS } from '@/core/posts';
+import { listJobs } from '@/core/queue';
+import { findSource, pathsOf, pick, readNow, removeSource, sampleOf, saveSource, sources, type Source } from '@/core/sources';
+import { contentType, contentTypes } from '@/core/types';
+import { can } from '@/core/users';
+
+if (!can(Astro.locals.user, 'manage_options')) return denied();
+const { searchParams } = Astro.url;
+const EVERY = { hour: t('Co godzinę'), day: t('Raz dziennie'), week: t('Raz w tygodniu'), hand: t('Tylko ręcznie') };
+const read = (input: Record<string, any>, before?: Source): Source => {
+  const url = String(input.url ?? '').trim();
+  if (!/^https?:\/\/[^\s]+$/.test(url)) throw new Error('Podaj adres zaczynający się od https.');
+  const type = contentType(String(input.type ?? ''))?.name;
+  if (!type || !contentTypes().some((item) => item.name === type)) throw new Error('Wybierz typ treści.');
+  const name = String(input.name ?? '').trim();
+  if (!name) throw new Error('Podaj nazwę.');
+  const secret = String(input.secret ?? '');
+  const text = (key: string, most = 200): string => String(input[key] ?? '').trim().slice(0, most);
+  return { id: before?.id ?? randomUUID().slice(0, 8), name: name.slice(0, 80), url, header: text('header', 60), secret: secret ? encrypt(secret) : before?.secret ?? '', list: text('list'), every: (text('every') in EVERY ? text('every') : 'day') as Source['every'], key: text('key'), gone: text('gone') === 'draft' ? 'draft' : 'keep', last: before?.last, plan: { type, map: Object.fromEntries(Object.entries((input.map ?? {}) as Record<string, string>).filter(([, from]) => from)), status: ['publish', 'draft', 'pending'].includes(text('status')) ? text('status') as 'draft' : 'draft' } };
+};
+const { response, notice } = await handle(Astro, {
+  save: async (input) => {
+    const before = findSource(String(input.id ?? ''));
+    const next = read(input, before);
+    if (input.step === 'map') { if (!next.plan.map.title) throw new Error('Wskaż, skąd wziąć tytuł.'); if (!next.key) throw new Error('Wskaż identyfikator pozycji.'); }
+    await saveSource(next);
+    return { to: `/admin/sources?id=${next.id}`, text: input.step === 'map' ? t('Zapisano.') : t('Źródło zapisane. Teraz wskaż, co jest czym.') };
+  },
+  now: async (input) => { const source = findSource(String(input.id)); if (!source?.key || !source.plan.map.title) throw new Error('Najpierw wskaż, co jest czym.'); await readNow(source); return { text: t('Pobieranie ruszyło.') }; },
+  remove: async (input) => { await removeSource(String(input.id)); return { to: '/admin/sources', text: t('Źródło usunięte. Treści, które przyniosło, zostają.') }; },
+});
+if (response) return response;
+const chosen = findSource(searchParams.get('id') ?? '');
+const adding = searchParams.has('new');
+let rows: Row[] = [];
+let trouble = '';
+if (chosen) try { rows = await sampleOf(chosen); } catch (error) { trouble = (error as Error).message; }
+const paths = pathsOf(rows);
+const targets = chosen ? (await targetsOf(chosen.plan.type)).filter((target) => target.key !== 'id') : [];
+const map = chosen && Object.keys(chosen.plan.map).length ? chosen.plan.map : guessMap(paths, targets);
+const example = (place: string): string => (place && rows[0] ? textOf(pick(rows[0], place)).slice(0, 100) : '');
+const own = [...new Set([...paths, ...Object.values(map)])];
+const jobs = (await listJobs('site', 60)).filter((job) => job.kind === 'source').slice(0, 5);
+const list = sources();
+---
+<Layout title={chosen?.name ?? (adding ? t('Nowe źródło') : t('Źródła danych'))} notice={notice} back={chosen || adding ? { label: t('Źródła danych'), url: '/admin/sources' } : undefined} intro={chosen || adding ? undefined : t('Lista z innego programu, na przykład oferty albo pracownicy, staje się treścią witryny i sama się odświeża.')}>
+  {!chosen && !adding && <a slot="actions" class="button primary" href="?new">{t('Dodaj źródło')}</a>}
+  {chosen && <form slot="actions" method="post"><input type="hidden" name="id" value={chosen.id} /><button name="_action" value="now">{t('Pobierz teraz')}</button></form>}
+  {(chosen || adding) && <form method="post" class="panel fields">
+    <h2>{t('Skąd')}</h2>
+    <input type="hidden" name="id" value={chosen?.id} />
+    <div><label class="label" for="name">{t('Nazwa')}</label><input id="name" name="name" value={chosen?.name} required maxlength="80" /></div>
+    <div><label class="label" for="url">{t('Adres listy')}</label><input id="url" name="url" type="url" value={chosen?.url} required placeholder="https://api.example.com/offers?page={page}" /><small>{t('JSON albo CSV. Gdy lista ma kolejne strony, wpisz {page} w miejscu numeru.', { page: '{page}' })}</small></div>
+    <div class="two"><div><label class="label" for="header">{t('Nagłówek z kluczem')}</label><input id="header" name="header" value={chosen?.header} placeholder="Authorization" autocomplete="off" /></div><div><label class="label" for="secret">{t('Klucz')}</label><input id="secret" name="secret" type="password" autocomplete="new-password" placeholder={chosen?.secret ? t('Zapisany. Puste: bez zmian.') : 'Bearer …'} /></div></div>
+    <div><label class="label" for="list">{t('Gdzie zaczyna się lista')}</label><input id="list" name="list" value={chosen?.list} placeholder="data.items" /><small>{t('Puste: znajdziemy sami.')}</small></div>
+    <div class="two"><div><label class="label" for="type">{t('Typ treści')}</label><select id="type" name="type">{contentTypes().map((type) => <option value={type.name} selected={chosen?.plan.type === type.name}>{type.label}</option>)}</select></div><div><label class="label" for="every">{t('Jak często')}</label><select id="every" name="every">{Object.entries(EVERY).map(([value, label]) => <option value={value} selected={(chosen?.every ?? 'day') === value}>{label}</option>)}</select></div></div>
+    {chosen && <>
+      <input type="hidden" name="step" value="map" />
+      <h2>{t('Co jest czym')}</h2>
+      {trouble ? <p class="notice error">{trouble}</p> : <p class="muted">{t('Pozycji na pierwszej stronie: {count}{more}. Obok widzisz wartość z pierwszej.', { count: rows.length, more: rows.length === 20 ? '+' : '' })}</p>}
+      <div><label class="label" for="key">{t('Identyfikator pozycji')}</label><select id="key" name="key" required><option value="">{t('Wybierz')}</option>{own.concat(chosen.key && !own.includes(chosen.key) ? [chosen.key] : []).map((place) => <option value={place} selected={place === (chosen.key || (own.includes('id') ? 'id' : ''))}>{place}</option>)}</select><small>{t('Wartość, która nigdy się nie zmienia, na przykład numer.')}</small></div>
+      <div class="table-wrap"><table class="list"><thead><tr><th>{t('Miejsce w Pressie')}</th><th>{t('Pole w danych')}</th><th>{t('Przykład')}</th></tr></thead><tbody>{targets.map((target) => <tr><td><label for={`map-${target.key}`}>{target.label}</label></td><td><select id={`map-${target.key}`} name={`map[${target.key}]`}><option value="">{t('(pomiń)')}</option>{own.map((place) => <option value={place} selected={map[target.key] === place}>{place}</option>)}</select></td><td>{example(map[target.key] ?? '')}</td></tr>)}</tbody></table></div>
+      <div class="two"><div><label class="label" for="status">{t('Status nowych treści')}</label><select id="status" name="status">{(['publish', 'draft', 'pending'] as const).map((status) => <option value={status} selected={chosen.plan.status === status}>{STATUS[status]}</option>)}</select></div><div><label class="label" for="gone">{t('Gdy pozycja zniknie z listy')}</label><select id="gone" name="gone"><option value="keep" selected={chosen.gone === 'keep'}>{t('Zostaw treść')}</option><option value="draft" selected={chosen.gone === 'draft'}>{t('Zmień w szkic')}</option></select></div></div>
+    </>}
+    <div class="form-foot"><button class="primary" name="_action" value="save">{chosen ? t('Zapisz') : t('Dalej')}</button>{chosen && <button class="danger plain" name="_action" value="remove" formnovalidate data-confirm-text={t('Usunąć źródło {name}?', { name: chosen.name })}>{t('Usuń źródło')}</button>}</div>
+  </form>}
+  {!chosen && !adding && (list.length ? <div class="cards">{list.map((source) => <article class="card"><div><h2><a href={`?id=${source.id}`}>{source.name}</a></h2><small>{contentType(source.plan.type)?.label}, {EVERY[source.every].toLocaleLowerCase(language())}</small><p>{new URL(source.url).host}</p>{source.last && <p><span class:list={['status', source.last.ok ? 'ok' : 'bad']}>{formatDate(source.last.at, { dateStyle: 'medium', timeStyle: 'short' })}</span><br /><small>{source.last.text}</small></p>}</div></article>)}</div> : <Empty icon="database" text={t('Nie ma jeszcze żadnego źródła.')}><a class="button" href="?new">{t('Dodaj źródło')}</a></Empty>)}
+  {jobs.length > 0 && !adding && <section><div class="section-title"><h2>{t('Ostatnie pobrania')}</h2></div><Fragment set:html={jobList(jobs)} /></section>}
+</Layout>

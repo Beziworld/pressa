@@ -1,0 +1,16 @@
+---
+import { Comments, Content, formatDate, Image, titleHtml, type TemplateProps } from '@/theme';
+import Layout from '../parts/Layout.astro';
+type Props = TemplateProps;
+const { query, context, options, notice } = Astro.props;
+const post = query.post!;
+---
+<Layout context={context} options={options}>
+  <article>
+    <h1 set:html={await titleHtml(post)} />
+    {post.type === 'post' && <time datetime={post.published_at}>{formatDate(post.published_at ?? post.updated_at)}</time>}
+    {post.featured_id && <Image id={post.featured_id} sizes="(min-width: 760px) 44rem, 100vw" eager alt="" />}
+    <Content post={post} notice={notice} />
+  </article>
+  <Comments post={post} notice={notice} />
+</Layout>

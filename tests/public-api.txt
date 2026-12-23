@@ -1,0 +1,1201 @@
+# Types of plugins and themes
+
+export interface Plugin {
+    slug: string;
+    name: string;
+    version: string;
+    author: string;
+    description: string;
+    needs?: Needs;
+    liveOnly?: boolean;
+    provides?: string[];
+    settings?: {
+        title: string;
+        help?: string;
+        fields: Field[];
+    }[];
+    tables?: Record<string, TableDefinition>;
+    options?: string[];
+    register: (api: PluginApi) => void;
+}
+
+export interface PluginApi {
+    slug: string;
+    settings: () => Record<string, any>;
+    saveSettings: (values: Record<string, any>) => Promise<void>;
+    addAction: <K extends keyof Actions & string>(name: K, run: (...args: Actions[K]) => unknown, priority?: number) => void;
+    addFilter: <K extends keyof Filters & string>(name: K, run: (...args: Filters[K]) => Filters[K][0] | Promise<Filters[K][0]>, priority?: number) => void;
+    addShortcode: (name: string, run: Shortcode) => void;
+    addWidget: (widget: Omit<Widget, 'owner'>) => void;
+    addBlock: (block: Omit<Block, 'owner'>) => void;
+    addScreen: (screen: Screen) => void;
+    addTile: (tile: Tile) => void;
+    addLivePart: (name: string, run: import('./live-parts.ts').LivePart) => void;
+    addTool: (tool: Tool) => void;
+    removeAction: <K extends keyof Actions & string>(name: K, run?: (...args: Actions[K]) => unknown) => void;
+    removeFilter: <K extends keyof Filters & string>(name: K, run?: (...args: Filters[K]) => unknown) => void;
+    doAction: typeof doAction;
+    applyFilters: typeof applyFilters;
+    addRoute: (path: string, run: (context: RequestContext) => Response | Promise<Response>, options?: {
+        foreign?: boolean;
+    }) => void;
+    addType: (type: ContentType) => void;
+    addTaxonomy: (item: Taxonomy) => void;
+    addPostFields: (title: string, fields: Field[], where?: {
+        types?: string[];
+        template?: string;
+    }) => void;
+    addPostAction: (action: PostAction) => void;
+    addStrings: (source: () => string[]) => void;
+    addCapability: (item: CapabilityInfo) => void;
+    notice: (notice: PluginNotice | null) => void;
+    schedule: (name: string, label: string, run: () => unknown) => Task;
+    handleJob: (kind: string, run: JobRun) => void;
+    addJob: (kind: string, label: string, data?: unknown, user?: number | null) => Promise<number>;
+    addChannel: (name: string, send: import('./outbox.ts').Send) => void;
+    send: (channel: string, label: string, data: unknown) => Promise<number>;
+    onEvent: (run: import('./happenings.ts').Listener) => void;
+    dataDir: (...parts: string[]) => string;
+    users: () => Promise<User[]>;
+    table: (name: string) => TableApi;
+    records: {
+        add: (kind: string, data: unknown, ref?: string) => Promise<number>;
+        list: <T = any>(kind: string, options?: {
+            ref?: string;
+            since?: string;
+            page?: number;
+            perPage?: number;
+        }) => Promise<PluginRecord<T>[]>;
+        count: (kind: string, options?: {
+            ref?: string;
+            since?: string;
+        }) => Promise<number>;
+        remove: (id: number) => Promise<void>;
+        prune: (kind: string, before: string) => Promise<void>;
+    };
+}
+
+export interface PluginRecord<T = any> {
+    id: number;
+    kind: string;
+    ref: string;
+    data: T;
+    created_at: string;
+}
+
+export interface Screen {
+    slug: string;
+    label: string;
+    icon?: string;
+    capability?: Capability;
+    group?: ScreenGroup;
+    render: (context: ScreenContext) => string | Promise<string>;
+    actions?: Record<string, (form: FormData, context: ScreenContext) => string | void | Promise<string | void>>;
+    guarded?: string[];
+}
+
+export interface ScreenContext {
+    url: URL;
+    user: User;
+    params: URLSearchParams;
+}
+
+export type ScreenGroup = 'content' | 'shop' | 'look' | 'reach' | 'people' | 'extend' | 'system';
+
+export interface RequestContext {
+    request: Request;
+    url: URL;
+    user: User | null;
+    address: string;
+    sure: boolean;
+}
+
+export interface PostAction {
+    name: string;
+    label: string;
+    run: (post: Post, user: User) => Promise<string>;
+}
+
+export interface Actions {
+    'site.ready': [
+    ];
+    'post.saved': [
+        post: Post,
+        previous: Post | null,
+        address?: string,
+        changed?: string[]
+    ];
+    'post.published': [
+        post: Post
+    ];
+    'post.trashed': [
+        post: Post
+    ];
+    'post.deleted': [
+        post: Post
+    ];
+    'term.saved': [
+        term: Term,
+        previous: Term | null
+    ];
+    'term.deleted': [
+        term: Term
+    ];
+    'comment.created': [
+        comment: Comment
+    ];
+    'comment.status': [
+        comment: Comment,
+        previous: Comment['status']
+    ];
+    'comment.deleted': [
+        comment: Comment
+    ];
+    'media.added': [
+        media: Media
+    ];
+    'media.replaced': [
+        media: Media
+    ];
+    'media.deleted': [
+        media: Media
+    ];
+    'menu.saved': [
+        id: number
+    ];
+    'user.created': [
+        user: User
+    ];
+    'user.updated': [
+        user: User,
+        previous: User
+    ];
+    'user.deleted': [
+        user: User
+    ];
+    'page.served': [
+        visit: {
+            request: Request;
+            url: URL;
+            user: User | null;
+            address: string;
+            status: number;
+            type: string;
+        }
+    ];
+    'option.saved': [
+        name: string,
+        value: unknown,
+        before?: unknown
+    ];
+    'plugin.activated': [
+        slug: string
+    ];
+    'plugin.deactivated': [
+        slug: string
+    ];
+    'user.login': [
+        user: User,
+        address: string
+    ];
+    'user.login_failed': [
+        login: string,
+        address: string
+    ];
+    'theme.switched': [
+        slug: string
+    ];
+    'update.installed': [
+        version: string,
+        previous: string
+    ];
+    'personal.erase': [
+        email: string,
+        removed: (count: number) => void
+    ];
+    [custom: `${string}:${string}`]: any[];
+}
+
+export interface Filters {
+    'post.data': [
+        value: PostInput,
+        previous: Post | null
+    ];
+    'query.args': [
+        value: QueryArgs
+    ];
+    permalink: [
+        value: string,
+        post: Post
+    ];
+    'menu.items': [
+        value: MenuNode[],
+        location: string
+    ];
+    'block.html': [
+        value: string,
+        name: string,
+        post: Post | null
+    ];
+    upload: [
+        value: {
+            name: string;
+            bytes: Buffer;
+        }
+    ];
+    'admin.menu': [
+        value: NavGroup[],
+        user: User
+    ];
+    'admin.head': [
+        value: string,
+        user: User
+    ];
+    'admin.footer': [
+        value: string,
+        user: User
+    ];
+    content: [
+        value: string,
+        post: Post | null
+    ];
+    'ai.note': [
+        html: string,
+        post: Post
+    ];
+    'entry.card': [
+        value: string,
+        post: Post
+    ];
+    'report.rows': [
+        rows: import('./client-report.ts').ReportRow[],
+        period: {
+            from: string;
+            to: string;
+        }
+    ];
+    'seo.search': [
+        rows: import('./seo/phrases.ts').SearchRow[] | null,
+        ask: import('./seo/phrases.ts').SearchAsk
+    ];
+    'seo.visits': [
+        rows: {
+            path: string;
+            views: number;
+        }[] | null,
+        span: {
+            from: string;
+            to: string;
+        }
+    ];
+    'seo.assistants': [
+        rows: {
+            month: string;
+            name: string;
+            people: number;
+            pages: {
+                path: string;
+                people: number;
+            }[];
+        }[] | null,
+        span: {
+            from: string;
+            to: string;
+        }
+    ];
+    'list.before': [
+        value: string,
+        query: SiteQuery
+    ];
+    'list.params': [
+        value: [
+            string,
+            string
+        ][],
+        query: SiteQuery
+    ];
+    title: [
+        value: string,
+        post: Post
+    ];
+    excerpt: [
+        value: string,
+        post: Post
+    ];
+    head: [
+        value: string,
+        context: PageContext
+    ];
+    'body.start': [
+        value: string,
+        context: PageContext
+    ];
+    footer: [
+        value: string,
+        context: PageContext
+    ];
+    'document.title': [
+        value: string,
+        context: PageContext
+    ];
+    request: [
+        value: Response | null,
+        url: URL
+    ];
+    template: [
+        value: string[],
+        context: PageContext
+    ];
+    mail: [
+        value: Message
+    ];
+    'mail.look': [
+        value: MailLook
+    ];
+    'mail.transport': [
+        value: Transport | null
+    ];
+    'login.allowed': [
+        value: string | null,
+        login: string,
+        address: string
+    ];
+    'comment.status': [
+        value: Comment['status'],
+        comment: {
+            author: string;
+            email: string;
+            content: string;
+        }
+    ];
+    robots: [
+        value: string
+    ];
+    'cache.page': [
+        value: boolean,
+        url: URL
+    ];
+    'seo.graph': [
+        value: Record<string, unknown>[],
+        post: Post | undefined,
+        image: string
+    ];
+    'mail.answers': [
+        value: string
+    ];
+    'access.rules': [
+        value: {
+            value: string;
+            label: string;
+        }[]
+    ];
+    'access.open': [
+        value: boolean,
+        post: Post,
+        user: User | null
+    ];
+    'access.wall': [
+        value: string,
+        post: Post,
+        user: User | null
+    ];
+    'personal.export': [
+        value: Record<string, unknown>,
+        email: string
+    ];
+    sitemap: [
+        value: {
+            path: string;
+            modified?: string;
+            images?: string[];
+        }[]
+    ];
+    [custom: `${string}:${string}`]: [
+        value: any,
+        ...rest: any[]
+    ];
+}
+
+export interface PageContext {
+    url: URL;
+    query: SiteQuery;
+}
+
+export interface Needs {
+    network?: string[];
+    mail?: boolean;
+    files?: boolean;
+    schedule?: boolean;
+    accounts?: boolean;
+}
+
+export interface PluginNotice {
+    type: 'error' | 'warning' | 'success' | 'info';
+    text: string;
+    link?: {
+        screen: string;
+        label: string;
+    };
+}
+
+export interface Field {
+    name: string;
+    label: string;
+    type: FieldType;
+    help?: string;
+    default?: any;
+    required?: boolean;
+    placeholder?: string;
+    options?: Record<string, string>;
+    min?: number;
+    max?: number;
+    step?: number;
+    postType?: string;
+    taxonomy?: string;
+    fields?: Field[];
+    layouts?: Layout[];
+    button?: string;
+    pick?: string;
+    inner?: boolean;
+    roles?: string[];
+    video?: string;
+    against?: string[];
+    optional?: boolean;
+    devices?: boolean;
+    device?: 'tablet' | 'phone';
+    from?: 'filters' | 'shown' | 'sorts';
+    formula?: string;
+    unit?: string;
+    mirror?: string;
+    unique?: boolean;
+    pattern?: string;
+    rule?: string;
+    wrong?: string;
+    when?: {
+        field: string;
+        is: string[];
+    };
+}
+
+export interface Layout {
+    name: string;
+    label: string;
+    fields: Field[];
+}
+
+export interface LocationRule {
+    param: 'type' | 'template' | 'page' | 'options';
+    operator: '==' | '!=';
+    value: string;
+}
+
+export interface FieldGroup {
+    id: number;
+    name: string;
+    title: string;
+    active: number;
+    position: number;
+    location: LocationRule[][];
+    fields: Field[];
+}
+
+export interface Block {
+    name: string;
+    label: string;
+    icon?: string;
+    category?: 'text' | 'media' | 'layout' | 'dynamic' | 'site';
+    description?: string;
+    keywords?: string;
+    fields: Field[];
+    render: (attributes: Record<string, any>, post: Post | null) => string | Promise<string>;
+    owner?: string;
+}
+
+export interface Widget {
+    type: string;
+    label: string;
+    fields: Field[];
+    render: (settings: Record<string, any>, path: string) => string | Promise<string>;
+    owner?: string;
+}
+
+export type Shortcode = (attributes: Record<string, string>, content: string, post: Post | null) => string | Promise<string>;
+
+export type Feature = 'editor' | 'excerpt' | 'thumbnail' | 'comments' | 'revisions' | 'template';
+
+export interface ContentType {
+    name: string;
+    label: string;
+    singular: string;
+    slug: string;
+    hierarchical?: boolean;
+    archive?: boolean;
+    supports: Feature[];
+    taxonomies: string[];
+    builtin?: boolean;
+    group?: 'content' | 'shop';
+}
+
+export interface Taxonomy {
+    name: string;
+    label: string;
+    singular: string;
+    slug: string;
+    hierarchical: boolean;
+    builtin?: boolean;
+    types?: string[] | 'texts';
+}
+
+export interface Theme {
+    slug: string;
+    name: string;
+    version: string;
+    author: string;
+    description: string;
+    parent?: string;
+    menus?: Record<string, string>;
+    areas?: Record<string, string>;
+    pageTemplates?: Record<string, string>;
+    options?: {
+        title: string;
+        fields: Field[];
+    }[];
+    palette?: {
+        light?: Partial<Palette>;
+        dark?: Partial<Palette>;
+    };
+    look?: Record<string, any>;
+    editor?: (options: Record<string, any>) => Record<string, string>;
+    setup?: (api: PluginApi) => void;
+}
+
+export interface Tool {
+    name: string;
+    title: string;
+    description: string;
+    input?: {
+        properties: Record<string, unknown>;
+        required?: string[];
+    };
+    writes?: boolean;
+    destructive?: boolean;
+    allowed?: (user: User) => boolean;
+    run: (args: Record<string, any>, access: Access) => unknown | Promise<unknown>;
+}
+
+export interface CapabilityInfo {
+    name: Capability;
+    label: string;
+    help?: string;
+    powerful?: boolean;
+}
+
+export type QueryKind = 'front' | 'home' | 'single' | 'page' | 'archive' | 'term' | 'author' | 'date' | 'search' | '404';
+
+export interface SiteQuery {
+    kind: QueryKind;
+    title: string;
+    path: string;
+    root: boolean;
+    result: QueryResult;
+    page: number;
+    post?: Post;
+    term?: Term;
+    taxonomy?: Taxonomy;
+    type?: ContentType;
+    author?: User;
+    search?: string;
+    filters?: SearchFilters;
+    facets?: Facet[];
+    period?: string;
+    redirect?: string;
+}
+
+# Plugins installed in the panel
+
+export interface BoxPost {
+    id: number;
+    type: string;
+    status: string;
+    title: string;
+    slug: string;
+    content: string;
+    excerpt: string;
+    author_id: number | null;
+    parent_id: number | null;
+    featured_id: number | null;
+    language: string;
+    published_at: string | null;
+    updated_at: string;
+}
+
+export interface BoxUser {
+    id: number;
+    name: string;
+    role: string;
+}
+
+export interface BoxTable {
+    insert(values: Record<string, unknown>): Promise<number>;
+    find(where?: Record<string, unknown>, options?: FindOptions): Promise<BoxRow[]>;
+    count(where?: Record<string, unknown>): Promise<number>;
+    update(where: Record<string, unknown>, values: Record<string, unknown>): Promise<number>;
+    remove(where: Record<string, unknown>): Promise<number>;
+}
+
+export interface BoxScreen {
+    slug: string;
+    label: string;
+    icon?: string;
+    capability?: string;
+    group?: 'content' | 'shop' | 'look' | 'reach' | 'people' | 'extend' | 'system';
+    render: (context: {
+        url: URL;
+        params: URLSearchParams;
+        user: BoxUser;
+    }) => Html;
+    actions?: Record<string, (form: FormData, context: {
+        url: URL;
+        params: URLSearchParams;
+        user: BoxUser;
+    }) => string | void | Promise<string | void>>;
+}
+
+export interface BoxApi {
+    site: {
+        url: string;
+        language: string;
+        name: string;
+    };
+    settings: () => Record<string, any>;
+    saveSettings: (values: Record<string, unknown>) => Promise<void>;
+    changed: () => Promise<void>;
+    addAction: (name: string, run: (...args: any[]) => unknown) => void;
+    addFilter: (name: string, run: (value: any, ...rest: any[]) => any, priority?: number) => void;
+    addShortcode: (name: string, run: (attributes: Record<string, string>, content: string, post: BoxPost | null) => Html) => void;
+    addBlock: (block: {
+        name: string;
+        label: string;
+        icon?: string;
+        category?: string;
+        description?: string;
+        keywords?: string;
+        fields?: Field[];
+        render: (attributes: Record<string, any>, post: BoxPost | null) => Html;
+    }) => void;
+    addScreen: (screen: BoxScreen) => void;
+    addRoute: (path: string, run: (context: {
+        request: Request;
+        url: URL;
+        user: BoxUser | null;
+        address: string;
+    }) => Response | Promise<Response>, options?: {
+        foreign?: boolean;
+    }) => void;
+    schedule: (name: string, label: string, cron: string, run: () => unknown) => void;
+    handleJob: (kind: string, run: (job: {
+        id: number;
+        data: any;
+        state: Record<string, any>;
+        until: number;
+        report: (done: number, total: number) => Promise<void>;
+    }) => unknown) => void;
+    addJob: (kind: string, label: string, data?: unknown) => Promise<number>;
+    addPostFields: (title: string, fields: Field[], where?: {
+        types?: string[];
+        template?: string;
+    }) => void;
+    addType: (type: Record<string, unknown>) => void;
+    addTaxonomy: (item: Record<string, unknown>) => void;
+    addCapability: (item: {
+        name: string;
+        label: string;
+        help?: string;
+    }) => void;
+    addPostAction: (action: {
+        name: string;
+        label: string;
+        run: (post: BoxPost, user: BoxUser) => string | Promise<string>;
+    }) => void;
+    posts: {
+        list: (query?: {
+            type?: string | string[];
+            search?: string;
+            term?: number;
+            page?: number;
+            perPage?: number;
+            order?: string;
+            status?: string;
+        }) => Promise<{
+            items: BoxPost[];
+            total: number;
+            pages: number;
+        }>;
+        get: (id: number) => Promise<BoxPost | null>;
+        save: (data: Record<string, unknown>, id?: number) => Promise<BoxPost>;
+    };
+    records: {
+        add: (kind: string, data: unknown, ref?: string) => Promise<number>;
+        list: (kind: string, options?: {
+            ref?: string;
+            since?: string;
+            page?: number;
+            perPage?: number;
+        }) => Promise<{
+            id: number;
+            ref: string;
+            data: any;
+            created_at: string;
+        }[]>;
+        count: (kind: string, options?: {
+            ref?: string;
+            since?: string;
+        }) => Promise<number>;
+        remove: (id: number) => Promise<void>;
+        prune: (kind: string, before: string) => Promise<void>;
+    };
+    table: (name: string) => BoxTable;
+    files: {
+        read: (name: string) => Promise<Uint8Array | null>;
+        write: (name: string, data: string | Uint8Array) => Promise<void>;
+        list: () => Promise<string[]>;
+        remove: (name: string) => Promise<void>;
+    };
+    users: () => Promise<(BoxUser & {
+        email: string;
+    })[]>;
+    sendMail: (message: {
+        to: string;
+        subject: string;
+        html: string;
+        text?: string;
+        replyTo?: string;
+    }) => Promise<void>;
+    t: (text: string, values?: Record<string, unknown>) => string;
+    escape: (text: unknown) => string;
+}
+
+export interface BoxPlugin {
+    slug: string;
+    name: string;
+    version: string;
+    author: string;
+    description: string;
+    homepage?: string;
+    license?: string;
+    pressa: string;
+    needs?: PackageNeeds;
+    provides?: string[];
+    settings?: {
+        title: string;
+        help?: string;
+        fields: Field[];
+    }[];
+    tables?: Record<string, TableDefinition>;
+    register: (api: BoxApi) => void | Promise<void>;
+    migrate?: (from: string, api: BoxApi) => void | Promise<void>;
+}
+
+export interface PackageNeeds {
+    network?: string[];
+    mail?: boolean;
+    files?: boolean;
+    schedule?: boolean;
+    accounts?: boolean;
+    content?: boolean;
+    scripts?: boolean;
+}
+
+export interface TableDefinition {
+    columns: Record<string, ColumnKind>;
+    index?: string[];
+}
+
+# REST
+
+{"method":"GET","path":"/","name":"site","key":"none","answer":"Site"}
+
+{"method":"GET","path":"/content/{type}","name":"list","key":"none","query":{"page":{"kind":"integer"},"per_page":{"kind":"integer"},"search":{"kind":"string"},"term":{"kind":"integer"},"author":{"kind":"integer"},"sort":{"kind":"string"},"order":{"kind":"string"},"language":{"kind":"string"},"status":{"kind":"string"}},"answer":"EntryList"}
+
+{"method":"GET","path":"/content/{type}/{key}","name":"entry","key":"none","answer":"Entry"}
+
+{"method":"POST","path":"/content/{type}","name":"create","key":"write","body":"EntryInput","answer":"Entry","status":201}
+
+{"method":"PATCH","path":"/content/{type}/{key}","name":"update","key":"write","body":"EntryInput","answer":"Entry"}
+
+{"method":"DELETE","path":"/content/{type}/{key}","name":"remove","key":"write","answer":"","status":204}
+
+{"method":"GET","path":"/terms/{taxonomy}","name":"terms","key":"none","answer":"TermList"}
+
+{"method":"GET","path":"/authors","name":"authors","key":"none","answer":"AuthorList"}
+
+{"method":"GET","path":"/media","name":"media","key":"read","query":{"page":{"kind":"integer"},"per_page":{"kind":"integer"},"search":{"kind":"string"},"folder":{"kind":"integer"}},"answer":"MediaList"}
+
+{"method":"POST","path":"/media","name":"upload","key":"write","form":{"file":{"kind":"file"},"title":{"kind":"string","rare":true},"alt":{"kind":"string","rare":true},"folder":{"kind":"integer","rare":true}},"answer":"Media","status":201}
+
+{"method":"GET","path":"/folders","name":"folders","key":"read","answer":"FolderList"}
+
+{"method":"GET","path":"/events","name":"events","key":"none","query":{"after":{"kind":"integer"},"names":{"kind":"string"}},"answer":"EventList"}
+
+{"method":"GET","path":"/hooks","name":"hooks","key":"read","answer":"HookList"}
+
+{"method":"POST","path":"/hooks","name":"subscribe","key":"write","body":"HookInput","answer":"HookSecret","status":201}
+
+{"method":"DELETE","path":"/hooks/{id}","name":"unsubscribe","key":"write","answer":"","status":204}
+
+{"method":"GET","path":"/preview","name":"preview","key":"preview","query":{"token":{"kind":"string"}},"answer":"Entry"}
+
+Site title: string, tagline: string, url: string, languages: string[], types: ContentType[], taxonomies: Taxonomy[]
+
+ContentType name: string, label: string, taxonomies: string[]
+
+Taxonomy name: string, label: string
+
+Author id: integer, name: string, slug: string, bio: string, job: string, links: string[], url: string
+
+AuthorName id: integer, name: string
+
+Term id: integer, name: string, slug: string, description: string, parent: integer?, taxonomy: string, language: string, url: string
+
+Media id: integer, url: string, title: string, alt: string, type: string, width: integer?, height: integer?, folder: integer?
+
+Folder id: integer, name: string, parent: integer?, files: integer
+
+Entry id: integer, type: string, status: string, title: string, slug: string, language: string, protected: boolean, published_at: date?, expires_at: date?, updated_at: date, parent: integer?, version: integer, url: string, excerpt: string, author: AuthorName?, authors: AuthorName[], image: Media?, terms: map<Term[]>, translations: map<integer>, content?: html?, fields?: map, source?: html?, unsaved?: boolean, changed_at?: date
+
+EntryInput title?: string, slug?: string, content?: html, excerpt?: string, status?: string, password?: string, closed?: string, template?: string, image?: integer?, parent?: integer?, author?: integer?, comments_open?: boolean, published_at?: date, expires_at?: date?, language?: string, translates?: integer, terms?: map<integer[]>, fields?: map, version?: integer
+
+EntryList items: Entry[], page: integer, pages: integer, total: integer
+
+MediaList items: Media[], page: integer, pages: integer, total: integer
+
+TermList items: Term[]
+
+AuthorList items: Author[]
+
+FolderList items: Folder[]
+
+Event id: integer, name: string, data: map, at: date
+
+Hook id: string, url: string, event: string, created_at: date
+
+HookList items: Hook[]
+
+HookInput url: string, event: string
+
+HookSecret id: string, secret: string
+
+EventList items: Event[], last: integer
+
+content.published
+
+content.updated
+
+content.removed
+
+menu.updated
+
+settings.updated
+
+media.replaced
+
+# Commands
+
+backup
+
+backup:check <plik>
+
+backup:drill <plik> [--keep]
+
+clone <katalog-danych> [--url http://127.0.0.1:4322] [--driver sqlite|mysql|postgres] [--db-prefix test_]
+
+config:export [katalog=config]
+
+config:import [katalog=config] [--yes]
+
+db:check [--fix]
+
+install [--driver sqlite|mysql|postgres] [--title] [--login] [--email] [--password] [--language pl|en|de] [--empty]
+
+make:plugin <nazwa>
+
+make:theme <nazwa> [--from one]
+
+plugin:check <katalog|plik.pressa>
+
+plugin:install <plik.pressa> [--yes]
+
+plugin:new <katalog>
+
+plugin:pack <katalog> [plik.pressa]
+
+plugin:strings <katalog> [en de]
+
+restore <plik.tar.gz|plik.tar.gz.enc> --yes
+
+safe <on|off>
+
+schedule:list
+
+schedule:run [zadanie]
+
+serve [--port 4321] [--host 127.0.0.1] [--prod]
+
+sites:add <nazwa> --domain example.com[,www.example.com] [--url https://example.com] [--from wzorcowa] [--title "Nazwa"]
+
+sites:list
+
+sites:out <nazwa> <katalog>
+
+sites:serve [--port 8080] [--host 0.0.0.0]
+
+sites:status [--group nazwa]
+
+sites:update [--group nazwa] [--version 1.0.1]
+
+strings
+
+unblock [adres]
+
+update [--check]
+
+upgrade [--yes]
+
+user:2fa-off <login>
+
+user:password <login> [--password]
+
+# Webhooks
+
+booking.made
+
+comment.created
+
+form.sent
+
+gift.paid
+
+order.created
+
+order.status
+
+post.published
+
+post.removed
+
+post.updated
+
+# MCP
+
+create_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"title":{"type":"string","description":"Title"},"content":{"type":"string","description":"Body as HTML: paragraphs, headings from h2, lists, tables, images."},"excerpt":{"type":"string","description":"Short summary"},"slug":{"type":"string","description":"Last part of the address"},"status":{"type":"string","enum":["draft","pending","revise","publish","private"],"description":"Without the right to publish, the entry waits for approval. revise gives it back to its author."},"published_at":{"type":"string","description":"ISO 8601 date; a future one schedules the entry"},"expires_at":{"type":"string","description":"ISO 8601 date when a published entry goes back to a draft"},"image":{"type":"integer","description":"Number of the featured image from search_media"},"parent":{"type":"integer","description":"Number of the parent page"},"terms":{"type":"object","description":"Numbers of terms by taxonomy, for example {\"category\": [1]}","additionalProperties":{"type":"array","items":{"type":"integer"}}},"fields":{"type":"object","description":"Custom fields by name"},"language":{"type":"string","description":"Language code"},"translates":{"type":"integer","description":"Number of the entry this one translates"}},"required":["type","title"]}
+
+get_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"id":{"type":["integer","string"],"description":"Number or slug"}},"required":["type","id"]}
+
+list_comments {"properties":{"status":{"type":"string","enum":["pending","approved","spam","trash"]}}}
+
+list_entries {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"search":{"type":"string","description":"Words to look for"},"status":{"type":"string","enum":["publish","draft","pending","revise","private","future","trash"]},"term":{"type":"integer","description":"Number of a category or tag"},"language":{"type":"string","description":"Language code"},"sort":{"type":"string","enum":["date","updated","title"]},"page":{"type":"integer","description":"Page, from 1"},"per_page":{"type":"integer","description":"Up to 50"}},"required":["type"]}
+
+list_media_folders {}
+
+list_terms {"properties":{"taxonomy":{"type":"string","description":"For example category or tag"}},"required":["taxonomy"]}
+
+moderate_comment {"properties":{"id":{"type":"integer","description":"Number of the comment"},"status":{"type":"string","enum":["pending","approved","spam","trash"]}},"required":["id","status"]}
+
+search_media {"properties":{"search":{"type":"string","description":"Part of the name, title or description"},"folder":{"type":"integer","description":"Number of a folder from list_media_folders; 0 means files outside of folders"},"page":{"type":"integer","description":"Page, from 1"}}}
+
+site_info {}
+
+suggest_change {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"id":{"type":"integer","description":"Number of the entry"},"find":{"type":"string","description":"Words of the text to replace, without tags"},"replace":{"type":"string","description":"New words; empty to propose a removal"},"why":{"type":"string","description":"Reason, shown beside the suggestion"}},"required":["type","id","find"]}
+
+trash_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"id":{"type":"integer","description":"Number of the entry"}},"required":["type","id"]}
+
+update_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"id":{"type":"integer","description":"Number of the entry"},"version":{"type":"integer","description":"Version from get_entry that the change started from"},"title":{"type":"string","description":"Title"},"content":{"type":"string","description":"Body as HTML: paragraphs, headings from h2, lists, tables, images."},"excerpt":{"type":"string","description":"Short summary"},"slug":{"type":"string","description":"Last part of the address"},"status":{"type":"string","enum":["draft","pending","revise","publish","private"],"description":"Without the right to publish, the entry waits for approval. revise gives it back to its author."},"published_at":{"type":"string","description":"ISO 8601 date; a future one schedules the entry"},"expires_at":{"type":"string","description":"ISO 8601 date when a published entry goes back to a draft"},"image":{"type":"integer","description":"Number of the featured image from search_media"},"parent":{"type":"integer","description":"Number of the parent page"},"terms":{"type":"object","description":"Numbers of terms by taxonomy, for example {\"category\": [1]}","additionalProperties":{"type":"array","items":{"type":"integer"}}},"fields":{"type":"object","description":"Custom fields by name"}},"required":["type","id","version"]}
+
+# GraphQL
+
+type Query {
+  site: Site!
+  entries(type: String! = "post", search: String, term: Int, author: Int, page: Int, per_page: Int, sort: Sort, order: Order, status: Status, language: String): EntryPage!
+  entry(
+    type: String! = "post"
+
+    """Number or slug."""
+    id: ID!
+  ): Entry
+  terms(taxonomy: String!): [Term!]!
+  authors: [Author!]!
+  media_folders: [MediaFolder!]!
+  media(
+    search: String
+
+    """Number of a folder; 0 means files outside of folders."""
+    folder: Int
+    page: Int
+    per_page: Int
+  ): MediaPage!
+}
+
+type Site {
+  title: String!
+  tagline: String!
+  url: String!
+  languages: [String!]!
+  types: [ContentType!]!
+  taxonomies: [Taxonomy!]!
+}
+
+type ContentType {
+  name: String!
+  label: String!
+  taxonomies: [String!]!
+}
+
+type Taxonomy {
+  name: String!
+  label: String!
+}
+
+type EntryPage {
+  items: [Entry!]!
+  page: Int!
+  pages: Int!
+  total: Int!
+}
+
+type Entry {
+  id: Int!
+  type: String!
+  title: String!
+  slug: String!
+  status: Status!
+  language: String!
+  protected: Boolean!
+  parent: Int
+  published_at: String
+  expires_at: String
+  updated_at: String
+
+  """Raised by every save."""
+  version: Int!
+  url: String!
+  excerpt: String
+  author: Author
+  authors: [Author!]!
+  image: Media
+
+  """Custom fields."""
+  fields: JSON
+
+  """Finished HTML; null for a protected entry."""
+  content: String
+
+  """Editable HTML, for accounts that may edit the entry."""
+  source: String
+  terms(taxonomy: String): [Term!]!
+  translations: [Entry!]!
+}
+
+enum Status {
+  publish
+  draft
+  pending
+  revise
+  private
+  future
+  trash
+}
+
+type Author {
+  id: Int!
+  name: String!
+  slug: String
+  bio: String
+  url: String
+}
+
+type Media {
+  id: Int!
+  url: String!
+  title: String
+  alt: String
+  type: String!
+  width: Int
+  height: Int
+  folder: Int
+}
+
+"""Any JSON value."""
+scalar JSON
+
+type Term {
+  id: Int!
+  name: String!
+  slug: String!
+  taxonomy: String!
+  description: String
+  parent: Int
+  language: String!
+  url: String!
+
+  """Number of published entries."""
+  entries: Int
+}
+
+enum Sort {
+  date
+  updated
+  title
+  position
+}
+
+enum Order {
+  asc
+  desc
+}
+
+type MediaFolder {
+  id: Int!
+  name: String!
+  parent: Int
+  files: Int!
+}
+
+type MediaPage {
+  items: [Media!]!
+  page: Int!
+  pages: Int!
+  total: Int!
+}
+
+type Mutation {
+  createEntry(type: String!, input: EntryInput!): Entry!
+  updateEntry(type: String!, id: Int!, input: EntryInput!): Entry!
+  deleteEntry(type: String!, id: Int!): Boolean!
+}
+
+input EntryInput {
+  title: String
+  slug: String
+  content: String
+  excerpt: String
+  status: Status
+  password: String
+  template: String
+  language: String
+  translates: Int
+  image: Int
+  parent: Int
+  author: Int
+  published_at: String
+  expires_at: String
+
+  """
+  Version the change started from. A newer one stored in the meantime refuses the change.
+  """
+  version: Int
+  comments_open: Boolean
+
+  """Numbers of terms by taxonomy: {category: [1, 2]}."""
+  terms: JSON
+  fields: JSON
+}

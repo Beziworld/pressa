@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { createPrivateKey, sign } from 'node:crypto';
+import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
 import { tarFile } from '../src/core/archive.ts';
+import { PUBLIC_KEY } from '../src/core/release-key.ts';
+import { FILE_LIST, listFiles } from '../src/core/integrity.ts';
 
 /**
  * Builds the package for hosting: files to drop into the web root, with the application already
@@ -23,7 +25,7 @@ execFileSync(process.execPath, ['node_modules/astro/bin/astro.mjs', 'build', '--
 
 // Libraries that stay outside of the bundle, in the exact versions of the lock file.
 const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages;
-const outside = ['sharp', 'mysql2', 'pg', 'nodemailer', 'sanitize-html'].filter((name) => dependencies[name]);
+const outside = ['sharp', 'mysql2', 'pg', 'nodemailer', 'sanitize-html', 'ssh2', 'pdfkit'].filter((name) => dependencies[name]);
 writeFileSync(`${app}/package.json`, JSON.stringify({ name: 'pressa-app', private: true, type: 'module', dependencies: Object.fromEntries(outside.map((name) => [name, lock[`node_modules/${name}`].version])) }, null, 2));
 npm(['install', '--omit=dev', '--omit=optional', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock'], app);
 const natives = JSON.parse(readFileSync(`${app}/node_modules/sharp/package.json`, 'utf8')).optionalDependencies as Record<string, string>;
@@ -85,11 +87,44 @@ const NEEDLESS = /(\.map|\.d\.[cm]?ts|\.md|\.markdown|\/\.package-lock\.json)$/i
 const files = (dir: string): string[] => readdirSync(dir).flatMap((name) => { const file = `${dir}/${name}`; return statSync(file).isDirectory() ? files(file) : [file]; });
 for (const file of files(stage)) if (file.includes('/node_modules/') && NEEDLESS.test(file)) rmSync(file);
 const list = files(stage).map((file) => ({ name: file.slice(stage.length + 1), data: readFileSync(file) }));
-const archive = gzipSync(tarFile(list), { level: 9 });
-const base = `release/pressa-${version}`;
-writeFileSync(`${base}.tar.gz`, archive);
-writeFileSync(`${base}.zip`, zipFile(list));
-
 const key = process.env.RELEASE_KEY || (process.env.RELEASE_KEY_FILE ? readFileSync(process.env.RELEASE_KEY_FILE, 'utf8') : '');
-if (key) writeFileSync(`${base}.tar.gz.sig`, sign(null, archive, createPrivateKey(key)).toString('base64'));
+const signed = (data: Buffer): string => sign(null, data, createPrivateKey(key)).toString('base64');
+/** Writes one package: the files, a list of them for the running site, and the signatures. */
+function pack(base: string, content: { name: string; data: Buffer }[], zip = true): void {
+  // A running site compares its files with this list.
+  const known = Buffer.from(listFiles(version, content));
+  const whole = [...content, { name: `pressa-app/${FILE_LIST}`, data: known }, ...(key ? [{ name: `pressa-app/${FILE_LIST}.sig`, data: Buffer.from(signed(known)) }] : [])];
+  const archive = gzipSync(tarFile(whole), { level: 9 });
+  writeFileSync(`${base}.tar.gz`, archive);
+  if (zip) writeFileSync(`${base}.zip`, zipFile(whole));
+  if (key) writeFileSync(`${base}.tar.gz.sig`, signed(archive));
+}
+const base = `release/pressa-${version}`;
+pack(base, list);
+
+/** For a server without the internet: the same package with Node.js inside, for example `npm run package -- --offline linux-x64`. */
+const offline = process.argv.flatMap((word, at) => (word === '--offline' ? [process.argv[at + 1]] : []));
+for (const platform of offline) {
+  const { url, files: builds } = JSON.parse(readFileSync(`${stage}/pressa-app/node.json`, 'utf8')) as { url: string; files: Record<string, [string, string]> };
+  if (!builds[platform]) throw new Error(`Offline packages can be made for ${Object.keys(builds).join(', ')}`);
+  const [name, digest] = builds[platform];
+  const bytes = Buffer.from(await (await fetch(url + name)).arrayBuffer());
+  if (createHash('sha256').update(bytes).digest('hex') !== digest) throw new Error(`The digest of ${name} does not match`);
+  writeFileSync(`release/${name}`, bytes);
+  const inner = `${name.replace(/\.(tar\.gz|zip)$/, '')}/${platform.startsWith('win') ? 'node.exe' : 'bin/node'}`;
+  if (name.endsWith('.zip') && process.platform !== 'win32') execFileSync('unzip', ['-q', name, inner], { cwd: 'release' });
+  // The one that comes with Windows reads both kinds of archives.
+  else execFileSync(process.platform === 'win32' ? `${process.env.SystemRoot}\\System32\\tar.exe` : 'tar', ['-xf', name, inner], { cwd: 'release' });
+  pack(`${base}-with-node-${platform}`, [...list, { name: `pressa-app/node/${platform.startsWith('win') ? 'node.exe' : 'bin/node'}`, data: readFileSync(`release/${inner}`) }]);
+  rmSync(`release/${name}`); rmSync(`release/${inner.split('/')[0]}`, { recursive: true });
+}
+// One file that checks a hosting and installs the package from it.
+writeFileSync('release/pressa-setup.php', readFileSync('hosting/pressa-setup.php', 'utf8').replace('@@KEY@@', process.env.RELEASE_PUBLIC || PUBLIC_KEY));
+
+// Everything the package is made of, in the CycloneDX format that scanners of known flaws read.
+const parts = JSON.parse(npm(['sbom', '--sbom-format', 'cyclonedx', '--sbom-type', 'application', '--omit', 'dev', '--package-lock-only']));
+// npm names the project after its folder.
+parts.metadata.component = { type: 'application', name: 'pressa', version, 'bom-ref': parts.metadata.component['bom-ref'], purl: `pkg:github/beziworld/pressa@${version}` };
+parts.components.push({ type: 'platform', name: 'node', version: nodeVersion!.slice(1), 'bom-ref': `node@${nodeVersion!.slice(1)}`, purl: `pkg:generic/node@${nodeVersion!.slice(1)}` });
+writeFileSync(`${base}.cdx.json`, JSON.stringify(parts, null, 1));
 console.log(`${base}.zip, ${list.length} files, ${(statSync(`${base}.zip`).size / 1048576).toFixed(1)} MB, Node.js ${nodeVersion}${key ? ', signed' : ', not signed'}`);

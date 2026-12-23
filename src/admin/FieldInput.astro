@@ -1,5 +1,8 @@
 ---
-import { t } from '@/core/i18n';
+import { frameSource } from '@/core/embed';
+import { roleLabel } from '@/core/roles';
+import { can } from '@/core/users';
+import { language, t } from '@/core/i18n';
 import type { Field } from '@/core/fields';
 import { findMedia, mediaUrl } from '@/core/media';
 import { findPost, terms } from '@/core/posts';
@@ -9,10 +12,12 @@ import Fields from './Fields.astro';
 interface Props { field: Field; value: any; name: string; depth: number }
 const { field, value, name, depth } = Astro.props;
 const { type } = field;
+const me = Astro.locals.user;
+const barred = !!field.roles?.length && !can(me, '*') && !field.roles.includes(me?.role ?? '');
 const id = `f-${name.replace(/[^\w]+/g, '-')}`;
 const token = `r__${depth}__`;
-const native: Partial<Record<string, 'text' | 'number' | 'range' | 'email' | 'password' | 'date' | 'time' | 'color'>> = { text: 'text', number: 'number', range: 'range', email: 'email', url: 'text', secret: 'password', date: 'date', time: 'time', color: 'color' };
-const composite = ['group', 'repeater', 'flexible', 'checkbox', 'radio', 'image', 'file', 'gallery', 'post', 'relationship', 'link'].includes(type);
+const native: Partial<Record<string, 'text' | 'number' | 'range' | 'email' | 'password' | 'date' | 'time' | 'color'>> = { text: 'text', number: 'number', range: 'range', email: 'email', url: 'text', secret: 'password', date: 'date', time: 'time' };
+const composite = ['group', 'repeater', 'flexible', 'checkbox', 'radio', 'image', 'file', 'gallery', 'post', 'relationship', 'link', 'computed', 'place'].includes(type);
 const rows: any[] = Array.isArray(value) ? value : [];
 
 const chosen = type === 'post' || type === 'relationship' ? (await Promise.all([value].flat().filter(Boolean).map(findPost))).flatMap((post) => (post ? [{ id: post.id, label: post.title || t('(bez tytułu)'), image: '' }] : []))
@@ -23,14 +28,22 @@ const choices: [string, string][] = type === 'term'
   : type === 'user' ? (await listUsers()).map((user) => [String(user.id), user.name]) : Object.entries(field.options ?? {}).map(([key, label]) => [key, t(label)]);
 const layouts = type === 'flexible' ? field.layouts ?? [] : [{ name: '', label: '', fields: field.fields ?? [] }];
 const many = type === 'gallery' || type === 'relationship';
-const common = { id, name, required: field.required, placeholder: field.placeholder && t(field.placeholder), 'aria-describedby': field.help ? `${id}-help` : undefined };
+const common = { id, name, required: field.required && !('' in (field.options ?? {})), placeholder: field.placeholder && t(field.placeholder), 'aria-describedby': field.help ? `${id}-help` : undefined };
 ---
-{type === 'tab' ? <h3 class="field-tab">{t(field.label)}</h3> : type === 'message' ? <p class="field-message">{t(field.help ?? field.label)}</p> : (
-  <div class:list={['field', `field-${type}`]} data-field={field.name} data-when={field.when && JSON.stringify(field.when)}>
+{barred ? <fieldset class="barred" disabled><Astro.self field={{ ...field, roles: undefined }} value={type === 'secret' ? '' : value} name={name} depth={depth} /><small>{t('To pole zmienia tylko: {roles}.', { roles: field.roles!.map(roleLabel).join(', ') })}</small></fieldset> : type === 'tab' ? <h3 class="field-tab">{t(field.label)}</h3> : type === 'message' ? <p class="field-message">{t(field.help ?? field.label)}</p> : (
+  <div class:list={['field', `field-${type}`]} data-field={field.name} data-devices={field.devices || undefined} data-device={field.device} data-when={field.when && JSON.stringify(field.when)}>
     {type === 'toggle' ? (
       <label class="toggle"><input type="checkbox" name={name} value="1" checked={!!value} aria-describedby={common['aria-describedby']} /><span>{t(field.label)}</span></label>
-    ) : composite ? <span class="label" id={`${id}-label`}>{t(field.label)}{field.required && <i aria-hidden="true"> *</i>}</span> : <label class="label" for={id}>{t(field.label)}{field.required && <i aria-hidden="true"> *</i>}</label>}
+    ) : composite ? <span class="label" id={`${id}-label`}>{t(field.label)}{field.required && <i aria-hidden="true"> *</i>}</span> : <label class="label" for={id}>{t(field.label)}{field.device && <span class="muted"> ({field.device === 'phone' ? t('na telefonie') : t('na tablecie')})</span>}{field.required && <i aria-hidden="true"> *</i>}</label>}
     {native[type] && <input {...common} type={native[type]} value={type === 'secret' ? '' : value ?? ''} min={field.min} max={field.max} step={type === 'number' || type === 'range' ? field.step ?? 1 : undefined} autocomplete={type === 'secret' ? 'new-password' : undefined} />}
+    {field.device && <small>{t('Puste: jak na większym ekranie.')}</small>}
+    {type === 'color' && (
+      <div class="color-field" data-color data-against={field.against?.join(',')} data-fallback={field.default || undefined}>
+        <input type="color" value={/^#[0-9a-f]{6}$/i.test(String(value ?? '')) ? value : '#808080'} aria-label={t('Wybierz kolor: {label}', { label: t(field.label) })} />
+        <input {...common} type="text" value={value ?? ''} maxlength="9" placeholder={field.optional ? t('Automatyczny') : '#2145d6'} spellcheck="false" autocomplete="off" />
+        {field.against && <p class="contrast" role="status" hidden></p>}
+      </div>
+    )}
     {type === 'secret' && value && <small>{t('Wartość jest zapisana. Zostaw puste, aby jej nie zmieniać.')}</small>}
     {type === 'textarea' && <textarea {...common} rows="4">{value ?? ''}</textarea>}
     {type === 'code' && <textarea {...common} rows="8" class="code" spellcheck="false">{value ?? ''}</textarea>}
@@ -60,9 +73,17 @@ const common = { id, name, required: field.required, placeholder: field.placehol
         <button type="button" data-open-picker>{many ? t('Dodaj') : t('Wybierz')}</button>
       </div>
     )}
+    {type === 'computed' && <p class="computed" aria-labelledby={`${id}-label`}>{value === null || value === undefined || value === '' ? <span class="muted">{t('Policzymy przy zapisie.')}</span> : `${typeof value === 'number' ? new Intl.NumberFormat(language()).format(value) : value}${field.unit ? ` ${field.unit}` : ''}`}</p>}
+    {type === 'place' && (
+      <div class="place-field" data-place>
+        <div class="inline"><input name={`${name}[label]`} value={value?.label ?? ''} placeholder={t('Adres, na przykład Rynek 1, Kraków')} aria-label={t('Adres')} maxlength="300" /><button type="button" data-locate>{t('Znajdź na mapie')}</button></div>
+        <div class="inline"><input name={`${name}[lat]`} value={value?.lat ?? ''} inputmode="decimal" placeholder="50.061700" aria-label={t('Szerokość geograficzna')} /><input name={`${name}[lng]`} value={value?.lng ?? ''} inputmode="decimal" placeholder="19.937300" aria-label={t('Długość geograficzna')} /></div>
+        <small role="status"></small>
+      </div>
+    )}
     {type === 'group' && <div class="group"><Fields fields={field.fields ?? []} values={value ?? {}} prefix={name} depth={depth} /></div>}
     {(type === 'repeater' || type === 'flexible') && (
-      <div class="repeater" data-repeater data-token={token} data-next={rows.length} data-max={field.max}>
+      <div class="repeater" data-repeater data-name={name} data-token={token} data-next={rows.length} data-max={field.max}>
         <ol>
           {rows.map((row, index) => {
             const layout = type === 'flexible' ? layouts.find((item) => item.name === row._layout) : layouts[0];
@@ -93,6 +114,7 @@ const common = { id, name, required: field.required, placeholder: field.placehol
         <div class="adders">{layouts.map((layout) => <button type="button" data-add={layout.name}>{layout.label ? `+ ${t(layout.label)}` : t(field.button ?? 'Dodaj wiersz')}</button>)}</div>
       </div>
     )}
+    {field.video && <details class="field-film"><summary>{t('Zobacz film')}</summary>{frameSource(field.video) ? <iframe src={frameSource(field.video)} title={t('Film: {label}', { label: t(field.label) })} loading="lazy" allowfullscreen></iframe> : <video src={field.video} controls preload="none"></video>}</details>}
     {field.help && <small id={`${id}-help`}>{t(field.help)}</small>}
   </div>
 )}

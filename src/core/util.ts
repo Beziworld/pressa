@@ -1,3 +1,5 @@
+import { parseDocument } from 'htmlparser2';
+import { FRAME_HOSTS } from './embed.ts';
 import sanitizeHtml from 'sanitize-html';
 
 const LETTERS: Record<string, string> = { ł: 'l', ß: 'ss', æ: 'ae', ø: 'o', đ: 'd' };
@@ -5,8 +7,6 @@ export const slugify = (value: string): string =>
   value.toLowerCase().replace(/[łßæøđ]/g, (letter) => LETTERS[letter]).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 180);
 
-export const escapeHtml = (value: unknown): string =>
-  String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 
 export const plain = (html: string): string =>
   sanitizeHtml(html.replace(/<\/(p|h\d|li|div)>/g, ' '), { allowedTags: [], allowedAttributes: {} })
@@ -20,18 +20,18 @@ export const trimWords = (text: string, words = 40): string => {
 /** Rich text that editors may save. Scripts, event handlers, inline styles and foreign frames are dropped. */
 export const cleanHtml = (html: string): string =>
   sanitizeHtml(html, {
-    allowedTags: [...sanitizeHtml.defaults.allowedTags, 'img', 'figure', 'figcaption', 'iframe', 'video', 'audio', 'source', 'h1', 'h2', 'del', 'ins', 'details', 'summary', 'picture'],
+    allowedTags: [...sanitizeHtml.defaults.allowedTags, 'img', 'figure', 'figcaption', 'iframe', 'video', 'audio', 'source', 'track', 'h1', 'h2', 'del', 'ins', 'details', 'summary', 'picture'],
     allowedAttributes: {
-      '*': ['class', 'id', 'title', 'lang', 'dir', 'aria-label'],
-      div: ['data-block', 'data-attrs'],
+      '*': ['class', 'id', 'title', 'lang', 'dir', 'aria-label', 'data-suggest', 'data-by', 'data-at'],
+      div: ['data-block', 'data-attrs'], span: ['data-note'],
       a: ['href', 'name', 'target', 'rel', 'download'],
       img: ['src', 'srcset', 'sizes', 'alt', 'width', 'height', 'loading', 'decoding'],
       iframe: ['src', 'title', 'width', 'height', 'allow', 'allowfullscreen', 'loading'],
       video: ['src', 'controls', 'poster', 'width', 'height', 'preload', 'loop', 'muted', 'playsinline'],
       audio: ['src', 'controls', 'preload'], source: ['src', 'type', 'srcset', 'media'],
-      td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan', 'scope'], ol: ['start', 'type'], details: ['open'],
+      track: ['src', 'kind', 'srclang', 'label', 'default'], td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan', 'scope'], ol: ['start', 'type'], details: ['open'],
     },
-    allowedIframeHostnames: ['www.youtube.com', 'www.youtube-nocookie.com', 'player.vimeo.com', 'open.spotify.com', 'www.google.com'],
+    allowedIframeHostnames: FRAME_HOSTS,
     allowedSchemes: ['http', 'https', 'mailto', 'tel'],
     transformTags: { a: (tagName, attribs) => ({ tagName, attribs: attribs.target === '_blank' ? { ...attribs, rel: 'noopener' } : attribs }) },
   });
@@ -45,7 +45,9 @@ export function localLinks(html: string, address: string): string {
   return html.replace(new RegExp(`(\\s(?:href|src|srcset|poster)="|,\\s*)https?:${origin}(?=[/"?#\\s])/*`, 'gi'), (whole, before: string, at: number) => (before.startsWith(',') && !/srcset="[^"]*$/i.test(html.slice(0, at)) ? whole : `${before}/`));
 }
 
-export const safeUrl = (value: string): string => (/^(https?:|mailto:|tel:|\/(?!\/)|#|\?)/i.test(value.trim()) ? value.trim() : '');
+/** Size of a file or of data in words, such as 12 KB. */
+export const sizeText = (bytes: number): string => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
+export { escapeHtml, safeUrl } from './links.ts';
 
 /** Files of a field that takes many of them, whichever way the hosting has passed them on. */
 export const formFiles = (form: FormData, name: string): File[] => [...form.entries()].filter(([key, value]) => key.replace(/\[\d*\]$/, '') === name && value instanceof File && value.size > 0).map(([, value]) => value as File);
@@ -84,3 +86,49 @@ function listify(node: any): any {
   if (keys.length && keys.every((part) => /^r?\d+$/.test(part))) return keys.map((part) => listify(node[part]));
   return Object.fromEntries(keys.map((part) => [part, listify(node[part])]));
 }
+
+/**
+ * Takes away the marks of remarks of the team, which stay in the stored text so that a remark
+ * follows its words. A mark is a `span` with nothing but the number of the remark.
+ */
+export function withoutNotes(html: string): string {
+  if (!html.includes('data-note')) return html;
+  const open: boolean[] = [];
+  // Values stand in quotes, so words that only look like the attribute are never taken for it.
+  return html.replace(/<span((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>|<\/span>/gi, (tag, list: string | undefined) => {
+    if (tag[1] === '/') return open.pop() ? '' : tag;
+    const attributes = list?.match(/[\w-]+(?:="[^"]*")?/g) ?? [];
+    const others = attributes.filter((item) => !/^data-note(=|$)/i.test(item));
+    const bare = attributes.length > 0 && !others.length;
+    open.push(bare);
+    return bare ? '' : others.length === attributes.length ? tag : `<span ${others.join(' ')}>`;
+  });
+}
+
+/**
+ * The text as it is without suggestions nobody has accepted: added words and blocks are left out,
+ * removed ones stay, and marks of remarks go. Everything visitors, feeds and searches get is made of it.
+ */
+export function forVisitors(html: string): string {
+  const text = withoutNotes(html);
+  if (!text.includes('data-suggest')) return text;
+  const cuts: [number, number, string][] = [];
+  const walk = (nodes: ReturnType<typeof parseDocument>['children']): void => {
+    for (const node of nodes) {
+      if (!('attribs' in node)) continue;
+      const [from, to] = [node.startIndex!, node.endIndex! + 1];
+      const state = node.attribs['data-suggest']?.split(':')[0];
+      if (state === 'added') { cuts.push([from, to, '']); continue; }
+      if (state !== undefined) {
+        const open = text.indexOf('>', from) + 1;
+        if (node.name === 'del') { cuts.push([from, open, '']); if (text.slice(0, to).endsWith('</del>')) cuts.push([to - 6, to, '']); }
+        else cuts.push([from, open, text.slice(from, open).replace(/\sdata-(?:suggest|by|at)="[^"]*"/g, '')]);
+      }
+      walk(node.children);
+    }
+  };
+  walk(parseDocument(text, { withStartIndices: true, withEndIndices: true }).children);
+  return cuts.sort((a, b) => b[0] - a[0]).reduce((result, [from, to, put]) => result.slice(0, from) + put + result.slice(to), text);
+}
+/** A path of this site taken from a form, without its parameters; anything else becomes the front page. */
+export const innerPath = (value: unknown): string => { const path = String(value ?? ''); return /^\/(?![/\\])[^\s\\]*$/.test(path) ? path.split(/[?#]/)[0] : '/'; };

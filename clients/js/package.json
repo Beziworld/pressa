@@ -1,0 +1,10 @@
+{
+  "name": "pressa-client",
+  "version": "1.0.0",
+  "description": "Client of the REST and GraphQL API of Pressa, with types, events and live preview",
+  "type": "module",
+  "license": "MIT",
+  "exports": { ".": { "types": "./index.d.ts", "default": "./index.js" } },
+  "files": ["index.js", "index.d.ts", "README.md"],
+  "sideEffects": false
+}

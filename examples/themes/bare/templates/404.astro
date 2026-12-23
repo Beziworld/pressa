@@ -1,0 +1,11 @@
+---
+import { homePath, searchPath, t, type TemplateProps } from '@/theme';
+import Layout from '../parts/Layout.astro';
+type Props = TemplateProps;
+const { context, options } = Astro.props;
+---
+<Layout context={context} options={options}>
+  <h1>{t('Nie ma takiej strony')}</h1>
+  <form action={searchPath()} role="search"><label for="q">{t('Szukaj')}</label> <input id="q" type="search" name="q" required /> <button>{t('Szukaj')}</button></form>
+  <p><a href={homePath()}>{t('Strona główna')}</a></p>
+</Layout>

@@ -1,0 +1,21 @@
+name: Fault
+description: Something does not work as it should
+labels: [fault]
+body:
+  - type: markdown
+    attributes: { value: "Is it a security flaw? Do not write it here. [Report it privately](https://github.com/Beziworld/pressa/security/advisories/new)." }
+  - type: textarea
+    id: steps
+    attributes: { label: What did you do?, placeholder: "1. Open …\n2. Click …" }
+    validations: { required: true }
+  - type: textarea
+    id: result
+    attributes: { label: What happened, and what did you expect? }
+    validations: { required: true }
+  - type: textarea
+    id: facts
+    attributes:
+      label: Facts about the site
+      description: "Paste what **System → Tools → Copy details for a report** gives. It holds versions and settings, and nothing about people."
+      render: text
+    validations: { required: true }

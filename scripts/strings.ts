@@ -7,9 +7,13 @@ type Area = 'site' | 'panel' | 'client';
 const SHOWN = new Set(['label', 'title', 'help', 'text', 'placeholder', 'singular', 'description', 'button', 'hint', 'notice', 'keywords']);
 /** Properties that hold a map of values and their names. */
 const MAPS = new Set(['options', 'pageTemplates', 'menus', 'areas', 'palette']);
-const DECLARING = /^(themes|plugins)\/|^src\/core\/(seo\/settings|options|roles|error-page|fields|field-builder|widgets|blocks|types|themes)\.ts$|^src\/admin\/|^src\/pages\/(admin|uploads|sitemap)|^schedule\.ts$|^src\/middleware\.ts$/;
-const PUBLIC = /^themes\/|^src\/components\/|^src\/pages\/(\[\.\.\.path\]|500|feed|pressa)|^src\/middleware\.ts$|^src\/core\/(antispam|blocks|comments|error-page|posts|query|render|widgets)\.ts$/;
+const DECLARING = /^(themes|plugins)\/|^src\/core\/(seo\/settings|seo\/local|options|roles|error-page|fields|field-builder|widgets|blocks|types|themes|look|parts|part-blocks|more-blocks|listing|site-start)\.ts$|^src\/admin\/|^src\/pages\/(admin|uploads|sitemap)|^schedule\.ts$|^src\/middleware\.ts$/;
+const PUBLIC = /^themes\/|^src\/components\/|^src\/pages\/(\[\.\.\.path\]|500|feed|pressa)|^src\/middleware\.ts$|^src\/core\/(antispam|blocks|comments|error-page|posts|query|render|widgets|parts|part-blocks|plain-site)\.ts$/;
 const isText = (value: string): boolean => /\p{L}{2}/u.test(value) && !/^[a-z0-9_./:#-]+$/.test(value) && !/^(https?:)?\/\/|[<>]/.test(value) && !/^[%\w\s]*%[%\w\s]*$/.test(value);
+/** Names some helpers called `say` take in place of a text. */
+const CODES = new Set(['error', 'many', 'sent', 'slow', 'wrong']);
+/** A single plain word looks like an identifier, so it counts only where it is passed straight to be translated. */
+const isWord = (value: string): boolean => /^[a-z]{2,}\.?$/.test(value) && !CODES.has(value);
 
 /** TypeScript source of a file; Astro components are converted by their own compiler. */
 async function sourceOf(file: string): Promise<string> {
@@ -37,24 +41,26 @@ for (const path of globSync('{src,themes,plugins}/**/*.{ts,astro}').concat('sche
   if (file.endsWith('.test.ts')) continue;
   const code = await sourceOf(file);
   const tree = ts.createSourceFile(`${file}.tsx`, code, ts.ScriptTarget.Latest, true, file.endsWith('.astro') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-  const area: Area = /^src\/admin\/.*\.ts$/.test(file) && /from '\.\.?\/t'/.test(code) ? 'client' : PUBLIC.test(file) ? 'site' : 'panel';
-  const add = (node: ts.Node, target: Area): void => {
-    if (ts.isStringLiteralLike(node)) { if (isText(node.text)) found[target].add(node.text); }
-    else if (ts.isConditionalExpression(node)) { add(node.whenTrue, target); add(node.whenFalse, target); }
-    else if (ts.isBinaryExpression(node)) { add(node.left, target); add(node.right, target); }
-    else if (ts.isParenthesizedExpression(node)) add(node.expression, target);
+  const area: Area = file === 'src/admin/access-texts.ts' || (/^src\/admin\/.*\.ts$/.test(file) && /from '\.\.?\/t'/.test(code)) ? 'client' : PUBLIC.test(file) ? 'site' : 'panel';
+  const add = (node: ts.Node, target: Area, spoken = false): void => {
+    if (ts.isStringLiteralLike(node)) { if (isText(node.text) || (spoken && isWord(node.text))) found[target].add(node.text); }
+    else if (ts.isConditionalExpression(node)) { add(node.whenTrue, target, spoken); add(node.whenFalse, target, spoken); }
+    else if (ts.isBinaryExpression(node)) { add(node.left, target, spoken); add(node.right, target, spoken); }
+    else if (ts.isParenthesizedExpression(node)) add(node.expression, target, spoken);
     else if (ts.isObjectLiteralExpression(node)) node.properties.forEach((property) => ts.isPropertyAssignment(property) && add(property.initializer, target));
   };
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
       const name = node.expression.getText(tree);
       // `say` and `tell` are local helpers that pass the text on to `t` in the language of a visitor or of the site.
-      if (['t', 'say', 'tell'].includes(name) && node.arguments[0]) add(node.arguments[0], area);
+      if (['t', 'say', 'tell'].includes(name) && node.arguments[0]) add(node.arguments[0], area, true);
+      // `tell` may also get somebody to write to first, and then the subject and the text.
+      if (name === 'tell') for (const extra of node.arguments.slice(1)) if (ts.isStringLiteralLike(extra)) add(extra, area);
       if (name === 'refuse') node.arguments.forEach((argument) => add(argument, 'panel'));
       if (name === 'labels' && node.arguments[0]) add(node.arguments[0], 'panel');
-      if (name.endsWith('.schedule') || name === 'schedule.call') { if (node.arguments[1]) add(node.arguments[1], 'panel'); }
+      if (name.endsWith('.schedule') || name === 'schedule.call' || name === 'addJob' || name.endsWith('.addJob')) { if (node.arguments[1]) add(node.arguments[1], 'panel'); }
     }
-    if (ts.isNewExpression(node) && node.expression.getText(tree) === 'Error' && node.arguments?.[0]) add(node.arguments[0], area === 'client' ? 'client' : file.endsWith('comments.ts') ? 'site' : 'panel');
+    if (ts.isNewExpression(node) && ['Error', 'JobStop', 'Refused'].includes(node.expression.getText(tree)) && node.arguments?.[0]) add(node.arguments[0], area === 'client' ? 'client' : file.endsWith('comments.ts') ? 'site' : 'panel');
     if (ts.isNewExpression(node) && node.expression.getText(tree) === 'Refusal' && node.arguments?.[1]) add(node.arguments[1], 'panel');
     // Messages that actions of screens return, and those kept under a name.
     if (file.startsWith('plugins/') && ts.isReturnStatement(node) && node.expression && ts.isStringLiteral(node.expression) && /^\p{Lu}.*\.$/u.test(node.expression.text)) add(node.expression, 'panel');

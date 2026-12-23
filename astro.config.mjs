@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, globSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
@@ -6,6 +6,10 @@ import node from '@astrojs/node';
 
 // The application reads its configuration from the process, not from the bundler.
 if (existsSync('.env')) process.loadEnvFile('.env');
+
+// Loaded only for themes that ask for it, so a site without one does not need it at all.
+const wantsTailwind = globSync('themes/*/style.css').some((file) => /@import\s+["']tailwindcss/.test(readFileSync(file, 'utf8')));
+const tailwind = wantsTailwind ? [(await import('@tailwindcss/vite')).default()] : [];
 
 export default defineConfig({
   site: process.env.SITE_URL || 'http://localhost:4321',
@@ -15,6 +19,9 @@ export default defineConfig({
   security: { checkOrigin: false },
   devToolbar: { enabled: false },
   vite: {
+    plugins: tailwind,
+    // Compressed data that plugins carry inside of their code.
+    assetsInclude: ['**/*.gz'],
     // Styles point at fonts relative to themselves and scripts read the folder from the page, so a site works in a subfolder.
     experimental: {
       renderBuiltUrl: (file, { hostType, ssr }) => {
@@ -25,6 +32,6 @@ export default defineConfig({
       },
     },
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-    ssr: { external: ['sharp', 'mysql2', 'nodemailer', 'sanitize-html'], ...(process.env.PRESSA_PACKAGE ? { noExternal: true } : {}) },
+    ssr: { external: ['sharp', 'mysql2', 'nodemailer', 'sanitize-html', 'ssh2', 'pdfkit'], ...(process.env.PRESSA_PACKAGE ? { noExternal: true } : {}) },
   },
 });

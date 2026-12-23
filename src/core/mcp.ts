@@ -4,7 +4,7 @@ import { setCommentStatus, type CommentStatus } from './comments.ts';
 import { t } from './i18n.ts';
 import { option } from './options.ts';
 import { plain } from './util.ts';
-import { about, createEntry, deleteEntry, entryBase, entryJson, explain, findEntry, listEntries, listTerms, mediaFolders, note, Refusal, searchMedia, typeOf, updateEntry, writer, type Access } from './service.ts';
+import { about, createEntry, deleteEntry, entryBase, entryJson, explain, findEntry, keepAct, listEntries, listTerms, mediaFolders, note, Refusal, searchMedia, typeOf, suggestChange, updateEntry, writer, type Access } from './service.ts';
 import { contentTypes } from './types.ts';
 import { can, type User } from './users.ts';
 import { VERSION } from './updates.ts';
@@ -35,7 +35,7 @@ const type = string('Content type, for example post or page. site_info lists the
 const ENTRY = {
   title: string('Title'), content: string('Body as HTML: paragraphs, headings from h2, lists, tables, images.'), excerpt: string('Short summary'), slug: string('Last part of the address'),
   status: { type: 'string', enum: ['draft', 'pending', 'revise', 'publish', 'private'], description: 'Without the right to publish, the entry waits for approval. revise gives it back to its author.' },
-  published_at: string('ISO 8601 date; a future one schedules the entry'), image: number('Number of the featured image from search_media'), parent: number('Number of the parent page'),
+  published_at: string('ISO 8601 date; a future one schedules the entry'), expires_at: string('ISO 8601 date when a published entry goes back to a draft'), image: number('Number of the featured image from search_media'), parent: number('Number of the parent page'),
   terms: { type: 'object', description: 'Numbers of terms by taxonomy, for example {"category": [1]}', additionalProperties: { type: 'array', items: { type: 'integer' } } },
   fields: { type: 'object', description: 'Custom fields by name' },
 };
@@ -61,9 +61,14 @@ const TOOLS: Tool[] = [
     run: async ({ type: name, ...args }, access) => entryJson(access, await createEntry(access, String(name), { status: 'draft', ...args }), false),
   },
   {
-    name: 'update_entry', title: 'Change an entry', description: 'Changes the given properties of an entry; the rest stays. Earlier versions are kept in the history of the entry.', writes: true, allowed: writesAnything,
-    input: { properties: { type, id: number('Number of the entry'), ...ENTRY }, required: ['type', 'id'] },
+    name: 'update_entry', title: 'Change an entry', description: 'Changes the given properties of an entry; the rest stays. Read the entry first and give its version, so that nothing written in the meantime is lost. Earlier versions are kept in the history of the entry.', writes: true, allowed: writesAnything,
+    input: { properties: { type, id: number('Number of the entry'), version: number('Version from get_entry that the change started from'), ...ENTRY }, required: ['type', 'id', 'version'] },
     run: async ({ type: name, id, ...args }, access) => entryJson(access, await updateEntry(access, String(name), id, args), false),
+  },
+  {
+    name: 'suggest_change', title: 'Suggest a change', description: 'Proposes new words in place of old ones. The change waits in the editor until a person accepts it, so prefer it to update_entry when correcting a text of somebody else. Give words that stand in the text exactly once.', writes: true,
+    input: { properties: { type, id: number('Number of the entry'), find: string('Words of the text to replace, without tags'), replace: string('New words; empty to propose a removal'), why: string('Reason, shown beside the suggestion') }, required: ['type', 'id', 'find'] },
+    run: (args, access) => suggestChange(access, String(args.type), args.id, args),
   },
   {
     name: 'trash_entry', title: 'Move an entry to the trash', description: 'The entry disappears from the site and can be brought back in the panel.', writes: true, destructive: true, allowed: (user) => contentTypes().some((item) => allows(user, 'delete', item.name)),
@@ -77,9 +82,10 @@ const TOOLS: Tool[] = [
     name: 'moderate_comment', title: 'Moderate a comment', description: 'Approves a comment or moves it to spam or trash.', writes: true, allowed: (user) => can(user, 'moderate'),
     input: { properties: { id: number('Number of the comment'), status: { type: 'string', enum: ['pending', 'approved', 'spam', 'trash'] } }, required: ['id', 'status'] },
     run: async (args, access) => {
-      const comment = await get('SELECT id, author FROM {comments} WHERE id = ?', args.id);
+      const comment = await get('SELECT id, author, status FROM {comments} WHERE id = ?', args.id);
       if (!comment) throw new Refusal(404, 'Nie znaleziono zasobu.');
       await setCommentStatus(comment.id, args.status as CommentStatus);
+      await keepAct(access, 'moderate_comment', t('zmieniono „{title}”', { title: `${t('Komentarz')}: ${comment.author}` }), comment.status === args.status ? [] : [{ what: 'comment', id: comment.id, status: comment.status, after: String(args.status) }]);
       await note(access, t('zmieniono „{title}”', { title: `${t('Komentarz')}: ${comment.author}` }));
       return { done: true };
     },
@@ -141,7 +147,10 @@ export async function answer(call: Call, access: Access): Promise<Record<string,
       try {
         if (tool.writes) writer(access);
         if (typeof args.type === 'string' && tool.input?.properties.type) typeOf(args.type);
-        return text(JSON.stringify(await tool.run(args, access), null, 1));
+        const result = await tool.run(args, access);
+        // Tools of plugins have no way back of their own, but what they did is written down as well.
+        if (tool.writes && !TOOLS.includes(tool)) await keepAct(access, tool.name, tool.title, []);
+        return text(JSON.stringify(result, null, 1));
       } catch (error) {
         return text(explain(error).message, true);
       }

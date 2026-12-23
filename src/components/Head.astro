@@ -1,8 +1,14 @@
 ---
 import type { PageContext } from '@/core/hooks';
+import { lookHtml } from '@/core/look';
 import { headHtml } from '@/core/render';
+import { activeTheme, findTheme, themeOptions } from '@/core/themes';
 interface Props { context: PageContext }
+const { preview } = Astro.locals;
+const theme = activeTheme(findTheme(preview?.theme)?.slug);
 ---
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <Fragment set:html={await headHtml(Astro.props.context)} />
+{preview && <meta name="robots" content="noindex" />}
+<Fragment set:html={await lookHtml(themeOptions(preview?.values, theme), theme)} />

@@ -1,3 +1,6 @@
+import { applyFilters } from '../hooks.ts';
+import { authorsOf, linksOf } from '../authors.ts';
+import { AI_USED, sourceType } from '../ai-used.ts';
 import { json } from '../db.ts';
 import type { PageContext } from '../hooks.ts';
 import { authorPath, homePath, language, localPath, own, t } from '../i18n.ts';
@@ -6,9 +9,11 @@ import { option, siteAddress } from '../options.ts';
 import { excerpt, findPost, formatDate, mainTerm, meta, permalink, termLink, type Post } from '../posts.ts';
 import type { SiteQuery } from '../query.ts';
 import { taxonomy } from '../types.ts';
-import { findUser } from '../users.ts';
+import { findUser, type User } from '../users.ts';
 import { escapeHtml, plain } from '../util.ts';
+import { branchesOf, branchFacts } from './local.ts';
 import { seoSettings, type TermSeo } from './settings.ts';
+import { videoFacts, videosOf } from './videos.ts';
 
 const absolute = (address: string): string => (address.startsWith('/') ? siteAddress() + address : address);
 
@@ -68,7 +73,7 @@ async function termTrail(id: number): Promise<Crumb[]> {
 /** Questions with answers, and instructions with steps, read from the blocks of the same names. */
 export function blockSchemas(html: string, title: string): Record<string, any>[] {
   const found: Record<string, any>[] = [];
-  const questions = [...html.matchAll(/<div class="[^"]*\bblock-faq\b[^"]*"[^>]*>([\s\S]*?)<\/details>\s*<\/div>/g)].flatMap(([whole]) => [...whole.matchAll(/<summary>([\s\S]*?)<\/summary>\s*<div class="block-details-body">([\s\S]*?)<\/div>\s*<\/details>/g)])
+  const questions = [...html.matchAll(/<div class="(?![^"]*\bis-tabs\b)[^"]*\bblock-faq\b[^"]*"[^>]*>([\s\S]*?)<\/details>\s*<\/div>/g)].flatMap(([whole]) => [...whole.matchAll(/<summary>([\s\S]*?)<\/summary>\s*<div class="block-details-body">([\s\S]*?)<\/div>\s*<\/details>/g)])
     .map(([, question, answer]) => ({ '@type': 'Question', name: plain(question), acceptedAnswer: { '@type': 'Answer', text: plain(answer) } })).filter((item) => item.name && item.acceptedAnswer.text);
   if (questions.length) found.push({ '@type': 'FAQPage', mainEntity: questions });
   for (const [, body] of html.matchAll(/<section class="[^"]*\bblock-howto\b[^"]*"[^>]*>([\s\S]*?)<\/section>/g)) {
@@ -114,12 +119,14 @@ export async function seoHead({ query }: PageContext, base: { title: string; can
     if (article && !post!.password) parts.push(tag('article:published_time', post!.published_at, 'property'), tag('article:modified_time', post!.updated_at, 'property'));
     if (image) parts.push(tag('og:image', absolute(mediaUrl(image, 'large')), 'property'), tag('og:image:width', image.width, 'property'), tag('og:image:height', image.height, 'property'), tag('og:image:alt', image.alt, 'property'));
     parts.push(tag('twitter:card', image ? 'summary_large_image' : 'summary'));
-    const graph = await schemaGraph(query, single, fields, texts, canonical, settings, image ? absolute(mediaUrl(image, 'large')) : '');
+    const graph = await applyFilters('seo.graph', await schemaGraph(query, single, fields, texts, canonical, settings, image ? absolute(mediaUrl(image, 'large')) : ''), post && !post.password && !post.closed ? post : undefined, image ? absolute(mediaUrl(image, 'large')) : '');
     if (graph.length) parts.push(`<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c')}</script>`);
   }
   return { title: texts.title || base.title, canonical, robots, html: parts.filter(Boolean).join('\n') };
 }
 
+/** A person in structured data. */
+const person = (user: User): Record<string, unknown> => ({ '@type': 'Person', name: user.name, url: absolute(authorPath(user.slug)), jobTitle: user.job || undefined, sameAs: linksOf(user).length ? linksOf(user).map((link) => link.url) : undefined });
 async function schemaGraph(query: SiteQuery, post: Post | undefined, fields: Record<string, any>, texts: PostTexts, canonical: string, settings: Record<string, any>, image: string): Promise<Record<string, any>[]> {
   const home = absolute(homePath());
   const site = own(option('site_title'));
@@ -130,25 +137,30 @@ async function schemaGraph(query: SiteQuery, post: Post | undefined, fields: Rec
   };
   const website = { '@type': 'WebSite', '@id': `${home}#website`, name: site, url: home, inLanguage: language(), publisher: { '@id': organization['@id'] } };
   const graph: Record<string, any>[] = [organization, website];
+  // A place with a page of its own is described there; the front page tells about all of them.
+  for (const [index, branch] of branchesOf(settings).entries()) if (query.root || (post && Number(branch.page) === post.id)) graph.push(await branchFacts(branch, index, String(organization['@id'])));
   const kind = String(fields.seo_schema ?? '');
   if (kind === 'none') return graph;
   const crumbs = await breadcrumbs(query);
   const isArticle = /Article|BlogPosting/.test(kind) || (!kind && !!post && post.type !== 'page');
   graph.push({
-    '@type': isArticle || !kind ? (query.kind === 'term' || query.kind === 'home' || query.kind === 'archive' ? 'CollectionPage' : 'WebPage') : kind, '@id': canonical, url: canonical, name: texts.title, description: texts.description || undefined, inLanguage: language(), isPartOf: { '@id': website['@id'] },
+    '@type': isArticle || !kind ? (query.kind === 'term' || query.kind === 'home' || query.kind === 'archive' ? 'CollectionPage' : query.kind === 'author' ? 'ProfilePage' : 'WebPage') : kind, '@id': canonical, url: canonical, name: texts.title, description: texts.description || undefined, inLanguage: language(), isPartOf: { '@id': website['@id'] },
+    ...(query.author ? { mainEntity: { ...person(query.author), description: query.author.bio || undefined, ...(await findMedia(query.author.avatar_id).then((photo) => (photo ? { image: absolute(mediaUrl(photo)) } : {}))) } } : {}),
     ...(image ? { primaryImageOfPage: image } : {}), ...(post ? { datePublished: post.published_at, dateModified: post.updated_at } : {}), ...(crumbs.length ? { breadcrumb: { '@id': `${canonical}#breadcrumb` } } : {}),
   });
   if (crumbs.length) graph.push({ '@type': 'BreadcrumbList', '@id': `${canonical}#breadcrumb`, itemListElement: crumbs.map((crumb, index) => ({ '@type': 'ListItem', position: index + 1, name: crumb.label, item: absolute(crumb.url) })) });
   if (post && !post.password) {
+    // Search engines are told that a part is not free, or they would take the page for a trick.
+    const free = post.closed ? { isAccessibleForFree: false } : {};
     if (isArticle) {
-      const author = await findUser(post.author_id);
+      const authors = (await authorsOf(post)).map(person);
       const category = await mainTerm(post);
       graph.push({
-        '@type': /Article|BlogPosting/.test(kind) ? kind : 'Article', '@id': `${canonical}#article`, headline: post.title.slice(0, 110), description: texts.description || undefined, datePublished: post.published_at, dateModified: post.updated_at, inLanguage: language(), mainEntityOfPage: { '@id': canonical }, publisher: { '@id': organization['@id'] },
-        ...(image ? { image } : {}), ...(category ? { articleSection: category.name } : {}), ...(author ? { author: { '@type': 'Person', name: author.name, url: absolute(authorPath(author.slug)) } } : {}),
+        '@type': /Article|BlogPosting/.test(kind) ? kind : 'Article', '@id': `${canonical}#article`, headline: post.title.slice(0, 110), ...free, digitalSourceType: sourceType(fields[AI_USED]), description: texts.description || undefined, datePublished: post.published_at, dateModified: post.updated_at, inLanguage: language(), mainEntityOfPage: { '@id': canonical }, publisher: { '@id': organization['@id'] },
+        ...(image ? { image } : {}), ...(category ? { articleSection: category.name } : {}), ...(authors.length ? { author: authors.length > 1 ? authors : authors[0] } : {}),
       });
     }
-    graph.push(...blockSchemas(post.content, post.title));
+    if (!post.closed) graph.push(...blockSchemas(post.content, post.title), ...(await videosOf(post)).map((video) => videoFacts(video, post)));
   }
   return graph;
 }

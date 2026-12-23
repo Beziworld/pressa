@@ -1,20 +1,43 @@
-import { dbConfig } from './db.ts';
+import { watchBulk } from './bulk.ts';
+import { watchImports } from './csv-import.ts';
+import { watchSources } from './sources.ts';
+import { afterStuck, startWatchdog } from './watchdog.ts';
+import { watchOptions } from './option-log.ts';
+import { watchFacts } from './facts.ts';
+import { watchEvents } from './events.ts';
+import { watchHappenings } from './happenings.ts';
+import { watchApprovals } from './approvals.ts';
+import { watchParts } from './parts.ts';
+import { watchPublications } from './confirm.ts';
+import { configure, dbConfig } from './db.ts';
 import { doAction } from './hooks.ts';
-import { loadOptions, option } from './options.ts';
+import { isSafe, loadOptions, option } from './options.ts';
 import { watchContent } from './page-cache.ts';
-import { syncPlugins } from './plugins.ts';
+import { countVisit } from './permissions.ts';
+import { hasForeignPlugins, syncPlugins } from './plugins.ts';
 import { runDue } from './schedule.ts';
+import { watchSearch } from './search.ts';
 import { startSeo } from './seo/index.ts';
 import { startTheme } from './themes.ts';
 import { userCount } from './users.ts';
 
-const store = globalThis as unknown as { __pressaInstalled?: boolean; __pressaTheme?: string; __pressaTimer?: NodeJS.Timeout };
+const store = globalThis as unknown as { __pressaInstalled?: boolean; __pressaTheme?: string; __pressaTimer?: NodeJS.Timeout; __pressaCopying?: Promise<void> };
 
 /** The site counts as installed once the database answers and has at least one account. */
 export async function isInstalled(): Promise<boolean> {
   if (store.__pressaInstalled) return true;
+  if (process.env.PRESSA_COPY_FROM && !dbConfig()) await (store.__pressaCopying ??= becomeCopy(process.env.PRESSA_COPY_FROM));
   if (!dbConfig()) return false;
   return (store.__pressaInstalled = (await userCount()) > 0);
+}
+
+/** An empty installation started with a backup becomes a copy for tests, so another version can be tried on real content. */
+async function becomeCopy(archive: string): Promise<void> {
+  const { backupSource, restoreBackup } = await import('./archive.ts');
+  await configure({ driver: 'sqlite', prefix: 'pr_' });
+  await loadOptions();
+  await restoreBackup(backupSource(archive), { url: process.env.SITE_URL ?? '' });
+  if (process.env.PRESSA_COPY_MASK === '1') await (await import('./mask.ts')).maskPeople();
 }
 
 /** Tasks of the site from `schedule.ts` in the root of the project. */
@@ -22,17 +45,36 @@ import.meta.glob('/schedule.ts', { eager: true });
 
 /** Prepares options, plugins and the theme for a request. */
 export async function prepare(): Promise<void> {
+  countVisit();
   await loadOptions();
   startSeo();
   watchContent();
+  watchOptions();
+  watchParts();
+  watchApprovals();
+  watchSearch();
+  watchPublications();
+  watchEvents();
+  watchHappenings();
+  watchFacts();
+  watchImports();
+  watchSources();
+  watchBulk();
+  startWatchdog(hasForeignPlugins);
+  await afterStuck();
   syncPlugins();
-  if (store.__pressaTheme !== option('theme')) {
+  const theme = `${option('theme')}${isSafe() ? ':safe' : ''}`;
+  if (store.__pressaTheme !== theme) {
     startTheme();
-    store.__pressaTheme = option('theme');
+    store.__pressaTheme = theme;
     await doAction('site.ready');
   }
   // With SCHEDULER=cron the system calls `npm run pressa schedule:run` every minute instead.
-  if (process.env.SCHEDULER !== 'cron') store.__pressaTimer ??= setInterval(() => void tick(), 60_000).unref();
+  // The first look makes tasks known, so those due in the very next minute are not missed. Later ones come right after each minute begins.
+  if (process.env.SCHEDULER !== 'cron' && !store.__pressaTimer) {
+    void tick();
+    store.__pressaTimer = setTimeout(() => { void tick(); store.__pressaTimer = setInterval(() => void tick(), 60_000).unref(); }, 60_500 - (Date.now() % 60_000)).unref();
+  }
 }
 async function tick(): Promise<void> {
   try {

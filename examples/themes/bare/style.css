@@ -1,0 +1,16 @@
+@import './editor.css';
+
+*, ::before, ::after { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 18px/1.65 var(--body-font, system-ui, sans-serif); }
+a { color: var(--accent); }
+img { max-width: 100%; height: auto; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.shell { width: min(100% - 40px, 44rem); margin-inline: auto; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 12px; top: 12px; padding: 8px 14px; background: var(--bg); }
+.top, .bottom { padding-block: 28px; }
+.top ul { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 0; margin: 10px 0 0; list-style: none; }
+.bottom { border-top: 1px solid var(--line); color: var(--muted); }
+h1 { font-size: clamp(32px, 6vw, 48px); line-height: 1.1; text-wrap: balance; }
+h2 { margin-bottom: 4px; line-height: 1.2; }
+time { color: var(--muted); font-size: 15px; }

@@ -1,0 +1,20 @@
+---
+import { ListTop, Pagination, t, type TemplateProps } from '@/theme';
+import Base from '../../one/parts/Base.astro';
+import Card from '../parts/Card.astro';
+type Props = TemplateProps<{ intro_title: string; intro_text: string }>;
+const { query, context, options } = Astro.props;
+const { posts } = query.result;
+---
+<Base context={context} options={options}>
+  <div class="mx-auto max-w-6xl px-5 py-12 md:py-20">
+    <header class="grid gap-6 md:grid-cols-[2fr_1fr] md:items-end">
+      <h1 class="m-0 max-w-[16ch] text-5xl leading-none font-bold tracking-tight text-ink md:text-7xl" data-look="intro_title">{options.intro_title}</h1>
+      <p class="m-0 max-w-prose text-lg text-soft" data-look="intro_text">{options.intro_text}</p>
+    </header>
+    <ListTop query={query} />
+    <div class="mt-12 grid gap-x-10 gap-y-12 md:grid-cols-3">{posts.map((post, index) => <Card post={post} wide={index === 0} />)}</div>
+    {!posts.length && <p class="mt-12 rounded-lg bg-band p-8 text-soft">{t('Nie ma tu jeszcze wpisów.')}</p>}
+    <Pagination query={query} />
+  </div>
+</Base>

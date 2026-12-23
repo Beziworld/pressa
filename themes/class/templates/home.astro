@@ -1,0 +1,32 @@
+---
+import { excerpt, formatDate, option, own, Pagination, permalink, queryPosts, t, titleHtml, type TemplateProps } from '@/theme';
+import Base from '../../one/parts/Base.astro';
+import Entry from '../../one/parts/Entry.astro';
+import Facts from '../../one/parts/Facts.astro';
+type Props = TemplateProps;
+const { query, context, options } = Astro.props;
+const first = query.page === 1;
+const found = first ? (await queryPosts({ total: false, term: options.notices_term || undefined, perPage: 4 })).posts : [];
+const notices = await Promise.all(found.map(async (post) => ({ post, url: await permalink(post), title: await titleHtml(post), text: await excerpt(post, 18) })));
+const posts = first ? query.result.posts.filter((post) => !found.some((item) => item.id === post.id)) : query.result.posts;
+const shortcuts = (options.shortcuts ?? []).filter((item: any) => item.link?.url);
+const lead = options.intro_text || own(option('tagline'));
+---
+<Base context={context} options={{ ...options, intro_title: 'own' }}>
+  {first ? (
+    <section class="wrap board">
+      <h1 data-look="intro_title">{options.intro_title || own(option('site_title'))}</h1>
+      {lead && <p class="board-lead">{lead}</p>}
+      <div>
+        <h2>{options.notices_title || t('Ogłoszenia')}</h2>
+        {notices.length > 0 ? <ul class="notices">{notices.map(({ post, url, title, text }, index) => <li><a href={url} set:html={title} /><time datetime={post.published_at}>{formatDate(post.published_at)}</time>{index === 0 && text && <p>{text}</p>}</li>)}</ul> : <p class="nothing">{t('Nie ma tu jeszcze żadnych wpisów.')}</p>}
+      </div>
+      <div>
+        {shortcuts.length > 0 && <><h2>{t('Na skróty')}</h2><ul class="shortcuts" data-look="shortcuts">{shortcuts.map((item: any) => <li><a href={item.link.url} target={item.link.target || undefined}>{item.link.label || item.link.url}{item.about && <small>{item.about}</small>}</a></li>)}</ul></>}
+        <Facts options={options} />
+      </div>
+    </section>
+  ) : <header class="wrap list-head"><h1>{query.root ? t('Wszystkie wpisy') : query.title}</h1></header>}
+  {posts.length > 0 && <section class="band block"><div class="wrap">{first && <div class="block-head"><h2>{t('Z życia szkoły')}</h2></div>}<div class="cards">{posts.map((post) => <Entry post={post} />)}</div></div></section>}
+  <div class="wrap"><Pagination query={query} /></div>
+</Base>

@@ -1,16 +1,27 @@
 ---
+import { demoAccount } from '@/core/demo';
 import { t } from '@/core/i18n';
 import Gate from '@/admin/Gate.astro';
+import { icon } from '@/icons';
+import { lookVariables } from '@/core/look';
+import { pieces, placeHtml } from '@/core/parts';
+import { activeTheme, editorStyle, themeOptions } from '@/core/themes';
+import { escapeHtml } from '@/core/util';
 import { cookieOptions, handle, signIn, takeNotice } from '@/admin/page';
 import { record } from '@/core/activity';
 import { applyFilters, doAction } from '@/core/hooks';
-import { option } from '@/core/options';
+import { bare, deviceCookie, deviceMark, isKnownDevice, tellOfDevice } from '@/core/door';
+import { option, setOption } from '@/core/options';
 import { checkCode, endChallenge, findChallenge, startChallenge } from '@/core/two-factor';
-import { authenticate, endSession, inTurn, type User } from '@/core/users';
+import { checkPasskey } from '@/core/passkeys';
+import { activeProviders, isCompanyOnly } from '@/core/company';
+import { authenticate, can, createReset, isPasswordOld, endSession, inTurn, type User } from '@/core/users';
 
 const next = Astro.url.searchParams.get('next') ?? '';
-const target = /^\/admin(?:[/?]|$)/.test(next) ? next : '/admin';
+const target = /^\/(?![/\\])[^\s\\]*$/.test(next) ? next : '/admin';
 const PENDING = 'pressa_login';
+/** The way in when a plugin or the theme broke the panel: whoever may change settings signs in and everything else stops. */
+const rescue = Astro.url.searchParams.get('safe') === '1';
 const { response, notice, values } = await handle(Astro, {
   logout: async () => {
     await endSession(Astro.cookies.get('pressa_session')?.value);
@@ -27,9 +38,30 @@ const { response, notice, values } = await handle(Astro, {
       await doAction('user.login_failed', login, Astro.locals.address);
       throw new Error('Login lub hasło są nieprawidłowe.');
     }
+    // Said only to somebody who knows the password, so it tells strangers nothing about accounts.
+    if (isCompanyOnly(user)) throw new Error('To konto loguje się przez firmę. Użyj przycisku pod formularzem.');
+    if (await isPasswordOld(user)) {
+      const reset = await createReset(user.login);
+      return { to: `/admin/reset?token=${reset!.token}`, text: t('Twoje hasło jest starsze, niż pozwalają zasady. Ustaw nowe.'), ok: false };
+    }
     if (user.two_factor) {
       Astro.cookies.set(PENDING, await startChallenge(user.id, !!input.remember), { ...cookieOptions(Astro), maxAge: 600 });
       return { to: Astro.url.pathname + Astro.url.search };
+    }
+    return enter(user, !!input.remember);
+  }),
+  // The device has checked the person itself, so no code is asked for.
+  passkey: (input) => inTurn(Astro.locals.address, async () => {
+    const early = await applyFilters('login.allowed', null, '', Astro.locals.address);
+    if (early) throw new Error(early);
+    const user = await checkPasskey(input);
+    const blocked = user ? await applyFilters('login.allowed', null, user.login, Astro.locals.address) : null;
+    if (blocked) throw new Error(blocked);
+    if (user && (user.disabled || isCompanyOnly(user))) throw new Error('To konto loguje się przez firmę. Użyj przycisku pod formularzem.');
+    if (!user) {
+      await record({ id: null, name: '' }, 'Nieudane logowanie kluczem dostępu.', '/admin/login', Astro.locals.address);
+      await doAction('user.login_failed', '', Astro.locals.address);
+      throw new Error('Ten klucz nie pasuje do żadnego konta. Zaloguj się hasłem.');
     }
     return enter(user, !!input.remember);
   }),
@@ -47,20 +79,35 @@ const { response, notice, values } = await handle(Astro, {
     await cancel(pending);
     return enter(found.user, found.remember);
   }),
-  back: async () => { await cancel(Astro.cookies.get(PENDING)?.value); return { to: '/admin/login' }; },
+  back: async () => { await cancel(Astro.cookies.get(PENDING)?.value); return { to: Astro.url.pathname + Astro.url.search }; },
 });
 async function cancel(token?: string): Promise<void> {
   await endChallenge(token);
   Astro.cookies.delete(PENDING, { path: '/' });
 }
 async function enter(user: User, remember: boolean) {
+  const known = isKnownDevice(user, Astro.cookies.get(deviceCookie(user))?.value) || !option('device_alerts');
   await signIn(Astro, user.id, remember);
+  if (rescue && can(user, 'manage_options')) {
+    await setOption('safe_mode', true);
+    await record(user, 'Włączono tryb awaryjny.', '/admin/login', Astro.locals.address);
+  }
+  Astro.cookies.set(deviceCookie(user), deviceMark(user), { ...cookieOptions(Astro), path: '/admin', maxAge: 365 * 86400 });
+  // The sign-in does not wait for the mail server.
+  if (!known) void tellOfDevice(user, bare(Astro.locals.address), Astro.request.headers.get('user-agent') ?? '').catch((error) => console.error('[mail]', error));
   await record(user, 'Zalogowano.', '/admin/login', Astro.locals.address);
   await doAction('user.login', user, Astro.locals.address);
   return { to: target };
 }
 if (response) return response;
-if (Astro.locals.user) return Astro.redirect(target);
+if (Astro.locals.user && !rescue) return Astro.redirect(target);
+/** Text beside the form, laid out in the editor. In the safe mode the panel does not depend on it. */
+const looks = themeOptions();
+const beside = rescue ? '' : pieces(await placeHtml('login', { url: Astro.url, query: { kind: '404', title: '', path: '/', root: false, page: 1, result: { posts: [], total: 0, pages: 0, page: 1 } } }, looks).catch(() => '')).map((item) => item.html).join('');
+const aside = beside && `<div class="canvas" data-scheme="auto" style="${escapeHtml(Object.entries(lookVariables(looks, activeTheme())).filter(([name]) => !['--bg', '--text'].includes(name)).map(([name, value]) => `${name}:${value}`).join(';'))};background:none"><div class="entry-content">${beside}</div></div>`;
+const sheet = beside && editorStyle(activeTheme());
+const demo = demoAccount();
+const firms = activeProviders();
 const waiting = await findChallenge(Astro.cookies.get(PENDING)?.value);
 ---
 {waiting ? (
@@ -71,15 +118,24 @@ const waiting = await findChallenge(Astro.cookies.get(PENDING)?.value);
   </form>
 </Gate>
 ) : (
-<Gate title={t('Zaloguj się')} notice={notice ?? takeNotice(Astro)}>
+<Gate title={rescue ? t('Tryb awaryjny') : t('Zaloguj się')} notice={notice ?? takeNotice(Astro)} intro={rescue ? t('Po zalogowaniu administratora wtyczki i motyw przestaną działać, żeby można było naprawić witrynę.') : undefined} aside={aside || undefined}>
+  {sheet && <link slot="head" rel="stylesheet" href={sheet} />}
+  {demo && <p class="notice info"><span>{t('Wersja demonstracyjna. Zaloguj się jako:')} <code>{demo.login}</code>, {t('hasło')} <code>{demo.password}</code></span></p>}
   <form method="post">
     <div class="fields">
       <div class="field"><label class="label" for="login">{t('Login lub e-mail')}</label><input id="login" name="login" autocomplete="username" value={values?.login} required autofocus /></div>
       <div class="field"><label class="label" for="password">{t('Hasło')}</label><input id="password" type="password" name="password" autocomplete="current-password" required /></div>
-      <label class="toggle"><input type="checkbox" name="remember" value="1" />{t('Zapamiętaj mnie na 30 dni')}</label>
+      <label class="toggle tick"><input type="checkbox" name="remember" value="1" />{t('Zapamiętaj mnie na 30 dni')}</label>
     </div>
     <div class="form-foot"><button class="primary" name="_action" value="login">{t('Zaloguj się')}</button><a href="/admin/reset">{t('Nie pamiętam hasła')}</a></div>
   </form>
+  <form method="post" data-passkey="use" class="passkey" hidden><button name="_action" value="passkey"><Fragment set:html={icon('key', 17)} />{t('Zaloguj się kluczem dostępu')}</button><p class="danger" role="alert"></p></form>
+  {!rescue && firms.length > 0 && <div class="firms">{firms.map((firm) => <a class="button" href={`/pressa/sso/${firm.id}/start?next=${encodeURIComponent(target)}`}>{t('Zaloguj się przez: {name}', { name: firm.label })}</a>)}</div>}
   {option('registration_open') && <p class="intro">{t('Nie masz konta?')} <a href="/admin/register">{t('Zarejestruj się')}</a>.</p>}
 </Gate>
 )}
+<script>import '../../admin/passkey';</script>
+<style>.passkey { margin-top: 14px; }
+.firms { display: grid; gap: 10px; margin-top: 14px; }
+.firms .button { justify-content: center; }
+.passkey button { width: 100%; justify-content: center; }</style>

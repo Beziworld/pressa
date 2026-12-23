@@ -6,7 +6,7 @@ import { isTest, option, setOption, siteAddress } from '../options.ts';
 import { field, meta, permalink, setMeta, type Post } from '../posts.ts';
 import { followMoves, freeAddress } from '../redirects.ts';
 import { isHidden } from '../render.ts';
-import { contentType, contentTypes } from '../types.ts';
+import { contentType, contentTypes, isPublicType } from '../types.ts';
 import { analyse, type Result, type Subject } from './analysis.ts';
 import { postTexts } from './head.ts';
 import { indexLinks, phraseUsers } from './links.ts';
@@ -29,7 +29,7 @@ async function rate(post: Post): Promise<void> {
   await setMeta(post.id, '_seo_reading', result.readingScore);
 }
 
-const isLive = (post: Post | null): boolean => post?.status === 'publish' && !post.password;
+const isLive = (post: Post | null): boolean => post?.status === 'publish' && !post.password && !post.closed;
 /** Address of an entry as it was; an entry keeps its row in `previous`, while its parents may have moved since. */
 async function moved(post: Post, previous: Post, before: string | undefined): Promise<void> {
   if (previous.status !== 'publish' || post.status !== 'publish') return;
@@ -72,13 +72,14 @@ export function startSeo(): void {
   if (store.__pressaSeo) return;
   store.__pressaSeo = true;
   addAction('post.saved', async (post, previous, address) => {
+    if (!isPublicType(post.type)) return;
     if (previous && seoSettings().auto_redirects) await moved(post, previous, address);
     await indexLinks(post);
     await rate(post);
     // A first publication is announced by its own event, which also comes from the schedule.
     if (previous?.status === 'publish') submit(isLive(post) ? post : previous);
   }, 5, 'core');
-  addAction('post.published', async (post) => { await freeAddress(await permalink(post)); await indexLinks(post); submit(post); }, 5, 'core');
+  addAction('post.published', async (post) => { if (!isPublicType(post.type)) return; await freeAddress(await permalink(post)); await indexLinks(post); submit(post); }, 5, 'core');
   addAction('post.trashed', async (post) => { await run('DELETE FROM {links} WHERE post_id = ?', post.id); }, 5, 'core');
 }
 

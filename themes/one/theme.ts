@@ -42,5 +42,4 @@ export default {
       { name: 'social', label: 'Profile', type: 'repeater', button: 'Dodaj profil', max: 8, fields: [{ name: 'label', label: 'Nazwa', type: 'text' }, { name: 'url', label: 'Adres', type: 'url' }] },
     ] },
   ],
-  editor: (options) => ({ '--accent-base': options.accent, '--deep': options.dark, '--size': `${options.text_size}px`, '--radius': `${options.radius}px` }),
 } satisfies Theme as Theme;

@@ -3,6 +3,14 @@ dist/
 release/
 .astro/
 data/
+/sites/
 .env
 *.log
 .claude/
+.pressa-key
+*.pressa
+catalog/index.json
+catalog/index.json.sig
+catalog/packages/
+
+.bench/

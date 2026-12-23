@@ -2,29 +2,51 @@
 import { canEdit, isWriter } from '@/core/access';
 import { t } from '@/core/i18n';
 import type { PageContext } from '@/core/hooks';
-import { isTest } from '@/core/options';
-import { footerHtml } from '@/core/render';
+import { isTest, option } from '@/core/options';
+import { footerHtml, siteUrl } from '@/core/render';
+import { activeTheme, findTheme, themeOptions } from '@/core/themes';
 import { can } from '@/core/users';
+import Windows from './Windows.astro';
 import { vitalsScript } from '@/core/vitals';
 interface Props { context: PageContext }
 const { context } = Astro.props;
 const { user, preview } = Astro.locals;
 const { post } = context.query;
+const look = themeOptions(preview?.values, activeTheme(findTheme(preview?.theme)?.slug));
 const bar = !preview && isWriter(user);
 ---
+<Windows context={context} options={look} />
 <Fragment set:html={await footerHtml(context)} />
+<p class="print-end">{look.print_note && <>{look.print_note} </>}{siteUrl(Astro.url.pathname)}</p>
+{preview?.phone && <nav class="pressa-bar" aria-label={t('Podgląd wyglądu')}><span>{t('Podgląd wyglądu')}</span><a href="/?look=">{t('Zakończ')}</a></nav>}
+{preview && !preview.phone && <script>import './look-pick';</script>}
+{bar && can(user, 'manage_themes') && <script>import './look-here';</script>}
 {!user && !preview && context.query.kind !== '404' && <Fragment set:html={vitalsScript(Astro.url.pathname)} />}
+<script>import './plugin-scripts';
+import './block-scripts';
+if (document.querySelector('input[name=work]')) void import('./proof');</script>
+{option('search_suggest') && <script>import './hints';</script>}
+{option('search_suggest') && (
+  <style is:inline>
+    .search-hints { position: absolute; z-index: 60; margin: 0; padding: 6px; list-style: none; border: 1px solid var(--hints-line, color-mix(in srgb, currentcolor 20%, transparent)); border-radius: 10px; background: var(--hints-back, Canvas); color: var(--hints-text, CanvasText); box-shadow: 0 12px 32px rgb(0 0 0 / 0.16); font-size: 16px; }
+    .search-hints[hidden] { display: none; }
+    .search-hints li { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; margin: 0; padding: 10px 12px; border-radius: 7px; cursor: pointer; }
+    .search-hints li:hover, .search-hints [aria-selected=true] { background: var(--hints-on, color-mix(in srgb, currentcolor 10%, transparent)); }
+    .search-hints small { flex: none; color: var(--hints-muted, inherit); }
+  </style>
+)}
 {bar && (
   <nav class="pressa-bar" aria-label={t('Pasek administratora')}>
     {isTest() && <span>{t('Środowisko testowe')}</span>}
     <a href="/admin">{t('Panel')}</a>
     {post && canEdit(user, post) && <a href={`/admin/content/${post.type}/${post.id}`}>{t('Edytuj')}</a>}
-    {can(user, 'manage_themes') && <a href="/admin/customize">{t('Dostosuj wygląd')}</a>}
+    {can(user, 'manage_themes') && <a href="/admin/customize" data-look-here>{t('Dostosuj wygląd')}</a>}
+    {can(user, 'manage_options') && option('cache_pages') && context.query.kind !== '404' && <a href="?kept=1">{t('Kopia dla gości')}</a>}
   </nav>
 )}
-{bar && (
+{(bar || preview?.phone) && (
   <style is:inline>
-    .pressa-bar { position: fixed; bottom: 14px; left: 50%; translate: -50%; z-index: 9999; display: flex; gap: 2px; padding: 4px; border-radius: 10px; background: #14171f; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18); font: 500 13px/1 system-ui, sans-serif; }
+    .pressa-bar { white-space: nowrap; position: fixed; bottom: 14px; left: 50%; translate: -50%; z-index: 9999; display: flex; gap: 2px; padding: 4px; border-radius: 10px; background: #14171f; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18); font: 500 13px/1 system-ui, sans-serif; }
     .pressa-bar a { padding: 9px 12px; border-radius: 7px; color: #fff; text-decoration: none; }
     .pressa-bar span { padding: 9px 12px; border-radius: 7px; background: #f2c46b; color: #14171f; }
     .pressa-bar a:hover, .pressa-bar a:focus-visible { background: #2f3646; }

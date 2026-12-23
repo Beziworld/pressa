@@ -1,6 +1,9 @@
+import { contrast } from '@/core/colors';
 import { at } from '../base';
 import { t } from '../t';
-import { Editor, Extension } from '@tiptap/core';
+import { createDocument, Editor, Extension, getHTMLFromFragment, getSchema, type AnyExtension } from '@tiptap/core';
+import { Collaboration } from '@tiptap/extension-collaboration';
+import { CollaborationCaret } from '@tiptap/extension-collaboration-caret';
 import { TableKit } from '@tiptap/extension-table';
 import { CharacterCount, Placeholder } from '@tiptap/extensions';
 import { DOMParser, Fragment, Slice, type Node as Block } from '@tiptap/pm/model';
@@ -9,12 +12,34 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 import type { Field } from '@/core/fields';
 import { icon } from '@/icons';
-import { CATALOG, CATEGORIES, PARTS, PATTERNS, type BlockInfo } from './catalog';
-import { BlockStyles, blockNodes, TextColor, BLOCKS, type Tools as NodeTools } from './nodes';
+import { CATALOG, CATEGORIES, PARTS, type BlockInfo } from './catalog';
+import { startBin } from './bin';
+import type { Pasted } from './paste';
+import { sourceOf as sourceOfPaste } from './paste-source';
+import { escapeHtml } from '@/core/links';
+import { startFinding } from './find-panel';
+import { startKeys, type Action } from './keys';
+import { startStyle } from './style-panel';
+import { startVoice } from './voice';
+import { startSuggesting } from './suggest-panel';
+import { startWriting } from './writing';
+import { DIRECT, suggestions } from './suggest';
+import { carry } from './carry';
+import { Flow } from './flow';
+import { announce, startMentions } from './mention';
+import { signs } from './signs';
+import { startRemarks } from './remarks';
+import { startPeople } from './people';
+import { headingsOf, startSheet } from './sheet';
+import { shareForm, type FormParts } from '../form-share';
+import type { Notes } from '../notes';
+import { BlockStyles, blockNodes, Named, Remark, TextColor, BLOCKS, type Tools as NodeTools } from './nodes';
+import { caret, FIELD, joinHtml, marked, openLive, ownText, sendMoment, shareText, tellJoined } from './live';
+import { lookAfter } from './words';
 import { embedSource } from '@/core/embed';
 
 interface DynamicBlock { name: string; label: string; icon: string; category: string; description?: string; keywords?: string; fields: Field[] }
-interface Tools extends Omit<NodeTools, 'preview' | 'describe'> { touch: () => void; toast: (text: string, ok?: boolean) => void }
+interface Tools extends Omit<NodeTools, 'preview' | 'describe'> { notes?: Notes; touch: (live?: boolean) => void; live?: { post: string; build: string; user: { id: number; name: string; photo?: string }; level: 'read' | 'comment' | 'suggest' | 'edit' }; form: FormParts; toast: (text: string, ok?: boolean) => void }
 interface Unit { node: Block; pos: number }
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<Record<string, any>> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
@@ -32,6 +57,8 @@ const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<Record<
 const tool = (name: string, label: string, run: () => void, pressed?: boolean): HTMLButtonElement => h('button', { type: 'button', className: 'tool', icon: name, 'aria-label': label, 'data-tip': label, 'aria-pressed': pressed === undefined ? undefined : String(pressed), onclick: run });
 
 /** Nodes whose inner paragraphs belong to the block itself. */
+/** Languages whose code gets colours on the site. */
+const CODES = ['bash', 'c', 'cpp', 'csharp', 'css', 'diff', 'go', 'graphql', 'html', 'ini', 'java', 'javascript', 'json', 'kotlin', 'less', 'lua', 'makefile', 'markdown', 'objectivec', 'perl', 'php', 'python', 'r', 'ruby', 'rust', 'scss', 'shell', 'sql', 'swift', 'typescript', 'vbnet', 'wasm', 'xml', 'yaml'];
 const CLOSED = new Set(['bulletList', 'orderedList', 'blockquote', 'table', 'codeBlock']);
 const units = (state: EditorState): Unit[] => {
   const { selection } = state;
@@ -48,7 +75,11 @@ const units = (state: EditorState): Unit[] => {
 };
 const current = (state: EditorState): Unit | undefined => units(state).at(-1);
 
-export function start(area: HTMLTextAreaElement, tools: Tools): void {
+export interface Writing {
+  /** Finishes what is on its way and tells where the text of the form comes from; null when others cannot be reached. */
+  settle(): Promise<string | null>;
+}
+export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Writing> {
   const $ = <T extends HTMLElement = HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
   const dynamic: DynamicBlock[] = JSON.parse($('#block-types').textContent!);
   const infos: BlockInfo[] = [...CATALOG, ...dynamic.map((block) => ({ ...block, category: block.category || 'dynamic', html: `<div class="block-dynamic" data-block="${block.name}" data-attrs="{}"></div>` }))];
@@ -79,25 +110,59 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
   });
   /** Text as it was last handed over, to tell real changes from the housekeeping of the editor. */
   let written = '';
-  const editor = new Editor({
-    element: mount,
-    extensions: [
-      StarterKit.configure({ link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, highlight, ...blockNodes({ ...tools, preview, describe }),
+  let ready = false;
+  /** Loaded beside the editor, because it is large and most visits paste nothing. */
+  let cleaner: typeof import('./paste') | null = null;
+  void import('./paste').then((module) => { cleaner = module; }, () => undefined);
+  /** Whether others changed the text while it was written here as plain HTML or Markdown, and what it looked like before. */
+  let passed = false;
+  let base = '';
+  /** The build of a text, without its words, pictures and addresses. Paragraphs, points, rows and questions in a row count as one. */
+  const shapeOf = (node: Block): string => {
+    const inside: string[] = [];
+    if (!node.isTextblock) node.forEach((child) => { const shape = shapeOf(child); if (!(['paragraph', 'listItem', 'tableRow', 'details'].includes(child.type.name) && inside.at(-1) === shape)) inside.push(shape); });
+    const { src: _, alt: __, href: ___, images: ____, caption: _____, blank: ______, ...looks } = node.attrs;
+    return `${node.type.name}${JSON.stringify(looks)}[${inside.join('')}]`;
+  };
+  /** Keeps the build of a locked page. What others change in the same text passes, because the server has already judged it. */
+  const Locked = Extension.create({ name: 'lockedLayout', addProseMirrorPlugins: () => [new Plugin({ filterTransaction: (transaction, state) => { if (!transaction.docChanged || transaction.getMeta('y-sync$') || !ready || shapeOf(state.doc) === shapeOf(transaction.doc)) return true; tools.toast(t('Układ tej strony jest zablokowany. Możesz zmieniać teksty i zdjęcia.')); return false; } })] });
+  const extensions = (together: boolean): AnyExtension[] => [
+      ...($('.ed').classList.contains('is-locked') ? [Locked] : []),
+      Flow, StarterKit.configure({ ...(together ? { undoRedo: false as const } : {}), link: { openOnClick: false, autolink: true, HTMLAttributes: { target: null, rel: null } }, dropcursor: { width: 3, color: 'var(--accent)' } }), TableKit.configure({ table: { resizable: false } }), CharacterCount, BlockStyles, TextColor, Named, Remark, ...suggestions(BLOCKS), highlight, ...blockNodes({ ...tools, preview, describe }),
       Placeholder.configure({
         includeChildren: true, showOnlyCurrent: false,
         placeholder: ({ node, hasAnchor }) => (({ heading: t('Nagłówek'), detailsSummary: t('Pytanie'), button: t('Tekst przycisku'), codeBlock: t('Wklej kod') }) as Record<string, string>)[node.type.name]
           ?? (node.type.name === 'paragraph' && hasAnchor ? t('Pisz albo wpisz /, aby wybrać blok') : ''),
       }),
-    ],
-    content: area.value,
+  ];
+  const title = $<HTMLTextAreaElement>('#post-title');
+  /** People let in to read, comment or suggest; without a live document there is nothing they could change. */
+  const level = tools.live?.level ?? 'edit';
+  const live = tools.live ? await openLive(tools.live.post, tools.live.build, tools.live.user, getSchema(extensions(true)), area.value, { edits: level === 'edit', refused: (reason) => tools.toast(reason) }) : null;
+  const stored = live ? tidy(getHTMLFromFragment(createDocument(area.value, getSchema(extensions(true))).content, getSchema(extensions(true)))) : '';
+  let held = -1;
+  const editor = new Editor({
+    element: mount,
+    extensions: live ? [...extensions(true), Collaboration.configure({ document: live.doc, field: FIELD }), CollaborationCaret.configure({ provider: { awareness: live.awareness }, user: live.me, render: caret, selectionRender: marked })] : extensions(false),
+    ...(live ? {} : { content: area.value }),
     editorProps: {
       attributes: { 'aria-label': t('Treść'), class: 'entry-content' },
-      handleKeyDown: (_, event) => slash.key(event),
+      // A second click on a chosen block would move the selection beside it and close its settings.
+      handleDOMEvents: { mousedown: (view, event) => { const { selection } = view.state; held = selection instanceof NodeSelection && view.nodeDOM(selection.from)?.contains(event.target as Node) && selection.node.type.name === 'dynamic' ? selection.from : -1; return false; } },
+      handleClick: (view) => { if (held < 0) return false; view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, held))); return true; },
+      handleKeyDown: (_, event) => slash.key(event) || mentions.key(event),
       handlePaste: (view, event) => {
         const text = event.clipboardData?.getData('text/plain').trim() ?? '';
         const embed = /^https?:\/\/\S+$/.test(text) && view.state.selection.$from.parent.type.name === 'paragraph' && !view.state.selection.$from.parent.childCount ? embedSource(text) : '';
         if (embed) { insert(`<figure class="embed"><iframe src="${embed}"></iframe></figure>`); return true; }
-        return upload([...(event.clipboardData?.files ?? [])]);
+        const html = event.clipboardData?.getData('text/html') ?? '';
+        const files = [...(event.clipboardData?.files ?? [])];
+        // With Shift the person asks for the bare text, and the editor has it ready.
+        const bare = (view as unknown as { input?: { shiftKey?: boolean } }).input?.shiftKey;
+        const source = bare || view.state.selection.$from.parent.type.spec.code ? null : sourceOfPaste(html, text);
+        if (source && text) return pasteFrom(source, html, text, files.filter((file) => file.type.startsWith('image/')));
+        // Programs that copy a picture add its file next to the text; the text matters more.
+        return (!html.trim() || !text) && !bare && upload(files);
       },
       handleDrop: (view, event, _slice, moved) => {
         if (moved || !event.dataTransfer?.files.length) return false;
@@ -107,26 +172,110 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       },
     },
     onUpdate: () => {
-      if (writing !== 'visual') return;
+      if (!ready || writing !== 'visual') return;
       // The editor keeps an empty paragraph at the end for the cursor, which is not a change of the text.
       const next = output();
       if (next === written) return;
       written = next;
       area.value = next;
-      tools.touch();
+      tools.touch(!!live);
     },
   });
 
   /** HTML to store: empty media and the trailing blank paragraph are left out. */
-  function output(): string {
+  function output(): string { return tidy(editor.getHTML()); }
+  function tidy(html: string): string {
     const holder = document.createElement('template');
-    holder.innerHTML = editor.getHTML();
+    holder.innerHTML = html;
     holder.content.querySelectorAll('.block-image:not(:has(img)), .block-gallery:empty, .block-video:empty, .block-file:empty, .embed:empty').forEach((node) => node.remove());
     holder.content.querySelectorAll('figcaption:empty').forEach((node) => node.remove());
     while (holder.content.lastElementChild?.matches('p:empty')) holder.content.lastElementChild.remove();
     return holder.innerHTML;
   }
   written = output();
+  ready = true;
+  if (level === 'read' || level === 'comment' || (level === 'suggest' && !live)) editor.setEditable(false);
+  if (level !== 'edit' && !live) tools.toast(t('Nie udało się połączyć ze wspólnym dokumentem. Widzisz ostatnio zapisaną wersję.'));
+  if (live) {
+    const shown = title.value;
+    shareText(live.doc, 'title', title, () => tools.touch(true));
+    if (level === 'edit') shareForm(live.doc, $<HTMLFormElement>('.ed'), tools.form, () => tools.touch(true));
+    lookAfter(live.doc, live.doc.getXmlFragment(FIELD), (words, bringBack) => {
+      const box = h('div', { className: 'notice floating warning', role: 'alert' }, t('Ktoś usunął blok, w którym piszesz: „{words}”.', { words: words.length > 80 ? `${words.slice(0, 80)}…` : words }), h('button', { type: 'button', className: 'plain', onclick: () => { bringBack(); box.remove(); } }, t('Przywróć')), h('button', { type: 'button', className: 'plain', onclick: () => box.remove() }, t('Zamknij')));
+      document.body.append(box);
+    });
+    live.onRead(output);
+    for (const { base: from, html, forget } of live.left) {
+      const box = h('div', { className: 'notice floating warning', role: 'status' }, t('W tej przeglądarce został tekst napisany bez połączenia.'),
+        h('button', { type: 'button', className: 'plain', onclick: async () => { try { editor.commands.setContent(await joinHtml(tools.live!.post, from, html, output())); forget(); box.remove(); } catch (error) { tools.toast((error as Error).message); } } }, t('Dołącz do treści')), h('button', { type: 'button', className: 'plain', onclick: () => { forget(); box.remove(); } }, t('Odrzuć')));
+      document.body.append(box);
+    }
+    // Words written together and not saved yet are what everybody sees here, so the form has to carry them as well.
+    if (level === 'edit' && (written !== stored || title.value !== shown)) {
+      area.value = written;
+      tools.touch(true);
+      offerStored(live.unsaved);
+    }
+  }
+  function offerStored(last: { by: string; at: string } | null): void {
+    const box = h('div', { className: 'notice floating info', role: 'status' }, last?.by ? t('To wspólna kopia robocza, ostatnio zmieniona przez: {name}. Nikt jej jeszcze nie zapisał.', { name: last.by }) : t('To wspólna kopia robocza. Nikt jej jeszcze nie zapisał.'),
+      h('button', { type: 'button', className: 'plain', onclick: () => box.remove() }, t('Pisz dalej')), h('button', { type: 'button', className: 'plain danger', onclick: () => { box.replaceChildren(t('Odrzucić zmiany wszystkich od ostatniego zapisu?'), h('button', { type: 'button', className: 'plain danger', onclick: () => void live!.drop() }, t('Odrzuć')), h('button', { type: 'button', className: 'plain', onclick: () => box.remove() }, t('Anuluj'))); } }, t('Wróć do zapisanej wersji')));
+    document.body.append(box);
+  }
+  /**
+   * Puts in cleaned text from another program at once. Its pictures hold a place there and are
+   * filled in one by one as they reach the library, wherever that place has moved to by then.
+   */
+  function pasteFrom(source: 'office' | 'wordpress', html: string, text: string, files: File[]): boolean {
+    // Until the cleaner is here, the editor pastes by its own rules.
+    if (!cleaner) return false;
+    const { cleanOffice, fromWordPress } = cleaner;
+    let clean: Pasted;
+    try { clean = source === 'office' ? cleanOffice(html) : fromWordPress(/<!--\s*wp:/.test(text) ? text : html.replace(/<meta[^>]*>|<\/?(?:html|body)[^>]*>/gi, '')); } catch (error) { console.error('[paste]', error); return false; }
+    const readable = (address: string): boolean => /^(https?:|data:image\/(png|jpe?g|gif|webp);)/i.test(address);
+    const mute = clean.pictures.filter((address) => !readable(address));
+    const turn = Math.random().toString(36).slice(2, 8);
+    const waiting = clean.pictures.map((address, index) => ({ address, place: `#pasted-${turn}-${index}`, file: readable(address) || mute.length !== files.length ? undefined : files[mute.indexOf(address)] }));
+    let ready = clean.html;
+    for (const { address, place } of waiting) ready = ready.replaceAll(`src="${escapeHtml(address)}"`, `src="${place}"`);
+    editor.view.pasteHTML(ready);
+    if (waiting.length) void bringPictures(waiting);
+    return true;
+  }
+  async function bringPictures(waiting: { address: string; place: string; file?: File }[]): Promise<void> {
+    tools.toast(t('Przenoszę obrazy: {count}', { count: waiting.length }), true);
+    let lost = 0;
+    const queue = [...waiting];
+    const work = async (): Promise<void> => {
+      for (let item = queue.shift(); item; item = queue.shift()) {
+        let url = '';
+        try {
+          const file = item.file ?? (/^(https?|data):/i.test(item.address) ? await (await fetch(item.address, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20_000) })).blob() : null);
+          const kind = /^image\/(png|jpe?g|gif|webp|avif)$/.exec(file?.type ?? '')?.[1];
+          if (file && kind) {
+            const body = new FormData();
+            body.append('file', new File([file], `${t('obraz')}-${item.place.split('-').pop()}.${kind.replace('jpeg', 'jpg')}`, { type: file.type }));
+            const response = await fetch(at('/admin/api/media'), { method: 'POST', body });
+            if (response.ok) url = (await response.json()).url;
+          }
+        } catch { /* counted below */ }
+        if (!url) lost++;
+        fillPicture(item.place, url);
+      }
+    };
+    await Promise.all([work(), work(), work()]);
+    if (lost) tools.toast(t('Nie udało się przenieść obrazów: {count}. Zapisz je na dysku i przeciągnij do treści.', { count: lost }));
+  }
+  /** Gives a waiting picture its address, or takes its place away when there is none. */
+  function fillPicture(place: string, url: string): void {
+    const tr = editor.state.tr.setMeta(DIRECT, true);
+    editor.state.doc.descendants((node, position) => {
+      const at = tr.mapping.map(position);
+      if (node.attrs.src === place) { if (url) tr.setNodeAttribute(at, 'src', url); else if (node.type.name === 'image' && !node.content.size) tr.delete(at, at + node.nodeSize); else tr.setNodeAttribute(at, 'src', null); }
+      else if (Array.isArray(node.attrs.images) && node.attrs.images.some((image: { src: string }) => image.src === place)) tr.setNodeAttribute(at, 'images', node.attrs.images.flatMap((image: { src: string }) => (image.src !== place ? [image] : url ? [{ ...image, src: url }] : [])));
+    });
+    if (tr.docChanged) editor.view.dispatch(tr);
+  }
   function upload(files: File[]): boolean {
     const images = files.filter((file) => file.type.startsWith('image/'));
     if (!images.length) return false;
@@ -231,7 +380,8 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     button.setAttribute('aria-expanded', 'true');
     popup.replaceChildren(...content);
     popup.hidden = false;
-    const box = button.getBoundingClientRect();
+    // A shortcut may open the menu of a tool that is not on the screen; it then comes up at the caret.
+    const box = button.getClientRects().length ? button.getBoundingClientRect() : editor.view.coordsAtPos(editor.state.selection.from);
     popup.style.left = `${Math.max(8, Math.min(box.left, innerWidth - popup.offsetWidth - 8))}px`;
     popup.style.top = `${box.bottom + popup.offsetHeight + 6 > innerHeight ? Math.max(8, box.top - popup.offsetHeight - 6) : box.bottom + 6}px`;
     popup.querySelector<HTMLElement>('input, button')?.focus();
@@ -268,6 +418,26 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
   const divider = (): HTMLElement => h('i', { className: 'ed-divider' });
   const mark = (name: string, label: string, type: string): HTMLButtonElement => tool(name, label, () => editor.chain().focus().toggleMark(type).run(), editor.isActive(type));
 
+  /** A footnote where the caret is, or the one that is chosen. */
+  function footnote(): HTMLButtonElement {
+    const button = tool('notes', t('Przypis'), () => editNote(button));
+    return button;
+  }
+  function editNote(button: Element): void {
+    const { selection } = editor.state;
+    const present = selection instanceof NodeSelection && selection.node.type.name === 'footnote' ? selection.node.attrs.text as string : '';
+    const input = h('textarea', { value: present, rows: 3, placeholder: t('Treść przypisu, także z adresem źródła'), 'aria-label': t('Treść przypisu') });
+    const done = (value: string): void => { closeMenu(); const chain = editor.chain().focus(); if (value.trim()) chain.insertContent({ type: 'footnote', attrs: { text: value.trim() } }).run(); else if (present) chain.deleteSelection().run(); };
+    openMenu(button, [h('div', { className: 'ed-link ed-note' }, input, h('button', { type: 'button', className: 'primary', onclick: () => done(input.value) }, t('Zapisz')), ...(present ? [h('button', { type: 'button', className: 'plain', onclick: () => done('') }, t('Usuń'))] : []))]);
+    input.focus();
+  }
+  mount.addEventListener('dblclick', (event) => { const mark = (event.target as Element).closest('sup.note'); if (mark) editNote(mark); });
+
+  /** Special characters and emoji, put where the caret is. */
+  function sign(): HTMLButtonElement {
+    const button: HTMLButtonElement = tool('sign', t('Znaki specjalne i emoji'), () => openMenu(button, signs((text) => { closeMenu(); editor.chain().focus().insertContent({ type: 'text', text }).run(); })));
+    return button;
+  }
   function drawBar(unit: Unit): void {
     const { node, pos } = unit;
     const name = node.type.name;
@@ -287,6 +457,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       event.dataTransfer!.setDragImage(dom, 0, 0);
       editor.view.dragging = { slice: new Slice(Fragment.from(node), 0, 0), move: true };
     });
+    carry(editor, grip, pos, { scroller, stage: $('.ed-stage') });
     grip.addEventListener('dragend', () => { editor.view.dragging = null; });
     parts.push(kind, grip, tool('up', t('Przesuń w górę'), () => move(-1)), tool('down', t('Przesuń w dół'), () => move(1)));
     if (['paragraph', 'heading', 'image', 'cover', 'buttons', 'group'].includes(name)) {
@@ -296,7 +467,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     if (['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'table', 'image'].includes(name) && !(editor.state.selection instanceof NodeSelection)) {
       const link = tool('link', t('Odnośnik (Ctrl+K)'), () => editLink(link), editor.isActive('link'));
       link.dataset.link = '';
-      parts.push(divider(), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), mark('strike', t('Przekreślenie'), 'strike'), mark('code', t('Kod w tekście'), 'code'), link);
+      parts.push(divider(), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), mark('strike', t('Przekreślenie'), 'strike'), mark('code', t('Kod w tekście'), 'code'), link, footnote(), sign());
     }
     const swap = (kindOf: string): HTMLButtonElement => h('button', { type: 'button', className: 'tool text', onclick: async () => { const [item] = await tools.pickMedia(kindOf); if (item?.url) set({ src: item.url, alt: item.label }); } }, node.attrs.src ? t('Zmień') : t('Wybierz obraz'));
     if (['image', 'cover', 'mediaText'].includes(name)) parts.push(divider(), swap('image/'));
@@ -314,8 +485,8 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       parts.push(cells);
     }
     const more = h('button', { type: 'button', className: 'tool', icon: 'more', 'aria-label': t('Więcej'), 'data-tip': t('Więcej'), onclick: () => openMenu(more, [
-      entry('copy', t('Powiel'), duplicate), entry('up', t('Dodaj przed'), () => addNear(true)), entry('down', t('Dodaj po'), () => addNear(false)),
-      ...(['group', 'callout', 'cover', 'howto'].includes(name) ? [entry('group', t('Rozgrupuj'), ungroup)] : name in PARTS ? [] : [entry('group', t('Zgrupuj'), group)]), entry('trash', t('Usuń'), remove, true),
+      entry('copy', t('Powiel'), duplicate), entry('up', t('Dodaj przed'), () => addNear(true)), entry('down', t('Dodaj po'), () => addNear(false)), ...(name in PARTS ? [] : unit.node.attrs.block === 'pattern' ? [entry('blocks', t('Zamień na zwykłe bloki'), () => void detachPattern(unit))] : [entry('blocks', t('Zapisz jako wzór'), () => savePattern(more))]),
+      ...(['group', 'callout', 'cover', 'howto', 'timeline'].includes(name) ? [entry('group', t('Rozgrupuj'), ungroup)] : name in PARTS ? [] : [entry('group', t('Zgrupuj'), group)]), entry('trash', t('Usuń'), remove, true),
     ]) });
     parts.push(divider(), more);
     bar.replaceChildren(...parts);
@@ -326,6 +497,11 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     else if (editor.state.selection.empty && !editor.isActive('link')) chain.insertContent({ type: 'text', text: href, marks: [{ type: 'link', attrs: { href } }] }).run();
     else chain.setLink({ href }).run();
   });
+  const remarks = tools.notes && startRemarks(editor, tools.notes, { stage: $('.ed-stage'), scroller, mount, toast: tools.toast });
+  const panel = document.querySelector<HTMLElement>('[data-suggestions]');
+  const helper = document.querySelector<HTMLElement>('[data-writing]');
+  const writer = helper && startWriting(editor, helper, { stage: $('.ed-stage'), toast: tools.toast, html: () => output(), author: tools.live?.user.name ?? '' });
+  const suggest = panel && startSuggesting(editor, panel, { stage: $('.ed-stage'), mount, toast: tools.toast, author: tools.live?.user.name ?? '', notes: tools.notes, decides: level === 'edit', only: level === 'suggest' && !!live });
   let used = false;
   function place(): void {
     const unit = current(editor.state);
@@ -360,7 +536,8 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     const current = editor.getAttributes('textColor').ink ?? '';
     const color = h('button', { type: 'button', className: 'tool', icon: 'theme', 'aria-label': t('Kolor tekstu'), 'data-tip': t('Kolor tekstu'), 'aria-pressed': String(!!current), onclick: () => openMenu(color, [h('div', { className: 'swatches', role: 'group', 'aria-label': t('Kolor tekstu') }, ...Object.entries(INKS).map(([key, title]) => h('button', { type: 'button', className: `swatch s-${key || 'none'}`, 'aria-label': title, 'data-tip': title, 'aria-pressed': String(current === key), onclick: () => { closeMenu(); const chain = editor.chain().focus(); if (key) chain.setMark('textColor', { ink: key }).run(); else chain.unsetMark('textColor').run(); } })))]) });
     const link = tool('link', t('Odnośnik (Ctrl+K)'), () => editLink(link), editor.isActive('link'));
-    bubble.replaceChildren(mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), link, color, tool('clear', t('Wyczyść formatowanie'), () => editor.chain().focus().unsetAllMarks().run()));
+    const again: HTMLButtonElement = tool('sparkles', t('Napisz inaczej'), () => openMenu(again, writer!.ways.map((way) => h('button', { type: 'button', onclick: () => { closeMenu(); way.run(); } }, way.label))));
+    bubble.replaceChildren(...(writer ? [again] : []), ...(remarks ? [tool('note', t('Dodaj uwagę do fragmentu (Ctrl+Alt+M)'), () => { bubble.hidden = true; remarks.ask(); })] : []), mark('bold', t('Pogrubienie'), 'bold'), mark('italic', t('Kursywa'), 'italic'), mark('underline', t('Podkreślenie'), 'underline'), link, color, tool('clear', t('Wyczyść formatowanie'), () => editor.chain().focus().unsetAllMarks().run()));
     const base = $('.ed-stage').getBoundingClientRect();
     const start = editor.view.coordsAtPos(selection.from);
     const end = editor.view.coordsAtPos(selection.to);
@@ -379,6 +556,11 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
   function fieldControl(field: Field, value: any, save: (value: any) => void): HTMLElement {
     const now = value ?? field.default ?? '';
     if (field.type === 'toggle') return switcher(field.label, !!now, save);
+    if (field.type === 'checkbox') {
+      const chosen: string[] = Array.isArray(value) ? value : field.default ?? [];
+      const list = h('div', { className: 'choices', role: 'group', 'aria-label': field.label }, ...Object.entries(field.options ?? {}).map(([key, title]) => { const input = h('input', { type: 'checkbox', checked: chosen.includes(key) }); input.onchange = () => save(Object.keys(field.options!).filter((item) => (item === key ? input.checked : chosen.includes(item)))); return h('label', {}, input, title); }));
+      return h('div', {}, h('span', { className: 'label' }, field.label), Object.keys(field.options ?? {}).length ? list : h('small', {}, t('Ten typ nie ma pól do wyboru.')), ...(field.help ? [h('small', {}, field.help)] : []));
+    }
     const control = field.type === 'select' || field.type === 'term' ? h('select', {}, ...(field.required ? [] : [h('option', { value: '' }, t('Wszystkie'))]), ...Object.entries(field.options ?? {}).map(([key, title]) => h('option', { value: key, selected: String(now) === key }, title)))
       : field.type === 'textarea' || field.type === 'code' ? h('textarea', { value: now, rows: 7, className: field.type === 'code' ? 'code' : '', spellcheck: field.type !== 'code' })
         : h('input', { type: field.type === 'number' ? 'number' : field.type === 'color' ? 'color' : 'text', value: now, min: field.min ?? '', max: field.max ?? '', placeholder: field.placeholder ?? '' });
@@ -388,6 +570,57 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     return h('div', { className: 'fields' }, row(field.label, control, field.help), choose);
   }
   const section = (title: string, ...items: HTMLElement[]): HTMLElement => h('details', { className: 'ed-section', open: title !== t('Zaawansowane') }, h('summary', {}, title), h('div', { className: 'fields' }, ...items));
+  /* Settings for a tablet and a phone */
+  type Device = 'desktop' | 'tablet' | 'phone';
+  let device: Device = 'desktop';
+  const WIDTHS: Record<Device, number> = { desktop: Infinity, tablet: 820, phone: 390 };
+  const queries = new Map<CSSMediaRule, string>();
+  /** Shows the text as on another screen: narrower, with the rules of the theme for that width working as if the window had it. */
+  function lookAs(next: Device): void {
+    device = next;
+    $('.canvas').style.maxWidth = next === 'desktop' ? '' : `${WIDTHS[next]}px`;
+    $('.canvas').dataset.device = next;
+    if (!queries.size) {
+      // Rules of the panel itself stay as they are; only those of the theme and of blocks follow the chosen width.
+      const mine = (rule: CSSMediaRule): boolean => [...rule.cssRules].some((inner) => inner instanceof CSSStyleRule && /\.(?:block-|phone-|tablet-|wide-hide)/.test(inner.selectorText));
+      const collect = (rules: CSSRuleList, whole: boolean): void => { for (const rule of rules) { if (rule instanceof CSSMediaRule && /\bwidth\b|-width/.test(rule.media.mediaText) && (whole || mine(rule))) queries.set(rule, rule.media.mediaText); if (rule instanceof CSSImportRule && rule.styleSheet) collect(rule.styleSheet.cssRules, whole); } };
+      for (const sheet of document.styleSheets) try { collect(sheet.cssRules, sheet.ownerNode instanceof HTMLElement && sheet.ownerNode.id === 'theme-editor'); } catch { /* A sheet of another server cannot be read; it stays as it is. */ }
+    }
+    for (const [rule, text] of queries) {
+      const [most, least] = [/(?:max-width:|width\s*<=?)\s*([\d.]+)px/.exec(text)?.[1], /(?:min-width:|width\s*>=?)\s*([\d.]+)px/.exec(text)?.[1]].map((one) => (one ? Number(one) : undefined));
+      rule.media.mediaText = next === 'desktop' ? text : (most === undefined || WIDTHS[next] <= most) && (least === undefined || WIDTHS[next] >= least) ? 'all' : 'not all';
+    }
+    drawSide(current(editor.state));
+  }
+  const ownOn = (attrs: Record<string, any>, name: string): string => new RegExp(`(?:^| )${device}-${name}-([a-z0-9]+)`).exec(attrs.on ?? '')?.[1] ?? '';
+  const setOn = (attrs: Record<string, any>, name: string, value: string | null): void => set({ on: [...String(attrs.on ?? '').split(' ').filter((item) => item && !(value === null || value === '' ? item.startsWith(`${device}-${name}`) : item.startsWith(`${device}-${name}-`))), ...(value ? [name === 'hide' ? `${device}-hide` : `${device}-${name}-${value}`] : [])].join(' ') || null });
+  function deviceControls(name: string, attrs: Record<string, any>): HTMLElement[] {
+    const as = t('Bez zmian');
+    const pick = (label: string, key: string, options: Record<string, string>): HTMLElement => choice(label, ownOn(attrs, key), { '': as, ...options }, (value) => setOn(attrs, key, value));
+    const text = ['paragraph', 'heading'].includes(name);
+    const list = [switcher(device === 'phone' ? t('Ukryj na telefonie') : t('Ukryj na tablecie'), new RegExp(`(?:^| )${device}-hide`).test(attrs.on ?? ''), (value) => setOn(attrs, 'hide', value ? 'yes' : null))];
+    if (!['spacer', 'horizontalRule', 'dynamic', 'embed', 'video'].includes(name)) list.push(pick(t('Wyrównanie'), 'align', { left: t('Lewo'), center: t('Środek'), right: t('Prawo') }));
+    if (text) list.push(pick(t('Wielkość tekstu'), 'size', { sm: 'S', md: 'M', lg: 'L', xl: 'XL' }), swatches(t('Kolor tekstu'), ownOn(attrs, 'ink'), { '': as, text: t('Domyślny'), muted: t('Stonowany'), accent: t('Główny'), light: t('Biały'), dark: t('Ciemny') }, (value) => setOn(attrs, 'ink', value)));
+    if (text || ['group', 'cover', 'column'].includes(name)) list.push(swatches(t('Tło'), ownOn(attrs, 'bg'), { '': as, none: t('Brak'), band: t('Jasne'), accent: t('Główne'), dark: t('Ciemne'), sun: t('Żółte'), coral: t('Koralowe'), mint: t('Miętowe') }, (value) => setOn(attrs, 'bg', value)));
+    if (['group', 'cover'].includes(name)) list.push(pick(t('Odstęp wewnątrz'), 'pad', { none: t('Brak'), s: 'S', m: 'M', l: 'L' }));
+    if (['gallery', 'columns'].includes(name)) list.push(pick(t('Kolumny'), 'cols', { 1: '1', 2: '2', 3: '3', 4: '4' }));
+    if (['spacer', 'cover'].includes(name)) list.push(pick(t('Wysokość'), 'height', { s: t('Mała'), m: t('Średnia'), l: t('Duża') }));
+    if (name === 'mediaText') list.push(pick(t('Najpierw'), 'first', { image: t('Obraz'), text: t('Tekst') }));
+    if (!(name in PARTS) && !['spacer', 'paragraph'].includes(name)) list.push(pick(t('Szerokość'), 'width', { text: t('Tekst'), wide: t('Szeroka'), full: t('Pełna') }));
+    return list;
+  }
+  const devices = (): HTMLElement => h('div', { className: 'segments ed-devices', role: 'group', 'aria-label': t('Ustawienia dla urządzenia') }, ...(['desktop', 'tablet', 'phone'] as Device[]).map((key) => h('button', { type: 'button', 'aria-pressed': String(device === key), onclick: () => lookAs(key) }, { desktop: t('Komputer'), tablet: t('Tablet'), phone: t('Telefon') }[key])));
+  const hexOf = (color: string): string => { const parts = color.match(/[\d.]+/g)?.map(Number) ?? []; return parts.length < 3 || parts[3] === 0 ? '' : `#${parts.slice(0, 3).map((one) => Math.round(one).toString(16).padStart(2, '0')).join('')}`; };
+  /** A word of warning when the text of a block is hard to read on its background. A picture behind it cannot be judged. */
+  function weakText(unit: Unit): HTMLElement[] {
+    const dom = editor.view.nodeDOM(unit.pos);
+    if (!(dom instanceof HTMLElement) || dom.querySelector(':scope > img')) return [];
+    let back = '';
+    for (let step: HTMLElement | null = dom; step && !back; step = step.parentElement) { if (step !== dom && step.matches('.block-cover') && step.querySelector(':scope > img')) return []; back = hexOf(getComputedStyle(step).backgroundColor); }
+    const color = hexOf(getComputedStyle(dom).color);
+    const value = color && back ? contrast(color, back) : 21;
+    return value < 4.5 ? [h('p', { className: 'ed-weak', role: 'status' }, t('Tekst słabo widać na tym tle: kontrast {value}:1, a potrzeba 4,5:1. Zmień kolor tekstu albo tło.', { value: (Math.floor(value * 10) / 10).toLocaleString() }))] : [];
+  }
   function drawSide(unit: Unit | undefined): void {
     if (side.contains(document.activeElement) && document.activeElement!.matches('input:not([type=checkbox]), textarea')) return;
     if (!unit) return side.replaceChildren(h('p', { className: 'ed-none' }, t('Kliknij blok, aby zobaczyć jego ustawienia.')));
@@ -395,33 +628,52 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     const { attrs } = node;
     const name = node.type.name;
     const info = infos.find((item) => item.name === (name === 'dynamic' ? attrs.block : name));
+    if (device !== 'desktop' && attrs.block !== 'pattern') return side.replaceChildren(h('div', { className: 'ed-about' }, h('span', { icon: about(node).icon }), h('div', {}, h('strong', {}, about(node).label), h('p', {}, device === 'phone' ? t('Tylko to, co na telefonie ma być inaczej.') : t('Tylko to, co na tablecie i telefonie ma być inaczej.')))), devices(), section(device === 'phone' ? t('Na telefonie') : t('Na tablecie'), ...deviceControls(name, attrs)));
     const own: HTMLElement[] = [];
     if (name === 'heading') own.push(choice(t('Poziom'), String(attrs.level), { 1: 'H1', 2: 'H2', 3: 'H3', 4: 'H4' }, (value) => set({ level: Number(value) })));
     if (name === 'image') own.push(choice(t('Wielkość'), attrs.shape, { small: t('Mała'), medium: t('Średnia'), '': t('Pełna') }, (shape) => set({ shape })), choice(t('Tekst obok'), attrs.wrap, { '': t('Nie'), left: t('Obraz z lewej'), right: t('Obraz z prawej') }, (wrap) => set({ wrap, ...(wrap ? { width: null } : {}) })), text(t('Odnośnik obrazu'), attrs.href, (href) => set({ href: href || null }), { placeholder: t('https:// albo /strona/') }));
     if (['image', 'cover', 'mediaText'].includes(name) && attrs.src) own.push(text(t('Opis alternatywny'), attrs.alt, (alt) => set({ alt }), { help: t('Co widać na obrazie. Puste, gdy to ozdobnik.') }));
+    if (name === 'video' && attrs.src) own.push(attrs.captions
+      ? h('div', { className: 'inline' }, h('span', {}, t('Napisy: {name}', { name: String(attrs.captions).split('/').at(-1) ?? '' })), h('button', { type: 'button', onclick: () => set({ captions: null }) }, t('Usuń napisy')))
+      : row(t('Napisy'), h('button', { type: 'button', onclick: async () => { const [item] = await tools.pickMedia('text/vtt'); if (item?.url) set({ captions: item.url }); } }, t('Wybierz plik z napisami')), t('VTT albo SRT z biblioteki. Potrzebują ich osoby niesłyszące i każdy, kto ogląda bez dźwięku.')));
+    if ((name === 'video' || name === 'embed') && attrs.src) own.push(fieldControl({ name: 'transcript', label: t('Transkrypcja'), type: 'textarea', help: t('Wszystko, co słychać w nagraniu. Pokażemy ją pod filmem, zwiniętą.') } as Field, attrs.transcript, (transcript) => set({ transcript })));
     if (name === 'cover') own.push(choice(t('Przyciemnienie obrazu'), attrs.dim, { '': t('Brak'), 30: '30%', 50: '50%', 70: '70%' }, (dim) => set({ dim })), choice(t('Wysokość'), attrs.height, { '': t('Zwykła'), tall: t('Wysoka') }, (height) => set({ height })), ...(attrs.src ? [h('button', { type: 'button', onclick: () => set({ src: null }) }, t('Usuń obraz'))] : []));
     if (name === 'mediaText') own.push(choice(t('Obraz po stronie'), attrs.side, { '': t('Lewej'), right: t('Prawej') }, (value) => set({ side: value })));
     if (name === 'gallery') own.push(choice(t('Kolumny'), attrs.cols, { 2: '2', 3: '3', 4: '4' }, (cols) => set({ cols })), h('ul', { className: 'ed-thumbs' }, ...attrs.images.map((item: any, index: number) => h('li', {}, h('img', { src: item.src, alt: item.alt }), h('input', { type: 'text', value: item.caption ?? '', placeholder: t('Podpis'), 'aria-label': t('Podpis obrazu {value}', { value: index + 1 }), onchange: (event: Event) => { const caption = (event.target as HTMLInputElement).value.trim(); set({ images: attrs.images.map((other: any, at: number) => (at === index ? { ...other, caption } : other)) }); } }), h('button', { type: 'button', className: 'plain', 'aria-label': t('Usuń obraz {value}', { value: index + 1 }), onclick: () => set({ images: attrs.images.filter((_: any, at: number) => at !== index) }) }, t('Usuń'))))));
+    if (name === 'gallery') own.unshift(choice(t('Wygląd'), attrs.look, { '': t('Siatka'), slider: t('Karuzela'), compare: t('Przed i po'), logos: t('Logotypy') }, (look) => set({ look })), ...(attrs.look === 'compare' && attrs.images.length !== 2 ? [h('small', {}, t('Porównanie potrzebuje dokładnie dwóch zdjęć.'))] : []));
+    if (name === 'faq') own.push(choice(t('Wygląd'), attrs.look, { '': t('Lista'), tabs: t('Zakładki') }, (look) => set({ look })));
+    if (name === 'table') own.push(choice(t('Wykres nad tabelą'), attrs.chart, { '': t('Brak'), bar: t('Słupki'), line: t('Linia'), pie: t('Koło') }, (chart) => set({ chart })), ...(attrs.chart ? [h('small', {}, t('Pierwsza kolumna to nazwy, pierwszy wiersz to serie. Wykres zobaczysz na stronie.'))] : []), switcher(t('Goście mogą sortować'), !!attrs.sort, (value) => set({ sort: value ? 'sort' : null })), switcher(t('Na telefonie wiersze jako karty'), !!attrs.cards, (value) => set({ cards: value ? 'cards' : null })));
+    if (name === 'codeBlock') own.push(row(t('Język'), (() => { const list = h('select', {}, h('option', { value: '' }, t('Bez kolorów')), ...CODES.map((code) => h('option', { value: code, selected: attrs.language === code }, code))); list.onchange = () => set({ language: list.value || null }); return list; })()));
     if (name === 'columns') own.push(...(node.childCount === 2 ? [choice(t('Proporcje'), attrs.ratio, { '': t('Równe'), left: '2 : 1', right: '1 : 2' }, (ratio) => set({ ratio }))] : []), choice(t('W pionie'), attrs.middle, { '': t('Do góry'), centered: t('Do środka') }, (middle) => set({ middle })));
     if (name === 'button') own.push(text(t('Adres'), attrs.href, (href) => set({ href }), { placeholder: t('https:// albo /strona/') }), choice(t('Wygląd'), attrs.look, { '': t('Pełny'), outline: t('Obrys') }, (look) => set({ look })), switcher(t('Otwieraj w nowej karcie'), attrs.blank, (blank) => set({ blank })));
     if (name === 'callout') own.push(choice(t('Rodzaj'), attrs.tone, { '': t('Informacja'), warning: t('Uwaga'), success: t('Sukces') }, (tone) => set({ tone })));
     if (name === 'spacer') own.push(choice(t('Wysokość'), attrs.height, { s: t('Mała'), '': t('Średnia'), l: t('Duża') }, (height) => set({ height })));
-    if (name === 'dynamic') own.push(...(dynamic.find((item) => item.name === attrs.block)?.fields ?? []).map((field) => fieldControl(field, attrs.data[field.name], (value) => set({ data: { ...current(editor.state)!.node.attrs.data, [field.name]: value } }))));
+    if (name === 'dynamic') own.push(...(dynamic.find((item) => item.name === attrs.block)?.fields ?? []).map((field: Field & { lists?: Record<string, Record<string, string>> }) => fieldControl(field.lists ? { ...field, options: field.lists[attrs.data.type ?? 'post'] ?? {} } : field, attrs.data[field.name], (value) => set({ data: { ...current(editor.state)!.node.attrs.data, [field.name]: value } }))));
+    const placed = attrs.block === 'pattern';
     const boxed = ['group', 'cover', 'column', 'paragraph', 'heading'].includes(name);
     const look: HTMLElement[] = [];
     if (['paragraph', 'heading'].includes(name)) look.push(choice(t('Wielkość tekstu'), attrs.size, { sm: 'S', '': 'M', lg: 'L', xl: 'XL' }, (size) => set({ size })), swatches(t('Kolor tekstu'), attrs.ink, { '': t('Domyślny'), muted: t('Stonowany'), accent: t('Główny'), light: t('Biały'), dark: t('Ciemny') }, (ink) => set({ ink })));
     if (boxed) look.push(swatches(t('Tło'), attrs.bg, { '': t('Brak'), band: t('Jasne'), accent: t('Główne'), dark: t('Ciemne'), sun: t('Żółte'), coral: t('Koralowe'), mint: t('Miętowe') }, (bg) => set({ bg })));
     if (['group', 'cover'].includes(name)) look.push(choice(t('Odstęp wewnątrz'), attrs.pad, { '': t('Brak'), s: 'S', m: 'M', l: 'L' }, (pad) => set({ pad })));
-    if (!(name in PARTS) && !['spacer', 'paragraph'].includes(name)) look.push(choice(t('Szerokość'), attrs.width, { '': t('Tekst'), wide: t('Szeroka'), full: t('Pełna') }, (width) => set({ width })));
+    // A place of a pattern takes its look from the pattern.
+    if (!placed && !(name in PARTS) && !['spacer', 'paragraph'].includes(name)) look.push(choice(t('Szerokość'), attrs.width, { '': t('Tekst'), wide: t('Szeroka'), full: t('Pełna') }, (width) => set({ width })));
+    if (!placed && !(name in PARTS) && name !== 'spacer') look.push(row(t('Pojawianie się przy przewijaniu'), (() => { const list = h('select', {}, ...Object.entries({ '': t('Bez ruchu'), fade: t('Rozjaśnienie'), up: t('Od dołu'), left: t('Z lewej'), right: t('Z prawej'), zoom: t('Powiększenie') }).map(([key, title]) => h('option', { value: key, selected: (attrs.move ?? '') === key }, title))); list.onchange = () => set({ move: list.value || null }); return list; })()));
     side.replaceChildren(
       h('div', { className: 'ed-about' }, h('span', { icon: about(node).icon }), h('div', {}, h('strong', {}, about(node).label), ...(info?.description ? [h('p', {}, info.description)] : []))),
-      ...(own.length ? [section(t('Ustawienia'), ...own)] : []), ...(look.length ? [section(t('Wygląd'), ...look)] : []),
-      section(t('Zaawansowane'), text(t('Kotwica'), attrs.anchor, (anchorName) => set({ anchor: anchorName.replace(/\s+/g, '-').replace(/[^\w-]/g, '') || null }), { help: t('Nazwa, do której prowadzi odnośnik #nazwa.') }), text(t('Klasy CSS'), attrs.extra, (extra) => set({ extra: extra || null }))),
+      ...(placed ? [] : [devices()]), ...weakText(unit), ...(own.length ? [section(t('Ustawienia'), ...own)] : []), ...(look.length ? [section(t('Wygląd'), ...look)] : []),
+      ...(placed ? [] : [section(t('Zaawansowane'), switcher(t('Ukryj na komputerze'), / wide-hide /.test(` ${attrs.on ?? ''} `), (value) => set({ on: [...String(attrs.on ?? '').split(' ').filter((item) => item && item !== 'wide-hide'), ...(value ? ['wide-hide'] : [])].join(' ') || null })), text(t('Kotwica'), attrs.anchor, (anchorName) => set({ anchor: anchorName.replace(/\s+/g, '-').replace(/[^\w-]/g, '') || null }), { help: t('Nazwa, do której prowadzi odnośnik #nazwa.') }), text(t('Klasy CSS'), attrs.extra, (extra) => set({ extra: extra || null })))]),
     );
   }
 
   /* Left panel: inserter and outline */
-  let mode: 'add' | 'patterns' | 'outline' | null = null;
+  let mode: 'add' | 'patterns' | 'outline' | 'bin' | 'style' | null = null;
+  const spoken = (): string => document.querySelector<HTMLSelectElement>('#language')?.value || $('.canvas').lang || document.documentElement.lang;
+  // The dictionary of the browser follows the language of the entry.
+  document.querySelector('#language')?.addEventListener('change', () => { $('.canvas').lang = spoken(); });
+  const style = startStyle(editor, { language: spoken, toast: tools.toast });
+  const voice = startVoice(editor, { language: spoken, toast: tools.toast });
+  const finding = startFinding(editor, $('.ed-stage'));
+  const bin = startBin(editor, $('.ed').dataset.user ?? '', location.pathname, () => { if (mode === 'bin') drawLeft(); });
   function openLeft(next: typeof mode): void {
     if (writing !== 'visual') return;
     mode = mode === next ? null : next;
@@ -430,9 +682,119 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     drawLeft();
     if (mode === 'add') left.querySelector('input')?.focus();
   }
+  interface Pattern { id: number; label: string; html: string }
+  const shared = (id: number): string => `<div class="block-dynamic" data-block="pattern" data-attrs="{&quot;id&quot;:${id}}"></div>`;
+  /** Null when the list could not be read, which is not the same as an empty library. */
+  const loadPatterns = async (query: Record<string, string> = {}): Promise<{ items: Pattern[]; pages: number } | null> => {
+    const code = document.querySelector<HTMLSelectElement>('#language')?.value ?? '';
+    try { const response = await fetch(at(`/admin/api/patterns?${new URLSearchParams({ ...query, ...(code ? { language: code } : {}) })}`)); return response.ok ? await response.json() : null; } catch { return null; }
+  };
+  function ownPatterns(): HTMLElement {
+    const list = h('div', {});
+    const input = h('input', { type: 'search', placeholder: t('Szukaj wzoru'), 'aria-label': t('Szukaj wzoru'), hidden: true });
+    const box = h('div', {}, h('h3', {}, t('Własne')), input, list);
+    let turn = 0;
+    const load = async (page = 1): Promise<void> => {
+      const now = ++turn;
+      const found = await loadPatterns({ q: input.value, page: String(page) });
+      if (now !== turn) return;
+      if (!found) return list.replaceChildren(h('p', { className: 'muted' }, t('Nie udało się wczytać wzorów.')));
+      if (page === 1) list.replaceChildren();
+      list.querySelector('[data-next]')?.remove();
+      list.append(...found.items.map(ownPattern), ...(page < found.pages ? [h('button', { type: 'button', 'data-next': '', onclick: () => void load(page + 1) }, t('Pokaż więcej'))] : []));
+      if (!list.children.length) list.append(h('p', { className: 'muted' }, input.value ? t('Nic nie znaleziono.') : t('Własny wzór zapiszesz z menu bloku: „Zapisz jako wzór”.')));
+      input.hidden = !input.value && found.pages < 2;
+    };
+    let timer = 0;
+    input.oninput = () => { clearTimeout(timer); timer = window.setTimeout(() => void load(), 250); };
+    void load();
+    return box;
+  }
+  function sampleOf(html: string): HTMLElement {
+    const sample = h('div', { className: 'canvas-sample entry-content', inert: true });
+    sample.style.cssText = $('.canvas').style.cssText;
+    sample.style.maxWidth = '';
+    sample.innerHTML = html.replace(/<div class="block-dynamic[^>]*><\/div>/g, '<div class="block-spacer"></div>');
+    return h('span', { className: 'ed-pattern-view' }, sample);
+  }
+  interface Ready { sections: { id: string; label: string; group: string; html: string }[]; pages: { id: string; label: string; about: string; sections: string[] }[] }
+  let shelves: Promise<Ready | null> | undefined;
+  /** Ready sections and pages. Only one group is drawn at a time, because a hundred small pages would slow the panel down. */
+  let shelf = '';
+  function library(): HTMLElement {
+    const box = h('div', { className: 'ed-library' }, h('p', { className: 'muted' }, t('Wczytuję…')));
+    shelves ??= fetch(at('/admin/api/library')).then((response): Promise<Ready | null> | null => (response.ok ? response.json() : null)).catch(() => null);
+    void shelves.then((data) => {
+      if (!data) { shelves = undefined; box.replaceChildren(h('p', { className: 'muted' }, t('Nie udało się wczytać wzorów.'))); return; }
+      const byId = new Map(data.sections.map((item) => [item.id, item]));
+      const groups = [...new Set(data.sections.map((item) => item.group))];
+      const search = h('input', { type: 'search', placeholder: t('Szukaj wśród {count} sekcji', { count: data.sections.length }), 'aria-label': t('Szukaj sekcji') });
+      const choose = h('select', { 'aria-label': t('Rodzaj') }, h('option', { value: '', selected: !shelf }, t('Całe strony')), ...groups.map((name) => h('option', { value: name, selected: shelf === name }, name)));
+      const list = h('div', {});
+      const one = (label: string, html: string, about = ''): HTMLElement => h('button', { type: 'button', className: 'ed-pattern', onclick: () => insert(html) }, sampleOf(html), h('span', {}, label), ...(about ? [h('small', {}, about)] : []));
+      const draw = (): void => {
+        const words = search.value.trim().toLowerCase();
+        shelf = choose.value;
+        choose.hidden = !!words;
+        const sections = words ? data.sections.filter((item) => `${item.label} ${item.group}`.toLowerCase().includes(words)).slice(0, 20) : data.sections.filter((item) => item.group === shelf);
+        const pages = words ? data.pages.filter((item) => `${item.label} ${item.about}`.toLowerCase().includes(words)) : shelf ? [] : data.pages;
+        list.replaceChildren(...pages.map((item) => one(item.label, item.sections.flatMap((id) => byId.get(id)?.html ?? []).join(''), item.about)), ...sections.map((item) => one(words ? `${item.group}: ${item.label}` : item.label, item.html)), ...(pages.length + sections.length ? [] : [h('p', { className: 'muted' }, t('Nic nie znaleziono.'))]));
+      };
+      search.oninput = choose.onchange = draw;
+      draw();
+      box.replaceChildren(h('h3', {}, t('Gotowe sekcje i strony')), search, choose, list);
+    });
+    return box;
+  }
+  /** A saved pattern goes in as a copy with a life of its own, or as a place that always shows the pattern. */
+  const ownPattern = ({ id, label, html }: Pattern): HTMLElement => h('div', { className: 'ed-pattern' }, sampleOf(html), label,
+    h('span', { className: 'inline' }, h('button', { type: 'button', onclick: () => insert(html) }, t('Wstaw kopię')), h('button', { type: 'button', 'data-tip': t('Zmiana wzoru zmieni też to miejsce'), onclick: () => insert(shared(id)) }, t('Wstaw wspólny'))));
+  /** Asks for a name and saves the chosen block. The block itself stays as it is. */
+  function savePattern(button: Element): void {
+    const unit = current(editor.state);
+    if (!unit) return;
+    const input = h('input', { type: 'text', maxlength: 200, placeholder: t('Nazwa wzoru'), 'aria-label': t('Nazwa wzoru') });
+    const save = async (): Promise<void> => {
+      if (!input.value.trim()) return input.focus();
+      const body = new FormData();
+      body.set('title', input.value);
+      body.set('html', tidy(getHTMLFromFragment(Fragment.from(unit.node), editor.schema)));
+      const response = await fetch(at('/admin/api/pattern'), { method: 'POST', body }).catch(() => null);
+      const data = await response?.json().catch(() => null);
+      closeMenu();
+      if (!response?.ok) return tools.toast(data?.error ?? t('Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.'));
+      tools.toast(data.ready ? t('Wzór jest w bibliotece, w zakładce Wzory.') : t('Wzór czeka na zatwierdzenie.'), true);
+      if (mode === 'patterns') drawLeft();
+    };
+    input.onkeydown = (event) => { if (event.key === 'Enter') { event.preventDefault(); void save(); } };
+    openMenu(button, [h('div', { className: 'ed-link' }, input, h('button', { type: 'button', className: 'primary', onclick: () => void save() }, t('Zapisz wzór')))]);
+    input.focus();
+  }
+  /** Turns a place that shows a pattern into ordinary blocks. */
+  async function detachPattern(unit: Unit): Promise<void> {
+    const found = (await loadPatterns({ id: String(Number(unit.node.attrs.data?.id) || 0) }))?.items[0];
+    if (!found) return tools.toast(t('Tego wzoru nie ma w bibliotece.'));
+    const now = editor.state.doc.nodeAt(unit.pos);
+    if (now?.eq(unit.node)) editor.chain().focus().insertContentAt({ from: unit.pos, to: unit.pos + now.nodeSize }, found.html).run();
+  }
   const matches = (info: { label: string; keywords?: string }, query: string): boolean => `${info.label} ${info.keywords ?? ''}`.toLowerCase().includes(query.toLowerCase().trim());
   function drawLeft(): void {
     if (!mode) return;
+    if (mode === 'style') return style.draw(left);
+    if (mode === 'bin') {
+      const items = bin.all();
+      left.replaceChildren(h('h2', {}, t('Usunięte bloki')), h('p', { className: 'muted' }, t('Bloki usunięte przez Ciebie w tej przeglądarce. Znikną po 7 dniach.')),
+        ...items.map((item) => h('div', { className: 'ed-pattern' }, sampleOf(item.html), item.text.slice(0, 80) || t('Blok bez tekstu'), h('small', { className: 'muted' }, new Date(item.at).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' })), h('button', { type: 'button', onclick: () => { const found = bin.take(item.id); if (found) insert(found.html); } }, t('Wstaw z powrotem')))),
+        ...(items.length ? [h('button', { type: 'button', className: 'plain danger', onclick: () => bin.clear() }, t('Opróżnij'))] : [h('p', { className: 'muted' }, t('Nic tu nie ma.'))]));
+      return;
+    }
+    if (mode === 'outline' && sheet.on()) {
+      const list = headingsOf(editor);
+      const active = list.filter((item) => item.pos <= editor.state.selection.from).at(-1)?.pos;
+      const least = Math.min(...list.map((item) => item.level));
+      left.replaceChildren(h('h2', {}, t('Konspekt')), list.length ? h('ul', { className: 'ed-tree' }, ...list.map((item) => h('li', {}, h('button', { type: 'button', style: `padding-left:${10 + (item.level - least) * 16}px`, 'aria-current': item.pos === active ? 'true' : undefined, onclick: () => { (editor.view.nodeDOM(item.pos) as HTMLElement | null)?.scrollIntoView({ block: 'start' }); editor.commands.setTextSelection(item.pos + 1); editor.view.focus(); } }, h('span', {}, item.text))))) : h('p', { className: 'muted' }, t('Dodaj nagłówki, a tutaj pojawi się spis rozdziałów.')));
+      return;
+    }
     if (mode === 'outline') {
       const items: HTMLElement[] = [];
       const active = current(editor.state)?.pos;
@@ -448,14 +810,9 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       left.replaceChildren(h('h2', {}, t('Struktura')), h('p', { className: 'muted' }, t('Słowa: {words}. Czytanie: około {minutes} min.', { words, minutes: Math.max(1, Math.round(words / 200)) })), h('ul', { className: 'ed-tree' }, ...items));
       return;
     }
-    const tabs = h('div', { className: 'ed-tabs', role: 'group', 'aria-label': t('Biblioteka') }, h('button', { type: 'button', 'aria-pressed': String(mode === 'add'), onclick: () => { mode = 'add'; drawLeft(); } }, t('Bloki')), h('button', { type: 'button', 'aria-pressed': String(mode === 'patterns'), onclick: () => { mode = 'patterns'; drawLeft(); } }, t('Wzorce')));
+    const tabs = h('div', { className: 'ed-tabs', role: 'group', 'aria-label': t('Biblioteka') }, h('button', { type: 'button', 'aria-pressed': String(mode === 'add'), onclick: () => { mode = 'add'; drawLeft(); } }, t('Bloki')), h('button', { type: 'button', 'aria-pressed': String(mode === 'patterns'), onclick: () => { mode = 'patterns'; drawLeft(); } }, t('Wzory')));
     if (mode === 'patterns') {
-      left.replaceChildren(tabs, ...[...new Set(PATTERNS.map((item) => item.category))].flatMap((category) => [h('h3', {}, category), ...PATTERNS.filter((item) => item.category === category).map((item) => {
-        const sample = h('div', { className: 'canvas-sample entry-content', inert: true });
-        sample.style.cssText = $('.canvas').style.cssText;
-        sample.innerHTML = item.html.replace(/<div class="block-dynamic[^>]*><\/div>/, '<div class="block-spacer"></div>');
-        return h('button', { type: 'button', className: 'ed-pattern', onclick: () => insert(item.html) }, h('span', { className: 'ed-pattern-view' }, sample), item.label);
-      })]));
+      left.replaceChildren(tabs, ownPatterns(), library());
       return;
     }
     const list = h('div', {});
@@ -482,8 +839,9 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       this.found = query === undefined || this.dismissed ? [] : infos.filter((info) => matches(info, query)).slice(0, 8);
       this.index = Math.min(this.index, Math.max(0, this.found.length - 1));
       slashBox.hidden = !this.found.length;
-      if (slashBox.hidden) { this.index = 0; return; }
-      slashBox.replaceChildren(...this.found.map((info, index) => h('button', { type: 'button', icon: info.icon, role: 'option', 'aria-selected': String(index === this.index), onmousedown: (event: Event) => { event.preventDefault(); this.pick(info); } }, info.label)));
+      if (slashBox.hidden) { if (this.index >= 0 && editor.view.dom.getAttribute('aria-activedescendant')?.startsWith('slash-')) announce(editor.view.dom, null); this.index = 0; return; }
+      slashBox.replaceChildren(...this.found.map((info, index) => h('button', { type: 'button', id: `slash-${index}`, tabIndex: -1, icon: info.icon, role: 'option', 'aria-selected': String(index === this.index), onmousedown: (event: Event) => event.preventDefault(), onclick: () => this.pick(info) }, info.label)));
+      announce(editor.view.dom, slashBox, `slash-${this.index}`);
       const box = editor.view.coordsAtPos($from.pos);
       slashBox.style.left = `${Math.min(box.left, innerWidth - 270)}px`;
       slashBox.style.top = `${box.bottom + slashBox.offsetHeight + 8 > innerHeight ? box.top - slashBox.offsetHeight - 8 : box.bottom + 8}px`;
@@ -497,6 +855,8 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       return false;
     },
   };
+
+  const mentions = startMentions(() => editor);
 
   /* Keeping the interface in step with the document */
   let frame = 0;
@@ -512,6 +872,7 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
       drawSide(unit);
       if (mode === 'outline') drawLeft();
       slash.refresh();
+      mentions.refresh();
       $('.ed-path').replaceChildren(h('button', { type: 'button', onclick: () => $('#post-title').focus() }, t('Dokument')), ...(used ? path : []).map((item) => h('button', { type: 'button', onclick: () => select(item.pos) }, about(item.node).label)));
       $<HTMLButtonElement>('[data-run=undo]').disabled = writing !== 'visual' || !editor.can().undo();
       $<HTMLButtonElement>('[data-run=redo]').disabled = writing !== 'visual' || !editor.can().redo();
@@ -523,6 +884,18 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
   new ResizeObserver(place).observe($('.canvas'));
   editor.on('focus', () => { document.querySelector<HTMLButtonElement>('[data-tab=block]')?.click(); });
 
+  const faces = document.querySelector<HTMLElement>('[data-faces]');
+  const people = live && faces ? startPeople(editor, live.awareness, live.here, { box: faces, scroller, mount, toast: tools.toast }) : null;
+  if (people) live!.onPeople(people.changed);
+
+  const sheet = startSheet(editor, {
+    desk: $('.ed'), stage: $('.ed-stage'), scroller, mount, notes: tools.notes, own: $('.ed').dataset.type === 'pressa__document', edits: level === 'edit' || level === 'suggest', toast: tools.toast,
+    link: (button) => editLink(button), footnote: (button) => editNote(button), picture: () => void tools.pickMedia('image/').then(([item]) => { if (item?.url) insert(`<figure class="block-image"><img src="${encodeURI(item.url)}" alt="${escapeHtml(item.label)}"><figcaption></figcaption></figure>`); }),
+    ask: () => remarks?.ask(), pick: (id) => remarks?.show(id), redraw: () => { if (mode === 'outline') drawLeft(); },
+  });
+  // The contents of a long document are at hand from the start, as long as there is room for them.
+  if (sheet.on() && innerWidth > 1300 && headingsOf(editor).length > 2) openLeft('outline');
+
   /* Writing in plain text: HTML, or Markdown for those who do not want blocks */
   const REMEMBERED = 'pressa:editor';
   const notes = h('textarea', { className: 'ed-markdown', hidden: true, spellcheck: true, 'aria-label': t('Treść w Markdown'), placeholder: t('Pisz zwykłym tekstem. ## nagłówek, - lista, **pogrubienie**, [odnośnik](adres).') });
@@ -530,11 +903,28 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
   let converter: typeof import('./markdown') | null = null;
   notes.addEventListener('input', () => { area.value = converter!.fromMarkdown(notes.value); tools.touch(); });
   const remember = (mode: Mode): void => { try { localStorage.setItem(REMEMBERED, mode); } catch { /* storage is disabled */ } };
+  /** Brings text written by hand into the editor, together with what others changed there in the meantime. */
+  async function takeBack(): Promise<void> {
+    for (;;) {
+      const [mine, theirs] = [area.value, output()];
+      const joined = live && passed ? await joinHtml(tools.live!.post, base, mine, theirs) : mine;
+      // Both sides may have gone on writing while the answer was on its way.
+      if (area.value !== mine || output() !== theirs) continue;
+      editor.commands.setContent(joined);
+      break;
+    }
+    [base, passed] = [output(), false];
+    area.value = base;
+  }
+  live?.onChange(({ remote }) => { if (remote && writing !== 'visual') passed = true; });
   async function write(mode: Mode): Promise<void> {
+    // Text written by hand comes back as a whole, so nothing could tell which part of it is a suggestion.
+    if (mode !== 'visual' && suggest?.busy()) return tools.toast(t('Najpierw wyłącz sugerowanie i zdecyduj o sugestiach, które czekają.'));
     if (mode === 'markdown') converter ??= await import('./markdown');
     // Going through the editor brings the HTML of the other modes to one form.
-    if (writing !== 'visual') { editor.commands.setContent(area.value); }
+    if (writing !== 'visual') await takeBack();
     writing = mode;
+    [base, passed] = [output(), false];
     written = output();
     // The tools of blocks work on the visual editor, which rests while the text is written by hand.
     if (mode !== 'visual' && !left.hidden) { left.hidden = true; }
@@ -548,15 +938,63 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     refresh();
   }
   const KEYS: [string, string][] = [
-    ['/', t('lista bloków')], ['## ', t('nagłówek, tyle znaków #, jaki poziom')], ['- ', t('lista punktowana')], ['1. ', t('lista numerowana')], ['> ', t('cytat')], ['``` ', t('blok kodu')], ['--- ', t('linia')], ['**x**', t('pogrubienie')], ['*x*', t('kursywa')], ['~~x~~', t('przekreślenie')], ['`x`', t('kod w tekście')],
-    ['Ctrl+B', t('pogrubienie')], ['Ctrl+I', t('kursywa')], ['Ctrl+U', t('podkreślenie')], ['Ctrl+K', t('odnośnik')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Alt+Shift+↑ ↓', t('przesunięcie bloku')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
+    ['/', t('lista bloków')], [`@${t('tytuł')}`, t('odnośnik do treści witryny')], ['## ', t('nagłówek, tyle znaków #, jaki poziom')], ['- ', t('lista punktowana')], ['1. ', t('lista numerowana')], ['> ', t('cytat')], ['``` ', t('blok kodu')], ['--- ', t('linia')], ['**x**', t('pogrubienie')], ['*x*', t('kursywa')], ['~~x~~', t('przekreślenie')], ['`x`', t('kod w tekście')],
+['Ctrl+Shift+V', t('wklejenie bez formatowania')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
   ];
-  const help = h('dialog', { className: 'ed-help', 'aria-label': t('Skróty i znaki') }, h('h2', {}, t('Skróty i znaki')), h('dl', {}, ...KEYS.map(([keys, label]) => h('div', {}, h('dt', {}, h('kbd', {}, keys)), h('dd', {}, label)))), h('button', { type: 'button', className: 'primary', onclick: () => help.close() }, t('Zamknij')));
+  const align = (value: string | null) => (): void => { if (['paragraph', 'heading'].includes(current(editor.state)?.node.type.name ?? '')) set({ align: value }); };
+  const level_ = (deeper: boolean) => (): void => { if (!editor.isActive('listItem')) return; const chain = editor.chain().focus(); if (deeper) chain.sinkListItem('listItem').run(); else chain.liftListItem('listItem').run(); };
+  const ACTIONS: Action[] = [
+    { id: 'bold', label: t('pogrubienie'), keys: 'Ctrl+KeyB', run: () => editor.chain().focus().toggleBold().run() },
+    { id: 'italic', label: t('kursywa'), keys: 'Ctrl+KeyI', run: () => editor.chain().focus().toggleItalic().run() },
+    { id: 'underline', label: t('podkreślenie'), keys: 'Ctrl+KeyU', run: () => editor.chain().focus().toggleUnderline().run() },
+    { id: 'strike', label: t('przekreślenie'), keys: 'Alt+Shift+Digit5', run: () => editor.chain().focus().toggleStrike().run() },
+    { id: 'link', label: t('odnośnik'), keys: 'Ctrl+KeyK', run: () => { const link = bar.querySelector('[data-link]'); if (link) editLink(link); } },
+    { id: 'clear', label: t('usunięcie formatowania'), keys: 'Ctrl+Backslash', run: () => editor.chain().focus().unsetAllMarks().run() },
+    { id: 'plain', label: t('zwykły tekst'), keys: 'Ctrl+Alt+Digit0', run: () => editor.chain().focus().setParagraph().run() },
+    { id: 'left', label: t('do lewej'), keys: 'Ctrl+Shift+KeyL', run: align(null) },
+    { id: 'center', label: t('na środek'), keys: 'Ctrl+Shift+KeyE', run: align('center') },
+    { id: 'right', label: t('do prawej'), keys: 'Ctrl+Shift+KeyR', run: align('right') },
+    { id: 'deeper', label: t('głębiej na liście'), keys: 'Ctrl+BracketRight', run: level_(true) },
+    { id: 'shallower', label: t('płycej na liście'), keys: 'Ctrl+BracketLeft', run: level_(false) },
+    { id: 'up', label: t('blok w górę'), keys: 'Alt+Shift+ArrowUp', run: () => move(-1) },
+    { id: 'down', label: t('blok w dół'), keys: 'Alt+Shift+ArrowDown', run: () => move(1) },
+    ...(remarks ? [{ id: 'remark', label: t('uwaga do zaznaczonego fragmentu'), keys: 'Ctrl+Alt+KeyM', run: () => remarks.ask() }] : []),
+    { id: 'note', label: t('przypis'), keys: 'Ctrl+Alt+KeyF', run: () => editNote(bar) },
+    { id: 'find', label: t('znajdź i zamień'), keys: 'Ctrl+KeyF', run: () => finding.open() },
+    { id: 'replace', label: t('znajdź i zamień, drugi skrót'), keys: 'Ctrl+KeyH', run: () => finding.open() },
+    { id: 'style', label: t('pisownia i styl'), keys: 'Ctrl+Alt+KeyP', run: () => openLeft('style') },
+    { id: 'dictate', label: t('dyktowanie'), keys: 'Ctrl+Alt+KeyD', run: () => voice.dictate() },
+    { id: 'read', label: t('czytanie na głos'), keys: 'Ctrl+Alt+KeyR', run: () => voice.read() },
+    { id: 'count', label: t('liczba słów'), keys: 'Ctrl+Shift+KeyC', run: () => { const count = editor.storage.characterCount; tools.toast(t('Słowa: {words}. Znaki: {letters}.', { words: count.words(), letters: count.characters() }), true); } },
+    { id: 'calm', label: t('tylko tekst'), keys: 'Alt+Shift+KeyF', run: () => calm(!desk.classList.contains('is-calm')) },
+    { id: 'help', label: t('ta lista skrótów'), keys: 'Ctrl+Slash', run: () => help.showModal() },
+  ];
+  const keys = startKeys(ACTIONS);
+  const help = h('dialog', { className: 'ed-help', 'aria-label': t('Skróty i znaki') }, h('h2', {}, t('Skróty i znaki')), h('p', { className: 'muted' }, t('Skróty z przyciskiem możesz zmienić. Zostaną na Twoim koncie. Backspace przywraca skrót początkowy.')), h('dl', { className: 'ed-keys' }, ...keys.rows()), h('h3', {}, t('Znaki i skróty stałe')), h('dl', {}, ...KEYS.map(([keys, label]) => h('div', {}, h('dt', {}, h('kbd', {}, keys)), h('dd', {}, label)))), h('button', { type: 'button', className: 'primary', onclick: () => help.close() }, t('Zamknij')));
   document.body.append(help);
+  /** Hides everything but the text. Escape or the button brings the tools back. */
+  const desk = $('.ed');
+  const back = h('button', { type: 'button', className: 'ed-back', hidden: true, onclick: () => calm(false) }, t('Pokaż narzędzia (Esc)'));
+  desk.append(back);
+  function calm(on: boolean): void { desk.classList.toggle('is-calm', on); back.hidden = !on; if (writing === 'visual') editor.commands.focus(); }
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && desk.classList.contains('is-calm')) calm(false);
+  });
+  /** Downloads show the last saved text, and the person should know about it. */
+  const fetchFile = (format: string): void => {
+    if (!['', t('zapisano')].includes($('[data-state]').textContent!.trim().replace(/^- /, '')) && level === 'edit') tools.toast(t('Plik zawiera ostatnio zapisaną wersję.'), true);
+    dispatchEvent(new CustomEvent('pressa:leave'));
+    location.assign(at(`/admin/docs/${$('.ed').dataset.entry}.${format}`));
+  };
   const commands: Record<string, (button: HTMLElement) => void> = {
+    suggest: () => { if (writing !== 'visual') return tools.toast(t('Sugestie działają w edytorze wizualnym.')); suggest?.toggle(); },
+    sheet: () => { if (writing !== 'visual') return tools.toast(t('Ten widok działa w edytorze wizualnym.')); sheet.turn(); },
     undo: () => editor.chain().focus().undo().run(), redo: () => editor.chain().focus().redo().run(),
     more: (button) => openMenu(button, [
       ...([['visual', 'blocks', t('Edytor wizualny')], ['markdown', 'markdown', t('Zwykły tekst (Markdown)')], ['html', 'html', t('Edytor kodu')]] as const).filter(([mode]) => mode !== writing).map(([mode, picture, label]) => entry(picture, label, () => void write(mode))), entry('copy', t('Kopiuj całą treść'), () => { void navigator.clipboard.writeText(writing === 'visual' ? output() : writing === 'html' ? area.value : notes.value).then(() => tools.toast(t('Skopiowano treść.'), true)); }),
+      ...(writing === 'visual' ? [entry('search', t('Znajdź i zamień'), () => finding.open()), entry('check', t('Pisownia i styl'), () => { if (mode !== 'style') openLeft('style'); }), entry('mic', t('Dyktuj'), () => voice.dictate()), entry('play', t('Czytaj na głos'), () => voice.read()), entry('trash', t('Usunięte bloki'), () => { if (mode !== 'bin') openLeft('bin'); })] : []), entry('eye', t('Tylko tekst'), () => calm(true)),
+      ...(people ? [entry('users', people.quiet() ? t('Zapowiadaj zmiany innych') : t('Nie zapowiadaj zmian innych'), () => people.turn())] : []),
+      ...(/^\d+$/.test($('.ed').dataset.entry ?? '') ? [entry('file', t('Pobierz jako Word'), () => fetchFile('docx')), entry('file', t('Pobierz jako PDF'), () => fetchFile('pdf'))] : []),
       entry('question', t('Skróty i znaki'), () => help.showModal()),
     ]),
   };
@@ -566,14 +1004,66 @@ export function start(area: HTMLTextAreaElement, tools: Tools): void {
     else if (button) commands[button.dataset.run!]?.(button);
   });
   mount.addEventListener('keydown', (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key === 'k') { const link = bar.querySelector('[data-link]'); if (link) { event.preventDefault(); event.stopPropagation(); editLink(link); } }
-    if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { event.preventDefault(); move(event.key === 'ArrowUp' ? -1 : 1); }
+    if (!(event.target as Element).closest('input, textarea, select')) keys.handle(event);
   }, true);
   $<HTMLElement>('.canvas').addEventListener('click', (event) => { if (event.target === event.currentTarget) editor.commands.focus('end'); });
   $<HTMLTextAreaElement>('#post-title').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); editor.commands.setTextSelection(1); editor.view.focus(); } });
   area.addEventListener('pressa:load', () => { editor.commands.setContent(area.value); if (writing === 'markdown') notes.value = converter!.toMarkdown(output()); });
-  area.addEventListener('input', tools.touch);
+  area.addEventListener('input', () => tools.touch());
   area.hidden = true;
   refresh();
   if (localStorage.getItem(REMEMBERED) === 'markdown') void write('markdown');
+
+  if (level !== 'edit' && localStorage.getItem(REMEMBERED) !== 'markdown') $('.ed').classList.add('is-guest');
+  const keepName = document.querySelector<HTMLElement>('[data-moment]');
+  keepName?.querySelector('button')!.addEventListener('click', async () => {
+    const field = keepName.querySelector('input')!;
+    if (!field.value.trim()) return field.focus();
+    if (await sendMoment($('.ed').dataset.entry!, title.value, output(), field.value)) { field.value = ''; tools.toast(t('Wersja zapisana w historii.'), true); } else tools.toast(t('Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.'));
+  });
+  for (const name of ['input', 'change']) keepName?.addEventListener(name, (event) => event.stopPropagation());
+  if (!live) return { settle: async () => '' };
+  if (level === 'edit') {
+    // The history gets a state now and then, so a long day of writing is more than its last save. The server decides whether it is time.
+    let moved = false;
+    live.onChange(({ remote }) => { if (!remote) moved = true; });
+    setInterval(() => { if (moved && !document.hidden) { moved = false; void sendMoment(tools.live!.post, title.value, output()); } }, 300_000);
+    live.onOutside(async () => {
+      if (writing !== 'visual') return;
+      const source = await live.flush();
+      const epoch = source.split(':')[0];
+      const mine = output();
+      const joined = epoch ? await ownText(tools.live!.post, epoch, mine) : null;
+      // Somebody has written in the meantime; the next answer of the server brings another chance.
+      if (!joined || output() !== mine) return;
+      editor.commands.setContent(joined.html);
+      const shared = live.doc.getText('title');
+      if (joined.title !== joined.baseTitle && shared.toString() === joined.baseTitle) live.doc.transact(() => { shared.delete(0, shared.length); shared.insert(0, joined.title); });
+      if (shared.toString() !== title.value) title.value = shared.toString();
+      await live.flush();
+      await tellJoined(tools.live!.post, epoch, joined.version);
+      tools.toast(t('Do dokumentu dołączyły zmiany zapisane poza edytorem.'), true);
+    });
+  }
+  const state = $('[data-state]');
+  live.onChange(({ saved, waiting, offline }) => { state.textContent = `- ${offline ? t('brak połączenia, zmiany czekają w tej przeglądarce') : waiting ? t('zapisuję') : saved ? t('zapisano') : t('wspólna kopia zapisana')}`; });
+  live.onReset((own) => {
+    if (!own) { dispatchEvent(new CustomEvent('pressa:leave')); location.reload(); return; }
+    // The words here exist nowhere else, so this window goes on alone and joins them with the stored text on its next save.
+    tools.toast(t('Zapisana treść zmieniła się poza wspólnym dokumentem. Zapisz, a połączymy ją z tekstem z tego okna.'));
+    tools.touch();
+  });
+  return {
+    async settle() {
+      if (writing === 'visual') return (await live.flush()) || null;
+      // Others may write while the text is brought back, and the state has to describe exactly the text that is sent.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await takeBack();
+        if (writing === 'markdown') notes.value = converter!.toMarkdown(area.value);
+        const source = await live.flush();
+        if (!passed) return source || null;
+      }
+      return null;
+    },
+  };
 }

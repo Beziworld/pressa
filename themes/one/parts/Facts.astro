@@ -1,0 +1,15 @@
+---
+import { t, type TemplateProps } from '@/theme';
+/** Address, phone and opening hours from the settings of a theme. */
+interface Props { options: TemplateProps['options']; class?: string }
+const { options, class: className } = Astro.props;
+const hours = (options.hours ?? []).filter((row: any) => row.days);
+const phone = String(options.phone ?? '').trim();
+---
+{(phone || options.address || hours.length > 0) && (
+  <div class:list={['facts', className]}>
+    {phone && <p class="facts-phone" data-look="phone"><a href={`tel:${phone.replace(/[^+\d]/g, '')}`}>{phone}</a></p>}
+    {options.address && <p data-look="address">{options.address}</p>}
+    {hours.length > 0 && <dl data-look="hours" aria-label={t('Godziny otwarcia')}>{hours.map((row: any) => <div><dt>{row.days}</dt><dd>{row.time}</dd></div>)}</dl>}
+  </div>
+)}

@@ -1,23 +1,55 @@
 ---
+import '@/admin/calendar.css';
+import { AT_ONCE, changeMany, LABELS, startMany, type Change } from '@/core/bulk';
+import { whereFact } from '@/core/facts';
+import { monthDays, nextMonth } from '@/admin/months';
+import { fieldText } from '@/core/show-field';
+import { valueAt } from '@/core/type-fields';
+import { offerUndo } from '@/core/undo';
+import { datesOf, dropView, groupsOf, knownFields, lanesOf, readView, savedViews, saveView, signs, viewArgs } from '@/core/views';
+import { WAITING } from '@/core/approvals';
+import { demandChecklist } from '@/core/checklist';
+import { plansOf } from '@/core/planned';
+import Pager from '@/admin/Pager.astro';
+import Empty from '@/admin/Empty.astro';
+import { guard, MANY } from '@/core/archive';
 import Layout from '@/admin/Layout.astro';
-import { denied, handle } from '@/admin/page';
+import { denied, fromLocalDate, handle, localDate } from '@/admin/page';
+import { option } from '@/core/options';
 import { allows, canCreate, canDelete, canEdit } from '@/core/access';
 import { all } from '@/core/db';
-import { isMultilingual, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
+import { isMultilingual, language, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
 import { findMedia, mediaUrl } from '@/core/media';
-import { deletePost, findPost, formatDate, permalink, postTerms, queryPosts, restorePost, savePost, STATUS, translations, trashPost, type Post, type Status } from '@/core/posts';
+import { findPost, formatDate, meta, permalink, postTerms, queryPosts, savePost, STATUS, terms, translations, trashPost, type Post, type QueryArgs, type Status } from '@/core/posts';
 import { postActions } from '@/core/plugins';
-import { contentType } from '@/core/types';
+import { contentType, PART, PATTERN, taxonomies, DOCUMENT } from '@/core/types';
+import { icon } from '@/icons';
 import '@/admin/seo.css';
 import { scoresOf } from '@/core/seo';
 import { gradeOf } from '@/core/seo/analysis';
-import { findUser } from '@/core/users';
+import { can, findUser, listUsers } from '@/core/users';
 
 const user = Astro.locals.user!;
 const type = contentType(Astro.params.type!);
 if (!type) return Astro.redirect('/admin');
+if (type.name === DOCUMENT) return Astro.redirect('/admin/docs');
 if (!canCreate(user, type.name)) return denied();
 const { searchParams } = Astro.url;
+
+const known = await knownFields(type.name);
+const view = readView(searchParams, known, type);
+const zone = option('timezone');
+const status = searchParams.get('status') ?? '';
+const search = searchParams.get('q') ?? '';
+const code = siteLanguages().includes(searchParams.get('language') ?? '') ? searchParams.get('language')! : '';
+const term = Number(searchParams.get('term')) || undefined;
+const page = Math.max(1, Number(searchParams.get('page')) || 1);
+const own = allows(user, 'others', type.name) ? undefined : user.id;
+const live = (Object.keys(STATUS) as Status[]).filter((item) => item !== 'trash');
+const wanted: QueryArgs = { type: type.name, status: status in STATUS ? (status as Status) : live, search, author: own, language: code || null, term, order: type.hierarchical ? 'position' : 'date', ...viewArgs(view, known) };
+const MOST = 5000;
+/** Everything the present filters show, for operations on more than one page. */
+const matching = async (): Promise<number[]> => (await queryPosts({ total: false, ...wanted, perPage: MOST })).posts.map((post) => post.id);
 
 async function each(ids: unknown, work: (post: Post) => Promise<unknown>): Promise<number> {
   const posts = (await Promise.all([ids].flat().map((id) => findPost(Number(id))))).filter((post) => post?.type === type!.name && canEdit(user, post)) as Post[];
@@ -27,16 +59,47 @@ async function each(ids: unknown, work: (post: Post) => Promise<unknown>): Promi
 const trash = (post: Post): Promise<void> => (canDelete(user, post) ? trashPost(post.id) : Promise.reject(new Error('Nie masz prawa usuwać tych treści.')));
 const { response, notice } = await handle(Astro, {
   bulk: async (input) => {
-    const operations: Record<string, [string, (post: Post) => Promise<unknown>]> = {
-      publish: [t('Opublikowano'), (post) => (allows(user, 'publish', type.name) ? savePost({ status: 'publish' }, post.id, user.id) : Promise.reject(new Error('Nie masz prawa publikować.')))],
-      draft: [t('Zmieniono w szkic'), (post) => savePost({ status: 'draft' }, post.id, user.id)], trash: [t('Przeniesiono do kosza'), trash],
-      restore: [t('Przywrócono'), (post) => restorePost(post.id)], delete: [t('Usunięto na stałe'), (post) => (post.status === 'trash' && canDelete(user, post) ? deletePost(post.id) : Promise.resolve())],
-    };
-    const operation = operations[input.operation];
-    if (!operation) throw new Error('Wybierz operację.');
-    if (!input.ids?.length) throw new Error('Zaznacz co najmniej jedną pozycję.');
-    return { text: `${operation[0]}: ${await each(input.ids, operation[1])}.` };
+    const what = String(input.operation ?? '') as Change['what'];
+    if (!(what in LABELS())) throw new Error('Wybierz operację.');
+    const ids = input.all === '1' ? await matching() : [...new Set([input.ids ?? []].flat().map(Number))];
+    if (!ids.length) throw new Error('Zaznacz co najmniej jedną pozycję.');
+    const name = what === 'field' ? String(input.field ?? '') : what.startsWith('term') ? String(input.term ?? '').split(':')[0] : undefined;
+    const value = what === 'author' ? Number(input.author) : what.startsWith('term') ? Number(String(input.term ?? '').split(':')[1]) : what === 'field' ? input.values?.[name!] : undefined;
+    if (what === 'author' && !(await findUser(value as number))) throw new Error('Wybierz autora.');
+    if (what.startsWith('term') && !value) throw new Error('Wybierz kategorię lub tag.');
+    if (what === 'field' && !known.some((item) => item.path === name)) throw new Error('Wybierz pole.');
+    const change: Change = { type: type.name, what, name, value };
+    // Looked at before anything changes, so a selection is published as a whole or not at all.
+    if (what === 'publish' && ids.length <= AT_ONCE) for (const id of ids) { const post = await findPost(id); if (post?.type === type.name) await demandChecklist(type.name, post, 'publish').catch((error) => { throw new Error(`${post.title || t('(bez tytułu)')}: ${error.message}`); }); }
+    if (what === 'delete' && ids.length >= MANY) await guard();
+    if (ids.length > AT_ONCE) { await startMany(user, ids, change); return { text: t('Zmieniamy {count} treści w tle. Postęp jest na ekranie Zadania.', { count: ids.length }) }; }
+    const done = await changeMany(user, ids, change);
+    if (!done.count && done.wrong.length) throw new Error(done.wrong[0]);
+    const text = `${LABELS()[what]}: ${done.count}.${done.wrong.length ? ` ${t('Pominięte:')} ${done.wrong[0]}` : ''}`;
+    return { text, undo: await offerUndo(user.id, `${type.label}, ${text}`, done.steps) };
   },
+  place: async (input) => {
+    const id = Number(input.id);
+    const to = String(input.to ?? '');
+    const post = await findPost(id);
+    if (!post || post.type !== type.name || !canEdit(user, post)) throw new Error('Nie można wykonać tej operacji.');
+    let done;
+    if (view.look === 'calendar') {
+      if (!/^\d{4}-\d\d-\d\d$/.test(to)) throw new Error('Podaj poprawną datę.');
+      if (view.date === 'published_at') { if (post.status === 'publish') throw new Error('Ta treść jest już opublikowana. Datę zmienisz w edytorze.'); const at = fromLocalDate(`${to}T${localDate(post.published_at, zone).slice(11, 16) || '09:00'}`, zone); if (post.status === 'future' && at! <= new Date().toISOString()) throw new Error('Podaj datę w przyszłości.'); const saved = await savePost({ published_at: at }, id, user.id, post.version); done = { steps: [{ what: 'post' as const, id, version: saved.version, before: { published_at: post.published_at } }], wrong: [] }; }
+      else done = await changeMany(user, [id], { type: type.name, what: 'field', name: view.date, value: to });
+    } else if (view.group === 'status') done = await changeMany(user, [id], { type: type.name, what: ['publish', 'draft', 'pending', 'private'].includes(to) ? to as 'draft' : (() => { throw new Error('Tego statusu nie ustawisz z tablicy.'); })() });
+    else if (view.group.startsWith('term:')) {
+      const name = view.group.slice(5);
+      const before = (await postTerms(id, name)).map((term) => term.id);
+      const saved = await savePost({ terms: { [name]: to ? [Number(to)] : [] } }, id, user.id);
+      done = { steps: [{ what: 'post' as const, id, version: saved.version, before: { terms: { [name]: before } } }], wrong: [] };
+    } else done = await changeMany(user, [id], { type: type.name, what: 'field', name: view.group, value: to });
+    if (done.wrong.length) throw new Error(done.wrong[0]);
+    return { text: t('Przeniesiono: {title}.', { title: post.title || t('(bez tytułu)') }), undo: await offerUndo(user.id, t('Przeniesiono: {title}.', { title: post.title }), done.steps) };
+  },
+  keep: async (input) => { await saveView(type.name, user.id, String(input.name ?? ''), Astro.url.search, !!input.shared && can(user, 'manage_types')); return { text: t('Widok zapisany.') }; },
+  forget: async (input) => { await dropView(type.name, user.id, Number(input.view), can(user, 'manage_types')); return { text: t('Widok usunięty.') }; },
   save: async (input) => {
     const [name, id] = String(input.row ?? '').split(':');
     const action = postActions().find(([key]) => key === name)?.[1];
@@ -44,46 +107,81 @@ const { response, notice } = await handle(Astro, {
     if (!action || !post || post.type !== type.name || !canEdit(user, post)) throw new Error('Nie można wykonać tej operacji.');
     return { text: await action.run(post, user) };
   },
-  trash: async (_, form) => ({ text: (await each(form.get('id'), trash)) ? t('Przeniesiono do kosza.') : t('Nic nie zmieniono.') }),
+  trash: async (_, form) => { const id = Number(form.get('id')); if (!(await each(id, trash))) return { text: t('Nic nie zmieniono.') }; return { text: t('Przeniesiono do kosza.'), undo: await offerUndo(user.id, t('Przeniesiono do kosza.'), [{ what: 'trash', id }]) }; },
 });
 if (response) return response;
 
-const status = searchParams.get('status') ?? '';
-const search = searchParams.get('q') ?? '';
-const code = siteLanguages().includes(searchParams.get('language') ?? '') ? searchParams.get('language')! : '';
-const term = Number(searchParams.get('term')) || undefined;
-const page = Math.max(1, Number(searchParams.get('page')) || 1);
-const own = allows(user, 'others', type.name) ? undefined : user.id;
 const tallies = await all(`SELECT status, COUNT(*) AS total FROM {posts} WHERE type = ? ${own ? 'AND author_id = ?' : ''} GROUP BY status`, type.name, ...(own ? [own] : []));
-const live = (Object.keys(STATUS) as Status[]).filter((item) => item !== 'trash');
-const result = await queryPosts({ type: type.name, status: status in STATUS ? (status as Status) : live, search, author: own, language: code || null, term, page, perPage: 25, order: type.hierarchical ? 'position' : 'date' });
+const result = await queryPosts({ ...wanted, page, perPage: view.look === 'table' ? 25 : 1 });
+const lanes = view.look === 'board' ? await Promise.all((await lanesOf(view.group, known, type, Object.fromEntries((['draft', 'pending', 'revise', 'future', 'publish', 'private'] as const).map((item) => [item, STATUS[item]])))).map(async (lane) => ({ ...lane, ...(await queryPosts({ ...wanted, only: [...(wanted.only ?? []), lane.test], perPage: 30 })) }))) : [];
+const today = localDate(new Date().toISOString(), zone).slice(0, 10);
+const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(searchParams.get('m') ?? '') ? searchParams.get('m')! : today.slice(0, 7);
+const days = monthDays(month);
+const dated = view.look !== 'calendar' ? [] : view.date === 'published_at'
+  ? (await queryPosts({ ...wanted, only: [...(wanted.only ?? []), { sql: 'p.published_at >= ? AND p.published_at <= ?', params: [fromLocalDate(`${days[0]}T00:00`, zone)!, fromLocalDate(`${days.at(-1)}T23:59`, zone)!] }], perPage: 500 })).posts.map((post) => ({ post, day: localDate(post.published_at, zone).slice(0, 10) }))
+  : await (async () => { const { posts } = await queryPosts({ total: false, ...wanted, only: [...(wanted.only ?? []), whereFact(view.date, { after: days[0], before: days.at(-1) })], perPage: 500 }); return Promise.all(posts.map(async (post) => ({ post, day: String(valueAt(await meta(post.id), view.date) ?? '').slice(0, 10) }))); })();
+const saved = await savedViews(type.name, user.id);
+const columns = view.columns.map((path) => known.find((item) => item.path === path)!);
+const cells = new Map<number, string[]>();
+if (columns.length && view.look === 'table') for (const post of result.posts) { const values = await meta(post.id); cells.set(post.id, await Promise.all(columns.map((column) => fieldText(column.field, valueAt(values, column.path))))); }
+const groups = groupsOf(known, type);
+const dates = datesOf(known);
+const canImport = allows(user, 'others', type.name) && allows(user, 'publish', type.name);
+const people = allows(user, 'others', type.name) ? await listUsers() : [];
+const choices = (await Promise.all(type.taxonomies.map(async (name) => ({ name, label: t(taxonomies().find((item) => item.name === name)?.label ?? name), list: (await terms(name, null)).slice(0, 500) })))).filter((item) => item.list.length);
+const settable = known.filter(({ field }) => !['computed', 'image', 'post', 'relationship', 'link', 'place'].includes(field.type));
+/** The present address with something changed; a list replaces all values of the same name. */
+const change = (values: Record<string, string | string[] | null>): string => { const next = new URLSearchParams(searchParams); next.delete('page'); for (const [name, value] of Object.entries(values)) { next.delete(name); for (const item of [value ?? []].flat()) if (item !== '') next.append(name, item); } return `?${next}`; };
+const NUMERIC = ['number', 'range'];
+const sorted = (name: string): { href: string; mark: 'ascending' | 'descending' | undefined } => ({ href: change({ sort: view.sort === name ? `-${name}` : view.sort === `-${name}` ? '' : name }), mark: view.sort === name ? 'ascending' : view.sort === `-${name}` ? 'descending' : undefined });
+const plans = await plansOf(result.posts.map((post) => post.id));
 const rows = await Promise.all(result.posts.map(async (post) => ({ post, author: await findUser(post.author_id), url: await permalink(post), image: await findMedia(post.featured_id), versions: isMultilingual() ? await translations(post) : [], terms: (await Promise.all(type.taxonomies.map((name) => postTerms(post.id, name)))).flat() })));
 const scores = type.supports.includes('editor') ? await scoresOf(rows.map(({ post }) => post.id)) : null;
 const GRADE = { good: t('Dobrze'), ok: t('Do poprawy'), bad: t('Słabo'), info: t('Brak oceny') };
-const link = (values: Record<string, string | number>) => `?${new URLSearchParams(Object.entries({ status, q: search, language: code, ...values }).filter(([, value]) => value !== '').map(([key, value]) => [key, String(value)]))}`;
+const link = (values: Record<string, string | number>): string => { const next = new URLSearchParams(searchParams); for (const [name, value] of Object.entries(values)) if (value === '') next.delete(name); else next.set(name, String(value)); return `?${next}`; };
 ---
 <Layout title={type.label} notice={notice}>
-  <a slot="actions" class="button primary" href={`/admin/content/${type.name}/new`}>{t('Dodaj: {singular}', { singular: type.singular.toLowerCase() })}</a>
+  {canImport && ![PATTERN, PART].includes(type.name) && <a slot="actions" class="button" href={`/admin/content/${type.name}/import`}>{t('Import i eksport')}</a>}
+  <a slot="actions" class="button primary" href={`/admin/content/${type.name}/new`}><Fragment set:html={icon('plus', 16)} />{t('Dodaj: {singular}', { singular: type.singular.toLowerCase() })}</a>
   <div class="filters">
     <nav class="tabs" aria-label={t('Status')}>
       <a href={link({ status: '', page: '' })} aria-current={!status ? 'page' : undefined}>{t('Wszystkie')}</a>
-      {(Object.keys(STATUS) as Status[]).filter((item) => tallies.some((row) => row.status === item)).map((item) => <a href={link({ status: item, page: '' })} aria-current={status === item ? 'page' : undefined}>{STATUS[item]} ({tallies.find((row) => row.status === item)!.total})</a>)}
+      {(Object.keys(STATUS) as Status[]).filter((item) => tallies.some((row) => row.status === item)).map((item) => <a href={link({ status: item, page: '' })} aria-current={status === item ? 'page' : undefined}>{STATUS[item]}<span class="count">{tallies.find((row) => row.status === item)!.total}</span></a>)}
     </nav>
-    <form class="inline"><input type="hidden" name="status" value={status} />{isMultilingual() && <select name="language" aria-label={t('Język')}><option value="">{t('Wszystkie języki')}</option>{siteLanguages().map((item) => <option value={item} selected={item === code}>{LANGUAGES[item]}</option>)}</select>}<input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Szukaj')}</button></form>
+    <form class="inline">{[...searchParams].filter(([name]) => !['q', 'language', 'page'].includes(name)).map(([name, value]) => <input type="hidden" name={name} value={value} />)}{isMultilingual() && <select name="language" aria-label={t('Język')}><option value="">{t('Wszystkie języki')}</option>{siteLanguages().map((item) => <option value={item} selected={item === code}>{LANGUAGES[item]}</option>)}</select>}<input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Szukaj')}</button></form>
   </div>
-  {rows.length ? (
+  <div class="view-bar">
+    <nav class="tabs" aria-label={t('Widok')}>{([['table', t('Tabela'), 'rows'], ['board', t('Tablica'), 'board'], ['calendar', t('Kalendarz'), 'calendar']] as const).map(([name, label, sign]) => <a href={change({ view: name === 'table' ? '' : name })} aria-current={view.look === name ? 'page' : undefined}><Fragment set:html={icon(sign, 16)} />{label}</a>)}</nav>
+    {saved.length > 0 && <nav class="inline saved-views" aria-label={t('Zapisane widoki')}>{saved.map((item) => <a class="chip" href={`?${item.query}`} aria-current={item.query === String(searchParams) ? 'page' : undefined}>{item.name}</a>)}</nav>}
+    {view.look === 'board' && Object.keys(groups).length > 1 && <form class="inline">{[...searchParams].filter(([name]) => name !== 'group').map(([name, value]) => <input type="hidden" name={name} value={value} />)}<label class="inline">{t('Kolumny według')} <select name="group" data-auto>{Object.entries(groups).map(([name, label]) => <option value={name} selected={view.group === name}>{label}</option>)}</select></label><button data-auto-go>{t('Pokaż')}</button></form>}
+    {view.look === 'calendar' && Object.keys(dates).length > 1 && <form class="inline">{[...searchParams].filter(([name]) => name !== 'by').map(([name, value]) => <input type="hidden" name={name} value={value} />)}<label class="inline">{t('Data')} <select name="by" data-auto>{Object.entries(dates).map(([name, label]) => <option value={name} selected={view.date === name}>{label}</option>)}</select></label><button data-auto-go>{t('Pokaż')}</button></form>}
+    <details class="drop"><summary class="button"><Fragment set:html={icon('sliders', 16)} />{t('Dostosuj widok')}</summary><div class="view-more">
+      {known.length > 0 && <form class="fields">{[...searchParams].filter(([name]) => name !== 'page').map(([name, value]) => <input type="hidden" name={name} value={value} />)}<b>{t('Dodaj filtr')}</b><div class="inline"><select aria-label={t('Pole')} data-w="path">{known.map((item) => <option value={item.path}>{item.label}</option>)}</select><select aria-label={t('Warunek')} data-w="sign">{Object.entries(signs()).map(([name, label]) => <option value={name}>{label}</option>)}</select><input aria-label={t('Wartość')} data-w="value" maxlength="190" /></div><input type="hidden" name="w" data-w="all" disabled /><button>{t('Filtruj')}</button></form>}
+      {known.length > 0 && view.look === 'table' && <form class="fields">{[...searchParams].filter(([name]) => !['cols', 'page'].includes(name)).map(([name, value]) => <input type="hidden" name={name} value={value} />)}<b>{t('Kolumny z pól')}</b><div class="choices">{known.map((item) => <label><input type="checkbox" value={item.path} data-col checked={view.columns.includes(item.path)} />{item.label}</label>)}</div><input type="hidden" name="cols" value={view.columns.join(',')} /><button>{t('Pokaż kolumny')}</button></form>}
+      <form method="post" class="fields"><b>{t('Zapisz ten widok')}</b><input name="name" required maxlength="60" aria-label={t('Nazwa widoku')} placeholder={t('Na przykład: Oferty bez ceny')} />{can(user, 'manage_types') && <label class="toggle tick"><input type="checkbox" name="shared" value="1" />{t('Dla całego zespołu')}</label>}<button name="_action" value="keep">{t('Zapisz widok')}</button></form>
+      {saved.filter((item) => item.user === user.id || can(user, 'manage_types')).length > 0 && <form method="post" class="fields"><b>{t('Usuń widok')}</b><div class="inline"><select name="view" aria-label={t('Widok')}>{saved.filter((item) => item.user === user.id || can(user, 'manage_types')).map((item) => <option value={item.id}>{item.name}</option>)}</select><button class="plain danger" name="_action" value="forget">{t('Usuń')}</button></div></form>}
+    </div></details>
+  </div>
+  {view.conditions.length > 0 && <p class="inline conditions">{view.conditions.map((condition, index) => <a class="chip" href={change({ w: searchParams.getAll('w').filter((_, at) => at !== index) })} aria-label={t('Usuń filtr: {text}', { text: condition.text })}>{condition.text}<Fragment set:html={icon('close', 14)} /></a>)}</p>}
+  {view.look === 'board' ? (
+    <div class="board" data-drop-area>{lanes.map((lane) => <section class="lane" data-to={lane.key} aria-label={lane.label}><h2>{lane.label} <small>{lane.total}</small></h2>{lane.posts.map((post) => <article class="lane-card" draggable={canEdit(user, post) ? 'true' : undefined} data-id={post.id}><a href={`/admin/content/${type.name}/${post.id}`} draggable="false">{post.title || t('(bez tytułu)')}</a><div class="inline"><small>{formatDate(post.published_at ?? post.updated_at, { dateStyle: 'medium' })}</small>{canEdit(user, post) && <button type="button" class="plain icon-only" data-place aria-label={t('Przenieś: {title}', { title: post.title })} set:html={icon('transfer', 15)} />}</div></article>)}{lane.total > lane.posts.length && <small class="muted">{t('i jeszcze {count}', { count: lane.total - lane.posts.length })}</small>}</section>)}</div>
+  ) : view.look === 'calendar' ? <>
+    <div class="filters"><h2>{new Date(`${month}-01T12:00Z`).toLocaleDateString(language(), { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h2><nav class="inline" aria-label={t('Miesiąc')}><a class="button" href={change({ m: nextMonth(month, -1) })}>{t('Poprzedni')}</a><a class="button" href={change({ m: '' })}>{t('Dzisiaj')}</a><a class="button" href={change({ m: nextMonth(month, 1) })}>{t('Następny')}</a></nav></div>
+    <ol class="cal-grid" data-drop-area>{days.map((day) => { const list = dated.filter((item) => item.day === day); return <li data-to={day} class:list={['cal-day', { outside: !day.startsWith(month), today: day === today, idle: !list.length }]}><time datetime={day}><span class="cal-number">{Number(day.slice(8))}</span><span class="cal-long">{new Date(`${day}T12:00Z`).toLocaleDateString(language(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}</span></time>{list.map(({ post }) => <div class={`cal-item ${post.status}`} draggable={canEdit(user, post) ? 'true' : undefined} data-id={post.id}><a href={`/admin/content/${type.name}/${post.id}`} draggable="false">{post.title || t('(bez tytułu)')}</a>{canEdit(user, post) && <button type="button" class="plain icon-only" data-place aria-label={t('Przenieś: {title}', { title: post.title })} set:html={icon('clock', 15)} />}</div>)}</li>; })}</ol>
+  </> : rows.length ? (
     <form method="post">
       <div class="table-wrap">
         <table class="list">
-          <thead><tr><th class="check"><input type="checkbox" data-check-all aria-label={t('Zaznacz wszystkie')} /></th><th>{t('Tytuł')}</th><th>{t('Status')}</th><th>{t('Autor')}</th>{type.taxonomies.length > 0 && <th>{t('Kategorie i tagi')}</th>}{isMultilingual() && <th>{t('Języki')}</th>}{scores && <th>SEO</th>}<th>{t('Data')}</th></tr></thead>
+          <thead><tr><th class="check"><input type="checkbox" data-check-all aria-label={t('Zaznacz wszystkie')} /></th><th aria-sort={sorted('title').mark}><a class="sort" href={sorted('title').href}>{t('Tytuł')}</a></th>{columns.map((column) => <th aria-sort={sorted(column.path).mark}><a class="sort" href={sorted(column.path).href}>{column.label}</a></th>)}<th>{t('Status')}</th><th>{t('Autor')}</th>{type.taxonomies.length > 0 && <th>{t('Kategorie i tagi')}</th>}{isMultilingual() && <th>{t('Języki')}</th>}{scores && <th>SEO</th>}<th aria-sort={sorted('date').mark}><a class="sort" href={sorted('date').href}>{t('Data')}</a></th></tr></thead>
           <tbody>
             {rows.map(({ post, author, url, image, terms, versions }) => (
               <tr>
                 <td class="check"><input type="checkbox" name="ids[]" value={post.id} aria-label={t('Zaznacz: {title}', { title: post.title })} /></td>
-                <td><div class="title-cell">{type.supports.includes('thumbnail') && (image ? <img src={mediaUrl(image, 'thumbnail')} alt="" loading="lazy" /> : <span class="no-thumb"></span>)}<div>
+                <td><div class="title-cell">{type.supports.includes('thumbnail') && (image ? <img src={mediaUrl(image, 'thumbnail')} alt="" loading="lazy" /> : <span class="no-thumb" set:html={icon('image', 16)} />)}<div>
                   {canEdit(user, post) ? <a href={`/admin/content/${type.name}/${post.id}`}>{post.title || t('(bez tytułu)')}</a> : <strong>{post.title}</strong>}
-                  <div class="actions">{post.sticky ? <small>{t('Przypięty')}</small> : null}{post.status === 'publish' && <small><a href={url}>{t('Zobacz')}</a></small>}{canEdit(user, post) && post.status !== 'trash' && postActions().map(([key, action]) => <button class="row-action" name="row" value={`${key}:${post.id}`} aria-label={`${t(action.label)}: ${post.title}`}>{t(action.label)}</button>)}</div>
+                  <div class="actions">{post.sticky ? <small>{t('Przypięty')}</small> : null}{plans.has(post.id) && <small class:list={{ danger: !!plans.get(post.id)!.error }}>{plans.get(post.id)!.error ? t('Zaplanowane zmiany nie weszły') : plans.get(post.id)!.due_at === WAITING ? t('Zmiany czekają na zatwierdzenie') : t('Zmiany {date}', { date: formatDate(plans.get(post.id)!.due_at, { dateStyle: 'medium', timeStyle: 'short' }) })}</small>}{post.status === 'publish' && <small><a href={url}>{t('Zobacz')}</a></small>}{canEdit(user, post) && post.status !== 'trash' && postActions().map(([key, action]) => <button class="row-action" name="row" value={`${key}:${post.id}`} aria-label={`${t(action.label)}: ${post.title}`}>{t(action.label)}</button>)}</div>
                 </div></div></td>
+                {cells.get(post.id)?.map((text) => <td>{text}</td>)}
                 <td><span class={`status ${post.status}`}>{STATUS[post.status]}</span></td>
                 <td>{author?.name}</td>
                 {type.taxonomies.length > 0 && <td>{terms.map((item) => item.name).join(', ')}</td>}
@@ -95,14 +193,20 @@ const link = (values: Record<string, string | number>) => `?${new URLSearchParam
           </tbody>
         </table>
       </div>
-      <div class="form-foot">
-        <select name="operation" aria-label={t('Operacja na zaznaczonych')} style="width:auto">
+      <div class="form-foot bulk-bar">
+        <select name="operation" aria-label={t('Operacja na zaznaczonych')}>
           <option value="">{t('Z zaznaczonymi')}</option>
-          {status === 'trash' ? <><option value="restore">{t('Przywróć')}</option><option value="delete">{t('Usuń na stałe')}</option></> : <><option value="publish">{t('Opublikuj')}</option><option value="draft">{t('Zmień w szkic')}</option><option value="trash">{t('Przenieś do kosza')}</option></>}
+          {status === 'trash' ? <><option value="restore">{t('Przywróć')}</option><option value="delete">{t('Usuń na stałe')}</option></> : <><option value="publish">{t('Opublikuj')}</option><option value="draft">{t('Zmień w szkic')}</option><option value="trash">{t('Przenieś do kosza')}</option>{people.length > 1 && <option value="author">{t('Zmień autora')}</option>}{choices.length > 0 && <><option value="term-add">{t('Dodaj kategorię lub tag')}</option><option value="term-remove">{t('Usuń kategorię lub tag')}</option></>}{settable.length > 0 && <option value="field">{t('Zmień pole')}</option>}</>}
         </select>
+        {people.length > 1 && <select name="author" data-for="author" aria-label={t('Nowy autor')}>{people.map((person) => <option value={person.id}>{person.name}</option>)}</select>}
+        {choices.length > 0 && <select name="term" data-for="term-add term-remove" aria-label={t('Kategoria lub tag')}>{choices.map((item) => <optgroup label={item.label}>{item.list.map((one) => <option value={`${item.name}:${one.id}`}>{one.name}</option>)}</optgroup>)}</select>}
+        {settable.length > 0 && <span class="inline" data-for="field"><select name="field" aria-label={t('Pole')}>{settable.map((item) => <option value={item.path}>{item.label}</option>)}</select>{settable.map((item) => <span data-field-value={item.path}>{item.field.options && item.field.type !== 'checkbox' ? <select name={`values[${item.path}]`} aria-label={item.label}><option value="">{t('(puste)')}</option>{Object.entries(item.field.options).map(([key, label]) => <option value={key}>{t(label)}</option>)}</select> : item.field.type === 'toggle' ? <select name={`values[${item.path}]`} aria-label={item.label}><option value="1">{t('Tak')}</option><option value="">{t('Nie')}</option></select> : <input name={`values[${item.path}]`} type={item.field.type === 'date' ? 'date' : NUMERIC.includes(item.field.type) ? 'number' : 'text'} step="any" aria-label={item.label} />}</span>)}</span>}
+        {result.total > rows.length && <label class="inline"><input type="checkbox" name="all" value="1" />{t('Wszystkie pasujące: {count}', { count: Math.min(result.total, MOST) })}</label>}
         <button name="_action" value="bulk">{t('Wykonaj')}</button>
       </div>
     </form>
-  ) : <div class="panel empty">{search || status ? t('Nic nie pasuje do tych filtrów.') : t('Nie ma tu jeszcze żadnych treści.')}<br />{!search && !status && <a class="button" href={`/admin/content/${type.name}/new`}>{t('Dodaj pierwszą')}</a>}</div>}
-  {result.pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link({ page: page - 1 })}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages: result.pages })}</span>{page < result.pages && <a href={link({ page: page + 1 })}>{t('Następna')}</a>}</nav>}
+  ) : <Empty icon={search || status || view.conditions.length ? 'search' : type.name === 'page' ? 'page' : type.name === PATTERN ? 'blocks' : 'post'} text={search || status || view.conditions.length ? t('Nic nie pasuje do tych filtrów.') : t('Nie ma tu jeszcze żadnych treści.')}>{search || status || view.conditions.length ? <a class="button" href="?">{t('Wyczyść filtry')}</a> : <a class="button" href={`/admin/content/${type.name}/new`}>{t('Dodaj pierwszą')}</a>}</Empty>}
+  {view.look !== 'table' && <dialog id="place" aria-labelledby="place-title"><form method="post" class="fields"><h2 id="place-title">{t('Przenieś')}</h2><p data-name></p><input type="hidden" name="id" />{view.look === 'calendar' ? <label>{t('Dzień')}<input type="date" name="to" required /></label> : <label>{t('Do kolumny')}<select name="to">{lanes.map((lane) => <option value={lane.key}>{lane.label}</option>)}</select></label>}<div class="form-foot"><button class="primary" name="_action" value="place">{t('Przenieś')}</button><button type="button" data-close>{t('Anuluj')}</button></div></form></dialog>}
+  {view.look === 'table' && <Pager page={page} pages={result.pages} link={(to) => link({ page: to })} />}
 </Layout>
+<script>import '@/admin/entry-views';</script>

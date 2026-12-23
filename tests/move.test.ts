@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { convert, type Context } from '../plugins/import-wordpress/convert.ts';
-import { readContactForm, readWpForms } from '../plugins/import-wordpress/forms.ts';
+import { readContactForm, readElementorForms, readForms, readWpForms } from '../plugins/import-wordpress/forms.ts';
 import { byOldNumber, importFile, oldPath, seoFields, variables } from '../plugins/import-wordpress/import.ts';
 import { flowAround, renderBlock } from '../src/core/blocks.ts';
 import { all, get, run as query } from '../src/core/db.ts';
@@ -189,16 +189,17 @@ describe('elements that used to be lost', () => {
   it('reads forms of Contact Form 7 and WPForms', () => {
     const form = readContactForm('Ask', '<label> Your name (required)\n [text* your-name autocomplete:name] </label>\n\n<label>E-mail: [email* your-email]</label>\n<p>Topic<br />\n[select topic include_blank "Sales|a@b.pl" "Help"]</p>\n[radio size default:1 "S" "M"]\n[checkbox* extras "A" "B"]\n[textarea your-message placeholder "Tell us"]\n[acceptance terms] I agree to <a href="/p/">rules</a>. [/acceptance]\nYour CV [file cv limit:2mb]\n[quiz q "1+1|2"]\n[submit "Send it"]', 'a:2:{s:9:"recipient";s:13:"box@old.pl.eu";s:4:"body";s:1:"x";}');
     expect(form).toEqual({
-      title: 'Ask', recipient: 'box@old.pl.eu', button: 'Send it', lost: ['Your CV [file]'],
+      title: 'Ask', recipient: 'box@old.pl.eu', button: 'Send it', lost: [],
       inputs: [
         { label: 'Your name', type: 'text', required: true, options: '' }, { label: 'E-mail', type: 'email', required: true, options: '' }, { label: 'Topic', type: 'select', required: false, options: 'Sales\nHelp' },
         { label: 'Size', type: 'select', required: false, options: 'S\nM' }, { label: 'Extras', type: 'checkboxes', required: true, options: 'A\nB' },
         { label: 'Tell us', type: 'textarea', required: false, options: '' }, { label: 'I agree to rules.', type: 'checkbox', required: true, options: '' },
+        { label: 'Your CV', type: 'file', required: false, options: '' },
       ],
     });
     expect(readContactForm('A', '[text x]', 's:9:"recipient";s:19:"[_site_admin_email]";').recipient).toBe('');
     expect(readWpForms(JSON.stringify([{ id: 5, fields: { 0: { type: 'name', label: 'Name', required: '1' }, 1: { type: 'radio', label: 'Pick', choices: { 1: { label: 'a' }, 2: { label: 'b' } } }, 2: { type: 'file-upload', label: 'CV' } }, settings: { form_title: 'Quote', submit_text: 'Go', notifications: { 1: { email: '{admin_email}' } } } }]))).toEqual([{ id: '5', form: {
-      title: 'Quote', recipient: '', button: 'Go', lost: ['CV [file-upload]'], inputs: [{ label: 'Name', type: 'text', required: true, options: '' }, { label: 'Pick', type: 'select', required: false, options: 'a\nb' }],
+      title: 'Quote', recipient: '', button: 'Go', lost: [], inputs: [{ label: 'Name', type: 'text', required: true, options: '' }, { label: 'Pick', type: 'select', required: false, options: 'a\nb' }, { label: 'CV', type: 'file', required: false, options: '' }],
     } }]);
     for (const bad of ['no', '{}', '[1]']) expect(() => readWpForms(bad)).toThrow();
   });
@@ -218,11 +219,11 @@ it('takes WPForms from their own file, also after the pages', async () => {
   expect((await run(xml)).review.join()).toContain('[wpforms]');
   const title = 'x'.repeat(200);
   const wpforms = JSON.stringify([5, 6].map((id) => ({ id, fields: { 1: { type: 'text', label: 'Name' } }, settings: { form_title: title } })));
-  expect(await run(xml, { wpforms })).toMatchObject({ forms: 2, pages: 0, problems: [] });
+  expect(await run(xml, { forms: [wpforms] })).toMatchObject({ forms: 2, pages: 0, problems: [] });
   const slugs = (pluginSettings('forms').forms as { slug: string }[]).slice(1).map((form) => form.slug);
   expect(new Set(slugs.map(slugify)).size).toBe(2);
   for (const row of await all("SELECT content FROM {posts} WHERE type = 'page'")) expect(row.content).toContain(`data-block="form" data-attrs="{&quot;form&quot;:&quot;${slugs[0]}&quot;}"`);
-  expect(await run(xml, { wpforms })).toMatchObject({ forms: 0 });
+  expect(await run(xml, { forms: [wpforms] })).toMatchObject({ forms: 0 });
   expect(pluginSettings('forms').forms).toHaveLength(3);
 });
 
@@ -262,4 +263,37 @@ it('plays films only from the services themselves', () => {
   expect(embedSource('https://www.youtube.com/watch?a=1&amp;v=abcdefghijk')).toBe('https://www.youtube-nocookie.com/embed/abcdefghijk');
   expect(embedSource('player.vimeo.com/video/123')).toBe('https://player.vimeo.com/video/123');
   for (const bad of ['https://else.example/?u=https://vimeo.com/123', 'https://youtube.com.evil.example/watch?v=abcdefghijk', 'text']) expect(embedSource(bad)).toBe('');
+});
+
+describe('forms of other plugins', () => {
+  const gravity = JSON.stringify({ 0: { id: 5, title: 'Quote', button: { text: 'Ask' }, notifications: { a: { toType: 'email', to: 'sales@old.example' } }, fields: [
+    { id: 1, type: 'select', label: 'Kind', isRequired: true, choices: [{ text: 'Windows', value: 'Windows' }, { text: 'Doors', value: 'Doors' }] },
+    { id: 2, type: 'number', label: 'How many', conditionalLogic: { actionType: 'show', logicType: 'all', rules: [{ fieldId: 1, operator: 'is', value: 'Windows' }] } },
+    { id: 3, type: 'text', label: 'Other', conditionalLogic: { actionType: 'hide', logicType: 'all', rules: [{ fieldId: '1', operator: 'is', value: 'Doors' }] } },
+    { id: 4, type: 'consent', label: 'Consent', checkboxLabel: 'I agree', isRequired: true }, { id: 5, type: 'list', label: 'Items' }, { id: 6, type: 'html', label: 'x' },
+  ] }, version: '2.9.1' });
+  const fluent = JSON.stringify([{ id: 5, title: 'Talk', form_fields: { fields: [
+    { element: 'input_name', fields: { first_name: { element: 'input_text', settings: { label: 'First name', visible: true, validation_rules: { required: { value: true } } } }, middle_name: { element: 'input_text', settings: { label: 'Middle', visible: false } } } },
+    { element: 'container', columns: [{ fields: [{ element: 'input_email', settings: { label: 'Email', validation_rules: { required: { value: true } } } }] }, { fields: [{ element: 'input_checkbox', settings: { label: 'Days', advanced_options: [{ label: 'Mon' }, { label: 'Tue' }] } }] }] },
+  ], submitButton: { settings: { button_ui: { text: 'Send' } } } }, metas: [{ meta_key: 'notifications', value: '{"sendTo":{"type":"email","email":"{wp.admin_email}"}}' }] }]);
+  const elementor = JSON.stringify([{ elType: 'section', elements: [{ elType: 'widget', id: 'ab12', widgetType: 'form', settings: { form_name: 'Book', email_to: 'a@b.pl', button_text: 'Go', form_fields: [{ custom_id: 'name', field_label: 'Name', required: 'true' }, { field_type: 'radio', field_label: 'Size', field_options: 'Small|s\nBig|b' }, { field_type: 'acceptance', field_label: 'Terms', acceptance_text: 'I accept' }, { field_type: 'hidden', field_label: 'h' }] }, elements: [] }] }]);
+  it('are read with their rules and what has no counterpart is named', () => {
+    const [{ maker, id, form }] = readForms(gravity);
+    expect([maker, id, form.recipient, form.button]).toEqual(['gravity', '5', 'sales@old.example', 'Ask']);
+    expect(form.inputs).toEqual([
+      { label: 'Kind', type: 'select', required: true, options: 'Windows\nDoors' }, { label: 'How many', type: 'number', required: false, options: '', show_if: 'Kind', show_value: 'Windows' },
+      { label: 'Other', type: 'text', required: false, options: '' }, { label: 'Consent', type: 'consent', required: true, options: '', consent: 'I agree' },
+    ]);
+    expect(form.lost).toEqual(['Other [conditional logic]', 'Items [list]']);
+    expect(readForms(fluent)[0]).toMatchObject({ maker: 'fluent', form: { title: 'Talk', recipient: '', button: 'Send', lost: [], inputs: [{ label: 'First name', required: true }, { label: 'Email', type: 'email' }, { label: 'Days', type: 'checkboxes', options: 'Mon\nTue' }] } });
+    expect(readElementorForms(elementor)).toEqual([{ id: 'ab12', form: { title: 'Book', recipient: 'a@b.pl', button: 'Go', lost: [], inputs: [{ label: 'Name', type: 'text', required: true, options: '' }, { label: 'Size', type: 'select', required: false, options: 'Small\nBig' }, { label: 'I accept', type: 'checkbox', required: false, options: '' }] } }]);
+    expect(readElementorForms('broken')).toEqual([]);
+    for (const bad of ['no', '{}', '[1]', '{"version":"2"}', '[{"a":1}]']) expect(() => readForms(bad)).toThrow();
+  });
+  it('take the places of their short codes, although two plugins count from one', async () => {
+    const xml = file(item(1, 'page', { 'content:encoded': 'a\n\n[gravityform id="5" title="false"]\n\nb\n\n[fluentform id="5"]' }) + item(2, 'page', { 'content:encoded': '<!-- wp:gravityforms/form {"formId":"5"} /-->' }) + item(3, 'page', { 'content:encoded': 'Built' }, meta({ _elementor_data: elementor })));
+    expect(await run(xml, { forms: [gravity, fluent] })).toMatchObject({ forms: 3, pages: 3, problems: [] });
+    const pages = (await all("SELECT content FROM {posts} WHERE type = 'page' ORDER BY id")).map((row) => [...String(row.content).matchAll(/&quot;form&quot;:&quot;([^&]*)&quot;/g)].map((match) => match[1]));
+    expect(pages).toEqual([['quote', 'talk'], ['quote'], ['book']]);
+  });
 });

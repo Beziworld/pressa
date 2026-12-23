@@ -1,0 +1,40 @@
+---
+import { t } from '@/core/i18n';
+import Empty from '@/admin/Empty.astro';
+import Fields from '@/admin/Fields.astro';
+import Layout from '@/admin/Layout.astro';
+import Pager from '@/admin/Pager.astro';
+import { denied, handle } from '@/admin/page';
+import { formatDate } from '@/core/posts';
+import { readFields, type Field } from '@/core/fields';
+import { option, setOption } from '@/core/options';
+import { clearSearches, listSearches, type Pin } from '@/core/search';
+import { can } from '@/core/users';
+
+if (!can(Astro.locals.user, 'manage_seo')) return denied();
+const FIELD: Field = { name: 'search_pins', label: t('Przypięte wyniki'), type: 'repeater', button: t('Przypnij wynik'), help: t('Wskazana treść będzie pierwsza, gdy ktoś zapyta o tę frazę, także w innej odmianie.'), fields: [
+  { name: 'query', label: t('Pytania'), type: 'text', required: true, placeholder: t('cennik, ile kosztuje'), help: t('Kilka pytań oddziel przecinkami.') }, { name: 'post', label: t('Treść'), type: 'post', required: true },
+] };
+const { response, notice } = await handle(Astro, { pins: async (input) => {
+  const { search_pins: pins = [] } = readFields([FIELD], input) as { search_pins?: Pin[] };
+  await setOption('search_pins', pins.filter((pin) => pin.query?.trim() && pin.post));
+  return { text: t('Zapisano.') };
+}, clear: async () => { await clearSearches(); return { text: t('Lista wyczyszczona.') }; } });
+if (response) return response;
+const { searchParams } = Astro.url;
+const all = searchParams.get('show') === 'all';
+const page = Math.max(1, Number(searchParams.get('page')) || 1);
+const { items, pages } = await listSearches(!all, page);
+---
+<Layout title={t('Wyszukiwania')} notice={notice} intro={t('Czego ludzie szukają w Twojej witrynie. To podpowiedź, o czym jeszcze napisać.')}>
+  <div class="filters"><nav class="tabs" aria-label={t('Rodzaj')}><a href="?" aria-current={all ? undefined : 'page'}>{t('Bez wyniku')}</a><a href="?show=all" aria-current={all ? 'page' : undefined}>{t('Wszystkie')}</a></nav>
+    {items.length > 0 && <form method="post"><button name="_action" value="clear" data-confirm-text={t('Wyczyścić całą listę wyszukiwań?')}>{t('Wyczyść')}</button></form>}</div>
+  {items.length ? (
+    <div class="table-wrap"><table class="list"><thead><tr><th>{t('Pytanie')}</th><th>{t('Ile razy')}</th><th>{t('Wyniki')}</th><th>{t('Ostatnio')}</th></tr></thead><tbody>
+      {items.map((item) => <tr><td>{item.query}</td><td class="num">{item.hits}</td><td class="num">{item.found}</td><td class="num">{formatDate(item.last_at, { dateStyle: 'medium' })}</td></tr>)}
+    </tbody></table></div>
+  ) : <Empty icon="search" text={all ? t('Nikt jeszcze niczego nie szukał.') : t('Każde pytanie miało dotąd odpowiedź.')} />}
+  <Pager page={page} pages={pages} link={(to) => `?${new URLSearchParams({ ...(all ? { show: 'all' } : {}), page: String(to) })}`} />
+  <form method="post" class="panel" data-guard><Fields fields={[FIELD]} values={{ search_pins: option('search_pins') }} /><div class="form-foot"><button name="_action" value="pins">{t('Zapisz')}</button></div></form>
+  <p class="muted">{t('Nie zapisujemy, kto pytał. Adresy e-mail i długie numery pomijamy, a pytania znikają po {days} dniach.', { days: option('search_days') })}</p>
+</Layout>

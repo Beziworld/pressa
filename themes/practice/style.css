@@ -1,0 +1,26 @@
+/* A practice: quiet, with the phone and the hours in the first view. */
+.site-head { border-bottom: 0; }
+.head-row { min-height: 86px; }
+.site-name { font-size: 24px; font-weight: 700; letter-spacing: -0.035em; }
+.consult { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px clamp(28px, 5vw, 80px); align-items: center; padding-block: calc(var(--space, 1) * clamp(28px, 5vw, 76px)); }
+.consult h1 { max-width: 16ch; font-size: calc(var(--scale, 1) * clamp(36px, 5vw, 66px)); letter-spacing: -0.045em; line-height: 1.06; }
+.consult p { max-width: 52ch; margin-top: 18px; color: var(--muted); font-size: 20px; }
+.consult .button { margin-top: 26px; }
+.consult-side { display: grid; }
+.consult-side > img { width: 100%; aspect-ratio: 5 / 4; object-fit: cover; border-radius: calc(var(--radius) * 2) calc(var(--radius) * 2) 0 0; }
+.facts { display: grid; gap: 10px; padding: 26px; border-radius: calc(var(--radius) * 2); background: var(--band); }
+.consult-side > img + .facts { border-radius: 0 0 calc(var(--radius) * 2) calc(var(--radius) * 2); }
+.facts p { margin: 0; color: inherit; font-size: 17px; }
+.facts-phone a { color: var(--accent); font-size: 30px; font-weight: 700; letter-spacing: -0.03em; text-decoration: none; }
+.facts dl { display: grid; gap: 4px; margin: 6px 0 0; }
+.facts dl div { display: flex; justify-content: space-between; gap: 16px; padding-top: 6px; border-top: 1px solid var(--line); }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-weight: 620; font-variant-numeric: tabular-nums; }
+.help { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 clamp(24px, 4vw, 56px); padding: 0; list-style: none; }
+.help li { border-top: 1px solid var(--line); }
+.help a { display: block; padding: 22px 0; color: var(--text); text-decoration: none; }
+.help b { display: block; font-size: 22px; font-weight: 620; letter-spacing: -0.02em; }
+.help a:hover b { color: var(--accent); }
+.help span { display: block; margin-top: 6px; color: var(--muted); font-size: 17px; }
+.list-head.band { background: none; padding-bottom: 0; }
+@media (max-width: 860px) { .consult { grid-template-columns: minmax(0, 1fr); } }

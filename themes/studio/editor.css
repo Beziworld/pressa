@@ -11,4 +11,4 @@ html:not(.admin), .canvas {
   --sans: 'Onest Variable', system-ui, sans-serif;
 }
 .entry-content :is(h1, h2, h3, h4) { font-weight: 560; letter-spacing: -0.034em; }
-.entry-content blockquote { padding: 4px 0 4px 26px; border-left: 3px solid var(--accent); border-radius: 0; background: none; font-size: 1.22em; line-height: 1.45; }
+.entry-content blockquote { padding-block: 4px; padding-inline: 26px 0; border-inline-start: 3px solid var(--accent); border-radius: 0; background: none; font-size: 1.22em; line-height: 1.45; }

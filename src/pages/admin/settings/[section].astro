@@ -1,84 +1,30 @@
 ---
+import { offerUndo, optionsNow, optionSteps } from '@/core/undo';
+import { bare, isListed, wrongAddresses } from '@/core/door';
+import { contentTypes, PATTERN } from '@/core/types';
 import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
+import { settingsSections } from '@/admin/settings-sections';
+import { icon } from '@/icons';
 import { denied, handle } from '@/admin/page';
 import { DEFAULT_MODEL, listUsage, PROVIDERS, usedCharacters } from '@/core/ai';
 import { missing, readFields, type Field } from '@/core/fields';
 import { language, LANGUAGES, t } from '@/core/i18n';
 import { option, setOption } from '@/core/options';
+import { isActive, plugins, pluginSettings, settingsFields } from '@/core/plugins';
 import { formatDate, labelLanguage } from '@/core/posts';
 import { siteUrl } from '@/core/render';
+import { listFolders } from '@/core/folders';
+import { purgeEdge } from '@/core/edge';
 import { checkSettings } from '@/core/settings';
 import { isSensitive, outranks, roles as allRoles } from '@/core/roles';
+import { jobList } from '@/admin/jobs';
+import { awayFiles, isStoring, tryStore } from '@/core/file-store';
+import { addJob, isBusy, listJobs } from '@/core/queue';
 import { can } from '@/core/users';
 
 if (!can(Astro.locals.user, 'manage_options')) return denied();
-const roles = Object.fromEntries(Object.entries(allRoles()).filter(([key, role]) => outranks(Astro.locals.user!.role, key) && !role.caps.some(isSensitive)).map(([key, role]) => [key, role.label]));
-const zones = Object.fromEntries(Intl.supportedValuesOf('timeZone').map((zone) => [zone, zone.replaceAll('_', ' ')]));
-const sections: Record<string, { title: string; fields: Field[] }> = {
-  general: { title: t('Ogólne'), fields: [
-    { name: 'site_title', label: t('Nazwa witryny'), type: 'text', required: true }, { name: 'tagline', label: t('Opis'), type: 'text', help: t('Jedno zdanie o witrynie.') },
-    ...(process.env.SITE_URL ? [] : [{ name: 'site_url', label: t('Adres witryny'), type: 'url', required: true, help: t('Z https, jeśli domena ma certyfikat SSL. Trafia do linków w wiadomościach, kanale i mapie witryny.') } satisfies Field]),
-    { name: 'site_icon', label: t('Ikona witryny'), type: 'image', help: t('Kwadrat, co najmniej 512 × 512 px.') },
-    { name: 'admin_email', label: t('E-mail administracyjny'), type: 'email', required: true, help: t('Nadawca wiadomości i odbiorca powiadomień.') },
-    { name: 'timezone', label: t('Strefa czasowa'), type: 'select', required: true, options: zones },
-    { name: 'date_format', label: t('Format daty'), type: 'select', required: true, options: { full: t('poniedziałek, 21 grudnia 2026'), long: '21 grudnia 2026', medium: '21 gru 2026', short: '21.12.2026' } },
-    { name: 'registration_open', label: t('Każdy może założyć konto'), type: 'toggle' }, { name: 'default_role', label: t('Rola nowych kont'), type: 'select', required: true, options: roles, when: { field: 'registration_open', is: ['1'] } },
-  ] },
-  maintenance: { title: t('Tryb serwisowy'), fields: [
-    { name: 'maintenance', label: t('Zamknij witrynę dla odwiedzających'), type: 'toggle', help: t('Zobaczą stronę o trwających pracach. Konta, które tworzą treści, po zalogowaniu widzą całą witrynę.') },
-    { name: 'maintenance_text', label: t('Komunikat'), type: 'textarea', placeholder: t('Zmieniamy coś na lepsze. Zajrzyj tu za chwilę.') },
-  ] },
-  languages: { title: t('Języki'), fields: [
-    { name: 'language', label: t('Główny język witryny'), type: 'select', required: true, options: LANGUAGES, help: t('Jego adresy nie mają przedrostka, na przykład /kontakt/.') },
-    { name: 'languages', label: t('Dodatkowe języki'), type: 'checkbox', options: LANGUAGES, help: t('Ich adresy dostaną przedrostek, na przykład /en/contact/. Tłumaczenia treści dodasz w edytorze, a teksty motywu na ekranie Tłumaczenia.') },
-  ] },
-  api: { title: 'API', fields: [
-    { name: 'api_rest', label: 'REST', type: 'toggle', help: t('Adres: {url}. Bez klucza oddaje tylko opublikowane treści.', { url: siteUrl('/api/v1') }) },
-    { name: 'api_graphql', label: 'GraphQL', type: 'toggle', help: t('Adres: {url}. Bez klucza oddaje tylko opublikowane treści.', { url: siteUrl('/api/graphql') }) },
-    { name: 'api_mcp', label: t('Asystenci AI (MCP)'), type: 'toggle', help: t('Adres: {url}. Działa tylko z kluczem API konta, którego rola na to pozwala.', { url: siteUrl('/api/mcp') }) },
-  ] },
-  security: { title: t('Bezpieczeństwo'), fields: [
-    { name: 'two_factor_roles', label: t('Wymagaj logowania dwuskładnikowego (2FA)'), type: 'checkbox', options: Object.fromEntries(Object.entries(allRoles()).map(([key, role]) => [key, role.label])), help: t('Konta z tych ról skonfigurują 2FA przy najbliższym wejściu do panelu.') },
-    { name: 'activity_days', label: t('Przechowuj dziennik zdarzeń (dni)'), type: 'number', min: 1, max: 3650, default: 90, help: t('Zapisujemy w nim, kto i skąd zmieniał coś w panelu.') },
-  ] },
-  reading: { title: t('Czytanie'), fields: [
-    { name: 'front_page', label: t('Strona główna'), type: 'post', postType: 'page', help: t('Puste: na stronie głównej są najnowsze wpisy.') }, { name: 'posts_page', label: t('Strona z wpisami'), type: 'post', postType: 'page', help: t('Potrzebna, gdy strona główna jest stroną.') },
-    { name: 'posts_per_page', label: t('Wpisów na stronie'), type: 'number', min: 1, max: 100, default: 10 }, { name: 'feed_items', label: t('Wpisów w kanale RSS'), type: 'number', min: 1, max: 100, default: 10 },
-    { name: 'discourage_search', label: t('Proś wyszukiwarki, aby nie indeksowały witryny'), type: 'toggle' },
-  ] },
-  discussion: { title: t('Dyskusja'), fields: [
-    { name: 'comments_enabled', label: t('Komentarze włączone'), type: 'toggle' }, { name: 'comments_moderation', label: t('Każdy komentarz wymaga zatwierdzenia'), type: 'toggle' },
-    { name: 'comments_notify', label: t('Powiadamiaj e-mailem o nowych komentarzach'), type: 'toggle' }, { name: 'comments_close_days', label: t('Zamykaj komentarze po tylu dniach'), type: 'number', min: 0, max: 3650, default: 0, help: t('0: nigdy.') },
-    { name: 'comments_per_hour', label: t('Komentarzy z jednego adresu na godzinę'), type: 'number', min: 0, max: 1000, default: 10, help: t('0: bez limitu.') },
-    { name: 'comments_blocked', label: t('Zablokowane słowa i adresy'), type: 'textarea', help: t('W każdym wierszu słowo, zwrot, e-mail, domena albo adres IP. Pasujący komentarz trafi do spamu.') },
-  ] },
-  trash: { title: t('Kosz'), fields: [
-    { name: 'trash_days', label: t('Usuwaj z kosza po tylu dniach'), type: 'number', min: 0, max: 3650, default: 30, help: t('Dotyczy treści, komentarzy i plików. 0: nigdy.') },
-  ] },
-  mail: { title: t('Poczta'), fields: [
-    { name: 'mail_log_days', label: t('Przechowuj dziennik poczty (dni)'), type: 'number', min: 1, max: 365, default: 30, help: t('Dziennik ma treść powiadomień, ale nigdy treści wiadomości z odnośnikami do logowania.') },
-  ] },
-  ai: { title: t('Tłumaczenie AI'), fields: [
-    { name: 'ai_provider', label: t('Usługa'), type: 'select', options: { '': t('Wyłączone'), ...PROVIDERS }, help: t('Teksty wysyłamy do wybranej usługi dopiero wtedy, gdy ktoś naciśnie przycisk tłumaczenia. Wynik jest zawsze szkicem.') },
-    { name: 'ai_key', label: t('Klucz API'), type: 'secret', help: t('Zapisane w postaci zaszyfrowanej. Puste: bez zmian.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
-    { name: 'ai_model', label: t('Model'), type: 'text', help: t('Puste przy Claude: {model}. Tańszy i szybszy jest claude-haiku-5-5. Przy OpenAI wpisz nazwę modelu.', { model: DEFAULT_MODEL }), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
-    { name: 'ai_url', label: t('Adres API'), type: 'url', help: t('Puste: adres wybranej usługi. Podaj własny dla serwera zgodnego z OpenAI, na przykład http://127.0.0.1:11434/v1.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
-    { name: 'ai_limit', label: t('Miesięczny limit znaków'), type: 'number', min: 0, max: 100_000_000, default: 200_000, help: t('Liczymy znaki tekstu źródłowego. Po przekroczeniu tłumaczenie czeka do następnego miesiąca. 0: bez limitu.'), when: { field: 'ai_provider', is: Object.keys(PROVIDERS) } },
-  ] },
-  speed: { title: t('Szybkość'), fields: [
-    { name: 'cache_pages', label: t('Pamiętaj gotowe strony dla odwiedzających'), type: 'toggle', help: t('Strona powstaje raz, a potem trafia do kolejnych osób od razu. Każda zmiana treści lub ustawień odświeża wszystkie strony.') },
-    { name: 'vitals', label: t('Mierz szybkość u odwiedzających'), type: 'toggle', help: t('Przeglądarka przysyła czas wczytania strony, bez ciasteczek i bez danych o osobie. Wynik jest w kokpicie.') },
-  ] },
-  media: { title: t('Media'), fields: [
-    { name: 'image_sizes', label: t('Szerokości obrazów w pikselach'), type: 'group', fields: [{ name: 'thumbnail', label: t('Miniatura'), type: 'number', min: 50, max: 4000, default: 320 }, { name: 'medium', label: t('Średni'), type: 'number', min: 50, max: 4000, default: 768 }, { name: 'large', label: t('Duży'), type: 'number', min: 50, max: 4000, default: 1280 }] },
-    { name: 'upload_max_mb', label: t('Największy plik (MB)'), type: 'number', min: 1, max: 1024, default: 25 },
-  ] },
-  permalinks: { title: t('Adresy'), fields: [
-    { name: 'permalink', label: t('Adres wpisu'), type: 'text', required: true, help: t('Znaczniki: %slug%, %id%, %year%, %month%, %day%, %category%, %author%. Na końcu musi być %slug% albo %id%. Stare adresy wpisów przekierują na nowe.') },
-    { name: 'category_base', label: t('Adres kategorii'), type: 'text', required: true }, { name: 'tag_base', label: t('Adres tagów'), type: 'text', required: true },
-  ] },
-};
+const sections = settingsSections(Astro.locals.user!, Astro.locals.address, Astro.params.section === 'pictures' ? await listFolders() : []);
 const key = Astro.params.section!;
 const section = sections[key];
 if (!section) return Astro.redirect('/admin/settings/general');
@@ -96,19 +42,57 @@ const { response, notice, values } = await handle(Astro, {
       // The folder of a site in a subfolder is a part of its address.
       data.site_url = origin + pathname.replace(/\/+$/, '');
     }
+    if (key === 'media' && data.media_store !== 's3' && option('media_store') === 's3' && (await awayFiles())) throw new Error('Część plików leży tylko w magazynie. Najpierw sprowadź je na serwer przyciskiem poniżej.');
     if (key === 'languages' && data.language !== option('language')) await labelLanguage();
+    if (typeof data.panel_addresses === 'string') {
+      const wrong = wrongAddresses(data.panel_addresses);
+      if (wrong.length) throw new Error(t('To nie są adresy IP: {list}.', { list: wrong.join(', ') }));
+      if (!isListed(Astro.locals.address, data.panel_addresses)) throw new Error(t('Na liście nie ma Twojego adresu {address}, więc zapis zamknąłby Ci drogę do panelu.', { address: bare(Astro.locals.address) }));
+    }
     Object.assign(data, await checkSettings(data));
+    // A secret taken back would come from a place that keeps no secrets, so those stay out.
+    const before = optionsNow(Object.keys(data).filter((name) => section.fields.find((field) => field.name === name)?.type !== 'secret'));
+    const marks = (): string => JSON.stringify(['mark_image', 'mark_place', 'mark_size', 'mark_opacity', 'mark_folders'].map((name) => option(name, '')));
+    const marked = marks();
     for (const [name, value] of Object.entries(data)) await setOption(name, value);
-    return { text: t('Ustawienia zapisane.') };
+    // Browsers keep pictures for a year, so another watermark needs new addresses.
+    if (key === 'pictures' && marks() !== marked) await setOption('image_look', Date.now().toString(36));
+    if (key === 'speed') purgeEdge(null);
+    if (key === 'media' && isStoring() && !(await isBusy('media-store'))) await addJob('media-store', 'Wysyłanie plików do magazynu', {}, { user: Astro.locals.user!.id });
+    return { text: t('Ustawienia zapisane.'), undo: await offerUndo(Astro.locals.user!.id, `${t('Ustawienia')}: ${section.title}`, optionSteps(before)) };
   },
+  'store-try': async () => { await tryStore(); return { text: t('Połączenie z magazynem działa.') }; },
+  'store-return': async () => { if (!(await isBusy('media-return'))) await addJob('media-return', 'Sprowadzanie plików z magazynu', {}, { user: Astro.locals.user!.id }); return { text: t('Pliki wracają na serwer. Postęp widać poniżej.') }; },
 });
 if (response) return response;
+/** Sections by what people come to change, each with an icon and a sentence about what it is for. */
+const MAP: { title: string; items: Record<string, [icon: string, about: string]> }[] = [
+  { title: t('Witryna'), items: {
+    general: ['settings', t('Nazwa witryny, kontakt i sposób zapisu daty.')], reading: ['post', t('Co widać na stronie głównej i ile wpisów mieści jedna strona.')], permalinks: ['link', t('Jak powstają adresy wpisów, kategorii i tagów.')],
+    languages: ['languages', t('W jakich językach prowadzisz witrynę.')], maintenance: ['construction', t('Zamknij witrynę na czas większych zmian.')],
+  } },
+  { title: t('Treść'), items: { writing: ['suggest', t('Od czego zaczyna się nowa treść i co sprawdzić przed publikacją.')], discussion: ['comments', t('Kto może komentować i co trafia do sprawdzenia.')], spam: ['shield', t('Co zatrzymujemy, zanim do Ciebie dotrze.')], pictures: ['image', t('Rozmiary, formaty, znak wodny i zdjęcia z telefonu.')], media: ['folder', t('Gdzie leżą pliki i jak duże mogą być.')], } },
+  { title: t('Działanie'), items: { speed: ['gauge', t('Gotowe strony, sieć CDN, filmy po kliknięciu i pomiar u odwiedzających.')], security: ['shield', t('Kto i skąd może wejść do panelu.')], mail: ['mail', t('Logo i stopka wiadomości z witryny.')], retention: ['trash', t('Jak długo zostają dane każdego rodzaju. Starsze znikają same, każdej nocy.')] } },
+  { title: t('Połączenia'), items: { ai: ['sparkles', t('Usługa, która tłumaczy, opisuje i pomaga pisać.')], bots: ['shield', t('Które programy mogą czytać witrynę i jak często.')], api: ['api', t('Dostęp do treści dla innych aplikacji.')] } },
+];
+// A section without a place of its own is still within reach.
+for (const name of Object.keys(sections)) if (!MAP.some((group) => name in group.items)) MAP[0].items[name] = ['settings', ''];
+const about = MAP.find((group) => key in group.items)?.items[key][1];
+const away = key === 'media' && isStoring() ? await awayFiles() : 0;
+const storeJobs = key === 'media' ? (await listJobs('site', 20)).filter((job) => job.kind.startsWith('media-')).slice(0, 2) : [];
+const kept = key === 'retention' ? plugins().filter((plugin) => isActive(plugin.slug)).flatMap((plugin) => settingsFields(plugin).filter((field) => field.name === 'keep_days').map((field) => ({ plugin, label: field.label, days: pluginSettings(plugin.slug)[field.name] }))) : [];
 const usage = key === 'ai' ? await listUsage() : [];
 const used = key === 'ai' ? await usedCharacters() : 0;
 const shown = values ? readFields(section.fields, values) : Object.fromEntries(section.fields.map((field) => [field.name, option(field.name as 'site_title')]));
 ---
 <Layout title={t('Ustawienia')} notice={notice}>
-  <nav class="tabs" aria-label={t('Sekcje ustawień')} style="margin-bottom:16px">{Object.entries(sections).map(([name, item]) => <a href={`/admin/settings/${name}`} aria-current={name === key ? 'page' : undefined}>{item.title}</a>)}</nav>
-  <form method="post" class="panel" data-guard><Fields fields={section.fields} values={shown} rows /><div class="form-foot"><button class="primary">{t('Zapisz ustawienia')}</button></div></form>
-  {usage.length > 0 && <section style="margin-top:20px"><div class="filters"><h2>{t('Zużycie')}</h2><span class="muted">{t('W tym miesiącu: {used} znaków', { used: used.toLocaleString(language()) })}</span></div><div class="table-wrap"><table class="list"><thead><tr><th>{t('Treść')}</th><th>{t('Język')}</th><th>{t('Znaki')}</th><th>{t('Tokeny')}</th><th>{t('Kto')}</th><th>{t('Data')}</th></tr></thead><tbody>{usage.map((row) => <tr><td>{row.subject}<br /><small>{row.model}</small></td><td>{LANGUAGES[row.language] ?? row.language}</td><td class="num">{row.characters.toLocaleString(language())}</td><td class="num">{row.input_tokens.toLocaleString(language())} + {row.output_tokens.toLocaleString(language())}</td><td>{row.name}</td><td class="num">{formatDate(row.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>)}</tbody></table></div></section>}
+  <div class="sections">
+    <nav aria-label={t('Sekcje ustawień')}>{MAP.map((group) => <div><b>{group.title}</b>{Object.entries(group.items).map(([name, [symbol]]) => <a href={`/admin/settings/${name}`} aria-current={name === key ? 'page' : undefined}><Fragment set:html={icon(symbol, 17)} />{sections[name].title}</a>)}</div>)}</nav>
+    <div>
+      <form method="post" class="panel" data-guard><h2>{section.title}</h2>{about && <p class="muted">{about}</p>}<Fields fields={section.fields} values={shown} rows /><div class="form-foot"><button class="primary">{t('Zapisz ustawienia')}</button></div></form>
+      {key === 'media' && isStoring() && <section class="panel"><h2>{t('Magazyn plików')}</h2><p class="muted">{t('Pliki tylko w magazynie: {count}.', { count: away })}</p><Fragment set:html={jobList(storeJobs)} /><form method="post" class="form-foot"><button name="_action" value="store-try" data-busy>{t('Sprawdź połączenie')}</button>{away > 0 && <button name="_action" value="store-return">{t('Sprowadź wszystkie na serwer')}</button>}</form></section>}
+      {kept.length > 0 && <section class="panel"><h2>{t('Dane wtyczek')}</h2><ul class="plain-list">{kept.map(({ plugin, label, days }) => <li><span><a href={`/admin/plugins/${plugin.slug}`}>{t(plugin.name)}</a><br /><small>{t(label)}</small></span><span>{days}</span></li>)}</ul></section>}
+      {usage.length > 0 && <section><div class="filters"><h2>{t('Zużycie')}</h2><span class="muted">{t('W tym miesiącu: {used} znaków', { used: used.toLocaleString(language()) })}</span></div><div class="table-wrap"><table class="list"><thead><tr><th>{t('Treść')}</th><th>{t('Język')}</th><th>{t('Znaki')}</th><th>{t('Tokeny')}</th><th>{t('Kto')}</th><th>{t('Data')}</th></tr></thead><tbody>{usage.map((row) => <tr><td>{row.subject}<br /><small>{row.model}</small></td><td>{LANGUAGES[row.language] ?? row.language}</td><td class="num">{row.characters.toLocaleString(language())}</td><td class="num">{row.input_tokens.toLocaleString(language())} + {row.output_tokens.toLocaleString(language())}</td><td>{row.name}</td><td class="num">{formatDate(row.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>)}</tbody></table></div></section>}
+    </div>
+  </div>
 </Layout>

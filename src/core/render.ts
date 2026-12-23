@@ -1,15 +1,21 @@
+import { usedNote } from './ai-used.ts';
+import { finishText } from './finish-text.ts';
 import { embedSource } from './embed.ts';
+import { laterFrames } from './frames.ts';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { flowAround, renderBlocks } from './blocks.ts';
+import { mayRead, openFiles, openPart, wallHtml } from './closed.ts';
 import { applyFilters, type PageContext } from './hooks.ts';
-import { findMedia, mediaUrl } from './media.ts';
+import { currentVisit } from './visit.ts';
+import type { User } from './users.ts';
+import { findMedia, finishPictures, mediaUrl, withCredits } from './media.ts';
 import { localPath, own, part, t } from './i18n.ts';
 import { encryptionKey, isTest, option, siteAddress } from './options.ts';
 import { languageLinks, type LanguageLink } from './query.ts';
 import { permalink, type Post } from './posts.ts';
 import { seoHead } from './seo/head.ts';
 import { doShortcodes } from './shortcodes.ts';
-import { escapeHtml } from './util.ts';
+import { escapeHtml, forVisitors } from './util.ts';
 import { requestBase } from './base.ts';
 
 export const siteUrl = (path = ''): string => siteAddress() + path;
@@ -24,8 +30,37 @@ export function visitedUrl(request: Request): string {
 }
 
 /** Body of an entry with shortcodes and plugin filters applied. */
-export const contentHtml = async (post: Post): Promise<string> => applyFilters('content', await doShortcodes(await renderBlocks(flowAround(await expandEmbeds(post.content)), post), post), post);
+export async function contentHtml(post: Post, user: User | null = currentVisit()?.user ?? null): Promise<string> {
+  const make = async (text: string): Promise<string> => withCredits(finishText(await doShortcodes(await renderBlocks(await prepareText(text), post), post)));
+  const note = await usedNote(post);
+  if (!post.closed) return dress(await applyFilters('content', await make(post.content), post) + note);
+  // Every way out of the site leads through here, so this is the one place that decides.
+  if (await mayRead(post, user)) return dress(await openFiles(await applyFilters('content', await make(post.content), post) + note, !!user));
+  return dress(`${await make(openPart(post.content))}${await wallHtml(post, user)}`);
+}
+/** Touches meant for a browser that shows a page of this site; feeds, letters and other programs get the plain text. */
+const dress = async (html: string): Promise<string> => (currentVisit()?.page ? evenHeadings(laterFrames(await finishPictures(html))) : html);
+/**
+ * Tells programs that read a page aloud the true level of a heading when the text skips one. The
+ * title of the page comes first, so a text that begins with a third level is announced as the second.
+ */
+export function evenHeadings(html: string): string {
+  const given: number[] = [];
+  const told: number[] = [];
+  return html.replace(/<h([1-6])(\s[^>]*)?>/gi, (tag, digit: string, rest = '') => {
+    if (/aria-level=/i.test(rest)) return tag;
+    const level = Number(digit);
+    while (given.length && given.at(-1)! >= level) { given.pop(); told.pop(); }
+    const now = Math.min(level, (told.at(-1) ?? 1) + 1);
+    given.push(level);
+    told.push(now);
+    return now === level ? tag : `<h${digit}${rest} aria-level="${now}">`;
+  });
+}
 export const titleHtml = (post: Post): Promise<string> => applyFilters('title', escapeHtml(post.title || t('(bez tytułu)')), post);
+
+/** Text of an entry before its blocks are filled in. */
+export const prepareText = async (html: string): Promise<string> => flowAround(await expandEmbeds(forVisitors(html)));
 
 /** A paragraph holding only a YouTube or Vimeo address becomes a player. */
 async function expandEmbeds(html: string): Promise<string> {

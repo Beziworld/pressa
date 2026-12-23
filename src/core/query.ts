@@ -2,6 +2,7 @@ import { all, get, json } from './db.ts';
 import { archivePath, authorPath, baseSlug, homePath, isMultilingual, language, mainLanguage, LANGUAGES, localPath, own, part, searchPath, siteLanguages, splitPath, t } from './i18n.ts';
 import { option } from './options.ts';
 import { findPost, findTerm, inLanguage, permalink, queryPosts, termLink, translationOf, translations, type Post, type QueryResult, type Term } from './posts.ts';
+import { hasFilters, readFilters, recordSearch, searchPosts, type Facet, type SearchFilters } from './search.ts';
 import { contentTypes, taxonomies, type ContentType, type Taxonomy } from './types.ts';
 import { userBySlug, type User } from './users.ts';
 
@@ -9,7 +10,7 @@ export type QueryKind = 'front' | 'home' | 'single' | 'page' | 'archive' | 'term
 export interface SiteQuery {
   /** `path` is the full address with the language prefix; `root` marks the start page of a language. */
   kind: QueryKind; title: string; path: string; root: boolean; result: QueryResult; page: number;
-  post?: Post; term?: Term; taxonomy?: Taxonomy; type?: ContentType; author?: User; search?: string; period?: string; redirect?: string;
+  post?: Post; term?: Term; taxonomy?: Taxonomy; type?: ContentType; author?: User; search?: string; /** What narrows the results of a search, and what is there to choose from. */ filters?: SearchFilters; facets?: Facet[]; period?: string; redirect?: string;
 }
 
 const EMPTY: QueryResult = { posts: [], total: 0, pages: 0, page: 1 };
@@ -42,8 +43,10 @@ export async function resolve(url: URL, staff = false): Promise<SiteQuery> {
   }
   if (first === part('search') && segments.length === 1) {
     const search = (url.searchParams.get('q') ?? '').trim().slice(0, 200);
-    const result = search ? await queryPosts({ type: contentTypes().map((type) => type.name), search, page }) : EMPTY;
-    return listing({ kind: 'search', title: search ? t('Wyniki wyszukiwania: {search}', { search }) : t('Szukaj'), path, search, result }, page);
+    const filters = readFilters(url.searchParams);
+    const result = search ? await searchPosts(search, { page, filters, facets: true }) : { ...EMPTY, facets: [] };
+    if (search && page === 1 && !hasFilters(filters)) void recordSearch(search, result.total).catch((error) => console.error('[search]', error));
+    return listing({ kind: 'search', title: search ? t('Wyniki wyszukiwania: {search}', { search }) : t('Szukaj'), path, search, filters, facets: result.facets, result }, page);
   }
   if (first === part('author') && segments.length === 2) {
     const author = await userBySlug(second);
@@ -63,13 +66,14 @@ export async function resolve(url: URL, staff = false): Promise<SiteQuery> {
     const term = row && (await findTerm(row.id));
     if (!term) return notFound(path);
     const type = contentTypes().filter((item) => item.taxonomies.includes(taxonomy.name)).map((item) => item.name);
-    return listing({ kind: 'term', title: term.name, path, term, taxonomy, result: await queryPosts({ type, term: term.id, page }) }, page);
+    return listing({ kind: 'term', title: term.name, path, term, taxonomy, result: await queryPosts({ type, term: term.id, page, main: true }) }, page);
   }
   const type = contentTypes().find((item) => item.slug && baseSlug(item.slug) === first);
-  if (type && segments.length === 1 && type.archive !== false) return listing({ kind: 'archive', title: own(type.label), path, type, result: await queryPosts({ type: type.name, page }) }, page);
+  // A page made under the address of a list takes its place, because somebody has arranged it on purpose.
+  if (type && segments.length === 1 && type.archive !== false && !(await pageByPath(segments, staff))) return listing({ kind: 'archive', title: own(type.label), path, type, result: await queryPosts({ type: type.name, page, main: true }) }, page);
   if (type && segments.length === 2) {
     const post = await bySlug(second, [type.name], staff);
-    return post && page === 1 ? { kind: 'single', title: post.title, path, root: false, post, type, result: EMPTY, page } : notFound(path);
+    if (post && page === 1) return { kind: 'single', title: post.title, path, root: false, post, type, result: EMPTY, page };
   }
 
   const found = await pageByPath(segments, staff);

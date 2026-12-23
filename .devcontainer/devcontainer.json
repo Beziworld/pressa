@@ -1,0 +1,9 @@
+{
+  "name": "Pressa",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24",
+  "forwardPorts": [4321],
+  "portsAttributes": { "4321": { "label": "Pressa", "onAutoForward": "openPreview" } },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postAttachCommand": "bash .devcontainer/start.sh",
+  "customizations": { "vscode": { "extensions": ["astro-build.astro-vscode"] } }
+}

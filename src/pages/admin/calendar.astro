@@ -1,0 +1,141 @@
+---
+import '@/admin/calendar.css';
+import { language, t } from '@/core/i18n';
+import Layout from '@/admin/Layout.astro';
+import { denied, fromLocalDate, handle, localDate } from '@/admin/page';
+import { allows, canCreate, canEdit, editable } from '@/core/access';
+import { all } from '@/core/db';
+import { option } from '@/core/options';
+import { findPlan, movePlan } from '@/core/planned';
+import { findPost, formatDate, savePost, STATUS, type Post } from '@/core/posts';
+import { contentType, contentTypes, isPublicType } from '@/core/types';
+import { icon } from '@/icons';
+
+/** What is in the calendar: an entry on its date, planned changes, or the end of an entry. */
+type Kind = 'post' | 'plan' | 'end';
+interface Item { kind: Kind; post: Post; at: string; movable: boolean; revision: string }
+
+const user = Astro.locals.user!;
+const types = contentTypes().filter((type) => canCreate(user, type.name));
+if (!types.length) return denied();
+const zone = option('timezone');
+const { response, notice } = await handle(Astro, {
+  move: async (input) => {
+    const post = await findPost(Number(input.id));
+    const day = String(input.day ?? '');
+    if (!post || !canEdit(user, post) || !/^\d{4}-\d\d-\d\d$/.test(day)) throw new Error('Nie można wykonać tej operacji.');
+    if (input.kind !== 'post' && !allows(user, 'publish', post.type)) throw new Error('Nie masz prawa publikować.');
+    const plan = input.kind === 'plan' ? await findPlan(post.id) : null;
+    const before = input.kind === 'plan' ? plan?.due_at : input.kind === 'end' ? post.expires_at : post.published_at;
+    // The hour stays; an entry without a date gets the morning.
+    const at = fromLocalDate(`${day}T${localDate(before ?? null, zone).slice(11, 16) || '09:00'}`, zone);
+    if (!at) throw new Error('Podaj poprawną datę.');
+    if (input.kind === 'plan') await movePlan(post.id, String(input.revision ?? ''), at);
+    else if (input.kind === 'end') await savePost({ expires_at: at }, post.id, user.id, post.version);
+    else {
+      if (post.status === 'publish' || post.status === 'private') throw new Error('Ta treść jest już opublikowana. Datę zmienisz w edytorze.');
+      if (post.status === 'future' && at <= new Date().toISOString()) throw new Error('Podaj datę w przyszłości.');
+      if (post.status === 'future' && !allows(user, 'publish', post.type)) throw new Error('Nie masz prawa publikować.');
+      await savePost({ published_at: at }, post.id, user.id, post.version);
+    }
+    return { text: t('Przeniesiono: {title}, {date}.', { title: post.title || t('(bez tytułu)'), date: formatDate(at, { dateStyle: 'medium', timeStyle: 'short' }) }) };
+  },
+});
+if (response) return response;
+
+const today = localDate(new Date().toISOString(), zone).slice(0, 10);
+const asked = Astro.url.searchParams.get('m') ?? '';
+const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : today.slice(0, 7);
+const first = new Date(`${month}-01T12:00:00Z`);
+const shift = (by: number): string => new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + by, 1, 12)).toISOString().slice(0, 7);
+// Weeks begin on Monday, and the grid has as many of them as the month needs.
+const lead = (first.getUTCDay() + 6) % 7;
+const length = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+const days = Array.from({ length: Math.ceil((lead + length) / 7) * 7 }, (_, index) => new Date(first.getTime() + (index - lead) * 864e5).toISOString().slice(0, 10));
+const [from, to] = [fromLocalDate(`${days[0]}T00:00`, zone)!, fromLocalDate(`${days.at(-1)}T23:59`, zone)!];
+
+const open = editable(user, 'p');
+const shown = types.filter((type) => isPublicType(type.name)).map((type) => type.name);
+const listed = `p.type IN (${shown.map(() => '?').join(', ')}) AND ${open.sql}`;
+const dated = await all<Post>(`SELECT p.* FROM {posts} p WHERE p.status != 'trash' AND p.published_at >= ? AND p.published_at <= ? AND ${listed} ORDER BY p.published_at LIMIT 500`, from, to, ...shown, ...open.values);
+const plans = await all<Post & { due_at: string; revision: string }>(`SELECT p.*, c.due_at, c.revision FROM {planned_changes} c JOIN {posts} p ON p.id = c.post_id WHERE p.status = 'publish' AND c.due_at >= ? AND c.due_at <= ? AND ${listed} ORDER BY c.due_at LIMIT 200`, from, to, ...shown, ...open.values);
+const ends = await all<Post>(`SELECT p.* FROM {posts} p WHERE p.status IN ('publish', 'future') AND p.expires_at >= ? AND p.expires_at <= ? AND ${listed} ORDER BY p.expires_at LIMIT 200`, from, to, ...shown, ...open.values);
+const undated = await all<Post>(`SELECT p.* FROM {posts} p WHERE p.status IN ('draft', 'pending', 'revise') AND p.published_at IS NULL AND ${listed} ORDER BY p.updated_at DESC LIMIT 30`, ...shown, ...open.values);
+const may = (post: Post): boolean => allows(user, 'publish', post.type);
+const items: Item[] = [
+  ...dated.map((post) => ({ kind: 'post' as const, post, at: post.published_at!, movable: ['draft', 'pending', 'revise'].includes(post.status) || (post.status === 'future' && may(post)), revision: '' })),
+  ...plans.map((post) => ({ kind: 'plan' as const, post, at: post.due_at, movable: may(post), revision: post.revision })),
+  ...ends.map((post) => ({ kind: 'end' as const, post, at: post.expires_at!, movable: may(post), revision: '' })),
+];
+const byDay = new Map<string, Item[]>();
+for (const item of items) { const day = localDate(item.at, zone).slice(0, 10); byDay.set(day, [...(byDay.get(day) ?? []), item]); }
+for (const list of byDay.values()) list.sort((a, b) => a.at.localeCompare(b.at));
+const what = (item: Item): string => (item.kind === 'plan' ? t('Zaplanowane zmiany') : item.kind === 'end' ? t('Wycofanie') : STATUS[item.post.status]);
+const look = (item: Item): string => (item.kind === 'post' ? item.post.status : item.kind);
+const words = (day: string, format: Intl.DateTimeFormatOptions): string => new Date(`${day}T12:00:00Z`).toLocaleDateString(language(), { ...format, timeZone: 'UTC' });
+const several = types.length > 1;
+---
+<Layout title={t('Kalendarz')} notice={notice} intro={t('Przeciągnij treść na inny dzień albo użyj przycisku z zegarem. Godzina się nie zmieni.')}>
+  <div class="filters">
+    <h2>{words(`${month}-01`, { month: 'long', year: 'numeric' })}</h2>
+    <nav class="inline" aria-label={t('Miesiąc')}><a class="button" href={`?m=${shift(-1)}`}>{t('Poprzedni')}</a><a class="button" href="?">{t('Dzisiaj')}</a><a class="button" href={`?m=${shift(1)}`}>{t('Następny')}</a></nav>
+  </div>
+  <div class="calendar" data-calendar>
+    <div class="cal-head" aria-hidden="true">{days.slice(0, 7).map((day) => <span>{words(day, { weekday: 'short' })}</span>)}</div>
+    <ol class="cal-grid">
+      {days.map((day) => (
+        <li data-day={day} class:list={['cal-day', { outside: !day.startsWith(month), today: day === today, idle: !byDay.has(day) }]}>
+          <time datetime={day} aria-label={words(day, { weekday: 'long', day: 'numeric', month: 'long' })}><span class="cal-number">{Number(day.slice(8))}</span><span class="cal-long">{words(day, { weekday: 'long', day: 'numeric', month: 'long' })}</span></time>
+          {byDay.get(day)?.map((item) => (
+            <div class={`cal-item ${look(item)}`} draggable={item.movable ? 'true' : undefined} data-id={item.post.id} data-kind={item.kind} data-revision={item.revision}>
+              <a href={`/admin/content/${item.post.type}/${item.post.id}`} draggable="false"><small>{localDate(item.at, zone).slice(11, 16)} {what(item)}{several && `, ${contentType(item.post.type)?.singular.toLowerCase()}`}</small>{item.post.title || t('(bez tytułu)')}</a>
+              {item.movable && <button type="button" class="plain icon-only" data-move aria-label={t('Przenieś na inny dzień: {title}', { title: item.post.title || t('(bez tytułu)') })} set:html={icon('clock', 15)} />}
+            </div>
+          ))}
+        </li>
+      ))}
+    </ol>
+  </div>
+  {undated.length > 0 && <section class="panel"><h2>{t('Bez terminu')}</h2><p class="muted">{t('Szkic z datą sam się nie opublikuje. Data mówi zespołowi, na kiedy ma być gotowy.')}</p><div class="cal-loose">{undated.map((post) => (
+    <div class={`cal-item ${post.status}`} draggable="true" data-id={post.id} data-kind="post"><a href={`/admin/content/${post.type}/${post.id}`} draggable="false"><small>{STATUS[post.status]}{several && `, ${contentType(post.type)?.singular.toLowerCase()}`}</small>{post.title || t('(bez tytułu)')}</a><button type="button" class="plain icon-only" data-move aria-label={t('Ustal termin: {title}', { title: post.title || t('(bez tytułu)') })} set:html={icon('clock', 15)} /></div>
+  ))}</div></section>}
+  <dialog id="move" aria-labelledby="move-title"><form method="post" class="fields"><h2 id="move-title">{t('Przenieś na inny dzień')}</h2><p data-name></p><input type="hidden" name="id" /><input type="hidden" name="kind" /><input type="hidden" name="revision" /><div><label class="label" for="day">{t('Dzień')}</label><input id="day" type="date" name="day" required /></div><div class="form-foot"><button class="primary" name="_action" value="move">{t('Przenieś')}</button><button type="button" data-close>{t('Anuluj')}</button></div></form></dialog>
+</Layout>
+<script>
+  const dialog = document.querySelector<HTMLDialogElement>('#move')!;
+  const form = dialog.querySelector('form')!;
+  const fill = (item: HTMLElement, day: string): void => {
+    for (const name of ['id', 'kind', 'revision'] as const) form.querySelector<HTMLInputElement>(`[name=${name}]`)!.value = item.dataset[name] ?? '';
+    form.querySelector<HTMLInputElement>('[name=day]')!.value = day;
+    form.querySelector<HTMLElement>('[data-name]')!.textContent = item.querySelector('a')!.lastChild!.textContent;
+  };
+  const dayOf = (item: Element): string => item.closest<HTMLElement>('[data-day]')?.dataset.day ?? '';
+  document.addEventListener('click', (event) => {
+    const button = (event.target as Element).closest('[data-move]');
+    if (!button) return;
+    const item = button.closest<HTMLElement>('.cal-item')!;
+    fill(item, dayOf(item));
+    dialog.showModal();
+  });
+  dialog.querySelector('[data-close]')!.addEventListener('click', () => dialog.close());
+
+  let dragged: HTMLElement | null = null;
+  document.addEventListener('dragstart', (event) => {
+    dragged = (event.target as Element).closest?.<HTMLElement>('.cal-item[draggable=true]') ?? null;
+    if (!dragged) return;
+    event.dataTransfer!.effectAllowed = 'move';
+    event.dataTransfer!.setData('text/plain', dragged.dataset.id!);
+    dragged.classList.add('dragged');
+  });
+  document.addEventListener('dragend', () => { dragged?.classList.remove('dragged'); dragged = null; document.querySelectorAll('.cal-day.over').forEach((day) => day.classList.remove('over')); });
+  document.querySelectorAll<HTMLElement>('[data-day]').forEach((day) => {
+    day.addEventListener('dragover', (event) => { if (!dragged) return; event.preventDefault(); day.classList.add('over'); });
+    day.addEventListener('dragleave', (event) => { if (!day.contains(event.relatedTarget as Node | null)) day.classList.remove('over'); });
+    day.addEventListener('drop', (event) => {
+      event.preventDefault();
+      if (!dragged || dayOf(dragged) === day.dataset.day) return;
+      fill(dragged, day.dataset.day!);
+      form.requestSubmit(form.querySelector<HTMLButtonElement>('button[value=move]')!);
+    });
+  });
+</script>

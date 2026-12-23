@@ -1,0 +1,20 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { clientReport, monthName, periodOf, reportAddresses, sendClientReport } from '@/core/client-report';
+import { t } from '@/core/i18n';
+import { can } from '@/core/users';
+if (!can(Astro.locals.user, 'manage_options')) return denied();
+const { response, notice } = await handle(Astro, { send: async () => { const count = await sendClientReport(); if (!count) throw new Error('Wpisz najpierw adresy w ustawieniach.'); return { text: t('Wysłane raporty: {count}.', { count }) }; } });
+if (response) return response;
+const period = periodOf(Astro.url.searchParams.get('month') ?? '');
+const rows = await clientReport(period);
+const people = reportAddresses();
+---
+<Layout title={t('Raport o stronie')} notice={notice} intro={t('Podsumowanie dla właściciela strony, bez żargonu.')}>
+  <a slot="actions" class="button" href="/admin/settings/panel#f-report_to">{t('Adresy i wstęp')}</a>
+  <form class="inline"><input type="month" name="month" value={period.from.slice(0, 7)} aria-label={t('Miesiąc')} /><button>{t('Pokaż')}</button></form>
+  <h2>{monthName(period)}</h2>
+  <div class="two">{[...new Set(rows.map((row) => row.group))].map((group) => <section class="panel"><h3>{group}</h3><table class="list"><tbody>{rows.filter((row) => row.group === group).map((row) => <tr><td>{row.label}</td><td class="num">{row.good === undefined ? row.value : <span class:list={['status', row.good ? 'ok' : 'error']}>{row.value}</span>}</td></tr>)}</tbody></table></section>)}</div>
+  <form method="post"><p class="muted">{people.length ? t('Raport za ostatni miesiąc dostaną: {people}.', { people: people.join(', ') }) : t('Nikt nie dostaje jeszcze raportu.')}</p>{people.length > 0 && <button name="_action" value="send">{t('Wyślij teraz')}</button>}</form>
+</Layout>

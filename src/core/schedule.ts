@@ -2,7 +2,9 @@ import { all, get, insert, now, run } from './db.ts';
 import { mainLanguage, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
-import { asOwner } from './permissions.ts';
+import { asOwner, noteUse } from './permissions.ts';
+import { quietHour } from './quiet.ts';
+import { isResting } from './rest.ts';
 import { escapeHtml } from './util.ts';
 
 type Work = () => unknown;
@@ -55,7 +57,8 @@ export function nearest(expression: string, from: Date, direction: -1 | 1): stri
 
 /** One entry of the schedule. Without a frequency it runs every minute. */
 export class Task {
-  expression = '* * * * *';
+  private read: () => string = () => '* * * * *';
+  get expression(): string { return this.read(); }
   /** After this many minutes a run counts as dead and the next one may start. */
   limit = 60;
   condition: () => boolean | Promise<boolean> = () => true;
@@ -71,13 +74,17 @@ export class Task {
     this.owner = owner;
   }
 
-  cron(expression: string): this { parseCron(expression); this.expression = expression; return this; }
+  cron(expression: string): this { parseCron(expression); this.read = () => expression; return this; }
+  /** The rhythm comes from settings that may change while the site runs. */
+  follow(read: () => string): this { this.read = read; return this; }
   everyMinute(): this { return this.cron('* * * * *'); }
   everyMinutes(count: number): this { return this.cron(`*/${count} * * * *`); }
   hourly(): this { return this.cron('0 * * * *'); }
   hourlyAt(minute: number): this { return this.cron(`${minute} * * * *`); }
   daily(): this { return this.cron('0 0 * * *'); }
   dailyAt(time: string): this { return this.cron(`${clock(time)} * * *`); }
+  /** So many minutes after the quiet time of the site begins, when the fewest people visit it. */
+  nightly(minutes: number): this { return this.follow(() => `${minutes % 60} ${(quietHour() + Math.floor(minutes / 60)) % 24} * * *`); }
   /** Day of the week: 1 is Monday, 0 is Sunday. */
   weeklyOn(day: number, time = '00:00'): this { return this.cron(`${clock(time)} * * ${day}`); }
   monthlyOn(day: number, time = '00:00'): this { return this.cron(`${clock(time)} ${day} * *`); }
@@ -120,7 +127,10 @@ export const tasks = (): Task[] => [...registry().values()].sort((a, b) => a.lab
 export const isPaused = (name: string): boolean => option('schedule_off').includes(name);
 export const taskStates = async (): Promise<Map<string, TaskState>> => new Map((await all<TaskState>('SELECT * FROM {schedule}')).map((row) => [row.name, row]));
 export async function pauseTask(name: string, paused: boolean): Promise<void> {
-  if (!registry().has(name)) throw new Error('Nie ma takiego zadania.');
+  const task = registry().get(name);
+  if (!task) throw new Error('Nie ma takiego zadania.');
+  // What was left out on purpose is not late, so a task that comes back waits for its next time.
+  if (!paused) await run('UPDATE {schedule} SET slot = ? WHERE name = ? AND slot < ?', task.previous(), name, task.previous());
   await setOption('schedule_off', [...option('schedule_off').filter((item) => item !== name), ...(paused ? [name] : [])]);
 }
 
@@ -130,7 +140,10 @@ export async function pauseTask(name: string, paused: boolean): Promise<void> {
  * and a run missed while the site was down happens once, at the next opportunity.
  */
 export async function runDue(date = new Date()): Promise<string[]> {
+  if (isResting(date)) return [];
   const states = await taskStates();
+  const missed: string[] = [];
+  let since = '';
   const done = await Promise.all(tasks().map(async (task) => {
     const slot = task.previous(date);
     const state = states.get(task.name);
@@ -139,9 +152,38 @@ export async function runDue(date = new Date()): Promise<string[]> {
       return '';
     }
     if (isPaused(task.name) || slot <= state.slot) return '';
-    return (await execute(task, slot)) ? task.name : '';
+    const gone = (task.time(date).getTime() - Date.parse(`${state.slot}Z`)) / 6e4 - gapOf(task, state.slot);
+    if (!(await execute(task, slot))) return '';
+    if (gone >= MISSED) { missed.push(t(task.label, {}, mainLanguage())); if (state.started_at && state.started_at > since) since = state.started_at; }
+    return task.name;
   }));
+  // The newest run before the break says when the clock stopped.
+  if (missed.length && since) await tellLate(missed, since);
   return done.filter(Boolean);
+}
+/** After this many minutes people hear about a task that has not started. */
+const LATE = 15;
+/** After this many minutes a run that finally happened is worth a message, because something came out late. */
+const MISSED = 60;
+const lateBy = (task: Task, date: Date): number => (task.time(date).getTime() - Date.parse(`${task.previous(date)}Z`)) / 6e4;
+/** Tasks that should have run a while ago and did not. */
+export async function lateTasks(date = new Date()): Promise<Task[]> {
+  if (isResting(date)) return [];
+  const states = await taskStates();
+  return tasks().filter((task) => {
+    const state = states.get(task.name);
+    if (!state || isPaused(task.name) || task.previous(date) <= state.slot || (state.locked_until && state.locked_until > date.toISOString())) return false;
+    // Tasks of every minute are late as soon as the clock has stood still, whatever minute it is now.
+    return Math.max(lateBy(task, date), (task.time(date).getTime() - Date.parse(`${state.slot}Z`)) / 6e4 - gapOf(task, state.slot)) >= LATE;
+  });
+}
+/** Minutes between a run and the one after it. */
+const gapOf = (task: Task, slot: string): number => (Date.parse(`${nearest(task.expression, new Date(`${slot}Z`), 1) ?? slot}Z`) - Date.parse(`${slot}Z`)) / 6e4;
+async function tellLate(names: string[], since: string): Promise<void> {
+  if (!option('admin_email')) return;
+  const say = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
+  const at = (value: string): string => new Date(value).toLocaleString(mainLanguage(), { timeZone: option('timezone'), dateStyle: 'medium', timeStyle: 'short' });
+  await sendMail({ topic: 'system', to: option('admin_email'), subject: say('Zadania witryny ruszyły z opóźnieniem'), html: `<p>${escapeHtml(say('Od {from} do {to} serwer nie wykonywał zadań. Zaległe wykonaliśmy teraz:', { from: at(since), to: at(new Date().toISOString()) }))}</p><ul>${names.map((name) => `<li>${escapeHtml(name)}</li>`).join('')}</ul><p>${escapeHtml(say('Zaplanowane treści mogły wyjść później, niż chcesz. Jeśli to się powtarza, sprawdź, czy serwer nie usypia aplikacji.'))}</p>` }).catch((error) => console.error('[mail]', error.message));
 }
 /** Runs a task at once, outside its schedule. */
 export async function runNow(name: string): Promise<TaskState> {
@@ -169,6 +211,7 @@ async function execute(task: Task, slot?: string): Promise<boolean> {
       return false;
     }
     const result = await asOwner(task.owner, task.work);
+    if (result) noteUse(task.owner);
     output = result && ['string', 'number'].includes(typeof result) ? String(result).slice(0, 2000) : '';
   } catch (error) {
     status = 'failed';
@@ -181,7 +224,7 @@ async function execute(task: Task, slot?: string): Promise<boolean> {
   if (failed && !before?.failures && option('admin_email')) {
     const say = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
     const label = say(task.label);
-    await sendMail({ to: option('admin_email'), subject: say('Zadanie nie powiodło się: {label}', { label }), html: `<p>${escapeHtml(say('Zadanie „{label}” zakończyło się błędem:', { label }))}</p><p>${escapeHtml(output)}</p><p>${escapeHtml(say('O kolejnych błędach z rzędu nie napiszemy. Szczegóły są w panelu, na ekranie Zadania.'))}</p>` }).catch((error) => console.error('[mail]', error.message));
+    await sendMail({ topic: 'system', to: option('admin_email'), subject: say('Zadanie nie powiodło się: {label}', { label }), html: `<p>${escapeHtml(say('Zadanie „{label}” zakończyło się błędem:', { label }))}</p><p>${escapeHtml(output)}</p><p>${escapeHtml(say('O kolejnych błędach z rzędu nie napiszemy. Szczegóły są w panelu, na ekranie Zadania.'))}</p>` }).catch((error) => console.error('[mail]', error.message));
   }
   return true;
 }

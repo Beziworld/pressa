@@ -1,0 +1,26 @@
+# Pressa as a service of systemd. Copy to /etc/systemd/system/pressa.service, correct the paths and run:
+#
+#   systemctl daemon-reload && systemctl enable --now pressa
+[Unit]
+Description=Pressa
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pressa
+WorkingDirectory=/srv/pressa
+Environment=NODE_ENV=production HOST=127.0.0.1 PORT=4321 TRUST_PROXY=1
+Environment=DATA_DIR=/var/lib/pressa SITE_URL=https://example.com
+# On a server with 256 MB of memory add these variables, and the options from docs/installation.md to the command below.
+# Environment=UV_THREADPOOL_SIZE=2 MALLOC_ARENA_MAX=1 MALLOC_MMAP_THRESHOLD_=65536 MALLOC_TRIM_THRESHOLD_=65536
+ExecStart=/usr/bin/node dist/server/entry.mjs
+Restart=always
+RestartSec=2
+StateDirectory=pressa
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pressa
+
+[Install]
+WantedBy=multi-user.target

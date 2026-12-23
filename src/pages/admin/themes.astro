@@ -5,12 +5,13 @@ import { denied, handle } from '@/admin/page';
 import { activeTheme, screenshot, switchTheme, themes } from '@/core/themes';
 import { can } from '@/core/users';
 if (!can(Astro.locals.user, 'manage_themes')) return denied();
-const { response, notice } = await handle(Astro, { activate: async (_, form) => { await switchTheme(String(form.get('slug'))); return { text: t('Motyw włączony.') }; } });
+const { response, notice } = await handle(Astro, { activate: async (_, form) => { await switchTheme(String(form.get('slug')), form.get('colours') === '1'); return { text: t('Motyw włączony.') }; } });
 if (response) return response;
 const active = activeTheme().slug;
 const list = themes().sort((a, b) => Number(b.slug === active) - Number(a.slug === active));
 ---
 <Layout title={t('Motywy')} notice={notice}>
+  <p class="muted">{t('Zmiana motywu nie rusza treści. Logo, teksty, profile, menu i widgety przechodzą razem z Tobą, a ustawienia obecnego motywu czekają na powrót.')}</p>
   <div class="cards">
     {list.map((theme) => (
       <article class:list={['card', { active: theme.slug === active }]}>
@@ -21,12 +22,12 @@ const list = themes().sort((a, b) => Number(b.slug === active) - Number(a.slug =
           <small>{theme.author}{theme.parent && `. ${t('Motyw potomny: {parent}', { parent: theme.parent })}`}</small>
           <div class="form-foot">
             {theme.slug === active ? <><span class="status ok">{t('Włączony')}</span><a class="button" href="/admin/customize">{t('Dostosuj')}</a></> : (
-              <><form method="post"><input type="hidden" name="slug" value={theme.slug} /><button class="primary" name="_action" value="activate">{t('Włącz')}</button></form><a class="button" href={`/admin/customize?theme=${theme.slug}`}>{t('Wypróbuj')}</a></>
+              <><form method="post" class="theme-on"><input type="hidden" name="slug" value={theme.slug} /><button class="primary" name="_action" value="activate">{t('Włącz')}</button><a class="button" href={`/admin/customize?theme=${theme.slug}`}>{t('Wypróbuj')}</a><label class="check"><input type="checkbox" name="colours" value="1" />{t('Przenieś kolory i kroje')}</label></form></>
             )}
           </div>
         </div>
       </article>
     ))}
   </div>
-  <p class="muted" style="margin-top:20px">{t('Nowy motyw dodaj do katalogu')} <code>themes/</code> {t('i zbuduj projekt ponownie. Szkielet utworzy polecenie')} <code>npm run pressa make:theme nazwa</code>.</p>
+  <p class="muted">{t('Nowy motyw dodaj do katalogu')} <code>themes/</code> {t('i zbuduj projekt ponownie. Szkielet utworzy polecenie')} <code>npm run pressa make:theme nazwa</code>.</p>
 </Layout>

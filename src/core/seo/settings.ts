@@ -2,6 +2,7 @@ import { withDefaults, type Field } from '../fields.ts';
 import { ownFields, t } from '../i18n.ts';
 import { option } from '../options.ts';
 import { contentTypes, taxonomies } from '../types.ts';
+import { branchFields } from './local.ts';
 
 /** Names in templates, with what they stand for. */
 export const VARIABLES = ['title', 'site', 'tagline', 'sep', 'page', 'category', 'author', 'date', 'year', 'excerpt', 'description'] as const;
@@ -34,10 +35,13 @@ export const seoSections = (): { title: string; help?: string; fields: Field[] }
     { name: 'organization', label: 'Nazwa organizacji', type: 'text', help: 'Puste: nazwa witryny.' }, { name: 'logo', label: 'Logo organizacji', type: 'image' },
     { name: 'profiles', label: 'Profile w sieci', type: 'textarea', help: 'Jeden adres w wierszu.' },
   ] },
+  { title: 'Firma i oddziały', help: 'Dane dla wyników lokalnych i dla bloków „Oddziały” i „Godziny otwarcia”. Godziny wpisz tak: 9:00-17:00, a przerwę po przecinku.', fields: branchFields() },
   { title: 'Automaty', fields: [
     { name: 'auto_redirects', label: 'Przekierowuj stare adresy po zmianie adresu treści', type: 'toggle', default: true },
     { name: 'log_missing', label: 'Zapisuj nieznalezione adresy', type: 'toggle', default: true },
     { name: 'llms', label: 'Udostępniaj plik llms.txt', type: 'toggle', default: true, help: 'Krótki przewodnik po witrynie dla asystentów AI: najważniejsze strony i najnowsze wpisy z opisami.' },
+    { name: 'news', label: 'Mapa wiadomości dla Google News', type: 'toggle', help: 'Adres /sitemap-news.xml z treściami z ostatnich dwóch dni. Dla redakcji, które Google News już zna.' },
+    { name: 'outer_links', label: 'Sprawdzaj odnośniki do innych stron', type: 'toggle', default: true, help: 'Serwer pyta je co kilka tygodni, po kolei.' },
     { name: 'indexnow', label: 'Powiadamiaj wyszukiwarki o zmianach (IndexNow)', type: 'toggle', help: 'Po publikacji i zmianie treści jej adres trafi do Bing, Seznam, Yandex i Naver. Google z tego nie korzysta.' },
   ] },
 ];
@@ -48,6 +52,7 @@ export const seoSettings = (): Record<string, any> => { const fields = seoFieldL
 /** Fields of an entry. They are declared like any others, so they are translated, exported and moved with it. */
 export const seoEntryFields = (type: string): Field[] => {
   const definition = contentTypes().find((item) => item.name === type);
+  if (!definition) return [];
   const main = taxonomies().find((item) => item.hierarchical && definition?.taxonomies.includes(item.name));
   return [
     { name: 'seo_focus', label: 'Fraza główna', type: 'text', placeholder: 'pielęgnacja ogrodu zimą', help: 'To, co ktoś wpisze w wyszukiwarkę, aby trafić na tę stronę. Odmianę rozpoznamy. Cudzysłów wymaga dokładnego brzmienia.' },

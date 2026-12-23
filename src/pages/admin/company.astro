@@ -1,0 +1,118 @@
+---
+import { randomUUID } from 'node:crypto';
+import Empty from '@/admin/Empty.astro';
+import FieldInput from '@/admin/FieldInput.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle, type Values } from '@/admin/page';
+import { providers, removeProvider, saveProvider, wrongGroups, type Provider, type ProviderKind } from '@/core/company';
+import { all, count } from '@/core/db';
+import { t } from '@/core/i18n';
+import { callbackOf, setupOf } from '@/core/oidc';
+import { encrypt, option, setOption } from '@/core/options';
+import { formatDate } from '@/core/posts';
+import { siteUrl } from '@/core/render';
+import { roles } from '@/core/roles';
+import { acsOf, certificateEnds, entityOf, readCertificate } from '@/core/saml';
+import { newScimToken } from '@/core/scim';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, '*')) return denied();
+const KINDS: Record<ProviderKind, string> = { google: 'Google Workspace', microsoft: 'Microsoft Entra ID', oidc: t('Inny system z OpenID Connect'), saml: 'SAML 2.0' };
+const text = (input: Values, name: string, most = 300): string => String(input[name] ?? '').trim().slice(0, most);
+const domainsOf = (value: string): string => { const list = value.toLowerCase().split(/[\s,;]+/).map((item) => item.replace(/^@/, '')).filter(Boolean); const wrong = list.find((item) => !/^([a-z0-9-]+\.)+[a-z0-9-]{2,}$/.test(item)); if (wrong) throw new Error(t('To nie jest domena: {name}.', { name: wrong })); return list.join(', '); };
+const groupsOf = (value: string): string => { const wrong = wrongGroups(value); if (wrong.length) throw new Error(t('Nie rozumiemy tego wiersza: {name}. Zapisz go jako „grupa = rola”.', { name: wrong[0].slice(0, 80) })); return value; };
+/** Shown once, in the answer to the request that has made it. */
+const made: { token?: string } = {};
+const { response, notice, values } = await handle(Astro, {
+  save: async (input) => {
+    const before = providers().find((item) => item.id === input.id);
+    const kind = (before?.kind ?? String(input.kind)) as ProviderKind;
+    if (!Object.hasOwn(KINDS, kind)) throw new Error('Wybierz system.');
+    const secret = text(input, 'secret', 2000);
+    const next: Provider = {
+      id: before?.id ?? randomUUID().slice(0, 8), kind, label: text(input, 'label', 60) || KINDS[kind], on: input.on === '1', issuer: text(input, 'issuer', 500).replace(/\/+$/, ''), tenant: text(input, 'tenant', 100), client: text(input, 'client', 200), secret: secret ? encrypt(secret) : before?.secret ?? '',
+      idp: text(input, 'idp', 500), cert: kind === 'saml' && text(input, 'cert', 20_000) ? readCertificate(text(input, 'cert', 20_000)) : before?.cert ?? '', domains: domainsOf(text(input, 'domains', 2000)), create: input.create === '1', role: Object.hasOwn(roles(), String(input.role)) ? String(input.role) : 'subscriber', groups: groupsOf(text(input, 'groups', 10_000)), groups_field: text(input, 'groups_field', 200),
+    };
+    if (!next.domains) throw new Error('Podaj domeny adresów e-mail swojej firmy.');
+    if (kind === 'saml') { if (!/^https?:\/\/\S+$/.test(next.issuer) || !next.cert) throw new Error('Podaj adres logowania i certyfikat z systemu firmowego.'); } else {
+      if (!next.client || !next.secret) throw new Error('Podaj identyfikator i sekret aplikacji.');
+      if (kind === 'microsoft' && !/^[0-9a-f-]{36}$|^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(next.tenant)) throw new Error('Podaj identyfikator katalogu (Tenant ID) swojej firmy.');
+      if (kind === 'microsoft' && /^(common|organizations|consumers)$/i.test(next.tenant)) throw new Error('Podaj identyfikator katalogu (Tenant ID) swojej firmy.');
+      await setupOf(next);
+    }
+    await saveProvider(next);
+    return { to: `/admin/company?id=${next.id}`, text: t('Zapisano.') };
+  },
+  remove: async (input) => { await removeProvider(String(input.id)); return { to: '/admin/company', text: t('System usunięty. Konta zostają, a ich właściciele zalogują się hasłem.') }; },
+  only: async (input) => { if (input.sso_only && !providers().some((item) => item.on)) throw new Error('Najpierw włącz co najmniej jeden system.'); await setOption('sso_only', !!input.sso_only); return { text: t('Zapisano.') }; },
+  scim: async (input) => {
+    const domains = domainsOf(text(input, 'scim_domains', 2000));
+    if (!domains) throw new Error('Podaj domeny adresów e-mail swojej firmy.');
+    await setOption('scim_domains', domains); await setOption('scim_groups', groupsOf(text(input, 'scim_groups', 10_000))); await setOption('scim_role', Object.hasOwn(roles(), String(input.scim_role)) ? String(input.scim_role) : 'subscriber');
+    return { to: '/admin/company?tab=accounts', text: t('Zapisano.') };
+  },
+  token: async () => { if (!option('scim_domains')) throw new Error('Podaj domeny adresów e-mail swojej firmy.'); made.token = await newScimToken(); },
+  'token-off': async () => { await setOption('scim_token', ''); return { to: '/admin/company?tab=accounts', text: t('Klucz usunięty. System firmy nie zmieni już kont.') }; },
+});
+if (response && !made.token) return response;
+const { searchParams } = Astro.url;
+const tab = made.token || searchParams.get('tab') === 'accounts' ? 'accounts' : 'login';
+const list = providers();
+const chosen = list.find((item) => item.id === searchParams.get('id'));
+const wanted = searchParams.get('new') ?? '';
+const kind = (chosen?.kind ?? (Object.hasOwn(KINDS, wanted) ? wanted : '')) as ProviderKind | '';
+const shown: Values = { on: chosen?.on ?? true, create: chosen?.create ?? true, role: chosen?.role ?? 'subscriber', ...chosen, ...(values ? { ...values, on: values.on === '1', create: values.create === '1' } : {}) };
+const roleNames = Object.entries(roles()).map(([key, role]) => [key, role.label]);
+const people = new Map((await all('SELECT provider, COUNT(*) AS total, MAX(seen_at) AS seen FROM {identities} GROUP BY provider')).map((row) => [row.provider, row]));
+const groups = tab === 'accounts' ? await count('SELECT COUNT(*) FROM {scim_groups}') : 0;
+const key = option<string>('scim_token', '');
+const GROUPS_HELP = t('W każdym wierszu grupa = rola, na przykład „Redakcja = editor”. Decyduje pierwszy pasujący wiersz. Role: {list}.', { list: roleNames.map(([name]) => name).join(', ') });
+---
+<Layout title={chosen?.label ?? (kind ? KINDS[kind] : t('Konta firmowe'))} notice={notice} back={kind ? { label: t('Konta firmowe'), url: '/admin/company' } : undefined} intro={kind ? undefined : t('Pracownicy logują się kontem firmowym, a firma decyduje, kto ma dostęp.')}>
+  {!kind && <nav class="tabs" aria-label={t('Rodzaj')}><a href="?" aria-current={tab === 'login' ? 'page' : undefined}>{t('Logowanie')}</a><a href="?tab=accounts" aria-current={tab === 'accounts' ? 'page' : undefined}>{t('Automatyczne konta (SCIM)')}</a></nav>}
+  {kind && (<>
+    <section class="panel"><h2>{t('Wpisz w systemie firmowym')}</h2>
+      {chosen ? <ul class="plain-list">{(kind === 'saml' ? [[t('Adres ACS'), acsOf(chosen.id)], [t('Identyfikator aplikacji (Entity ID)'), entityOf(chosen.id)], [t('Metadane'), entityOf(chosen.id)]] : [[t('Adres powrotu (Redirect URI)'), callbackOf(chosen)], [t('Adres wylogowania (Back-channel logout)'), siteUrl(`/pressa/sso/${chosen.id}/logout`)]]).map(([label, value]) => <li><span>{label}<br /><code>{value}</code></span></li>)}</ul>
+        : <p class="muted">{t('Adresy do wpisania pokażemy po pierwszym zapisie. Do tego czasu możesz zostawić system wyłączony.')}</p>}
+    </section>
+    <form method="post" class="panel" data-guard><input type="hidden" name="id" value={chosen?.id} /><input type="hidden" name="kind" value={kind} />
+      <div class="fields rows">
+        <FieldInput field={{ name: 'on', label: t('Włączony'), type: 'toggle' }} name="on" value={shown.on} depth={0} />
+        <div><label class="label" for="label">{t('Napis na przycisku')}</label><input id="label" name="label" value={shown.label ?? KINDS[kind]} maxlength="60" /></div>
+        {kind === 'microsoft' && <div><label class="label" for="tenant">{t('Identyfikator katalogu (Tenant ID)')}</label><input id="tenant" name="tenant" value={shown.tenant} required /></div>}
+        {kind === 'oidc' && <div><label class="label" for="issuer">{t('Adres systemu (Issuer)')}</label><input id="issuer" type="url" name="issuer" value={shown.issuer} placeholder="https://login.example.com/realms/firma" required /></div>}
+        {kind !== 'saml' && <><div><label class="label" for="client">{t('Identyfikator aplikacji (Client ID)')}</label><input id="client" name="client" value={shown.client} required /></div>
+          <div><label class="label" for="secret">{t('Sekret aplikacji (Client secret)')}</label><input id="secret" type="password" name="secret" autocomplete="off" required={!chosen} aria-describedby="secret-help" /><small id="secret-help">{t('Zapisane w postaci zaszyfrowanej. Puste: bez zmian.')}</small></div></>}
+        {kind === 'saml' && <><div><label class="label" for="issuer">{t('Adres logowania (SSO URL)')}</label><input id="issuer" type="url" name="issuer" value={shown.issuer} required /></div>
+          <div><label class="label" for="idp">{t('Identyfikator systemu firmowego (Issuer)')}</label><input id="idp" name="idp" value={shown.idp} /></div>
+          <div><label class="label" for="cert">{t('Certyfikat')}</label><textarea id="cert" name="cert" rows="6" class="code" required={!chosen} aria-describedby="cert-help">{shown.cert}</textarea><small id="cert-help">{chosen?.cert ? t('Ważny do {date}.', { date: formatDate(certificateEnds(chosen.cert)) }) : t('Wklej go w całości, w formacie PEM albo Base64.')}</small></div></>}
+        <div><label class="label" for="domains">{t('Domeny adresów e-mail firmy')}</label><input id="domains" name="domains" value={shown.domains} placeholder="firma.pl" required aria-describedby="domains-help" /><small id="domains-help">{t('Po przecinku. Tylko osoby z takim adresem wejdą tą drogą. Konto z tym samym adresem, które już tu jest, połączymy z kontem firmowym.')}</small></div>
+        <FieldInput field={{ name: 'create', label: t('Zakładaj konto przy pierwszym logowaniu'), type: 'toggle' }} name="create" value={shown.create} depth={0} />
+        <div><label class="label" for="role">{t('Rola nowego konta')}</label><select id="role" name="role">{roleNames.map(([name, label]) => <option value={name} selected={shown.role === name}>{label}</option>)}</select></div>
+        <div><label class="label" for="groups">{t('Role według grup')}</label><textarea id="groups" name="groups" rows="4" aria-describedby="groups-help">{shown.groups}</textarea><small id="groups-help">{GROUPS_HELP} {t('Sprawdzamy je przy każdym logowaniu.')}</small></div>
+        <div><label class="label" for="groups_field">{t('Pole z grupami')}</label><input id="groups_field" name="groups_field" value={shown.groups_field} placeholder="groups" /></div>
+      </div>
+      <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz')}</button>{chosen && <button class="plain danger" name="_action" value="remove" formnovalidate data-confirm-text={t('Usunąć ten system? Pracownicy przestaną się nim logować.')}>{t('Usuń')}</button>}</div>
+    </form>
+  </>)}
+  {!kind && tab === 'login' && (<>
+    {list.length > 0 ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('System')}</th><th>{t('Stan')}</th><th>{t('Domeny')}</th><th>{t('Konta')}</th></tr></thead><tbody>{list.map((item) => <tr><td><a href={`?id=${item.id}`}><strong>{item.label}</strong></a><br /><small>{KINDS[item.kind]}</small></td><td><span class={`status ${item.on ? 'ok' : ''}`}>{item.on ? t('Włączony') : t('Wyłączony')}</span></td><td>{item.domains}</td><td class="num">{people.get(item.id)?.total ?? 0}</td></tr>)}</tbody></table></div> : <Empty icon="key" text={t('Żaden system firmowy nie jest jeszcze połączony.')} />}
+    <section class="panel"><h2>{t('Połącz system')}</h2><div class="inline">{Object.entries(KINDS).map(([name, label]) => <a class="button" href={`?new=${name}`}>{label}</a>)}</div></section>
+    {list.length > 0 && <form method="post" class="panel"><h2>{t('Hasła')}</h2><FieldInput field={{ name: 'sso_only', label: t('Konta firmowe logują się tylko przez firmę'), type: 'toggle', help: t('Hasła tych kont przestaną działać. Administratorzy zachowają swoje, aby wejść, gdy system firmy zawiedzie.') }} name="sso_only" value={option('sso_only')} depth={0} /><div class="form-foot"><button class="primary" name="_action" value="only">{t('Zapisz')}</button></div></form>}
+  </>)}
+  {!kind && tab === 'accounts' && (<>
+    {made.token && <section class="panel"><h2>{t('Nowy klucz')}</h2><p class="notice warning">{t('Skopiuj go teraz. Nie pokażemy go drugi raz.')}</p><p><code>{made.token}</code></p></section>}
+    <section class="panel"><h2>{t('Wpisz w systemie firmowym')}</h2><ul class="plain-list"><li><span>{t('Adres (Tenant URL)')}<br /><code>{siteUrl('/api/scim/v2')}</code></span></li><li><span>{t('Klucz (Bearer token)')}<br /><small>{key ? t('Ustawiony. Nowy zastąpi obecny.') : t('Jeszcze go nie ma.')}</small></span></li></ul>
+      <form method="post" class="form-foot"><button class="primary" name="_action" value="token">{key ? t('Utwórz nowy klucz') : t('Utwórz klucz')}</button>{key && <button class="plain danger" name="_action" value="token-off" data-confirm-text={t('Usunąć klucz? System firmy straci dostęp do kont.')}>{t('Usuń klucz')}</button>}</form>
+    </section>
+    <form method="post" class="panel" data-guard><h2>{t('Zasady')}</h2><p class="muted">{t('System firmy zakłada konta, zmienia ich dane i je wyłącza. Wyłączone konto od razu traci sesje i klucze, a jego treści zostają.')}{groups > 0 && ` ${t('Grupy z systemu firmy: {count}.', { count: groups })}`}</p>
+      <div class="fields rows">
+        <div><label class="label" for="scim_domains">{t('Domeny adresów e-mail firmy')}</label><input id="scim_domains" name="scim_domains" value={values?.scim_domains ?? option('scim_domains')} placeholder="firma.pl" required aria-describedby="scim-help" /><small id="scim-help">{t('Po przecinku. System firmy widzi i zmienia tylko konta z tymi adresami.')}</small></div>
+        <div><label class="label" for="scim_role">{t('Rola nowego konta')}</label><select id="scim_role" name="scim_role">{roleNames.map(([name, label]) => <option value={name} selected={option('scim_role') === name}>{label}</option>)}</select></div>
+        <div><label class="label" for="scim_groups">{t('Role według grup')}</label><textarea id="scim_groups" name="scim_groups" rows="4" aria-describedby="scim-groups-help">{values?.scim_groups ?? option('scim_groups')}</textarea><small id="scim-groups-help">{GROUPS_HELP}</small></div>
+      </div>
+      <div class="form-foot"><button class="primary" name="_action" value="scim">{t('Zapisz')}</button></div>
+    </form>
+  </>)}
+</Layout>

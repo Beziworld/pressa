@@ -1,34 +1,68 @@
+# Publishes a version once its number reaches the right branch. Nobody makes tags by hand:
+# - master publishes the newest line, and has to hold exactly what the branch of that line holds,
+# - a branch of a line, such as 1.0.x, publishes its test versions and, when a newer line exists, its fixes,
+# - a number that ends with -dev is never published.
 name: Release
 on:
   push:
-    tags: ['v*']
+    branches: [master, '*.x']
 permissions:
   contents: write
+concurrency:
+  group: release
 jobs:
-  release:
+  plan:
     runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
+      flags: ${{ steps.plan.outputs.flags }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: plan
+        run: node scripts/release-plan.ts "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+  release:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-      - name: Compare the tag with the version in package.json
-        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
       - name: Check that the changelog describes this version
-        run: node scripts/changelog.ts "${GITHUB_REF_NAME#v}"
+        run: node scripts/changelog.ts "$VERSION" > notes.md
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - name: Go through the checkout on the test systems of payment operators
+        env:
+          TEST_STRIPE_KEY: ${{ secrets.TEST_STRIPE_KEY }}
+          TEST_P24_MERCHANT: ${{ secrets.TEST_P24_MERCHANT }}
+          TEST_P24_CRC: ${{ secrets.TEST_P24_CRC }}
+          TEST_P24_REPORTS: ${{ secrets.TEST_P24_REPORTS }}
+        run: npm run test:checkout
       - name: Build and sign the package
         env:
           RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
         run: |
           test -n "$RELEASE_KEY"
-          npm run package
+          npm run package -- --offline linux-x64
+          npm run kit
+          npm pack ./clients/js --pack-destination release
+          mv release/pressa-client-*.tgz release/pressa-client.tgz
+          npm pack ./clients/n8n --pack-destination release
+          (cd clients/php && zip -qr ../../release/pressa-client-php.zip .)
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          node scripts/changelog.ts "${GITHUB_REF_NAME#v}" > notes.md
-          gh release create "$GITHUB_REF_NAME" release/*.zip release/*.tar.gz release/*.sig --title "Pressa ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          FLAGS: ${{ needs.plan.outputs.flags }}
+        run: gh release create "v$VERSION" release/*.zip release/*.tar.gz release/*.tgz release/*.sig release/*.cdx.json release/pressa-setup.php --target "$GITHUB_SHA" --title "Pressa $VERSION" --notes-file notes.md $FLAGS

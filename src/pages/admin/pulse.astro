@@ -1,0 +1,81 @@
+---
+import { randomBytes } from 'node:crypto';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { createBackup } from '@/core/archive';
+import { checkDatabase, kindName, repairDatabase, type Finding } from '@/core/db-check';
+import { dbConfig, get } from '@/core/db';
+import { databaseVersion, programWorries, SUPPORT, supportOf } from '@/core/environment';
+import { language, t } from '@/core/i18n';
+import { encrypt, option, setOption } from '@/core/options';
+import { formatDate } from '@/core/posts';
+import { examine, flushPulse, hours, type Hour } from '@/core/pulse';
+import { siteUrl } from '@/core/render';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, 'manage_options')) return denied();
+const found: { list?: Finding[]; key?: string } = {};
+const { response, notice } = await handle(Astro, {
+  database: async () => { found.list = await checkDatabase(); },
+  repair: async () => { if (!can(user, '*')) throw new Error('Nie masz uprawnień do tej operacji.'); const list = await checkDatabase(); await createBackup(); const count = await repairDatabase(list); return { text: t('Naprawione wiersze: {count}. Kopia sprzed naprawy jest w Kopiach zapasowych.', { count }) }; },
+  key: async () => { if (!can(user, '*')) throw new Error('Nie masz uprawnień do tej operacji.'); found.key = randomBytes(24).toString('base64url'); await setOption('metrics_key', encrypt(found.key)); },
+  'key-off': async () => { await setOption('metrics_key', ''); return { text: t('Klucz odwołany.') }; },
+});
+if (response && !found.list && !found.key) return response;
+await flushPulse();
+const week = Date.now() - 7 * 864e5;
+const rows = await hours(new Date(week).toISOString());
+const parts = await examine();
+const NAMES: Record<string, string> = { database: t('Baza danych'), files: t('Zapis plików'), disk: t('Miejsce na dysku'), tasks: t('Zadania w tle'), mail: t('Poczta') };
+const driver = dbConfig()?.driver ?? 'sqlite';
+const said = await get(driver === 'sqlite' ? 'SELECT sqlite_version() AS v' : driver === 'postgres' ? 'SHOW server_version' : 'SELECT VERSION() AS v').catch(() => undefined);
+const database = databaseVersion(driver, String(Object.values(said ?? { v: '' })[0]));
+const programs = [supportOf('node', process.versions.node), supportOf(database.kind, database.version), ...(process.env.PRESSA_PHP ? [supportOf('php', process.env.PRESSA_PHP)] : [])];
+const day = (value: string): string => formatDate(value, { dateStyle: 'long' });
+/** One column for each hour of the week, with hours without visits left empty. */
+const byHour = new Map<string, Hour[]>();
+for (const row of rows) byHour.set(row.hour, [...(byHour.get(row.hour) ?? []), row]);
+const slots = Array.from({ length: 168 }, (_, index) => { const hour = new Date(week + (index + 1) * 36e5).toISOString().slice(0, 13); const list = byHour.get(hour) ?? []; const sum = (name: 'requests' | 'faults' | 'spent' | 'slow'): number => list.reduce((all, item) => all + Number(item[name]), 0); return { hour, requests: sum('requests'), faults: sum('faults'), time: sum('requests') ? sum('spent') / sum('requests') : null, memory: Math.max(0, ...list.map((item) => Number(item.memory))), versions: list.map((item) => item.version) }; });
+const changes = slots.flatMap((slot, index) => { const before = slots.slice(0, index).findLast((item) => item.versions.length)?.versions.at(-1); const fresh = slot.versions.find((version) => before && version !== before); return fresh ? [{ index, version: fresh }] : []; });
+const total = slots.reduce((sum, slot) => ({ requests: sum.requests + slot.requests, faults: sum.faults + slot.faults }), { requests: 0, faults: 0 });
+const number = (value: number, digits = 0): string => value.toLocaleString(language(), { maximumFractionDigits: digits });
+const when = (hour: string): string => formatDate(`${hour}:00:00.000Z`, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+const [W, H] = [840, 120];
+const plots = [
+  { name: t('Błędy na godzinę'), tone: 'bad', values: slots.map((slot) => (slot.requests ? slot.faults : null)), unit: '' },
+  { name: t('Średni czas odpowiedzi'), tone: 'main', values: slots.map((slot) => slot.time), unit: ' ms' },
+  { name: t('Pamięć'), tone: 'main', values: slots.map((slot) => slot.memory || null), unit: ' MB' },
+].map((plot) => ({ ...plot, top: Math.max(1, ...plot.values.map((value) => value ?? 0)) }));
+const worst = slots.filter((slot) => slot.faults).sort((a, b) => b.faults - a.faults).slice(0, 10);
+---
+<Layout title={t('Zdrowie strony')} notice={notice} intro={t('Ostatnie 7 dni. Odpowiedzi: {requests}, w tym błędy: {faults}.', { requests: number(total.requests), faults: number(total.faults) })}>
+  {programWorries(programs, day).map((text) => <p class="notice warning">{text}</p>)}
+  <section class="panel"><h2>{t('Teraz')}</h2><ul class="plain-list">{parts.map((part) => <li><span>{NAMES[part.name]}{part.note && part.name !== 'tasks' && part.name !== 'mail' && <><br /><small>{part.note}</small></>}</span><span class={`status ${part.ok ? 'ok' : 'bad'}`}>{part.ok ? t('Działa') : t('Nie działa')}</span></li>)}
+    {programs.map((item) => <li><span>{item.name} {item.version}{item.until && <><br /><small>{t('poprawki bezpieczeństwa do {date}', { date: day(item.until) })}</small></>}</span><span class={`status ${{ ok: 'ok', soon: 'pending', over: 'bad', unknown: '' }[item.support]}`}>{t(SUPPORT[item.support])}</span></li>)}</ul></section>
+  {plots.map((plot) => <section class="panel pulse"><h2>{plot.name}</h2>
+    {plot.values.some((value) => value !== null) ? <><svg viewBox={`0 0 ${W} ${H + 24}`} role="img" aria-label={t('{name}, najwięcej: {top}', { name: plot.name, top: `${number(plot.top)}${plot.unit}` })}>
+      {[0, 0.5, 1].map((part) => <><line x1="0" x2={W} y1={8 + (H - 8) * (1 - part)} y2={8 + (H - 8) * (1 - part)} class="grid" /><text x={W} y={4 + (H - 8) * (1 - part)} text-anchor="end">{part ? `${number(plot.top * part, plot.top < 4 ? 1 : 0)}${plot.unit}` : ''}</text></>)}
+      {plot.values.map((value, index) => value !== null && value > 0 && <rect class={plot.tone} x={index * 5 + 0.75} width="3.5" rx="1" y={8 + (H - 8) * (1 - value / plot.top)} height={Math.max(1.5, (H - 8) * value / plot.top)}><title>{`${when(slots[index].hour)}: ${number(value)}${plot.unit}`}</title></rect>)}
+      {changes.map((item) => <><line class="mark" x1={item.index * 5} x2={item.index * 5} y1="0" y2={H} /><text x={item.index * 5 + (item.index > 130 ? -4 : 4)} y="-2" text-anchor={item.index > 130 ? 'end' : 'start'}>{item.version}</text></>)}
+      {[0, 24, 48, 72, 96, 120, 144].map((index) => <text x={index * 5} y={H + 18}>{formatDate(`${slots[index].hour}:00:00.000Z`, { weekday: 'short', day: 'numeric' })}</text>)}
+    </svg></> : <p class="muted">{t('Nie ma jeszcze pomiarów.')}</p>}</section>)}
+  {worst.length > 0 && <section class="panel"><h2>{t('Godziny z największą liczbą błędów')}</h2><ul class="plain-list">{worst.map((slot) => <li><span>{when(slot.hour)}</span><span>{t('{faults} z {requests}', { faults: number(slot.faults), requests: number(slot.requests) })}</span></li>)}</ul><p><a href="/admin/faults">{t('Dziennik błędów')}</a></p></section>}
+  <section class="panel" id="database"><h2>{t('Spójność bazy')}</h2><p class="muted">{t('Szukamy wierszy, które wskazują na coś usuniętego, i uszkodzeń pliku. Sprawdzenie niczego nie zmienia.')}</p>
+    {found.list && (found.list.length ? <ul class="plain-list">{found.list.map((item) => <li><span>{kindName(item.kind)}<br /><small>{item.note ?? [item.table, item.column].filter(Boolean).join('.')}: {number(item.total)}</small></span><span class={`status ${item.safe ? 'pending' : 'bad'}`}>{item.safe ? t('do naprawy') : t('do obejrzenia')}</span></li>)}</ul> : <p class="notice ok" role="status">{t('Baza jest spójna.')}</p>)}
+    <form method="post" class="form-foot"><button name="_action" value="database" data-busy>{t('Sprawdź bazę')}</button>{found.list?.some((item) => item.safe) && <button class="primary" name="_action" value="repair" data-busy>{t('Zrób kopię i napraw')}</button>}</form></section>
+  <section class="panel" id="metrics"><h2>{t('Dla programów, które pilnują serwera')}</h2>
+    <ul class="plain-list"><li><span>{t('Czy strona działa')}</span><code>{siteUrl('/pressa/health')}</code></li><li><span>{t('Pomiary dla Prometheusa')}</span><code>{siteUrl('/pressa/metrics')}</code></li></ul>
+    <p class="muted">{t('Pierwszy adres odpowiada każdemu, ale bez szczegółów. Szczegóły i pomiary wymagają nagłówka Authorization: Bearer z kluczem.')}</p>
+    {found.key && <p class="notice ok" role="status"><span>{t('Klucz, pokazujemy go tylko teraz:')} <code>{found.key}</code></span></p>}
+    <form method="post" class="form-foot"><button name="_action" value="key">{option('metrics_key', '') ? t('Utwórz nowy klucz') : t('Utwórz klucz')}</button>{option('metrics_key', '') && <button class="plain danger" name="_action" value="key-off">{t('Odwołaj klucz')}</button>}</form></section>
+</Layout>
+<style>
+  .pulse svg { display: block; width: 100%; height: auto; margin-top: 18px; overflow: visible; }
+  .pulse text { fill: var(--muted); font-size: 10.5px; }
+  .pulse .grid { stroke: var(--line); }
+  .pulse .mark { stroke: var(--text); stroke-dasharray: 3 3; }
+  .pulse .main { fill: var(--fill); }
+  .pulse .bad { fill: var(--bad-mark); }
+  @media (max-width: 640px) { .pulse { overflow-x: auto; } .pulse svg { min-width: 640px; } }
+</style>

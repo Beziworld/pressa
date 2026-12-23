@@ -1,0 +1,11 @@
+---
+import Modes from './Modes.astro';
+import { CHOICES, choiceLabels, lookOf, type Choice } from './look';
+/** Everything a person can change about the look of the panel. It works at once and stays in this browser. */
+const look = lookOf(Astro.cookies);
+const labels = choiceLabels();
+---
+<div class="fields looks">
+  <Modes />
+  {(Object.keys(CHOICES) as Choice[]).map((name) => <div><span class="label" id={`look-${name}`}>{labels[name].label}</span><div class:list={['segments', { swatched: name === 'theme' }]} role="group" aria-labelledby={`look-${name}`}>{Object.entries(labels[name].options).map(([value, label]) => <button type="button" data-look-name={name} data-look-value={value} aria-pressed={(look[`data-${name}`] ?? '') === value}>{name === 'theme' && <i data-theme={value || 'pressa'} aria-hidden="true"></i>}{label}</button>)}</div></div>)}
+</div>

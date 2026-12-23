@@ -5,7 +5,7 @@ import type { Field } from './fields.ts';
  * Numbers of rows differ between installations, so links to entries, terms, files, menus and
  * accounts leave the database as `{ "$post": "uuid" }`. A secret leaves only its mark.
  */
-type Kind = 'post' | 'term' | 'media' | 'menu' | 'user';
+export type Kind = 'post' | 'term' | 'media' | 'menu' | 'user';
 export type Ref = { [key: string]: unknown };
 const TABLE: Record<Kind, [table: string, key: string]> = { post: ['posts', 'uuid'], term: ['terms', 'uuid'], media: ['media', 'uuid'], menu: ['menus', 'uuid'], user: ['users', 'login'] };
 const KIND: Partial<Record<Field['type'], Kind>> = { image: 'media', file: 'media', gallery: 'media', post: 'post', relationship: 'post', term: 'term', user: 'user' };
@@ -68,6 +68,13 @@ async function walk(fields: Field[], values: Record<string, any>, previous: any,
   return next;
 }
 
+/** Gives every number of a row in the values of declared fields a new one; null takes the link away. Everything else stays. */
+export const relink = (fields: Field[], values: Record<string, any>, change: (kind: Kind, id: number) => number | null): Promise<Record<string, any>> => walk(fields, values ?? {}, undefined, (value) => value, async (field, value) => {
+  const kind = KIND[field.type];
+  if (!kind) return value;
+  if (Array.isArray(value)) return value.map((id) => (Number(id) ? change(kind, Number(id)) : null)).filter((id) => id !== null);
+  return Number(value) ? change(kind, Number(value)) : value;
+});
 /** Replaces numbers and secrets in the values of declared fields. */
 export const pack = (fields: Field[], values: Record<string, any>, trail: Trail = {}): Promise<Record<string, any>> => walk(fields, values ?? {}, undefined, hide, async (field, value) => {
   const kind = KIND[field.type];

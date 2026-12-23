@@ -1,23 +1,37 @@
 ---
+import { freshFaults } from '@/core/faults';
+import { worries } from '@/core/expiry';
+import { arranged, resetArrangement, saveArrangement } from '@/core/dashboard';
+import { dashboardTiles } from '@/core/plugins';
+import { clearSamples, untouched } from '@/core/samples';
+import { isFresh } from '@/core/site-start';
+import { offerUndo } from '@/core/undo';
 import { language, t } from '@/core/i18n';
+import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { handle } from '@/admin/page';
-import { allows, canCreate } from '@/core/access';
+import { canCreate, editable } from '@/core/access';
+import { isGuard, listBackups } from '@/core/archive';
 import { listComments } from '@/core/comments';
 import { all, count, dbConfig } from '@/core/db';
-import { option } from '@/core/options';
+import { isTest, option } from '@/core/options';
 import { formatDate, savePost, STATUS, type Post } from '@/core/posts';
+import { availableUpdate, VERSION } from '@/core/updates';
 import { isActive, plugins, pluginSettings } from '@/core/plugins';
 import { activeTheme, themeOptions } from '@/core/themes';
 import { contentType } from '@/core/types';
 import { waitingFor } from '@/core/notes';
 import { can } from '@/core/users';
+import { isHeavy, weights } from '@/core/weight';
 import { gradeOf, speedReport, type Metric } from '@/core/vitals';
 import { icon } from '@/icons';
 
 const user = Astro.locals.user!;
 const writes = canCreate(user, 'post');
 const { response, notice } = await handle(Astro, {
+  arrange: async (input) => { let next: unknown; try { next = JSON.parse(String(input.layout ?? '{}')); } catch { throw new Error('Nieprawidłowe dane.'); } await saveArrangement(user.id, next); return { text: t('Kokpit ułożony.') }; },
+  'arrange-back': async () => { await resetArrangement(user.id); return { text: t('Kokpit wygląda jak na początku.') }; },
+  clear: async () => { if (!can(user, 'manage_options')) throw new Error('Nie masz uprawnień do tej operacji.'); const gone = await clearSamples(); return { text: t('Przykładowe treści są w koszu: {count}.', { count: gone.length }), undo: await offerUndo(user.id, t('Przykładowe treści'), gone.map((id) => ({ what: 'trash', id }))) }; },
   draft: async (input) => {
     if (!writes) throw new Error('Nie masz uprawnień do dodawania wpisów.');
     if (!String(input.title ?? '').trim()) throw new Error('Podaj tytuł szkicu.');
@@ -34,18 +48,22 @@ const stats = writes ? [
   ...(can(user, 'moderate') ? [{ label: t('Komentarze do sprawdzenia'), icon: 'comments', value: await count("SELECT COUNT(*) FROM {comments} WHERE status = 'pending'"), url: '/admin/comments?status=pending' }] : []),
   ...(can(user, 'upload') ? [{ label: t('Pliki w bibliotece'), icon: 'image', value: await count('SELECT COUNT(*) FROM {media} WHERE trashed_at IS NULL'), url: '/admin/media' }] : []),
 ] : [];
-const mine = allows(user, 'others', 'post') ? '' : `AND author_id = ${Number(user.id)}`;
-const recent = writes ? await all<Post>(`SELECT * FROM {posts} WHERE status != 'trash' ${mine} ORDER BY updated_at DESC, id DESC LIMIT 7`) : [];
-const planned = writes ? await all<Post>(`SELECT * FROM {posts} WHERE status = 'future' ${mine} ORDER BY published_at LIMIT 5`) : [];
+const open = editable(user);
+const recent = writes ? await all<Post>(`SELECT * FROM {posts} WHERE status != 'trash' AND ${open.sql} ORDER BY updated_at DESC, id DESC LIMIT 7`, ...open.values) : [];
+// New entries and changes of published ones share one calendar, because both happen by themselves.
+const planned = writes ? [
+  ...(await all<Post>(`SELECT * FROM {posts} WHERE status = 'future' AND ${open.sql} ORDER BY published_at LIMIT 6`, ...open.values)).map((post) => ({ post, date: post.published_at!, detail: contentType(post.type)?.singular ?? '', error: '' })),
+  ...(await all<Post & { due_at: string; error: string }>(`SELECT p.*, c.due_at, c.error FROM {planned_changes} c JOIN {posts} p ON p.id = c.post_id WHERE COALESCE(p.status, '') = 'publish' AND c.due_at < '9999' AND ${editable(user, 'p').sql} ORDER BY c.due_at LIMIT 6`, ...open.values)).map((post) => ({ post, date: post.due_at, detail: t('Zmiany opublikowanej treści'), error: post.error })),
+].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6) : [];
 const pending = can(user, 'moderate') ? (await listComments('pending', 1, 4)).items : [];
 const admin = can(user, 'manage_options');
 const steps = admin ? [
   { label: t('Dodaj opis witryny'), done: !!option('tagline'), url: '/admin/settings/general' },
-  { label: t('Wgraj logo'), done: !!themeOptions().logo, url: '/admin/customize' },
-  { label: t('Ułóż menu główne'), done: !!option('menu_locations').primary, url: '/admin/menus' },
-  { label: t('Skonfiguruj pocztę'), done: !!process.env.SMTP_HOST || (isActive('smtp') && !!pluginSettings('smtp').host), url: '/admin/plugins/smtp' },
+  { label: t('Wgraj logo'), done: !!themeOptions().logo, url: '/admin/customize', needs: 'manage_themes' },
+  { label: t('Ułóż menu główne'), done: !!option('menu_locations').primary, url: '/admin/menus', needs: 'edit_menus' },
+  { label: t('Skonfiguruj pocztę'), done: !!process.env.SMTP_HOST || (isActive('smtp') && !!pluginSettings('smtp').host), url: '/admin/plugins/smtp', needs: 'manage_plugins' },
   { label: t('Pozwól wyszukiwarkom indeksować'), done: !option('discourage_search'), url: '/admin/settings/reading' },
-] : [];
+].filter((step) => !step.needs || can(user, step.needs)) : [];
 const waiting = await waitingFor(user);
 const mineToDo = [
   ...waiting.review.map((post) => ({ url: `/admin/content/${post.type}/${post.id}`, label: post.title || t('(bez tytułu)'), detail: t('Do przeglądu'), state: 'pending' })),
@@ -57,41 +75,81 @@ const home = speed.find((page) => page.path === '/');
 const slow = speed.filter((page) => page.grade !== 'ok' && page.views >= 5).slice(0, 5);
 const METRICS = { lcp: t('Największy element'), inp: t('Reakcja na kliknięcie'), cls: t('Stabilność układu'), server: t('Praca serwera') };
 const written = (metric: Metric, value: number) => (metric === 'cls' ? (value / 1000).toLocaleString(language(), { maximumFractionDigits: 2 }) : value < 1000 ? `${value} ms` : `${(value / 1000).toLocaleString(language(), { maximumFractionDigits: 1 })} s`);
+/** Read only for those who see it, and a folder that cannot be read spoils this line, not the whole screen. */
+function lastCopy(): { value: string; state: string } {
+  if (!isActive('backup')) return { value: t('Wyłączona'), state: 'pending' };
+  try {
+    const copy = listBackups().find(({ name }) => !isGuard(name));
+    return copy ? { value: ago(copy.created), state: Date.parse(copy.created) > Date.now() - 8 * 864e5 ? 'ok' : 'pending' } : { value: t('Jeszcze nie ma'), state: 'pending' };
+  } catch (error) { console.error('[admin]', error); return { value: t('Nie udało się odczytać'), state: 'pending' }; }
+}
+const update = admin && availableUpdate();
+const faults = admin ? await freshFaults(option('faults_seen', '')) : 0;
+/** What keeps the site going, each with the screen where it can be changed. */
+const health = admin ? [
+  ...(can(user, isActive('backup') ? 'manage_backups' : 'manage_plugins') ? [{ label: t('Kopia zapasowa'), url: isActive('backup') ? '/admin/x/backup/list' : '/admin/plugins', ...lastCopy() }] : []),
+  { label: t('Wersja Pressy'), url: '/admin/updates', value: update ? t('Jest nowsza: {version}', { version: update.version }) : VERSION, state: update ? 'pending' : 'ok' },
+  { label: t('Wyszukiwarki'), url: '/admin/settings/reading', value: isTest() || option('discourage_search') ? t('Ukryta') : t('Widoczna'), state: isTest() || option('discourage_search') ? 'pending' : 'ok' },
+  { label: t('Dla odwiedzających'), url: '/admin/settings/maintenance', value: option('maintenance') ? t('Zamknięta') : t('Otwarta'), state: option('maintenance') ? 'pending' : 'ok' },
+  { label: t('Motyw'), url: can(user, 'manage_themes') ? '/admin/themes' : '', value: activeTheme().name, state: '' }, { label: t('Włączone wtyczki'), url: can(user, 'manage_plugins') ? '/admin/plugins' : '', value: String(plugins().filter((plugin) => isActive(plugin.slug)).length), state: '' },
+  ...(weights().length ? [{ label: t('Waga stron'), url: '/admin/speed', value: weights().some(isHeavy) ? t('Za ciężkie: {count}', { count: weights().filter(isHeavy).length }) : t('W normie'), state: weights().some(isHeavy) ? 'pending' : 'ok' }] : []),
+  { label: t('Dziennik błędów'), url: '/admin/faults', value: faults ? t('Nowe: {count}', { count: faults }) : t('Bez nowych'), state: faults ? 'pending' : 'ok' }, ...(worries().length ? [{ label: t('Coś się kończy'), url: '/admin/server', value: worries().map((item) => ({ disk: t('miejsce'), certificate: t('certyfikat'), domain: t('domena') })[item.what]).join(', '), state: 'bad' }] : []),
+  { label: t('Baza danych'), url: '/admin/tools', value: { sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' }[dbConfig()?.driver ?? 'sqlite'], state: '' },
+] : [];
+/** How long ago, in the largest unit that makes sense; the exact time is in the title of the element. */
+function ago(value: string): string {
+  const minutes = (Date.parse(value) - Date.now()) / 60_000;
+  const [unit, size] = Math.abs(minutes) < 60 ? ['minute', 1] as const : Math.abs(minutes) < 1440 ? ['hour', 60] as const : ['day', 1440] as const;
+  return Math.abs(minutes) > 1440 * 13 ? formatDate(value, { dateStyle: 'medium' }) : new Intl.RelativeTimeFormat(language(), { numeric: 'auto' }).format(Math.round(minutes / size), unit);
+}
+const exact = (value: string): string => formatDate(value, { dateStyle: 'medium', timeStyle: 'short' });
+const kind = (type: string): string => (type === 'page' ? 'page' : type === 'post' ? 'post' : 'shapes');
+const nothing = !mineToDo.length && !pending.length;
 const left = steps.filter((step) => !step.done).length;
+const tiles = writes ? dashboardTiles().filter((tile) => can(user, tile.capability ?? 'manage_options')) : [];
+const own = new Map((await Promise.all(tiles.map(async (tile) => ({ key: `${tile.plugin}:${tile.name}`, column: tile.column ?? 'main', label: t(tile.label), html: await Promise.resolve(tile.render({ user })).catch((error) => { console.error(`[tile] ${tile.plugin}`, error); return ''; }) })))).filter((tile) => tile.html).map((tile) => [tile.key, tile]));
+const layout = arranged(user.id, [...own.values()]);
+const names: Record<string, string> = { todo: t('Czeka na Ciebie'), planned: t('Zaplanowane'), recent: t('Ostatnio edytowane'), stats: t('Liczby'), steps: t('Dokończ konfigurację'), draft: t('Szybki szkic'), health: t('Stan witryny'), speed: t('Szybkość') };
+const fresh = admin && can(user, 'manage_themes') && await isFresh();
+const samples = admin ? (await untouched()).length : 0;
 ---
-<Layout title={t('Cześć, {name}', { name: user.name })} notice={notice}>
-  {stats.length > 0 && <div class="stats">{stats.map((item) => <a href={item.url}><b>{item.value}</b>{item.label}<Fragment set:html={icon(item.icon, 22)} /></a>)}</div>}
+<Layout title={t('Cześć, {name}', { name: user.name })} notice={notice} intro={formatDate(new Date().toISOString(), { weekday: 'long', day: 'numeric', month: 'long' })}>
+  <Fragment slot="actions">{writes && <a class="button" href="/admin/content/post/new"><Fragment set:html={icon('post', 16)} />{t('Napisz wpis')}</a>}{can(user, 'upload') && <a class="button" href="/admin/media"><Fragment set:html={icon('upload', 16)} />{t('Dodaj pliki')}</a>}{writes && <button type="button" data-arrange aria-pressed="false"><Fragment set:html={icon('sliders', 16)} />{t('Ułóż kokpit')}</button>}</Fragment>
+  {fresh && <section class="panel panel-head welcome"><div><h2>{t('Zacznij od kreatora')}</h2><p class="muted">{t('Kilka pytań, a dostaniesz strony, menu i wygląd do poprawienia.')}</p></div><div class="inline"><a class="button primary" href="/admin/start">{t('Ułóż witrynę')}</a><a class="button" href="/admin?tour=1">{t('Najpierw samouczek')}</a></div></section>}
   {!writes && <p>{t('Możesz komentować wpisy i edytować')} <a href={`/admin/users/${user.id}`}>{t('swój profil')}</a>.</p>}
   {writes && (
-    <div class="main-side">
-      <div class="stack">
-        {mineToDo.length > 0 && <section class="panel"><h2>{t('Czeka na Ciebie')}</h2><ul class="plain-list">{mineToDo.map((item) => <li><a href={item.url}>{item.label}</a>{item.state ? <span class={`status ${item.state}`}>{item.detail}</span> : <small>{item.detail}</small>}</li>)}</ul></section>}
-        <section>
-          {recent.length ? (
-            <div class="table-wrap"><table class="list"><thead><tr><th>{t('Ostatnio edytowane')}</th><th>{t('Rodzaj')}</th><th>{t('Status')}</th><th>{t('Zmiana')}</th></tr></thead><tbody>
-              {recent.map((post) => <tr><td><a href={`/admin/content/${post.type}/${post.id}`}>{post.title || t('(bez tytułu)')}</a></td><td>{contentType(post.type)?.singular}</td><td><span class={`status ${post.status}`}>{STATUS[post.status]}</span></td><td class="num">{formatDate(post.updated_at, { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>)}
-            </tbody></table></div>
-          ) : <div class="panel empty">{t('Tu pojawią się treści, nad którymi pracujesz.')}<br /><a class="button" href="/admin/content/post/new">{t('Napisz pierwszy wpis')}</a></div>}
-        </section>
-        {pending.length > 0 && <section class="panel"><div class="panel-head"><h2>{t('Komentarze do sprawdzenia')}</h2><a href="/admin/comments?status=pending">{t('Wszystkie')}</a></div><ul class="plain-list">{pending.map((comment) => <li><span><strong>{comment.author}</strong> <span class="muted">{comment.content.slice(0, 140)}</span></span></li>)}</ul></section>}
-        {planned.length > 0 && <section class="panel"><h2>{t('Zaplanowane')}</h2><ul class="plain-list">{planned.map((post) => <li><a href={`/admin/content/${post.type}/${post.id}`}>{post.title}</a><small>{formatDate(post.published_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></li>)}</ul></section>}
-      </div>
-      <div class="stack">
-        {left > 0 && <section class="panel"><div class="panel-head"><h2>{t('Dokończ konfigurację')}</h2><small>{t('{done} z {all}', { done: steps.length - left, all: steps.length })}</small></div><ul class="plain-list todo">{steps.map((step) => <li><a href={step.url} class:list={{ done: step.done }}><i set:html={step.done ? icon('check', 13) : ''} />{step.label}</a></li>)}</ul></section>}
-        <section class="panel">
+    <div class="main-side" data-tiles>
+      {([['main', layout.main], ['side', layout.side]] as const).map(([column, keys]) => <div class="stack" data-column={column}>{keys.map((key) => <div class="tile" data-tile={key} data-name={names[key] ?? own.get(key)?.label}>
+        {key === 'todo' && (<section class="panel">
+          <h2>{t('Czeka na Ciebie')}</h2>
+          {nothing ? <p class="calm"><Fragment set:html={icon('check', 18)} />{t('Na razie nic.')}</p> : <ul class="link-list">
+            {mineToDo.map((item) => <li><a href={item.url}><Fragment set:html={icon(item.state ? 'post' : 'note', 17)} /><span><b>{item.label}</b>{!item.state && <small>{item.detail}</small>}</span>{item.state && <span class={`status ${item.state}`}>{item.detail}</span>}</a></li>)}
+            {pending.map((comment) => <li><a href="/admin/comments?status=pending"><Fragment set:html={icon('comments', 17)} /><span><b>{comment.author}: {comment.content.slice(0, 140)}</b><small>{comment.post?.title}</small></span><span class="status pending">{t('Do sprawdzenia')}</span></a></li>)}
+          </ul>}
+        </section>)}
+        {key === 'planned' && (<>{planned.length > 0 && <section class="panel"><h2>{t('Zaplanowane')}</h2><ul class="link-list">{planned.map(({ post, date, detail, error }) => <li><a href={`/admin/content/${post.type}/${post.id}`}><span class="when" aria-hidden="true"><b>{formatDate(date, { day: 'numeric' })}</b>{formatDate(date, { month: 'short' })}</span><span><b>{post.title || t('(bez tytułu)')}</b><small>{detail}, {exact(date)}</small></span>{error && <span class="status bad">{t('Nie weszły')}</span>}</a></li>)}</ul></section>}</>)}
+        {key === 'recent' && (<>{recent.length ? <section class="panel"><h2>{t('Ostatnio edytowane')}</h2><ul class="link-list">{recent.map((post) => <li><a href={`/admin/content/${post.type}/${post.id}`}><Fragment set:html={icon(kind(post.type), 17)} /><span><b>{post.title || t('(bez tytułu)')}</b><small>{contentType(post.type)?.singular}, <time title={exact(post.updated_at)}>{ago(post.updated_at)}</time></small></span><span class={`status ${post.status}`}>{STATUS[post.status]}</span></a></li>)}</ul></section>
+          : <Empty icon="post" text={t('Tu pojawią się treści, nad którymi pracujesz.')}><a class="button" href="/admin/content/post/new">{t('Napisz pierwszy wpis')}</a></Empty>}</>)}
+        {key === 'stats' && (<>{stats.length > 0 && <div class="stats">{stats.map((item) => <a href={item.url}><Fragment set:html={icon(item.icon, 20)} /><b>{item.value}</b><span>{item.label}</span></a>)}</div>}</>)}
+        {key === 'steps' && (<>{left > 0 && <section class="panel"><div class="panel-head"><h2>{t('Dokończ konfigurację')}</h2><small>{t('{done} z {all}', { done: steps.length - left, all: steps.length })}</small></div><div class="progress" aria-hidden="true"><i style={`width:${((steps.length - left) / steps.length) * 100}%`}></i></div><ul class="plain-list todo">{steps.map((step) => <li><a href={step.url} class:list={{ done: step.done }}><i set:html={step.done ? icon('check', 13) : ''} />{step.label}</a></li>)}</ul></section>}</>)}
+        {key === 'draft' && (<section class="panel">
           <h2>{t('Szybki szkic')}</h2>
           <form method="post" class="fields">
             <div><label class="label" for="q-title">{t('Tytuł')}</label><input id="q-title" name="title" required /></div>
             <div><label class="label" for="q-content">{t('Treść')}</label><textarea id="q-content" name="content" rows="3"></textarea></div>
             <div><button name="_action" value="draft">{t('Zapisz szkic')}</button></div>
           </form>
-        </section>
-        {speed.length > 0 && <section class="panel"><div class="panel-head"><h2>{t('Szybkość')}</h2><small>{t('ostatnie 28 dni')}</small></div>
+        </section>)}
+        {key === 'health' && (<>{admin && <section class="panel"><h2>{t('Stan witryny')}</h2><ul class="plain-list">{health.map((item) => <li><span>{item.label}</span>{item.url ? <a href={item.url} class:list={[item.state ? 'status' : 'quiet', item.state]}>{item.value}</a> : <span class="quiet">{item.value}</span>}</li>)}</ul></section>}</>)}
+        {key === 'speed' && (<>{speed.length > 0 && <section class="panel"><div class="panel-head"><h2>{t('Szybkość')}</h2><small>{t('ostatnie 28 dni')}</small></div>
           {home && <ul class="plain-list">{(Object.entries(home.values) as [Metric, number][]).map(([metric, value]) => <li><span>{METRICS[metric]}</span><span class={`status ${gradeOf(metric, value)}`}>{written(metric, value)}</span></li>)}</ul>}
-          {slow.length > 0 ? <><h3 style="margin:14px 0 6px">{t('Wolne strony')}</h3><ul class="plain-list">{slow.map((page) => <li><a href={page.path}>{page.path}</a><span class={`status ${page.grade}`}>{written('lcp', page.values.lcp ?? page.values.server ?? 0)}</span></li>)}</ul></> : <p class="muted" style="margin-top:12px">{t('Żadna strona nie jest wolna. Wartości dotyczą strony głównej, u trzech na cztery osoby.')}</p>}
-        </section>}
-        {admin && <section class="panel"><h2>{t('Witryna')}</h2><ul class="plain-list"><li><span>{t('Motyw')}</span><a href="/admin/themes">{activeTheme().name}</a></li><li><span>{t('Włączone wtyczki')}</span><a href="/admin/plugins">{plugins().filter((plugin) => isActive(plugin.slug)).length}</a></li><li><span>{t('Baza danych')}</span><span>{{ sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' }[dbConfig()?.driver ?? 'sqlite']}</span></li></ul></section>}
-      </div>
+          {slow.length > 0 ? <><h3>{t('Wolne strony')}</h3><ul class="plain-list">{slow.map((page) => <li><a href={page.path}>{page.path}</a><span class={`status ${page.grade}`}>{written('lcp', page.values.lcp ?? page.values.server ?? 0)}</span></li>)}</ul></> : <p class="muted">{t('Żadna strona nie jest wolna. Wartości dotyczą strony głównej, u trzech na cztery osoby.')}</p>}
+        </section>}</>)}
+        {own.has(key) && <section class="panel"><h2>{own.get(key)!.label}</h2><Fragment set:html={own.get(key)!.html} /></section>}
+      </div>)}</div>)}
     </div>
   )}
+  {writes && <form method="post" class="panel arrange" data-arrange-form hidden><p>{t('Przenieś części przyciskami albo przeciągnij je. Schowane możesz przywrócić poniżej.')}</p><p class="inline" data-put-away>{layout.hidden.map((key) => <button type="button" class="chip" data-bring={key}>{names[key] ?? own.get(key)?.label ?? key}</button>)}</p><input type="hidden" name="layout" /><div class="form-foot"><button class="primary" name="_action" value="arrange">{t('Zapisz układ')}</button><button name="_action" value="arrange-back">{t('Wróć do początkowego')}</button></div></form>}
+  {samples > 0 && <form method="post" class="panel panel-head"><p class="muted">{t('Na witrynie są przykładowe treści, których nikt nie zmieniał: {count}.', { count: samples })}</p><button name="_action" value="clear">{t('Usuń przykładowe treści')}</button></form>}
 </Layout>
+<script>import '@/admin/arrange';</script>

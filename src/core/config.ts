@@ -1,3 +1,4 @@
+import { orderFacts } from './facts.ts';
 import { CONFIG_FILES, ordered, type Change, type ConfigFiles } from './config-files.ts';
 import { all, count, insert, run, transaction, update } from './db.ts';
 import { fieldGroups, type FieldGroup } from './fields.ts';
@@ -17,16 +18,16 @@ import { widgetType } from './widgets.ts';
 /** These have files of their own. */
 const ELSEWHERE = ['seo', 'roles', 'theme', 'active_plugins', 'menu_locations', 'widgets', 'content_types', 'taxonomies'];
 /** These describe one installation, not the site, so a test copy cannot pass them to the live one. The service for translation goes with its key, which must not travel to another address. */
-const LOCAL = ['site_url', 'admin_email', 'environment', 'discourage_search', 'maintenance', 'maintenance_text', 'ai_key', 'ai_provider', 'ai_url', 'ai_model'];
+const LOCAL = ['spelling_url', 'panel_addresses', 'safe_mode', 'update_skipped', 'site_url', 'admin_email', 'environment', 'discourage_search', 'maintenance', 'maintenance_text', 'report_to', 'scripts_guard', 'ai_key', 'ai_provider', 'ai_url', 'ai_model', 'update_tests', 'update_declined'];
 export const PORTABLE_OPTIONS = Object.keys(DEFAULTS).filter((name) => !ELSEWHERE.includes(name) && !LOCAL.includes(name)).sort();
-const REFS: Record<string, 'post' | 'media'> = { front_page: 'post', posts_page: 'post', site_icon: 'media' };
+const REFS: Record<string, 'post' | 'media'> = { front_page: 'post', posts_page: 'post', site_icon: 'media', panel_logo: 'media' };
 
 const saved = (prefix: string): string[] => optionNames().filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length)).sort();
 const themeFields = (slug: string) => (findTheme(slug) ? optionFields(activeTheme(slug)) : []);
 const pluginFields = (slug: string) => { const plugin = findPlugin(slug); return plugin ? settingsFields(plugin) : []; };
 const byKey = async <T>(keys: string[], read: (key: string) => Promise<T>): Promise<Record<string, T>> => Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await read(key)] as const)));
 
-const packItem = async (item: MenuItem) => ({ ...item, ref: item.kind === 'url' ? null : await refOf(item.kind, item.ref) });
+const packItem = async (item: MenuItem) => ({ ...item, ref: item.kind === 'url' ? null : await refOf(item.kind, item.ref), ...(item.image ? { image: await refOf('media', item.image) } : {}) });
 const packWidget = async ({ type, settings }: WidgetInstance) => ({ type, settings: { ...(await pack(widgetType(type)?.fields ?? [], settings)), ...(type === 'menu' ? { menu: await refOf('menu', settings.menu) } : {}) } });
 
 /**
@@ -106,6 +107,8 @@ const SHAPES: Record<(typeof CONFIG_FILES)[number], (value: any) => boolean> = {
   settings: (value) => isMap(value) && Object.entries(value).every(([name, item]) => {
     if (!PORTABLE_OPTIONS.includes(name)) return false;
     if (REFS[name]) return item === null || isMap(item);
+    if (name === 'checklist') return listOf(item, (point) => isMap(point) && isText(point.text) && isText(point.type) && typeof point.required === 'boolean');
+    if (['approvals', 'guides'].includes(name)) return listOf(item, isMap);
     const sample = DEFAULTS[name as 'site_title'] as unknown;
     return Array.isArray(sample) ? listOf(item, isText) : isMap(sample) ? isMap(item) : typeof item === typeof sample;
   }) && (value.language === undefined || isLanguage(value.language)),
@@ -188,12 +191,13 @@ async function applyContent(content: any, trail: Trail): Promise<void> {
     present.delete(group.name);
   }
   for (const id of present.values()) await run('DELETE FROM {field_groups} WHERE id = ?', id);
+  await orderFacts();
 }
 async function applyMenus({ menus: list, places }: any, trail: Trail): Promise<void> {
   const present = new Map((await menus()).map((menu) => [menu.uuid, menu.id]));
   const ids: Record<string, number> = {};
   for (const menu of list) {
-    const items = await Promise.all(menu.items.map(async (item: any) => ({ ...item, ref: item.kind === 'post' || item.kind === 'term' ? await idOf(item.kind, item.ref, trail) : null })));
+    const items = await Promise.all(menu.items.map(async (item: any) => ({ ...item, ref: item.kind === 'post' || item.kind === 'term' ? await idOf(item.kind, item.ref, trail) : null, ...(item.image ? { image: await idOf('media', item.image, trail) } : {}) })));
     const id = present.get(menu.uuid) ?? (await insert('menus', { uuid: menu.uuid, name: menu.name, items: [] }));
     ids[menu.uuid] = await saveMenu(menu.name, items, id);
     present.delete(menu.uuid);
@@ -203,7 +207,7 @@ async function applyMenus({ menus: list, places }: any, trail: Trail): Promise<v
 }
 /** A role that still has accounts stays, because without it they would lose the way into the panel. */
 async function applyRoles(roles: Record<string, any>, remarks: string[]): Promise<void> {
-  const next: Record<string, any> = Object.fromEntries(Object.entries(roles).map(([key, role]) => [key, { label: role.label.slice(0, 60), caps: role.caps }]));
+  const next: Record<string, any> = Object.fromEntries(Object.entries(roles).map(([key, role]) => [key, { label: role.label.slice(0, 60), caps: role.caps, ...(Array.isArray(role.hidden) ? { hidden: role.hidden.filter((url: unknown) => typeof url === 'string' && /^\/admin[\w/-]*$/.test(url)) } : {}) }]));
   for (const [key, role] of Object.entries(option('roles'))) {
     if (key in next || !(await count('SELECT COUNT(*) FROM {users} WHERE role = ?', key))) continue;
     next[key] = role;

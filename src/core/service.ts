@@ -1,15 +1,27 @@
+import { randomBytes } from 'node:crypto';
+import { AI_USED } from './ai-used.ts';
+import { levelOf, reaches } from './doc-access.ts';
+import { addNote } from './notes.ts';
+import { markWords } from './words-in.ts';
+import { authorsOf, linksOf } from './authors.ts';
+import { noteAssistant, type Step } from './undo.ts';
+import { demandChecklist } from './checklist.ts';
 import { allows, canCreate, canDelete, canEdit } from './access.ts';
 import { record } from './activity.ts';
+import { isShut, mayRead } from './closed.ts';
+import { withoutInner } from './fields.ts';
+import { postBoxes } from './plugins.ts';
 import { all } from './db.ts';
 import { authorPath, isLanguage, isMultilingual, mainLanguage, siteLanguages, t } from './i18n.ts';
 import { folderExists, listFolders } from './folders.ts';
 import { findMedia, listMedia, mediaUrl, storeFile, type Media } from './media.ts';
 import { option } from './options.ts';
-import { excerpt, findPost, meta, permalink, postTerms, queryPosts, savePost, STATUS, termLink, terms, translations, trashPost, type Post, type PostInput, type Status, type Term } from './posts.ts';
+import { excerpt, findPost, meta, permalink, postTerms, queryPosts, savePost, StaleVersion, STATUS, termLink, terms, translations, trashPost, workingText, type Post, type PostInput, type Status, type Term } from './posts.ts';
 import { contentHtml, siteUrl } from './render.ts';
 import { tokenUser } from './tokens.ts';
 import { contentTypes, taxonomies, type ContentType } from './types.ts';
 import { can, findUser, type User } from './users.ts';
+import { escapeHtml } from './util.ts';
 
 /**
  * Operations shared by the REST API, GraphQL and the server for AI assistants. Every rule about
@@ -45,9 +57,23 @@ export function explain(error: unknown): { status: number; message: string } {
 }
 export const note = (access: Access, text: string): Promise<void> => record(access.user!, `${access.via}: ${text}`, `/api/${access.via.toLowerCase()}`, access.address);
 
+/** Keeps what an assistant has done, with the way back. Other programs work without a person watching and have the ordinary log. */
+export const keepAct = async (access: Access, tool: string, label: string, steps: Step[]): Promise<void> => { if (access.via === 'MCP' && access.user) await noteAssistant(access.user, tool, label, steps); };
+/** The present values of what an update is about to change. */
+async function valuesBefore(post: Post, data: PostInput): Promise<PostInput> {
+  const { terms: taxonomies_, meta: fields, translates: _, ...rest } = data;
+  const old = fields ? await meta(post.id) : {};
+  return {
+    ...Object.fromEntries(Object.keys(rest).map((name) => [name, post[name as keyof Post]])),
+    ...(data.status === undefined ? {} : { published_at: post.published_at }),
+    ...(taxonomies_ ? { terms: Object.fromEntries(await Promise.all(Object.keys(taxonomies_).map(async (name) => [name, (await postTerms(post.id, name)).map((term) => term.id)]))) } : {}),
+    ...(fields ? { meta: Object.fromEntries(Object.keys(fields).map((name) => [name, old[name] ?? null])) } : {}),
+  };
+}
+
 export const mediaJson = (media: Media) => ({ id: media.id, url: siteUrl(mediaUrl(media)), title: media.title, alt: media.alt, type: media.mime, width: media.width, height: media.height, folder: media.folder_id });
 export const termJson = (term: Term) => ({ id: term.id, name: term.name, slug: term.slug, description: term.description, parent: term.parent_id, taxonomy: term.taxonomy, language: term.language || mainLanguage(), url: siteUrl(termLink(term)), ...(term.posts === undefined ? {} : { entries: term.posts }) });
-export const authorJson = (user: User) => ({ id: user.id, name: user.name, slug: user.slug, bio: user.bio, url: siteUrl(authorPath(user.slug)) });
+export const authorJson = (user: User) => ({ id: user.id, name: user.name, slug: user.slug, bio: user.bio, job: user.job, links: linksOf(user).map((link) => link.url), url: siteUrl(authorPath(user.slug)) });
 export const typeOf = (name: string): ContentType => {
   const type = contentTypes().find((item) => item.name === name);
   if (!type) throw new Refusal(404, NOT_FOUND);
@@ -63,21 +89,27 @@ export const about = () => ({
 export const entryParts = (access: Access, post: Post) => {
   // Protected entries are listed without their content and fields; accounts that may edit them see everything.
   const locked = !!post.password && !canEdit(access.user, post);
+  const mayAll = async (): Promise<boolean> => !locked && mayRead(post, access.user);
   return {
     url: async () => siteUrl(await permalink(post)),
     excerpt: async () => excerpt(post),
     author: async () => { const author = await findUser(post.author_id); return author ? { id: author.id, name: author.name } : null; },
+    authors: async () => (await authorsOf(post)).map((author) => ({ id: author.id, name: author.name })),
     image: async () => { const media = await findMedia(post.featured_id); return media ? mediaJson(media) : null; },
     terms: async () => Object.fromEntries(await Promise.all(typeOf(post.type).taxonomies.map(async (name) => [name, (await postTerms(post.id, name)).map(termJson)] as const))),
     translations: async (): Promise<Record<string, number>> => Object.fromEntries((isMultilingual() ? await translations(post) : []).filter((item) => item.id !== post.id && (item.status === 'publish' || canEdit(access.user, item))).map((item) => [item.language || mainLanguage(), item.id])),
-    content: async () => (locked ? null : contentHtml(post)),
-    source: async () => (canEdit(access.user, post) ? post.content : null),
-    fields: async () => (locked ? {} : Object.fromEntries(Object.entries(await meta(post.id)).filter(([name]) => !name.startsWith('_')))),
+    content: async () => (locked ? null : contentHtml(post, access.user)),
+    source: async () => (canEdit(access.user, post) ? workingText(post) : null),
+    fields: async () => {
+      if (!(await mayAll())) return {};
+      const values = Object.fromEntries(Object.entries(await meta(post.id)).filter(([name]) => !name.startsWith('_')));
+      return canEdit(access.user, post) ? values : withoutInner(postBoxes(post.type, post.template ?? '').flatMap((box) => box.fields), values);
+    },
   };
 };
 export const entryBase = (post: Post) => ({
-  id: post.id, type: post.type, status: post.status, title: post.title, slug: post.slug, language: post.language || mainLanguage(), protected: !!post.password,
-  published_at: post.published_at, updated_at: post.updated_at, parent: post.parent_id,
+  id: post.id, type: post.type, status: post.status, title: post.title, slug: post.slug, language: post.language || mainLanguage(), protected: isShut(post),
+  published_at: post.published_at, expires_at: post.expires_at, updated_at: post.updated_at, parent: post.parent_id, version: post.version,
 });
 export async function entryJson(access: Access, post: Post, full: boolean): Promise<Record<string, unknown>> {
   const { content, source, fields, ...rest } = entryParts(access, post);
@@ -107,7 +139,7 @@ export async function findEntry(access: Access, type: string, key: string | numb
   return post;
 }
 
-const TEXTS = ['title', 'slug', 'content', 'excerpt', 'password', 'template'] as const;
+const TEXTS = ['title', 'slug', 'content', 'excerpt', 'password', 'closed', 'template'] as const;
 /** Builds the input of an entry from outside data, within the permissions of the account. */
 function entryInput(body: Record<string, unknown>, type: ContentType, user: User, previous?: Post): PostInput {
   const data: PostInput = {};
@@ -129,6 +161,10 @@ function entryInput(body: Record<string, unknown>, type: ContentType, user: User
   if (given('published_at')) {
     if (typeof body.published_at !== 'string' || !Number.isFinite(Date.parse(body.published_at))) throw wrong('published_at');
     data.published_at = new Date(body.published_at).toISOString();
+  }
+  if (given('expires_at')) {
+    if (body.expires_at !== null && (typeof body.expires_at !== 'string' || !Number.isFinite(Date.parse(body.expires_at)))) throw wrong('expires_at');
+    data.expires_at = body.expires_at === null ? null : new Date(body.expires_at as string).toISOString();
   }
   if (given('author') && allows(user, 'others', type.name)) data.author_id = id('author');
   if (given('language') && !previous) {
@@ -165,7 +201,11 @@ export async function createEntry(access: Access, name: string, body: Record<str
     const source = await findPost(data.translates);
     if (!source || source.type !== name || !canEdit(user, source)) throw new Refusal(404, NOT_FOUND);
   }
+  // The list is for people to tick in the panel, so a program can prepare an entry but not skip it.
+  await demandChecklist(name, undefined, data.status);
+  if (access.via === 'MCP') data.meta = { [AI_USED]: 'made', ...data.meta };
   const post = await savePost({ author_id: user.id, ...data, type: name }, undefined, user.id);
+  await keepAct(access, 'create_entry', t('dodano „{title}”', { title: post.title }), [{ what: 'untrash', id: post.id }]);
   await note(access, t('dodano „{title}”', { title: post.title }));
   return post;
 }
@@ -173,15 +213,42 @@ export async function updateEntry(access: Access, name: string, id: string | num
   const user = writer(access);
   const post = await findEntry(access, name, id);
   if (!canEdit(user, post) || post.status === 'trash') throw new Refusal(403, FORBIDDEN);
-  const saved = await savePost(entryInput(body, typeOf(name), user, post), post.id, user.id);
+  if (body.version !== undefined && !Number.isInteger(body.version)) throw new Refusal(422, t('Pole „{name}” ma nieprawidłową wartość.', { name: 'version' }));
+  const data = entryInput(body, typeOf(name), user, post);
+  await demandChecklist(name, post, data.status);
+  const before = await valuesBefore(post, data);
+  const saved = await savePost(data, post.id, user.id, body.version as number | undefined).catch((error) => { throw error instanceof StaleVersion ? new Refusal(409, error.message) : error; });
+  await keepAct(access, 'update_entry', t('zmieniono „{title}”', { title: saved.title }), [{ what: 'post', id: post.id, version: saved.version, before }]);
   await note(access, t('zmieniono „{title}”', { title: saved.title }));
   return saved;
+}
+/**
+ * Puts a change into a text as a suggestion, which a person accepts or rejects in the editor.
+ * Visitors see nothing of it. The words have to stand in one place and in one piece.
+ */
+export async function suggestChange(access: Access, name: string, id: string | number, { find, replace = '', why = '' }: { find?: unknown; replace?: unknown; why?: unknown }): Promise<{ suggestion: string; entry: number }> {
+  const user = writer(access);
+  typeOf(name);
+  const post = await findPost(Number(id) || null);
+  if (!post || post.type !== name) throw new Refusal(404, NOT_FOUND);
+  if (post.status === 'trash' || !reaches(await levelOf(user, post), 'suggest')) throw new Refusal(403, FORBIDDEN);
+  const [was, now_] = [String(find ?? ''), String(replace ?? '')];
+  if (!was.trim()) throw new Refusal(422, t('Podaj fragment, który trzeba zmienić.'));
+  const mark = randomBytes(5).toString('hex').slice(0, 8);
+  const label = `data-by="${escapeHtml(t('Asystent AI ({name})', { name: user.name }))}" data-at="${new Date().toISOString()}"`;
+  const html = markWords(workingText(post), was, (words) => `<del data-suggest="removed:${mark}" ${label}>${words}</del>${now_ ? `<ins data-suggest="added:${mark}" ${label}>${escapeHtml(now_)}</ins>` : ''}`);
+  if (html === null) throw new Refusal(422, t('Ten fragment musi wystąpić w treści dokładnie raz, w jednym akapicie i bez innych sugestii.'));
+  const saved = await savePost({ content: html }, post.id, user.id, post.version).catch((error) => { throw error instanceof StaleVersion ? new Refusal(409, error.message) : error; });
+  if (String(why ?? '').trim()) await addNote(saved, user, String(why), null, { suggestion: mark, quote: now_ || was });
+  await note(access, t('zaproponowano zmianę w „{title}”', { title: saved.title }));
+  return { suggestion: mark, entry: saved.id };
 }
 export async function deleteEntry(access: Access, name: string, id: string | number): Promise<void> {
   const user = writer(access);
   const post = await findEntry(access, name, id);
   if (!canDelete(user, post)) throw new Refusal(403, 'Nie masz prawa usuwać tych treści.');
   await trashPost(post.id);
+  await keepAct(access, 'trash_entry', t('usunięto „{title}”', { title: post.title }), [{ what: 'trash', id: post.id }]);
   await note(access, t('usunięto „{title}”', { title: post.title }));
 }
 

@@ -7,13 +7,13 @@ const { query, context, options } = Astro.props;
 const { posts } = query.result;
 const first = query.page === 1;
 const works = first ? posts.slice(0, options.featured_count) : [];
-const older = first && options.by_category && query.result.pages > 1 ? (await queryPosts({ exclude: posts.map((post) => post.id), perPage: 6 })).posts : [];
+const older = first && options.by_category && query.result.pages > 1 ? (await queryPosts({ total: false, exclude: posts.map((post) => post.id), perPage: 6 })).posts : [];
 const rows = await Promise.all([...posts.slice(works.length), ...older].map(async (post) => ({ post, title: await titleHtml(post), url: await permalink(post), term: (await postTerms(post.id, 'category'))[0]?.name })));
 const intro = options.intro_text || own(option('tagline'));
 ---
 <Base context={context} options={{ ...options, intro_title: 'own' }}>
   {first ? (
-    <section class="wrap hero">
+    <section class="wrap hero" data-look="intro_title">
       <h1>{options.intro_title || own(option('site_title'))}</h1>
       <div>{intro && <p>{intro}</p>}{options.cta?.url && <a class="button" href={options.cta.url} target={options.cta.target || undefined}>{options.cta.label || t('Kontakt')}</a>}</div>
     </section>

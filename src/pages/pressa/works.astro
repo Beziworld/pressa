@@ -1,0 +1,23 @@
+---
+import '@/blocks.css';
+import Head from '@/components/Head.astro';
+import { errorResponse } from '@/core/error-page';
+import { directionOf, language, t } from '@/core/i18n';
+import { option } from '@/core/options';
+import { placeHtml, pieces } from '@/core/parts';
+import type { SiteQuery } from '@/core/query';
+import { styleSheets, themeOptions } from '@/core/themes';
+const options = themeOptions();
+const query: SiteQuery = { kind: '404', title: t('Trwają prace'), path: '/', root: false, page: 1, result: { posts: [], total: 0, pages: 0, page: 1 } };
+const context = { url: Astro.url, query };
+const html = option('maintenance') ? await placeHtml('works', context, options) : '';
+if (!html) return errorResponse(404, { request: Astro.request });
+Astro.response.status = 503;
+Astro.response.headers.set('Retry-After', '600');
+Astro.response.headers.set('Cache-Control', 'no-store');
+---
+<!doctype html>
+<html lang={language()} dir={directionOf(language())} data-scheme={options.scheme} data-font={options.body_font}>
+  <head><Head context={context} />{styleSheets().map((href) => <link rel="stylesheet" href={href} />)}</head>
+  <body><main class="page-body is-page"><div class="entry-content"><Fragment set:html={pieces(html).map((item) => item.html).join('')} /></div></main></body>
+</html>

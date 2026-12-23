@@ -1,0 +1,48 @@
+---
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import { jobList } from '@/admin/jobs';
+import { denied, handle } from '@/admin/page';
+import { describeAccess } from '@/admin/access-names';
+import { accessReport, scanAccess } from '@/core/access-report';
+import { t } from '@/core/i18n';
+import { formatDate } from '@/core/posts';
+import { addJob, isBusy, listJobs } from '@/core/queue';
+import { draftStatement, type StatementKind } from '@/core/statement';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!can(user, 'manage_seo')) return denied();
+const worst = (): string[] => Object.entries(accessReport()?.counts ?? {}).filter(([id]) => id in PROBLEMS).map(([id]) => PROBLEMS[id]);
+/** The same obstacles in the words of a public statement. */
+const PROBLEMS: Record<string, string> = {
+  'a11y-alt-none': t('Część obrazów nie ma opisów alternatywnych.'), 'a11y-alt-file': t('Część opisów obrazów nie mówi, co na nich widać.'), 'a11y-film-captions': t('Część filmów nie ma napisów dla osób niesłyszących.'), 'a11y-transcript': t('Część nagrań nie ma transkrypcji.'),
+  'a11y-heading-skip': t('Na niektórych stronach nagłówki pomijają poziomy.'), 'a11y-heading-fake': t('Na niektórych stronach pogrubiony tekst zastępuje nagłówki.'), 'a11y-link-empty': t('Niektóre odnośniki nie mają tekstu.'), 'a11y-link-vague': t('Niektóre odnośniki nie mówią, dokąd prowadzą.'), 'a11y-table-head': t('Niektóre tabele nie mają nagłówków.'),
+};
+const { response, notice } = await handle(Astro, {
+  scan: async () => {
+    const state: Record<string, any> = {};
+    // A small site is ready at once; a large one goes to the background.
+    if (await scanAccess(state, Date.now() + 4000, async () => undefined)) return { text: t('Sprawdzone strony: {count}.', { count: state.pages }) };
+    if (!(await isBusy('access'))) await addJob('access', 'Sprawdzanie dostępności treści', {}, { user: user.id });
+    return { text: t('Praca trwa w tle. Możesz zamknąć ten ekran.') };
+  },
+  statement: async (input) => { const page = await draftStatement(input.kind === 'public' ? 'public' : 'company' satisfies StatementKind, worst(), user.id); return { to: `/admin/content/page/${page.id}`, text: t('Szkic jest gotowy. Uzupełnij miejsca w nawiasach i sprawdź, czy wszystko się zgadza.') }; },
+});
+if (response) return response;
+const report = accessReport();
+const only = Astro.url.searchParams.get('only') ?? '';
+const rows = report?.rows.filter((row) => !only || row.checks.some((check) => check.id === only)).slice(0, 100) ?? [];
+const jobs = (await listJobs('site', 20)).filter((job) => job.kind === 'access').slice(0, 1);
+---
+<Layout title={t('Dostępność cyfrowa')} notice={notice} intro={t('Czy z tekstów skorzysta osoba, która nie widzi, nie słyszy albo używa samej klawiatury.')}>
+  <section class="panel"><h2>{t('Sprawdź treści')}</h2><p class="muted">{t('Szukamy tego, co da się wykryć w tekście: brakujących opisów i napisów, źle ułożonych nagłówków i niejasnych odnośników. Automat nie zastąpi próby z klawiaturą i czytnikiem ekranu.')} {report && t('Sprawdzono: {date}.', { date: formatDate(report.at, { dateStyle: 'medium', timeStyle: 'short' }) })}</p><form method="post"><button class="primary" name="_action" value="scan" data-busy>{report ? t('Sprawdź ponownie') : t('Sprawdź witrynę')}</button></form></section>
+  {jobs.some((job) => job.status !== 'done') && <Fragment set:html={jobList(jobs)} />}
+  {report && (report.found ? <>
+    <div class="section-title"><h2>{t('Treści do poprawy: {count} z {all}', { count: report.found, all: report.pages })}</h2></div>
+    <nav class="tabs" aria-label={t('Pokaż')}><a href="?" aria-current={only ? undefined : 'page'}>{t('Wszystkie')}</a>{Object.entries(report.counts).sort((a, b) => b[1] - a[1]).map(([id, total]) => <a href={`?only=${id}`} aria-current={only === id ? 'page' : undefined}>{describeAccess({ id, grade: 'ok' }, true)} <small>{total}</small></a>)}</nav>
+    <div class="table-wrap"><table class="list"><thead><tr><th>{t('Treść')}</th><th>{t('Co poprawić')}</th></tr></thead><tbody>{rows.map((row) => <tr><td><a href={`/admin/content/${row.type}/${row.id}`}>{row.title || t('(bez tytułu)')}</a></td><td><ul class="plain-list">{row.checks.filter((check) => !only || check.id === only).map((check) => <li><span class:list={['status', check.grade === 'bad' ? 'bad' : 'pending']}>{describeAccess(check)}</span></li>)}</ul></td></tr>)}</tbody></table></div>
+  </> : <Empty icon="check" text={t('Nie znaleźliśmy przeszkód w {count} treściach.', { count: report.pages })} />)}
+  <section class="panel"><h2>{t('Oświadczenie o dostępności')}</h2><p class="muted">{t('Przygotujemy szkic strony z tym, co wykryliśmy. Urzędy, szkoły i inne podmioty publiczne w Polsce muszą mieć deklarację w ustalonym układzie. Firmy, które sprzedają konsumentom, informują, jak ich usługa spełnia wymagania dostępności.')}</p>
+    <form method="post" class="inline"><select name="kind" aria-label={t('Kto prowadzi witrynę')}><option value="company">{t('Firma albo organizacja')}</option><option value="public">{t('Podmiot publiczny w Polsce')}</option></select><button name="_action" value="statement">{t('Przygotuj szkic')}</button></form></section>
+</Layout>

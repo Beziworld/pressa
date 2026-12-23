@@ -1,0 +1,96 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { jobList } from '@/admin/jobs';
+import { denied, handle } from '@/admin/page';
+import { allows } from '@/core/access';
+import { guessMap, targetsOf, type Plan } from '@/core/bring-rows';
+import { keepSheet, openSheet, reportOf, startImport, tryRows, undoImport, type Check, type Sheet } from '@/core/csv-import';
+import { t } from '@/core/i18n';
+import { STATUS, type Status } from '@/core/posts';
+import { isBusy, listJobs } from '@/core/queue';
+import { contentType } from '@/core/types';
+
+const user = Astro.locals.user!;
+const type = contentType(Astro.params.type!);
+if (!type) return Astro.redirect('/admin');
+// An import can change everything of this type at once.
+if (!allows(user, 'others', type.name) || !allows(user, 'publish', type.name)) return denied();
+const targets = await targetsOf(type.name);
+const here = `/admin/content/${type.name}/import`;
+let check = null as Check | null;
+let tried = null as Record<string, any> | null;
+const planOf = (input: Record<string, any>, sheet: Sheet): Plan => {
+  const map = Object.fromEntries(targets.flatMap((target) => { const from = String(input.map?.[target.key] ?? ''); return sheet.columns.includes(from) ? [[target.key, from]] : []; }));
+  const key = String(input.key ?? '');
+  if (key && !map[key]) throw new Error('Kolumna, po której rozpoznajemy treści, musi mieć przypisane miejsce.');
+  if (!map.title && input.mode !== 'old') throw new Error('Wskaż kolumnę z tytułem.');
+  const status = (String(input.status ?? 'draft') in STATUS ? input.status : 'draft') as Status;
+  return { type: type.name, map, key, mode: ['new', 'old'].includes(input.mode) ? input.mode : 'both', status: ['publish', 'draft', 'pending', 'private'].includes(status) ? status : 'draft', userId: user.id };
+};
+const { response, notice, values } = await handle(Astro, {
+  file: async (_, form) => {
+    const file = form.get('file');
+    if (!(file instanceof File) || !file.size) throw new Error('Wybierz plik CSV.');
+    if (file.size > 60 * 1048576) throw new Error('Plik jest za duży, najwyżej 60 MB.');
+    return { to: `${here}?file=${keepSheet(Buffer.from(await file.arrayBuffer()))}` };
+  },
+  try: async (input) => { const sheet = openSheet(String(input.file)); check = await tryRows(sheet, planOf(input, sheet)); tried = input; return { text: '' }; },
+  start: async (input) => { const sheet = openSheet(String(input.file)); if (await isBusy('csv-import')) throw new Error('Inny import jeszcze trwa. Poczekaj, aż się skończy.'); await startImport(String(input.file), planOf(input, sheet), t('Import: {label}, {count}', { label: type.label, count: sheet.rows.length })); return { to: here, text: t('Import ruszył. Możesz zamknąć tę stronę.') }; },
+  undo: async (input) => { const id = Number(input.job); if (!(await reportOf(id))) throw new Error('Nie ma takiego importu.'); await undoImport(id, user.id); return { to: here, text: t('Dodane treści trafiają do kosza.') }; },
+});
+const token = String((tried ?? (notice ? values : null))?.file ?? Astro.url.searchParams.get('file') ?? '');
+if (response && !check) return response;
+let sheet = null as Sheet | null;
+if (token) try { sheet = openSheet(token); } catch { return Astro.redirect(here); }
+const sent = tried ?? (notice && !notice.ok ? values ?? null : null);
+const map: Record<string, string> = sent?.map ?? (sheet ? guessMap(sheet.columns, targets) : {});
+const key = sent ? String(sent.key ?? '') : ['id', 'slug', ...targets.filter((target) => target.field?.unique).map((target) => target.key)].find((name) => map[name]) ?? '';
+const keys = targets.filter((target) => ['id', 'slug', 'title'].includes(target.key) || (target.field && ['text', 'number', 'email', 'url'].includes(target.field.type)));
+const jobs = sheet ? [] : (await listJobs('site', 60)).filter((job) => job.kind === 'csv-import' || job.kind === 'csv-undo').slice(0, 6);
+const done = (await Promise.all(jobs.filter((job) => job.kind === 'csv-import').map(async (job) => ({ job, info: await reportOf(job.id) })))).filter(({ info }) => info?.plan.type === type.name);
+const WHAT = { new: [t('nowa'), 'ok'], change: [t('zmiana'), 'pending'], skip: [t('pominięta'), ''], wrong: [t('błąd'), 'bad'] } as const;
+---
+<Layout title={t('Import: {label}', { label: type.label })} notice={check ? null : notice} back={{ label: type.label, url: `/admin/content/${type.name}` }} intro={t('Wczytaj arkusz CSV, wskaż, co jest czym, i sprawdź wynik, zanim cokolwiek się zmieni.')}>
+  {!sheet ? <>
+    <form method="post" enctype="multipart/form-data" class="panel fields">
+      <h2>{t('Plik')}</h2>
+      <p class="muted">{t('Pierwszy wiersz to nazwy kolumn. W Excelu i Arkuszach Google wybierz zapis jako CSV. Kodowanie i znak rozdzielający rozpoznamy sami.')}</p>
+      <input type="file" name="file" accept=".csv,text/csv,text/plain" required aria-label={t('Plik CSV')} />
+      <div class="form-foot"><button class="primary" name="_action" value="file">{t('Wczytaj')}</button><a class="button" href={`/admin/content/${type.name}/export.csv`}>{t('Pobierz obecne treści jako wzór')}</a></div>
+    </form>
+    {jobs.length > 0 && <section><div class="section-title"><h2>{t('Ostatnie importy')}</h2></div><Fragment set:html={jobList(jobs)} />
+      {done.filter(({ job, info }) => job.status !== 'running' && (info!.report.made > 0 || info!.report.wrongs > 0)).map(({ job, info }) => <div class="panel"><h3>{job.label}</h3>
+        {info!.report.wrongs > 0 && <details><summary>{t('Wiersze z błędem: {count}', { count: info!.report.wrongs })}</summary><ul class="plain-list">{info!.report.wrong.map((item) => <li><span>{t('Wiersz {line}', { line: item.line })}: {item.note}</span></li>)}</ul></details>}
+        {info!.report.made > 0 && <form method="post"><input type="hidden" name="job" value={job.id} /><button name="_action" value="undo" data-confirm-text={t('Przenieść do kosza treści dodane tym importem?')}>{t('Cofnij: dodane do kosza')}</button></form>}
+      </div>)}
+    </section>}
+  </> : (
+    <form method="post" class="stack" action={here}>
+      <input type="hidden" name="file" value={token} />
+      <section class="panel fields">
+        <h2>{t('Co jest czym')}</h2>
+        <p class="muted">{t('Wierszy: {count}. Obok widzisz wartość z pierwszego wiersza.', { count: sheet.rows.length })}</p>
+        <div class="table-wrap"><table class="list"><thead><tr><th>{t('Miejsce w Pressie')}</th><th>{t('Kolumna w pliku')}</th><th>{t('Przykład')}</th></tr></thead><tbody>
+          {targets.map((target) => <tr><td><label for={`map-${target.key}`}>{target.label}</label></td><td><select id={`map-${target.key}`} name={`map[${target.key}]`} data-example><option value="">{t('(pomiń)')}</option>{sheet!.columns.map((column) => <option value={column} selected={map[target.key] === column}>{column}</option>)}</select></td><td class="example">{map[target.key] ? String(sheet!.rows[0]?.[map[target.key]] ?? '').slice(0, 120) : ''}</td></tr>)}
+        </tbody></table></div>
+      </section>
+      <section class="panel fields">
+        <h2>{t('Jak wczytać')}</h2>
+        <div><label class="label" for="key">{t('Rozpoznawaj istniejące po')}</label><select id="key" name="key"><option value="">{t('Nie rozpoznawaj, każdy wiersz to nowa treść')}</option>{keys.map((target) => <option value={target.key} selected={key === target.key}>{target.label}</option>)}</select><small>{t('Dzięki temu drugi import tego samego pliku zmienia treści, zamiast je powielać.')}</small></div>
+        <div><label class="label" for="mode">{t('Co robić')}</label><select id="mode" name="mode">{[['both', t('Dodawaj nowe i zmieniaj istniejące')], ['new', t('Tylko dodawaj nowe')], ['old', t('Tylko zmieniaj istniejące')]].map(([value, label]) => <option value={value} selected={sent?.mode === value}>{label}</option>)}</select></div>
+        <div><label class="label" for="status">{t('Status nowych treści')}</label><select id="status" name="status">{(['draft', 'publish', 'pending', 'private'] as const).map((status) => <option value={status} selected={sent?.status === status}>{STATUS[status]}</option>)}</select></div>
+      </section>
+      {check && <section class="panel" id="check"><h2>{t('Wynik próby')}</h2>
+        <p class={`notice ${check.wrong ? 'warning' : 'ok'}`}>{check.wrong ? t('Z błędem: {wrong} z {seen} sprawdzonych. Pozostałe wejdą, a te pominiemy.', { wrong: check.wrong, seen: check.seen }) : t('Sprawdziliśmy {seen} wierszy i wszystkie są w porządku.', { seen: check.seen })}</p>
+        <div class="table-wrap"><table class="list"><thead><tr><th>{t('Wiersz')}</th><th>{t('Tytuł')}</th><th>{t('Co się stanie')}</th></tr></thead><tbody>{[...check.rows.filter((row) => row.what === 'wrong'), ...check.rows.filter((row) => row.what !== 'wrong')].slice(0, 30).map((row) => <tr><td class="num">{row.line}</td><td>{row.title}</td><td><span class={`status ${WHAT[row.what][1]}`}>{WHAT[row.what][0]}</span>{row.note && <><br /><small>{row.note}</small></>}</td></tr>)}</tbody></table></div>
+      </section>}
+      <div class="form-foot"><button class:list={{ primary: !check }} name="_action" value="try">{check ? t('Sprawdź ponownie') : t('Sprawdź')}</button>{check && <button class="primary" name="_action" value="start">{t('Importuj {count} wierszy', { count: sheet.rows.length })}</button>}<a class="button" href={here}>{t('Inny plik')}</a></div>
+    </form>
+  )}
+  {sheet && <script type="application/json" id="first-row" set:html={JSON.stringify(sheet.rows[0] ?? {}).replace(/</g, '\\u003c')} />}
+</Layout>
+<script>
+  const row = JSON.parse(document.querySelector('#first-row')?.textContent ?? '{}') as Record<string, string>;
+  document.addEventListener('change', (event) => { const select = event.target as HTMLSelectElement; if (select.matches?.('[data-example]')) select.closest('tr')!.querySelector('.example')!.textContent = (row[select.value] ?? '').slice(0, 120); });
+  document.querySelector('#check')?.scrollIntoView({ block: 'start' });
+</script>

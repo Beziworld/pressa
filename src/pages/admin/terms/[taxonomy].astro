@@ -1,4 +1,7 @@
 ---
+import { all, get } from '@/core/db';
+import { offerUndo } from '@/core/undo';
+import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { isMultilingual, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
@@ -19,7 +22,7 @@ const { response, notice, values } = await handle(Astro, {
     await saveTerm({ taxonomy: kind.name, name: String(input.name ?? ''), slug: String(input.slug ?? ''), description: String(input.description ?? ''), parent_id: Number(input.parent_id) || null, ...(isMultilingual() ? { language: siteLanguages().includes(input.language) ? input.language : mainLanguage(), translates: Number(input.translates) || null } : {}), ...(can(Astro.locals.user, 'manage_seo') ? { seo: { title: String(input.seo_title ?? '').trim().slice(0, 300), description: String(input.seo_description ?? '').trim().slice(0, 500), noindex: input.seo_noindex === '1' } } : {}) }, editing?.id);
     return { to: here, text: t('Zapisano.') };
   },
-  delete: async (_, form) => { const term = await findTerm(Number(form.get('id'))); if (term?.taxonomy === kind.name) await deleteTerm(term.id); return { to: here, text: t('Usunięto.') }; },
+  delete: async (_, form) => { const term = await findTerm(Number(form.get('id'))); if (term?.taxonomy !== kind.name) return { to: here }; const row = await get('SELECT * FROM {terms} WHERE id = ?', term.id); const posts = (await all('SELECT post_id FROM {term_links} WHERE term_id = ?', term.id)).map((item) => item.post_id as number); await deleteTerm(term.id); return { to: here, text: t('Usunięto: {name}.', { name: term.name }), undo: await offerUndo(Astro.locals.user!.id, t('Usunięto: {name}.', { name: term.name }), [{ what: 'term', row: row!, posts }]) }; },
 });
 if (response) return response;
 const list = await terms(kind.name);
@@ -40,7 +43,7 @@ const partner = editing ? (await translations(editing)).find((term) => term.id !
           <div><label class="label" for="translates">{t('Tłumaczenie pozycji')}</label><select id="translates" name="translates" aria-describedby="translates-help"><option value="">{t('Brak')}</option>{list.filter((term) => term.language === mainLanguage() && term.id !== editing?.id).map((term) => <option value={term.id} selected={Number(values?.translates ?? partner?.id) === term.id}>{term.name}</option>)}</select><small id="translates-help">{t('Wybierz odpowiednik w głównym języku, gdy dodajesz inną wersję językową.')}</small></div>
         </>}
         <div><label class="label" for="description">{t('Opis')}</label><textarea id="description" name="description" rows="3">{shown?.description}</textarea></div>
-        {can(Astro.locals.user, 'manage_seo') && <details open={!!(seo.title || seo.description || seo.noindex)}><summary>SEO</summary><div class="fields" style="padding-top:12px"><div><label class="label" for="seo_title">{t('Tytuł w wynikach wyszukiwania')}</label><input id="seo_title" name="seo_title" value={values?.seo_title ?? seo.title} /></div><div><label class="label" for="seo_description">{t('Opis w wynikach wyszukiwania')}</label><textarea id="seo_description" name="seo_description" rows="2">{values?.seo_description ?? seo.description}</textarea></div><label class="toggle"><input type="checkbox" name="seo_noindex" value="1" checked={seo.noindex} />{t('Nie pokazuj w wyszukiwarkach')}</label></div></details>}
+        {can(Astro.locals.user, 'manage_seo') && <details class="fold" open={!!(seo.title || seo.description || seo.noindex)}><summary>SEO</summary><div class="fields"><div><label class="label" for="seo_title">{t('Tytuł w wynikach wyszukiwania')}</label><input id="seo_title" name="seo_title" value={values?.seo_title ?? seo.title} /></div><div><label class="label" for="seo_description">{t('Opis w wynikach wyszukiwania')}</label><textarea id="seo_description" name="seo_description" rows="2">{values?.seo_description ?? seo.description}</textarea></div><label class="toggle"><input type="checkbox" name="seo_noindex" value="1" checked={seo.noindex} />{t('Nie pokazuj w wyszukiwarkach')}</label></div></details>}
       </div>
       <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz')}</button>{editing && <a href={here}>{t('Anuluj')}</a>}</div>
     </form>
@@ -48,6 +51,6 @@ const partner = editing ? (await translations(editing)).find((term) => term.id !
       <div class="table-wrap"><table class="list"><thead><tr><th>{t('Nazwa')}</th><th>{t('Treści')}</th><th></th></tr></thead><tbody>
         {list.map((term) => <tr><td><a href={`?edit=${term.id}`}>{term.name}</a>{isMultilingual() && <small> {(term.language || mainLanguage()).toUpperCase()}</small>}<br /><small>{termLink(term)}</small></td><td class="num">{term.posts}</td><td><form method="post"><input type="hidden" name="id" value={term.id} /><button class="plain danger" name="_action" value="delete" data-confirm-text={t('Usunąć „{name}”? Treści zostaną.', { name: term.name })}>{t('Usuń')}</button></form></td></tr>)}
       </tbody></table></div>
-    ) : <div class="panel empty">{t('Nic tu jeszcze nie ma. Dodaj pierwszą pozycję w formularzu.')}</div>}
+    ) : <Empty icon="tag" text={t('Nic tu jeszcze nie ma. Dodaj pierwszą pozycję w formularzu.')} />}
   </div>
 </Layout>

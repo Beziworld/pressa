@@ -1,5 +1,7 @@
 import { isIP } from 'node:net';
+import { isListed } from '@/core/door';
 import { t } from '@/core/i18n';
+import { option } from '@/core/options';
 import type { Plugin } from '@/core/plugins';
 import { formatDate } from '@/core/posts';
 import { escapeHtml } from '@/core/util';
@@ -15,18 +17,21 @@ export function network(address: string): string {
 export default {
   slug: 'limit-login', name: 'Ochrona logowania', version: '1.0.0', author: 'Beziworld Custom Development',
   description: 'Wstrzymuje logowanie z adresu, z którego ktoś zgaduje hasła lub kody.',
+  provides: ['login'],
   needs: { schedule: true },
   settings: [{ title: 'Limity', fields: [
     { name: 'attempts', label: 'Nieudane próby', type: 'number', default: 5, min: 2, max: 50 }, { name: 'minutes', label: 'W ciągu tylu minut', type: 'number', default: 15, min: 1, max: 1440, help: 'Po tym czasie od ostatnich prób logowanie znów działa.' },
   ] }],
   register(api) {
     const since = (): string => new Date(Date.now() - api.settings().minutes * 6e4).toISOString();
+    // An owner who has come back with a link from the mail may try as long as needed.
+    const isFriend = (address: string): boolean => !!option('shield_trusted').trim() && isListed(address, option('shield_trusted'));
     api.addFilter('login.allowed', async (reason, _login, address) =>
-      reason ?? ((await api.records.count('failed', { ref: network(address), since: since() })) >= api.settings().attempts ? t('Za dużo nieudanych prób. Spróbuj ponownie za {minutes} min.', { minutes: api.settings().minutes }) : null));
+      isFriend(address) ? reason : reason ?? ((await api.records.count('failed', { ref: network(address), since: since() })) >= api.settings().attempts ? t('Za dużo nieudanych prób. Spróbuj ponownie za {minutes} min.', { minutes: api.settings().minutes }) : null));
     api.addAction('user.login_failed', (login, address) => api.records.add('failed', { login: login.slice(0, 60) }, network(address)));
     api.schedule('prune', 'Usuwanie starych prób logowania', () => api.records.prune('failed', new Date(Date.now() - 30 * 864e5).toISOString())).dailyAt('03:30');
     api.addScreen({
-      slug: 'log', label: 'Nieudane logowania', icon: 'shield',
+      slug: 'log', label: 'Nieudane logowania', icon: 'shield', group: 'people',
       actions: { clear: async () => { await api.records.prune('failed', new Date(Date.now() + 1000).toISOString()); return 'Blokady zdjęte, dziennik wyczyszczony.'; } },
       render: async () => {
         const rows = (await api.records.list<{ login: string }>('failed', { perPage: 200 })).map((row) => `<tr><td>${escapeHtml(row.data.login || t('rejestracja'))}</td><td><code>${escapeHtml(row.ref)}</code></td><td class="num">${formatDate(row.created_at, { dateStyle: 'medium', timeStyle: 'medium' })}</td></tr>`).join('');

@@ -1,13 +1,16 @@
 ---
-import { t } from '@/core/i18n';
+import { language, LANGUAGES, PANEL, t } from '@/core/i18n';
 import Fields from '@/admin/Fields.astro';
 import Gate from '@/admin/Gate.astro';
 import { handle } from '@/admin/page';
 import { dbConfig, defaultPort, driverName, type DbConfig } from '@/core/db';
 import type { Field } from '@/core/fields';
 import { install, setupDatabase } from '@/core/install';
+import { loadOptions } from '@/core/options';
+import { tellProgress } from '@/admin/patient';
+import { takeSite } from '@/core/relocate';
 import { siteUrl, visitedUrl } from '@/core/render';
-import { startSession } from '@/core/users';
+import { startSession, userCount } from '@/core/users';
 
 const mysql = { field: 'driver', is: ['mysql', 'postgres'] };
 const database: Field[] = [
@@ -20,6 +23,7 @@ const database: Field[] = [
   { name: 'prefix', label: t('Prefiks tabel'), type: 'text', default: 'pr_', when: mysql },
 ];
 const site: Field[] = [
+  { name: 'language', label: t('Język witryny i panelu'), type: 'select', required: true, default: language(), options: Object.fromEntries(PANEL.map((code) => [code, LANGUAGES[code]])), help: t('Kolejne języki dodasz w ustawieniach.') },
   { name: 'site_title', label: t('Nazwa witryny'), type: 'text', required: true },
   { name: 'login', label: t('Login administratora'), type: 'text', required: true, default: 'admin' },
   { name: 'email', label: 'E-mail', type: 'email', required: true, help: t('Na ten adres przyjdą powiadomienia i odzyskiwanie hasła.') },
@@ -40,8 +44,14 @@ const { response, notice, values } = await handle(Astro, {
     await setupDatabase(config);
     return { to: '/admin/install' };
   },
+  take: async (input) => {
+    await loadOptions();
+    if (await userCount()) throw new Error('Ta witryna jest już zainstalowana.');
+    const from = await takeSite(String(input.code ?? ''), visitedUrl(Astro.request), fetch, tellProgress);
+    return { to: '/admin/login', text: t('Strona przeniesiona z {address}. Zaloguj się tak jak tam.', { address: from }) };
+  },
   site: async (input) => {
-    const id = await install({ site_title: String(input.site_title ?? ''), login: String(input.login ?? ''), email: String(input.email ?? ''), password: String(input.account_password ?? ''), samples: input.samples === '1', hidden: input.hidden === '1', url: visitedUrl(Astro.request) });
+    const id = await install({ site_title: String(input.site_title ?? ''), login: String(input.login ?? ''), email: String(input.email ?? ''), password: String(input.account_password ?? ''), samples: input.samples === '1', hidden: input.hidden === '1', url: visitedUrl(Astro.request), language: PANEL.includes(String(input.language)) ? String(input.language) : language() });
     Astro.cookies.set('pressa_session', await startSession(id), { path: '/', httpOnly: true, sameSite: 'lax', secure: siteUrl().startsWith('https:'), maxAge: 14 * 86400 });
     return { to: '/admin', text: t('Witryna jest gotowa.') };
   },
@@ -55,4 +65,7 @@ const shown = values ? { ...values, samples: values.samples === '1', hidden: val
     <Fields fields={ready ? site : database} values={shown} />
     <div class="form-foot"><button class="primary" name="_action" value={ready ? 'site' : 'database'}>{ready ? t('Zainstaluj') : t('Połącz z bazą')}</button></div>
   </form>
+  {ready && <details class="fold" open={!!values?.code}><summary>{t('Przenoszę stronę z innego serwera')}</summary><form method="post"><p class="intro">{t('Na starej stronie otwórz System, Adres i serwer, utwórz kod i wklej go tutaj. Przy dużej stronie potrwa to kilka minut.')}</p>
+    <div class="field"><label class="label" for="code">{t('Kod ze starej strony')}</label><input id="code" name="code" value={values?.code} placeholder="https://example.com#…" autocomplete="off" required /></div>
+    <div class="form-foot"><button name="_action" value="take" data-busy>{t('Przenieś stronę')}</button></div></form></details>}
 </Gate>

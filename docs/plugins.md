@@ -1,5 +1,18 @@
 # Plugins
 
+There are two ways to add one:
+
+| | Installed in the panel | In the code of the site |
+| --- | --- | --- |
+| File | a signed `.pressa` package | a folder in `plugins/` |
+| Build of the site | not needed, also on ordinary hosting | needed |
+| Where it runs | in a closed process of its own, with only what the administrator has agreed to | inside of the application, so it can do everything |
+| For whom | plugins for other people | a site you look after |
+
+The first kind is described in [Your first plugin](first-plugin.md), with examples in [Examples](examples.md). The rest of this page is about the second kind. All names are in the [Reference](reference-plugins.md).
+
+## In the code of the site
+
 ```bash
 npm run pressa make:plugin hello
 ```
@@ -28,15 +41,19 @@ export default {
 | `doAction`, `applyFilters` | own hooks for other plugins, named `plugin:event` |
 | `addBlock`, `addShortcode`, `addWidget` | elements for content and widget areas |
 | `addType`, `addTaxonomy`, `addPostFields` | content types, taxonomies and extra fields |
-| `addScreen`, `addPostAction` | a panel screen, an operation on the content list |
-| `addRoute` | an address below `/pressa/<plugin>/` |
+| `addScreen`, `addPostAction` | a panel screen, an operation on the content list; `group` of a screen puts it in a part of the menu: `content`, `look`, `reach`, `people`, `extend` (default) or `system`, and `guarded` names actions that ask for the password again |
+| `addRoute` | an address below `/pressa/<plugin>/`; `sure` says whether the person gave the password in the last 15 minutes |
 | `addCapability` | a permission that can be given to roles |
 | `addTool` | a tool for AI assistants connected over MCP |
 | `schedule` | a periodic task |
 | `notice` | a short message in the panel |
 | `addStrings` | texts for the translation screen |
 
-Everything a plugin adds disappears when it is switched off.
+Everything a plugin adds disappears when it is switched off. Its settings, records and files stay until somebody presses **Remove data** on the Plugins screen. A plugin that saves other options lists their names in `options`, so that they go away too.
+
+## Scripts for visitors
+
+A file `client.ts` next to `plugin.ts` is a script for the site. A page downloads it only when it holds an element with `data-plugin="slug"`, so other pages stay light. Keep the page working without it.
 
 ## Needs
 
@@ -51,7 +68,7 @@ needs: { network: ['api.example.com', '*.cdn.example.com'], mail: true, files: t
 | `network` | `fetch` to the listed hosts; `['*']` when the owner enters the address in the settings |
 | `mail` | `sendMail` |
 | `files` | `api.dataDir()`, an own folder in the data directory |
-| `schedule` | `api.schedule()` |
+| `schedule` | `api.schedule()`, `api.handleJob()`, `api.addJob()` |
 | `accounts` | `api.users()` |
 
 Anything else throws an error that names the plugin, also when a core function such as `fetch` or `sendMail` is called from a listener, a block, a screen or a task. A plugin that asks for something undeclared while it starts does not start, and the screen says why. This is a declaration and a safety net, not a sandbox: a plugin is code that runs inside of the application, so install only those you trust.
@@ -62,7 +79,9 @@ An action reacts to an event. A filter receives a value and returns it, changed 
 
 **Actions:** `site.ready`, `post.saved`, `post.published`, `post.trashed`, `post.deleted`, `term.saved`, `term.deleted`, `comment.created`, `comment.status`, `comment.deleted`, `media.added`, `media.deleted`, `menu.saved`, `user.created`, `user.updated`, `user.deleted`, `user.login`, `user.login_failed`, `option.saved`, `plugin.activated`, `plugin.deactivated`, `theme.switched`, `update.installed`, `personal.erase`.
 
-**Filters:** `post.data`, `query.args`, `permalink`, `menu.items`, `block.html`, `upload`, `content`, `title`, `excerpt`, `head`, `body.start`, `footer`, `document.title`, `request`, `template`, `robots`, `cache.page`, `sitemap`, `mail`, `mail.transport`, `login.allowed`, `comment.status`, `personal.export`, `admin.menu`, `admin.head`, `admin.footer`.
+**Filters:** `post.data`, `query.args`, `permalink`, `menu.items`, `block.html`, `upload`, `content`, `entry.card`, `title`, `excerpt`, `head`, `body.start`, `footer`, `document.title`, `request`, `template`, `robots`, `cache.page`, `sitemap`, `mail`, `mail.look`, `mail.transport`, `login.allowed`, `comment.status`, `personal.export`, `admin.menu`, `admin.head`, `admin.footer`.
+
+In `admin.menu`, look for a group by its `name` (`content`, `look`, `reach`, `people`, `extend`, `system`), which does not change with the language; labels may. A screen of a plugin needs no filter, its `group` is enough.
 
 ## Cached pages
 
@@ -92,6 +111,22 @@ api.notice({ type: 'warning', text: 'The key expires in 3 days.', link: { screen
 
 The panel is a place of work, so a plugin cannot advertise in it. A notice has a type (`error`, `warning`, `success`, `info`), a plain text of up to 200 characters and at most one link, which leads to a screen of the same plugin or to its settings. HTML and web addresses in the text are refused. A plugin has one notice at a time, only people who manage plugins see it, and whoever closes it will not see it again until the text changes. `api.notice(null)` removes it. Do not use the `admin.head` and `admin.footer` filters to work around this.
 
+### What holds in every 1.x version
+
+These rules do not change before Pressa 2.0, neither for plugins nor for Pressa itself:
+
+1. A plugin has one notice at a time, in plain text, about the work of the site. It never advertises, asks for a review or sells a higher plan in the panel.
+2. Every notice can be closed, and a closed one does not come back until its text changes.
+3. Links in notices lead to screens of the same plugin.
+4. A plugin says in its manifest which servers it connects to. Pressa sends no telemetry, and a plugin sends none without the consent of the owner.
+5. Switching a plugin off removes its screens, notices and tasks at once. Its data stays until somebody deletes it.
+
+A plugin that breaks them is removed from the catalogue.
+
+### Messages to the team
+
+Letters sent with `sendMail()` to people who work on the site also appear under the bell in the panel, where each person chooses what comes by e-mail. A link to a screen of your plugin (`/admin/x/<plugin>/…`) is enough for Pressa to know what the message is about.
+
 ## Tasks
 
 The tasks of the site are listed in [`schedule.ts`](../schedule.ts). A plugin adds its own:
@@ -99,5 +134,24 @@ The tasks of the site are listed in [`schedule.ts`](../schedule.ts). A plugin ad
 ```ts
 api.schedule('report', 'Weekly report', sendReport).weeklyOn(1, '08:00');
 ```
+
+Work that takes longer than a page may, such as an import, goes to the queue. It survives a restart of the server, is tried again after an error, and people see its progress in **Zadania**:
+
+```ts
+import { MORE } from '@/core/queue';
+
+api.handleJob('sync', async ({ data, state, until, report }) => {
+  state.page ??= 1;
+  while (Date.now() < until) {
+    const { total, last } = await fetchPage(data.source, state.page);
+    await report(state.page++, total);
+    if (last) return 'All products are up to date.';
+  }
+  return MORE;
+});
+await api.addJob('sync', 'Product synchronisation', { source: 'erp' });
+```
+
+`state` is kept between parts. Throw `JobStop` instead of a plain error when another attempt makes no sense.
 
 One controller starts them, prevents a task from running twice at a time and records the result. **System → Schedule** shows the last and next run and can start a task by hand.

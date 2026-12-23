@@ -9,7 +9,7 @@ import { authenticate, explain, Refusal } from '@/core/service';
  * Every request carries a key: `Authorization: Bearer pressa_...`.
  */
 async function respond({ request, locals }: APIContext): Promise<Response> {
-  if (!option('api_mcp')) throw new Refusal(404, 'To API jest wyłączone.');
+  if (!option('api_mcp') || option('ai_off')) throw new Refusal(404, 'To API jest wyłączone.');
   if (request.method !== 'POST') throw new Refusal(405, 'Ten adres nie obsługuje tej metody.');
   const access = await authenticate(request, locals.address, 'MCP', 'use_mcp');
   if (!access.user) throw new Refusal(401, 'Ta operacja wymaga klucza API.');

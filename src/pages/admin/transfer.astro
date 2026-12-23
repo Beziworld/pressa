@@ -4,16 +4,17 @@ import { t } from '@/core/i18n';
 import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
-import { tarEntries, tarFile } from '@/core/archive';
+import { guard, tarEntries, tarFile } from '@/core/archive';
 import { compareConfig, exportConfig, importConfig } from '@/core/config';
 import { configText, parseConfig, type Change, type ConfigFiles } from '@/core/config-files';
 import { all } from '@/core/db';
 import type { Field } from '@/core/fields';
 import { isTest, markAsTest, setOption } from '@/core/options';
 import { exportContent, importContent, keepUpload, planImport, takeUpload, type PlanItem } from '@/core/transfer';
-import { contentTypes } from '@/core/types';
+import { allTypes } from '@/core/types';
 import { can } from '@/core/users';
 import { formFiles } from '@/core/util';
+import { foreignTypes } from '@/core/wxr';
 
 const user = Astro.locals.user!;
 // Settings carry roles and plugins, so only somebody who may do everything can replace them.
@@ -42,18 +43,24 @@ const { response, notice } = await handle(Astro, {
     file = download(gzipSync(tarFile(Object.entries(files).map(([name, value]) => ({ name: `config/${name}.json`, data: Buffer.from(configText(value)) })))), 'pressa-config.tar.gz');
   },
   'config-compare': async (_, form) => { const files = await readConfig(await uploaded(form)); changes = await compareConfig(files); token = keepUpload(Buffer.from(JSON.stringify(files))); },
-  'config-import': async (input) => ({ text: [t('Ustawienia wczytane.'), ...(await importConfig(JSON.parse(takeUpload(String(input.token)).toString())))].join(' ') }),
+  'config-import': async (input) => {
+    const files = JSON.parse(takeUpload(String(input.token)).toString());
+    await guard();
+    return { text: [t('Ustawienia wczytane.'), ...(await importConfig(files))].join(' ') };
+  },
   'content-export': async (input) => {
     const ids = String(input.entries ?? '').split(',').map(Number).filter(Boolean);
-    const types = [input.types ?? []].flat().filter((name: string) => contentTypes().some((type) => type.name === name));
+    const types = [input.types ?? []].flat().filter((name: string) => allTypes().some((type) => type.name === name));
     const since = /^\d{4}-\d\d-\d\d$/.test(input.since ?? '') ? input.since : '';
     const rows = types.length ? await all(`SELECT id FROM {posts} WHERE type IN (${types.map(() => '?').join(', ')}) AND status != 'trash' AND updated_at >= ?`, ...types, since) : [];
     file = download(await exportContent([...ids, ...rows.map((row) => row.id as number)]), `pressa-content-${new Date().toISOString().slice(0, 10)}.tar.gz`);
   },
   'content-plan': async (_, form) => { const data = Buffer.from(await (await uploaded(form))[0].arrayBuffer()); plan = await planImport(data); token = keepUpload(data); },
   'content-import': async (input) => {
-    const report = await importContent(takeUpload(String(input.token)), user.id, input.replace === '1');
-    return { text: [t('Dodane: {added}, zmienione: {changed}, pominięte: {skipped}, pliki: {files}.', { added: report.added, changed: report.changed, skipped: report.skipped, files: report.files }), report.lost ? t('Odnośniki do treści spoza paczki, których tu nie ma: {lost}.', { lost: report.lost }) : ''].filter(Boolean).join(' ') };
+    const upload = takeUpload(String(input.token));
+    await guard();
+    const report = await importContent(upload, user.id, input.replace === '1');
+    return { text: [t('Dodane: {added}, zmienione: {changed}, pominięte: {skipped}, pliki: {files}.', { added: report.added, changed: report.changed, skipped: report.skipped, files: report.files }), report.held ? t('Czekają na sprawdzenie z listy: {count}.', { count: report.held }) : '', report.lost ? t('Odnośniki do treści spoza paczki, których tu nie ma: {lost}.', { lost: report.lost }) : ''].filter(Boolean).join(' ') };
   },
   test: async () => { await markAsTest(); return { text: t('To jest teraz środowisko testowe.') }; },
   live: async () => { await setOption('environment', 'production'); return { text: t('To jest teraz witryna dla odwiedzających.') }; },
@@ -66,11 +73,12 @@ const KIND = { added: [t('Dodane'), 'ok'], changed: [t('Zmienione'), 'future'], 
 const FATE = { new: [t('Nowa'), 'ok'], update: [t('Do aktualizacji'), 'future'], same: [t('Bez zmian'), ''], both: [t('Zmieniona też tutaj'), 'pending'], refused: [t('Pominięta'), 'bad'] } as const;
 const conflicts = items.filter((item) => item.fate === 'both').length;
 const picker: Field[] = [{ name: 'entries', label: t('Wybrane treści'), type: 'relationship' }];
+const foreign = await foreignTypes();
 const short = (value: string) => (value.length > 140 ? `${value.slice(0, 140)}…` : value);
 ---
 <Layout title={t('Przenoszenie')} notice={notice}>
   {changes && (
-    <section class="panel" style="margin-bottom:16px" id="preview"><h2>{t('Zmiany w ustawieniach: {count}', { count: differences.length })}</h2>
+    <section class="panel" id="preview"><h2>{t('Zmiany w ustawieniach: {count}', { count: differences.length })}</h2>
       {differences.length ? (
         <>
           <div class="table-wrap"><table class="list"><thead><tr><th>{t('Miejsce')}</th><th>{t('Zmiana')}</th><th>{t('Teraz')}</th><th>{t('Po wczytaniu')}</th></tr></thead><tbody>{differences.slice(0, 300).map((item) => <tr><td><small>{item.file}.json</small><br /><code>{item.path}</code></td><td><span class={`status ${KIND[item.kind][1]}`}>{KIND[item.kind][0]}</span></td><td class="value"><code>{short(item.before)}</code></td><td class="value"><code>{short(item.after)}</code></td></tr>)}</tbody></table></div>
@@ -81,23 +89,25 @@ const short = (value: string) => (value.length > 140 ? `${value.slice(0, 140)}�
     </section>
   )}
   {plan && (
-    <section class="panel" style="margin-bottom:16px" id="preview"><h2>{t('Treści w paczce: {count}', { count: items.length })}</h2>
+    <section class="panel" id="preview"><h2>{t('Treści w paczce: {count}', { count: items.length })}</h2>
       <div class="table-wrap"><table class="list"><thead><tr><th>{t('Tytuł')}</th><th>{t('Rodzaj')}</th><th>{t('Co się stanie')}</th></tr></thead><tbody>{items.map((item) => <tr><td><strong>{item.title || t('(bez tytułu)')}</strong>{item.reason && <><br /><small>{item.reason}</small></>}</td><td>{item.type}</td><td><span class={`status ${FATE[item.fate][1]}`}>{FATE[item.fate][0]}</span></td></tr>)}</tbody></table></div>
       <form method="post"><input type="hidden" name="token" value={token} />
-        {conflicts > 0 && <p style="margin-top:14px"><label class="toggle"><input type="checkbox" name="replace" value="1" />{t('Zastąp też treści zmienione tutaj ({count}). Obecna wersja zostanie w historii.', { count: conflicts })}</label></p>}
+        {conflicts > 0 && <p><label class="toggle tick"><input type="checkbox" name="replace" value="1" />{t('Zastąp też treści zmienione tutaj ({count}). Obecna wersja zostanie w historii.', { count: conflicts })}</label></p>}
         <div class="form-foot"><button class="primary" name="_action" value="content-import">{t('Przenieś treści')}</button><a class="button" href="/admin/transfer">{t('Anuluj')}</a></div></form>
     </section>
   )}
   <div class="two">
-    <form method="post" class="panel"><h2>{t('Pobierz treści')}</h2><p class="muted" style="margin-bottom:14px">{t('Paczka zawiera wybrane treści razem z kategoriami, polami i plikami. Komentarzy, zgłoszeń i kont w niej nie ma.')}</p>
+    <form method="post" class="panel"><h2>{t('Pobierz treści')}</h2><p class="muted">{t('Paczka zawiera wybrane treści razem z kategoriami, polami i plikami. Komentarzy, zgłoszeń i kont w niej nie ma.')}</p>
       <div class="fields">
-        <div><span class="label" id="types">{t('Wszystkie treści typu')}</span><div class="choices" role="group" aria-labelledby="types">{contentTypes().map((type) => <label><input type="checkbox" name="types[]" value={type.name} />{type.label}</label>)}</div></div>
+        <div><span class="label" id="types">{t('Wszystkie treści typu')}</span><div class="choices" role="group" aria-labelledby="types">{allTypes().map((type) => <label><input type="checkbox" name="types[]" value={type.name} />{type.label}</label>)}</div></div>
         <div><label class="label" for="since">{t('Zmienione od dnia')}</label><input id="since" type="date" name="since" /></div>
         <Fields fields={picker} />
       </div><div class="form-foot"><button class="primary" name="_action" value="content-export">{t('Pobierz paczkę')}</button></div></form>
-    <form method="post" enctype="multipart/form-data" class="panel"><h2>{t('Wczytaj treści')}</h2><p class="muted" style="margin-bottom:14px">{t('Najpierw pokażemy, co się zmieni. Treści zmienione w obu miejscach zostaną nietknięte, dopóki nie zdecydujesz inaczej.')}</p><input type="file" name="files" accept=".gz" required aria-label={t('Paczka z treściami')} /><div class="form-foot"><button name="_action" value="content-plan">{t('Pokaż zawartość')}</button></div></form>
+    <form method="post" enctype="multipart/form-data" class="panel"><h2>{t('Wczytaj treści')}</h2><p class="muted">{t('Najpierw pokażemy, co się zmieni. Treści zmienione w obu miejscach zostaną nietknięte, dopóki nie zdecydujesz inaczej.')}</p><input type="file" name="files" accept=".gz" required aria-label={t('Paczka z treściami')} /><div class="form-foot"><button name="_action" value="content-plan">{t('Pokaż zawartość')}</button></div></form>
+    <form method="post" action="/admin/api/wordpress" class="panel"><h2>{t('Przejście na WordPressa')}</h2><p class="muted">{t('Wszystkie treści, kategorie, menu, komentarze i obrazy w pliku WXR. Wczytasz go w WordPressie: Narzędzia, Import, WordPress. Zaznacz tam pobieranie załączników i nie wyłączaj tej witryny, dopóki się nie skończy.')}{foreign.length > 0 && ` ${t('Te typy treści pokaże dopiero wtyczka, która je tam zgłosi: {names}.', { names: foreign.join(', ') })}`}</p><div class="form-foot"><button>{t('Pobierz plik')}</button></div></form>
+    <form method="post" action="/admin/api/plain" class="panel"><h2>{t('Strona jako zwykły HTML')}</h2><p class="muted">{t('Opublikowane treści jako pliki HTML z obrazami. Otworzysz je na każdym serwerze i z dysku, także bez Pressy. Treści z hasłem i dla wybranych osób w nich nie ma.')}</p><div class="form-foot"><button>{t('Pobierz HTML')}</button></div></form>
     <form method="post" class="panel"><h2>{t('Pobierz ustawienia')}</h2><p class="muted">{t('Ustawienia, menu, widgety, typy treści, role, przekierowania, wtyczki i wygląd jako pliki JSON, które można trzymać w git. Haseł i kluczy w nich nie ma.')}</p><div class="form-foot"><button class="primary" name="_action" value="config-export">{t('Pobierz pliki')}</button></div></form>
-    <form method="post" enctype="multipart/form-data" class="panel"><h2>{t('Wczytaj ustawienia')}</h2><p class="muted" style="margin-bottom:14px">{t('Całe archiwum albo pojedyncze pliki JSON. Zanim cokolwiek zapiszemy, zobaczysz listę zmian.')}</p><input type="file" name="files[]" accept=".gz,.json" multiple required aria-label={t('Pliki ustawień')} /><div class="form-foot"><button name="_action" value="config-compare">{t('Pokaż zmiany')}</button></div></form>
+    <form method="post" enctype="multipart/form-data" class="panel"><h2>{t('Wczytaj ustawienia')}</h2><p class="muted">{t('Całe archiwum albo pojedyncze pliki JSON. Zanim cokolwiek zapiszemy, zobaczysz listę zmian.')}</p><input type="file" name="files[]" accept=".gz,.json" multiple required aria-label={t('Pliki ustawień')} /><div class="form-foot"><button name="_action" value="config-compare">{t('Pokaż zmiany')}</button></div></form>
     <form method="post" class="panel"><h2>{t('Środowisko')}</h2>
       {isTest() ? <><p class="muted">{t('Ta instalacja służy do testów: jest ukryta przed wyszukiwarkami, a poczta wychodzi tylko do osób z kontem.')}</p><div class="form-foot"><button name="_action" value="live" data-confirm-text={t('Zmienić tę kopię w witrynę dla odwiedzających? Poczta zacznie wychodzić do wszystkich.')}>{t('Zmień w witrynę publiczną')}</button></div></>
         : <><p class="muted">{t('Kopię do testów utworzy polecenie')} <code>npm run pressa clone</code>. {t('Możesz też wczytać kopię zapasową w drugiej instalacji i oznaczyć ją jako testową.')}</p><div class="form-foot"><button class="danger" name="_action" value="test" data-confirm-text={t('Oznaczyć tę instalację jako testową? Zniknie z wyszukiwarek, przestanie pisać do klientów, a jej klucze API zostaną usunięte.')}>{t('Oznacz jako testową')}</button></div></>}

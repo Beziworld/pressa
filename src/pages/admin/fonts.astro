@@ -1,0 +1,36 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { addFont, fontFaces, ownFonts, removeFont, typefaces } from '@/core/fonts';
+import { t } from '@/core/i18n';
+import { can } from '@/core/users';
+const user = Astro.locals.user;
+if (!can(user, 'manage_themes')) return denied();
+const { response, notice } = await handle(Astro, {
+  save: async (_, form) => {
+    const files = form.getAll('files').filter((file): file is File => file instanceof File && file.size > 0);
+    if (!files.length) throw new Error('Wybierz pliki czcionki.');
+    const names = new Set<string>();
+    let poor = false;
+    for (const file of files.slice(0, 30)) { const font = await addFont(file.name, Buffer.from(await file.arrayBuffer()), user!.id); names.add(font.name); poor ||= !font.polish; }
+    return { text: `${t('Dodane czcionki: {names}.', { names: [...names].join(', ') })}${poor ? ` ${t('Uwaga: brakuje w nich polskich liter.')}` : ''}` };
+  },
+  remove: async (_, form) => { await removeFont(String(form.get('id'))); return { text: t('Czcionka usunięta.') }; },
+});
+if (response) return response;
+const own = ownFonts();
+const faces = await fontFaces(own.map((font) => font.id));
+const kinds = { sans: t('Bezszeryfowy'), serif: t('Szeryfowy'), system: t('Z urządzenia czytelnika'), own: '' };
+---
+<Layout title={t('Czcionki')} notice={notice} intro={t('Pliki leżą na Twoim serwerze, więc przeglądarka czytelnika nie pyta o nie Google.')}>
+  <Fragment slot="head"><Fragment set:html={`<style>${faces}</style>`} />{typefaces().filter((face) => face.sheet).map((face) => <link rel="stylesheet" href={face.sheet} />)}</Fragment>
+  <a slot="actions" class="button" href="/admin/customize">{t('Wybierz w Dostosuj')}</a>
+  <form method="post" enctype="multipart/form-data" class="panel fields">
+    <div><label class="label" for="files">{t('Dodaj własną czcionkę')}</label><input type="file" id="files" name="files" multiple required accept=".woff2,.woff,.ttf,.otf" /><small>{t('WOFF2, WOFF, TTF albo OTF. Dodaj od razu wszystkie grubości; nazwę i grubość odczytamy z pliku. Sprawdź, czy licencja pozwala używać jej na stronie.')}</small></div>
+    <div class="form-foot"><button class="primary">{t('Dodaj')}</button></div>
+  </form>
+  {own.length > 0 && <div class="table-wrap"><table class="list"><thead><tr><th>{t('Twoje czcionki')}</th><th>{t('Grubości')}</th><th>{t('Polskie litery')}</th><th></th></tr></thead><tbody>{own.map((font) => (
+    <tr><td><span style={`font:400 22px/1.4 '${font.name}'`}>{font.name}, zażółć gęślą jaźń</span></td><td>{font.files.map((file) => `${file.from === file.to ? file.from : `${file.from}-${file.to}`}${file.italic ? ` ${t('kursywa')}` : ''}`).join(', ')}</td><td>{font.polish ? t('Tak') : <span class="status error">{t('Brakuje')}</span>}</td><td><form method="post"><input type="hidden" name="id" value={font.id} /><button class="plain danger" name="_action" value="remove" data-confirm-text={t('Usunąć tę czcionkę?')}>{t('Usuń')}</button></form></td></tr>
+  ))}</tbody></table></div>}
+  <div class="table-wrap"><table class="list"><thead><tr><th>{t('Czcionki w Pressie')}</th><th>{t('Rodzaj')}</th></tr></thead><tbody>{typefaces().filter((face) => face.kind !== 'own').map((face) => <tr><td><span style={`font:400 22px/1.4 ${face.stack}`}>{face.name}, zażółć gęślą jaźń</span></td><td>{kinds[face.kind]}</td></tr>)}</tbody></table></div>
+</Layout>

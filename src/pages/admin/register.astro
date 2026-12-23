@@ -2,6 +2,8 @@
 import { t } from '@/core/i18n';
 import Gate from '@/admin/Gate.astro';
 import { handle } from '@/admin/page';
+import { trapHtml } from '@/core/antispam';
+import { examine } from '@/core/spam';
 import { applyFilters, doAction } from '@/core/hooks';
 import { option } from '@/core/options';
 import { saveUser } from '@/core/users';
@@ -9,7 +11,10 @@ import { saveUser } from '@/core/users';
 if (!option('registration_open')) return Astro.redirect('/admin/login');
 const { response, notice, values } = await handle(Astro, {
   register: async (input) => {
-    if (input.website_confirm) return { to: '/admin/login' };
+    const opinion = await examine({ purpose: 'account', read: (name) => String(input[name] ?? ''), address: Astro.locals.address, agent: Astro.request.headers.get('user-agent') ?? '', author: String(input.name ?? ''), email: String(input.email ?? ''), text: String(input.login ?? '') });
+    // An account has no place to wait in, so the person learns at once that something is wrong.
+    if (opinion.state === 'retry') throw new Error('Formularz był otwarty bardzo krótko albo bardzo długo. Wyślij go jeszcze raz.');
+    if (opinion.state === 'hold') throw new Error('Nie możemy założyć konta automatycznie. Włącz JavaScript i spróbuj ponownie albo napisz do właściciela witryny.');
     const blocked = await applyFilters('login.allowed', null, '', Astro.locals.address);
     if (blocked) throw new Error(blocked);
     await doAction('user.login_failed', '', Astro.locals.address);
@@ -27,8 +32,9 @@ if (response) return response;
       <div class="field"><label class="label" for="login">{t('Login')}</label><input id="login" name="login" autocomplete="username" value={values?.login} required /></div>
       <div class="field"><label class="label" for="email">{t('E-mail')}</label><input id="email" type="email" name="email" autocomplete="email" value={values?.email} required /></div>
       <div class="field"><label class="label" for="password">{t('Hasło')}</label><input id="password" type="password" name="password" minlength="10" autocomplete="new-password" required /></div>
-      <p hidden><input name="website_confirm" tabindex="-1" autocomplete="off" aria-label={t('Zostaw puste')} /></p>
+      <Fragment set:html={trapHtml('account')} />
     </div>
     <div class="form-foot"><button class="primary" name="_action" value="register">{t('Załóż konto')}</button><a href="/admin/login">{t('Mam już konto')}</a></div>
   </form>
 </Gate>
+<script>import '../../components/proof';</script>

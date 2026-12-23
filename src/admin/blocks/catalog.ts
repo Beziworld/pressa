@@ -1,6 +1,6 @@
 import { t } from '../t';
 export interface BlockInfo { name: string; label: string; icon: string; category: string; description?: string; keywords?: string; html: string }
-export const CATEGORIES: Record<string, string> = { text: t('Tekst'), media: t('Media'), layout: t('Układ'), dynamic: t('Dynamiczne') };
+export const CATEGORIES: Record<string, string> = { text: t('Tekst'), media: t('Media'), layout: t('Układ'), dynamic: t('Dynamiczne'), site: t('Witryna i wpis') };
 
 const column = (content = '<p></p>'): string => `<div class="block-column">${content}</div>`;
 export const CATALOG: BlockInfo[] = [
@@ -26,21 +26,13 @@ export const CATALOG: BlockInfo[] = [
   { name: 'group', label: t('Grupa'), icon: 'group', category: 'layout', html: '<section class="block-group bg-band pad-m"><p></p></section>', keywords: t('sekcja tło'), description: t('Sekcja ze wspólnym tłem i odstępem.') },
   { name: 'buttons', label: t('Przyciski'), icon: 'button', category: 'layout', html: `<div class="block-buttons"><a class="block-button" href="">${t('Przycisk')}</a></div>`, keywords: t('cta wezwanie'), description: t('Jeden lub kilka przycisków.') },
   { name: 'spacer', label: t('Odstęp'), icon: 'spacer', category: 'layout', html: '<div class="block-spacer"></div>', keywords: t('przerwa'), description: t('Pusta przestrzeń między blokami.') },
+  { name: 'tabs', label: t('Zakładki'), icon: 'tabs', category: 'layout', html: `<div class="block-faq is-tabs">${'<details class="block-details"><summary></summary><div class="block-details-body"><p></p></div></details>'.repeat(3)}</div>`, keywords: t('karty przełącznik'), description: t('Kilka części, z których widać jedną.') },
+  { name: 'timeline', label: t('Oś czasu'), icon: 'timeline', category: 'text', html: '<section class="block-timeline"><h3></h3><p></p></section>', keywords: t('historia daty kroki'), description: t('Wydarzenia po kolei. Każdy nagłówek to nowy punkt.') },
+  { name: 'slider', label: t('Karuzela'), icon: 'carousel', category: 'media', html: '<div class="block-gallery cols-3 is-slider"></div>', keywords: t('slider pokaz zdjęcia'), description: t('Zdjęcia przewijane w bok, także klawiaturą.') },
+  { name: 'compare', label: t('Przed i po'), icon: 'compare', category: 'media', html: '<div class="block-gallery cols-2 is-compare"></div>', keywords: t('porównanie zdjęcia'), description: t('Dwa zdjęcia z suwakiem.') },
+  { name: 'logos', label: t('Logotypy'), icon: 'logos', category: 'media', html: '<div class="block-gallery cols-4 is-logos"></div>', keywords: t('klienci partnerzy marki'), description: t('Znaki klientów albo partnerów w jednym rzędzie.') },
+  { name: 'chart', label: t('Wykres'), icon: 'chart', category: 'text', html: `<table class="has-chart-bar"><tbody><tr><th><p></p></th><th><p>${t('Liczba')}</p></th></tr>${[1, 2, 3].map((index) => `<tr><td><p>${t('Pozycja {value}', { value: index })}</p></td><td><p>${index * 10}</p></td></tr>`).join('')}</tbody></table>`, keywords: t('słupki linia koło dane'), description: t('Rysowany z tabeli, którą wypełniasz.') },
   { name: 'horizontalRule', label: t('Linia'), icon: 'line', category: 'layout', html: '<hr>', keywords: t('separator'), description: t('Oddziela części treści.') },
 ];
 /** Parts of blocks that can be selected but not inserted on their own. */
 export const PARTS: Record<string, { label: string; icon: string }> = { column: { label: t('Kolumna'), icon: 'columns' }, button: { label: t('Przycisk'), icon: 'button' } };
-
-const three = (items: [string, string][]): string => `<div class="block-columns is-wide">${items.map(([title, text]) => column(`<h3>${title}</h3><p class="ink-muted">${text}</p>`)).join('')}</div>`;
-const button = (label: string, look = ''): string => `<a class="block-button ${look}" href="/kontakt/">${label}</a>`;
-export const PATTERNS: { label: string; category: string; html: string }[] = [
-  { label: t('Otwarcie z obrazem'), category: t('Otwarcia'), html: `<div class="block-media is-right is-wide"><div><h2 class="size-xl">${t('Jedno zdanie o tym, co robisz')}</h2><p class="size-lg ink-muted">${t('Dopisz, dla kogo i co z tego mają.')}</p><div class="block-buttons">${button(t('Porozmawiajmy'))}${button(t('Zobacz ofertę'), 'is-outline')}</div></div></div>` },
-  { label: t('Otwarcie na ciemnym tle'), category: t('Otwarcia'), html: `<section class="block-cover is-full bg-dark align-center pad-l"><div class="block-cover-inner"><h2 class="size-xl">${t('Nagłówek, który zatrzymuje')}</h2><p class="size-lg ink-muted">${t('Jedno zdanie wyjaśnienia.')}</p><div class="block-buttons align-center">${button(t('Zacznij'))}</div></div></section>` },
-  { label: t('Trzy zalety'), category: t('Sekcje'), html: `<h2>${t('Dlaczego warto')}</h2>${three([[t('Pierwsza zaleta'), t('Konkret zamiast ogólnika.')], [t('Druga zaleta'), t('Liczba, termin albo przykład.')], [t('Trzecia zaleta'), t('To, co odróżnia Cię od innych.')]])}` },
-  { label: t('Kroki współpracy'), category: t('Sekcje'), html: `<section class="block-group is-wide bg-band pad-m"><h2>${t('Jak pracujemy')}</h2><ol>${[[t('Rozmowa.'), t('Ustalamy cel i zakres.')], [t('Projekt.'), t('Dostajesz propozycję do akceptacji.')], [t('Realizacja.'), t('Wdrażamy i pokazujemy postępy.')]].map(([title, text]) => `<li><p><strong>${title}</strong> ${text}</p></li>`).join('')}</ol></section>` },
-  { label: t('Pytania i odpowiedzi'), category: t('Sekcje'), html: `<h2>${t('Częste pytania')}</h2><div class="block-faq">${[t('Ile to trwa?'), t('Ile to kosztuje?'), t('Od czego zacząć?')].map((question) => `<details class="block-details"><summary>${question}</summary><div class="block-details-body"><p>${t('Odpowiedz krótko i konkretnie.')}</p></div></details>`).join('')}</div>` },
-  { label: t('Opinia klienta'), category: t('Sekcje'), html: `<section class="block-group is-wide bg-mint pad-m"><p class="size-xl">${t('„Wpisz tu prawdziwe słowa klienta.”')}</p><p class="ink-muted">${t('Imię i nazwisko, firma')}</p></section>` },
-  { label: t('Cennik'), category: t('Oferta'), html: `<div class="block-columns is-wide">${[t('Podstawowy'), t('Standard'), t('Rozszerzony')].map((name, index) => column(`<section class="block-group ${index === 1 ? 'bg-dark' : 'bg-band'} pad-s"><h3>${name}</h3><p class="size-xl">0 zł</p><ul><li><p>${t('pierwsza pozycja')}</p></li><li><p>${t('druga pozycja')}</p></li></ul><div class="block-buttons">${button(t('Wybieram'))}</div></section>`)).join('')}</div>` },
-  { label: t('Wezwanie do działania'), category: t('Oferta'), html: `<section class="block-group is-wide bg-accent pad-m"><h2>${t('Masz pytanie?')}</h2><p class="size-lg">${t('Napisz, a odpowiemy w dni robocze.')}</p><div class="block-buttons">${button(t('Napisz do nas'))}</div></section>` },
-  { label: t('Najnowsze wpisy'), category: t('Oferta'), html: `<h2>${t('Ostatnio na blogu')}</h2><div class="block-dynamic is-wide" data-block="posts" data-attrs="{&quot;count&quot;:3}"></div>` },
-];

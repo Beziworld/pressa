@@ -2,17 +2,22 @@
 import type { Comment } from '@/core/comments';
 import { t } from '@/core/i18n';
 import { formatDate } from '@/core/posts';
-interface Props { comment: Comment; open: boolean }
-const { comment, open } = Astro.props;
+interface Props { comment: Comment; open: boolean; /** Comment that the reader may still correct. */ own?: number; back?: string }
+const { comment, open, own, back = '/' } = Astro.props;
 ---
 <li id={`komentarz-${comment.id}`}>
   <article class="comment">
     <header>
       {comment.url ? <a href={comment.url} rel="nofollow ugc noopener">{comment.author}</a> : <strong>{comment.author}</strong>}
       <time datetime={comment.created_at}>{formatDate(comment.created_at)}</time>
+      {comment.edited_at && <small>{t('poprawiony')}</small>}
     </header>
     {comment.content.split(/\n{2,}/).map((paragraph) => <p>{paragraph}</p>)}
-    {open && <a class="comment-reply" href={`?odpowiedz=${comment.id}#odpowiedz`} rel="nofollow">{t('Odpowiedz')}</a>}
+    <div class="comment-actions">
+      {open && <a class="comment-reply" href={`?odpowiedz=${comment.id}#odpowiedz`} rel="nofollow">{t('Odpowiedz')}</a>}
+      {comment.id === own && <a class="comment-reply" href={`?popraw=${comment.id}#odpowiedz`} rel="nofollow">{t('Popraw')}</a>}
+      {comment.id !== own && <form method="post" action="/pressa/comment"><input type="hidden" name="comment" value={comment.id} /><input type="hidden" name="back" value={back} /><button class="comment-report" aria-label={t('Zgłoś komentarz: {author}', { author: comment.author })}>{t('Zgłoś')}</button></form>}
+    </div>
   </article>
-  {!!comment.replies?.length && <ol>{comment.replies.map((reply) => <Astro.self comment={reply} open={open} />)}</ol>}
+  {!!comment.replies?.length && <ol>{comment.replies.map((reply) => <Astro.self comment={reply} open={open} own={own} back={back} />)}</ol>}
 </li>

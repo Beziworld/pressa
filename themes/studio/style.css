@@ -1,7 +1,7 @@
 @import './editor.css';
 
 h1, h2, h3, h4 { font-weight: 560; letter-spacing: -0.034em; }
-.wrap { max-width: 1400px; padding-inline: clamp(18px, 3.4vw, 48px); }
+.wrap { max-width: var(--width, 1400px); padding-inline: clamp(18px, 3.4vw, 48px); }
 .site-name { font-size: 23px; font-weight: 640; letter-spacing: -0.045em; }
 .head-row { min-height: 84px; }
 .site-head { border-bottom: 0; }
@@ -9,8 +9,8 @@ h1, h2, h3, h4 { font-weight: 560; letter-spacing: -0.034em; }
 .site-nav a:hover, .site-nav a[aria-current] { color: var(--text); text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 8px; }
 .entry-term { font-weight: 520; }
 
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); gap: 28px clamp(32px, 6vw, 110px); align-items: end; padding-block: clamp(48px, 9vw, 150px) clamp(40px, 6vw, 92px); }
-.hero h1 { max-width: 15ch; font-size: clamp(42px, 7.6vw, 116px); font-weight: 540; letter-spacing: -0.058em; line-height: 0.96; }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); gap: 28px clamp(32px, 6vw, 110px); align-items: end; padding-block: calc(var(--space, 1) * clamp(48px, 9vw, 150px)) clamp(40px, 6vw, 92px); }
+.hero h1 { max-width: 15ch; font-size: calc(var(--scale, 1) * clamp(42px, 7.6vw, 116px)); font-weight: 540; letter-spacing: -0.058em; line-height: 0.96; }
 .hero p { color: var(--muted); font-size: 19px; line-height: 1.5; }
 .hero .button { margin-top: 24px; }
 
@@ -22,28 +22,28 @@ h1, h2, h3, h4 { font-weight: 560; letter-spacing: -0.034em; }
 .works .entry-image img { aspect-ratio: auto; height: clamp(260px, 36vw, 540px); }
 .works .entry:nth-of-type(3n + 1) .entry-image img { height: clamp(280px, 48vw, 740px); }
 .works .entry-body { padding-top: 18px; }
-.works .entry-title { max-width: 24ch; margin-top: 4px; font-size: clamp(25px, 2.8vw, 42px); }
+.works .entry-title { max-width: 24ch; margin-top: 4px; font-size: calc(var(--scale, 1) * clamp(25px, 2.8vw, 42px)); }
 .works .entry-text { max-width: 58ch; margin-top: 10px; font-size: 17px; }
 .works .meta { margin-top: 10px; }
 .works .no-image .entry-body { padding: clamp(24px, 4vw, 56px); background: var(--band); }
 
-.index { padding-block: clamp(44px, 6vw, 92px); }
+.index { padding-block: calc(var(--space, 1) * clamp(44px, 6vw, 92px)); }
 .index ol { padding: 0; list-style: none; }
 .index li { border-top: 1px solid var(--line); }
 .index li:last-child { border-bottom: 1px solid var(--line); }
 .index a { display: grid; grid-template-columns: minmax(0, 1fr) 190px 150px; gap: 4px 28px; align-items: baseline; padding: 22px 0; color: var(--text); text-decoration: none; }
 .index b { font-size: clamp(20px, 2vw, 28px); font-weight: 540; letter-spacing: -0.026em; line-height: 1.2; transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.3, 1); }
 .index span, .index time { color: var(--muted); font-size: 16px; }
-.index time { text-align: right; }
+.index time { text-align: end; }
 .index a:hover b { color: var(--accent); }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) { .index a:hover b { transform: translateX(10px); } }
 
-.list-head { padding-block: clamp(44px, 7vw, 110px) clamp(28px, 4vw, 56px); }
+.list-head { padding-block: calc(var(--space, 1) * clamp(44px, 7vw, 110px)) clamp(28px, 4vw, 56px); }
 .list-head.band { background: none; }
-.list-head h1 { max-width: 18ch; font-size: clamp(40px, 6.4vw, 92px); letter-spacing: -0.054em; line-height: 1; }
+.list-head h1 { max-width: 18ch; font-size: calc(var(--scale, 1) * clamp(40px, 6.4vw, 92px)); letter-spacing: -0.054em; line-height: 1; }
 .list-page { padding-top: 0; }
-.article-head { padding-top: clamp(44px, 7vw, 104px); }
-.article-head h1 { max-width: 18ch; font-size: clamp(38px, 6vw, 86px); font-weight: 540; letter-spacing: -0.054em; line-height: 1; }
+.article-head { padding-top: calc(var(--space, 1) * clamp(44px, 7vw, 104px)); }
+.article-head h1 { max-width: 18ch; font-size: calc(var(--scale, 1) * clamp(38px, 6vw, 86px)); font-weight: 540; letter-spacing: -0.054em; line-height: 1; }
 .article-image img { max-height: 760px; }
 .article-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 720px) minmax(0, 0.5fr); }
 .article-grid.plain { grid-template-columns: minmax(0, 720px); }

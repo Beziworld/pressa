@@ -1,14 +1,20 @@
 ---
+import { isSafe, setOption } from '@/core/options';
 import { t } from '@/core/i18n';
-import { readdirSync, rmSync, statSync } from 'node:fs';
+import { pictureWeight } from '@/core/pictures';
+import { readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
-import { emptyTrash } from '@/core/trash';
+import { emptyTrashNow } from '@/core/trash';
 import { count, dataDir, dbConfig, get, run } from '@/core/db';
 import { isActive, plugins } from '@/core/plugins';
+import { draftPolicy } from '@/core/policy';
 import { checkEmail, erasePerson, exportPerson } from '@/core/privacy';
+import { fileReport, isTampered, tellFiles, watchFiles } from '@/core/integrity';
+import { formatDate } from '@/core/posts';
 import { siteUrl } from '@/core/render';
+import { siteFacts } from '@/core/site-facts';
 import { can } from '@/core/users';
 
 if (!can(Astro.locals.user, 'manage_options')) return denied();
@@ -17,18 +23,25 @@ const { response, notice, values } = await handle(Astro, {
   export: async (input) => { person = await exportPerson(checkEmail(input.email)); },
   erase: async (input) => { const email = checkEmail(input.email); return { text: t('Usunięte lub zanonimizowane dane: {count}.', { count: await erasePerson(email) }) }; },
   images: () => {
-    for (const name of readdirSync(dataDir('cache'))) rmSync(path.join(dataDir('cache'), name), { force: true });
+    for (const item of readdirSync(dataDir('cache'), { withFileTypes: true })) if (item.isFile()) rmSync(path.join(dataDir('cache'), item.name), { force: true });
     return { text: t('Mniejsze wersje obrazów utworzą się na nowo.') };
   },
   revisions: async () => ({ text: t('Usunięte wersje: {changes}.', { changes: (await run('DELETE FROM {revisions} WHERE created_at < ?', new Date(Date.now() - 90 * 864e5).toISOString())).changes }) }),
-  trash: async () => ({ text: t('Usunięte z kosza: {changes}.', { changes: await emptyTrash() }) }),
+  safe: async (input) => {
+    if (process.env.PRESSA_SAFE === '1') throw new Error('Tryb awaryjny włączono na serwerze zmienną PRESSA_SAFE. Usuń ją i uruchom Pressę ponownie.');
+    await setOption('safe_mode', input.on === '1');
+    return { text: input.on === '1' ? t('Tryb awaryjny działa. Wtyczki stoją.') : t('Koniec trybu awaryjnego. Wtyczki i motyw działają jak wcześniej.') };
+  },
+  policy: async () => { const page = await draftPolicy(Astro.locals.user!.id); return { to: `/admin/content/page/${page.id}`, text: t('Szkic jest gotowy. Uzupełnij miejsca w nawiasach i pokaż go prawnikowi.') }; },
+  files: async () => { const report = await watchFiles(); if (isTampered(report)) throw new Error(tellFiles(report)); return { text: tellFiles(report) }; },
+  trash: async () => ({ text: t('Usunięte z kosza: {changes}.', { changes: await emptyTrashNow() }) }),
 });
 if (person) return new Response(JSON.stringify(person, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="personal-data.json"' } });
 if (response) return response;
 const driver = dbConfig()?.driver ?? 'sqlite';
 const versionRow = await get(driver === 'sqlite' ? 'SELECT sqlite_version() AS v' : driver === 'postgres' ? 'SHOW server_version' : 'SELECT VERSION() AS v');
 const version = versionRow ? String(Object.values(versionRow)[0]) : '';
-const cache = readdirSync(dataDir('cache')).reduce((sum, name) => sum + statSync(path.join(dataDir('cache'), name)).size, 0);
+const cache = pictureWeight();
 const admins = await count("SELECT COUNT(*) FROM {users} WHERE role = 'administrator'");
 const secured = await count("SELECT COUNT(*) FROM {users} u JOIN {two_factor} t ON t.user_id = u.id AND t.confirmed = 1 WHERE u.role = 'administrator'");
 const checks = [
@@ -37,8 +50,10 @@ const checks = [
   { label: t('Ochrona logowania'), value: isActive('limit-login') ? t('Włączona') : t('Wyłączona'), good: isActive('limit-login'), hint: t('Włącz wtyczkę.') },
   { label: t('Kopie zapasowe'), value: isActive('backup') ? t('Włączone') : t('Wyłączone'), good: isActive('backup'), hint: t('Włącz wtyczkę.') },
 ];
+const files = fileReport();
+const facts = await siteFacts();
 const jobs = [
-  { name: 'images', label: t('Mniejsze wersje obrazów'), text: t('Zajmują {value} MB. Usuń je po zmianie rozmiarów w ustawieniach mediów.', { value: (cache / 1048576).toFixed(1) }), button: t('Usuń') },
+  { name: 'images', label: t('Mniejsze wersje obrazów'), text: t('Zajmują {value} MB. Usuń je po zmianie rozmiarów w ustawieniach obrazów.', { value: (cache / 1048576).toFixed(1) }), button: t('Usuń') },
   { name: 'revisions', label: t('Stare wersje treści'), text: t('Zapisane wersje: {value}. Usuniemy starsze niż 90 dni.', { value: await count('SELECT COUNT(*) FROM {revisions}') }), button: t('Usuń stare'), confirm: t('Usunąć wersje starsze niż 90 dni?') },
   { name: 'trash', label: t('Kosz'), text: t('Pozycje w koszu: {value}.', { value: (await count("SELECT COUNT(*) FROM {posts} WHERE status = 'trash'")) + (await count("SELECT COUNT(*) FROM {comments} WHERE status = 'trash'")) + (await count('SELECT COUNT(*) FROM {media} WHERE trashed_at IS NOT NULL')) }), button: t('Opróżnij'), confirm: t('Usunąć na stałe wszystko z kosza?') },
 ];
@@ -46,10 +61,20 @@ const jobs = [
 <Layout title={t('Narzędzia')} notice={notice}>
   <div class="two">
     <section class="panel"><h2>{t('Stan witryny')}</h2><ul class="plain-list">{checks.map((item) => <li><span>{item.label}{!item.good && <><br /><small>{item.hint}</small></>}</span><span class:list={['status', item.good ? 'ok' : 'pending']}>{item.value}</span></li>)}</ul></section>
-    <section class="panel"><h2>{t('Środowisko')}</h2><ul class="plain-list"><li><span>Node.js</span><span>{process.versions.node}</span></li><li><span>{t('Baza danych')}</span><span>{({ sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' })[driver]} {version}</span></li><li><span>{t('Katalog danych')}</span><code>{dataDir()}</code></li><li><span>{t('Włączone wtyczki')}</span><span>{t('{done} z {all}', { done: plugins().filter((plugin) => isActive(plugin.slug)).length, all: plugins().length })}</span></li></ul></section>
+    <section class="panel"><h2>{t('Środowisko')}</h2><ul class="plain-list"><li><span>Node.js</span><span>{process.versions.node}</span></li><li><span>{t('Baza danych')}</span><span>{({ sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' })[driver]} {version}</span></li><li><span>{t('Katalog danych')}</span><code>{dataDir()}</code></li><li><span>{t('Włączone wtyczki')}</span><span>{t('{done} z {all}', { done: plugins().filter((plugin) => isActive(plugin.slug)).length, all: plugins().length })}</span></li></ul><div class="form-foot"><button type="button" data-copy={facts}>{t('Skopiuj dane do zgłoszenia')}</button></div><details><summary>{t('Co skopiujesz')}</summary><pre class="facts">{facts}</pre><small>{t('Bez danych osób, adresów i kluczy.')}</small></details></section>
   </div>
-  <section class="panel" style="margin-top:16px"><h2>{t('Porządki')}</h2><ul class="plain-list">{jobs.map((job) => <li><span>{job.label}<br /><small>{job.text}</small></span><form method="post"><button name="_action" value={job.name} data-confirm-text={job.confirm} aria-label={`${job.button}: ${job.label}`}>{job.button}</button></form></li>)}</ul></section>
-  <section class="panel" style="margin-top:16px"><h2>{t('Dane osobowe')}</h2><p class="muted" style="margin-bottom:14px">{t('Odpowiedz na prośbę o wgląd albo usunięcie danych. Szukamy w kontach, komentarzach i zgłoszeniach z formularzy. Konto z panelu usuniesz na ekranie Użytkownicy.')}</p>
-    <form method="post" class="inline"><label for="person">{t('E-mail')}</label><input id="person" type="email" name="email" value={values?.email} required style="max-width:320px" /><button name="_action" value="export">{t('Pobierz dane')}</button><button class="plain danger" name="_action" value="erase" data-confirm-text={t('Usunąć dane tej osoby? Komentarze zostaną bez podpisu, a zgłoszenia znikną.')}>{t('Usuń dane')}</button></form>
+  <section class="panel"><h2>{t('Porządki')}</h2><ul class="plain-list">{jobs.map((job) => <li><span>{job.label}<br /><small>{job.text}</small></span><form method="post"><button name="_action" value={job.name} data-confirm-text={job.confirm} aria-label={`${job.button}: ${job.label}`}>{job.button}</button></form></li>)}</ul></section>
+  <section class="panel" id="files"><h2>{t('Pliki aplikacji')}</h2><p class="muted">{t('Każde wydanie ma podpisaną listę plików. Codziennie porównujemy z nią pliki na serwerze, żeby wykryć podmianę.')} {files && t('Sprawdzono: {date}.', { date: formatDate(files.checked, { dateStyle: 'medium', timeStyle: 'short' }) })}</p>
+    {files && <p class:list={{ danger: isTampered(files) }}>{tellFiles(files)}</p>}
+    {files && isTampered(files) && <><ul class="plain-list">{([['changed', t('Zmieniony')], ['missing', t('Brakujący')], ['added', t('Dodany')]] as const).flatMap(([kind, label]) => files[kind].map((name) => <li><code class="file-name">{name}</code><span class="status bad">{label}</span></li>))}</ul><p>{t('Zmień hasła do hostingu, zrób kopię i wgraj czystą paczkę tej samej wersji. Treści i ustawienia zostaną.')}</p></>}
+    <form method="post"><button name="_action" value="files" data-busy>{t('Sprawdź pliki')}</button></form>
+  </section>
+  <section class="panel" id="safe"><h2>{t('Tryb awaryjny')}</h2><p class="muted">{t('Gdy witryna albo panel źle działa, sprawdź, czy winna jest wtyczka lub motyw. W tym trybie działa sama Pressa. Odwiedzający też zobaczą witrynę bez wtyczek.')} {t('Gdy panel się nie otwiera, wejdź na {url}.', { url: siteUrl('/admin/login?safe=1') })}</p>
+    <form method="post"><input type="hidden" name="on" value={isSafe() ? '' : '1'} /><button name="_action" value="safe" data-confirm-text={isSafe() ? undefined : t('Wyłączyć na ten czas wszystkie wtyczki i motyw?')}>{isSafe() ? t('Zakończ tryb awaryjny') : t('Włącz tryb awaryjny')}</button></form>
+  </section>
+  <section class="panel"><h2>{t('Dane osobowe')}</h2><p class="muted">{t('Odpowiedz na prośbę o wgląd albo usunięcie danych. Szukamy w kontach, komentarzach i zgłoszeniach z formularzy. Konto z panelu usuniesz na ekranie Użytkownicy.')}</p>
+    <form method="post" class="inline"><label for="person">{t('E-mail')}</label><input id="person" type="email" name="email" value={values?.email} required /><button name="_action" value="export">{t('Pobierz dane')}</button><button class="plain danger" name="_action" value="erase" data-confirm-text={t('Usunąć dane tej osoby? Komentarze zostaną bez podpisu, a zgłoszenia znikną.')}>{t('Usuń dane')}</button></form>
+    <h3>{t('Polityka prywatności')}</h3><p class="muted">{t('Przygotujemy szkic strony na podstawie tego, co ta witryna naprawdę robi: włączonych funkcji i czasu przechowywania danych.')}</p>
+    <form method="post"><button name="_action" value="policy">{t('Przygotuj szkic polityki')}</button></form>
   </section>
 </Layout>

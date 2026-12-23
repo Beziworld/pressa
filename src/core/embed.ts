@@ -8,3 +8,10 @@ export function embedSource(address: string): string {
   const vimeo = host === 'vimeo.com' || host === 'player.vimeo.com' ? /^\/(?:video\/)?(\d+)/.exec(url.pathname)?.[1] : '';
   return vimeo ? `https://player.vimeo.com/video/${vimeo}` : '';
 }
+
+/** Services whose frames may stand in a text. */
+export const FRAME_HOSTS = ['www.youtube.com', 'www.youtube-nocookie.com', 'player.vimeo.com', 'open.spotify.com', 'www.google.com'];
+/** The address of a frame when it leads to one of those services, otherwise an empty string. */
+export function frameSource(value: unknown): string {
+  try { const url = new URL(String(value ?? ''), 'https://invalid.example'); return url.protocol === 'https:' && FRAME_HOSTS.includes(url.hostname) ? url.href : ''; } catch { return ''; }
+}

@@ -1,29 +1,56 @@
 ---
+import { panelStyle } from '@/admin/brand';
+import { approvalOf, needsApproval, tellNext, WAITING } from '@/core/approvals';
+import { isLocked, LOCK, mayRearrange } from '@/core/layout-lock';
+import { roleLabel } from '@/core/roles';
 import '@fontsource-variable/schibsted-grotesk';
 import '@/admin/admin.css';
 import '@/blocks.css';
 import '@/admin/blocks/editor.css';
 import '@/admin/seo.css';
 import SeoPanel from '@/admin/SeoPanel.astro';
+import { partSize } from '@/core/upload-parts';
 import { seoEntryFields } from '@/core/seo/settings';
 import FieldInput from '@/admin/FieldInput.astro';
 import Fields from '@/admin/Fields.astro';
 import Texts from '@/admin/Texts.astro';
+import Tour from '@/admin/Tour.astro';
 import Picker from '@/admin/Picker.astro';
+import { lookOf } from '@/admin/look';
 import { denied, fromLocalDate, handle, localDate, takeNotice, type Values } from '@/admin/page';
 import { allows, canCreate, canDelete, canEdit } from '@/core/access';
 import { blockTypes } from '@/core/blocks';
+import { listingChoices } from '@/core/listing';
 import { groupsFor, missing, readFields, type Field } from '@/core/fields';
+import { isStale, markCurrent, ORIGIN, sourceOf as originalOf } from '@/core/language-versions';
 import { language, isMultilingual, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
 import { option } from '@/core/options';
 import { isActive, postBoxes } from '@/core/plugins';
-import { findPost, formatDate, meta, permalink, postTerms, restoreRevision, revisions, savePost, STATUS, termIds, terms, translationOf, translations, trashPost, type PostInput, type Status } from '@/core/posts';
+import { accessRules, cleanRules, rulesOf } from '@/core/closed';
+import { findPost, formatDate, meta, permalink, postTerms, restoreRevision, savePost, STATUS, termIds, terms, translationOf, translations, trashPost, workingText, type PostInput, type Status } from '@/core/posts';
+import { fontFaces, typeface } from '@/core/fonts';
+import { lookVariables } from '@/core/look';
 import { activeTheme, editorStyle, themeOptions } from '@/core/themes';
-import { contentType, taxonomies } from '@/core/types';
+import { contentType, isPublicType, PART, PATTERN, taxonomies, DOCUMENT } from '@/core/types';
 import { can, listUsers } from '@/core/users';
+import { parseForm } from '@/core/util';
 import { isReady } from '@/core/ai';
+import { CO_AUTHORS, readCoAuthors } from '@/core/authors';
+import { findMedia, mediaUrl } from '@/core/media';
+import { becomeEntry, mayBecome } from '@/core/documents';
+import { AI_USED, readUsed } from '@/core/ai-used';
+import { DOC_ROLES, levelOf, noteVisit } from '@/core/doc-access';
+import { peopleItems, roleNames } from '@/admin/share-people';
+import { previewAddress } from '@/core/headless';
+import { dropDraft, EditConflict, findDraft, isPlace, placeOf, reconcile, windowKey } from '@/core/editing';
+import { BUILD, putAside, savedLive, sourceOf, textVersion, wordsTogether } from '@/core/live';
+import { dropPlan, findPlan, planChanges, type Plan } from '@/core/planned';
+import { SHARE_DAYS, shareItems } from '@/core/share';
+import { CHECKED, checklistFor, demandChecklist, markOf } from '@/core/checklist';
+import { plainPattern, visiblePattern } from '@/core/patterns';
+import type { Choice } from '@/core/merge';
 import { noteItems } from '@/admin/note-items';
-import { listNotes, teamOf } from '@/core/notes';
+import { listNotes, marksOf, teamOf } from '@/core/notes';
 import { translateEntry } from '@/core/translate';
 import { icon } from '@/icons';
 
@@ -33,9 +60,17 @@ if (!type) return Astro.redirect('/admin');
 const isNew = Astro.params.id === 'new';
 const post = isNew ? undefined : await findPost(Number(Astro.params.id));
 if (!isNew && post?.type !== type.name) return Astro.redirect(`/admin/content/${type.name}`);
-if (post ? !canEdit(user, post) : !canCreate(user, type.name)) return denied();
+const level = post ? await levelOf(user, post) : canCreate(user, type.name) ? 'edit' as const : null;
+if (!level && post && post.status !== 'trash') return Astro.rewrite(`/admin/ask/${post.id}`);
+if (!level) return denied();
+/** People let in only to read, comment or suggest get the text and the talk about it, without the settings. */
+const limited = level !== 'edit';
+if (limited && (!type.supports.includes('editor') || post!.status === 'trash')) return denied();
+if (post) await noteVisit(user, post.id);
 
-const publishes = allows(user, 'publish', type.name);
+/** With steps of consent set for this type, saving hands the text over instead of putting it on the site. */
+const guarded = needsApproval(user, type.name);
+const publishes = !limited && allows(user, 'publish', type.name) && !guarded;
 const zone = option('timezone');
 const { searchParams } = Astro.url;
 // A new entry may start as a language version of another one, with its content copied.
@@ -43,101 +78,214 @@ const from = isNew ? await findPost(Number(searchParams.get('from')) || null) : 
 const source = from && from.type === type.name && canEdit(user, from) ? from : undefined;
 const wanted = searchParams.get('language') ?? '';
 const code = post?.language || (siteLanguages().includes(wanted) ? wanted : mainLanguage());
+const original = post && isMultilingual() ? await originalOf(post) : null;
+const stale = post && original ? await isStale(post) : false;
 const versions = post ? await translations(post) : source ? await translations(source) : [];
 const stored = post ? await meta(post.id) : source ? await meta(source.id) : {};
 delete stored._old_slugs;
+if (!post) delete stored[ORIGIN];
+// A new version is checked anew.
+if (!post) delete stored[CHECKED];
 const groups = isActive('fields') ? await groupsFor({ type: type.name, page: String(post?.id ?? ''), template: post?.template ?? '' }) : [];
 const boxes = [...groups.map((group) => ({ title: group.title, fields: group.fields })), ...postBoxes(type.name, post?.template ?? '')];
 const searchFields = type.supports.includes('editor') ? seoEntryFields(type.name) : [];
 const extra: Field[] = [...boxes.flatMap((box) => box.fields), ...searchFields];
 const attached = taxonomies().filter((item) => type.taxonomies.includes(item.name));
 
-async function store(input: Values, status?: Status) {
-  const data: PostInput = {
+const planned = post ? await findPlan(post.id) : null;
+/** A plan in the shape of a filled-in form. */
+async function planValues({ data: { input, tags }, version, revision, due_at }: Plan): Promise<Values> {
+  return {
+    ...input, status: post!.status, published_at: localDate(post!.published_at, zone), expires_at: localDate(input.expires_at === undefined ? post!.expires_at : input.expires_at, zone), version, planned: revision, plan_at: localDate(due_at, zone),
+    terms: { ...Object.fromEntries(Object.entries(input.terms ?? {}).map(([name, list]) => [name, list.map(String)])), ...tags },
+  };
+}
+
+const live = post?.status === 'publish' || post?.status === 'private' || post?.status === 'future';
+const checks = checklistFor(type.name);
+const checking = checks.length > 0 && post?.status !== 'publish';
+const place = placeOf(type.name, post, source?.id ?? 0, code);
+let conflict: EditConflict | undefined;
+let stored_version = 0;
+let merged = false;
+const choicesOf = (input: Values): Record<string, Choice> => {
+  try {
+    const list = Object.entries(JSON.parse(String(input.choices || '{}')) ?? {});
+    return Object.fromEntries(list.filter((pair): pair is [string, Choice] => ['mine', 'theirs', 'both'].includes(pair[1] as string)));
+  } catch { return {}; }
+};
+/** Saves the form, or with `plan` keeps it for the given moment. */
+async function store(input: Values, status?: Status, plan?: { due: string | null }) {
+  // Secrets left empty in an opened plan are those of the plan.
+  const previous = input.planned && planned ? { ...stored, ...planned.data.input.meta } : stored;
+  const tags: Record<string, string> = {};
+  let data: PostInput = {
     type: type!.name, title: String(input.title ?? ''), slug: String(input.slug ?? ''), status: status ?? (input.status as Status),
-    published_at: fromLocalDate(String(input.published_at ?? ''), zone), meta: readFields(extra, input.fields, stored), terms: {}, language: isNew ? code : String(input.language || code), translates: source?.id,
+    published_at: fromLocalDate(String(input.published_at ?? ''), zone), ...(publishes ? { expires_at: fromLocalDate(String(input.expires_at ?? ''), zone) } : {}), meta: readFields(extra, input.fields, previous), terms: {}, language: isNew ? code : String(input.language || code), translates: source?.id,
   };
   if (!data.status || !(data.status in STATUS) || data.status === 'trash') data.status = 'draft';
   // An entry given back stays marked while its author works on it.
   if (!publishes && !status && post?.status === 'revise') data.status = 'revise';
   else if (!publishes && data.status !== 'draft') data.status = 'pending';
-  if (['publish', 'future'].includes(data.status)) {
-    const empty = [...(data.title?.trim() ? [] : [t('Tytuł')]), ...missing(extra, data.meta!)];
-    if (empty.length) throw new Error(t('Przed publikacją uzupełnij: {empty}.', { empty: empty.join(', ') }));
-  }
   if (type!.supports.includes('editor')) data.content = String(input.content ?? '');
+  if (mayRearrange(user) && type!.supports.includes('editor')) data.meta![LOCK] = !!input.layout_locked;
+  if (allows(user, 'others', type!.name)) data.meta![CO_AUTHORS] = readCoAuthors([input.coauthors ?? []].flat()).filter((id) => id !== (data.author_id ?? post?.author_id ?? user.id));
+  data.meta![AI_USED] = readUsed(input.ai_used) || null;
   if (type!.supports.includes('excerpt')) data.excerpt = String(input.excerpt ?? '');
   if (type!.supports.includes('thumbnail')) data.featured_id = Number(input.featured_id) || null;
   if (type!.supports.includes('comments')) data.comments_open = input.comments_open ? 1 : 0;
   if (type!.hierarchical) Object.assign(data, { parent_id: Number(input.parent_id) || null, position: Number(input.position) || 0 });
   if (type!.supports.includes('template')) data.template = String(input.template ?? '');
   data.password = String(input.password ?? '').trim();
+  if (isPublicType(type!.name)) data.closed = cleanRules([input.closed ?? []].flat());
   if (type!.name === 'post' && allows(user, 'others', type!.name)) data.sticky = input.sticky ? 1 : 0;
   if (allows(user, 'others', type!.name) && Number(input.author_id)) data.author_id = Number(input.author_id);
-  for (const item of attached) data.terms![item.name] = item.hierarchical ? [input.terms?.[item.name] ?? []].flat().map(Number) : await termIds(item.name, String(input.terms?.[item.name] ?? '').split(','), data.language);
-  return savePost(data, post?.id, user.id);
+  for (const item of attached) if (plan && !item.hierarchical) tags[item.name] = String(input.terms?.[item.name] ?? ''); else data.terms![item.name] = item.hierarchical ? [input.terms?.[item.name] ?? []].flat().map(Number) : await termIds(item.name, String(input.terms?.[item.name] ?? '').split(','), data.language);
+  if (checking) data.meta![CHECKED] = checks.map(markOf).filter((mark) => [input.checklist ?? []].flat().includes(mark));
+  if (post?.status === 'trash') throw new Error('Ta treść jest w koszu. Najpierw ją przywróć.');
+  const seen = Number(input.version) || post?.version || 0;
+  // The text may come from a document written together, which can be newer than the other fields of the form.
+  const origin = post ? sourceOf(input.live) : null;
+  const text = post && origin ? await textVersion(post, origin) : seen;
+  const taken: string[] = [];
+  if (post && (seen !== post.version || text !== post.version)) {
+    try { data = await reconcile(data, post, seen, { text, taken, choices: choicesOf(input), against: Number(input.against) || 0, fields: extra }); } catch (error) { if (error instanceof EditConflict) conflict = error; throw error; }
+    // The page has to be loaded again only when something else came back than was sent.
+    merged = text !== post.version || taken.length > 0;
+  }
+  if (checking) await demandChecklist(type!.name, post, data.status, data.meta![CHECKED] as string[]);
+  if (['publish', 'future'].includes(data.status!)) {
+    const empty = [...(data.title?.trim() ? [] : [t('Tytuł')]), ...missing(extra, data.meta!)];
+    if (empty.length) throw new Error(t('Przed publikacją uzupełnij: {empty}.', { empty: empty.join(', ') }));
+  }
+  const drop = async (): Promise<void> => { const own = String(input.place ?? ''); if (isPlace(own) && own.startsWith(`${place}/`)) await dropDraft(user, own); };
+  if (plan && post) {
+    await planChanges(user, post, { input: data, tags }, plan.due, String(input.planned ?? '') || undefined);
+    // The editor goes back to the published text; the changes are kept in the plan.
+    if (origin) await putAside(post, origin);
+    await drop();
+    return post;
+  }
+  const saved = await savePost(data, post?.id, user.id, post?.version, post && origin ? await wordsTogether(post, origin) : undefined);
+  if (isNew && source) await markCurrent(saved, source);
+  if (post && input.planned) await dropPlan(post.id, String(input.planned)).catch(() => undefined);
+  if (origin) await savedLive(saved, origin, text !== post!.version);
+  stored_version = saved.version;
+  await drop();
+  return saved;
 }
-const { response, notice, values } = await handle(Astro, {
+const { response, notice, values: sent } = await handle(Astro, limited ? {} : {
   save: async (input) => {
+    if (guarded && post?.status === 'publish') {
+      await store(input, undefined, { due: WAITING });
+      const approval = await approvalOf(post);
+      if (approval) await tellNext(approval);
+      return { to: `/admin/content/${type.name}/${post.id}`, text: t('Zmiany czekają na zatwierdzenie. Do tego czasu goście widzą poprzednią wersję.') };
+    }
     const saved = await store(input);
     return { to: `/admin/content/${type.name}/${saved.id}`, text: saved.status === 'future' ? t('Zaplanowano na {date}.', { date: formatDate(saved.published_at, { dateStyle: 'long', timeStyle: 'short' }) }) : t('Zapisano.') };
   },
   publish: async (input) => { const saved = await store(input, 'publish'); return { to: `/admin/content/${type.name}/${saved.id}`, text: saved.status === 'publish' ? t('Opublikowano.') : saved.status === 'future' ? t('Zaplanowano publikację.') : t('Przekazano do przeglądu.') }; },
+  plan: async (input) => {
+    const due = fromLocalDate(String(input.plan_at ?? ''), zone);
+    if (due && localDate(due, zone) !== String(input.plan_at).slice(0, 16)) throw new Error('Tej godziny nie będzie, bo zmienia się czas. Wybierz inną.');
+    await store(input, undefined, { due });
+    return { to: `/admin/content/${type.name}/${post!.id}`, text: t('Zmiany wejdą {date}.', { date: formatDate(due, { dateStyle: 'long', timeStyle: 'short' }) }) };
+  },
+  unplan: async (input) => { if (!post || !publishes) throw new Error('Nie masz uprawnień do tej operacji.'); await dropPlan(post.id, String(input.plan_revision ?? '')); return { to: `/admin/content/${type.name}/${post.id}`, text: t('Zaplanowane zmiany są odwołane.') }; },
   trash: async () => { if (!post || !canDelete(user, post)) throw new Error('Nie masz prawa usuwać tych treści.'); const path = await permalink(post); await trashPost(post.id); return post.status === 'publish' && can(user, 'manage_seo') ? { to: `/admin/seo/redirects?from=${encodeURIComponent(path)}`, text: t('Przeniesiono do kosza. Wskaż, dokąd ma prowadzić dawny adres, albo pomiń ten krok.') } : { to: `/admin/content/${type.name}`, text: t('Przeniesiono do kosza.') }; },
   translate: async (input) => {
     if (!post || !can(user, 'use_ai')) throw new Error('Nie masz uprawnień do tej operacji.');
     const { post: version, kept } = await translateEntry(post, String(input.language ?? ''), user);
     return { to: `/admin/content/${type.name}/${version.id}`, text: `${t('Tłumaczenie jest gotowe jako szkic. Przeczytaj je przed publikacją.')}${kept ? ` ${t('Fragmenty pozostawione w oryginale: {kept}.', { kept })}` : ''}` };
   },
+  become: async (input) => { if (!post) throw new Error('Nieznana operacja.'); const saved = await store(input); const made = await becomeEntry(user, saved, String(input.become ?? '')); return { to: `/admin/content/${made.type}/${made.id}`, text: t('Dokument jest teraz szkicem na stronie. Historia i uwagi zostały.') }; },
   restore: async (_, form) => { await restoreRevision(post!.id, Number(form.get('revision')), user.id); return { text: t('Przywrócono wersję.') }; },
 });
 if (Astro.request.headers.get('x-requested-with') === 'pressa-editor') {
   const said = response ? takeNotice(Astro) : null;
-  return Response.json(response ? { ok: true, text: said?.text, url: response.headers.get('Location') } : { ok: false, text: notice?.text }, { status: response ? 200 : 422 });
+  if (response) return Response.json({ ok: true, text: merged ? t('Zapisano i połączono ze zmianami innej osoby.') : said?.text, url: response.headers.get('Location'), version: stored_version, merged });
+  return Response.json({ ok: false, text: notice?.text, conflict: conflict && { version: conflict.version, by: conflict.by, at: formatDate(conflict.at, { timeStyle: 'short', dateStyle: 'medium' }), items: conflict.items } }, { status: conflict ? 409 : 422 });
 }
 if (response) return response;
+if (searchParams.get('draft') === 'drop') { const old = await findDraft(user, place); if (old) await dropDraft(user, old.place); searchParams.delete('draft'); return Astro.redirect(`${Astro.url.pathname}${Astro.url.search}`); }
+// Work that was not saved comes back as if the form had just been filled in, from the version it started with.
+const draft = sent || limited ? null : await findDraft(user, place);
+const front = post ? previewAddress(user, post) : null;
+const planOpen = !!planned && (searchParams.get('plan') === 'open' || !!sent?.planned);
+const reopened = draft && searchParams.get('draft') === 'open' ? draft : null;
+const own = sent && isPlace(String(sent.place)) ? String(sent.place) : (reopened?.place ?? `${place}/${windowKey()}`);
+const form = new FormData();
+for (const [name, value] of reopened?.form ?? []) form.append(name, value);
+const values: Values | undefined = sent ?? (reopened ? { ...parseForm(form), version: reopened.version } : planned && planOpen ? await planValues(planned) : undefined);
 
+// An empty sheet may start from a pattern chosen in the settings.
+const first = isNew && !source ? await visiblePattern(Number(option<Record<string, number | null>>('starters', {})[type.name]) || 0, code) : undefined;
+const starter = first ? await plainPattern(first, code) : '';
+const ticked: string[] = values ? [values.checklist ?? []].flat() : stored[CHECKED] ?? [];
 const shown = {
-  title: values?.title ?? post?.title ?? source?.title ?? '', slug: values?.slug ?? post?.slug ?? '', content: values?.content ?? post?.content ?? source?.content ?? '', excerpt: values?.excerpt ?? post?.excerpt ?? source?.excerpt ?? '',
-  featured_id: values ? Number(values.featured_id) || null : (post ?? source)?.featured_id, fields: values ? readFields(extra, values.fields, stored) : stored, status: values?.status ?? post?.status ?? 'draft',
-  published_at: values?.published_at ?? localDate(post?.published_at ?? null, zone), password: values?.password ?? post?.password ?? '',
+  title: values?.title ?? post?.title ?? source?.title ?? '', slug: values?.slug ?? post?.slug ?? '', content: values?.content ?? (post ? workingText(post) : source?.content ?? starter), excerpt: values?.excerpt ?? post?.excerpt ?? source?.excerpt ?? '',
+  featured_id: values ? Number(values.featured_id) || null : (post ?? source)?.featured_id, fields: planned && planOpen && !sent ? { ...stored, ...planned.data.input.meta } : values ? readFields(extra, values.fields, stored) : stored, status: (values?.status ?? post?.status ?? 'draft') as Status,
+  published_at: values?.published_at ?? localDate(post?.published_at ?? null, zone), expires_at: values?.expires_at ?? localDate(post?.expires_at ?? null, zone), password: values?.password ?? post?.password ?? '',
 };
-const history = post && type.supports.includes('revisions') ? await revisions(post.id) : [];
 const lists = await Promise.all(attached.map(async (item) => ({ item, all: await terms(item.name, code), chosen: post ? await postTerms(post.id, item.name) : source ? (await Promise.all((await postTerms(source.id, item.name)).map((term) => translationOf(term, code, 'terms')))).filter((term) => !!term) : [] })));
 const templates = Object.entries(activeTheme().pageTemplates ?? {}).map(([key, label]) => [key, t(label)]);
+const doors = isPublicType(type!.name) ? await accessRules() : [];
+const closedNow = rulesOf(values ? cleanRules([values.closed ?? []].flat()) : post?.closed ?? '');
+// Rules of a plugin that is turned off stay visible, so they are not lost with the next save.
+for (const rule of closedNow) if (!doors.some((item) => item.value === rule)) doors.push({ value: rule, label: rule });
+const coAuthors = readCoAuthors(values ? [values.coauthors ?? (values.meta as Record<string, unknown> | undefined)?.[CO_AUTHORS] ?? []].flat() : stored[CO_AUTHORS]);
 const authors = allows(user, 'others', type!.name) ? (await listUsers()).filter((item) => canCreate(item, type.name)) : [];
 const parents: Field = { name: 'parent_id', label: t('Strona nadrzędna'), type: 'post', postType: type.name };
 const url = post && (await permalink(post));
-const parentId = post ? post.parent_id : source?.parent_id ? (await translationOf(source.parent_id, code))?.id : null;
+const parentId = values && type.hierarchical ? Number(values.parent_id) || null : post ? post.parent_id : source?.parent_id ? (await translationOf(source.parent_id, code))?.id : null;
 
 const theme = activeTheme();
 const look = themeOptions();
-const style = Object.entries(theme.editor?.(look) ?? {}).map(([name, value]) => `${name}:${value}`).join(';');
+const faces = [look.look_head, look.look_sans, look.look_serif].filter(Boolean).map(String);
+const style = Object.entries({ ...lookVariables(look, theme), ...theme.editor?.(look) }).map(([name, value]) => `${name}:${value}`).join(';');
 const accent = String(look.accent ?? '#2145d6');
 const editorCss = editorStyle(theme);
-const blocks = await Promise.all(blockTypes().map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), keywords: block.keywords && t(block.keywords), fields: await Promise.all(block.fields.map((field) => ({ ...field, label: t(field.label), help: field.help && t(field.help), options: field.options && Object.fromEntries(Object.entries(field.options).map(([key, label]) => [key, t(label)])) })).map(async (field) => (field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
+const listed = await listingChoices();
+const blocks = await Promise.all(blockTypes().filter((block) => block.category !== 'site' || type.name === PART || type.name === PATTERN).map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), keywords: block.keywords && t(block.keywords), fields: await Promise.all(block.fields.map((field) => ({ ...field, label: t(field.label), help: field.help && t(field.help), options: field.options && Object.fromEntries(Object.entries(field.options).map(([key, label]) => [key, t(label)])) })).map(async (field) => (field.from ? { ...field, lists: listed[field.from] } : field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
+const approval = post ? await approvalOf(post) : null;
+const locked = !!post && !mayRearrange(user) && isLocked(type.name, stored);
 const said = notice ?? takeNotice(Astro);
-const notes = post ? noteItems(await listNotes(post.id), user) : [];
+const links = post && !limited ? await shareItems(post.id) : [];
+const members = post && !limited ? await peopleItems(post) : null;
+const roles = roleNames();
+const everybody = post && !limited ? (await listUsers()).filter((person) => person.id !== user.id && !person.disabled) : [];
+const notes = post ? noteItems(await listNotes(post.id), user, await marksOf(post.id)) : [];
 const team = post ? (await teamOf(post)).filter((person) => person.id !== user.id) : [];
 const machine = isMultilingual() && isReady() && can(user, 'use_ai');
-const live = post?.status === 'publish' || post?.status === 'private' || post?.status === 'future';
 const visual = type.supports.includes('editor');
+/** A working document has nothing to publish; it is saved, shared, and may become an entry. */
+const own_ = type.name === DOCUMENT;
+const targets = own_ && post ? mayBecome(user) : [];
+const portrait = user.avatar_id ? await findMedia(user.avatar_id) : undefined;
+const photo = portrait ? mediaUrl(portrait, 'thumbnail') : '';
 ---
 <!doctype html>
-<html lang={language()} class="admin">
+<html lang={language()} class="admin" {...lookOf(Astro.cookies)} style={panelStyle()} data-image-max={option('image_max') || undefined} data-part={partSize()}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/favicon.svg" />
-    {editorCss && <link rel="stylesheet" href={editorCss} />}
+    {editorCss && <link rel="stylesheet" href={editorCss} id="theme-editor" />}
+    {faces.flatMap((key) => typeface(key)?.sheet ?? []).map((href) => <link rel="stylesheet" href={href} />)}
+    <Fragment set:html={`<style>${await fontFaces(faces)}</style>`} />
     <title>{shown.title || t('{singular}: nowa pozycja', { singular: type.singular })} - {option('site_title')}</title>
   </head>
   <body>
-    <form method="post" class="ed" data-guard data-type={type.name} data-block-editor data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} style={`--theme-accent:${accent}`}>
-      <button name="_action" value="save" tabindex="-1" aria-hidden="true" hidden></button>
+    <form method="post" class:list={['ed', { 'is-locked': locked, 'is-limited': limited }]} data-level={level} data-guard data-type={type.name} data-block-editor data-keys={JSON.stringify(option(`prefs_keys_${user.id}`, {}))} data-spelling={option('spelling_url') ? '1' : undefined} data-entry={post?.id ?? (source ? `new-${source.id}-${code}` : 'new')} data-saved={post?.updated_at} data-place={own} data-user={user.id} data-draft={draft && !reopened ? draft.updated_at : undefined} data-draft-date={draft && formatDate(draft.updated_at, { dateStyle: 'medium', timeStyle: 'short' })} data-reopened={reopened || planOpen ? '' : undefined} data-live={post && post.status !== 'trash' && visual ? JSON.stringify({ build: BUILD, user: { id: user.id, name: user.name, photo }, level }) : undefined} style={`--theme-accent:${accent}`}>
+      {!limited && <button name="_action" value="save" tabindex="-1" aria-hidden="true" hidden></button>}
+      <input type="hidden" name="place" value={own} />
+      {planOpen && <input type="hidden" name="planned" value={values?.planned} />}
+      <input type="hidden" name="version" value={values?.version ?? post?.version ?? 0} />
       <header class="ed-top">
-        <a class="ed-home" href={`/admin/content/${type.name}`} aria-label={t('Wróć do listy: {label}', { label: type.label })} set:html={icon('back', 20)} />
+        <h1 class="sr-only">{shown.title ? t('Edycja: {title}', { title: shown.title }) : t('{singular}: nowa pozycja', { singular: type.singular })}</h1>
+        <a class="ed-home" href={type.name === PART ? '/admin/parts' : own_ || limited ? '/admin/docs' : `/admin/content/${type.name}`} aria-label={t('Wróć do listy: {label}', { label: type.label })} set:html={icon('back', 20)} />
         {visual && (
           <>
             <button type="button" class="primary insert" data-left="add" aria-label={t('Biblioteka bloków')} data-tip={t('Biblioteka bloków')} set:html={icon('plus', 20)} />
@@ -146,11 +294,18 @@ const visual = type.supports.includes('editor');
             <button type="button" class="tool hide-small" data-left="outline" aria-label={t('Struktura')} data-tip={t('Struktura')} set:html={icon('tree')} />
           </>
         )}
-        <p class="ed-name">{type.singular}{post && `, ${STATUS[post.status].toLowerCase()}`} <span data-state></span></p>
+        {limited && <span class="ed-role">{t(DOC_ROLES[level])}</span>}
+        {visual && post && !limited && <button type="button" class="suggest-switch" data-run="suggest" aria-pressed="false" data-tip={t('Twoje zmiany będą propozycjami do przyjęcia')}><Fragment set:html={icon('suggest', 16)} />{t('Sugeruj')}</button>}
+        {visual && <button type="button" class="tool hide-small" data-run="sheet" aria-pressed="false" aria-label={t('Widok dokumentu')} data-tip={t('Pokaż jak dokument')} set:html={icon('page')} />}
+        <p class="ed-name">{type.singular}{post && !own_ && `, ${STATUS[post.status].toLowerCase()}`} <span data-state></span></p>
+        <p class="ed-people" data-people role="status"></p>
+        <div class="ed-faces" data-faces></div>
         <div class="ed-actions">
-          {post && <a class="button plain hide-small" href={post.status === 'publish' ? url : `/?preview=${post.id}`} target="_blank"><Fragment set:html={icon('external', 16)} />{post.status === 'publish' ? t('Zobacz') : t('Podgląd')}</a>}
-          <button class:list={{ primary: live }} name="_action" value="save">{live ? t('Zapisz zmiany') : t('Zapisz szkic')}</button>
-          {!live && <button class="primary" name="_action" value="publish">{publishes ? t('Opublikuj') : t('Do przeglądu')}</button>}
+          {post && !limited && <button type="button" class="share-open" data-open-share><Fragment set:html={icon('users', 16)} />{t('Udostępnij')}{members!.members.some((item) => item.asked) && <b class="badge">{members!.members.filter((item) => item.asked).length}</b>}</button>}
+          {front && !limited && <a class="button plain hide-small" href={front} target="_blank" data-front><Fragment set:html={icon('external', 16)} />{t('Podgląd na żywo')}</a>}
+          {post && !limited && !own_ && <a class="button plain hide-small" href={post.status === 'publish' && isPublicType(type.name) ? url : `/?preview=${post.id}`} target="_blank"><Fragment set:html={icon('external', 16)} />{post.status === 'publish' && isPublicType(type.name) ? t('Zobacz') : t('Podgląd')}</a>}
+          {!limited && <button class:list={{ primary: live || own_ }} name="_action" value="save">{live ? (guarded ? t('Oddaj do zatwierdzenia') : t('Zapisz zmiany')) : own_ ? t('Zapisz') : t('Zapisz szkic')}</button>}
+          {!live && !limited && !own_ && <button class="primary" name="_action" value="publish">{publishes ? t('Opublikuj') : t('Do przeglądu')}</button>}
           <button type="button" class="tool" data-panel aria-pressed="true" aria-label={t('Panel ustawień')} data-tip={t('Ustawienia')} set:html={icon('panel')} />
           {visual && <button type="button" class="tool" data-run="more" aria-label={t('Więcej')} set:html={icon('more')} />}
         </div>
@@ -159,45 +314,65 @@ const visual = type.supports.includes('editor');
       <main class="ed-canvas">
         {said && <p class:list={['notice', 'floating', said.ok ? 'ok' : 'error']} role={said.ok ? 'status' : 'alert'} data-fade={said.ok || undefined}>{said.text}</p>}
         <div class="ed-stage">
-          <div class:list={['canvas', { 'is-page': type.name === 'page' }]} style={style} data-scheme={look.scheme} data-font={look.body_font}>
-            <div class="canvas-column"><textarea id="post-title" name="title" rows="1" placeholder={t('Tytuł')} aria-label={t('Tytuł')} maxlength="500" autofocus={isNew}>{shown.title}</textarea></div>
+          <div class:list={['canvas', { 'is-page': type.name === 'page' }]} lang={code} style={style} data-scheme={look.scheme} data-font={look.body_font}>
+            <div class="canvas-column"><textarea id="post-title" name="title" rows="1" placeholder={t('Tytuł')} aria-label={t('Tytuł')} maxlength="500" autofocus={isNew} readonly={limited}>{shown.title}</textarea></div>
             {visual && <><div id="blocks"></div><textarea name="content" id="content" aria-label={t('Treść w HTML')} spellcheck="false" hidden>{shown.content}</textarea></>}
           </div>
         </div>
-        {(boxes.length > 0 || searchFields.length > 0) && <div class="ed-boxes">{boxes.map((box) => <section class="panel"><h2>{t(box.title)}</h2><Fields fields={box.fields} values={shown.fields} prefix="fields" /></section>)}{searchFields.length > 0 && <SeoPanel post={post} type={type.name} code={code} values={shown.fields} />}</div>}
+        {!limited && (boxes.length > 0 || searchFields.length > 0) && <div class="ed-boxes">{boxes.map((box) => <section class="panel"><h2>{t(box.title)}</h2><Fields fields={box.fields} values={shown.fields} prefix="fields" /></section>)}{searchFields.length > 0 && <SeoPanel post={post} type={type.name} code={code} values={shown.fields} />}</div>}
       </main>
       <aside class="ed-side" aria-label={t('Ustawienia')}>
         {visual && <div class="ed-tabs"><button type="button" data-tab="entry" aria-pressed="true">{type.singular}</button><button type="button" data-tab="block" aria-pressed="false">{t('Blok')}</button></div>}
         <div id="tab-entry">
+          {!limited && <>
           {isMultilingual() && <details class="ed-section" open><summary>{t('Język')}</summary><div class="fields">
             {post
-              ? <div><label class="label" for="language">{t('Język tej treści')}</label><select id="language" name="language">{siteLanguages().map((item) => <option value={item} selected={item === code}>{LANGUAGES[item]}</option>)}</select></div>
+              ? <div><label class="label" for="language">{t('Język tej treści')}</label><select id="language" name="language">{siteLanguages().map((item) => <option value={item} selected={item === (values?.language ?? code)}>{LANGUAGES[item]}</option>)}</select></div>
               : source ? <p>{t('Język')}: <b>{LANGUAGES[code]}</b>. {t('Źródło tłumaczenia:')} <a href={`/admin/content/${type.name}/${source.id}`}>{source.title}</a>. {t('Skopiowaliśmy oryginał, zastąp go tłumaczeniem.')}</p>
                 : <nav class="tabs" aria-label={t('Język nowej treści')}>{siteLanguages().map((item) => <a href={`?language=${item}`} aria-current={item === code ? 'page' : undefined}>{LANGUAGES[item]}</a>)}</nav>}
             {post && <ul class="plain-list">{siteLanguages().filter((item) => item !== code).map((item) => { const version = versions.find((other) => other.language === item); return <li><span>{LANGUAGES[item]}</span>{version ? <a href={`/admin/content/${type.name}/${version.id}`} aria-label={t('Edytuj: {value}', { value: LANGUAGES[item] })}>{t('Edytuj')}</a> : <a href={`/admin/content/${type.name}/new?from=${post.id}&language=${item}`} aria-label={t('Dodaj tłumaczenie: {value}', { value: LANGUAGES[item] })}>{t('Dodaj tłumaczenie')}</a>}</li>; })}</ul>}
             {machine && post && siteLanguages().some((item) => item !== code && !versions.some((other) => (other.language || mainLanguage()) === item)) && <div class="inline"><select form="machine" name="language" aria-label={t('Język tłumaczenia')}>{siteLanguages().filter((item) => item !== code && !versions.some((other) => (other.language || mainLanguage()) === item)).map((item) => <option value={item}>{LANGUAGES[item]}</option>)}</select><button form="machine" name="_action" value="translate" data-busy data-confirm-text={t('Przetłumaczyć ostatnio zapisaną wersję? Wynik będzie szkicem.')}>{t('Przetłumacz automatycznie')}</button></div>}
             {machine && source && <div><input form="machine" type="hidden" name="language" value={code} /><button form="machine" name="_action" value="translate" data-busy>{t('Przetłumacz automatycznie')}</button></div>}
+            {original && post && (stale
+              ? <p class="notice">{t('Oryginał zmienił się po tym tłumaczeniu.')} <a href={`/admin/beside/${original.source.id}?language=${code}`}>{t('Zobacz i uzupełnij')}</a></p>
+              : <a href={`/admin/beside/${original.source.id}?language=${code}`}>{t('Tłumacz obok oryginału')}</a>)}
             {!isReady() && can(user, 'manage_options') && <small><a href="/admin/settings/ai">{t('Włącz automatyczne tłumaczenie')}</a></small>}
           </div></details>}
-          <details class="ed-section" open><summary>{t('Publikacja')}</summary><div class="fields">
+          {own_ && post && targets.length > 0 && <details class="ed-section" open><summary>{t('Na stronę')}</summary><div class="fields"><small>{t('Dokument widzą tylko osoby, którym go udostępnisz. Gdy będzie gotowy, zamień go w treść strony.')}</small><div class="inline"><select name="become" aria-label={t('W co zamienić')}>{targets.map((name) => <option value={name}>{contentType(name)!.singular}</option>)}</select><button name="_action" value="become">{t('Zamień')}</button></div></div></details>}
+          {!own_ && <details class="ed-section" open><summary>{t('Publikacja')}</summary><div class="fields">
             {publishes && <div><label class="label" for="status">{t('Status')}</label><select id="status" name="status">{(['draft', 'pending', 'revise', 'publish', 'private'] as Status[]).map((status) => <option value={status} selected={shown.status === status || (status === 'publish' && shown.status === 'future')}>{STATUS[status]}</option>)}</select></div>}
             {publishes && <div><label class="label" for="published_at">{t('Data publikacji')}</label><input id="published_at" type="datetime-local" name="published_at" value={shown.published_at} aria-describedby="date-help" /><small id="date-help">{t('Data w przyszłości zaplanuje publikację.')}</small></div>}
-            <div><label class="label" for="slug">{t('Adres')}</label><input id="slug" name="slug" value={shown.slug} placeholder={t('z tytułu')} />{url && <small>{url}</small>}</div>
-            {authors.length > 1 && <div><label class="label" for="author">{t('Autor')}</label><select id="author" name="author_id">{authors.map((item) => <option value={item.id} selected={item.id === (post?.author_id ?? user.id)}>{item.name}</option>)}</select></div>}
+            {publishes && isPublicType(type.name) && <div><label class="label" for="expires_at">{t('Data wycofania')}</label><input id="expires_at" type="datetime-local" name="expires_at" value={shown.expires_at} aria-describedby="end-help" /><small id="end-help">{t('Wtedy treść zniknie ze strony i stanie się szkicem. Puste: zostaje.')}</small></div>}
+            {approval && <div class="planned"><b>{approval.planned ? t('Zmiany czekają na zatwierdzenie') : t('Czeka na zatwierdzenie')}</b><ol class="steps-way">{approval.steps.map((role, index) => <li><span class:list={['status', index < approval.done.length ? 'ok' : index === approval.done.length ? 'pending' : '']}>{roleLabel(role)}</span></li>)}</ol><div class="inline">{approval.planned && !planOpen && <a class="button" href="?plan=open">{t('Otwórz zmiany')}</a>}<a class="button" href="/admin/approvals">{t('Do zatwierdzenia')}</a></div></div>}
+            {publishes && post && !approval?.planned && (planned || post.status === 'publish') && (planned && !planOpen
+              ? <div class="planned"><b>{t('Zaplanowane zmiany')}</b><p>{planned.error ? <span class="danger">{t('Nie weszły: {reason}', { reason: t(planned.error) })}</span> : t('Wejdą {date}, {name}.', { date: formatDate(planned.due_at, { dateStyle: 'medium', timeStyle: 'short' }), name: planned.author })}</p><div class="inline"><input type="hidden" name="plan_revision" value={planned.revision} /><a class="button" href="?plan=open">{t('Otwórz zmiany')}</a><button class="plain danger" name="_action" value="unplan" data-confirm-text={t('Odwołać zaplanowane zmiany? Znikną na dobre.')}>{t('Odwołaj')}</button></div></div>
+              : <details class="planned" open={planOpen}><summary>{t('Wprowadź zmiany później')}</summary><p><small>{t('Do tej chwili odwiedzający widzą stronę bez zmian. Czas: {zone}. Status i data publikacji zostają.', { zone })}</small></p><div class="inline"><input type="datetime-local" name="plan_at" aria-label={t('Kiedy wprowadzić zmiany')} value={values?.plan_at ?? (planOpen ? localDate(planned!.due_at, zone) : '')} /><button name="_action" value="plan">{planOpen ? t('Zaplanuj ponownie') : t('Zaplanuj')}</button></div></details>)}
+            <div><label class="label" for="slug">{t('Adres')}</label><input id="slug" name="slug" value={shown.slug} placeholder={t('z tytułu')} />{url && isPublicType(type.name) && <small>{url}</small>}</div>
+            {authors.length > 1 && <div><label class="label" for="author">{t('Autor')}</label><select id="author" name="author_id">{authors.map((item) => <option value={item.id} selected={item.id === (Number(values?.author_id) || (post?.author_id ?? user.id))}>{item.name}</option>)}</select></div>}
+            {authors.length > 1 && <details open={coAuthors.length > 0}><summary>{t('Współautorzy')}{coAuthors.length > 0 && `: ${coAuthors.length}`}</summary><div class="term-list" style="padding-top:8px">{authors.map((item) => <label class="toggle tick"><input type="checkbox" name="coauthors[]" value={item.id} checked={coAuthors.includes(item.id)} /><span>{item.name}</span></label>)}</div><small>{t('Podpiszą treść razem z autorem. Nie daje to prawa do jej zmiany.')}</small></details>}
             <div><label class="label" for="password">{t('Hasło do treści')}</label><input id="password" name="password" value={shown.password} placeholder={t('bez hasła')} autocomplete="off" /></div>
-            {type.name === 'post' && allows(user, 'others', type!.name) && <label class="toggle"><input type="checkbox" name="sticky" value="1" checked={!!post?.sticky} />{t('Przypnij na górze listy')}</label>}
-            {type.supports.includes('comments') && <label class="toggle"><input type="checkbox" name="comments_open" value="1" checked={post ? !!post.comments_open : type.name === 'post'} />{t('Pozwól komentować')}</label>}
-            {post && canDelete(user, post) && <button class="plain danger" name="_action" value="trash" data-confirm-text={t('Przenieść do kosza?')} style="justify-self:start">{t('Przenieś do kosza')}</button>}
-          </div></details>
+            {isPublicType(type.name) && <details open={closedNow.length > 0}><summary>{t('Kto może czytać')}: {closedNow.length ? t('wybrani') : t('wszyscy')}</summary><div style="display:grid;gap:8px;padding-top:8px">{doors.map((rule) => <label class="toggle tick"><input type="checkbox" name="closed[]" value={rule.value} checked={closedNow.includes(rule.value)} /><span>{rule.label}</span></label>)}<small>{t('Bez wyboru czytają wszyscy. Blok „Dalej tylko z dostępem” wyznacza, ile zobaczą pozostali.')}</small></div></details>}
+            {type.name === 'post' && allows(user, 'others', type!.name) && <label class="toggle"><input type="checkbox" name="sticky" value="1" checked={values ? !!values.sticky : !!post?.sticky} />{t('Przypnij na górze listy')}</label>}
+            {type.supports.includes('comments') && <label class="toggle"><input type="checkbox" name="comments_open" value="1" checked={values ? !!values.comments_open : post ? !!post.comments_open : type.name === 'post'} />{t('Pozwól komentować')}</label>}
+            <div><label class="label" for="ai-used">{t('Udział sztucznej inteligencji')}</label><select id="ai-used" name="ai_used">{([['', t('Bez udziału')], ['helped', t('Pomogła w pisaniu')], ['made', t('Napisała ten tekst')]] as const).map(([value, label]) => <option value={value} selected={readUsed(values?.ai_used ?? (values?.meta as Record<string, unknown> | undefined)?.[AI_USED] ?? stored[AI_USED]) === value}>{label}</option>)}</select>{option('ai_label') && <small>{t('Czytelnicy zobaczą o tym jedno zdanie pod treścią.')}</small>}</div>
+            {mayRearrange(user) && visual && <label class="toggle"><input type="checkbox" name="layout_locked" value="1" checked={values ? !!values.layout_locked : stored[LOCK] === true} />{t('Zablokuj układ tej strony')}</label>}
+            {locked && <p class="muted">{t('Układ tej strony jest zablokowany. Możesz zmieniać teksty i zdjęcia.')}</p>}
+            {post && canDelete(user, post) && <button class="plain danger" name="_action" value="trash" data-confirm-text={t('Przenieść do kosza?')}>{t('Przenieś do kosza')}</button>}
+          </div></details>}
+          {checking && <details class="ed-section" open><summary>{t('Przed publikacją')}</summary><div class="before-publishing">{checks.map((item) => <label class="toggle tick"><input type="checkbox" name="checklist[]" value={markOf(item)} checked={ticked.includes(markOf(item))} /><span>{item.text}{item.required && <small> {t('wymagane')}</small>}</span></label>)}</div></details>}
           {searchFields.length > 0 && <div class="ed-section seo-side"><button type="button" class="plain" data-open-seo>SEO</button><span class="score info" data-score="seo"></span><button type="button" class="plain" data-open-seo tabindex="-1">{t('Czytelność')}</button><span class="score info" data-score="reading"></span></div>}
-          {post && <details class="ed-section" data-notes={post.id} open={post.status === 'revise' || notes.some((note) => !note.resolved)}><summary><span>{t('Uwagi redakcji')} <b class="badge"></b></span></summary><div>
+          </>}
+          {post && visual && <details class="ed-section" data-suggestions open hidden><summary><span>{t('Sugestie')} <b class="badge"></b></span></summary><div><ul class="notes-list"></ul><div class="inline"><button type="button" data-all="accept">{t('Przyjmij wszystkie')}</button><button type="button" data-all="reject">{t('Odrzuć wszystkie')}</button></div></div></details>}
+          {post && <details class:list={['ed-section', { 'only-read': level === 'read' }]} data-notes={post.id} open={limited || post.status === 'revise' || notes.some((note) => !note.resolved)}><summary><span>{t('Uwagi')} <b class="badge"></b></span></summary><div>
             <ul class="notes-list"></ul>
             <p class="notes-answer" hidden><small></small> <button type="button" class="plain" data-note="cancel">{t('Anuluj')}</button></p>
             <textarea rows="3" maxlength="4000" aria-label={t('Nowa uwaga')} placeholder={t('Uwaga dla zespołu. Odwiedzający jej nie zobaczą.')}></textarea>
             {team.length > 0 && <p class="notes-team"><small>{t('Powiadom:')}</small> {team.slice(0, 12).map((person) => <button type="button" class="plain" data-mention={person.login} aria-label={t('Wspomnij: {name}', { name: person.name })}>@{person.login}</button>)}</p>}
+            {team.length > 0 && <div class="notes-task"><label class="label" for="note-assign">{t('Zadanie dla')}</label><select id="note-assign" data-assign><option value="">{t('nikogo')}</option>{team.map((person) => <option value={person.id}>{person.name}</option>)}<option value={user.id}>{t('mnie')}</option></select></div>}
             <div class="inline"><button type="button" data-note="add">{t('Dodaj uwagę')}</button>{publishes && post.author_id !== user.id && ['pending', 'draft', 'revise'].includes(post.status) && <button type="button" data-note="return">{t('Oddaj do poprawy')}</button>}</div>
             <script type="application/json" set:html={JSON.stringify(notes).replace(/</g, '\\u003c')} is:inline></script>
           </div></details>}
+          {!limited && <>
           {type.supports.includes('thumbnail') && <details class="ed-section" open><summary>{t('Obraz wyróżniający')}</summary><div><FieldInput field={{ name: 'featured_id', label: t('Obraz'), type: 'image' }} value={shown.featured_id} name="featured_id" depth={0} /></div></details>}
           {lists.map(({ item, all, chosen }) => (
             <details class="ed-section" open><summary>{item.label}</summary><div>
@@ -211,24 +386,46 @@ const visual = type.supports.includes('editor');
               )}
             </div></details>
           ))}
+          {visual && isReady() && can(user, 'use_ai') && <details class="ed-section" data-writing={JSON.stringify({ post: post?.id ?? 0, type: type.name, language: code })}><summary>{t('Pomoc w pisaniu')}</summary><div class="fields">
+            <small>{t('Zaznacz fragment treści i wybierz „Napisz inaczej”, aby go poprawić, skrócić albo zmienić ton.')}</small>
+            <div><label class="label" for="writing-about">{t('O czym ma być tekst')}</label><textarea id="writing-about" rows="3"></textarea></div>
+            <div class="inline"><button type="button" data-write="outline">{t('Ułóż plan')}</button>{type.supports.includes('excerpt') && <button type="button" data-write="summary">{t('Napisz zajawkę')}</button>}</div>
+            <div data-result aria-live="polite"></div>
+          </div></details>}
           {type.supports.includes('excerpt') && <details class="ed-section" open><summary>{t('Zajawka')}</summary><div><textarea name="excerpt" rows="4" aria-label={t('Zajawka')} aria-describedby="excerpt-help">{shown.excerpt}</textarea><small id="excerpt-help">{t('Opis na listach i w wyszukiwarkach. Gdy jest pusta, użyjemy początku treści.')}</small></div></details>}
           {(type.hierarchical || (type.supports.includes('template') && templates.length > 0)) && (
             <details class="ed-section" open><summary>{t('Szablon i miejsce')}</summary><div class="fields">
               {type.supports.includes('template') && templates.length > 0 && <div><label class="label" for="template">{t('Szablon')}</label><select id="template" name="template"><option value="">{t('Domyślny')}</option>{templates.map(([key, label]) => <option value={key} selected={(values?.template ?? (post ?? source)?.template) === key}>{label}</option>)}</select></div>}
               {type.hierarchical && <FieldInput field={parents} value={parentId} name="parent_id" depth={0} />}
-              {type.hierarchical && <div><label class="label" for="position">{t('Kolejność')}</label><input id="position" type="number" name="position" value={post?.position ?? 0} /></div>}
+              {type.hierarchical && <div><label class="label" for="position">{t('Kolejność')}</label><input id="position" type="number" name="position" value={values?.position ?? post?.position ?? 0} /></div>}
             </div></details>
           )}
-          {history.length > 0 && <details class="ed-section"><summary>{t('Wersje ({length})', { length: history.length })}</summary><ul class="plain-list">{history.map((row) => <li><span>{formatDate(row.created_at, { dateStyle: 'medium', timeStyle: 'short' })}<br /><small>{row.author}</small></span><button form={`rev-${row.id}`} data-confirm-text={t('Przywrócić tę wersję? Obecna treść zostanie zapisana w historii.')}>{t('Przywróć')}</button></li>)}</ul></details>}
+          </>}
+          {post && type.supports.includes('revisions') && <details class="ed-section" open={limited}><summary>{t('Historia')}</summary><div>
+            <p><a href={`/admin/versions/${post.id}`}>{t('Oś czasu i porównanie wersji')}</a><br /><a href={`/admin/versions/${post.id}?view=who`}>{t('Kto co napisał')}</a></p>
+            {!limited && visual && <div class="inline" data-moment><input maxlength="120" aria-label={t('Nazwa wersji')} placeholder={t('np. przed korektą')} /><button type="button">{t('Zapisz wersję')}</button></div>}
+          </div></details>}
         </div>
         {visual && <div id="tab-block" hidden></div>}
       </aside>
       <nav class="ed-path" aria-label={t('Położenie bloku')}></nav>
     </form>
-    {history.map((row) => <form method="post" id={`rev-${row.id}`} hidden><input type="hidden" name="_action" value="restore" /><input type="hidden" name="revision" value={row.id} /></form>)}
+    {post && !limited && <dialog class="share-window" data-share={post.id} aria-labelledby="share-title"><div class="dialog-head"><h2 id="share-title">{t('Udostępnij: {title}', { title: shown.title || t('(bez tytułu)') })}</h2><button type="button" class="tool" data-close aria-label={t('Zamknij')} set:html={icon('close')} /></div>
+      <section><h3>{t('Osoby z dostępem')}</h3>
+        <form class="share-add" data-invite><div><label class="label" for="share-person">{t('Osoba albo e-mail')}</label><input id="share-person" name="person" list="share-people" required autocomplete="off" /><datalist id="share-people">{everybody.map((person) => <option value={person.email}>{person.name}</option>)}</datalist></div><div><label class="label" for="share-role">{t('Co może robić')}</label><select id="share-role" name="role">{Object.entries(roles).map(([role, label]) => <option value={role} selected={role === 'comment'}>{label}</option>)}</select></div><button class="primary">{t('Udostępnij')}</button></form>
+        <ul class="plain-list share-members"></ul><details class="share-seen" hidden><summary>{t('Kto jeszcze tu zaglądał')}</summary><ul class="plain-list"></ul></details>
+      </section>
+      <section><h3>{t('Link dla osoby bez konta')} <b class="badge"></b></h3>
+        <p><small>{t('Pokaże ostatnio zapisaną wersję. Nie znajdą go wyszukiwarki.')}</small></p>
+        <div class="share-add"><div><label class="label" for="share-days">{t('Jak długo działa')}</label><select id="share-days" data-days>{SHARE_DAYS.map((days) => <option value={days} selected={days === 7}>{t('Dni: {count}', { count: days })}</option>)}</select></div><div><label class="label" for="share-guest">{t('Gość może')}</label><select id="share-guest" data-role><option value="read">{t('tylko czytać')}</option><option value="comment">{t('czytać i dodawać uwagi')}</option></select></div><div><label class="label" for="share-password">{t('Hasło, jeśli chcesz')}</label><input id="share-password" data-password minlength="6" autocomplete="off" /></div><button type="button" data-do="create">{t('Utwórz link')}</button></div>
+        <div class="inline share-fresh" data-fresh hidden><input readonly aria-label={t('Link do podglądu')} /><button type="button" data-do="copy">{t('Kopiuj')}</button><small>{t('Zapisz go teraz, później nie da się go pokazać.')}</small></div>
+        <ul class="plain-list share-links"></ul>
+      </section>
+      <script type="application/json" set:html={JSON.stringify({ links, people: members, roles }).replace(/</g, '\\u003c')} is:inline></script>
+    </dialog>}
     {machine && (post ?? source) && <form method="post" id="machine" action={`/admin/content/${type.name}/${(post ?? source)!.id}`} hidden></form>}
     <script type="application/json" id="block-types" set:html={JSON.stringify(blocks).replace(/</g, '\\u003c')} is:inline></script>
-    <Texts /><Picker />
+    <Tour /><Texts /><Picker />
     <script>import '@/admin/client';</script>
   </body>
 </html>

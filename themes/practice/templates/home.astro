@@ -1,0 +1,26 @@
+---
+import { excerpt, Image, option, own, Pagination, permalink, queryPosts, t, titleHtml, type TemplateProps } from '@/theme';
+import Base from '../../one/parts/Base.astro';
+import Entry from '../../one/parts/Entry.astro';
+import Facts from '../../one/parts/Facts.astro';
+type Props = TemplateProps;
+const { query, context, options } = Astro.props;
+const { posts } = query.result;
+const first = query.page === 1;
+const lead = options.intro_text || own(option('tagline'));
+const chosen: number[] = options.services ?? [];
+const pages = first && chosen.length ? (await queryPosts({ total: false, type: 'page', ids: chosen, perPage: 30 })).posts.sort((a, b) => chosen.indexOf(a.id) - chosen.indexOf(b.id)) : [];
+const services = await Promise.all(pages.map(async (post) => ({ url: await permalink(post), title: await titleHtml(post), text: await excerpt(post, 16) })));
+---
+<Base context={context} options={{ ...options, intro_title: 'own' }}>
+  {first ? (
+    <section class="wrap consult">
+      <div data-look="intro_title"><h1>{options.intro_title || own(option('site_title'))}</h1>{lead && <p>{lead}</p>}{options.intro_link?.url && <a class="button" href={options.intro_link.url} target={options.intro_link.target || undefined}>{options.intro_link.label || t('Umów wizytę')}</a>}</div>
+      <div class="consult-side">{options.intro_image && <Image id={options.intro_image} sizes="(min-width: 860px) 45vw, 100vw" eager />}<Facts options={options} /></div>
+    </section>
+  ) : <header class="wrap list-head"><h1>{query.root ? t('Wszystkie wpisy') : query.title}</h1></header>}
+  {services.length > 0 && <section class="wrap block" data-look="services">{options.services_title && <div class="block-head"><h2>{options.services_title}</h2></div>}<ul class="help">{services.map((item) => <li><a href={item.url}><b set:html={item.title} />{item.text && <span>{item.text}</span>}</a></li>)}</ul></section>}
+  {posts.length > 0 && <section class="band block"><div class="wrap">{first && <div class="block-head"><h2>{t('Warto wiedzieć')}</h2></div>}<div class="cards">{posts.map((post) => <Entry post={post} />)}</div></div></section>}
+  {!posts.length && !services.length && <p class="wrap nothing">{t('Nie ma tu jeszcze żadnych treści.')}</p>}
+  <div class="wrap"><Pagination query={query} /></div>
+</Base>

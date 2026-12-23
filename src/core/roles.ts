@@ -1,7 +1,7 @@
 import { labels, t } from './i18n.ts';
 import { count, run, transaction } from './db.ts';
 import { option, setOption } from './options.ts';
-import { contentTypes } from './types.ts';
+import { allTypes } from './types.ts';
 import { slugify } from './util.ts';
 
 /**
@@ -9,9 +9,10 @@ import { slugify } from './util.ts';
  * `publish.*` covers every type, including the ones added later.
  */
 export type Capability = string;
-export const CONTENT_ACTIONS = labels({ edit: 'Tworzenie i edycja', publish: 'Publikowanie', others: 'Treści innych osób', delete: 'Usuwanie' });
+export const CONTENT_ACTIONS = labels({ edit: 'Tworzenie i edycja', publish: 'Publikowanie', others: 'Treści innych osób', delete: 'Usuwanie', suggest: 'Tylko sugerowanie w cudzych treściach' });
 export type ContentAction = keyof typeof CONTENT_ACTIONS;
-export interface Role { label: string; caps: Capability[]; builtin?: boolean }
+/** `hidden` are addresses of screens left out of the menu, which makes the panel simpler; permissions decide about access. */
+export interface Role { label: string; caps: Capability[]; builtin?: boolean; hidden?: string[] }
 /** A powerful permission lets its holder take over the site indirectly, so the panel warns about it. */
 export interface CapabilityInfo { name: Capability; label: string; help?: string; powerful?: boolean }
 export interface CapabilityGroup { title: string; items: CapabilityInfo[] }
@@ -21,15 +22,16 @@ const BUILTIN: Record<string, Role> = {
   editor: { label: 'Redaktor', caps: ['edit.*', 'publish.*', 'others.*', 'delete.*', 'manage_terms', 'read_private', 'upload', 'edit_media', 'manage_folders', 'moderate', 'edit_menus', 'view_entries', 'use_ai', 'manage_seo'] },
   author: { label: 'Autor', caps: ['edit.post', 'publish.post', 'delete.post', 'upload'] },
   contributor: { label: 'Współpracownik', caps: ['edit.post', 'delete.post'] },
+  reviewer: { label: 'Recenzent', caps: ['suggest.*'] },
   subscriber: { label: 'Subskrybent', caps: [] },
 };
 const GROUPS: CapabilityGroup[] = [
   { title: 'Treść i media', items: [
-    { name: 'manage_terms', label: 'Kategorie i tagi' }, { name: 'read_private', label: 'Czytanie treści prywatnych' },
+    { name: 'skip_approval', label: 'Publikowanie bez zatwierdzania', help: 'Omija kroki ustawione w Zatwierdzaniu.' }, { name: 'manage_terms', label: 'Kategorie i tagi' }, { name: 'read_private', label: 'Czytanie treści prywatnych' },
     { name: 'upload', label: 'Dodawanie plików' }, { name: 'edit_media', label: 'Edycja i usuwanie cudzych plików' }, { name: 'manage_folders', label: 'Foldery w bibliotece mediów' },
     { name: 'moderate', label: 'Moderowanie komentarzy' }, { name: 'translate', label: 'Tłumaczenia tekstów witryny' }, { name: 'manage_seo', label: 'SEO: przegląd, edycja zbiorcza, przekierowania' }, { name: 'use_ai', label: 'Automatyczne tłumaczenie', help: 'Każde użycie kosztuje w wybranej usłudze. Miesięczny limit jest w ustawieniach.' },
   ] },
-  { title: 'Wygląd', items: [{ name: 'edit_menus', label: 'Menu' }, { name: 'manage_themes', label: 'Motywy, wygląd i widgety' }] },
+  { title: 'Wygląd', items: [{ name: 'edit_layout', label: 'Zmiana układu zablokowanych stron', help: 'Bez tego na zablokowanej stronie zmienisz tekst i zdjęcia, ale nie jej budowę.' }, { name: 'edit_menus', label: 'Menu' }, { name: 'manage_themes', label: 'Motywy, wygląd i widgety' }] },
   { title: 'API i asystenci AI', items: [
     { name: 'use_api', label: 'Klucze API: REST i GraphQL', help: 'Aplikacja działa z uprawnieniami konta, które utworzyło klucz.' },
     { name: 'use_mcp', label: 'Asystenci AI przez MCP: odczyt' },
@@ -58,7 +60,7 @@ export const isSensitive = (capability: Capability): boolean =>
 /** Whether a role can manage the site or its accounts. */
 export const isPowerful = (role: string): boolean => (roles()[role]?.caps ?? []).some(isSensitive);
 const known = (): Set<Capability> => new Set([
-  ...['*', ...contentTypes().map((type) => type.name)].flatMap((type) => Object.keys(CONTENT_ACTIONS).map((action) => `${action}.${type}`)),
+  ...['*', ...allTypes().map((type) => type.name)].flatMap((type) => Object.keys(CONTENT_ACTIONS).map((action) => `${action}.${type}`)),
   ...capabilityGroups().flatMap((group) => group.items.map((item) => item.name)),
 ]);
 
@@ -77,13 +79,15 @@ export function covers(caps: Capability[], capability: Capability): boolean {
   const [action, type] = capability.split('.');
   return !!type && caps.includes(`${action}.*`);
 }
-export const holds = (role: string | undefined, capability: Capability): boolean => covers(roles()[role ?? '']?.caps ?? [], capability);
+/** What somebody who only looks at the panel sees. The role is not on any list and no account can have it. */
+const GUEST_CAPS = ['edit.*', 'publish.*', 'others.*', 'delete.*', 'read_private', 'upload', 'edit_menus', 'manage_themes', 'manage_seo', 'manage_terms'];
+export const holds = (role: string | undefined, capability: Capability): boolean => covers(role === 'pressa__guest' ? GUEST_CAPS : roles()[role ?? '']?.caps ?? [], capability);
 /** Whether an account of one role may grant another role and manage the accounts that have it. */
 export const outranks = (actor: string, target: string): boolean => (roles()[target]?.caps ?? []).every((capability) => holds(actor, capability));
 
 const TOO_MUCH = 'Możesz nadać i odebrać tylko te uprawnienia, które sam masz.';
 /** Saves a role on behalf of an account, which can neither change its own role nor hand out more than it holds. */
-export async function saveRole(actor: string, label: string, caps: Capability[], key?: string): Promise<string> {
+export async function saveRole(actor: string, label: string, caps: Capability[], key?: string, hidden?: string[]): Promise<string> {
   const current = key ? roles()[key] : undefined;
   if (key && !current) throw new Error('Nie ma takiej roli.');
   if (key === 'administrator') throw new Error('Administrator ma zawsze wszystkie uprawnienia.');
@@ -99,7 +103,7 @@ export async function saveRole(actor: string, label: string, caps: Capability[],
   let id = key ?? base;
   if (!key) for (let suffix = 2; roles()[id]; suffix++) id = `${base}-${suffix}`;
   if (Object.entries(roles()).some(([other, role]) => other !== id && role.label.toLowerCase() === name.toLowerCase())) throw new Error('Rola o takiej nazwie już istnieje.');
-  await setOption('roles', { ...option('roles'), [id]: { label: name, caps: next } });
+  await setOption('roles', { ...option('roles'), [id]: { label: name, caps: next, ...((hidden ?? current?.hidden)?.length ? { hidden: (hidden ?? current!.hidden!).filter((url) => /^\/admin[\w/-]*$/.test(url)).slice(0, 200) } : {}) } });
   return id;
 }
 const without = (key: string): Record<string, Role> => Object.fromEntries(Object.entries(option('roles')).filter(([name]) => name !== key));

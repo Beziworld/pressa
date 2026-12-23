@@ -1,4 +1,5 @@
 ---
+import { offerUndo, optionsNow, optionSteps, type Step } from '@/core/undo';
 import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
@@ -18,18 +19,24 @@ const fields: Field[] = [{ name: 'items', label: t('Pozycje'), type: 'repeater',
   { name: 'post', label: t('Treść'), type: 'post', when: { field: 'kind', is: ['post'] } },
   { name: 'term', label: t('Kategoria lub tag'), type: 'term', when: { field: 'kind', is: ['term'] } },
   { name: 'url', label: t('Adres'), type: 'url', placeholder: 'https:// albo /strona/', when: { field: 'kind', is: ['url'] } },
-  { name: 'depth', label: t('Poziom'), type: 'select', required: true, default: '0', options: { 0: t('Główny'), 1: t('Podmenu'), 2: t('Podmenu, poziom 2'), 3: t('Podmenu, poziom 3') } },
+  { name: 'depth', label: t('Poziom'), type: 'select', required: true, default: '0', options: { 0: t('Poziom główny'), 1: t('Podmenu'), 2: t('Podmenu, poziom 2'), 3: t('Podmenu, poziom 3') } },
+  { name: 'wide', label: t('Szeroki panel z kolumnami'), type: 'toggle', when: { field: 'depth', is: ['0'] }, help: t('Pozycje poziomu Podmenu będą nagłówkami kolumn, a te pod nimi ich odnośnikami.') },
+  { name: 'image', label: t('Obraz'), type: 'image' }, { name: 'text', label: t('Dopisek pod nazwą'), type: 'text' },
   { name: 'blank', label: t('Otwieraj w nowej karcie'), type: 'toggle' },
 ] }];
 const spots: [string, string][] = Object.entries(activeTheme().menus ?? {}).flatMap(([key, label]) => siteLanguages().map((code): [string, string] => [placeKey(key, code), isMultilingual() ? `${t(label)}: ${LANGUAGES[code]}` : t(label)]));
 const { response, notice } = await handle(Astro, {
   save: async (input) => {
     const { items } = readFields(fields, input);
+    const before = id ? await findMenu(id) : undefined;
+    const spotsBefore = optionsNow(['menu_locations']);
     const saved = await saveMenu(String(input.name ?? ''), items.map((item: any) => ({ ...item, ref: item.kind === 'term' ? item.term : item.post })), id);
     const places = { ...option('menu_locations') };
     for (const [key] of spots) { if (input.places?.[key]) places[key] = saved; else if (places[key] === saved) delete places[key]; }
     await setOption('menu_locations', places);
-    return { to: `/admin/menus?id=${saved}`, text: t('Menu zapisane.') };
+    const after = (await findMenu(saved))!;
+    const steps: Step[] = before && JSON.stringify(before.items) !== JSON.stringify(after.items) ? [{ what: 'menu', id: saved, name: before.name, items: before.items, after: after.items }] : [];
+    return { to: `/admin/menus?id=${saved}`, text: t('Menu zapisane.'), undo: await offerUndo(Astro.locals.user!.id, `${t('Menu')}: ${after.name}`, [...steps, ...optionSteps(spotsBefore)]) };
   },
   delete: async () => { if (id) await deleteMenu(id); return { to: '/admin/menus', text: t('Menu usunięte.') }; },
 });
@@ -37,13 +44,13 @@ if (response) return response;
 const list = await menus();
 const creating = Astro.url.searchParams.has('new') || !list.length;
 const current = creating ? undefined : ((await findMenu(id)) ?? list[0]);
-if (current && current.id !== id) return Astro.redirect(`/admin/menus?id=${current.id}`);
+if (current && current.id !== id) return Astro.redirect(`/admin/menus?id=${current.id}${Astro.url.searchParams.has('tour') ? `&tour=${Number(Astro.url.searchParams.get('tour'))}` : ''}`);
 const items = (current?.items ?? []).map((item) => ({ ...item, post: item.kind === 'post' ? item.ref : null, term: item.kind === 'term' ? item.ref : null, depth: String(item.depth) }));
 const places = option('menu_locations');
 ---
 <Layout title={t('Menu')} notice={notice}>
   <a slot="actions" class="button" href="?new">{t('Nowe menu')}</a>
-  {list.length > 0 && <nav class="tabs" aria-label={t('Menu')} style="margin-bottom:14px">{list.map((menu) => <a href={`?id=${menu.id}`} aria-current={menu.id === current?.id ? 'page' : undefined}>{menu.name} <small>{t('nr {id}', { id: menu.id })}</small></a>)}</nav>}
+  {list.length > 0 && <nav class="tabs" aria-label={t('Menu')}>{list.map((menu) => <a href={`?id=${menu.id}`} aria-current={menu.id === current?.id ? 'page' : undefined}>{menu.name} <small>{t('nr {id}', { id: menu.id })}</small></a>)}</nav>}
   <form method="post" class="stack" data-guard>
     <section class="panel fields">
       <div><label class="label" for="name">{t('Nazwa')}</label><input id="name" name="name" value={current?.name} required /></div>

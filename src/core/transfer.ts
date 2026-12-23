@@ -1,3 +1,7 @@
+import { CHECKED, openPoints } from './checklist.ts';
+import { withPatterns } from './patterns.ts';
+import { keepNotes } from './merge.ts';
+import { findPost, workingText } from './posts.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -10,6 +14,7 @@ import { entryFields } from './entry-fields.ts';
 import type { Field } from './fields.ts';
 import { holdActions } from './hooks.ts';
 import { mainLanguage, siteLanguages, t } from './i18n.ts';
+import { localFile } from './file-store.ts';
 import { storeFile, type Media } from './media.ts';
 import { option } from './options.ts';
 import { field, link, meta, savePost, saveTerm, setMeta, STATUS, translationOf, type Post, type Status, type Term } from './posts.ts';
@@ -29,7 +34,7 @@ interface TermData { uuid: string; taxonomy: string; name: string; slug: string;
 interface MediaData { uuid: string; file: string; name: string; alt: string; title: string; caption: string }
 interface PostData {
   uuid: string; type: string; status: Status; title: string; slug: string; content: string; excerpt: string; author: Ref | null; parent: string | null; position: number; featured: Ref | null; comments_open: number; sticky: number;
-  password: string | null; template: string | null; published_at: string | null; created_at: string; updated_at: string; language: string; versions: string[]; meta: Record<string, any>; terms: string[];
+  password: string | null; closed?: string; template: string | null; published_at: string | null; created_at: string; updated_at: string; language: string; versions: string[]; meta: Record<string, any>; terms: string[];
   /** Terms and files the entry needs, such as `term:uuid`. */
   uses: string[];
 }
@@ -46,7 +51,7 @@ async function replaceAll(text: string, pattern: RegExp, work: (match: RegExpMat
   return output + text.slice(position);
 }
 /** Settings of server-rendered blocks may point at terms and files as well. */
-const blocks = (html: string, change: (fields: Field[], values: Record<string, any>) => Promise<Record<string, any>>): Promise<string> =>
+export const blocks = (html: string, change: (fields: Field[], values: Record<string, any>) => Promise<Record<string, any>>): Promise<string> =>
   replaceAll(html, /(data-block="([\w-]+)"[^>]*?\sdata-attrs=")([^"]*)"/g, async ([whole, before, name, data]) => {
     try {
       return `${before}${escapeHtml(JSON.stringify(await change(blockTypes().find((block) => block.name === name)?.fields ?? [], JSON.parse(decode(data)))))}"`;
@@ -60,7 +65,8 @@ const UPLOAD = /\/uploads\/(\d{4}\/\d{2}\/[\w.-]+)/g;
 /** Makes a package from entries; those in the trash are left out. */
 export async function exportContent(ids: number[]): Promise<Buffer> {
   const posts: PostData[] = [];
-  for (const id of new Set(ids)) {
+  // Shared patterns go along, because without them their places would stay empty.
+  for (const id of await withPatterns(ids)) {
     const post = await get<Post>("SELECT * FROM {posts} WHERE id = ? AND status != 'trash'", id);
     if (!post) continue;
     const links = await all<Term>('SELECT t.* FROM {terms} t JOIN {term_links} l ON l.term_id = t.id WHERE l.post_id = ?', id);
@@ -69,7 +75,7 @@ export async function exportContent(ids: number[]): Promise<Buffer> {
     for (const [, file] of `${post.content}${JSON.stringify(values)}`.matchAll(UPLOAD)) { const item = await get('SELECT uuid FROM {media} WHERE file = ?', file); if (item) trail.seen.add(`media:${item.uuid}`); }
     posts.push({
       uuid: post.uuid, type: post.type, status: post.status, title: post.title, slug: post.slug, content: await blocks(post.content, (fields, data) => pack(fields, data, trail)), excerpt: post.excerpt, author: await refOf('user', post.author_id),
-      parent: ((await refOf('post', post.parent_id))?.$post as string) ?? null, position: post.position, featured: await refOf('media', post.featured_id, trail), comments_open: post.comments_open, sticky: post.sticky, password: post.password, template: post.template,
+      parent: ((await refOf('post', post.parent_id))?.$post as string) ?? null, position: post.position, featured: await refOf('media', post.featured_id, trail), comments_open: post.comments_open, sticky: post.sticky, password: post.password, closed: post.closed ?? '', template: post.template,
       published_at: post.published_at, created_at: post.created_at, updated_at: post.updated_at, language: post.language || mainLanguage(), versions: await versionsOf('posts', post), meta: await pack(await entryFields(post.type, id, post.template ?? ''), values, trail), terms: links.map((term) => term.uuid), uses: [],
     });
     posts.at(-1)!.uses = [...trail.seen].filter((mark) => /^(term|media):/.test(mark)).sort();
@@ -88,7 +94,7 @@ export async function exportContent(ids: number[]): Promise<Buffer> {
   };
   for (const uuid of uses('term')) await addTerm((await get('SELECT id FROM {terms} WHERE uuid = ?', uuid))?.id ?? null);
   const media: Media[] = [];
-  for (const uuid of uses('media')) { const item = await get<Media>('SELECT * FROM {media} WHERE uuid = ?', uuid); if (item && existsSync(path.join(dataDir('uploads'), item.file))) media.push(item); }
+  for (const uuid of uses('media')) { const item = await get<Media>('SELECT * FROM {media} WHERE uuid = ?', uuid); if (item && existsSync(await localFile(item).catch(() => ''))) media.push(item); }
   const content: Package = { format: FORMAT, created: now(), site: siteUrl(), since: option('cloned_at', ''), terms, media: media.map(({ uuid, file, name, alt, title, caption }) => ({ uuid, file, name, alt, title, caption })), posts };
   return gzipSync(tarFile([{ name: 'content.json', data: Buffer.from(JSON.stringify(content)) }, ...(await Promise.all(media.map(async (item) => ({ name: `media/${item.uuid}`, data: await readFile(path.join(dataDir('uploads'), item.file)) }))))]));
 }
@@ -131,12 +137,12 @@ async function planOf(content: Package): Promise<PlanItem[]> {
 }
 export const planImport = async (archive: Buffer): Promise<PlanItem[]> => planOf(openPackage(archive).content);
 
-export interface ImportReport { added: number; changed: number; skipped: number; files: number; lost: number }
+export interface ImportReport { added: number; changed: number; skipped: number; files: number; lost: number; /** Entries that wait for points of the list before publishing. */ held: number; }
 /** Takes the package in as a whole or not at all. Entries changed in both places are replaced only on request; the replaced text stays in their history. */
 export async function importContent(archive: Buffer, actor: number, replace = false): Promise<ImportReport> {
   const { content, files } = openPackage(archive);
   const trail = { lost: new Set<string>(), known: new Map<string, number>() };
-  const report: ImportReport = { added: 0, changed: 0, skipped: 0, files: 0, lost: 0 };
+  const report: ImportReport = { added: 0, changed: 0, skipped: 0, files: 0, lost: 0, held: 0 };
   const stored: string[] = [];
   try {
     await holdActions(() => transaction(async () => {
@@ -171,9 +177,16 @@ export async function importContent(archive: Buffer, actor: number, replace = fa
         const fresh = plan.get(post.uuid) === 'new';
         const names = contentType(post.type)!.taxonomies;
         const links = await Promise.all(post.terms.map((uuid) => trail.known.get(`term:${uuid}`)).filter((term) => term !== undefined).map((term) => get<Term>('SELECT * FROM {terms} WHERE id = ?', term)));
+        const incoming = relocate(await blocks(post.content, (fields, values) => unpack(fields, values, {}, trail)));
+        const here = (await findPost(id))!;
+        // The same text keeps the remarks and suggestions that wait here; a new one keeps remarks on blocks that stay.
+        const content = incoming === here.content ? workingText(here) : keepNotes(incoming, workingText(here));
+        // Ticks stay on the other site, so whatever would go public here waits for somebody to check it.
+        const held = here.status !== 'publish' && ['publish', 'future'].includes(post.status) && openPoints(post.type, await field<string[]>(CHECKED, here, [])).length > 0;
+        if (held) report.held++;
         await savePost({
-          status: post.status, language: post.language, author_id: (await idOf('user', post.author)) ?? undefined, title: post.title, slug: post.slug, content: relocate(await blocks(post.content, (fields, values) => unpack(fields, values, {}, trail))), excerpt: post.excerpt, parent_id: post.parent ? await idOf('post', { $post: post.parent }, trail) : null, position: post.position,
-          featured_id: await idOf('media', post.featured, trail), comments_open: post.comments_open, sticky: post.sticky, password: post.password, template: post.template, published_at: post.published_at,
+          status: held ? 'pending' : post.status, language: post.language, author_id: (await idOf('user', post.author)) ?? undefined, title: post.title, slug: post.slug, content, excerpt: post.excerpt, parent_id: post.parent ? await idOf('post', { $post: post.parent }, trail) : null, position: post.position,
+          featured_id: await idOf('media', post.featured, trail), comments_open: post.comments_open, sticky: post.sticky, password: post.password, closed: post.closed ?? '', template: post.template, published_at: post.published_at,
           meta: JSON.parse(relocate(JSON.stringify(await unpack(await entryFields(post.type, id, post.template ?? ''), post.meta, await meta(id), trail)))),
           terms: Object.fromEntries(names.map((name) => [name, links.filter((term) => term?.taxonomy === name).map((term) => term!.id)])),
         }, id, actor);

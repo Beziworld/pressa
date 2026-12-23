@@ -1,0 +1,19 @@
+---
+import { searchPath, t } from '@/core/i18n';
+import type { SiteQuery } from '@/core/query';
+import { filterParams, hasFilters } from '@/core/search';
+/** Choices that narrow the results of a search. It works without scripts and shows only what the results have. */
+interface Props { query: SiteQuery; class?: string }
+const { query, class: className } = Astro.props;
+const chosen = new Map(filterParams(query.filters ?? {}));
+const facets = query.facets ?? [];
+const filtered = hasFilters(query.filters ?? {});
+---
+{query.search && (facets.length > 0 || filtered) && (
+  <form action={searchPath()} class:list={['search-filters', className]} aria-label={t('Zawęź wyniki')}>
+    <input type="hidden" name="q" value={query.search} />
+    {facets.map((facet) => <label><span>{facet.label}</span><select name={facet.name}><option value="">{t('Wszystkie')}</option>{facet.choices.map((choice) => <option value={choice.value} selected={chosen.get(facet.name) === choice.value}>{choice.label} ({choice.count})</option>)}</select></label>)}
+    <button>{t('Zawęź')}</button>
+    {filtered && <a href={`${searchPath()}?${new URLSearchParams({ q: query.search })}`}>{t('Pokaż wszystkie wyniki')}</a>}
+  </form>
+)}

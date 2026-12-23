@@ -1,5 +1,18 @@
 # Installation and updates
 
+## Check the hosting first
+
+Copy one file, `pressa-setup.php` from the [release](https://github.com/Beziworld/pressa/releases), to the web folder and open it in a browser. It lists what the hosting has and what is missing, and changes nothing. When everything is fine, a button fetches the package, checks its signature and opens the installer. The file then removes itself.
+
+On a server without the internet put `pressa-…-with-node-linux-x64.tar.gz` and its `.sig` beside that file. This package includes Node.js, and Pressa itself needs no connection to work.
+
+| Panel | How |
+| --- | --- |
+| DirectAdmin, cPanel | the file above, or the zip unpacked in `public_html` |
+| cPanel with "Setup Node.js App", Plesk with Node.js | unpack the zip and point the application at `pressa-app/server.mjs` |
+| Coolify, Portainer | `deploy/compose.yml` |
+| Own server | `deploy/pressa.service` with `deploy/nginx.conf` or `deploy/Caddyfile` |
+
 ## Hosting package
 
 Unpack the zip into the web root and open the address. The first visit starts the application, then the installer asks for the database, the site and the administrator account. Finish it right after unpacking, because whoever opens the site first can install it.
@@ -56,6 +69,63 @@ docker build -t pressa .
 docker run -p 4321:4321 -e SITE_URL=http://localhost:4321 -v pressa:/data pressa
 ```
 
+## Several servers
+
+One site can run on several servers behind a load balancer. They need:
+
+- one PostgreSQL, MariaDB or MySQL database,
+- one data folder on a shared disk, set in `DATA_DIR` on every server,
+- the same `APP_KEY` and `SITE_URL`, and `TRUST_PROXY=1`,
+- the same version of Pressa.
+
+Sessions, settings, ready pages, scheduled tasks and writing together then work on all of them, and requests may go to any server. A task runs on one server at a time.
+
+`/pressa/health` answers `200` when a server works and `503` when it cannot reach the database or is about to stop. With `PRESSA_DRAIN=10` a server that gets `SIGTERM` reports `503` and serves people for ten more seconds.
+
+To update, stop all servers but one, update that one, and then start the others with the new version. `node scripts/servers.ts` starts two servers and checks that they behave like one.
+
+## Address, certificate and space
+
+**System → Address and server** shows free space and when the certificate and the domain expire. The owner gets an email about each of them once. The domain is asked about at the public register rdap.org, only when you switch that on.
+
+To change the domain or move to https, set the DNS, add the domain in the panel of the hosting and check the address on this screen. Pressa makes sure that it leads to this very installation. It then replaces the address in content, fields, menus and settings, and redirects from the old one. When `SITE_URL` is set on the server, change it there.
+
+## Moving to another server
+
+1. On the old site open **System → Address and server** and make a code. It works for a day.
+2. Install Pressa on the new server. After the database choose **I am moving a site from another server** and paste the code.
+
+The new server fetches content, files, accounts and settings, together with the key that protects passwords of services. The archive is encrypted with the code, so treat the code like a password. The old site is not changed. Point the domain at the new server afterwards, and set the address there.
+
+The archive travels in pieces of 8 MB. A piece that gets lost is asked for again, so a weak connection or a hosting that ends requests early does not stop the move.
+
+## Large files and short time limits
+
+Files over 1.5 MB are sent in parts everywhere in the panel: pictures, films, backups to restore, exports from other systems, plugins. The limits `upload_max_filesize` and `post_max_size` of PHP do not matter, and a broken sending goes on when you choose the same file again. **System → Address and server** shows the limit of the hosting and the limit of the library, which you set yourself.
+
+Work that takes longer than 25 seconds, such as restoring a backup, goes on in the background while the browser shows how far it is. Set `PRESSA_PATIENCE` in milliseconds when the server in front ends requests sooner.
+
+## Small servers
+
+Pressa fits in 256 MB of memory, also while large pictures are added. In the hosting package set `'memory' => 128` in `pressa-app/config.php`. Elsewhere start it like this:
+
+```sh
+UV_THREADPOOL_SIZE=2 MALLOC_ARENA_MAX=1 MALLOC_MMAP_THRESHOLD_=65536 MALLOC_TRIM_THRESHOLD_=65536 \
+  node --max-old-space-size=128 --max-semi-space-size=2 --optimize-for-size dist/server/entry.mjs
+```
+
+`node scripts/memory.ts` measures it.
+
+On a hosting that limits the processor switch on **Settings → Speed → Reduce processor load**. Work in the background then rests after every step.
+
+While the application starts, visitors see a short page that opens the site by itself. Put your own in `pressa-app/starting.html`.
+
+The package fetches Node.js when the hosting has none, and replaces that copy when a release brings a newer one. Pressa runs on Linux with x64 and ARM processors and on Windows Server; both are tested with every change.
+
+## When something goes wrong
+
+**System → Error log** lists faults of the site and of its background work, each of them once, with advice when Pressa knows the cause. Addresses of people are left out. The log is kept for 30 days.
+
 ## Schedule
 
 A running application performs its tasks by itself. On a site with little traffic on shared hosting, the process may be stopped. Add the address from **System → Schedule** to the cron of the hosting, or call `npm run pressa schedule:run` every minute and set `SCHEDULER=cron`.
@@ -71,6 +141,28 @@ npm run pressa clone ../pressa-test -- --url http://127.0.0.1:4322
 The command copies the database, the files and the encryption key into another data folder. SQLite gets its own file; MariaDB, MySQL and PostgreSQL get the table prefix `test_`, or another server given with `--db-host`, `--db-name` and `--db-user`. Start the copy with the variables it prints.
 
 A copy is marked as a test environment: it is hidden from search engines, writes only to people who have an account in it, and has no API keys and no webhooks. On a hosting package, install Pressa in a second folder, restore a backup and use **Transfer → Mark as a test site**. A backup of the live site restored into a test one later leaves it a test.
+
+### A copy from the panel
+
+**System → Test copy** makes the same thing without a terminal. The copy runs beside the site on the same server and opens under `/pressa-test`, only for people who work on the site. It sleeps after an hour without visits.
+
+- **Mask customer data** replaces names, addresses, phones and messages of customers, readers and donors with invented ones, the same person everywhere the same way. Accounts of the team stay as they are.
+- **Transfer changes to the site** brings content, looks and settings of the copy. Orders, bookings, forms, comments, accounts and everything else that came in on the live site in the meantime stays. Entries written on the live site after the copy was made are replaced, so agree with others who writes where. A backup is made first.
+- The copy needs as much disk as the uploads and about 200 MB of memory while it is open.
+
+### Changes from a repository
+
+Settings kept in git (see below) can reach the site by themselves. On the screen **Test copy** enter the address of a repository on GitHub, GitLab, Gitea or Forgejo and a branch. Pressa reads `config/*.json` and `packages/*.pressa` from it:
+
+1. a new commit goes to the test copy, within an hour or at once when you add the webhook shown on the screen,
+2. you look at the copy and at the list of differences,
+3. **Approve** puts exactly that commit on the site, after a backup.
+
+A plugin by an author the site does not know yet, or one that asks for new permissions, is never installed this way.
+
+### History of settings
+
+**System → Settings history** shows for a year who changed what, with the value before and after. **Undo** returns one change and leaves later changes of other fields. Passwords and keys are never shown.
 
 ### Settings as files
 
@@ -101,9 +193,67 @@ Patch releases can install themselves, which is an option on the same screen. An
 
 ## Backups
 
+The plugin **Backups** is on in new installations. It makes a copy of the database and the files every night, and once a week it restores the newest copy for trial into a separate database in memory. The screen **Backups** shows when that last worked and warns when a copy is missing, much smaller than before or cannot be restored.
+
+### Copies outside of the server
+
+A copy on the same disk is lost together with the server. In the settings of the plugin, choose a storage that speaks the S3 protocol or another server reached over SFTP, and enter its address, the access and a password for the copies.
+
+- Copies are encrypted before they leave the server (AES-256-GCM, key from scrypt). **Write the password down somewhere else.** Nobody can open a copy without it.
+- Give the key rights only to this bucket. For protection against somebody who takes over the site, leave out the right to delete, or switch on versioning or object lock in the storage. Old copies are then removed by a rule of the storage, not by Pressa.
+- Over SFTP the server is recognised by its key. **Check the connection** on the Backups screen first: it shows the fingerprint of that key without sending the password. Compare it with the one from the hosting and accept it. When the key changes, nothing is sent until you accept the new one. Signing in works with a password; keys of users are not supported yet.
+- Every site needs a folder of its own. Without one in the settings, Pressa makes a name from the domain and a random ending and shows it on the screen; write it down with the password.
+- A test copy of the site never writes to the storage.
+- **Block deletion for this many days** asks an S3 storage with Object Lock to refuse the removal of a copy until then, also to you and to anybody who has your key. Switch Object Lock on when you make the bucket.
+- When the connection breaks, the parts that have arrived wait and the transfer goes on within an hour from where it stopped.
+- **Between full backups, save only changed files** saves space with a large library: the database is whole in every copy, and unchanged files are taken from the last whole one. On a site with 2 GB of pictures such a copy took 5 seconds instead of a minute and held only the database. Its name says which whole copy it needs, and that one is never removed while it is needed.
+- While a new copy is much smaller than usual, no older one is removed, and the last copy that passed the trial always stays.
+- Copies are read piece by piece, so their size is limited by the disk, not by memory. A restore needs free space for the files of the copy, because nothing on the site changes until the whole copy has been read and proved. Two things are still held in memory: the data of the database, and a file sent through the form in the panel. Restore a large file from your disk with the command line, or, when it is not encrypted, put it into `data/backups` under its original name and choose it from the list.
+
+### After a failure
+
+1. Install Pressa on a new server, in the same version or a newer one, and finish the installer.
+2. Download the newest `pressa-….tar.gz.enc` from the storage.
+3. Open **Backups**, choose the file, enter the password of the copy and your own, and restore. The command line does the same:
+
+```bash
+export BACKUP_PASSWORD='password of the copies'
+npm run pressa backup:check pressa-2026-12-22-02-30-00.tar.gz.enc
+npm run pressa restore pressa-2026-12-22-02-30-00.tar.gz.enc -- --yes
+```
+
+4. Sign in with an account from the copy. Passwords of outside services, such as SMTP or the storage, are encrypted with the key of the old server (`.key` in the data folder or `APP_KEY`). Bring that key along, or enter those passwords again. Two-factor sign-in depends on the same key: without it, sign in with a recovery code or run `npm run pressa user:2fa-off <login>`.
+
+When it is a copy of changes only (`…-since-…`), download the whole copy named in it as well and put both in one folder.
+
+Practise this once before you need it. One command does the whole exercise beside the running site and measures it:
+
+```bash
+npm run pressa backup:drill pressa-2026-12-22-02-30-00.tar.gz.enc
+```
+
+Measured on a desktop computer with an SSD: a site with 10,000 entries and 4,000 pictures (2 GB) was back 2 minutes and 21 seconds after its sealed copy was at hand. The time to download the copy comes on top of that.
+
+### One thing from a copy
+
+**Backups → Content of the copy** brings back a single entry, a file or a setting, and leaves the rest of the site alone.
+
+### By hand
+
 ```bash
 npm run pressa backup
+npm run pressa backup:check data/backups/file.tar.gz
 npm run pressa restore data/backups/file.tar.gz -- --yes
 ```
 
-The same is available in **Tools**. The archive contains the database and the files.
+## A site for trying out
+
+`PRESSA_DEMO=1` turns an installation into a public demonstration:
+
+- `PRESSA_DEMO_LOGIN` and `PRESSA_DEMO_PASSWORD` hold an account that already exists; the sign-in screen shows them to everybody,
+- visitors write content, change pictures, menus and the look, while settings, plugins, accounts and tools can only be looked at,
+- no mail goes out, the application connects to no other server, and the API is closed,
+- search engines are told to stay away,
+- **once an hour the site goes back to the state it had when it was first started this way.** Everything changed since then is lost, so never set this on a site you care about.
+
+Prepare the content first, then set the variables and start Pressa. To change the beginning, stop it, delete `demo/first.tar.gz` in the folder with data and start it again.

@@ -1,0 +1,57 @@
+.hd { display: grid; gap: 20px; min-width: 0; margin: 0 0 32px; font-family: var(--sans, inherit); font-size: 16px; }
+.hd > *, .hd-form > * { margin: 0; }
+.hd-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.hd-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
+@media (min-width: 900px) { .hd-page:has(.hd-tree) { grid-template-columns: minmax(0, 1fr) 260px; align-items: start; } }
+.hd-tree ul { margin: 0; padding: 0; list-style: none; }
+.hd-tree ul ul { padding-inline-start: 18px; }
+.hd-tree :is(summary, a) { display: block; padding: 7px 0; }
+.hd-tree summary { cursor: pointer; font-weight: 650; }
+.hd-tree summary::before { content: '›'; display: inline-block; width: 1em; transition: rotate .15s; }
+.hd-tree [open] > summary::before { rotate: 90deg; }
+.hd-tree a { color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.hd-tree a:hover { text-decoration: underline; }
+.hd-tree a[aria-current] { color: var(--accent, inherit); font-weight: 650; }
+.hd-search { position: relative; display: flex; flex-wrap: wrap; gap: 10px; }
+.hd-search input { flex: 1; min-width: 180px; }
+.hd-found { flex-basis: 100%; margin: 0; padding: 0; list-style: none; }
+.hd-found:empty { display: none; }
+.hd-found li { padding: 8px 0; border-bottom: 1px solid var(--line, #ccc); }
+.hd-found-title { font-weight: 650; }
+.hd-results, .hd-changes, .hd-services { display: grid; gap: 18px; padding: 0; list-style: none; }
+.hd-results p, .hd-services p { margin: 4px 0 0; }
+.hd-form { display: grid; gap: 18px; }
+.hd-form fieldset, .hd-vote fieldset { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 20px; border: 1px solid var(--line, #ccc); border-radius: var(--radius, 6px); }
+.hd-vote fieldset { display: block; }
+.hd-vote details { margin-top: 14px; }
+.hd :is(.hd-form, .hd-vote) legend { padding: 0 8px; font-size: 1.1em; font-weight: 700; }
+.hd :is(.hd-form, .hd-vote) label { display: grid; gap: 6px; font-weight: 600; }
+.hd :is(input, textarea, select) { max-width: 100%; }
+.hd-form > button { justify-self: start; }
+.hd-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 14px; }
+.hd-ask { display: grid; gap: 12px; }
+.hd-ask button { justify-self: start; }
+.hd-answer:empty { display: none; }
+.hd-answer { padding: 18px 20px; border-radius: var(--radius, 6px); background: var(--band, #f3f5fa); }
+.hd-note { margin: 0; color: var(--muted, inherit); font-size: 15px; }
+.hd-message { padding: 14px 18px; border-radius: var(--radius, 6px); background: #fdf1d6; color: #6b4500; }
+.hd-message a { color: inherit; }
+.hd-message.is-ok { background: #dff4e9; color: #0b5539; }
+.hd-versions { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.hd-near { display: flex; justify-content: space-between; gap: 20px; }
+.hd-near a { display: grid; }
+.hd-near a:last-child { text-align: end; }
+.hd-talk { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.hd-talk li { padding: 16px 20px; border: 1px solid var(--line, #ccc); border-radius: var(--radius, 6px); overflow-wrap: anywhere; }
+.hd-talk li.is-staff { border-inline-start: 4px solid var(--accent, currentcolor); }
+.hd-talk p { margin: 0 0 8px; }
+.hd-days { display: flex; gap: 2px; height: 30px; margin-top: 8px; }
+.hd-days i { flex: 1; border-radius: 2px; background: var(--line, #ddd); }
+.hd-days .is-good { background: #2f9e6b; }
+.hd-days .is-slow { background: #d99a1c; }
+.hd-days .is-bad { background: #c93a32; }
+.hd-services .is-good { color: #0b6b45; } .hd-services .is-slow { color: #7a5200; } .hd-services .is-bad { color: #a01f18; }
+:root[data-mode=dark] .hd-services .is-good { color: #86dcb1; } :root[data-mode=dark] .hd-services .is-slow { color: #f0c065; } :root[data-mode=dark] .hd-services .is-bad { color: #ff9d95; }
+.hd-incident { padding: 18px 20px; border: 1px solid var(--line, #ccc); border-radius: var(--radius, 6px); }
+.hd-incident h3 { margin: 0 0 8px; }
+.hd-incident ol { display: grid; gap: 12px; margin: 14px 0 0; padding: 0; list-style: none; }

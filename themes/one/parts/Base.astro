@@ -1,14 +1,19 @@
 ---
-import { Foot, Head, homePath, Image, language, Languages, Menu, option, own, searchPath, styleSheets, t, Widgets, type TemplateProps } from '@/theme';
+import { directionOf } from '@/core/i18n';
+import { Foot, Head, homePath, language, Languages, Logo, Menu, ModeSwitch, option, own, searchPath, styleSheets, t, Widgets, type TemplateProps } from '@/theme';
 import { bodyStartHtml } from '@/core/render';
+import { partFor, renderPart } from '@/core/parts';
+import Pieces from './Pieces.astro';
 type Props = Pick<TemplateProps, 'context' | 'options'>;
 const { context, options } = Astro.props;
-const style = `--accent-base:${options.accent};--deep:${options.dark};--size:${options.text_size}px;--radius:${options.radius}px`;
 const Name = context.query.root && !options.intro_title ? 'h1' : 'p';
 const name = own(option('site_title'));
+const [top, bottom] = [await partFor('header', context), await partFor('footer', context)];
+const scope = { context, options };
+const [topHtml, bottomHtml] = [top ? await renderPart(top, scope) : '', bottom ? await renderPart(bottom, scope) : ''];
 ---
 <!doctype html>
-<html lang={language()} data-scheme={options.scheme} data-font={options.body_font} style={style}>
+<html lang={language()} dir={directionOf(language())} data-scheme={options.scheme} data-font={options.body_font}>
   <head>
     <Head context={context} />
     {styleSheets(Astro.locals.preview?.theme).map((href) => <link rel="stylesheet" href={href} />)}
@@ -16,9 +21,12 @@ const name = own(option('site_title'));
   <body>
     <Fragment set:html={await bodyStartHtml(context)} />
     <a class="skip" href="#tresc">{t('Przejdź do treści')}</a>
+    {topHtml ? (
+    <header class:list={['site-head', 'is-made', { sticky: top!.settings.part_sticky, over: top!.settings.part_over }]}><div class="page-body"><div class="entry-content"><Pieces html={topHtml} context={context} options={options} /></div></div></header>
+    ) : (
     <header class:list={['site-head', { sticky: options.sticky }]}>
       <div class="wrap head-row">
-        <Name class="site-name"><a href={homePath()}>{options.logo ? <Image id={options.logo} size="medium" alt={name} eager /> : name}</a></Name>
+        <Name class="site-name" data-look="logo"><a href={homePath()}><Logo options={options} /></a></Name>
         <button class="menu-button" type="button" aria-expanded="false" aria-controls="menu">{t('Menu')}</button>
         <div class="head-menu" id="menu">
           <Menu location="primary" label={t('Menu główne')} class="site-nav" />
@@ -30,33 +38,37 @@ const name = own(option('site_title'));
             </form>
           )}
           {options.languages && <Languages context={context} short />}
-          {options.cta?.url && <a class="button small" href={options.cta.url} target={options.cta.target || undefined}>{options.cta.label || t('Kontakt')}</a>}
+          <ModeSwitch options={options} />
+          {options.cta?.url && <a class="button small" data-look="cta" href={options.cta.url} target={options.cta.target || undefined}>{options.cta.label || t('Kontakt')}</a>}
         </div>
       </div>
     </header>
+    )}
     <main id="tresc"><slot /></main>
+    {bottomHtml ? <footer class="site-foot is-made"><div class="page-body"><div class="entry-content"><Pieces html={bottomHtml} context={context} options={options} /></div></div></footer> : (
     <footer class="site-foot">
       <div class="wrap">
         <div class="foot-grid">
           <div class="foot-brand">
             <p class="site-name"><a href={homePath()}>{name}</a></p>
-            {(options.footer_text || own(option('tagline'))) && <p>{options.footer_text || own(option('tagline'))}</p>}
-            {options.social?.length > 0 && <ul class="social">{options.social.filter((item: any) => item.url).map((item: any) => <li><a href={item.url} rel="me noopener">{item.label}</a></li>)}</ul>}
+            {(options.footer_text || own(option('tagline'))) && <p data-look="footer_text">{options.footer_text || own(option('tagline'))}</p>}
+            {options.social?.length > 0 && <ul class="social" data-look="social">{options.social.filter((item: any) => item.url).map((item: any) => <li><a href={item.url} rel="me noopener">{item.label}</a></li>)}</ul>}
           </div>
           <Widgets area="footer" as="div" class="foot-widgets" />
         </div>
         <div class="foot-line">
-          <p>{options.copyright || `© ${new Date().getFullYear()} ${name}`}</p>
+          <p data-look="copyright">{options.copyright || `© ${new Date().getFullYear()} ${name}`}</p>
           <Menu location="footer" label={t('Menu w stopce')} />
         </div>
       </div>
     </footer>
+    )}
     <Foot context={context} />
     <script is:inline>
-      document.querySelector('.menu-button').addEventListener('click', (event) => {
-        const open = document.querySelector('.site-head').classList.toggle('open');
-        event.currentTarget.setAttribute('aria-expanded', String(open));
-      });
+      document.querySelectorAll('.menu-button').forEach((button) => button.addEventListener('click', () => {
+        const open = (button.closest('.part-menu') ?? button.closest('.site-head') ?? button.parentElement).classList.toggle('open');
+        button.setAttribute('aria-expanded', String(open));
+      }));
     </script>
   </body>
 </html>

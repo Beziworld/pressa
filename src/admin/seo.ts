@@ -1,4 +1,5 @@
 import { analyse, DESCRIPTION, gradeOf, TITLE_WIDTH, titleWidth, type Check, type Grade, type Result } from '@/core/seo/analysis';
+import { checkAccess } from '@/core/seo/access';
 import { at } from './base';
 import { describeCheck } from './seo-texts';
 import { t } from './t';
@@ -16,6 +17,15 @@ export function startSeo(panel: HTMLElement, desk: HTMLFormElement, tools: { toa
   const input = (name: string): HTMLInputElement | HTMLTextAreaElement => panel.querySelector(`[name="fields[${name}]"]`)!;
   const checked = (name: string): boolean => !!(input(name) as HTMLInputElement | null)?.checked;
   const area = desk.querySelector<HTMLTextAreaElement>('#content');
+  /** The text as visitors would get it now: suggestions that still wait do not count. */
+  const visible = (): string => {
+    const html = area?.value ?? '';
+    if (!html.includes('data-suggest')) return html;
+    const holder = document.createElement('template');
+    holder.innerHTML = html;
+    holder.content.querySelectorAll('[data-suggest^="added"]').forEach((node) => node.remove());
+    return holder.innerHTML;
+  };
   const heading = desk.querySelector<HTMLTextAreaElement>('#post-title')!;
   const slug = desk.querySelector<HTMLInputElement>('#slug');
   const excerpt = desk.querySelector<HTMLTextAreaElement>('[name=excerpt]');
@@ -25,7 +35,7 @@ export function startSeo(panel: HTMLElement, desk: HTMLFormElement, tools: { toa
 
   /** The same rules as `fillTemplate` on the server. */
   function fill(template: string): string {
-    const text = (area?.value ?? '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().split(' ');
+    const text = visible().replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().split(' ');
     const values: Record<string, string> = { title: heading.value.trim(), site: setup.site, tagline: setup.tagline, sep: setup.sep, page: '', category: setup.category, author: setup.author, date: setup.date, year: String(new Date().getFullYear()), excerpt: excerpt?.value.trim() || (text.length > 26 ? `${text.slice(0, 26).join(' ')}…` : text.join(' ')), description: excerpt?.value.trim() ?? '' };
     const sign = setup.sep.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return template.replace(/%(\w+)%/g, (_, name: string) => values[name] ?? '').replace(/\s+/g, ' ').trim().replace(new RegExp(`(?:\\s${sign})+(?=\\s${sign}\\s|\\s${sign}$)`, 'g'), '').replace(new RegExp(`^(?:${sign}\\s)+|(?:\\s${sign})+$`, 'g'), '').trim();
@@ -69,10 +79,11 @@ export function startSeo(panel: HTMLElement, desk: HTMLFormElement, tools: { toa
   }
   function judge(): Result {
     const { title, description } = texts();
-    const result = analyse({ title, description, slug: slug?.value || setup.crumb, html: area?.value ?? '', language: setup.language, phrase: input('seo_focus').value, synonyms: list(input('seo_synonyms').value), related: list(input('seo_related').value), cornerstone: checked('seo_cornerstone'), host: setup.host, usedIn: used.length });
+    const result = analyse({ title, description, slug: slug?.value || setup.crumb, html: visible(), language: setup.language, phrase: input('seo_focus').value, synonyms: list(input('seo_synonyms').value), related: list(input('seo_related').value), cornerstone: checked('seo_cornerstone'), host: setup.host, usedIn: used.length });
     $('.checks-seo').replaceChildren(...sorted(result.seo));
     $('.checks-reading').replaceChildren(...sorted(result.reading));
     $('.checks-related').replaceChildren(...result.related.map((item) => el('details', {}, el('summary', {}, item.phrase, el('span', { className: `score ${gradeOf(item.score)}`, textContent: LABEL[gradeOf(item.score)]() })), el('ul', { className: 'checks' }, ...sorted(item.checks)))));
+    $('.checks-access').replaceChildren(...sorted(checkAccess(visible())));
     badge('[data-score=seo]', input('seo_focus').value.trim() ? result.seoScore : 0);
     badge('[data-score=reading]', result.readingScore);
     $('.seo-used').replaceChildren(...used.map((item) => el('li', {}, el('a', { href: at(`/admin/content/${item.type}/${item.id}`), target: '_blank', textContent: item.title }))));
@@ -90,7 +101,7 @@ export function startSeo(panel: HTMLElement, desk: HTMLFormElement, tools: { toa
   async function findUsed(): Promise<void> { const phrase = input('seo_focus').value; used = phrase.trim() ? ((await ask('used', { phrase }))?.items ?? []) : []; judge(); }
   async function findLinks(): Promise<void> {
     const box = $('.seo-links');
-    const data = (await ask('links', { html: area?.value ?? '' })) as { items: Suggestion[] } | null;
+    const data = (await ask('links', { html: visible() })) as { items: Suggestion[] } | null;
     if (!data) return;
     box.replaceChildren(...(data.items.length ? data.items.map((item) => el('li', {}, el('span', {}, el('a', { href: at(item.url), target: '_blank', textContent: item.title }), ...(item.cornerstone ? [el('small', { textContent: ` ${t('treść kluczowa')}` })] : [])), el('button', { type: 'button', className: 'plain', textContent: t('Kopiuj adres'), onclick: () => { void navigator.clipboard.writeText(item.url).then(() => tools.toast(t('Skopiowano. Zaznacz tekst i wklej adres po Ctrl+K.'), true)); } }))) : [el('li', { textContent: t('Nie znaleźliśmy treści o podobnym temacie.') })]));
   }
@@ -109,7 +120,7 @@ export function startSeo(panel: HTMLElement, desk: HTMLFormElement, tools: { toa
     if (action === 'links') { button.classList.add('busy'); await findLinks(); button.classList.remove('busy'); }
     if (action === 'suggest') {
       button.classList.add('busy');
-      const data = await ask('suggest', { title: heading.value, html: area?.value ?? '', phrase: input('seo_focus').value });
+      const data = await ask('suggest', { title: heading.value, html: visible(), phrase: input('seo_focus').value });
       button.classList.remove('busy');
       if (!data) return;
       $('.seo-ideas').replaceChildren(...(data.ideas as { title: string; description: string }[]).map((idea) => el('li', {}, el('strong', { textContent: idea.title }), el('p', { textContent: idea.description }), el('button', { type: 'button', textContent: t('Użyj'), onclick: () => { input('seo_title').value = idea.title; input('seo_description').value = idea.description; tools.touch(); refresh(); } }))));

@@ -1,7 +1,8 @@
 /** Prints what CHANGELOG.md says about a version, for the notes of a release: node scripts/changelog.ts 0.6.0 */
 import { readFileSync } from 'node:fs';
 
-const version = process.argv[2] ?? '';
+// Test versions share the entry of the version they lead to.
+const version = (process.argv[2] ?? '').replace(/-.*$/, '');
 const parts = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8').replace(/\r\n?/g, '\n').split(/^## /m);
 const part = parts.find((item) => item.split(/\s/, 1)[0] === version);
 const missing = ['English', 'Polski', 'Deutsch'].filter((name) => !part?.includes(`### ${name}\n`));

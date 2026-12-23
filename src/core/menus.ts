@@ -1,14 +1,15 @@
 import { all, get, insert, json, run, update } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
+import { imageTag } from './media.ts';
 import { option, setOption } from './options.ts';
 import { homePath, language, mainLanguage, own } from './i18n.ts';
 import { findTerm, permalink, termLink, translationOf } from './posts.ts';
 import { safeUrl } from './util.ts';
 
 /** `depth` describes the nesting: an item belongs to the nearest shallower item above it. */
-export interface MenuItem { kind: 'post' | 'term' | 'url'; ref: number | null; url: string; label: string; blank: boolean; depth: number }
+export interface MenuItem { kind: 'post' | 'term' | 'url'; ref: number | null; url: string; label: string; blank: boolean; depth: number; /** Only on the first level: what is below opens as a wide panel with columns. */ wide?: boolean; image?: number | null; text?: string }
 export interface Menu { id: number; uuid: string; name: string; items: MenuItem[] }
-export interface MenuNode { label: string; url: string; blank: boolean; current: boolean; children: MenuNode[] }
+export interface MenuNode { label: string; url: string; blank: boolean; current: boolean; children: MenuNode[]; wide?: boolean; /** Picture as HTML and a sentence below the name. */ image?: string; text?: string }
 
 const hydrate = (row: any): Menu => ({ id: row.id, uuid: row.uuid, name: row.name, items: json(row.items, []) });
 export const menus = async (): Promise<Menu[]> => (await all('SELECT * FROM {menus} ORDER BY name')).map(hydrate);
@@ -18,7 +19,7 @@ export async function saveMenu(name: string, items: any[], id?: number): Promise
   let depth = -1;
   const clean: MenuItem[] = items.filter((item) => ['post', 'term', 'url'].includes(item?.kind)).map((item) => {
     depth = Math.max(0, Math.min(3, depth + 1, Number(item.depth) || 0));
-    return { kind: item.kind, ref: Number(item.ref) || null, url: item.kind === 'url' ? safeUrl(String(item.url ?? '')) : '', label: String(item.label ?? '').trim(), blank: !!item.blank, depth };
+    return { kind: item.kind, ref: Number(item.ref) || null, url: item.kind === 'url' ? safeUrl(String(item.url ?? '')) : '', label: String(item.label ?? '').trim(), blank: !!item.blank, depth, ...(item.wide && !depth ? { wide: true } : {}), ...(Number(item.image) ? { image: Number(item.image) } : {}), ...(String(item.text ?? '').trim() ? { text: String(item.text).trim().slice(0, 300) } : {}) };
   });
   const values = { name: name.trim() || 'Menu', items: clean };
   const saved = id ?? (await insert('menus', values));
@@ -51,7 +52,7 @@ export async function buildTree(items: MenuItem[], path: string): Promise<MenuNo
     hidden = Infinity;
     const target = await resolveItem(item);
     if (!target) { hidden = item.depth; continue; }
-    const node: MenuNode = { ...target, blank: item.blank, current: target.url === path, children: [] };
+    const node: MenuNode = { ...target, blank: item.blank, current: target.url === path, children: [], ...(item.wide ? { wide: true } : {}), ...(item.image ? { image: await imageTag(item.image, { size: 'medium', sizes: '260px', alt: '' }) } : {}), ...(item.text ? { text: own(item.text) } : {}) };
     while (stack.at(-1)!.depth >= item.depth) stack.pop();
     stack.at(-1)!.children.push(node);
     stack.push({ depth: item.depth, children: node.children });

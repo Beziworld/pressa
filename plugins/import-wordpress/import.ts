@@ -1,78 +1,38 @@
+import { JobStop } from '@/core/queue';
 import { XMLParser } from 'fast-xml-parser';
 import { randomBytes } from 'node:crypto';
-import { lookup } from 'node:dns/promises';
-import http, { type IncomingMessage } from 'node:http';
-import https from 'node:https';
-import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { all, get, insert, json, now, run, transaction } from '@/core/db';
 import { holdActions } from '@/core/hooks';
 import { mediaUrl, MIME, storeFile, type Media } from '@/core/media';
 import { menus, saveMenu } from '@/core/menus';
+import { touchContent } from '@/core/page-cache';
 import { field, findPost, findTerm, permalink, savePost, saveTerm, termLink, type Status } from '@/core/posts';
-import { cleanPath, followMoves } from '@/core/redirects';
-import { contentType, taxonomy } from '@/core/types';
-import { splitPath, t, withLanguage } from '@/core/i18n';
-import { loadOptions, siteAddress } from '@/core/options';
+import { download } from '@/core/outside';
+import { cleanPath, followMoves, saveRedirect } from '@/core/redirects';
+import { contentType, taxonomy, type ContentType, type Taxonomy } from '@/core/types';
+import { isLanguage, mainLanguage, siteLanguages, splitPath, t, withLanguage } from '@/core/i18n';
+import { loadOptions, option, setOption, siteAddress } from '@/core/options';
 import { isActive, pluginSettings, savePluginSettings } from '@/core/plugins';
 import { resolve } from '@/core/query';
 import { saveUser } from '@/core/users';
+import { guard } from '@/core/archive';
 import { plain, slugify } from '@/core/util';
-import { convert, placeForms, type Picture } from './convert';
-import { readContactForm, readWpForms, type OldForm } from './forms';
+import { groupsFromFile, groupsFromRows, holds, nameOf, toGroup, valuesOf, type OldField, type OldGroup } from './acf';
+import { fromBakery, fromDivi, fromElementor, isBakery, isDivi, type Building } from './builders';
+import { convert, dynamic, placeForms, type Picture } from './convert';
+import { isMap, unserialize } from './php';
+import type { Channel } from './sources';
+import { readContactForm, readElementorForms, readForms, type Maker, type OldForm } from './forms';
 
 /** `waiting` counts files left for the next run, and `review` tells what a person should look at. */
-export interface Report { posts: number; pages: number; terms: number; comments: number; files: number; authors: number; forms: number; menus: number; redirects: number; skipped: number; waiting: number; problems: string[]; review: string[] }
-const list = (value: any): any[] => (value === undefined || value === '' ? [] : [value].flat());
-const text = (value: any): string => String(value && typeof value === 'object' ? (value['#text'] ?? '') : (value ?? ''));
-const STATUSES: Record<string, Status> = { publish: 'publish', draft: 'draft', pending: 'pending', private: 'private', future: 'future' };
+export interface Report { /** Types, groups of fields and redirects of plugins made on the way. */ types?: number; groups?: number; rules?: number; languages?: number; /** Old addresses with the new ones, for the comparison of both sites. */ pairs?: [string, string][]; posts: number; pages: number; terms: number; comments: number; files: number; authors: number; forms: number; menus: number; redirects: number; skipped: number; waiting: number; problems: string[]; review: string[] }
+export const list = (value: any): any[] => (value === undefined || value === '' ? [] : [value].flat());
+export const text = (value: any): string => String(value && typeof value === 'object' ? (value['#text'] ?? '') : (value ?? ''));
+export const STATUSES: Record<string, Status> = { publish: 'publish', draft: 'draft', pending: 'pending', private: 'private', future: 'future' };
 const TAXONOMIES: Record<string, string> = { category: 'category', post_tag: 'tag' };
 
-const LOCAL = new BlockList();
-for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]] as const) LOCAL.addSubnet(net, bits);
-for (const [net, bits] of [['::', 127], ['64:ff9b::', 96], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8]] as const) LOCAL.addSubnet(net, bits, 'ipv6');
-
-/** Address to connect to, or null when it belongs to the server itself or its private network. */
-export async function publicAddress(address: URL): Promise<{ address: string; family: number } | null> {
-  if (!/^https?:$/.test(address.protocol) || !/^(|80|443)$/.test(address.port)) return null;
-  const host = address.hostname.replace(/^\[|\]$/g, '');
-  const found = isIP(host) ? [{ address: host, family: isIP(host) }] : await lookup(host, { all: true });
-  return found.every((item) => !/^::ffff:/i.test(item.address) && !LOCAL.check(item.address, item.family === 6 ? 'ipv6' : 'ipv4')) ? (found[0] ?? null) : null;
-}
-/** Connects to the checked address, because a second lookup of the name could give another one. */
-function open(address: URL, target: { address: string; family: number }, signal: AbortSignal): Promise<IncomingMessage> {
-  return new Promise((resolve, reject) => {
-    const lookup: LookupFunction = (_, options, done) => (options.all ? done(null, [target]) : done(null, target.address, target.family));
-    (address.protocol === 'https:' ? https : http).get(address, { lookup, agent: false, signal, headers: { 'User-Agent': 'Pressa' } }, resolve).on('error', reject);
-  });
-}
-async function download(source: string, limit: number, signal: AbortSignal): Promise<Buffer> {
-  let address = new URL(source);
-  for (let hop = 0; hop < 4; hop++) {
-    const target = await publicAddress(address);
-    if (!target) throw new Error('adres jest niedozwolony');
-    const response = await open(address, target, signal);
-    const status = response.statusCode ?? 0;
-    const next = response.headers.location;
-    if (status >= 300 && status < 400 && next) {
-      response.destroy();
-      address = new URL(next, address);
-      continue;
-    }
-    if (status !== 200) { response.destroy(); throw new Error(t('serwer odpowiedział {status}', { status })); }
-    const parts: Uint8Array[] = [];
-    let size = 0;
-    for await (const part of response) {
-      size += part.length;
-      if (size > limit) throw new Error('plik jest za duży');
-      parts.push(part);
-    }
-    return Buffer.concat(parts);
-  }
-  throw new Error('za dużo przekierowań');
-}
-
 /** What an export file may carry besides the entries, and how far a move has got. */
-export interface Options { files: boolean; authors: boolean; /** Content of the file WPForms exports, because WordPress leaves its forms out. */ wpforms?: string; /** Milliseconds for downloads in one go; a hosting cuts longer requests off. */ budget?: number }
+export interface Options { files: boolean; authors: boolean; /** Makes types of content, taxonomies and groups of fields that do not exist here yet. */ types?: boolean; /** Contents of the files form plugins export, because WordPress leaves their forms out. */ forms?: string[]; /** Milliseconds for downloads in one go; a hosting cuts longer requests off. */ budget?: number }
 const PATH = /^https?:\/\/[^/]+/i;
 /** Path of an address of the old site without its folder, or null for an address elsewhere. */
 export function oldPath(address: string, roots: string[]): string | null {
@@ -88,12 +48,12 @@ export function seoFields(read: (key: string) => string, term: (id: string) => n
   const robots = read('rank_math_robots');
   const phrases = (read('_yoast_wpseo_focuskw') || read('rank_math_focus_keyword')).split(',').map((item) => item.trim()).filter(Boolean);
   const fields: Record<string, unknown> = {
-    seo_focus: phrases[0], seo_related: phrases.slice(1, 6).join(', '),
-    seo_title: variables(read('_yoast_wpseo_title') || read('rank_math_title')), seo_description: variables(read('_yoast_wpseo_metadesc') || read('rank_math_description')),
-    seo_social_title: variables(read('_yoast_wpseo_opengraph-title') || read('rank_math_facebook_title')), seo_social_description: variables(read('_yoast_wpseo_opengraph-description') || read('rank_math_facebook_description')),
-    seo_noindex: read('_yoast_wpseo_meta-robots-noindex') === '1' || robots.includes('"noindex"'), seo_nofollow: read('_yoast_wpseo_meta-robots-nofollow') === '1' || robots.includes('"nofollow"'),
-    seo_cornerstone: read('_yoast_wpseo_is_cornerstone') === '1' || read('rank_math_pillar_content') === 'on', seo_canonical: read('_yoast_wpseo_canonical') || read('rank_math_canonical_url'),
-    seo_primary: term(read('_yoast_wpseo_primary_category') || read('rank_math_primary_category')),
+    seo_focus: phrases[0] || read('_seopress_analysis_target_kw').split(',')[0]?.trim(), seo_related: phrases.slice(1, 6).join(', '),
+    seo_title: variables(read('_yoast_wpseo_title') || read('rank_math_title') || read('_seopress_titles_title') || read('_aioseo_title') || read('_aioseop_title')), seo_description: variables(read('_yoast_wpseo_metadesc') || read('rank_math_description') || read('_seopress_titles_desc') || read('_aioseo_description') || read('_aioseop_description')),
+    seo_social_title: variables(read('_yoast_wpseo_opengraph-title') || read('rank_math_facebook_title') || read('_seopress_social_fb_title') || read('_aioseo_og_title')), seo_social_description: variables(read('_yoast_wpseo_opengraph-description') || read('rank_math_facebook_description') || read('_seopress_social_fb_desc') || read('_aioseo_og_description')),
+    seo_noindex: read('_yoast_wpseo_meta-robots-noindex') === '1' || robots.includes('"noindex"') || read('_seopress_robots_index') === 'yes' || read('_aioseop_noindex') === 'on', seo_nofollow: read('_yoast_wpseo_meta-robots-nofollow') === '1' || robots.includes('"nofollow"') || read('_seopress_robots_follow') === 'yes' || read('_aioseop_nofollow') === 'on',
+    seo_cornerstone: read('_yoast_wpseo_is_cornerstone') === '1' || read('rank_math_pillar_content') === 'on', seo_canonical: read('_yoast_wpseo_canonical') || read('rank_math_canonical_url') || read('_seopress_robots_canonical') || read('_aioseop_custom_link'),
+    seo_primary: term(read('_yoast_wpseo_primary_category') || read('rank_math_primary_category') || read('_seopress_robots_primary_cat')),
   };
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value));
 }
@@ -102,27 +62,93 @@ export function seoFields(read: (key: string) => string, term: (id: string) => n
 const FILE_TIME = 90_000;
 const GRACE = 30_000;
 
+/** Which page builder has made an entry, if any. */
+export const builderOf = (written: string, data: ReadonlyMap<string, string>): 'Elementor' | 'Divi' | 'WPBakery' | '' => (data.get('_elementor_edit_mode') === 'builder' || (!written.trim() && data.has('_elementor_data')) ? 'Elementor' : isDivi(written) ? 'Divi' : isBakery(written) ? 'WPBakery' : '');
+/** Text of an entry for the conversion, whatever has laid it out. */
+export function layOut(written: string, data: ReadonlyMap<string, string>, building: Building): string {
+  const builder = builderOf(written, data);
+  return (builder === 'Elementor' ? fromElementor(data.get('_elementor_data') ?? '', building) : builder === 'Divi' ? fromDivi(written, building) : builder === 'WPBakery' ? fromBakery(written, building) : '') || written;
+}
+
 /** Runs work for a few items at a time. */
 async function each<T>(items: T[], width: number, work: (item: T) => Promise<void>): Promise<void> {
   const queue = [...items];
   await Promise.all(Array.from({ length: width }, async () => { for (let item = queue.shift(); item !== undefined; item = queue.shift()) await work(item); }));
 }
 
+export function readChannel(xml: string | Channel): Channel {
+  if (typeof xml !== 'string') return xml;
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml.slice(0, 2000))) throw new JobStop('Plik zawiera niedozwolone deklaracje.');
+  const channel = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', parseTagValue: false }).parse(xml)?.rss?.channel;
+  if (!channel?.item && !channel?.['wp:category']) throw new JobStop('To nie jest plik eksportu WordPressa.');
+  return channel;
+}
+/** Files that may come next to an export: forms, groups of fields and lists of redirects. */
+export interface Extras { forms: string[]; groups: OldGroup[]; rules: Rule[] }
+export interface Rule { source: string; target: string; code: number }
+/** Redirects of the plugin Redirection (JSON or CSV) and of Yoast SEO Premium (CSV). */
+export function readRules(source: string): Rule[] | null {
+  const code = (value: unknown): number => ([301, 302, 307, 410].includes(Number(value)) ? Number(value) : Number(value) === 308 ? 301 : Number(value) === 451 ? 410 : 301);
+  if (/^\s*[[{]/.test(source)) {
+    let data: any;
+    try { data = JSON.parse(source); } catch { return null; }
+    if (!Array.isArray(data?.redirects)) return null;
+    // Rules with conditions, such as a browser or a language, have no counterpart.
+    return data.redirects.filter((item: any) => item.enabled !== false && item.match_type === 'url' && ['url', 'error'].includes(item.action_type)).map((item: any) => ({ source: item.regex ? star(String(item.url)) : String(item.url), target: item.action_type === 'error' ? '' : String(item.action_data?.url ?? ''), code: item.action_type === 'error' ? 410 : code(item.action_code) })).filter((rule: Rule) => rule.source && (rule.target || rule.code === 410));
+  }
+  const lines = source.replace(/^\uFEFF/, '').split(/\r?\n/).filter((line) => line.trim());
+  const cells = (line: string): string[] => [...line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((match) => (match[1] ?? match[2] ?? '').replace(/""/g, '"').trim());
+  const head = cells(lines[0] ?? '').map((name) => name.toLowerCase());
+  const place = (...names: string[]): number => head.findIndex((name) => names.includes(name));
+  const [from, to, kind, regex] = [place('source', 'origin', 'old url'), place('target', 'new url'), place('code', 'type', 'http code'), place('regex', 'format')];
+  if (from < 0 || to < 0) return null;
+  return lines.slice(1).map(cells).map((row) => ({ source: ['1', 'true', 'regex'].includes((row[regex] ?? '').toLowerCase()) ? star(row[from]) : row[from] ?? '', target: row[to] ?? '', code: code(row[kind]) })).filter((rule) => rule.source && (rule.target || rule.code === 410));
+}
+/** The most common expressions only say "everything that begins like this"; others are left for a person. */
+const star = (pattern: string): string => { const simple = /^\^?(\/[\w/.-]*?)\/?(?:\(?\.\*\)?|\(\.\*\))\$?$/.exec(pattern.replace(/\\\//g, '/')); return simple ? `${simple[1]}/*` : /^\^?\/[\w/.-]*\/?\$?$/.test(pattern) ? pattern.replace(/^\^|\$$/g, '') : ''; };
+/** Sorts files that came with an export by what is in them. */
+export function sortExtras(files: string[]): Extras {
+  const result: Extras = { forms: [], groups: [], rules: [] };
+  for (const file of files) {
+    const groups = groupsFromFile(file);
+    if (groups) { result.groups.push(...groups); continue; }
+    const rules = readRules(file);
+    if (rules) { result.rules.push(...rules); continue; }
+    readForms(file);
+    result.forms.push(file);
+  }
+  return result;
+}
+/** Refuses files that cannot be imported before the work begins. */
+export function checkFiles(xml: string, extra: string[]): void { readChannel(xml); sortExtras(extra); }
+
 /**
  * Imports an export file (WXR). What was brought earlier is recognised and skipped, so a move that
  * was cut short continues when the same file is sent again.
  */
-export async function importFile(xml: string, author: number, options: Options): Promise<Report> {
-  if (/<!DOCTYPE|<!ENTITY/i.test(xml.slice(0, 2000))) throw new Error('Plik zawiera niedozwolone deklaracje.');
-  const channel = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', parseTagValue: false }).parse(xml)?.rss?.channel;
-  if (!channel?.item && !channel?.['wp:category']) throw new Error('To nie jest plik eksportu WordPressa.');
-  const wpforms = options.wpforms ? readWpForms(options.wpforms) : [];
+export async function importFile(xml: string | Channel, author: number, options: Options): Promise<Report> {
+  const channel = readChannel(xml);
+  await guard();
+  const extras = sortExtras(options.forms ?? []);
+  const separate = extras.forms.flatMap(readForms);
   const report: Report = { posts: 0, pages: 0, terms: 0, comments: 0, files: 0, authors: 0, forms: 0, menus: 0, redirects: 0, skipped: 0, waiting: 0, problems: [], review: [] };
   const problem = (label: string, error: unknown): void => { if (report.problems.length < 30) report.problems.push(`${label}: ${t((error as Error).message)}`); };
   const roots = [...new Set([channel['wp:base_blog_url'], channel['wp:base_site_url'], channel.link].map((address) => text(address).replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '')).filter(Boolean))];
   const items = list(channel.item);
   const kind = (item: any): string => text(item['wp:post_type']);
   const metaOf = (item: any): Map<string, string> => new Map(list(item['wp:postmeta']).map((entry) => [text(entry['wp:meta_key']), text(entry['wp:meta_value'])]));
+
+  /** Types and taxonomies of the old site under the names they have here. */
+  const typeNames = new Map<string, string>();
+  const typeName = (old: string): string => typeNames.get(old) ?? old;
+  const kinds = new Map<string, string>(Object.entries(TAXONOMIES));
+  const groupName = (old: string): string => kinds.get(old) ?? old;
+  if (options.types) { const made = await makeTypes(items.filter((item) => STATUSES[text(item['wp:status'])]), list(channel['wp:term']), kind, roots, typeNames, kinds); if (made) report.types = made; }
+  const groups = [...extras.groups, ...groupsFromRows(items.filter((item) => /^acf-field/.test(kind(item))).map((item) => ({ id: text(item['wp:post_id']), parent: text(item['wp:post_parent']), type: kind(item), title: plain(text(item.title)), key: text(item['wp:post_name']), name: text(item['excerpt:encoded']), order: Number(text(item['wp:menu_order'])) || 0, content: text(item['content:encoded']) })))];
+  if (options.types) { const made = await makeGroups(groups, typeName); if (made) report.groups = made; }
+  const allFields = groups.flatMap((group) => group.fields);
+  // Values are read for the groups of the type, so that two groups may hold a field of the same name.
+  const fieldsFor = (type: string): OldField[] => groups.filter((group) => !group.location.length || group.location.some((rules) => rules.some((rule) => (rule.param === 'post_type' ? rule.value === type : type === 'page' ? /^page/.test(rule.param) : type === 'post' && /^post/.test(rule.param))))).flatMap((group) => group.fields);
 
   const media = new Map<string, Media>();
   const addresses = new Map<string, string>();
@@ -176,23 +202,35 @@ export async function importFile(xml: string, author: number, options: Options):
   const known = new Map<string, number>();
   const numbers = new Map<string, number>();
   const moves: [string, string][] = [];
-  const ensureTerm = async (name: string, slug: string, label: string, description = ''): Promise<number> => {
+  const termGroups = new Map<string, number>();
+  const ensureTerm = async (name: string, slug: string, label: string, description = '', partner?: { code: string; group: string }): Promise<number> => {
     const key = `${name}:${slug}`;
     if (!known.has(key)) {
       const readable = decodeURIComponent(slug);
       const found = await get('SELECT id FROM {terms} WHERE taxonomy = ? AND slug = ?', name, slugify(readable) || readable);
       if (!found) report.terms++;
-      known.set(key, found?.id ?? (await saveTerm({ taxonomy: name, name: plain(label) || readable, slug: readable, description: plain(description) })));
+      const code = partner && siteLanguages().includes(partner.code) ? partner.code : undefined;
+      const first = partner ? termGroups.get(partner.group) : undefined;
+      const id = found?.id ?? (await saveTerm({ taxonomy: name, name: plain(label) || readable, slug: readable, description: plain(description), ...(code ? { language: code, translates: first ?? null } : {}) }));
+      if (partner && !first) termGroups.set(partner.group, id);
+      known.set(key, id);
     }
     return known.get(key)!;
   };
+  /** Versions of one entry or term in several languages, as Polylang keeps them: the language and the numbers. */
+  const partners = (name: string): Map<string, { code: string; group: string }> => new Map(list(channel['wp:term']).filter((item) => text(item['wp:term_taxonomy']) === name).flatMap((item) => { const data = unserialize(text(item['wp:term_description'])); return isMap(data) ? Object.entries(data).filter(([code, id]) => isLanguage(code.slice(0, 2)) && Number(id) > 0).map(([code, id]) => [String(id), { code: code.slice(0, 2), group: text(item['wp:term_slug']) }] as const) : []; }));
+  const [postPartners, termPartners] = [partners('post_translations'), partners('term_translations')];
+  const spoken = new Set([...postPartners.values(), ...termPartners.values()].map((item) => item.code).concat(items.flatMap((item) => list(item.category).filter((term) => term['@domain'] === 'language').map((term) => String(term['@nicename']).slice(0, 2)))).filter(isLanguage));
+  const fresh_ = [...spoken].filter((code) => !siteLanguages().includes(code));
+  if (options.types && spoken.size > 1 && fresh_.length) { await setOption('languages', [...option('languages'), ...fresh_]); report.languages = fresh_.length; }
+  const speaks = (code: string | undefined): string | undefined => (code && siteLanguages().includes(code) ? code : undefined);
   const definitions = [
     ...list(channel['wp:category']).map((item) => ({ name: 'category', slug: text(item['wp:category_nicename']), label: text(item['wp:cat_name']), about: text(item['wp:category_description']), parent: text(item['wp:category_parent']), id: text(item['wp:term_id']) })),
     ...list(channel['wp:tag']).map((item) => ({ name: 'tag', slug: text(item['wp:tag_slug']), label: text(item['wp:tag_name']), about: text(item['wp:tag_description']), parent: '', id: text(item['wp:term_id']) })),
-    ...list(channel['wp:term']).map((item) => { const name = text(item['wp:term_taxonomy']); return { name: TAXONOMIES[name] ?? name, slug: text(item['wp:term_slug']), label: text(item['wp:term_name']), about: text(item['wp:term_description']), parent: text(item['wp:term_parent']), id: text(item['wp:term_id']) }; }),
+    ...list(channel['wp:term']).map((item) => { const name = text(item['wp:term_taxonomy']); return { name: groupName(name), slug: text(item['wp:term_slug']), label: text(item['wp:term_name']), about: text(item['wp:term_description']), parent: text(item['wp:term_parent']), id: text(item['wp:term_id']) }; }),
   ].filter((item) => item.slug && taxonomy(item.name));
   for (const item of definitions) {
-    try { numbers.set(item.id, await ensureTerm(item.name, item.slug, item.label, item.about)); } catch (error) { problem(plain(item.label), error); }
+    try { numbers.set(item.id, await ensureTerm(item.name, item.slug, item.label, item.about, termPartners.get(item.id))); } catch (error) { problem(plain(item.label), error); }
   }
   for (const item of definitions) {
     const [id, parent] = [known.get(`${item.name}:${item.slug}`), known.get(`${item.name}:${item.parent}`)];
@@ -217,31 +255,35 @@ export async function importFile(xml: string, author: number, options: Options):
       const data = metaOf(item);
       const label = plain(text(item.title)) || 'Formularz';
       const number = text(item['wp:post_id']);
-      return { source: text(item.guid) || `contact-form-7:${number}`, keys: [number, (data.get('_hash') ?? '').slice(0, 7), `title:${label}`], form: readContactForm(label, data.get('_form') ?? '', data.get('_mail') ?? '') };
+      return { source: text(item.guid) || `contact-form-7:${number}`, keys: [number, (data.get('_hash') ?? '').slice(0, 7), `title:${label}`].filter(Boolean).map((key) => `contact-form-7:${key}`), form: readContactForm(label, data.get('_form') ?? '', data.get('_mail') ?? '') };
     }),
-    ...wpforms.map(({ id, form }) => ({ source: `wpforms:${roots[0] ?? ''}:${id}`, keys: [id], form })),
+    ...separate.map(({ maker, id, form }) => ({ source: `${maker}:${roots[0] ?? ''}:${id}`, keys: id ? [`${maker}:${id}`] : [], form })),
+    ...items.filter((item) => STATUSES[text(item['wp:status'])] && contentType(kind(item))).flatMap((item) => readElementorForms(metaOf(item).get('_elementor_data') ?? '').map(({ id, form }) => ({ source: `elementor:${roots[0] ?? ''}:${text(item['wp:post_id'])}:${id}`, keys: [`elementor:${text(item['wp:post_id'])}:${id}`], form }))),
   ];
   for (const { source, keys, form } of old) {
     if (!form.inputs.length) { problem(form.title, new Error('formularz nie ma pól, które potrafimy odczytać')); continue; }
     const { slug, made } = await keepForm(source, form);
     if (made) { report.forms++; rough.push(...form.lost.map((line) => `${form.title}: ${line}`)); }
-    for (const key of keys) if (key) forms.set(key, slug);
+    for (const key of keys) forms.set(key, slug);
   }
+  const formOf = (id: string, maker: Maker): string | undefined => forms.get(`${maker}:${id}`) ?? (maker === 'contact-form-7' ? forms.get(`${maker}:${id.slice(0, 7)}`) : undefined);
   if (report.forms && !isActive('forms')) report.review.push(t('Włącz wtyczkę Formularze, aby przeniesione formularze pojawiły się na stronach.'));
   if (rough.length) report.review.push(t('Pola formularzy bez odpowiednika: {list}.', { list: rough.slice(0, 20).join(', ') }));
 
   const imported = new Map<string, number>();
+  const versionGroups = new Map<string, number>();
   const unknown = new Map<string, number>();
   const absent = new Map<string, number>();
   for (const item of items) {
     const type = kind(item);
-    if (['attachment', 'nav_menu_item', 'wpcf7_contact_form', 'wpforms'].includes(type)) continue;
+    if (['attachment', 'nav_menu_item', 'wpcf7_contact_form', 'wpforms', 'acf-field', 'acf-field-group'].includes(type)) continue;
+    const here = typeName(type);
     const old = text(item['wp:post_id']);
     const status = STATUSES[text(item['wp:status'])];
     const link = text(item.guid) || `${text(channel.link)}#${old}`;
     const earlier = await get("SELECT post_id FROM {post_meta} WHERE name = 'import_source' AND value = ?", JSON.stringify(link));
     if (earlier) imported.set(old, earlier.post_id);
-    if (earlier || !status || !contentType(type)) {
+    if (earlier || !status || !contentType(here)) {
       if (!earlier && status && !INTERNAL.test(type)) unknown.set(type, (unknown.get(type) ?? 0) + 1);
       report.skipped++;
       continue;
@@ -249,33 +291,48 @@ export async function importFile(xml: string, author: number, options: Options):
     try {
       const chosen: Record<string, number[]> = {};
       for (const term of list(item.category)) {
-        const name = TAXONOMIES[term['@domain']] ?? term['@domain'];
+        const name = groupName(term['@domain']);
         if (name && taxonomy(name)) (chosen[name] ??= []).push(await ensureTerm(name, term['@nicename'], text(term)));
       }
       const data = metaOf(item);
-      const own = [...data].filter(([key, value]) => /^[a-z][\w-]{0,60}$/i.test(key) && !/^(rank_math_|enclosure$|import_source$|seo_)/.test(key) && !/^(a|O|s):\d+:/.test(value));
+      const own = [...data].filter(([key, value]) => /^[a-z][\w-]{0,60}$/i.test(key) && !/^(rank_math_|enclosure$|import_source$|seo_)/.test(key) && !/^(a|O|s):\d+:/.test(value) && !holds(allFields, key));
       const pictures = (ids: string[]): Picture[] => (ids.length ? ids : (attached.get(old) ?? [])).flatMap((id) => {
         const stored = media.get(id);
         const source = attachments.find((entry) => text(entry['wp:post_id']) === id);
         const url = stored ? mediaUrl(stored) : text(source?.['wp:attachment_url']);
         return url && /\.(jpe?g|png|gif|webp|avif)$/i.test(url) ? [{ url, alt: stored?.alt ?? '', caption: stored?.caption ?? '' }] : [];
       });
-      const html = convert(text(item['content:encoded']), { pictures, form: (id, title) => forms.get(id) ?? forms.get(id.slice(0, 7)) ?? forms.get(`title:${plain(title)}`), missing: (name) => absent.set(name, (absent.get(name) ?? 0) + 1) });
+      const placed = new Set<string>();
+      const building: Building = {
+        picture: (id) => { const [one] = id ? pictures([id]) : []; return one && { url: one.url, alt: one.alt }; },
+        form: (id) => { const slug = forms.get(`elementor:${old}:${id}`); if (slug) placed.add(slug); return slug && dynamic('form', { form: slug }); },
+        missing: (name) => absent.set(name, (absent.get(name) ?? 0) + 1),
+      };
+      const written = text(item['content:encoded']);
+      const html = convert(layOut(written, data, building), { pictures, form: (id, title, maker) => formOf(id, maker) ?? forms.get(`${maker}:title:${plain(title)}`), missing: (name) => absent.set(name, (absent.get(name) ?? 0) + 1) });
+      // Elementor keeps the place of a form apart from the text, so its forms close the page.
+      const built = [...forms].filter(([key, form]) => key.startsWith(`elementor:${old}:`) && !placed.has(form)).map(([, form]) => dynamic('form', { form })).join('\n');
+      if (built) report.review.push(t('Formularz ze strony „{title}” jest na jej końcu. Przesuń go we właściwe miejsce.', { title: plain(text(item.title)) }));
       const date = text(item['wp:post_date_gmt']);
       const search = seoFields((key) => data.get(key) ?? '', (id) => numbers.get(id));
       const canonical = oldPath(String(search.seo_canonical ?? ''), roots);
       // An entry that names itself needs no such address here, and one that names another moves with it.
       if (canonical !== null) { if (canonical === oldPath(text(item.link), roots)) delete search.seo_canonical; else search.seo_canonical = canonical; }
       // An entry and its comments come together or not at all, and are marked until the last phase is done.
+      const mark = (domain: string): string => String(list(item.category).find((term) => term['@domain'] === domain)?.['@nicename'] ?? '');
+      const partner = postPartners.get(old) ?? (mark('language') ? { code: mark('language').slice(0, 2), group: mark('post_translations') } : undefined);
+      const code = speaks(partner?.code);
       await holdActions(() => transaction(async () => {
       const post = await savePost({
-        type, status, title: plain(text(item.title)), slug: decodeURIComponent(text(item['wp:post_name'])), content: localise(html), excerpt: plain(text(item['excerpt:encoded'])),
+        type: here, status, title: plain(text(item.title)), slug: decodeURIComponent(text(item['wp:post_name'])), content: localise(built ? `${html}\n${built}` : html), excerpt: plain(text(item['excerpt:encoded'])),
         author_id: people.get(text(item['dc:creator'])) ?? author, featured_id: media.get(data.get('_thumbnail_id') ?? '')?.id ?? null, published_at: /^[1-9]/.test(date) ? new Date(`${date.replace(' ', 'T')}Z`).toISOString() : null,
         comments_open: Number(text(item['wp:comment_status']) === 'open'), sticky: Number(text(item['wp:is_sticky'])) || 0,
         password: text(item['wp:post_password']) || null, position: Number(text(item['wp:menu_order'])) || 0,
         meta: { ...Object.fromEntries(own), ...search, import_source: link, import_id: old, import_pending: true }, terms: chosen,
+        ...(code ? { language: code, ...(partner?.group && versionGroups.has(partner.group) ? { translates: versionGroups.get(partner.group) } : {}) } : {}),
       }, undefined, author);
       imported.set(old, post.id);
+      if (partner && !versionGroups.has(partner.group)) versionGroups.set(partner.group, post.id);
       report[type === 'page' ? 'pages' : 'posts']++;
       const answers = new Map<string, number>();
       for (const comment of list(item['wp:comment'])) {
@@ -300,8 +357,13 @@ export async function importFile(xml: string, author: number, options: Options):
     const parent = imported.get(text(item['wp:post_parent']));
     if (parent) await savePost({ parent_id: parent }, id, author).catch((error) => problem(plain(text(item.title)), error));
   }
+  // Fields may point at entries that came later than their own, so they wait until everything is here.
+  const look = { media: (id: string) => media.get(id)?.id, post: (id: string) => imported.get(id), term: (id: string) => numbers.get(id), html: (source: string) => localise(convert(source)) };
+  if (groups.length) for (const { item, id } of fresh) {
+    const values = valuesOf(fieldsFor(kind(item)), metaOf(item), look);
+    if (Object.keys(values).length) await savePost({ meta: values }, id, author).catch((error) => problem(plain(text(item.title)), error));
+  }
   // Pictures and forms that came only now are put into entries that were waiting for them.
-  const formOf = (id: string): string | undefined => forms.get(id) ?? forms.get(id.slice(0, 7));
   if (media.size || forms.size) for (const { item, id } of entries.filter((entry) => !pending.has(entry.id))) {
     const post = await findPost(id);
     const cover = media.get(metaOf(item).get('_thumbnail_id') ?? '')?.id;
@@ -315,6 +377,8 @@ export async function importFile(xml: string, author: number, options: Options):
     const path = oldPath(text(item.link), roots);
     if (post?.status === 'publish' && path && !path.includes('?')) moves.push([path, await permalink(post)]);
   }
+  report.pairs = [];
+  for (const { item, id } of entries) { const post = await findPost(id); if (post?.status === 'publish' && report.pairs.length < 3000 && /^https?:/.test(text(item.link))) report.pairs.push([text(item.link), await permalink(post)]); }
   const taken = new Set(moves.map(([, to]) => cleanPath(to)));
   const changed = moves.filter(([from, to]) => cleanPath(from) !== '/' && cleanPath(from) !== cleanPath(to) && !taken.has(cleanPath(from)));
   const goals = new Map(changed.map(([from, to]) => [cleanPath(from), to]));
@@ -342,6 +406,18 @@ export async function importFile(xml: string, author: number, options: Options):
       const proper = canonical.startsWith('/') ? await goal(canonical) : null;
       if (content !== post.content || proper) await savePost({ content, ...(proper ? { meta: { seo_canonical: proper } } : {}) }, id, author).catch((error) => problem(post.title, error));
     }
+  }
+  if (extras.rules.length) {
+    let made = 0;
+    for (const rule of extras.rules) {
+      const from = oldPath(rule.source, roots) ?? rule.source;
+      const to = oldPath(rule.target, roots) ?? rule.target;
+      if (!from.startsWith('/')) continue;
+      try { await saveRedirect({ source: from, target: rule.code === 410 ? '' : (await goal(to)) ?? to, code: rule.code }, undefined, true); made++; } catch { /* the address is taken or leads to itself */ }
+    }
+    report.rules = made;
+    if (made) await touchContent();
+    if (made < extras.rules.length) report.review.push(t('Przekierowania wtyczek, których nie dało się przenieść: {count}. Najczęściej to wyrażenia regularne albo adresy już zajęte.', { count: extras.rules.length - made }));
   }
   const lost: string[] = [];
   report.menus = await importMenus(items.filter((item) => kind(item) === 'nav_menu_item'), metaOf, (type, id) => (type === 'post_type' ? imported.get(id) : numbers.get(id)), async (address) => { const path = oldPath(address, roots); return path === null ? address : ((await goal(path)) ?? path); }, lost);
@@ -382,7 +458,7 @@ const keepForm = (source: string, form: OldForm): Promise<{ slug: string; made: 
   return { slug, made: true };
 }).catch(async (error) => { await loadOptions(); throw error; });
 /** Records WordPress keeps for itself. */
-const INTERNAL = /^(revision|custom_css|customize_changeset|oembed_cache|user_request|wp_|acf-|elementor_|e-|jp_|amp_)/;
+export const INTERNAL = /^(revision|custom_css|customize_changeset|oembed_cache|user_request|wp_|acf-|elementor_|e-|jp_|amp_)/;
 
 /** Menus of the old site under their names; one that already exists here is left alone. */
 async function importMenus(items: any[], metaOf: (item: any) => Map<string, string>, find: (type: string, id: string) => number | undefined, local: (address: string) => Promise<string>, lost: string[]): Promise<number> {
@@ -415,6 +491,62 @@ async function importMenus(items: any[], metaOf: (item: any) => Map<string, stri
       if (at < earlier.items.length || result.length === earlier.items.length) continue;
     }
     await saveMenu(plain(name), result, earlier?.id);
+    made++;
+  }
+  return made;
+}
+
+/** Names a type may have here. */
+const NAME = /^[a-z][a-z0-9_]{0,38}$/;
+const safeName = (old: string): string => { const name = slugify(old).replace(/-/g, '_').slice(0, 39); return NAME.test(name) ? name : `t_${name}`.slice(0, 39); };
+const wordOf = (name: string): string => { const words = name.replace(/[_-]+/g, ' ').trim(); return words.charAt(0).toLocaleUpperCase() + words.slice(1); };
+/** Taxonomies other plugins use for their own work. */
+const INNER_TERMS = /^(nav_menu|language|post_translations|term_language|term_translations|translation_priority|post_format|link_category|wp_|elementor_|product_|pa_|action-group)/;
+/** Records of shops, which have an import of their own. */
+export const SHOP = /^(product|product_variation|shop_|scheduled-action)/;
+export function unknownTypes(items: any[], kind: (item: any) => string): Map<string, number> {
+  const found = new Map<string, number>();
+  for (const item of items) { const type = kind(item); if (!contentType(type) && !['attachment', 'nav_menu_item', 'wpcf7_contact_form', 'wpforms'].includes(type) && !INTERNAL.test(type) && !SHOP.test(type)) found.set(type, (found.get(type) ?? 0) + 1); }
+  return found;
+}
+/** Makes the types of content and the taxonomies the old site had, with the addresses they had there. */
+async function makeTypes(items: any[], terms: any[], kind: (item: any) => string, roots: string[], typeNames: Map<string, string>, kinds: Map<string, string>): Promise<number> {
+  const [types, groups] = [[...option('content_types')], [...option('taxonomies')]];
+  let made = 0;
+  const used = new Map<string, Set<string>>();
+  for (const item of items) for (const term of list(item.category)) { const name = String(term['@domain'] ?? ''); if (name && !INNER_TERMS.test(name)) used.set(name, (used.get(name) ?? new Set()).add(kind(item))); }
+  for (const name of new Set([...used.keys(), ...terms.map((term) => text(term['wp:term_taxonomy'])).filter((item) => item && !INNER_TERMS.test(item))])) {
+    if (kinds.has(name)) continue;
+    const here = safeName(name);
+    kinds.set(name, here);
+    if (taxonomy(here)) continue;
+    const label = wordOf(name);
+    groups.push({ name: here, label, singular: label, slug: slugify(name), hierarchical: terms.some((term) => text(term['wp:term_taxonomy']) === name && text(term['wp:term_parent'])) } satisfies Taxonomy);
+    made++;
+  }
+  for (const [name] of unknownTypes(items, kind)) {
+    const here = safeName(name);
+    typeNames.set(name, here);
+    if (contentType(here)) continue;
+    const mine = items.filter((item) => kind(item) === name);
+    // The first part of an address says how the type was called there.
+    const parts = mine.map((item) => (oldPath(text(item.link), roots) ?? '').split(/[/?]/).filter(Boolean)).filter((path) => path.length >= 2).map((path) => path[0]);
+    const slug = parts.length && parts.every((part) => part === parts[0]) ? slugify(decodeURIComponent(parts[0])) : slugify(name);
+    const label = wordOf(name);
+    types.push({ name: here, label, singular: label, slug: types.some((type) => type.slug === slug) || ['kategoria', 'tag', 'category'].includes(slug) ? slugify(name) : slug, hierarchical: mine.some((item) => Number(text(item['wp:post_parent'])) > 0), archive: true, supports: ['editor', 'excerpt', 'thumbnail', 'revisions', ...(mine.some((item) => list(item['wp:comment']).length) ? ['comments' as const] : [])], taxonomies: [...used].filter(([, by]) => by.has(name)).map(([group]) => kinds.get(group) ?? group) } satisfies ContentType);
+    made++;
+  }
+  if (groups.length !== option('taxonomies').length) await setOption('taxonomies', groups);
+  if (types.length !== option('content_types').length) await setOption('content_types', types);
+  return made;
+}
+/** Groups of fields under the names of the old ones; one that is already here stays as it is. */
+async function makeGroups(groups: OldGroup[], typeName: (old: string) => string): Promise<number> {
+  let made = 0;
+  for (const group of groups) {
+    const values = toGroup(group, typeName);
+    if (!values.fields.length || (await get('SELECT id FROM {field_groups} WHERE name = ?', nameOf(group.key)))) continue;
+    await insert('field_groups', { ...values, location: JSON.stringify(values.location), fields: JSON.stringify(values.fields) });
     made++;
   }
   return made;

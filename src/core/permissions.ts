@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { labels, t } from './i18n.ts';
+import { mark } from './watchdog.ts';
 
 /**
  * What a plugin needs beyond the content of the site. The list is shown before it is switched on,
@@ -17,7 +18,7 @@ export interface Needs {
 }
 type Kind = keyof Needs;
 
-const store = globalThis as unknown as { __pressaOwner?: AsyncLocalStorage<string>; __pressaNeeds?: Map<string, Needs>; __pressaFetch?: typeof fetch };
+const store = globalThis as unknown as { __pressaOwner?: AsyncLocalStorage<string>; __pressaNeeds?: Map<string, Needs>; __pressaFetch?: typeof fetch; __pressaTimes?: Map<string, number>; __pressaVisits?: number; __pressaMuted?: AsyncLocalStorage<Set<string>>; __pressaUses?: Map<string, number> };
 const scope = (store.__pressaOwner ??= new AsyncLocalStorage());
 const declared = (): Map<string, Needs> => (store.__pressaNeeds ??= new Map());
 /** Parts of the site itself, which the list does not concern. */
@@ -26,7 +27,37 @@ const TRUSTED = ['core', 'site', 'theme'];
 export const declareNeeds = (owner: string, needs: Needs | undefined): void => void declared().set(owner, needs ?? {});
 export const forgetNeeds = (owner: string): void => void declared().delete(owner);
 /** Runs code of a plugin so that everything it starts is known to be its own. */
-export const asOwner = <T>(owner: string, work: () => T): T => (TRUSTED.includes(owner) ? scope.exit(work) : scope.run(owner, work));
+export function asOwner<T>(owner: string, work: () => T): T {
+  if (TRUSTED.includes(owner)) return scope.exit(work);
+  const before = mark(owner);
+  try { return scope.run(owner, work); } finally { mark(before); }
+}
+
+const muted = (store.__pressaMuted ??= new AsyncLocalStorage());
+/** Runs work as if the given plugins were switched off, for this request alone. */
+export const withoutPlugins = <T>(slugs: string[], work: () => T): T => (slugs.length ? muted.run(new Set(slugs), work) : work());
+export const isMuted = (owner: string | undefined): boolean => !!owner && !!muted.getStore()?.has(owner);
+export const mutedPlugins = (): string[] => [...(muted.getStore() ?? [])];
+
+const useful = (): Map<string, number> => (store.__pressaUses ??= new Map());
+/** Notes that a plugin has done something people can notice, so one that never does can be pointed out. */
+export const noteUse = (owner: string | undefined): void => { if (owner && !TRUSTED.includes(owner)) useful().set(owner, Date.now()); };
+export function takeUses(): Map<string, number> { const list = new Map(useful()); useful().clear(); return list; }
+
+const times = (): Map<string, number> => (store.__pressaTimes ??= new Map());
+/** Like `asOwner`, for work done while somebody waits for a page; adds up how long it took. */
+export function timed<T>(owner: string, work: () => T): T {
+  if (TRUSTED.includes(owner) || scope.getStore() === owner) return asOwner(owner, work);
+  const start = performance.now();
+  const stop = (): void => void times().set(owner, (times().get(owner) ?? 0) + performance.now() - start);
+  let result: T;
+  try { result = asOwner(owner, work); } catch (error) { stop(); throw error; }
+  if (result instanceof Promise) result.then(stop, stop); else stop();
+  return result;
+}
+export const countVisit = (): void => { store.__pressaVisits = (store.__pressaVisits ?? 0) + 1; };
+/** Average milliseconds a plugin adds to one request since the server started; null before there is anything to divide by. */
+export const timeOf = (owner: string): number | null => (store.__pressaVisits ? (times().get(owner) ?? 0) / store.__pressaVisits : null);
 
 export function allowsHost(list: string[], host: string): boolean {
   const name = host.toLowerCase();
