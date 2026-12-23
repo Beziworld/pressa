@@ -9,7 +9,7 @@ import { denied, handle, signIn } from '@/admin/page';
 import { isLanguage, LANGUAGES, PANEL, SOURCE, t } from '@/core/i18n';
 import { isPowerful, outranks, roles } from '@/core/roles';
 import { removeTwoFactor } from '@/core/two-factor';
-import { can, checkPassword, deleteUser, findUser, listUsers, saveUser } from '@/core/users';
+import { can, checkPassword, deleteUser, findUser, listUsers, saveUser, disableUser, enableUser } from '@/core/users';
 
 const me = Astro.locals.user!;
 const manager = can(me, 'manage_users');
@@ -39,6 +39,12 @@ const { response, notice, values } = await handle(Astro, {
     const id = await saveUser({ login: isNew ? String(input.login ?? '') : target!.login, email, name: String(input.name ?? ''), role: admin && !self ? String(input.role ?? '') : (target?.role ?? 'subscriber'), bio: String(input.bio ?? '').slice(0, 2000), job: String(input.job ?? ''), links: linksOf({ links: String(input.links ?? '') }).map((link) => link.url).join('\n'), avatar_id: can(me, 'upload') ? Number(input.avatar_id) || null : (target?.avatar_id ?? null), password: password || undefined, language: isLanguage(input.language) ? input.language : '' }, target?.id);
     if (self && password) await signIn(Astro, id, true);
     return { to: `/admin/users/${id}`, text: t('Zapisano.') };
+  },
+  power: async (input) => {
+    if (!admin || !target || self) throw new Error('Nie masz uprawnień do tej operacji.');
+    if (target.disabled) { await enableUser(target.id); return { text: t('Konto włączone.') }; }
+    await disableUser(target.id);
+    return { text: t('Konto wyłączone. Jego sesje i klucze już nie działają.') };
   },
   'two-factor-off': async (input) => {
     if (!admin) throw new Error('Nie masz uprawnień do tej operacji.');
@@ -86,6 +92,7 @@ const shown = { ...target, ...values };
     <form method="post" class="panel"><h2>{t('Logowanie dwuskładnikowe (2FA)')}</h2><p class="muted">{t('Wyłącz je, gdy użytkownik stracił telefon i kody zapasowe. Najpierw upewnij się, że to on prosi.')}</p><div class="inline"><label for="admin-password">{t('Twoje hasło:')}</label><input id="admin-password" type="password" name="admin_password" autocomplete="current-password" required /><button class="danger" name="_action" value="two-factor-off">{t('Wyłącz 2FA')}</button></div></form>
   )}
   {admin && target && !self && others.length > 0 && (
+    <form method="post" class="panel"><h2>{target!.disabled ? t('Konto wyłączone') : t('Wyłącz konto')}</h2><p class="muted">{target!.disabled ? t('Nikt się na nie nie zaloguje. Treści i podpis zostały.') : t('Wyloguje je wszędzie i unieważni jego klucze API. Treści i podpis zostaną.')}</p><button name="_action" value="power">{target!.disabled ? t('Włącz konto') : t('Wyłącz konto')}</button></form>
     <form method="post" class="panel"><h2>{t('Usuń konto')}</h2><div class="inline"><label for="heir">{t('Treści przekaż:')}</label><select id="heir" name="heir">{others.map((user) => <option value={user.id}>{user.name}</option>)}</select><button class="danger" name="_action" value="delete" data-confirm-text={t('Usunąć konto „{name}”?', { name: target.name })}>{t('Usuń konto')}</button></div></form>
   )}
   {self && <form method="post" id="device-off"><input type="hidden" name="_action" value="device-off" /></form>}

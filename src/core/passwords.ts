@@ -10,8 +10,8 @@ const plain = (text: string): string => text.toLowerCase().replaceAll('0', 'o').
 const cores = (low: string): string[] => [low.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, ''), low.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''), plain(low.replace(/^[^\p{L}@$]+|[^\p{L}]+$/gu, ''))];
 
 /** What is wrong with a password, found without asking anybody. `about` are words others know, such as the login. */
-export function weakness(password: string, about: string[] = []): string | null {
-  if (password.length < 10) return t('Hasło musi mieć co najmniej 10 znaków.');
+export function weakness(password: string, about: string[] = [], shortest = 10): string | null {
+  if (password.length < shortest) return t('Hasło musi mieć co najmniej {count} znaków.', { count: shortest });
   const low = password.toLowerCase();
   const back = [...low].reverse().join('');
   if (new Set(low).size < 4 || ROWS.some((row) => row.includes(low) || row.includes(back))) return t('To hasło jest zbyt łatwe do odgadnięcia. Użyj kilku niepowiązanych słów albo menedżera haseł.');
@@ -36,8 +36,9 @@ export async function leaks(password: string, ask: typeof fetch = fetch): Promis
   } catch { return null; }
 }
 /** Everything a new password has to pass, also the check against leaks when the owner switched it on. */
-export async function passwordFault(password: string, about: string[] = []): Promise<string | null> {
-  const weak = weakness(password, about);
+export async function passwordFault(password: string, about: string[] = [], role = ''): Promise<string | null> {
+  const own = Number(option<{ role: string; length?: number }[]>('role_rules', []).find((rule) => rule.role === role)?.length) || 0;
+  const weak = weakness(password, about, Math.max(10, Math.min(own, 128)));
   if (weak || !option('leak_check')) return weak;
   return (await leaks(password)) ? t('To hasło znamy z wycieków danych, więc ktoś może je wypróbować. Wybierz inne.') : null;
 }

@@ -51,12 +51,22 @@ function ask(): Promise<boolean> {
       dialog.close();
     };
   }
+  // The company asks in a new tab, and this one goes on when the person comes back.
+  if (document.body.dataset.firm) foot.append(Object.assign(document.createElement('a'), { className: 'button', href: at(document.body.dataset.firm), target: '_blank', textContent: t('Potwierdź przez firmę') }));
+  const back = async (): Promise<void> => {
+    const data = await fetch(at('/admin/sure'), { headers: { Accept: 'application/json' } }).then((response) => response.json(), () => null) as { left?: number } | null;
+    if (!data?.left || !dialog.open) return;
+    until = Date.now() + data.left;
+    done = true;
+    dialog.close();
+  };
+  if (document.body.dataset.firm) addEventListener('focus', back);
   form.append(title, about, label, input, error, foot);
   dialog.append(form);
   document.body.append(dialog);
   return new Promise((resolve) => {
     cancel.onclick = () => dialog.close();
-    dialog.onclose = () => { dialog.remove(); resolve(done); };
+    dialog.onclose = () => { removeEventListener('focus', back); dialog.remove(); resolve(done); };
     form.onsubmit = async (event) => {
       event.preventDefault();
       event.stopPropagation();

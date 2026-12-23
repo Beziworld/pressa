@@ -1,7 +1,8 @@
 ---
 import { t } from '@/core/i18n';
 import Gate from '@/admin/Gate.astro';
-import { beSure, handle, takeNotice } from '@/admin/page';
+import { beSure, handle, sureLeft, takeNotice } from '@/admin/page';
+import { confirmAddress } from '@/core/company';
 import { record } from '@/core/activity';
 import { applyFilters, doAction } from '@/core/hooks';
 import { safeNext, SURE_LIFE } from '@/core/sure';
@@ -31,16 +32,20 @@ const { response, notice } = await handle(Astro, {
     return { to: next };
   }),
 });
+const firm = await confirmAddress(user, script ? '/admin/sure?done' : next);
+if (script && Astro.request.method === 'GET') return Response.json({ left: sureLeft(Astro) }, { headers: { 'Cache-Control': 'no-store' } });
 if (script && (response || notice)) return Response.json(notice ? { error: notice.text } : { left: SURE_LIFE }, { status: notice ? 422 : 200 });
 if (response) return response;
+const done = Astro.url.searchParams.has('done') && sureLeft(Astro) > 0;
 const hasKeys = (await listPasskeys(user.id)).length > 0;
 ---
 <Gate title={t('Potwierdź, że to Ty')} notice={notice ?? takeNotice(Astro)} intro={t('Ta operacja dużo zmienia. Po podaniu hasła nie zapytamy o nie przez 15 minut.')}>
-  <form method="post">
+  {done ? <p>{t('Gotowe. Zamknij tę kartę i wróć do poprzedniej.')}</p> : <><form method="post">
     <input type="text" name="login" value={user.login} autocomplete="username" hidden />
     <div class="field"><label class="label" for="password">{t('Twoje hasło')}</label><input id="password" type="password" name="password" autocomplete="current-password" required autofocus /></div>
     <div class="form-foot"><button class="primary" name="_action" value="confirm">{t('Potwierdź')}</button><a href={next.startsWith('/admin') ? next : '/admin'}>{t('Anuluj')}</a></div>
   </form>
   {hasKeys && <form method="post" data-passkey="use" hidden><div class="form-foot"><button name="_action" value="passkey">{t('Użyj klucza dostępu')}</button><p class="danger" role="alert"></p></div></form>}
+  {firm && <p><a class="button" href={firm}>{t('Potwierdź przez firmę')}</a></p>}</>}
 </Gate>
 <script>import '../../admin/passkey';</script>

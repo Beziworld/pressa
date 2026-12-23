@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { get, insert, json, now, run, transaction, upsert } from './db.ts';
 import { decrypt, encrypt, option } from './options.ts';
-import { digest, findUser, type User } from './users.ts';
+import { can, digest, findUser, type User } from './users.ts';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const STEP = 30;
@@ -37,7 +37,8 @@ export function matchStep(secret: string, code: string, time = Date.now()): numb
 const createCodes = (): string[] => Array.from({ length: 10 }, () => Array.from({ length: 10 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('').replace(/^(.{5})/, '$1-'));
 const codeDigest = (code: string): string => digest(code.toUpperCase().replace(/[^A-Z2-7]/g, ''));
 
-export const isRequired = (user: User): boolean => !user.two_factor && option('two_factor_roles').includes(user.role);
+/** The company checks the second proof of people who can sign in only with its system. */
+export const isRequired = (user: User): boolean => !user.two_factor && !(user.external && option('sso_only') && !can(user, '*')) && option('two_factor_roles').includes(user.role);
 
 /** Starts or resumes the setup. The secret does nothing until a code from the application confirms it. */
 export async function beginSetup(user: User): Promise<{ secret: string; uri: string }> {

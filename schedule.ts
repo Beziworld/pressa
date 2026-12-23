@@ -14,7 +14,7 @@ import { reportAddresses, sendClientReport } from '@/core/client-report';
 import { pruneReactions } from '@/core/reactions';
 import { pruneReports } from '@/core/comments';
 import { pruneBots } from '@/core/bots';
-import { pruneActivity } from '@/core/activity';
+import { pruneActivity, sealActivity, sendActivity } from '@/core/activity';
 import { pruneEditing } from '@/core/editing';
 import { applyPlans } from '@/core/planned';
 import { publishChecked } from '@/core/checklist';
@@ -75,6 +75,8 @@ schedule.call('plugin-texts', 'Tłumaczenia wtyczek z katalogu', bringTranslatio
 schedule.call('jobs-log', 'Usuwanie zakończonych prac z listy', pruneJobs).nightly(80);
 schedule.call('search', 'Uzupełnianie indeksu wyszukiwarki', () => updateIndex()).everyMinute();
 schedule.call('searches', 'Usuwanie starych wyszukiwań', pruneSearches).nightly(55);
+schedule.call('seal', 'Pieczętowanie dziennika zdarzeń', async () => { await sealActivity(); }).everyMinute();
+schedule.call('activity-out', 'Wysyłanie dziennika zdarzeń do systemu firmy', async () => { await sendActivity(); }).everyMinute().when(() => !!option('activity_url'));
 schedule.call('activity', 'Porządkowanie dziennika zdarzeń', pruneActivity).nightly(10);
 schedule.call('bots', 'Usuwanie starych danych o botach', pruneBots).nightly(20);
 schedule.call('assistant', 'Porządkowanie dziennika asystentów', pruneAssistant).nightly(12);

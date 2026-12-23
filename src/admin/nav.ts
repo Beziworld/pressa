@@ -47,7 +47,7 @@ export async function fullNavigation(user: User): Promise<NavGroup[]> {
     { name: 'reach', label: t('Widoczność'), items: [...show('manage_seo', { label: 'SEO', url: '/admin/seo/overview', icon: 'seo' }, { label: t('Dostępność'), url: '/admin/accessibility', icon: 'eye' }, { label: t('Wyszukiwania'), url: '/admin/searches', icon: 'search' }), ...show('manage_options', { label: t('Boty i AI'), url: '/admin/bots', icon: 'sparkles' }), ...show('translate', ...(isMultilingual() ? [{ label: t('Wersje językowe'), url: '/admin/multilingual', icon: 'languages' }] : []), { label: t('Tłumaczenia'), url: '/admin/translations', icon: 'languages' }), ...own('reach')] },
     { name: 'people', label: t('Ludzie'), open: false, items: [
       ...show('manage_users', { label: t('Użytkownicy'), url: '/admin/users', icon: 'users' }), ...show('manage_roles', { label: t('Role i uprawnienia'), url: '/admin/roles', icon: 'key' }), ...show('manage_users', { label: t('Pokaż panel'), url: '/admin/guest', icon: 'eye' }),
-      ...show('view_activity', { label: t('Dziennik zdarzeń'), url: '/admin/activity', icon: 'activity' }), ...own('people'),
+      ...(can(user, '*') ? [{ label: t('Konta firmowe'), url: '/admin/company', icon: 'logos' }] : []), ...show('view_activity', { label: t('Dziennik zdarzeń'), url: '/admin/activity', icon: 'activity' }), ...own('people'),
     ] },
     { name: 'extend', label: t('Rozbudowa'), open: false, items: [
       ...show('manage_plugins', { label: t('Wtyczki'), url: '/admin/plugins', icon: 'plug' }), ...show('manage_types', { label: t('Typy treści'), url: '/admin/types', icon: 'shapes' }),

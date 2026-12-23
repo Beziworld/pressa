@@ -4,7 +4,7 @@ import type { Dialect } from './db.ts';
 export const PORTABLE = ['posts', 'terms', 'media', 'menus'] as const;
 
 /** All tables, in the order in which foreign keys allow them to be created. */
-export const TABLES = ['shop_links', 'shop_payouts', 'options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'comments', 'reactions', 'co_authors', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'bot_visits', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots', 'shop_subscriptions', 'bk_dates', 'bk_sources', 'bk_bookings', 'bk_holds', 'bk_counts', 'bk_calendars', 'bk_sent', 'mb_access', 'mb_seats', 'mb_codes', 'mb_progress', 'mb_works', 'mb_papers', 'mb_files', 'nl_people', 'nl_lists', 'nl_links', 'nl_issues', 'nl_sends', 'nl_hits', 'st_events', 'st_sums', 'st_notes', 'st_search', 'approvals', 'hub_sites', 'packages', 'api_events', 'field_facts', 'fact_state', 'push_devices'];
+export const TABLES = ['shop_links', 'shop_payouts', 'options', 'users', 'sessions', 'password_resets', 'posts', 'post_meta', 'revisions', 'terms', 'term_links', 'media_folders', 'media', 'identities', 'sso_marks', 'scim_groups', 'scim_members', 'comments', 'reactions', 'co_authors', 'menus', 'field_groups', 'plugin_records', 'two_factor', 'login_challenges', 'activity', 'api_tokens', 'schedule', 'mail_log', 'ai_usage', 'bot_visits', 'editorial_notes', 'vitals', 'redirects', 'not_found', 'links', 'drafts', 'presence', 'live_docs', 'live_updates', 'live_people', 'share_links', 'planned_changes', 'search_words', 'search_state', 'searches', 'media_texts', 'jobs', 'spam_words', 'spam_marks', 'spam_log', 'passkeys', 'passkey_challenges', 'shop_items', 'shop_prices', 'shop_carts', 'shop_orders', 'shop_lines', 'shop_moves', 'shop_events', 'shop_payments', 'shop_refunds', 'shop_codes', 'shop_cases', 'shop_series', 'shop_invoices', 'shop_parcels', 'shop_points', 'shop_features', 'shop_reviews', 'shop_watch', 'shop_price_changes', 'shop_vouchers', 'shop_voucher_moves', 'shop_loyalty', 'shop_loyalty_moves', 'shop_firms', 'shop_members', 'shop_group_prices', 'shop_offers', 'shop_lots', 'shop_subscriptions', 'bk_dates', 'bk_sources', 'bk_bookings', 'bk_holds', 'bk_counts', 'bk_calendars', 'bk_sent', 'mb_access', 'mb_seats', 'mb_codes', 'mb_progress', 'mb_works', 'mb_papers', 'mb_files', 'nl_people', 'nl_lists', 'nl_links', 'nl_issues', 'nl_sends', 'nl_hits', 'st_events', 'st_sums', 'st_notes', 'st_search', 'approvals', 'hub_sites', 'packages', 'api_events', 'field_facts', 'fact_state', 'push_devices'];
 
 /** SQL, or the name of a change that needs more than SQL; `db.ts` holds those. */
 export type Step = string | { run: 'identify' | 'mailLog' | 'seo' };
@@ -438,6 +438,21 @@ export function schema(dialect: Dialect): Step[][] {
       index('co_authors_user', 'co_authors', 'user_id, post_id'),
       `ALTER TABLE {users} ADD COLUMN job ${mysql ? "VARCHAR(190) NOT NULL DEFAULT ''" : "TEXT NOT NULL DEFAULT ''"}`,
       `ALTER TABLE {users} ADD COLUMN links ${mysql ? 'VARCHAR(2000)' : 'TEXT'} NULL`,
+    ],
+    [
+      // Accounts kept by a company: who a person is in its system, what is known about the sign-in, and groups that decide about roles.
+      `ALTER TABLE {users} ADD COLUMN disabled ${ref} NOT NULL DEFAULT 0`,
+      `ALTER TABLE {users} ADD COLUMN password_at ${date} NULL`,
+      `ALTER TABLE {users} ADD COLUMN external_id ${short} NULL`,
+      `ALTER TABLE {sessions} ADD COLUMN provider ${mysql ? 'VARCHAR(40)' : 'TEXT'} NULL`,
+      `ALTER TABLE {sessions} ADD COLUMN seen_at ${date} NULL`,
+      table('identities', [`id ${id}`, `provider ${mysql ? 'VARCHAR(40)' : 'TEXT'} NOT NULL`, `subject ${mysql ? 'VARCHAR(190) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin' : 'TEXT'} NOT NULL`, `user_id ${ref} NOT NULL`, `renew ${mysql ? 'MEDIUMTEXT' : 'TEXT'} NULL`, `checked_at ${date} NULL`, `confirmed_at ${date} NULL`, `created_at ${date} NOT NULL`, `seen_at ${date} NOT NULL`, 'UNIQUE (provider, subject)', foreign('user_id', 'users', 'CASCADE')]),
+      index('identities_user', 'identities', 'user_id'),
+      table('sso_marks', [`id ${id}`, `mark ${mysql ? 'VARCHAR(120) CHARACTER SET ascii COLLATE ascii_bin' : 'TEXT'} NOT NULL UNIQUE`, `data ${long} NOT NULL`, `expires_at ${date} NOT NULL`]),
+      table('scim_groups', [`id ${id}`, `name ${mysql ? 'VARCHAR(190)' : 'TEXT'} NOT NULL UNIQUE`, `external_id ${short} NULL`, `created_at ${date} NOT NULL`]),
+      table('scim_members', [`id ${id}`, `group_id ${ref} NOT NULL`, `user_id ${ref} NOT NULL`, 'UNIQUE (group_id, user_id)', foreign('group_id', 'scim_groups', 'CASCADE'), foreign('user_id', 'users', 'CASCADE')]),
+      // A seal joins every entry of the log with the one before it, so a change of an old one shows.
+      `ALTER TABLE {activity} ADD COLUMN seal ${mysql ? 'VARCHAR(64)' : 'TEXT'} NULL`,
     ],
   ];
 }

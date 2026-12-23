@@ -66,9 +66,9 @@ export const cookieOptions = (page: Page) => ({ path: '/', httpOnly: true, sameS
 export const beSure = (page: Page, session = page.cookies.get('pressa_session')?.value ?? ''): void =>
   page.cookies.set(SURE, sureMark(session), { ...cookieOptions(page), maxAge: SURE_LIFE / 1000 });
 export const sureLeft = (page: Pick<Page, 'cookies'>): number => sureFor(page.cookies.get('pressa_session')?.value, page.cookies.get(SURE)?.value);
-export async function signIn(page: Page, userId: number, remember: boolean): Promise<void> {
+export async function signIn(page: Page, userId: number, remember: boolean, provider: string | null = null): Promise<void> {
   const days = remember ? 30 : 1;
-  const session = await startSession(userId, days, { agent: page.request.headers.get('user-agent') ?? '', address: page.locals.address });
+  const session = await startSession(userId, days, { agent: page.request.headers.get('user-agent') ?? '', address: page.locals.address }, provider);
   beSure(page, session);
   page.cookies.set('pressa_session', session, { ...cookieOptions(page), ...(remember ? { maxAge: days * 86400 } : {}) });
 }

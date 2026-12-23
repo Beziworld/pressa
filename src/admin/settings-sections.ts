@@ -43,6 +43,7 @@ export function settingsSections(user: User, address: string, folders: { id: num
     ] },
     security: { title: t('Bezpieczeństwo'), fields: [
       { name: 'two_factor_roles', label: t('Wymagaj logowania dwuskładnikowego (2FA)'), type: 'checkbox', options: Object.fromEntries(Object.entries(allRoles()).map(([key, role]) => [key, role.label])), help: t('Konta z tych ról skonfigurują 2FA przy najbliższym wejściu do panelu.') },
+      { name: 'role_rules', label: t('Hasła i sesje według roli'), type: 'repeater', button: t('Dodaj rolę'), max: 30, help: t('Puste pole: bez osobnej zasady. Hasło ma zawsze co najmniej 10 znaków, a sesja trwa dobę albo 30 dni.'), fields: [{ name: 'role', label: t('Rola'), type: 'select', required: true, options: Object.fromEntries(Object.entries(allRoles()).map(([key, role]) => [key, role.label])) }, { name: 'length', label: t('Najkrótsze hasło (znaki)'), type: 'number', min: 10, max: 128 }, { name: 'age', label: t('Zmiana hasła co (dni)'), type: 'number', min: 0, max: 3650 }, { name: 'hours', label: t('Najdłuższa sesja (godziny)'), type: 'number', min: 0, max: 720 }, { name: 'idle', label: t('Wyloguj po bezczynności (minuty)'), type: 'number', min: 0, max: 10_080 }] },
       { name: 'device_alerts', label: t('Powiadamiaj właściciela konta o logowaniu z nowego urządzenia'), type: 'toggle' },
       { name: 'leak_check', label: t('Sprawdzaj nowe hasła w bazie wycieków'), type: 'toggle', help: t('Pytamy serwis Have I Been Pwned. Dostaje tylko pięć znaków skrótu hasła, wspólnych dla setek innych, więc nie pozna samego hasła.') },
       { name: 'scripts_guard', label: t('Każdy nowy skrypt wymaga zgody administratora'), type: 'toggle', help: t('Przeglądarka nie uruchomi skryptu z serwera, na który nikt się nie zgodził, także wczytanego przez inny skrypt. Zgody są na ekranie Skrypty na stronie.') },
@@ -94,6 +95,8 @@ export function settingsSections(user: User, address: string, folders: { id: num
     ] },
     retention: { title: t('Przechowywanie danych'), fields: [
       { name: 'activity_days', label: t('Przechowuj dziennik zdarzeń (dni)'), type: 'number', min: 1, max: 3650, default: 90, help: t('Zapisujemy w nim, kto i skąd zmieniał coś w panelu.') },
+      { name: 'activity_url', label: t('Wysyłaj dziennik zdarzeń na adres'), type: 'url', help: t('Co minutę wyślemy nowe wpisy w JSON do systemu, który zbiera dzienniki firmy. Puste: nie wysyłaj.') },
+      { name: 'activity_secret', label: t('Klucz podpisu dziennika'), type: 'secret', help: t('Podpiszemy nim wpisy w nagłówku X-Pressa-Signature. Puste: bez zmian.') },
       { name: 'mail_log_days', label: t('Przechowuj dziennik poczty (dni)'), type: 'number', min: 1, max: 365, default: 30, help: t('Dziennik ma treść powiadomień, ale nigdy treści wiadomości z odnośnikami do logowania.') },
       { name: 'spam_days', label: t('Usuwaj zatrzymany spam po (dni)'), type: 'number', min: 1, max: 365, default: 30 },
       { name: 'contact_days', label: t('Usuwaj e-mail i adres WWW z komentarzy po (dni)'), type: 'number', min: 0, max: 3650, default: 0, help: t('Komentarz i podpis zostają. 0: nigdy.') },

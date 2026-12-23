@@ -29,7 +29,7 @@ export async function tokenUser(header: string | null): Promise<{ user: User; wr
   if (!token) return null;
   const row = await get<{ id: number; user_id: number; writes: number; used_at: string | null }>('SELECT id, user_id, writes, used_at FROM {api_tokens} WHERE token = ? AND (expires_at IS NULL OR expires_at > ?)', digest(token), now());
   const user = row && (await findUser(row.user_id));
-  if (!row || !user || isRequired(user)) return null;
+  if (!row || !user || user.disabled || isRequired(user)) return null;
   // Once a minute is precise enough and keeps reads from turning into writes.
   if (!row.used_at || Date.parse(row.used_at) < Date.now() - 6e4) await run('UPDATE {api_tokens} SET used_at = ? WHERE id = ?', now(), row.id);
   return { user, writes: !!row.writes };
