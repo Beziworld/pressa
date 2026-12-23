@@ -75,7 +75,7 @@ it('turns messages for people of the site into notifications with the subject on
 it('lets a guest look and nothing more', async () => {
   const token = await inviteGuest('Klient', 2);
   expect(await isGuestPass(token)).toBe(true);
-  expect([await isGuestPass(token.replace(/.$/, 'x')), await isGuestPass(''), await isGuestPass(undefined)]).toEqual([false, false, false]);
+  expect([await isGuestPass(token.replace(/.$/, (last) => (last === 'x' ? 'y' : 'x'))), await isGuestPass(''), await isGuestPass(undefined)]).toEqual([false, false, false]);
   expect((await all('SELECT ref, data FROM {plugin_records}')).some((row) => JSON.stringify(row).includes(token))).toBe(false);
   for (const path of ['/admin', '/admin/content/post', '/admin/content/post/12', '/admin/media', '/admin/customize', '/admin/seo/overview']) expect([path, isOpenToGuest(path, 'GET'), isOpenToGuest(path, 'POST')]).toEqual([path, true, false]);
   for (const path of ['/admin/users', '/admin/users/1', '/admin/settings/general', '/admin/content/post/export.csv', '/admin/content/post/import', '/admin/x/shop/orders', '/admin/comments', '/admin/plugins', '/admin/api/live', '/admin/api/editing', '/admin/security', '/admin/undo', '/admin/versions/1', '/admin/guest', '/admin/mail', '/admin/approvals']) expect([path, isOpenToGuest(path, 'GET')]).toEqual([path, false]);
