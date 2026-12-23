@@ -2,11 +2,11 @@
 
 ## Entries for some people only
 
-In the editor, under "Who may read", choose who reads an entry: everybody, people signed in, some roles or plans. The block "With access only from here" sets how much the others see. Without it they see the title and the excerpt.
+In the editor, under "Who can read", choose who reads an entry: everybody, people signed in, some roles or plans. The block "Access required from here" sets how much the others see. Without it they see the title and the excerpt.
 
 The core decides this in one place, so the closed part does not get out on the page, in the API, in search, in feeds, in the site map or in saved pages. When the plugin is turned off, closed entries stay closed.
 
-Files placed in a closed entry have addresses of their own. Set the access of such a file in the library to "Only from a link with an expiry date", and readers with access get an address that works for a few hours.
+Files placed in a closed entry have addresses of their own. Set the access of such a file in the library to "Only through a link with an expiry date", and readers with access get an address that works for a few hours.
 
 ## Plans
 
@@ -24,7 +24,7 @@ Members and their data stay in the site whatever happens to the plugin or to any
 
 A lesson belongs to a course and is closed by itself, unless it is marked as a free sample. Lessons may open in order, or some days after signing up. A lesson can have a film, a test and a task.
 
-Start the right answers of a test with a star. They stay on the server and are never sent to the browser or the API. A task is checked by the teacher of the course, whose role needs the permission "Running courses".
+Start the right answers of a test with a star. They stay on the server and are never sent to the browser or the API. A task is checked by the teacher of the course, whose role needs the permission "Teaching courses".
 
 Progress is kept in the browser until the server confirms it, so a lost connection takes nothing away. A certificate has a code that anybody can check at `/pressa/members/check`.
 

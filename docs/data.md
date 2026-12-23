@@ -41,7 +41,7 @@ The export gives a sheet that can be changed and brought back; `id` recognises t
 
 ## Views in the panel
 
-The list of entries can be a table, a board or a calendar. **Adjust the view** adds conditions and columns from fields, and saves the view for you or for the team. On a board, columns come from the status, a choice field or a category. Entries are moved with a mouse or with the button on the card.
+The list of entries can be a table, a board or a calendar. **Customise view** adds conditions and columns from fields, and saves the view for you or for the team. On a board, columns come from the status, a choice field or a category. Entries are moved with a mouse or with the button on the card.
 
 Operations on many entries: status, author, categories and fields, for the ticked ones or for everything that matches. Bulk changes and moves can be undone for a day; what somebody has changed later stays.
 

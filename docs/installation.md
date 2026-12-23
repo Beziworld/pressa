@@ -116,7 +116,7 @@ UV_THREADPOOL_SIZE=2 MALLOC_ARENA_MAX=1 MALLOC_MMAP_THRESHOLD_=65536 MALLOC_TRIM
 
 `node scripts/memory.ts` measures it.
 
-On a hosting that limits the processor switch on **Settings → Speed → Spare the processor**. Work in the background then rests after every step.
+On a hosting that limits the processor switch on **Settings → Speed → Reduce processor load**. Work in the background then rests after every step.
 
 While the application starts, visitors see a short page that opens the site by itself. Put your own in `pressa-app/starting.html`.
 
@@ -124,7 +124,7 @@ The package fetches Node.js when the hosting has none, and replaces that copy wh
 
 ## When something goes wrong
 
-**System → Fault log** lists faults of the site and of its background work, each of them once, with advice when Pressa knows the cause. Addresses of people are left out. The log is kept for 30 days.
+**System → Error log** lists faults of the site and of its background work, each of them once, with advice when Pressa knows the cause. Addresses of people are left out. The log is kept for 30 days.
 
 ## Schedule
 
@@ -146,8 +146,8 @@ A copy is marked as a test environment: it is hidden from search engines, writes
 
 **System → Test copy** makes the same thing without a terminal. The copy runs beside the site on the same server and opens under `/pressa-test`, only for people who work on the site. It sleeps after an hour without visits.
 
-- **Hide the data of customers** replaces names, addresses, phones and messages of customers, readers and donors with invented ones, the same person everywhere the same way. Accounts of the team stay as they are.
-- **Move the changes to the site** brings content, looks and settings of the copy. Orders, bookings, forms, comments, accounts and everything else that came in on the live site in the meantime stays. Entries written on the live site after the copy was made are replaced, so agree with others who writes where. A backup is made first.
+- **Mask customer data** replaces names, addresses, phones and messages of customers, readers and donors with invented ones, the same person everywhere the same way. Accounts of the team stay as they are.
+- **Transfer changes to the site** brings content, looks and settings of the copy. Orders, bookings, forms, comments, accounts and everything else that came in on the live site in the meantime stays. Entries written on the live site after the copy was made are replaced, so agree with others who writes where. A backup is made first.
 - The copy needs as much disk as the uploads and about 200 MB of memory while it is open.
 
 ### Changes from a repository
@@ -162,7 +162,7 @@ A plugin by an author the site does not know yet, or one that asks for new permi
 
 ### History of settings
 
-**System → History of settings** shows for a year who changed what, with the value before and after. **Take back** returns one change and leaves later changes of other fields. Passwords and keys are never shown.
+**System → Settings history** shows for a year who changed what, with the value before and after. **Undo** returns one change and leaves later changes of other fields. Passwords and keys are never shown.
 
 ### Settings as files
 
@@ -206,7 +206,7 @@ A copy on the same disk is lost together with the server. In the settings of the
 - A test copy of the site never writes to the storage.
 - **Block deletion for this many days** asks an S3 storage with Object Lock to refuse the removal of a copy until then, also to you and to anybody who has your key. Switch Object Lock on when you make the bucket.
 - When the connection breaks, the parts that have arrived wait and the transfer goes on within an hour from where it stopped.
-- **Between whole copies keep only changed files** saves space with a large library: the database is whole in every copy, and unchanged files are taken from the last whole one. On a site with 2 GB of pictures such a copy took 5 seconds instead of a minute and held only the database. Its name says which whole copy it needs, and that one is never removed while it is needed.
+- **Between full backups, save only changed files** saves space with a large library: the database is whole in every copy, and unchanged files are taken from the last whole one. On a site with 2 GB of pictures such a copy took 5 seconds instead of a minute and held only the database. Its name says which whole copy it needs, and that one is never removed while it is needed.
 - While a new copy is much smaller than usual, no older one is removed, and the last copy that passed the trial always stays.
 - Copies are read piece by piece, so their size is limited by the disk, not by memory. A restore needs free space for the files of the copy, because nothing on the site changes until the whole copy has been read and proved. Two things are still held in memory: the data of the database, and a file sent through the form in the panel. Restore a large file from your disk with the command line, or, when it is not encrypted, put it into `data/backups` under its original name and choose it from the list.
 

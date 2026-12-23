@@ -2,24 +2,24 @@
 
 ## Forms
 
-Build a form in the Forms plugin and insert it as a block in any entry. Fields can depend on answers, add up amounts and take files. An entry always stays in the panel, also when mail does not work.
+Build a form in the Forms plugin and insert it into any entry as a block. Fields can depend on previous answers, calculate amounts and accept files. Submissions always stay in the panel, even when email is not working.
 
 ## Comments
 
-On the [Comments](/admin/comments) screen you approve, answer and mark spam. The filter learns from your decisions. Comments can be switched off for the whole site or for one entry.
+On the [Comments](/admin/comments) screen you approve comments, reply to them and mark spam. The filter learns from your decisions. You can turn comments off for the whole site or for a single entry.
 
 ## What visitors look for
 
-[Searches](/admin/searches) shows words typed on the site. Words without results tell you what is worth writing about. You can pin an entry to a word so that it comes first.
+[Searches](/admin/searches) shows what people type into the search box on your site. Searches without results tell you what is worth writing about. You can pin an entry to a phrase so that it comes first.
 
 ## Newsletter
 
-The Newsletter plugin collects addresses with a confirmation, sends letters as fast as your mail allows and lets people leave with one click.
+The Newsletter plugin collects confirmed addresses, sends emails at a rate your mail server can handle and lets people unsubscribe with one click.
 
-## Questions and requests of customers
+## Customer questions and requests
 
-The Knowledge base and requests plugin gives you help articles, a help window on the site, requests with answers by e-mail and a page with the state of services.
+The Knowledge base and requests plugin gives you help articles, a help window on the site, requests with replies by email and a service status page.
 
-## Consents
+## Consent
 
-The Consents of visitors plugin asks about cookies and holds scripts back until somebody agrees. Which scripts work on the site is on the [Scripts on the site](/admin/scripts) screen.
+The Visitor consent plugin asks about cookies and blocks scripts until the visitor agrees. The [Scripts on the site](/admin/scripts) screen shows which scripts run on the site.

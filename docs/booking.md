@@ -10,7 +10,7 @@ Every five minutes of a person, a room or a piece of equipment is one row in the
 
 An event may repeat every day, week, month or year, on the same date or the same weekday, with days left out and added. Dates are counted from the rule each time and never copied, so an update cannot damage them. The hour stays the same on local clocks when they change. A booking keeps its own date, also when the rule changes later.
 
-Each ticket has a code for the entrance. Open "Entrance to an event" and scan it with a reader or the camera of a phone where you are signed in.
+Each ticket has a code for the entrance. Open "Event entry" and scan it with a reader or the camera of a phone where you are signed in.
 
 ## Services
 

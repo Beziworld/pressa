@@ -6,7 +6,7 @@
 
 A document is private until its author shares it. Even editors do not see it; administrators do. When the text is ready, **To the site → Turn into** makes it a draft of a post or a page, together with its history, remarks and people.
 
-Start from a blank sheet, from one of the ready beginnings, or from your own template: tick a document on the list and choose **Template: on or off**. Folders and stars are yours alone.
+Start from a blank sheet, from one of the ready beginnings, or from your own template: tick a document on the list and choose **Template: turn on or off**. Folders and stars are yours alone.
 
 The editor shows documents as a sheet with a formatting bar at the top, an outline on the left and remarks in the margin. The button with a page switches between this view and the look of the site. It works for posts and pages as well, and the browser remembers the choice.
 
@@ -24,7 +24,7 @@ The editor shows documents as a sheet with a formatting bar at the top, an outli
 - Enter a person or an e-mail address. For an unknown address an administrator makes an account that opens only what was shared.
 - Somebody who opens an address without access can ask for it. The author gets a letter and decides in the same window.
 - The window shows when each person was last here.
-- The role **Reviewer** suggests changes in all entries of the site, without a separate invitation. In your own roles tick **Only suggesting in content of others**.
+- The role **Reviewer** suggests changes in all entries of the site, without a separate invitation. In your own roles tick **Suggesting only in other people’s content**.
 
 The server checks every change against the role of its sender. A person who may only suggest cannot change the text in any other way, even with a modified browser, and nobody can sign words with the name of another person.
 
@@ -57,7 +57,7 @@ The menu of the editor downloads the last saved version as Word, with remarks as
 
 ## People who use a screen reader
 
-The editor says who joins and what they change. **More → Do not announce changes of others** switches it off.
+The editor says who joins and what they change. **More → Do not announce other people’s changes** switches it off.
 
 ## Limits
 
@@ -69,4 +69,4 @@ They are in the menu **More** of the editor.
 
 - **Spelling and style** lists common mistakes, wordy phrases, repeated words, missing commas, wrong spaces and quotation marks, and sentences over 30 words, in Polish, English and German. Each hint can be applied with one click or skipped. Single typos are underlined by the browser, in the language of the entry. For a full dictionary and grammar run your own [LanguageTool](https://languagetool.org/) server and enter its address in **Settings → Writing**; the text goes there and nowhere else.
 - **Dictate** turns speech into text in Chrome, Edge and Safari. Say "comma", "full stop" or "new paragraph" in the language of the entry. Chrome and Edge send the recording to their makers, and the editor says so before the first use. **Read aloud** reads the selected text, or everything from the cursor on.
-- **Shortcuts and signs** (`Ctrl+/`) lists the shortcuts. Each person can change them; they are kept with the account and work the same on every keyboard layout.
+- **Shortcuts and symbols** (`Ctrl+/`) lists the shortcuts. Each person can change them; they are kept with the account and work the same on every keyboard layout.

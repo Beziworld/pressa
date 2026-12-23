@@ -18,7 +18,7 @@ Letters go through the service of the SMTP plugin, evenly through the hour, up t
 
 An address that does not exist is taken off at the first refusal. Full boxes and similar faults need three in a row. When more letters come back than the settings allow (5%), or three people in a thousand report spam, the sending stops and you get a message.
 
-Many services report bounces later. Paste the address from the screen "Newsletter readers" as a webhook in Brevo, Mailgun, Postmark, Resend, SendGrid, Mailjet or Amazon SES. For Amazon the address of the confirmation appears in the server log.
+Many services report bounces later. Paste the address from the screen "Newsletter subscribers" as a webhook in Brevo, Mailgun, Postmark, Resend, SendGrid, Mailjet or Amazon SES. For Amazon the address of the confirmation appears in the server log.
 
 ## Counting
 

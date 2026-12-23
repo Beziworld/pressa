@@ -12,7 +12,7 @@ The server checks it on every save, so the rule holds also for the API and assis
 
 In Settings, Consent set the steps for a kind of content, for example the editor and then the administrator. A new entry goes live after the last step. Changes of a published entry wait as well, and guests see the previous version until then. A change of the text after a consent starts the way anew. An author cannot agree to their own text.
 
-People whose turn it is get a message and see the screen "To approve". They can give the text back with a note. Roles with "Publishing without consent" skip the steps; an administrator always does.
+People whose turn it is get a message and see the screen "To be approved". They can give the text back with a note. Roles with "Publishing without approval" skip the steps; an administrator always does.
 
 ## A simpler panel
 
@@ -23,7 +23,7 @@ People whose turn it is get a message and see the screen "To approve". They can 
 
 ## Scripts
 
-"Every new script needs the consent of an administrator" (Settings, Security) makes browsers refuse scripts from servers nobody has agreed to, also those loaded by another script. What was stopped appears on the screen "Scripts on the site". Code pasted into the plugin "Własny kod" waits for consent in the same way, and again after each change.
+"Every new script requires an administrator’s approval" (Settings, Security) makes browsers refuse scripts from servers nobody has agreed to, also those loaded by another script. What was stopped appears on the screen "Scripts on the site". Code pasted into the plugin "Custom code" waits for consent in the same way, and again after each change.
 
 Switch it on together with somebody who knows which services the site uses: payments, maps and statistics from other servers wait for consent too. Reports come from browsers of guests, so check an address before you agree to it.
 

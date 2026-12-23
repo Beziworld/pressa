@@ -16,6 +16,6 @@ body:
     id: facts
     attributes:
       label: Facts about the site
-      description: "Paste what **System → Tools → Copy facts for a report** gives. It holds versions and settings, and nothing about people."
+      description: "Paste what **System → Tools → Copy details for a report** gives. It holds versions and settings, and nothing about people."
       render: text
     validations: { required: true }
