@@ -6,21 +6,21 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 ### English
 
-1.0.0 is the first stable version. Plugins and themes made for it keep working in every later 1.x version.
+1.0.0 is the first stable version. Plugins and themes made for it will keep working in every later 1.x version.
 
-- **Writing together.** Several people can work in one entry at once, with comments, suggested edits and approval before publication. It works on ordinary PHP hosting too.
-- **The whole site in the editor.** Build the header, footer, lists and templates from blocks. Eight themes, more than a hundred ready sections and twenty complete pages are included.
+- **Writing together.** Several people can work on the same entry at once, with comments, suggested edits and approval before publication. This works on ordinary PHP hosting too.
+- **The whole site in the editor.** Build the header, footer, lists and templates from blocks. Eight themes, more than a hundred ready-made sections and twenty complete pages are included.
 - **Shop.** Variants, stock, invoices, returns, parcels, business customers and online payments. Allegro, Amazon and accounting services connect through plugins.
-- **41 plugins in the package.** Bookings, courses, newsletter, statistics without cookies, donations, a help centre, and ready solutions for restaurants, schools, public offices and other industries.
-- **Moving.** Import from WordPress, Joomla, Drupal, Ghost, Squarespace and Wix. Pages made with Elementor, Divi and WPBakery become blocks you can edit.
-- **Backups that are tested.** Copies every hour, day or week, encrypted storage elsewhere, a weekly trial restore, and recovery of a single entry or file.
+- **41 plugins in the package.** Bookings, courses, a newsletter, statistics without cookies, donations, a help centre, and ready-made solutions for restaurants, schools, public offices and other organisations.
+- **Moving to Pressa.** Import from WordPress, Joomla, Drupal, Ghost, Squarespace and Wix. Pages made with Elementor, Divi and WPBakery become blocks you can edit.
+- **Backups that are tested.** Backups every hour, day or week, encrypted storage outside the server, a weekly trial restore, and recovery of a single entry or file.
 - **Safer accounts.** Passkeys, company sign-in, rules for each role and a sealed activity log.
-- **Safer updates.** Try a new version on a copy first. If the site stops working after an update, the previous version returns.
-- **A new panel.** Light and dark, comfortable on a phone, with a built-in manual in English, Polish and German.
-- **SEO and AI.** Positions from Google next to each entry, checks of structured data and separate rules for AI bots.
-- **For developers.** A plugin kit, REST, GraphQL and MCP, clients for JavaScript and PHP, and written rules of compatibility.
+- **Safer updates.** Test a new version on a copy first. If the site stops working after an update, the previous version is restored.
+- **A new panel.** Light and dark modes, comfortable to use on a phone, with a built-in manual in English, Polish and German.
+- **SEO and AI.** Google positions next to each entry, structured data checks and separate rules for AI bots.
+- **For developers.** A plugin kit, REST, GraphQL and MCP, clients for JavaScript and PHP, and written compatibility rules.
 
-Pressa is young. Before you start selling, make a real trial order, payment and refund, because outside services were tested mostly on stand-ins. Nobody from outside has audited its security yet.
+Pressa is young. Before you start selling, place a real test order, pay for it and refund it, because external services were tested mostly on stand-ins. Its security has not yet been audited by anyone outside the project.
 
 ### Polski
 
@@ -62,224 +62,224 @@ Pressa ist jung. Machen Sie vor dem Verkaufsstart eine echte Testbestellung mit 
 
 #### Writing together
 
-- Several people can write in one entry at the same time, with coloured marks and names. Words of others appear after about a second, also on ordinary PHP hosting. Undo takes back only your own changes, and visitors see nothing until somebody saves.
-- Two people can no longer overwrite each other. You see who else has the entry open, changes of different parts are joined, and for a part changed by both you choose what stays.
-- A remark can belong to selected words. It stands next to them, moves with them, can be answered on the spot, and visitors never see it.
-- Remarks become tasks, take reactions, explain suggestions and are answered straight from a letter. What the AI assistant writes waits as a suggestion.
-- With Suggest switched on, your changes wait for a decision: added and removed words and blocks are marked, with the person and the time, and can be accepted or rejected one by one or all at once. Visitors, feeds and the search keep the old text until then.
-- Without a connection you can go on writing; your words are joined with those of others when it returns.
-- Unsaved work is kept on the server every few seconds, so you can go on at another computer. Only you see it.
-- Two versions of an entry can be compared, with added and removed words, changed settings and the person behind each version.
-- A timeline with states kept while writing, named versions, the author of every word, and a return of a single part without losing later work.
-- Sharing of a single entry with people who read, comment, suggest or edit, requests for access, and links with a password on which guests leave remarks. The server judges every change by the role of its sender.
-- Pictures of people in the document, a way to the place where they write, and following of their view. All fields of an entry are shared, not only its text.
-- Documents: a place for working texts that are not on the site yet, with folders, stars, templates and a search in their content. The editor shows them as a sheet with an outline and remarks in the margin, and a finished one becomes a post or a page.
-- Documents of Word and Google Docs come in with pictures, comments and tracked changes, and leave as Word or PDF.
-- A draft can be shown to somebody without an account by a link that ends after 1, 7 or 30 days and can be switched off at any time.
-- Changes of a published page can go live at a chosen time. They can be opened, corrected or cancelled before that, and are joined with whatever others change in the meantime.
-- An entry can go off the site on a chosen date and becomes a draft again. The author gets a message when a scheduled entry comes out, and Slack or a similar chat can hear about every publication.
-- A calendar shows what is planned, published and withdrawn. Entries can be dragged to another day, also from a phone with a button.
-- New posts and pages can start from a pattern of your choice, and a list of things to check before publishing can be set by the team. Required points hold also for the API.
-- Consent before publication in several steps, also for changes of published content.
-- An entry can have several authors, and authors have full profiles that search engines understand.
-- Text pasted from Word, Google Docs and LibreOffice keeps headings, lists, tables, links and emphasis, and loses the rest. Pictures go to your library. Blocks copied from the WordPress editor become blocks here.
-- The editor shows how text flows around a picture, moves blocks with a finger on a phone, offers special characters and emoji, and links to an entry when you type @ and its title.
-- The editor finds and replaces words (Ctrl+F), keeps blocks you removed for a week so you can put them back, and can hide everything but the text.
-- A block can be saved as your own pattern. Insert it as a copy, or as a shared one: a change of the pattern then changes every place that uses it.
-- More than a hundred ready sections and twenty whole pages in the editor.
-- Blocks can look different on a tablet and a phone, or be hidden there, and the editor shows the text in that width. It also warns when a text is hard to read on its background.
-- New blocks for everyday writing: table of contents, footnotes with sources, formulas, coloured code, charts drawn from a table, sortable tables that become cards on a phone, a map, tabs, a timeline, counters, a carousel, a before-and-after comparison, logos, recipes, job offers, reviews, polls, quizzes and social media posts as plain cards. Each works with a keyboard and shows its content without scripts.
-- Editor: spelling and style hints in Polish, English and German, dictation, reading aloud and shortcuts you can change.
+- Several people can write in the same entry at once, with coloured cursors and names. Other people’s words appear after about a second, even on ordinary PHP hosting. Undo reverses only your own changes, and visitors see nothing until someone saves.
+- Two people can no longer overwrite each other’s work. You see who else has the entry open, and changes to different parts are merged. If both of you changed the same part, you choose what to keep.
+- You can attach a note to selected words. It is shown next to them, moves with them and can be answered on the spot. Visitors never see it.
+- Notes can become tasks, receive reactions, explain suggestions and be answered directly from an email. Anything the AI assistant writes waits as a suggestion.
+- In Suggest mode, your changes wait for a decision. Added and removed words and blocks are marked with the person and the time, and can be accepted or rejected one by one or all at once. Until then, visitors, feeds and search keep the old text.
+- You can keep writing without a connection. Your words are merged with other people’s when you are back online.
+- Unsaved work is stored on the server every few seconds, so you can continue on another computer. Only you can see it.
+- You can compare two versions of an entry: added and removed words, changed settings and the author of each version.
+- A timeline shows snapshots kept while you write, named versions and the author of every word. You can restore a single passage without losing later work.
+- You can share a single entry with people who read, comment, suggest or edit. Others can request access, and guests can leave notes through a password-protected link. The server checks every change against the sender’s role.
+- An entry shows pictures of the people working on it. You can jump to the place where someone is writing or follow their view. All fields of the entry are shared, not only its text.
+- Documents hold working texts that are not on the site yet, with folders, stars, templates and full-text search. The editor shows them as a page with an outline and notes in the margin. A finished document can become a post or a page.
+- You can load Word and Google Docs documents with their images, comments and tracked changes, and download documents as Word or PDF.
+- You can show a draft to someone without an account through a link that expires after 1, 7 or 30 days. You can turn the link off at any time.
+- Changes to a published page can go live at a chosen time. Until then you can open, correct or cancel them, and they are merged with anything others change in the meantime.
+- An entry can be withdrawn from the site on a chosen date and become a draft again. The author gets a message when a scheduled entry is published, and Slack or a similar chat app can be notified about every publication.
+- A calendar shows what is scheduled, published and withdrawn. You can drag entries to another day or, on a phone, move them with a button.
+- New posts and pages can start from a pattern of your choice. Your team can also set a checklist to complete before publishing. Required items apply to the API as well.
+- Content can require approval before publication, in several steps. This also applies to changes to published content.
+- An entry can have several authors. Authors have full profiles that search engines understand.
+- Text pasted from Word, Google Docs and LibreOffice keeps its headings, lists, tables, links and emphasis, and other formatting is removed. Images go to your library. Blocks copied from the WordPress editor become Pressa blocks.
+- The editor shows how text flows around an image, lets you move blocks with your finger on a phone, and offers special characters and emoji. Type @ and a title to link to another entry.
+- You can find and replace words in the editor (Ctrl+F) and hide everything except the text. Blocks you removed are kept for a week, so you can put them back.
+- You can save a block as your own pattern and insert it as a copy or as a shared pattern. Changing a shared pattern changes every place that uses it.
+- The editor includes more than a hundred ready-made sections and twenty complete pages.
+- Blocks can look different on a tablet and a phone, or be hidden there, and the editor can preview each width. It also warns you when text is hard to read on its background.
+- New blocks for everyday writing: table of contents, footnotes with sources, formulas, coloured code, charts drawn from a table, sortable tables that become cards on a phone, a map, tabs, a timeline, counters, a carousel, a before-and-after comparison, logos, recipes, job offers, reviews, polls, quizzes and social media posts as plain cards. Each one works with a keyboard and shows its content without scripts.
+- The editor offers spelling and style suggestions in Polish, English and German, dictation, reading aloud and shortcuts you can change.
 
 #### Design
 
-- Appearance: colours, typefaces, sizes and spacing of the whole site in one place, separately for a computer, a tablet and a phone, with the contrast counted at each colour. Dark mode with its own colours and logo, your own fonts, colours from Figma, earlier versions of the look, motion that respects the settings of the reader, and a tidy print.
-- The look can be changed on the live page, and seen on your phone before it is saved, after scanning a QR code.
-- The whole site in the editor: the header, footer, lists, the page of a post, cards, the 404 page, sign-in and maintenance are laid out from blocks, also differently for chosen pages. Windows and bars open at most once, never while somebody writes, and stay closed.
-- Wide menus with columns, pictures and notes.
-- Eight themes: One and Studio, and new ones for a shop, a restaurant, a school, a newspaper, a practice and a stage, each with a front page of its own.
+- You set the colours, typefaces, sizes and spacing of the whole site in one place, separately for desktop, tablet and phone. The contrast is calculated for each colour. You can also use dark mode with its own colours and logo, your own fonts, colours from Figma, earlier versions of the appearance, animations that respect the reader’s settings, and a clean print layout.
+- You can change the appearance on the live page, and scan a QR code to see it on your phone before saving.
+- You can build the whole site in the editor: the header, footer, lists, post page, cards, 404 page, sign-in page and maintenance page. Selected pages can have different layouts. A pop-up window or bar opens at most once, never while someone is typing, and stays closed after it has been dismissed.
+- Wide menus can have columns, images and notes.
+- There are eight themes: One and Studio, and new ones for a shop, a restaurant, a school, a newspaper, a practice and a stage. Each has its own home page.
 
 #### The panel
 
-- The panel has a new look with a light and a dark mode. Pick one in the top bar, on the sign-in screen or in your profile, or let the panel follow your system; the browser remembers it.
-- The dashboard starts with what waits for you, then shows what is planned, what was edited last and the state of the site: the newest backup, the version, search engines and maintenance mode.
-- Settings are grouped by purpose, each section with a sentence about what it is for. Plugins are cards with a switch. The menu can be reduced to icons.
+- The panel has a new design with light and dark modes. Choose one in the top bar, on the sign-in screen or in your profile, or let the panel follow your system. The browser remembers your choice.
+- The dashboard starts with what is waiting for you. It then shows what is scheduled, what was edited recently and the status of the site: the latest backup, the version, search engines and maintenance mode.
+- Settings are grouped by purpose, with a short explanation of each section. Plugins are shown as cards with a switch. The menu can be reduced to icons.
 - On a phone, tables turn into readable lists with nothing hidden, and the menu slides in from the side. Buttons are large enough for a finger.
-- Long forms keep the save button in sight and say when something is not saved.
-- The menu of the panel is grouped by purpose: content, appearance, visibility, people, extensions and system. Groups fold, and the panel remembers which.
-- The side menu of the panel stays where it was when you go to another screen.
-- A wizard builds a new site from a few questions: pages, menu, theme and colours. A tour shows the panel on sample content, which one button removes.
-- Every screen has help next to it, and errors say what happened, why and what to click.
-- The search of the panel (Ctrl+K) carries out commands such as “add page” or “switch comments off” and remembers recent screens.
-- Bulk changes, settings, menus, widgets, comments, categories and deleted files can be undone for a day.
-- The dashboard can be arranged, and the panel has six colour themes with one of high contrast, larger text and tighter or looser lists.
-- The panel can be installed like an application and sends notifications to a phone or computer. A link shows the panel to somebody without an account, who can change nothing and sees no data of people.
-- A manual in Polish, English and German inside of the panel. It works without the internet, always speaks about the installed version, and says what to do when something breaks.
-- One place for all messages to the team, under the bell. Each person chooses what comes by e-mail: at once, once a day or not at all.
-- A monthly report for the owner of a site: backups, updates, content and traffic.
-- A site its owner cannot break: locked layouts, fields for chosen roles, a simpler menu, your own name and colour of the panel, guides with films.
-- The list of entries in the panel shows chosen fields, conditions and saved views, and can turn into a board or a calendar where entries are dragged. Many entries can get a new author, category or field at once, and such changes can be undone for a day.
-- History of settings: who changed what, with a way back for each change.
+- Long forms keep the save button in view and tell you when something has not been saved.
+- The panel menu is grouped by purpose: content, appearance, visibility, people, extensions and system. You can collapse groups, and the panel remembers which ones.
+- The side menu keeps its position when you go to another screen.
+- A wizard builds a new site from a few questions: pages, menu, theme and colours. A tour shows the panel with sample content, which you can remove with one button.
+- Every screen has help next to it, and error messages say what happened, why and what to click.
+- The panel search (Ctrl+K) runs commands such as “add page” or “turn off comments” and remembers recent screens.
+- Bulk changes, settings, menus, widgets, comments, categories and deleted files can be undone for one day.
+- You can arrange the dashboard. The panel also offers six colour themes, including a high-contrast one, larger text, and more or less spacing in lists.
+- You can install the panel as an app and receive notifications on a phone or computer. A guest link shows the panel to someone without an account, who cannot change anything or see personal data.
+- The panel includes a manual in Polish, English and German. It works offline, always describes the installed version and explains what to do when something breaks.
+- All messages to the team are in one place, under the bell. Each person chooses what is also sent by email: immediately, once a day or not at all.
+- The site owner can receive a monthly report on backups, updates, content and traffic.
+- You can hand over a site that its owner cannot break: with locked layouts, fields limited to selected roles, a simpler menu, your own panel name and colour, and video guides.
+- The list of entries can show selected fields, filters and saved views, and can turn into a board or a calendar where you drag entries. You can change the author, a category or a field of many entries at once, and undo such changes for one day.
+- Settings history shows who changed what, and lets you undo each change.
 
 #### Images and files
 
-- A file in the library shows where it is used. It can be replaced under the same address, so the new one appears everywhere at once, and a list shows files nothing uses. Adding a file that is already there points to the existing one.
-- Pictures can be cropped, have a point that stays in sight, and carry the author, the licence and the source. The editor reminds about pictures without a description, and AI can suggest one.
-- A file can be open to everybody, only to signed-in people or only from a link with an expiry date. Large files are sent in parts and go on after a break. Drawings in SVG are accepted once everything active is taken out of them, and every file is checked against its extension, with ClamAV as well when it is set up.
-- Files of the library can be kept in a storage compatible with S3, under the same addresses, and free the disk of the server after a chosen time.
-- The place where a photo was taken is removed from new files, without touching the picture.
-- Pictures come as AVIF or WebP in a quality chosen for each of them, with a blurred outline first and a watermark if you want one. Old photos can be slimmed down and brought back.
-- Films and maps wait for a click, so YouTube and Google do not know about your visitors.
+- The library shows where each file is used. You can replace a file at the same address, so the new one appears everywhere at once. A list shows unused files, and adding a file that is already in the library points you to the existing one.
+- You can crop images, set a focal point that always stays visible, and add the author, licence and source. The editor reminds you about images without a description, and AI can suggest one.
+- A file can be open to everyone, only to signed-in users, or only through a link with an expiry date. Large files are sent in parts, and an interrupted upload can resume. SVG images are accepted after all active content has been removed. Every file is checked against its extension, and by ClamAV if it is set up.
+- You can keep library files in S3-compatible storage at the same addresses, and free up space on the server after a chosen time.
+- The location where a photo was taken is removed from new files, without affecting the image.
+- Images are delivered as AVIF or WebP, at a quality chosen for each one, with a blurred outline while they load and an optional watermark. You can compress old photos and restore the originals.
+- Videos and maps load only after a click, so YouTube and Google do not know about your visitors.
 
 #### Search, SEO, AI and languages
 
-- The search of the site puts the best answers first. It finds other forms of words and forgives a typing mistake in Polish, English and German, and can look into custom fields. A new screen shows what people looked for and did not find.
-- Results can be narrowed by kind, category, year and chosen custom fields, appear while somebody types, and an entry can be pinned first for a phrase. The search of the panel (Ctrl+K) uses the same rules and also finds settings, files and people.
-- The search finds an entry also by the words of the PDF files it links to.
-- SEO shows positions from Google beside each entry, entries that lose readers or compete with each other, broken links to other sites and a drawing of links between texts.
-- Places of a company with hours and a map, a check of structured data in plain words, maps of films and news for search engines, and the analysis of texts in eight languages.
-- Bots of AI companies have separate rules for search, assistants and training. Bots have a limit that never touches people, and a report shows what each of them costs the server.
-- A model can rewrite a fragment, plan a text or summarise it, always as a proposal. It may run on your own server.
-- Changes made by assistants are listed and can be taken back. Texts made with AI can say so, and one switch turns all AI off.
-- Translations know when their original has changed, and ask only for the new sentences. A file for a translation agency (XLIFF), a glossary for automatic translation, domains of their own for languages and pages written from right to left.
-- The editor and a new screen point out what stops people who use a screen reader or a keyboard. Films have subtitles and transcripts, and a draft of an accessibility statement is made from what was found.
-- A plugin for the Polish Bulletin of Public Information, and buttons for high contrast and larger text on every theme.
+- Site search puts the best answers first. It finds other word forms, tolerates typing mistakes in Polish, English and German, and can include custom fields. A new screen shows what people searched for but did not find.
+- Results appear as people type and can be narrowed down by content type, category, year and selected custom fields. You can pin an entry so that it comes first for a phrase. The panel search (Ctrl+K) uses the same rules and also finds settings, files and people.
+- Search also finds entries by the words in the PDF files they link to.
+- The SEO screens show Google positions next to each entry, entries that are losing readers or competing with each other, broken links to other sites, and a chart of the links between entries.
+- You can add company branches with opening hours and a map, and check structured data with explanations in plain language. There are sitemaps for videos and news, and texts are analysed in eight languages.
+- AI bots have separate rules for search, assistants and training. Bots have a request limit that never affects people, and a report shows how much server time each of them uses.
+- AI can rewrite a passage, outline a text or summarise it, always as a suggestion. The model can run on your own server.
+- Changes made by assistants are listed and can be undone. Texts made with AI can be labelled, and one switch turns off all AI.
+- Translations show when the original has changed, and only the new sentences need translating. You can also export a file for a translation agency (XLIFF), use a glossary for automatic translation, give each language its own domain and publish right-to-left pages.
+- The editor and a new screen point out barriers for people who use a screen reader or a keyboard. Videos can have captions and transcripts, and a draft accessibility statement is prepared from the results.
+- There is a plugin for the Polish Bulletin of Public Information, and every theme can show buttons for high contrast and larger text.
 
 #### Forms, newsletter and visitors
 
-- Forms can show fields depending on answers, run in steps, count a price, take attachments and record a consent with its exact text and version. Messages can go to different people depending on an answer, and the sender can get a confirmation. Entries can be downloaded as a sheet.
-- A started form can be saved and finished within 30 days from a private link, also sent by email. A form can ask for a signature, typed and drawn with a finger.
-- Forms can be confidential: the content stays in the panel and never goes by e-mail. Every message shows the page it was sent from.
-- A form can create an entry that waits for approval, and its sender hears when it is on the site.
-- One protection guards comments, forms and new accounts. A filter on your server learns from your decisions, browsers solve a small puzzle people do not notice, and the guard gets stricter during an attack. What is held shows the reason and can be let through. Akismet and Cloudflare Turnstile can be added.
-- People can ask for an email when somebody answers their comment, correct their own words for a few minutes and report a comment. Reactions work without cookies.
-- The new plugin Consents of visitors holds back statistics, marketing code, films and maps until the visitor agrees. “Reject” looks the same as “I agree”, the answer can be changed at any time, and a record without personal data is kept. A draft of the privacy policy can be made from what the site really does.
-- A scan opens the pages of your site and lists outside servers, cookies and what works before a consent. The draft of the privacy policy uses what it found.
-- One screen sets how long each kind of data stays, such as logs, lists of searches and contact details from old comments.
-- Messages carry the logo, colour and footer of the site. Mail can go through Brevo, Mailgun, Postmark, Resend, SendGrid, Gmail, Microsoft 365, Mailjet or Amazon SES with only a key or an account to fill in.
-- The panel says when messages from the site do not get through, and why.
-- Newsletter: letters written in the editor, sign-up with confirmation, leaving at once from any letter, lists, a welcome, a digest of new posts, two subjects to compare, sending at an even pace and at the time people read, previews of mail programs and a text version. Letters that come back take the address off and stop the sending when there are many. Opens and clicks are counted without names.
-- Statistics counted on the server, without cookies and without sending anything out: visits, sources, campaigns, goals, downloads, ways through the site, live traffic, bots apart, A/B tests, notes on the chart, a monthly summary, questions from Google Search Console, export, API and history from Google Analytics and Matomo.
+- Forms can show fields depending on earlier answers, run in steps, calculate a price, accept attachments and record consent with its exact text and version. Messages can go to different people depending on an answer, and the sender can receive a confirmation. You can download submissions as a spreadsheet.
+- Visitors can save a partly completed form and finish it within 30 days through a private link, which can also be sent by email. A form can ask for a signature, typed and drawn with a finger.
+- Forms can be confidential: the content stays in the panel and is never sent by email. Every submission shows the page it was sent from.
+- A form can create an entry that waits for approval, and the sender is told when it is on the site.
+- The same spam protection covers comments, forms and new accounts. A filter on your server learns from your decisions, browsers solve a small challenge that people do not notice, and protection becomes stricter during an attack. You can see why a message was held and let it through. You can also add Akismet and Cloudflare Turnstile.
+- Visitors can ask for an email when someone replies to their comment, edit their own comment for a few minutes and report other comments. Reactions work without cookies.
+- The new Visitor consent plugin blocks statistics, marketing code, videos and maps until the visitor agrees. “Reject” looks the same as “I agree”, visitors can change their decision at any time, and a record without personal data is kept. You can create a draft privacy policy based on what the site actually does.
+- A scan opens the pages of your site and lists external servers, cookies and anything that runs before consent is given. The draft privacy policy uses the results.
+- One screen sets how long each kind of data is kept, such as logs, search lists and contact details from old comments.
+- Messages carry the site’s logo, colour and footer. Email can be sent through Brevo, Mailgun, Postmark, Resend, SendGrid, Gmail, Microsoft 365, Mailjet or Amazon SES. All you need is a key or an account.
+- The panel tells you when messages from the site are not being sent, and why.
+- The Newsletter plugin sends emails written in the editor, at a steady rate or at the time each person usually reads. It includes confirmed sign-up, one-click unsubscribe, lists, a welcome series, a digest of new posts, a comparison of two subject lines, previews of email apps and a text version. Addresses that bounce are removed, and sending stops if there are many of them. Opens and clicks are counted without names.
+- The Statistics plugin counts visits on your server, without cookies and without sending data anywhere. It shows sources, campaigns, goals, downloads, paths through the site, live traffic, bots listed separately, A/B tests, notes on the chart, a monthly summary and queries from Google Search Console. There is an export, an API and an import of history from Google Analytics and Matomo.
 
 #### Shop
 
-- The new plugin Shop sells products with variants, files to download and services. It has a basket that follows an account from device to device, a checkout on one page that works without an account and without scripts, delivery priced by weight, amount and country, bank transfer and payment on delivery. The last piece is never sold twice, unpaid orders let go of their pieces by themselves, and the lowest price of 30 days stands next to every reduction.
-- The shop takes online payments through Przelewy24, PayU and Stripe: BLIK, fast transfers, cards, Apple Pay and Google Pay. Card data never reaches the site, a failed payment can be tried again, and a whole payment or a part of it can be refunded from the panel.
-- Customers can withdraw from a contract, return and complain on a page linked from every page of the shop, without an account. They confirm in a second step and get a message with the content and the exact time at once. The panel watches the 14 days for an answer and puts returned goods back in stock.
-- The shop has discount codes with a limit of uses, and promotions that work by themselves: a percent, an amount, free delivery and “buy two, get the third free”.
-- The shop issues invoices, corrections and confirmations of sale as PDF, by hand or by itself, with numbers that have no gaps. Invoices for companies go to KSeF with a token or a certificate, wait out its breaks and carry the QR code; the panel keeps the official receipt and gives a monthly sheet for accounting.
-- Customers choose an InPost locker or an ORLEN Paczka point from a list of the nearest ones or on a map, and see the day of delivery counted with holidays. The shop orders parcels from InPost, DPD, DHL, ORLEN Paczka and Pocztex, prints labels, calls the courier, follows the parcels and closes the order when they have come. One order may leave in several parcels, and prices may depend on size.
-- Lists of products have filters made from features, price and stock, with the number of products behind each value, and sorting. A product shows what is bought together, related products and a film; visitors keep a wish list, compare products and leave their email to hear when something is back.
-- Buyers write reviews with pictures from a link sent for their order; such reviews are marked, and the page says where reviews come from. The shop writes product files for Google, Meta and Ceneo. A product can be hidden from people who are not signed in.
-- The shop changes many prices at once with a preview and a way back, gathers a list of what to take off the shelves and checks parcels by scanning codes with a phone, and reports sales, margin and refunds. Every state of an order may have its own message, and people who ask for it are reminded once of an unfinished order.
-- The shop sells sets that take each of their things out of stock, asks for a text or a file for made-to-order products with an extra price, sells and accepts gift cards that can pay for several orders, and gives points for purchases to customers with an account.
-- Companies get their own prices, also shown net, a credit limit with a payment term, orders that wait for the consent of a colleague, smallest quantities and quick orders by code. Customers may ask for a price and order from the offer. The checkout fills in a company from its tax number and a town from the postcode.
-- A shop moves from WooCommerce, PrestaShop or Shopify with products, pictures, variants, stock, customers, orders and redirects from old addresses; a repeated move goes on where it stopped. Customers can keep their old passwords, which are stored safely at once.
-- The shop charges people in other countries of the Union the rate of their country (OSS), sells to companies there without VAT once the VIES register confirms their number, and sums it up in reports. Stock can lie in several places and batches with dates; what expires first is sold first, and packing shows where to find it.
-- The shop hands invoices over to Fakturownia, wFirma and Subiekt, works with BaseLinker, and sells on Allegro and Amazon from one stock.
-- Customers can pay in instalments or later through PayU and Przelewy24, and order a delivery every week, month or year, which they change or end themselves.
-- Payouts of payment operators are compared with orders, and differences are pointed out.
-- Shop: a paid order is finished also when the server stops at the very moment the money comes, and is never cancelled as unpaid.
+- The new Shop plugin sells products with variants, downloadable files and services. The basket follows an account from device to device, and the one-page checkout works without an account and without scripts. Delivery is priced by weight, amount and country, and customers can pay by bank transfer or cash on delivery. The last item is never sold twice, unpaid orders release their items automatically, and every reduction shows the lowest price from the last 30 days.
+- The shop accepts online payments through Przelewy24, PayU and Stripe: BLIK, instant transfers, cards, Apple Pay and Google Pay. Card details never reach the site, a failed payment can be retried, and you can refund a payment in full or in part from the panel.
+- Customers can withdraw from a contract, return goods or make a complaint without an account, on a page linked from every page of the shop. After a second confirmation step, they immediately receive a message with the content and exact time of their request. The panel tracks the 14 days for a reply and returns goods to stock.
+- The shop has discount codes with a usage limit, and promotions that apply automatically: a percentage, an amount, free delivery and “buy two, get the third free”.
+- The shop issues invoices, corrections and sales confirmations as PDF, manually or automatically, with numbering that has no gaps. Invoices for companies are sent to KSeF with a token or a certificate, wait if KSeF is unavailable, and carry the QR code. The panel keeps the official receipt and provides a monthly file for your accountant.
+- Customers choose an InPost locker or an ORLEN Paczka point from a list of the nearest ones or on a map, and see a delivery date that takes holidays into account. The shop dispatches parcels with InPost, DPD, DHL, ORLEN Paczka and Pocztex, prints labels, orders the courier, tracks the parcels and closes the order once they are delivered. An order can be split into several parcels, and prices can depend on size.
+- Product lists can be sorted and have filters for attributes, price and stock, with the number of products next to each value. A product page can show items bought together, related products and a video. Visitors can keep a wish list, compare products and leave their email to be notified when a product is back in stock.
+- Buyers can write reviews with photos through a link sent for their order. These reviews are marked, and the page explains where reviews come from. The shop creates product files for Google, Meta and Ceneo. You can show a product to signed-in users only.
+- You can change many prices at once, with a preview and an undo option, get a list of items to collect from the shelves, check parcels by scanning codes with your phone, and see reports on sales, margin and refunds. Each order status can have its own message, and people who ask for it get one reminder about an unfinished order.
+- The shop sells product sets that reduce the stock of every item in them, and made-to-order products that ask for a text or a file at an extra price. It sells and accepts gift cards that can be used for several orders, and gives loyalty points to customers with an account.
+- Companies can have their own prices, optionally shown net, a credit limit with a payment term, orders that wait for a colleague’s approval, minimum quantities and quick orders by product code. Customers can request a quote and order from it. The checkout fills in company details from the tax number and the town from the postcode.
+- You can transfer a shop from WooCommerce, PrestaShop or Shopify with products, images, variants, stock, customers, orders and redirects from old addresses. If the transfer is interrupted, running it again continues from where it stopped. Customers can keep their old passwords, which are stored securely straight away.
+- The shop charges customers in other EU countries their own country’s VAT rate (OSS), sells to EU companies without VAT once VIES confirms their number, and includes both in reports. Stock can be kept in several locations and in batches with expiry dates. What expires first is sold first, and the packing screen shows where to find it.
+- The shop sends invoices to Fakturownia, wFirma and Subiekt, works with BaseLinker, and sells on Allegro and Amazon from the same stock.
+- Customers can pay in instalments or later through PayU and Przelewy24. They can also order a recurring delivery every week, month or year, and change or end it themselves.
+- Payouts from payment providers are compared with orders, and differences are pointed out.
+- A paid order is completed even if the server stops at the very moment the money arrives, and is never cancelled as unpaid.
 
 #### Plugins for your industry
 
-- Entries can be read by everybody, by people signed in, by a role or by a plan. The closed part never leaves the site: not on the page, in the API, in search, in feeds or in saved pages.
-- Memberships and courses: plans with a trial, renewal, fair changes and one-click cancelling, places for companies, access codes, free articles each month, lessons in order or in time, films, tests, tasks checked by a teacher, certificates and an account with files and invoices. Progress survives a lost connection.
-- Bookings and events: a calendar of repeated events with tickets, waiting lists, codes for the entrance and a programme; visits with people, rooms and equipment; stays by the night. Two people never get the same time. Deposits, free cancellation, reminders by email and SMS, and calendars of Google, Outlook and phones are included.
-- Donations: collections with an aim, single and regular gifts without a commission, confirmations in PDF, a public account, volunteer shifts and membership fees.
-- A help centre: articles in a tree and in versions, requests of customers from the site and a mailbox, an assistant that answers only from your articles, the state of services and a list of product changes.
-- A newsroom: a front page arranged by hand and by rules with a look at tomorrow, urgent news, live reports, series, embargoes, corrections, pay for texts and an issue for print.
-- Podcasts for Spotify and Apple with chapters, guests, transcripts and episodes for supporters, a player that goes on from page to page, plays counted without tracking, and films in several qualities.
-- Ready solutions for fourteen kinds of sites: restaurant with takeaway orders, estate agency, practice, school, public office, parish, hotel, workshop, law firm, sports club, jobs, company directory with paid highlights, photographer with client galleries, and artist. The wizard switches on what is needed and adds examples.
+- An entry can be open to everyone, to signed-in users, to a role or to a plan. The restricted part is never exposed: not on the page, in the API, in search, in feeds or in cached pages.
+- Memberships and courses: plans with a trial period, renewal, fair plan changes, one-click cancellation and places for companies, access codes, and free articles each month. Lessons can open in order or on a schedule, with videos, tests, assignments checked by a teacher and certificates. Members have an account with their files and invoices, and progress survives a lost connection.
+- Bookings and events: a calendar of recurring events with tickets, waiting lists, entry codes and a programme; appointments with people, rooms and equipment; and overnight stays. Two people can never book the same time. Deposits, free cancellation, reminders by email and SMS, and Google, Outlook and phone calendars are included.
+- Donations: fundraisers with a goal, one-off and regular donations without commission, PDF confirmations, a public financial report, volunteer shifts and membership fees.
+- A help centre: articles arranged in a tree and by product version, customer requests from the site and a mailbox, an assistant that answers only from your articles, service status and a product changelog.
+- A newsroom: a front page arranged by hand and by rules, with a preview of tomorrow’s version, breaking news, live coverage, series, embargoes, corrections, article fees and a print edition.
+- Podcasts for Spotify and Apple with chapters, guests, transcripts and episodes for supporters. The player keeps playing from page to page, plays are counted without tracking, and videos are available in several qualities.
+- Ready-made solutions for fourteen kinds of sites: restaurant with takeaway orders, estate agency, practice, school, public office, parish, hotel, workshop, law firm, sports club, jobs, company directory with paid featured listings, photographer with client galleries, and artist. The wizard turns on what is needed and adds examples.
 
 #### Fields, lists and data
 
-- A list of entries with filters, sorting, a table and a map can be put together in the editor. It works without scripts, finds what is near a place, and map pictures are asked for only after a click.
-- Custom fields can be computed from others, have a value that appears only once, a required shape or a rule that depends on other fields, and relations keep both sides in step. A new field holds a place on a map.
-- Entries come from a CSV sheet with a preview, a choice of columns and a trial run, and can be changed by the next sheet or taken back. The same sheet can be exported. Lists of other programs in JSON or CSV can become content that refreshes itself.
+- You can build a list of entries with filters, sorting, a table and a map in the editor. It works without scripts and can find entries near a place. Map images are requested only after a click.
+- Custom fields can be calculated from others and can require a unique value, a specific format or a rule that depends on other fields. Relations keep both sides in sync. A new field stores a place on a map.
+- You can import entries from a CSV file with a preview, column mapping and a test run. The next import can update them, and an import can be undone. You can export the same kind of file. JSON or CSV lists from other programs can become content that refreshes automatically.
 
 #### Moving in and out
 
-- The import shows what will come before it saves anything. It reads WordPress from a file or straight from a working site, and also Joomla, Drupal, Ghost, Squarespace, Wix and any other site.
-- Pages made with Elementor, Divi and WPBakery become blocks. Fields of ACF, content types, languages of Polylang, redirects and settings of four search plugins come along.
-- The import from WordPress brings forms of Gravity Forms, Fluent Forms and Elementor as well.
-- After a move both sites are compared address by address.
-- A whole site leaves for WordPress in one file, with pictures, menus, comments and search settings.
-- The published site can be downloaded as plain HTML that works without Pressa.
+- The import shows what will be transferred before it saves anything. It reads WordPress from a file or directly from a live site, and also Joomla, Drupal, Ghost, Squarespace, Wix and any other site.
+- Pages made with Elementor, Divi and WPBakery become blocks. ACF fields, content types, Polylang languages, redirects and the settings of four SEO plugins are also transferred.
+- The WordPress import also transfers forms from Gravity Forms, Fluent Forms and Elementor.
+- After the move, the two sites are compared address by address.
+- You can export a whole site to WordPress in one file, with images, menus, comments and SEO settings.
+- You can download the published site as plain HTML that works without Pressa.
 
 #### Backups, accounts and protection
 
-- Backups can go to a storage compatible with S3 or to another server over SFTP, encrypted with your own password before they leave the server.
-- Once a week the newest backup is restored for trial, apart from the site. The panel warns when a backup is missing, much smaller than before or cannot be restored.
-- Backups with any amount of files can be checked and restored with little memory, and nothing changes on the site until the whole backup proved to be sound.
-- Backups can be made every hour, every 6 hours, daily or weekly, with separate limits for the newest ones and for one per day, week and month.
-- A quick backup of the database and the files at stake is made before an import, before restoring a whole backup and before deleting five or more things for good at once.
-- A single entry or file can be brought back from a backup, also from one kept outside of the server, while the rest of the site stays as it is.
-- Backups: only changed files between whole copies, a broken transfer goes on from where it stopped, copies nobody can delete for a chosen time (Object Lock), and a single setting can be brought back. `npm run pressa backup:drill` practises a failure and measures it.
-- The Backups plugin is on in new installations. The new command `backup:check` tests any copy.
-- A backup with data of several plugins is restored on SQLite without errors.
-- A message about a sign-in from a device not seen before, a list of IP addresses allowed to open the panel, and refusal of passwords that are easy to guess. Checking new passwords against known leaks can be switched on.
-- Deleting an account, changing roles, plugins, the theme or security settings, importing, exporting personal data and downloading a backup ask for your password again. Once given, it holds for 15 minutes.
-- You can sign in with a passkey: a finger, a face or the PIN of a device in place of the password and the code. It also confirms risky operations.
-- Company accounts: signing in with Google, Microsoft, OpenID Connect and SAML, and accounts kept by the firm over SCIM. An account switched off there loses access here within a minute.
-- Passwords and sessions have rules for each role. The event log is sealed, so changes in it show, and it can be sent to another system.
-- When your version has a known flaw, the panel says so on every screen and sends a message, apart from news about versions. Every day the site also compares its files with the signed list of the release and warns about a replaced, missing or added file.
-- Protection of the site: addresses that look for holes are turned away before the server does any work for them. Every block says what, when, why and until when, and can be lifted with one click. A new rule can first run on trial and show whom it would stop.
-- An owner who has blocked themselves gets back in with a link from an e-mail, an empty file on the server or a command.
-- Scripts from other servers can be held until an administrator agrees to them.
-- Safe mode runs the site without plugins and with the plain theme, so a broken site can be repaired. You reach it from Tools, from /admin/login?safe=1 or from the command line.
+- Backups can be sent to S3-compatible storage or to another server over SFTP. They are encrypted with your own password before they leave the server.
+- Once a week, the latest backup is restored as a trial, separately from the site. The panel warns you when a backup is missing, much smaller than before or cannot be restored.
+- Backups with any number of files can be checked and restored with little memory. Nothing changes on the site until the whole backup has been verified.
+- Backups can be made every hour, every 6 hours, daily or weekly. You can set separate limits for the latest ones and for one per day, week and month.
+- A quick backup of the database and the affected files is made before an import, before restoring a whole backup and before permanently deleting five or more items at once.
+- You can restore a single entry or file from a backup, including one kept outside the server, while the rest of the site stays as it is.
+- Incremental backups save only changed files between full backups. An interrupted transfer continues from where it stopped, backups can be protected from deletion for a chosen time (Object Lock), and a single setting can be restored. `npm run pressa backup:drill` rehearses a failure and measures it.
+- The Backups plugin is on in new installations. The new command `backup:check` tests any backup.
+- A backup with data from several plugins can be restored on SQLite without errors.
+- You receive a message about a sign-in from a new device. You can limit the panel to a list of IP addresses. Passwords that are easy to guess are refused, and new passwords can also be checked against known leaks.
+- You are asked for your password again before deleting an account, changing roles, plugins, the theme or security settings, importing, exporting personal data or downloading a backup. Once entered, it is valid for 15 minutes.
+- You can sign in with a passkey: your fingerprint, face or device PIN instead of a password and a code. A passkey can also confirm sensitive operations.
+- Company accounts support sign-in with Google, Microsoft, OpenID Connect and SAML, and accounts managed by the company over SCIM. An account disabled there loses access here within a minute.
+- Passwords and sessions have rules for each role. The activity log is sealed, so any tampering is visible, and it can be sent to another system.
+- If your version has a known vulnerability, the panel says so on every screen and sends you a message, separately from news about versions. Every day the site also compares its files with the signed list for the release and warns you about replaced, missing or added files.
+- Site protection turns away addresses that look for vulnerabilities before the server does any work for them. Every block shows what happened, when, why and how long it lasts, and you can remove it with one click. You can run a new rule in trial mode first to see who it would stop.
+- An owner who has blocked themselves can get back in with a link from an email, an empty file on the server or a command.
+- Scripts from external servers can be blocked until an administrator approves them.
+- Safe mode runs the site without plugins and with the plain theme, so that a broken site can be repaired. You can turn it on in Tools, at /admin/login?safe=1 or from the command line.
 
 #### Updates and test copies
 
-- The Updates screen keeps fixes apart from new versions. Fixes of your version can install themselves, while a new version waits for your decision and says what it changes. You can also stay where you are.
-- Test versions can be shown on request, and they lead to the finished version.
-- A new version can be tried on a copy of the site first: the panel opens the main pages in both versions and says what has changed. Visitors notice nothing.
-- You can go back to the version from before an update with one button, and fixes install themselves only on the days and at the hour you choose.
-- When most pages fail after an update, the previous version comes back by itself. A plugin that keeps failing or never ends is switched off, and a broken theme gives way to a plain one.
-- Test copy from the panel: made, opened and brought to the site without a terminal. Personal data of customers can be hidden in it, and orders, forms and comments that came in on the live site in the meantime stay.
+- The Updates screen separates fixes from new versions. Fixes for your version can be installed automatically, while a new version waits for your decision and shows what it changes. You can also stay on your current version.
+- You can choose to see pre-release versions, which lead to the finished version.
+- You can test a new version on a copy of the site first. The panel opens the main pages in both versions and shows what has changed. Visitors do not notice anything.
+- You can return to the version from before an update with one button. Fixes are installed automatically only on the days and at the time you choose.
+- If most pages fail after an update, the previous version is restored automatically. A plugin that keeps failing or never finishes is turned off, and a broken theme is replaced with a plain one.
+- You can create a test copy in the panel, open it and transfer its changes to the site without a terminal. Customer data in the copy can be masked. Orders, submissions and comments received on the live site in the meantime are kept.
 - Changes from a git repository go to the test copy first and, after your approval, to the site.
-- A test copy brought to the live site replaces content and products, and never orders, accounts or invoices. Lists of products stay quick with 50,000 products and 100,000 orders.
+- Transferring a test copy to the live site replaces content and products, but never orders, accounts or invoices. Product lists stay fast with 50,000 products and 100,000 orders.
 
 #### Speed and servers
 
-- A change renews only the pages it shows on, copies of pages survive a restart, and the most visited pages are ready before somebody asks. Cloudflare, Bunny or your own address hears about every change.
-- A new screen, Speed, weighs pages, names what makes them heavy, estimates their emission and lists slow database queries.
-- The site works with 100,000 entries. The map for search engines is divided into parts.
-- The Speed screen shows how much time the protection takes.
-- Ready configurations for Docker, Coolify, systemd, Nginx and Caddy. Pressa fits in 256 MB of memory.
-- One site can run on several servers, with an address that tells a load balancer whether a server works.
-- One file checks a hosting before the installation and then installs Pressa from a signed package. There is also a package for servers without the internet.
-- A site moves to another server with one code. A change of the domain corrects addresses in content and redirects from the old one.
-- Moving a site fetches it from the old server in pieces and goes on after a broken connection.
-- The panel lists faults in plain words and warns about space, the certificate and the domain running out.
-- Health of the site: errors, response time and memory of the last week, a check of the database with a repair, and metrics for Prometheus. Visitors see an error number that you find in the log.
-- `pressa update`, `pressa upgrade` and `pressa db:check`. A warning half a year before Node.js, PHP or the database lose support.
-- Every file over 1.5 MB is sent in parts, in all forms of the panel, whatever the limits of PHP. The panel shows the real limit and who sets it.
-- Work longer than 25 seconds goes on behind the request, and the browser shows how far it is.
-- Imports and backups run in the background with visible progress, go on after a restart of the server and are tried again after an error. The panel warns when tasks of the site do not start on time.
-- Tasks planned for a time start right at the beginning of the minute.
-- Two entries saved at the same moment never share an address, a form sent twice counts once, and two administrators cannot take the last administrator away from a site.
-- A damaged setting gives way to its initial value instead of closing the whole site, and a long break of the database no longer leaves open connections behind.
-- Files get their name only once they are whole, so a full disk or a power cut leaves none cut in the middle.
-- Many sites: one panel sees the state of separate installations, makes backups, updates them one after another and stops at the first failure, shares settings and writes by e-mail, Slack and Teams when a site is down.
-- Several sites from one copy of the application, each with its own database, domain and process. A new one can be made from a pattern, and any can be taken out with one command.
-- `PRESSA_DEMO=1` makes a public demonstration that sends nothing out and goes back to its beginning every hour.
+- A change refreshes only the pages where it appears. Cached pages survive a restart, and the most visited pages are prepared before anyone asks for them. Cloudflare, Bunny or an address of your own is notified about every change.
+- The new Speed screen weighs pages, names what makes them heavy, estimates their emissions and lists slow database queries.
+- The site works with 100,000 entries. The sitemap is split into parts.
+- The Speed screen shows how much time protection takes.
+- There are ready-made configurations for Docker, Coolify, systemd, Nginx and Caddy. Pressa runs in 256 MB of memory.
+- One site can run on several servers, with an address that tells a load balancer whether a server is working.
+- A single file checks your hosting before installation and then installs Pressa from a signed package. There is also a package for servers without internet access.
+- You can move a site to another server with one code. Changing the domain updates the addresses in your content and redirects the old domain.
+- When you move a site, it is downloaded from the old server in parts and continues after a lost connection.
+- The panel explains errors in plain language and warns you when disk space is low or the certificate or domain is about to expire.
+- Site health shows errors, response time and memory for the last week, checks and repairs the database, and provides metrics for Prometheus. Visitors see an error number that you can find in the log.
+- New commands: `pressa update`, `pressa upgrade` and `pressa db:check`. You are warned six months before Node.js, PHP or the database lose support.
+- Every file over 1.5 MB is sent in parts, in all forms in the panel, whatever the PHP limits. The panel shows the actual limit and who sets it.
+- Work that takes longer than 25 seconds continues in the background, and the browser shows its progress.
+- Imports and backups run in the background with visible progress, continue after a server restart and are retried after an error. The panel warns you when site tasks do not start on time.
+- Scheduled tasks start right at the beginning of the minute.
+- Two entries saved at the same moment never get the same address. A form sent twice counts once, and two administrators cannot leave a site without an administrator.
+- A damaged setting is replaced with its default value instead of taking the whole site down, and a long database outage no longer leaves open connections behind.
+- Files get their name only once they are complete, so a full disk or a power cut never leaves a truncated file.
+- One panel can look after many separate installations: it sees their status, makes backups, updates them one by one, stops at the first failure and shares settings. It notifies you by email, Slack and Teams when a site is down.
+- Several sites can run from one copy of the application, each with its own database, domain and process. You can create a new site from a template and remove any site with one command.
+- `PRESSA_DEMO=1` creates a public demo that sends nothing out and resets itself every hour.
 
 #### For developers
 
-- Plugins can be installed from the panel as signed files, without building the site, also on ordinary hosting. Such a plugin runs in a closed process of its own and gets only what you agree to. Each has its own way back to the previous version, and a change of the author or of what it asks for waits for your consent.
-- A catalogue of plugins shows marks for security, speed and accessibility from an automatic test. Translations made by the community come without a new version of a plugin. Before a new version of Pressa the panel names plugins that do not declare they work with it.
-- Developers get a kit that starts a plugin with tests and releases, a guide that takes less than an hour, examples, and a reference written from the code. Themes can use Tailwind.
-- A developer bar shows queries, hooks and the time of each part of a page, only to the person who switched it on.
-- Sites made with other programs get clients for JavaScript and PHP, events about changes and a live preview of words as they are written.
-- Written rules for plugins that hold in every 1.x version.
-- REST, GraphQL and MCP know the version of an entry and refuse a change made from an older one. The MCP tool for changing entries now requires it.
-- REST: a request sent again under the same `Idempotency-Key` makes nothing twice.
-- Messages to other systems wait until they are taken, so a broken connection loses nothing. Webhooks also bring data in.
-- Applications for Zapier, Make and n8n, news in Slack, Teams, Discord and Telegram, and posts on eight social networks when an entry goes live.
-- People from forms and orders go to HubSpot, Pipedrive or Livespace. Google and Meta measure ads through the server, only after consent. Google opinions and opening hours come as blocks.
-- The Plugins screen points out plugins that do the same or have done nothing for two months, and one can be switched off only for you, to find the cause of a problem while visitors see no change.
-- The Plugins screen shows how much each plugin keeps and how much time it takes. Data of a plugin that is switched off, or no longer installed, can be removed for good; a backup is made first.
+- Plugins can be installed from the panel as signed files, without building the site, even on ordinary hosting. Each one runs in an isolated process and gets only the permissions you agree to. You can return each plugin to its previous version, and a change of author or permissions waits for your approval.
+- A plugin catalogue shows ratings for security, speed and accessibility from an automatic test. Community translations arrive without a new version of the plugin. Before a new version of Pressa is installed, the panel lists plugins that do not declare compatibility with it.
+- Developers get a kit that sets up a plugin with tests and releases, a guide that takes less than an hour, examples, and a reference generated from the code. Themes can use Tailwind.
+- A developer bar shows queries, hooks and the time taken by each part of a page, only to the person who turned it on.
+- Sites built with other tools get clients for JavaScript and PHP, events about changes and a live preview of the text as it is written.
+- Written compatibility rules for plugins apply in every 1.x version.
+- REST, GraphQL and MCP check the version of an entry and refuse a change based on an older one. The MCP tool for changing entries now requires the version.
+- In REST, a request repeated with the same `Idempotency-Key` does not create anything twice.
+- Messages to other systems wait until they are accepted, so a lost connection loses nothing. Webhooks can also bring data in.
+- There are apps for Zapier, Make and n8n, notifications in Slack, Teams, Discord and Telegram, and posts on eight social networks when an entry is published.
+- People from forms and orders can be sent to HubSpot, Pipedrive or Livespace. Ad measurement for Google and Meta goes through the server, only after consent. Google reviews and opening hours are available as blocks.
+- The Plugins screen points out plugins that do the same thing or have done nothing for two months. You can turn a plugin off only for yourself to find the cause of a problem, while visitors see no change.
+- The Plugins screen shows how much data each plugin stores and how much time it takes. You can permanently delete the data of a plugin that is turned off or no longer installed; a backup is made first.
 
 ### Wszystkie zmiany w 1.0.0
 
