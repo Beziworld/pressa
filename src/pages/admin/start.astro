@@ -1,0 +1,81 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { t } from '@/core/i18n';
+import { option } from '@/core/options';
+import { untouched } from '@/core/samples';
+import { choices, kinds, startSite } from '@/core/site-start';
+import { themes } from '@/core/themes';
+import { can } from '@/core/users';
+import { icon } from '@/icons';
+
+const user = Astro.locals.user!;
+if (!can(user, 'manage_options') || !can(user, 'manage_themes') || !can(user, 'publish.page')) return denied();
+const text = (value: unknown): string => String(value ?? '').trim().slice(0, 300);
+const { response, notice, values } = await handle(Astro, {
+  make: async (input) => {
+    const { pages } = await startSite({ kind: text(input.kind), title: text(input.title), tagline: text(input.tagline), phone: text(input.phone), email: text(input.email), address: text(input.address), color: text(input.color), theme: text(input.theme), pages: [input.pages ?? []].flat().map(String), blog: !!input.blog, clear: !!input.clear, closed: !!input.closed }, user.id);
+    return { to: '/admin/start?done=1', text: t('Gotowe. Strony: {count}.', { count: pages.length }) };
+  },
+});
+if (response) return response;
+const done = Astro.url.searchParams.has('done');
+const samples = (await untouched()).length;
+const list = kinds();
+const chosen = String(values?.kind ?? '');
+---
+<Layout title={done ? t('Witryna jest ułożona') : t('Kreator witryny')} notice={notice} intro={done ? undefined : t('Odpowiedz na kilka pytań, a ułożymy strony, menu i wygląd. Wszystko zmienisz potem w edytorze.')}>
+  {done ? (
+    <section class="panel"><h2>{t('Co teraz')}</h2><ol class="start-next">
+      <li><a href="/" target="_blank">{t('Obejrzyj witrynę')}</a>{option('maintenance') && <><br /><small>{t('Goście widzą na razie stronę o pracach. Otworzysz ją jednym poleceniem: Ctrl K i „otwórz witrynę”.')}</small></>}</li>
+      <li><a href="/admin/content/page">{t('Popraw teksty na stronach')}</a><br /><small>{t('Zdania do uzupełnienia same mówią, co w nie wpisać.')}</small></li>
+      <li><a href="/admin/customize">{t('Wgraj logo i dopracuj kolory')}</a></li>
+      <li><a href="/admin/menus">{t('Sprawdź menu')}</a></li>
+      <li><a href="/admin?tour=1">{t('Przejdź samouczek')}</a></li>
+    </ol></section>
+  ) : (
+    <form method="post" class="stack start">
+      <fieldset class="panel"><legend><b>1.</b> {t('Jaka to witryna?')}</legend><div class="kinds">{list.map((kind) => <label><input type="radio" name="kind" value={kind.id} required checked={chosen === kind.id} data-theme={kind.theme} data-color={kind.color} data-pages={kind.pages.slice(1).join(',')} data-blog={kind.blog ? '1' : undefined} /><span><Fragment set:html={icon(kind.icon, 22)} />{kind.label}</span></label>)}</div></fieldset>
+      <section class="panel fields"><h2><b>2.</b> {t('Kto to i jak się skontaktować?')}</h2>
+        <div class="two"><div><label class="label" for="title">{t('Nazwa witryny')}</label><input id="title" name="title" required value={values?.title ?? option('site_title')} maxlength="120" /></div><div><label class="label" for="tagline">{t('Jedno zdanie o tym, co robisz')}</label><input id="tagline" name="tagline" value={values?.tagline} maxlength="200" placeholder={t('Na przykład: Meble na wymiar z litego drewna')} /></div></div>
+        <div class="two"><div><label class="label" for="phone">{t('Telefon')}</label><input id="phone" name="phone" type="tel" value={values?.phone} /></div><div><label class="label" for="email">{t('E-mail dla klientów')}</label><input id="email" name="email" type="email" value={values?.email ?? option('admin_email')} /></div></div>
+        <div><label class="label" for="address">{t('Adres')}</label><input id="address" name="address" value={values?.address} placeholder={t('Ulica 1, 00-000 Miasto')} /></div>
+      </section>
+      <section class="panel fields"><h2><b>3.</b> {t('Jak ma wyglądać?')}</h2>
+        <div class="two"><div><label class="label" for="theme">{t('Motyw')}</label><select id="theme" name="theme">{themes().map((theme) => <option value={theme.slug} selected={values?.theme === theme.slug}>{theme.name}</option>)}</select></div><div><label class="label" for="color">{t('Kolor główny')}</label><input id="color" name="color" type="color" value={values?.color ?? '#2145d6'} /></div></div>
+      </section>
+      <fieldset class="panel"><legend><b>4.</b> {t('Jakie strony?')}</legend><p class="muted">{t('Stronę główną dodamy zawsze.')}</p><div class="pages">{choices().map((page) => <label class="toggle tick"><input type="checkbox" name="pages[]" value={page.id} checked={!values && page.id === 'contact'} /><span>{page.label}<small>{page.about}</small></span></label>)}<label class="toggle tick"><input type="checkbox" name="blog" value="1" /><span>{t('Aktualności')}<small>{t('Lista Twoich wpisów.')}</small></span></label></div></fieldset>
+      <section class="panel fields">
+        {samples > 0 && <label class="toggle"><input type="checkbox" name="clear" value="1" checked />{t('Usuń przykładowe treści, których nikt nie zmieniał ({count})', { count: samples })}</label>}
+        <label class="toggle"><input type="checkbox" name="closed" value="1" checked />{t('Do czasu poprawek pokazuj gościom stronę o pracach')}</label>
+        <div class="form-foot"><button class="primary" name="_action" value="make" data-busy>{t('Ułóż witrynę')}</button><a class="button" href="/admin">{t('Zrobię to sam')}</a></div>
+      </section>
+    </form>
+  )}
+</Layout>
+<script>
+  /* A kind of site brings its own look and pages, and everything can still be changed. */
+  document.querySelectorAll<HTMLInputElement>('[name=kind]').forEach((input) => input.addEventListener('change', () => {
+    const find = <T extends HTMLElement>(name: string): T => document.querySelector<T>(`.start [name="${name}"]`)!;
+    find<HTMLSelectElement>('theme').value = input.dataset.theme!;
+    find<HTMLInputElement>('color').value = input.dataset.color!;
+    const pages = input.dataset.pages!.split(',');
+    document.querySelectorAll<HTMLInputElement>('[name="pages[]"]').forEach((box) => { box.checked = pages.includes(box.value); });
+    find<HTMLInputElement>('blog').checked = !!input.dataset.blog;
+  }));
+</script>
+<style>
+  fieldset { margin: 0; border: 0; min-width: 0; }
+  legend { float: left; width: 100%; margin-bottom: 14px; padding: 0; font-size: 16px; font-weight: 660; }
+  legend + * { clear: both; }
+  .kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .kinds input { position: absolute; opacity: 0; }
+  .kinds span { display: grid; gap: 8px; justify-items: center; align-content: center; min-height: 96px; padding: 12px; border: 1px solid var(--edge); border-radius: var(--round); text-align: center; font-weight: 600; cursor: pointer; }
+  .kinds span:hover { background: var(--hover); }
+  .kinds :checked + span { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+  .kinds :focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px 20px; margin-top: 12px; }
+  .pages small { display: block; }
+  .start-next { display: grid; gap: 14px; padding-left: 22px; }
+  input[type=color] { width: 100%; height: var(--tall); padding: 3px; }
+</style>

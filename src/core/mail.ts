@@ -53,6 +53,8 @@ export async function sendMail(message: Message): Promise<'sent' | 'held'> {
   demand('mail');
   const { private: secret, ...prepared } = await prepare(message);
   const id = await insert('mail_log', { recipient: prepared.to.slice(0, 190), subject: prepared.subject.slice(0, 480), status: 'sending', error: '', body: secret ? '' : JSON.stringify(prepared), attempts: 0, created_at: now(), updated_at: now() });
+  // Links that open an account are never mentioned on a screen that can be locked.
+  if (!secret) void import('./push.ts').then(({ pushForMail }) => pushForMail(prepared)).catch((error) => console.error('[push]', error.message));
   return attempt(id, prepared, 1, !secret);
 }
 async function attempt(id: number, message: Message, attempts: number, again: boolean): Promise<'sent' | 'held'> {

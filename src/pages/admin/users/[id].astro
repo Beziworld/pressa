@@ -1,4 +1,6 @@
 ---
+import { formatDate } from '@/core/posts';
+import { devicesOf, pushKeys, removeDevice } from '@/core/push';
 import FieldInput from '@/admin/FieldInput.astro';
 import Layout from '@/admin/Layout.astro';
 import Looks from '@/admin/Looks.astro';
@@ -17,8 +19,10 @@ const self = target?.id === me.id;
 const admin = manager && (!target || self || outranks(me.role, target.role));
 if (!admin && !self) return denied();
 const grantable = Object.entries(roles()).filter(([key]) => outranks(me.role, key));
+const devices = self ? await devicesOf(me.id) : [];
 const others = (await listUsers()).filter((user) => user.id !== target?.id);
 const { response, notice, values } = await handle(Astro, {
+  'device-off': async (input) => { await removeDevice(me.id, Number(input.device)); return { text: t('Urządzenie usunięte.') }; },
   save: async (input) => {
     if (admin && !self && !grantable.some(([key]) => key === input.role)) throw new Error('Nie możesz nadać tej roli.');
     const password = String(input.password ?? '');
@@ -71,6 +75,7 @@ const shown = { ...target, ...values };
       <div><label class="label" for="password">{isNew ? t('Hasło') : t('Nowe hasło')}</label><input id="password" type="password" name="password" autocomplete="new-password" minlength="10" required={isNew} aria-describedby="pass-help" /><small id="pass-help">{t('Co najmniej 10 znaków.')}{!isNew && ` ${t('Puste: bez zmian. Zmiana wyloguje konto na innych urządzeniach i usunie jego klucze API.')}`}</small></div>
     </div></section>
     {self && <section class="panel panel-head"><div><h2>{t('Logowanie dwuskładnikowe (2FA)')}</h2><p class="muted">{me.two_factor ? t('Włączone. Logowanie wymaga hasła i kodu.') : t('Wyłączone. Do zalogowania wystarcza hasło.')}</p></div><a class="button" href="/admin/security">{me.two_factor ? t('Zarządzaj') : t('Włącz')}</a></section>}
+    {self && <section class="panel" id="push"><h2>{t('Powiadomienia i aplikacja')}</h2><p class="muted">{t('To, co witryna pisze do Ciebie e-mailem, może też przyjść jako powiadomienie: komentarze, zgłoszenia, zamówienia, uwagi do tekstów. Na ekranie zobaczysz tylko temat.')}</p><div class="inline" data-push={(await pushKeys()).public}><button type="button" data-push-on>{t('Włącz na tym urządzeniu')}</button><button type="button" data-install hidden>{t('Zainstaluj panel jak aplikację')}</button><small role="status"></small></div>{devices.length > 0 && <ul class="plain-list">{devices.map((device) => <li><span>{device.name}<br /><small>{t('od {date}', { date: formatDate(device.created_at, { dateStyle: 'medium' }) })}</small></span><button class="plain danger" type="submit" form="device-off" name="device" value={device.id}>{t('Usuń')}</button></li>)}</ul>}</section>}
     {self && <section class="panel" id="look"><h2>{t('Wygląd panelu')}</h2><p class="muted">{t('Zapamiętujemy go od razu, w tej przeglądarce. Witryny nie zmienia.')}</p><Looks /></section>}
     <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz')}</button></div>
   </form>
@@ -80,4 +85,5 @@ const shown = { ...target, ...values };
   {admin && target && !self && others.length > 0 && (
     <form method="post" class="panel"><h2>{t('Usuń konto')}</h2><div class="inline"><label for="heir">{t('Treści przekaż:')}</label><select id="heir" name="heir">{others.map((user) => <option value={user.id}>{user.name}</option>)}</select><button class="danger" name="_action" value="delete" data-confirm-text={t('Usunąć konto „{name}”?', { name: target.name })}>{t('Usuń konto')}</button></div></form>
   )}
+  {self && <form method="post" id="device-off"><input type="hidden" name="_action" value="device-off" /></form>}
 </Layout>

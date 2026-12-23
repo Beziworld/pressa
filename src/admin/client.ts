@@ -356,6 +356,27 @@ document.addEventListener('click', async (event) => {
 }
 
 
+/* Help about the present screen */
+const help = $('#help');
+const helper = $<HTMLButtonElement>('[data-help]');
+if (help && helper) {
+  const turn = (open: boolean): void => { help.hidden = !open; helper.setAttribute('aria-expanded', String(open)); if (open) $('#help-title', help)!.focus(); else helper.focus(); };
+  helper.addEventListener('click', () => turn(!!help.hidden));
+  $('[data-help-close]', help)!.addEventListener('click', () => turn(false));
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !help.hidden) turn(false);
+    if (event.key === '?' && !(event.target as HTMLElement).closest('input, textarea, select, [contenteditable=true]')) { event.preventDefault(); turn(!!help.hidden); }
+  });
+}
+/* A step of the tour points at a thing on the screen */
+const bubble = $('.tour');
+if (bubble) void import('./tour-bubble').then(({ startTour }) => startTour(bubble));
+
+/* The worker shows notifications and lets the panel be installed. It needs an encrypted connection or this very computer. */
+if ('serviceWorker' in navigator && isSecureContext) void navigator.serviceWorker.register(at('/admin/sw.js'), { scope: at('/admin') }).catch(() => undefined);
+const pushBox = $('[data-push]');
+if (pushBox) void import('./push').then(({ startPush }) => startPush(pushBox));
+
 $$<HTMLButtonElement>('[data-copy]').forEach((button) => button.addEventListener('click', async () => { await navigator.clipboard.writeText(button.dataset.copy!); toast(t('Skopiowano.'), true); }));
 
 /* Search across the panel */

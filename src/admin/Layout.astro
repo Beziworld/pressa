@@ -1,4 +1,5 @@
 ---
+import { GUEST } from '@/core/guest';
 import { frameSource } from '@/core/embed';
 import { cleanHtml } from '@/core/util';
 import { panelLogo, panelStyle } from './brand';
@@ -24,7 +25,9 @@ import { icon } from '@/icons';
 import { lookOf } from './look';
 import { FOLDS, isCurrent, isUnfolded, navigation, wayBack } from './nav';
 import { sureLeft, takeNotice, type Notice } from './page';
+import Help from './Help.astro';
 import Looks from './Looks.astro';
+import Tour from './Tour.astro';
 import Texts from './Texts.astro';
 import Picker from './Picker.astro';
 /** `intro` says in a sentence what the screen is for; `back` replaces the way back found in the menu. */
@@ -49,6 +52,8 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/favicon.svg" />
+    <link rel="manifest" href="/admin/app.webmanifest" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="/admin/app-icon?size=192&full" />
     <title>{title} - {option('panel_name') || option('site_title')}</title>
     <slot name="head" />
     <Fragment set:html={await applyFilters('admin.head', '', user)} />
@@ -60,6 +65,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
       <button class="side-toggle icon-only" type="button" aria-label={look['data-side'] ? t('Rozwiń menu') : t('Zwiń menu')} data-tip={look['data-side'] ? t('Rozwiń menu') : t('Zwiń menu')} set:html={icon('sidebar')} />
       <button class="finder" type="button" data-palette><Fragment set:html={icon('search', 16)} /><span>{t('Szukaj treści i ekranów')}</span><kbd>Ctrl K</kbd></button>
       {isTest() && <span class="status pending">{t('Środowisko testowe')}</span>}
+      <button class="icon-only" type="button" data-help aria-expanded="false" aria-controls="help" aria-label={t('Pomoc')} data-tip={t('Pomoc')} set:html={icon('help')} />
       <a class="button icon-only hide-small" href="/" target="_blank" aria-label={t('Otwórz stronę')} data-tip={t('Otwórz stronę')} set:html={icon('external')} />
       <details class="drop"><summary class="icon-only modes-now" aria-label={t('Wygląd panelu')} data-tip={t('Wygląd panelu')}><Fragment set:html={icon('monitor') + icon('sun').replace('<svg', '<svg class="is-light"') + icon('moon').replace('<svg', '<svg class="is-dark"')} /></summary><div class="look-menu"><Looks /></div></details>
       {creatable.length > 0 && <details class="drop"><summary class="button"><Fragment set:html={icon('plus', 16)} />{t('Dodaj')}</summary><div>{creatable.map((item) => <a href={item.url}><Fragment set:html={icon(item.icon, 17)} />{item.label}</a>)}</div></details>}
@@ -106,6 +112,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
     </script>
     <main id="main">
       <div class="page-head"><div>{back && <a class="trail" href={back.url}><Fragment set:html={icon('back', 15)} />{back.label}</a>}<h1>{title}</h1>{intro && <p class="page-intro">{intro}</p>}</div><div class="page-actions"><slot name="actions" /></div></div>
+      {user.role === GUEST && <div class="notice" role="status"><span><b>{t('Oglądasz panel jako gość.')}</b> {t('Klikaj śmiało, nic się nie zapisze.')}</span><a class="button" href="/admin/guest?leave">{t('Zakończ')}</a></div>}
       {isSafe() && <div class="notice warning" role="status"><span><b>{t('Tryb awaryjny.')}</b> {t('Wtyczki nie działają, a witryna używa prostego motywu. Wyłącz to, co ją zepsuło, i wróć do zwykłej pracy.')}</span>{can(user, 'manage_options') && <a class="button" href="/admin/tools#safe">{t('Ustawienia trybu')}</a>}</div>}
       {can(user, 'manage_options') && path !== '/admin/updates' && knownFlaws().length > 0 && <div class="notice error" role="status"><span><b>{t('Ta wersja Pressy ma znaną lukę.')}</b> {updateOffers().fix ? t('Poprawka już jest.') : t('Poprawki jeszcze nie ma, sprawdź zalecenia.')}</span><a class="button" href="/admin/updates">{t('Zobacz')}</a></div>}
       {can(user, 'manage_options') && isTampered(fileReport()) && <div class="notice error" role="status"><span><b>{t('Pliki aplikacji różnią się od wydania.')}</b> {t('Jeśli to nie Ty je zmieniasz, ktoś mógł włamać się na serwer.')}</span>{path !== '/admin/tools' && <a class="button" href="/admin/tools#files">{t('Zobacz')}</a>}</div>}
@@ -125,6 +132,8 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
       }
     </script>
     <dialog id="palette" class="palette" aria-label={t('Szukaj')}><input type="search" placeholder={t('Szukaj treści i ekranów')} aria-label={t('Szukaj treści i ekranów')} /><div></div><footer aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd>{t('wybór')}</span><span><kbd>Enter</kbd>{t('otwórz')}</span><span><kbd>Esc</kbd>{t('zamknij')}</span></footer></dialog>
+    <Help />
+    <Tour />
     <Texts />
     <Picker />
     <Fragment set:html={await applyFilters('admin.footer', '', user)} />

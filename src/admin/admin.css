@@ -804,3 +804,26 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration-line: line
 .looks .segments button { flex: 1 1 auto; }
 .swatched i { width: 14px; height: 14px; border-radius: 50%; background: var(--fill); box-shadow: 0 0 0 1px var(--edge); }
 .swatched i[data-theme=pressa] { --fill: light-dark(#2145d6, #3d5fe8); }
+
+/* Help, the tour and arranging the start screen */
+.help { position: fixed; z-index: 45; top: 56px; right: 0; bottom: 0; width: min(360px, 100vw); overflow-y: auto; padding: 20px 22px 32px; border-left: 1px solid var(--line); background: var(--raised); box-shadow: var(--lift); }
+.help > * + * { margin-top: 14px; }
+.help ul { display: grid; gap: 10px; padding-left: 20px; }
+.help h3 { margin-top: 24px; }
+.help kbd { display: inline-block; margin-bottom: 6px; padding: 1px 6px; border: 1px solid var(--edge); border-radius: 5px; }
+.tour { position: fixed; z-index: 60; display: grid; gap: 10px; width: min(340px, calc(100vw - 24px)); padding: 18px 20px; border-radius: var(--round); background: var(--raised); box-shadow: var(--lift), 0 0 0 2px var(--accent); }
+.tour.is-loose { inset: auto 12px 12px auto !important; }
+.tour-at { outline: 3px solid var(--accent) !important; outline-offset: 4px; border-radius: 6px; }
+.tile:empty { display: none; }
+.is-arranged .tile { cursor: grab; }
+.is-arranged .tile:empty { display: block; }
+.is-arranged .tile > :not(.tile-tools) { pointer-events: none; opacity: 0.6; }
+.is-arranged .stack { min-height: 160px; outline: 1px dashed var(--edge); outline-offset: 8px; border-radius: 4px; }
+.tile.dragged { opacity: 0.4; }
+.tile-tools { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.tile-tools b { flex: 1; }
+.tile-tools button { width: 34px; min-width: 0; height: 34px; padding: 0; }
+.arrange { margin-top: 20px; }
+.arrange > * + * { margin-top: 12px; }
+.welcome { margin-bottom: 20px; }
+@media (max-width: 640px) { .help { top: 0; width: 100vw; } }

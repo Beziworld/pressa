@@ -1,3 +1,5 @@
+import { leaveNotice } from '@/admin/page';
+import { GUEST_COOKIE, guestUser, isGuestPass, isOpenToGuest } from '@/core/guest';
 import { developerBar } from '@/core/developer-bar';
 import { DEV_COOKIE, newProfile, profiled, type Profile } from '@/core/profile';
 import { isForeignRoute } from '@/core/plugins';
@@ -26,7 +28,7 @@ import { isRequired } from '@/core/two-factor';
 import { can, sessionUser } from '@/core/users';
 
 const SIGNED = ['/pressa/schedule', '/pressa/config', '/pressa/hub'];
-const OPEN = ['/admin/login', '/admin/passkey', '/admin/reset', '/admin/register', '/admin/install'];
+const OPEN = ['/admin/guest', '/admin/login', '/admin/passkey', '/admin/reset', '/admin/register', '/admin/install'];
 
 /** Accepts state-changing requests only from pages of this site. */
 function sameOrigin(request: Request, url: URL): boolean {
@@ -80,6 +82,10 @@ const handle: MiddlewareHandler = async (context, next) => {
   if (admin && !mayEnter(locals.address)) return errorResponse(403, { title: 'Panel jest zamknięty dla tego adresu', text: 'Właściciel witryny ograniczył dostęp do panelu do wybranych adresów IP.' });
   if (path === '/admin/install') return context.redirect('/admin', 302);
   locals.user = await sessionUser(cookies.get('pressa_session')?.value);
+  if (admin && !locals.user && !OPEN.includes(path) && path !== '/admin/guest' && (await isGuestPass(cookies.get(GUEST_COOKIE)?.value))) {
+    if (!isOpenToGuest(path, request.method)) return guestStop(context, path);
+    locals.user = guestUser();
+  }
 
   const place = splitPath(url.pathname);
   const code = !admin ? place.language : isLanguage(locals.user?.language) ? locals.user.language : SOURCE;
@@ -93,6 +99,15 @@ const handle: MiddlewareHandler = async (context, next) => {
     return response;
   }))));
 };
+/** A guest who tries to change something, or to open a closed screen, hears why and stays where they were. */
+function guestStop(context: APIContext, path: string): Response {
+  const changes = !['GET', 'HEAD'].includes(context.request.method);
+  const text = changes ? t('W trybie gościa nic nie zapisujemy.') : t('Tego ekranu nie pokazujemy gościom.');
+  if (path.startsWith('/admin/api/') || context.request.headers.has('x-requested-with')) return Response.json({ ok: false, text, error: text }, { status: 403 });
+  if (!changes) return errorResponse(403, { title: text, text: t('Są na nim dane ludzi albo ustawienia, które powinny zostać między właścicielami witryny.'), home: '/admin' });
+  leaveNotice(context, { ok: false, text });
+  return context.redirect(isOpenToGuest(path, 'GET') ? path + context.url.search : '/admin', 303);
+}
 /** Adds the developer bar to a finished page; the page has headers for one person already. */
 async function addBar(response: Response, profile: Profile): Promise<Response> {
   const html = await response.text();
