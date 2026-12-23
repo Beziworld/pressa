@@ -18,6 +18,8 @@ const { values } = parseArgs({ options: { posts: { type: 'string', default: '500
 const [POSTS, LIMIT, ROUNDS] = [Number(values.posts), Number(values.limit), Number(values.rounds)];
 /** Differences smaller than this many milliseconds are noise, whatever share of the time they are. */
 const NOISE = 4;
+/** Measures what people feel, and the site limits programs that say they are programs. */
+const BROWSER = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36', 'Accept-Language': 'en' };
 const PASSWORD = 'bench-password-long';
 
 const LETTERS = 'Woda płynie szybciej niż myśl, a las rośnie powoli i cicho, dlatego warto czasem usiąść na ławce i popatrzeć na drzewa. '.repeat(8);
@@ -70,7 +72,7 @@ const PAGES: Record<string, { path: string; who: 'guest' | 'fresh' | 'admin' }> 
 };
 async function ask(site: Site, page: (typeof PAGES)[string]): Promise<number> {
   const started = performance.now();
-  const answer = await fetch(site.base + page.path, { redirect: 'manual', headers: page.who === 'guest' ? {} : { cookie: page.who === 'admin' ? site.cookie : FRESH } });
+  const answer = await fetch(site.base + page.path, { redirect: 'manual', headers: { ...BROWSER, ...(page.who === 'guest' ? {} : { cookie: page.who === 'admin' ? site.cookie : FRESH }) } });
   await answer.arrayBuffer();
   if (answer.status !== 200) throw new Error(`${site.name}: ${page.path} answered ${answer.status}`);
   return performance.now() - started;
