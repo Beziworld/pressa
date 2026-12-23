@@ -64,6 +64,12 @@ describe('the second step', () => {
     expect((await Promise.all([checkCode(boss.id, codes[0]), checkCode(boss.id, codes[0])])).filter(Boolean)).toHaveLength(1);
     expect(await checkCode(boss.id, codes[1])).toBe(true);
   });
+  it('counts every wrong code, also when many come at once', async () => {
+    const { codes } = await prepare();
+    expect((await Promise.all(Array.from({ length: 12 }, () => checkCode(boss.id, 'wrong-code-1')))).filter(Boolean)).toHaveLength(0);
+    // The step is locked by now, so even a right code has to wait.
+    expect(await checkCode(boss.id, codes[0])).toBe(false);
+  });
   it('has a way back for somebody who has lost the telephone and the codes', async () => {
     await prepare();
     await removeTwoFactor(boss.id);

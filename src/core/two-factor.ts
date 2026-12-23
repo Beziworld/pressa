@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { get, insert, json, now, run, transaction, upsert } from './db.ts';
+import { dialect, get, insert, json, now, run, transaction, upsert } from './db.ts';
 import { decrypt, encrypt, option } from './options.ts';
 import { can, digest, findUser, type User } from './users.ts';
 
@@ -78,7 +78,8 @@ export const removeTwoFactor = async (userId: number): Promise<void> => { await 
  */
 export async function checkCode(userId: number, input: string): Promise<boolean> {
   return transaction(async () => {
-    const row = await get('SELECT * FROM {two_factor} WHERE user_id = ? AND confirmed = 1', userId);
+    // Attempts made at one moment go one after another, so each of them counts and none ends with a fault.
+    const row = await get(`SELECT * FROM {two_factor} WHERE user_id = ? AND confirmed = 1${(await dialect()) === 'sqlite' ? '' : ' FOR UPDATE'}`, userId);
     if (!row) return false;
     if (row.locked_until && row.locked_until > now()) return false;
     const code = input.replace(/\s/g, '');
