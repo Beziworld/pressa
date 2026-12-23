@@ -123,3 +123,23 @@ it('writes to the owner of the site once a month and lets a role have a simpler 
   await saveRole('administrator', 'Redaktor', roles().editor.caps, 'editor');
   expect(roles().editor.hidden).toEqual(['/admin/media', '/admin/menus']);
 });
+it('takes every new setting to another site and back', async () => {
+  const { exportConfig, importConfig, compareConfig } = await import('../src/core/config.ts');
+  const { saveLook, lookVersions } = await import('../src/core/themes.ts');
+  const { saveMenu, menus } = await import('../src/core/menus.ts');
+  await setOption('approvals', [{ type: 'post', steps: [{ role: 'editor' }] }]);
+  await setOption('guides', [{ screen: '/admin/media', title: 'A', text: '', video: '' }]);
+  await setOption('layout_lock', ['page']);
+  await setOption('panel_name', 'Studio');
+  await setOption('panel_color', '#0a6b4d');
+  await saveRole('administrator', 'Redaktor', roles().editor.caps, 'editor', ['/admin/media']);
+  await saveLook('one', { accent: '#111111' }, 'a');
+  await saveLook('one', { accent: '#222222' }, 'a');
+  await saveMenu('M', [{ kind: 'url', label: 'A', url: '/', depth: 0, wide: true, text: 'opis' }]);
+  const files = JSON.parse(JSON.stringify(await exportConfig()));
+  expect([Object.keys(files.theme.options), files.settings.report_to, lookVersions('one').length]).toEqual([['one'], undefined, 2]);
+  await setOption('approvals', []); await setOption('guides', []); await setOption('panel_name', ''); await setOption('roles', {});
+  await importConfig(files);
+  expect(await compareConfig(files)).toEqual([]);
+  expect([stepsFor('post'), roles().editor.hidden, (await menus())[0].items[0]]).toMatchObject([['editor'], ['/admin/media'], { wide: true, text: 'opis' }]);
+});

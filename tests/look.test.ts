@@ -11,7 +11,7 @@ import { option, setOption } from '../src/core/options.ts';
 import { activeTheme, themes, lookVersions, optionFields, restoreLook, saveLook, switchTheme, themeOptions } from '../src/core/themes.ts';
 import { freshSite } from './setup.ts';
 
-beforeEach(async () => { await freshSite(); for (const name of ['theme_one', 'theme_studio']) await setOption(name, {}); for (const name of ['theme_versions_one', 'theme_versions_studio', 'fonts']) await setOption(name, []); await setOption('menu_locations', {}); await setOption('theme', 'one'); });
+beforeEach(async () => { await freshSite(); for (const name of ['theme_one', 'theme_studio']) await setOption(name, {}); for (const name of ['look_versions_one', 'look_versions_studio', 'fonts']) await setOption(name, []); await setOption('menu_locations', {}); await setOption('theme', 'one'); });
 afterEach(() => vi.unstubAllGlobals());
 const file = (name: string, part: string): Buffer => readFileSync(`node_modules/@fontsource-variable/${name}/files/${name}-${part}.woff2`);
 
