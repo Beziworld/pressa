@@ -534,6 +534,7 @@ export interface Taxonomy {
     slug: string;
     hierarchical: boolean;
     builtin?: boolean;
+    types?: string[] | 'texts';
 }
 
 export interface Theme {

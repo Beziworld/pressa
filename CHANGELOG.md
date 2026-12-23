@@ -151,6 +151,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Places of a company with hours and a map, a check of structured data in plain words, maps of films and news for search engines, and the analysis of texts in eight languages.
 - Donations: collections with an aim, single and regular gifts without a commission, confirmations in PDF, a public account, volunteer shifts and membership fees.
 - A help centre: articles in a tree and in versions, requests of customers from the site and a mailbox, an assistant that answers only from your articles, the state of services and a list of product changes.
+- A newsroom: a front page arranged by hand and by rules with a look at tomorrow, urgent news, live reports, series, embargoes, corrections, pay for texts and an issue for print.
 
 ### Polski
 
@@ -299,6 +300,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Oddziały firmy z godzinami i mapą, sprawdzanie danych strukturalnych zwykłym językiem, mapy filmów i wiadomości dla wyszukiwarek oraz ocena tekstu w ośmiu językach.
 - Darowizny: zbiórki z celem, wpłaty jednorazowe i cykliczne bez prowizji, potwierdzenia PDF, publiczne rozliczenie, dyżury wolontariuszy i składki członkowskie.
 - Centrum pomocy: artykuły w drzewie i w wersjach, zgłoszenia klientów ze strony i ze skrzynki, asystent, który odpowiada tylko z Twoich artykułów, stan usług i lista zmian produktu.
+- Redakcja: strona główna układana ręcznie i według zasad z podglądem na jutro, pilne wiadomości, relacje na żywo, serie, embargo, sprostowania, wierszówki i wydanie do druku.
 
 ### Deutsch
 
@@ -447,6 +449,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Standorte einer Firma mit Öffnungszeiten und Karte, verständliche Prüfung strukturierter Daten, Sitemaps für Videos und Nachrichten sowie Textanalyse in acht Sprachen.
 - Spenden: Sammlungen mit Ziel, einmalige und regelmäßige Spenden ohne Provision, Bestätigungen als PDF, öffentliche Abrechnung, Einsätze für Freiwillige und Mitgliedsbeiträge.
 - Ein Hilfezentrum: Artikel im Baum und in Versionen, Kundenanfragen von der Website und aus einem Postfach, ein Assistent, der nur aus Ihren Artikeln antwortet, Status der Dienste und Produktänderungen.
+- Eine Redaktion: Startseite von Hand und nach Regeln mit Blick auf morgen, Eilmeldungen, Liveticker, Serien, Sperrfristen, Korrekturen, Zeilenhonorare und Druckausgabe.
 
 ## 0.7.0 (2026-12-22)
 

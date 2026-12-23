@@ -8,7 +8,10 @@ export interface ContentType {
   /** Part of the menu of the panel; with the other content when it is left out. */
   group?: 'content' | 'shop';
 }
-export interface Taxonomy { name: string; label: string; singular: string; slug: string; hierarchical: boolean; builtin?: boolean }
+export interface Taxonomy { name: string; label: string; singular: string; slug: string; hierarchical: boolean; builtin?: boolean;
+  /** Types that get the taxonomy besides those that name it themselves: a list, or `texts` for everything written in the editor except pages. */
+  types?: string[] | 'texts';
+}
 
 const store = globalThis as unknown as { __pressaTypes?: Map<string, ContentType>; __pressaTax?: Map<string, Taxonomy> };
 const codeTypes = (): Map<string, ContentType> => (store.__pressaTypes ??= new Map());
@@ -24,13 +27,19 @@ export const PATTERN = 'pressa__pattern';
 export const PART = 'pressa__part';
 /** Content people edit in the panel that has no pages of its own, so nothing that lists the site ever sees it. */
 const INNER = (): ContentType[] => [{ name: PATTERN, label: t('Wzory'), singular: t('Wzór'), slug: '', supports: ['editor', 'revisions'], taxonomies: [], builtin: true }, { name: PART, label: t('Części witryny'), singular: t('Część witryny'), slug: '', supports: ['editor', 'revisions'], taxonomies: [], builtin: true }];
+/** Adds taxonomies registered for types somebody else has made. */
+function join(types: ContentType[]): ContentType[] {
+  const added = [...codeTaxonomies().values()].filter((item) => item.types);
+  if (!added.length) return types;
+  return types.map((type) => { const names = added.filter((item) => !type.taxonomies.includes(item.name) && (item.types === 'texts' ? type.name !== 'page' && type.supports.includes('editor') : item.types!.includes(type.name))).map((item) => item.name); return names.length ? { ...type, taxonomies: [...type.taxonomies, ...names] } : type; });
+}
 /** Types with pages on the site. */
-export const contentTypes = (): ContentType[] => [
+export const contentTypes = (): ContentType[] => join([
   { name: 'post', label: t('Wpisy'), singular: t('Wpis'), slug: '', supports: ['editor', 'excerpt', 'thumbnail', 'comments', 'revisions'], taxonomies: ['category', 'tag'], builtin: true },
   { name: 'page', label: t('Strony'), singular: t('Strona'), slug: '', hierarchical: true, supports: ['editor', 'thumbnail', 'comments', 'revisions', 'template'], taxonomies: [], builtin: true },
   ...codeTypes().values(),
   ...option('content_types'),
-];
+]);
 export const taxonomies = (): Taxonomy[] => [
   { name: 'category', label: t('Kategorie'), singular: t('Kategoria'), slug: option('category_base'), hierarchical: true, builtin: true },
   { name: 'tag', label: t('Tagi'), singular: t('Tag'), slug: option('tag_base'), hierarchical: false, builtin: true },
