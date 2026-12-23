@@ -1,4 +1,4 @@
-import { all, get, insert, now, run, transaction } from '@/core/db';
+import { isCrossed, all, get, insert, now, run, transaction } from '@/core/db';
 import { labels, mainLanguage } from '@/core/i18n';
 import { option } from '@/core/options';
 import { touchContent } from '@/core/page-cache';
@@ -105,7 +105,7 @@ export async function setStock(id: number, stock: number | null, reason: string,
     const same = item.stock === null ? 'stock IS NULL' : 'stock = ?';
     if (!(await run(`UPDATE {shop_items} SET stock = ? WHERE id = ? AND ${same}`, stock, id, ...(item.stock === null ? [] : [item.stock]))).changes) throw new Error('Stan zmienił się w międzyczasie. Otwórz ekran ponownie.');
     await insert('shop_moves', { item_id: id, change_by: (stock ?? 0) - (item.stock ?? 0), after_stock: stock, reason: reason.slice(0, 300), order_id: null, user_id: userId, created_at: now() });
-  });
+  }).catch((error) => { throw isCrossed(error) ? new Error('Stan zmienił się w międzyczasie. Otwórz ekran ponownie.') : error; });
   await touchContent();
 }
 
