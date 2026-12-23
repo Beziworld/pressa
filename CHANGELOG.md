@@ -180,6 +180,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - `pressa update`, `pressa upgrade` and `pressa db:check`. A warning half a year before Node.js, PHP or the database lose support.
 - REST: a request sent again under the same `Idempotency-Key` makes nothing twice.
 - Two entries saved at the same moment never share an address, a form sent twice counts once, and two administrators cannot take the last administrator away from a site.
+- Shop: a paid order is finished also when the server stops at the very moment the money comes, and is never cancelled as unpaid.
 
 ### Polski
 
@@ -357,6 +358,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Polecenia `pressa update`, `pressa upgrade` i `pressa db:check`. Ostrzeżenie pół roku przed końcem wsparcia Node.js, PHP albo bazy.
 - REST: zapytanie wysłane ponownie z tym samym `Idempotency-Key` niczego nie tworzy drugi raz.
 - Dwie treści zapisane w tej samej chwili nigdy nie dostają jednego adresu, formularz wysłany dwa razy liczy się raz, a strona nie zostanie bez administratora.
+- Sklep: opłacone zamówienie zostaje dokończone także wtedy, gdy serwer stanie w chwili wpłaty, i nigdy nie zostanie anulowane jako nieopłacone.
 
 ### Deutsch
 
@@ -534,6 +536,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Die Befehle `pressa update`, `pressa upgrade` und `pressa db:check`. Eine Warnung ein halbes Jahr, bevor Node.js, PHP oder die Datenbank ihre Unterstützung verlieren.
 - REST: Eine Anfrage, die mit demselben `Idempotency-Key` erneut gesendet wird, legt nichts doppelt an.
 - Zwei im selben Moment gespeicherte Inhalte teilen sich nie eine Adresse, ein doppelt gesendetes Formular zählt einmal, und eine Website bleibt nie ohne Administrator.
+- Shop: Eine bezahlte Bestellung wird auch dann abgeschlossen, wenn der Server genau beim Zahlungseingang stehen bleibt, und nie als unbezahlt storniert.
 
 ## 0.7.0 (2026-12-22)
 
