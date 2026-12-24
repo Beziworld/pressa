@@ -2,7 +2,7 @@
 
 Every version is described in English, Polish and German. The panel shows the part in the language of the account before an update.
 
-## 1.1.0 (in preparation)
+## 1.0.1 (2026-12-24)
 
 ### English
 
