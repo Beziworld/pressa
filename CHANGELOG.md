@@ -6,6 +6,20 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 ### English
 
+- Includes the fixes of 1.0.1.
+
+### Polski
+
+- Zawiera poprawki z wersji 1.0.1.
+
+### Deutsch
+
+- Enthält die Korrekturen aus Version 1.0.1.
+
+## 1.0.1 (2026-12-24)
+
+### English
+
 - Opening hours in bookings and restaurants accept English and German names of days, such as `mon-fri 9:00-17:00`.
 - Many sites on one server: the first visit no longer meets “back in a moment” when the chosen port is briefly taken.
 
