@@ -1,3 +1,5 @@
+import { mainLanguage } from '@/core/i18n';
+
 /** Moments and rules of repetition. Everything here only counts and knows nothing of the database. */
 export const MINUTE = 6e4;
 export const DAY = 864e5;
@@ -68,13 +70,24 @@ export function spansOf(rule: Rule, last: string): Span[] {
 /** Hours of one weekday, in minutes from midnight. */
 export type Hours = Record<number, [number, number][]>;
 const clockOf = (text: string): number | null => { const found = /^(\d{1,2})(?::(\d\d))?$/.exec(text.trim()); const value = found ? Number(found[1]) * 60 + Number(found[2] ?? 0) : NaN; return value >= 0 && value <= 1440 ? value : null; };
-export const NAMES = ['pn', 'wt', 'śr', 'cz', 'pt', 'so', 'nd'];
-/** Reads lines such as `pn-pt 9:00-13:00, 14:00-17:00`. What is not named is free time. */
-export function readHours(text: string): Hours {
+const WEEKS: Record<string, string[]> = { pl: ['pn', 'wt', 'śr', 'cz', 'pt', 'so', 'nd'], en: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], de: ['mo', 'di', 'mi', 'do', 'fr', 'sa', 'so'] };
+const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '');
+/**
+ * The number of a day, from 1 for Monday, in the language all names of the text belong to. The language
+ * of the site goes first, because `so` is Saturday in Polish and Sunday in German.
+ */
+function daysIn(text: string, first: string): (name?: string) => number {
+  const at = (week: string[], name = ''): number => week.findIndex((one) => plain(name).startsWith(plain(one))) + 1;
+  const names = [...text.matchAll(/^\s*(\p{L}+)(?:\s*-\s*(\p{L}+))?/gmu)].flatMap(([, from, to]) => [from, to].filter(Boolean));
+  const week = [WEEKS[first], ...Object.values(WEEKS)].find((one) => one && names.every((name) => at(one, name))) ?? WEEKS.pl;
+  return (name) => (name ? at(week, name) : 0);
+}
+/** Reads lines such as `mon-fri 9:00-13:00, 14:00-17:00`, also with names of days in Polish and German. What is not named is free time. */
+export function readHours(text: string, first = mainLanguage()): Hours {
   const hours: Hours = {};
+  const at = daysIn(text.toLowerCase(), first);
   for (const line of text.toLowerCase().split('\n').map((one) => one.trim()).filter(Boolean)) {
     const found = /^([\p{L}]+)(?:\s*-\s*([\p{L}]+))?\s*:?\s+(.+)$/u.exec(line);
-    const at = (name = ''): number => NAMES.findIndex((one) => name.normalize('NFD').replace(/\p{M}/gu, '').startsWith(one.normalize('NFD').replace(/\p{M}/gu, ''))) + 1;
     const [from, to] = [at(found?.[1]), found?.[2] ? at(found[2]) : at(found?.[1])];
     const spans = (found?.[3] ?? '').split(/[,;]/).map((part) => part.split('-').map(clockOf)) as [number, number][];
     if (!found || !from || !to || to < from || spans.some((one) => one.length !== 2 || one[0] === null || one[1] === null || one[1] <= one[0])) throw new Error('Godziny wpisz tak: pn-pt 9:00-13:00, 14:00-17:00. Każdy zakres dni w osobnej linii.');
@@ -84,14 +97,15 @@ export function readHours(text: string): Hours {
 }
 const clock = (value: number): string => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
 /** Hours as text, with days that are the same put together. */
-export function hoursText(hours: Hours): string {
+export function hoursText(hours: Hours, language = mainLanguage()): string {
+  const names = WEEKS[language] ?? WEEKS.en;
   const lines: { from: number; to: number; text: string }[] = [];
   for (let day = 1; day <= 7; day++) {
     const text = (hours[day] ?? []).map(([from, to]) => `${clock(from)}-${clock(to)}`).join(', ');
     const last = lines.at(-1);
     if (text && last?.text === text && last.to === day - 1) last.to = day; else if (text) lines.push({ from: day, to: day, text });
   }
-  return lines.map(({ from, to, text }) => `${NAMES[from - 1]}${to > from ? `-${NAMES[to - 1]}` : ''} ${text}`).join('\n');
+  return lines.map(({ from, to, text }) => `${names[from - 1]}${to > from ? `-${names[to - 1]}` : ''} ${text}`).join('\n');
 }
 /** Reads days and ranges of days off, one in a line. */
 export function readDays(text: string): string[] {
