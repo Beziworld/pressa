@@ -41,6 +41,11 @@ it('repeats by days, weeks, months and years, with days left out and added', () 
 });
 it('reads hours and days off as people write them', () => {
   expect(hoursText(readHours('pn-wt 9-13, 14:30-17\nSob: 10:00-12:00'))).toBe('pn-wt 9:00-13:00, 14:30-17:00\nso 10:00-12:00');
+  const week = readHours('pn-pt 9-17\nso-nd 10-12');
+  for (const [text, first] of [['mon-fri 9-17\nSat-Sun 10-12', 'en'], ['Mo-Fr 9-17\nSa-So 10-12', 'de'], ['Montag-Freitag 9-17\nSa-So 10-12', 'pl'], ['pn-pt 9-17\nso-nd 10-12', 'de']]) expect(readHours(text, first), text).toEqual(week);
+  expect(readHours('so 10-12', 'pl')).toEqual({ 6: [[600, 720]] });
+  expect(readHours('so 10-12', 'de')).toEqual({ 7: [[600, 720]] });
+  expect([hoursText(week, 'en'), hoursText(week, 'de')]).toEqual(['mon-fri 9:00-17:00\nsat-sun 10:00-12:00', 'mo-fr 9:00-17:00\nsa-so 10:00-12:00']);
   for (const wrong of ['xx 9-10', 'pn 10-9', 'pn', 'pt-pn 9-10', 'pn 9-25']) expect(() => readHours(wrong)).toThrow('Godziny');
   expect(readDays('2027-05-01\n2027-05-30 do 2027-06-01')).toEqual(['2027-05-01', '2027-05-30', '2027-05-31', '2027-06-01']);
   expect(() => readDays('jutro')).toThrow('Dni');

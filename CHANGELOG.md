@@ -2,6 +2,23 @@
 
 Every version is described in English, Polish and German. The panel shows the part in the language of the account before an update.
 
+## 1.0.1 (2026-12-24)
+
+### English
+
+- Opening hours in bookings and restaurants accept English and German names of days, such as `mon-fri 9:00-17:00`.
+- Many sites on one server: the first visit no longer meets “back in a moment” when the chosen port is briefly taken.
+
+### Polski
+
+- Godziny otwarcia w rezerwacjach i restauracji przyjmują też angielskie i niemieckie nazwy dni, na przykład `mon-fri 9:00-17:00`.
+- Wiele witryn na jednym serwerze: pierwszy gość nie zobaczy już „zaraz wróci”, gdy wybrany port jest przez chwilę zajęty.
+
+### Deutsch
+
+- Öffnungszeiten in Buchungen und im Restaurant nehmen auch deutsche und englische Tagesnamen an, zum Beispiel `mo-fr 9:00-17:00`.
+- Mehrere Websites auf einem Server: Der erste Besucher sieht keine Wartemeldung mehr, wenn der gewählte Port kurz belegt ist.
+
 ## 1.0.0 (2026-12-24)
 
 ### English
