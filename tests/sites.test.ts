@@ -158,3 +158,26 @@ createServer((q, s) => { if (q.url === '/die') process.exit(3); s.setHeader('set
     expect((await visit('c.test')).status).toBe(200);
   } finally { await all.stop(); rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }, 60_000);
+
+it('starts a site although its port is held by a connection or its process ends at the first attempt', async () => {
+  const { connect, createServer } = await import('node:net');
+  const { get } = await import('node:http');
+  const root = mkdtempSync(path.join(tmpdir(), 'pressa-sites-'));
+  const entry = path.join(root, 'app.mjs');
+  writeFileSync(entry, `import { existsSync, writeFileSync } from 'node:fs'; import { createServer } from 'node:http';
+const mark = process.env.MARK; if (mark && !existsSync(mark)) { writeFileSync(mark, ''); process.exit(1); }
+createServer((q, s) => s.end(process.env.PORT)).listen(Number(process.env.PORT), '127.0.0.1');`);
+  writeSites(root, { sites: [{ name: 'a', domains: ['a.test'], url: 'https://a.test' }, { name: 'b', domains: ['b.test'], url: 'https://b.test', env: { MARK: path.join(root, 'tried') } }], sleep: 30 });
+  const other = createServer().listen(0, '127.0.0.1');
+  await new Promise((resolve) => other.once('listening', resolve));
+  const held = connect({ port: (other.address() as { port: number }).port, host: '127.0.0.1', localAddress: '127.0.0.1', localPort: 27_300 });
+  await new Promise((resolve, reject) => held.once('connect', resolve).once('error', reject));
+  const all = await serveSites({ root, port: 0, host: '127.0.0.1', entry, inside: 27_300, quiet: true });
+  try {
+    const { port } = all.server.address() as { port: number };
+    const visit = (host: string): Promise<[number, string]> => new Promise((resolve, reject) => { get({ host: '127.0.0.1', port, headers: { host } }, (answer) => { let text = ''; answer.on('data', (part) => { text += part; }).on('end', () => resolve([answer.statusCode!, text])); }).on('error', reject); });
+    const [status, where] = await visit('a.test');
+    expect([status, Number(where) > 27_300]).toEqual([200, true]);
+    expect((await visit('b.test'))[0]).toBe(200);
+  } finally { held.destroy(); other.close(); await all.stop(); rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+}, 60_000);

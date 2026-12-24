@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, request as ask, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { connect } from 'node:net';
+import { connect, createServer as createNet } from 'node:net';
 import path from 'node:path';
 
 /**
@@ -34,6 +34,8 @@ interface Running { child: ChildProcess; port: number; ready: Promise<void>; see
 export interface SitesOptions { root: string; port: number; host?: string; entry?: string; /** First of the ports used inside; each site takes the next free one. */ inside?: number; quiet?: boolean }
 export interface SitesServer { server: Server; running: Map<string, Running>; stop: () => Promise<void> }
 const free = (port: number): Promise<boolean> => new Promise((resolve) => { const socket = connect({ port, host: '127.0.0.1' }); socket.once('connect', () => { socket.destroy(); resolve(false); }).once('error', () => resolve(true)); });
+/** Whether a process can listen here. A connection that goes out may hold the port too, and only listening shows that. */
+const vacant = (port: number): Promise<boolean> => new Promise((resolve) => { const trial = createNet(); trial.once('error', () => resolve(false)).listen(port, '127.0.0.1', () => trial.close(() => resolve(true))); });
 /** Ends a site together with this process, also when this one is killed and cannot say goodbye. */
 const FOLLOW = `data:text/javascript,${encodeURIComponent("process.channel?.unref(); process.on('disconnect', () => process.exit(0));")}`;
 const ended = (child: ChildProcess, patience: number): Promise<void> => new Promise((resolve) => {
@@ -60,7 +62,7 @@ export async function serveSites({ root, port, host = '0.0.0.0', entry = path.re
     const own: Running = { child: null as unknown as ChildProcess, port: 0, ready, seen: Date.now(), open: 0 };
     // Noted before anything is awaited, so two visits at one moment start one process.
     running.set(site.name, own);
-    do own.port = next++; while (!(await free(own.port)));
+    do own.port = next++; while (!(await vacant(own.port)));
     const { APP_KEY: _, DATA_DIR: __, SITE_URL: ___, DB_HOST: ____, ...shared } = process.env;
     own.child = spawn(process.execPath, ['--no-warnings', '--import', FOLLOW, entry], { stdio: ['ignore', quiet ? 'ignore' : 'inherit', quiet ? 'ignore' : 'inherit', 'ipc'], env: { ...shared, ...site.env, DATA_DIR: siteFolder(path.resolve(root), site.name), HOST: '127.0.0.1', PORT: String(own.port), SITE_URL: site.url, TRUST_PROXY: '1' } });
     own.child.on('exit', (code) => { if (running.get(site.name) === own) running.delete(site.name); settle.reject(new Error('stopped')); if (!closing && code) say(`${site.name}: proces zakończył się kodem ${code}`); });
@@ -81,7 +83,8 @@ export async function serveSites({ root, port, host = '0.0.0.0', entry = path.re
     target.seen = Date.now();
     target.open++;
     response.on('close', () => { target.open--; target.seen = Date.now(); });
-    try { await target.ready; } catch { return refuse(response, 503, 'Witryna zaraz wróci.'); }
+    // Somebody may take the port just before the process does. Nothing has been read yet, so the visit starts it once more on the next one.
+    try { await target.ready; } catch { return again || closing ? refuse(response, 503, 'Witryna zaraz wróci.') : pass(incoming, response, true); }
     // The address of the visitor comes from the connection, unless a proxy in front of this one is trusted.
     const before = process.env.TRUST_PROXY === '1' ? incoming.headers['x-forwarded-for'] : undefined;
     const secure = process.env.TRUST_PROXY === '1' && incoming.headers['x-forwarded-proto'];
@@ -93,6 +96,8 @@ export async function serveSites({ root, port, host = '0.0.0.0', entry = path.re
         target.child.kill();
         return void pass(incoming, response, true).catch(() => refuse(response, 503, 'Witryna zaraz wróci.'));
       }
+      // A connection kept from an earlier visit may be closed by the site at the very moment it is used again.
+      if (outgoing.reusedSocket && error.code === 'ECONNRESET' && !again && !response.headersSent && target.child.exitCode === null && ['GET', 'HEAD'].includes(incoming.method ?? '')) return void pass(incoming, response, true).catch(() => refuse(response, 503, 'Witryna zaraz wróci.'));
       // The end of a process may be noticed a moment after its connections break. The answer waits for it, so the next visit already starts a new one.
       void ended(target.child, 1000).then(() => refuse(response, 503, 'Witryna zaraz wróci.'));
     });
