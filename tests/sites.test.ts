@@ -170,14 +170,16 @@ createServer((q, s) => s.end(process.env.PORT)).listen(Number(process.env.PORT),
   writeSites(root, { sites: [{ name: 'a', domains: ['a.test'], url: 'https://a.test' }, { name: 'b', domains: ['b.test'], url: 'https://b.test', env: { MARK: path.join(root, 'tried') } }], sleep: 30 });
   const other = createServer().listen(0, '127.0.0.1');
   await new Promise((resolve) => other.once('listening', resolve));
-  const held = connect({ port: (other.address() as { port: number }).port, host: '127.0.0.1', localAddress: '127.0.0.1', localPort: 27_300 });
+  // Linux keeps others off a port it has given to a connection by itself, and Windows off one the connection has asked for.
+  const held = connect({ port: (other.address() as { port: number }).port, host: '127.0.0.1', ...(process.platform === 'win32' ? { localAddress: '127.0.0.1', localPort: 27_300 } : {}) });
   await new Promise((resolve, reject) => held.once('connect', resolve).once('error', reject));
-  const all = await serveSites({ root, port: 0, host: '127.0.0.1', entry, inside: 27_300, quiet: true });
+  const inside = held.localPort!;
+  const all = await serveSites({ root, port: 0, host: '127.0.0.1', entry, inside, quiet: true });
   try {
     const { port } = all.server.address() as { port: number };
     const visit = (host: string): Promise<[number, string]> => new Promise((resolve, reject) => { get({ host: '127.0.0.1', port, headers: { host } }, (answer) => { let text = ''; answer.on('data', (part) => { text += part; }).on('end', () => resolve([answer.statusCode!, text])); }).on('error', reject); });
     const [status, where] = await visit('a.test');
-    expect([status, Number(where) > 27_300]).toEqual([200, true]);
+    expect([status, Number(where) > inside]).toEqual([200, true]);
     expect((await visit('b.test'))[0]).toBe(200);
   } finally { held.destroy(); other.close(); await all.stop(); rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }, 60_000);
