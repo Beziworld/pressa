@@ -6,17 +6,17 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 ### English
 
-- Includes the fixes of 1.0.1.
+- Includes the fixes of 1.0.1 and 1.0.2.
 
 ### Polski
 
-- Zawiera poprawki z wersji 1.0.1.
+- Zawiera poprawki z wersji 1.0.1 i 1.0.2.
 
 ### Deutsch
 
-- Enthält die Korrekturen aus Version 1.0.1.
+- Enthält die Korrekturen aus den Versionen 1.0.1 und 1.0.2.
 
-## 1.0.2 (in preparation)
+## 1.0.2 (2026-12-25)
 
 ### English
 
