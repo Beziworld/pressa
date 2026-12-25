@@ -6,15 +6,29 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 ### English
 
-- Includes the fixes of 1.0.1.
+- Includes the fixes of 1.0.1 and 1.0.2.
 
 ### Polski
 
-- Zawiera poprawki z wersji 1.0.1.
+- Zawiera poprawki z wersji 1.0.1 i 1.0.2.
 
 ### Deutsch
 
-- Enthält die Korrekturen aus Version 1.0.1.
+- Enthält die Korrekturen aus den Versionen 1.0.1 und 1.0.2.
+
+## 1.0.2 (2026-12-25)
+
+### English
+
+- Unknown addresses that start with an underscore, such as `/_debug`, answer “not found” instead of an error of the site.
+
+### Polski
+
+- Nieznane adresy zaczynające się od podkreślenia, na przykład `/_debug`, odpowiadają „nie znaleziono” zamiast błędem witryny.
+
+### Deutsch
+
+- Unbekannte Adressen, die mit einem Unterstrich beginnen, etwa `/_debug`, antworten mit „nicht gefunden“ statt mit einem Fehler der Website.
 
 ## 1.0.1 (2026-12-24)
 
