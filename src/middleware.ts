@@ -92,7 +92,8 @@ const addressOf = (context: APIContext): string => { try { return context.client
 const handle: MiddlewareHandler = async (context, next) => {
   const { request, locals, cookies } = context;
   let { url } = context;
-  if (url.pathname.startsWith('/_')) return next();
+  // Only the framework's own addresses skip the preparation below. The catch-all page cannot be drawn without it.
+  if (url.pathname.startsWith('/_')) return context.routePattern === '/[...path]' ? errorResponse(404, { request }) : next();
   let path = url.pathname.replace(/\/+$/, '') || '/';
   // A copy for tests answers only the site it belongs to.
   if (!isLetIn(request)) return new Response(null, { status: 403 });
