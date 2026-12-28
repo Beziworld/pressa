@@ -3,7 +3,11 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
 
-export interface Site { /** Address of the site, without a slash at the end. */ base: string; login: string; password: string; /** What the server has written to its log. */ said: () => string; stop: () => void }
+/** Asks once more when the server has closed a connection kept open just as it was used again, which says nothing of the server. */
+export async function reach(address: string, init: RequestInit): Promise<Response> {
+  try { return await fetch(address, init); } catch (error) { if ((error as { cause?: { code?: string } }).cause?.code !== 'ECONNRESET') throw error; return fetch(address, init); }
+}
+export interface Site { /** Address of the site, without a slash at the end. */ base: string; login: string; password: string; /** Where the site keeps its data. */ folder: string; /** Number of the process of the server. */ pid: number; /** What the server has written to its log. */ said: () => string; stop: () => void }
 /** Starts the built application on an empty folder of its own, for checks that meet it the way people do. */
 export async function startSite(name: string): Promise<Site> {
   const folder = path.resolve('.bench', name);
@@ -20,5 +24,5 @@ export async function startSite(name: string): Promise<Site> {
   child.stderr.on('data', (data) => { said += data; });
   process.on('exit', () => child.kill('SIGKILL'));
   for (let turn = 0; ; turn++) { if (await fetch(`${base}/pressa/health`).then((answer) => answer.ok, () => false)) break; if (turn > 120) throw new Error('The server has not started.'); await new Promise((next) => { setTimeout(next, 250); }); }
-  return { base, login, password, said: () => said, stop: () => { child.kill('SIGKILL'); } };
+  return { base, login, password, folder, pid: child.pid!, said: () => said, stop: () => { child.kill('SIGKILL'); } };
 }

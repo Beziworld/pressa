@@ -29,7 +29,7 @@ import { duringVisit } from '@/core/visit';
 import type { APIContext, MiddlewareHandler, MiddlewareNext } from 'astro';
 import { defineMiddleware } from 'astro:middleware';
 import { addBar, complete, rebase, secure, settle } from '@/steps/finish';
-import { addressOf, isStaff, OPEN, OUTAGE, sameOrigin, SIGNED } from '@/steps/rules';
+import { addressOf, isAmbiguous, isStaff, OPEN, OUTAGE, sameOrigin, SIGNED, UNREADABLE } from '@/steps/rules';
 import { serve } from '@/steps/serve';
 import { demoStop, guestStop, turnedAway, unblock } from '@/steps/stops';
 
@@ -44,6 +44,7 @@ async function answer(context: APIContext, next: MiddlewareNext): Promise<Respon
   try {
     return (await handle(context, next)) as Response;
   } catch (error: any) {
+    if (error instanceof TypeError && UNREADABLE.test(error.message)) return errorResponse(400, { request: context.request });
     const status = OUTAGE.test(String(error?.code ?? '')) ? 503 : 500;
     if (status === 500 && import.meta.env.DEV) throw error;
     const report = [`[${status}] ${context.request.method} ${context.url.pathname}`, error];
@@ -58,6 +59,7 @@ const handle: MiddlewareHandler = async (context, next) => {
   // Only the framework's own addresses skip the preparation below. The catch-all page cannot be drawn without it.
   if (url.pathname.startsWith('/_')) return context.routePattern === '/[...path]' ? errorResponse(404, { request }) : next();
   let path = url.pathname.replace(/\/+$/, '') || '/';
+  if (isAmbiguous(path, context.routePattern)) return errorResponse(404, { request });
   // A copy for tests answers only the site it belongs to.
   if (!isLetIn(request)) return new Response(null, { status: 403 });
   if (path === '/pressa/health') return health(request);

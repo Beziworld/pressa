@@ -21,6 +21,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Pressa starts on hosting with `open_basedir`, in folders with letters such as “ż” and without the less important functions of PHP. When a required one is blocked, a page names it instead of staying empty.
 - Programs that follow events of the site through the API get them at once, instead of waiting without an answer.
 - The package holds a signed list of its components, and every change is tried on Apache with PHP 7.4 to 8.6.
+- An address with a hidden backslash no longer reaches the code of the panel before signing in. A damaged form, a huge page number and an unknown author get a clear answer instead of an error of the server.
 
 ### Polski
 
@@ -39,6 +40,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Pressa rusza na hostingu z `open_basedir`, w katalogach z literami takimi jak „ż” i bez mniej ważnych funkcji PHP. Gdy hosting blokuje funkcję niezbędną, strona podaje jej nazwę, zamiast być pusta.
 - Programy, które śledzą zdarzenia witryny przez API, dostają je od razu, zamiast czekać bez odpowiedzi.
 - Paczka zawiera podpisaną listę swoich składników, a każda zmiana jest sprawdzana na Apache z PHP od 7.4 do 8.6.
+- Adres z ukrytym ukośnikiem wstecznym nie dociera już do kodu panelu przed zalogowaniem. Uszkodzony formularz, ogromny numer strony i nieznany autor dostają jasną odpowiedź zamiast błędu serwera.
 
 ### Deutsch
 
@@ -57,6 +59,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Pressa startet auf Hosting mit `open_basedir`, in Ordnern mit Buchstaben wie „ż“ und ohne die weniger wichtigen Funktionen von PHP. Ist eine notwendige gesperrt, nennt eine Seite ihren Namen, statt leer zu bleiben.
 - Programme, die Ereignisse der Website über die API verfolgen, erhalten sie sofort, statt ohne Antwort zu warten.
 - Das Paket enthält eine signierte Liste seiner Bestandteile, und jede Änderung wird auf Apache mit PHP 7.4 bis 8.6 erprobt.
+- Eine Adresse mit verstecktem Backslash erreicht den Code des Panels nicht mehr vor der Anmeldung. Ein beschädigtes Formular, eine riesige Seitenzahl und ein unbekannter Autor erhalten eine klare Antwort statt eines Serverfehlers.
 
 ## 1.0.3 (2026-12-28)
 

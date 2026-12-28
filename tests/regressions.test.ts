@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { addComment, deleteComment, setCommentStatus } from '../src/core/comments.ts';
+import { addComment, deleteComment, listComments, setCommentStatus } from '../src/core/comments.ts';
 import { compareConfig, exportConfig, importConfig } from '../src/core/config.ts';
 import { all, count, get, insert, run, update } from '../src/core/db.ts';
 import { addAction, addFilter, removeOwner } from '../src/core/hooks.ts';
 import { isTest, encrypt, option, setOption } from '../src/core/options.ts';
 import { deletePost, findPost, formatDate, savePost, saveTerm, trashPost, type Post } from '../src/core/posts.ts';
 import { sendMail, listMail, pruneMail, retryMail } from '../src/core/mail.ts';
+import { listMedia } from '../src/core/media.ts';
 import { menus, saveMenu } from '../src/core/menus.ts';
 import { erasePerson } from '../src/core/privacy.ts';
 import { exportContent, importContent, planImport } from '../src/core/transfer.ts';
+import { roles } from '../src/core/roles.ts';
 import { emptyTrash } from '../src/core/trash.ts';
 import { localLinks } from '../src/core/util.ts';
 import type { User } from '../src/core/users.ts';
@@ -175,4 +177,24 @@ it('counts simultaneous comments', async () => {
   const post = await entry({ title: 'Talk' });
   const results = await Promise.allSettled(Array.from({ length: 4 }, () => addComment(post, { author: 'Ola', email: 'ola@example.com', url: '', content: 'Hello', parent_id: null }, null, '1.1.1.1')));
   expect(results.filter((item) => item.status === 'fulfilled')).toHaveLength(1);
+});
+
+it('gives an empty page for a number of a page no database takes, and a whole one for a broken number', async () => {
+  for (const page of [1e300, Infinity, 2 ** 60]) { expect((await listMedia({ page })).items).toEqual([]); expect((await listComments('all', page)).items).toEqual([]); }
+  await expect(listMedia({ page: 1.51 })).resolves.toBeTruthy();
+});
+it('saves an entry with a huge position and picture, and gives it back', async () => {
+  const post = await entry({ type: 'page', title: 'Huge', position: 1e300, featured_id: 2 ** 60 });
+  expect(await findPost(post.id)).toMatchObject({ position: 2 ** 31 - 1, featured_id: null });
+});
+it('says plainly that an author does not exist', async () => {
+  await expect(entry({ title: 'Nobody', author_id: 4040 })).rejects.toThrow('Nie ma takiego konta.');
+});
+it('takes no name of an object of the language for a role or a state', async () => {
+  expect(roles().constructor).toBeUndefined();
+  await expect(account('odd', 'constructor' as never)).rejects.toThrow('Nieznana rola.');
+  expect((await listComments('constructor')).items).toEqual([]);
+  const post = await entry({ title: 'Talk' });
+  await addComment(post, { author: 'Ola', email: 'ola@example.com', url: '', content: 'Hello', parent_id: null }, null, '1.1.1.1');
+  expect((await listComments('constructor')).items).toHaveLength(1);
 });

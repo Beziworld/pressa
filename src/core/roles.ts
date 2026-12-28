@@ -68,7 +68,8 @@ const known = (): Set<Capability> => new Set([
 export function roles(): Record<string, Role> {
   const saved = option('roles');
   const own = Object.entries(saved).filter(([key]) => !Object.hasOwn(BUILTIN, key));
-  return { ...Object.fromEntries(Object.entries(BUILTIN).map(([key, role]) => [key, { ...role, label: t(role.label), ...(key === 'administrator' ? {} : saved[key]), builtin: true }])), ...Object.fromEntries(own) };
+  // Without a prototype, so a name such as constructor is no role.
+  return Object.assign(Object.create(null) as Record<string, Role>, Object.fromEntries(Object.entries(BUILTIN).map(([key, role]) => [key, { ...role, label: t(role.label), ...(key === 'administrator' ? {} : saved[key]), builtin: true }])), Object.fromEntries(own));
 }
 export const roleLabel = (key: string): string => roles()[key]?.label ?? key;
 export const isChanged = (key: string): boolean => Object.hasOwn(BUILTIN, key) && key in option('roles');

@@ -248,7 +248,8 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     return Response.json({ id: saved.id, ready: saved.status === 'publish' });
   }
   if (params.name === 'keys') {
-    const wanted = JSON.parse(String(form.get('keys') ?? '{}')) as Record<string, unknown>;
+    let wanted: Record<string, unknown> | null;
+    try { wanted = JSON.parse(String(form.get('keys') ?? '{}')); } catch { return refuse('Nieprawidłowe dane.', 422); }
     await setOption(`prefs_keys_${locals.user!.id}`, Object.fromEntries(Object.entries(wanted ?? {}).filter(([id, combo]) => /^[a-z]{2,20}$/.test(id) && typeof combo === 'string' && /^(Ctrl\+)?(Alt\+)?(Shift\+)?[A-Za-z0-9]{1,20}$/.test(combo)).slice(0, 60)));
     return Response.json({ ok: true });
   }

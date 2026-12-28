@@ -9444,5 +9444,8 @@
  "Gotowe strony czekają w serwerowni blisko odwiedzającego. Po zmianie usuwamy tylko te, których dotyczy.": "Finished pages wait in a data centre close to the visitor. After a change we remove only the pages it concerns.",
  "Najpierw wybierz Cloudflare i zapisz klucz w ustawieniach.": "First choose Cloudflare and save the key in the settings.",
  "Reguły Pressy usunięte z Cloudflare. Inne reguły zostały.": "The rules of Pressa have been removed from Cloudflare. Other rules stay.",
- "Ten klucz nie widzi strefy tej witryny. Dodaj mu prawo Zone Read albo wpisz identyfikator strefy w ustawieniach.": "This key does not see the zone of this site. Give it the permission Zone Read or enter the zone ID in the settings."
+ "Ten klucz nie widzi strefy tej witryny. Dodaj mu prawo Zone Read albo wpisz identyfikator strefy w ustawieniach.": "This key does not see the zone of this site. Give it the permission Zone Read or enter the zone ID in the settings.",
+ "Nie udało się odczytać tego formularza": "This form could not be read",
+ "Wróć do poprzedniej strony, odśwież ją i wyślij formularz jeszcze raz.": "Go back to the previous page, refresh it and send the form again.",
+ "Nie ma takiego konta.": "There is no such account."
 }
