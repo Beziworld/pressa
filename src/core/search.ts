@@ -11,7 +11,7 @@ import { forgetText, linkedTexts } from './pdf.ts';
 import { ending, fold, meaning, sameWord, words } from './seo/words.ts';
 import { allTypes, contentTypes, taxonomies } from './types.ts';
 import type { User } from './users.ts';
-import { plain } from './util.ts';
+import { isWithin, plain } from './util.ts';
 
 /**
  * Search of the site and of the panel. Every entry leaves its words in an index, with a weight that says
@@ -91,17 +91,17 @@ export function watchSearch(): void {
 }
 
 /** `complete` says whether every entry is in the index, so that a list may rely on it. */
-interface Vocabulary { until: number; list: string[]; starts: Map<string, string[]>; complete: boolean }
+interface Vocabulary { at: number; list: string[]; starts: Map<string, string[]>; complete: boolean }
 const store = globalThis as unknown as { __pressaWords?: Vocabulary; __pressaSearching?: boolean };
 /** All words of the site by their first three letters. Another process may add words, so the list lives for a minute. */
 async function vocabulary(): Promise<Vocabulary> {
-  if (store.__pressaWords && store.__pressaWords.until > Date.now()) return store.__pressaWords;
+  if (store.__pressaWords && isWithin(store.__pressaWords.at, 6e4)) return store.__pressaWords;
   const list = (await all<{ word: string }>('SELECT DISTINCT word FROM {search_words}')).map((row) => row.word);
   const starts = new Map<string, string[]>();
   for (const word of list) { const start = word.slice(0, 3); const group = starts.get(start); if (group) group.push(word); else starts.set(start, [word]); }
   const types = allTypes().map((type) => type.name);
   const missing = await all(`SELECT p.id FROM {posts} p LEFT JOIN {search_state} s ON s.post_id = p.id WHERE s.post_id IS NULL AND p.status != 'trash' AND p.type IN (${types.map(() => '?').join(', ')}) LIMIT 1`, ...types);
-  return (store.__pressaWords = { until: Date.now() + 6e4, list, starts, complete: !missing.length });
+  return (store.__pressaWords = { at: Date.now(), list, starts, complete: !missing.length });
 }
 /** Whether two words differ by one slip: a letter changed, missing, added or swapped with its neighbour. */
 export function isSlip(a: string, b: string): boolean {

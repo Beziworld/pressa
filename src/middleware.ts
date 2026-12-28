@@ -4,6 +4,7 @@ import { isWriter } from '@/core/access';
 import { movedTo } from '@/core/address';
 import { isInstalled, prepare } from '@/core/boot';
 import { botOf, guard, noteCost } from '@/core/bots';
+import { isOutage, withPatience } from '@/core/db';
 import { isDemo } from '@/core/demo';
 import { domainOf, inward, languageOfHost } from '@/core/domains';
 import { mayEnter } from '@/core/door';
@@ -29,7 +30,8 @@ import { duringVisit } from '@/core/visit';
 import type { APIContext, MiddlewareHandler, MiddlewareNext } from 'astro';
 import { defineMiddleware } from 'astro:middleware';
 import { addBar, complete, rebase, secure, settle } from '@/steps/finish';
-import { addressOf, isAmbiguous, isStaff, OPEN, OUTAGE, sameOrigin, SIGNED, UNREADABLE } from '@/steps/rules';
+import { addressOf, isAmbiguous, isStaff, OPEN, sameOrigin, SIGNED, UNREADABLE } from '@/steps/rules';
+import { outagePage } from '@/steps/outage';
 import { serve } from '@/steps/serve';
 import { demoStop, guestStop, turnedAway, unblock } from '@/steps/stops';
 
@@ -40,16 +42,18 @@ export const onRequest = defineMiddleware(async (context, next) => {
   return response;
 });
 
+/** Milliseconds a visitor waits for one statement. In the panel large tables get their time. */
+const PATIENCE = 30_000;
 async function answer(context: APIContext, next: MiddlewareNext): Promise<Response> {
   try {
-    return (await handle(context, next)) as Response;
+    return (await (context.url.pathname.startsWith('/admin') ? handle(context, next) : withPatience(PATIENCE, () => handle(context, next)))) as Response;
   } catch (error: any) {
     if (error instanceof TypeError && UNREADABLE.test(error.message)) return errorResponse(400, { request: context.request });
-    const status = OUTAGE.test(String(error?.code ?? '')) ? 503 : 500;
-    if (status === 500 && import.meta.env.DEV) throw error;
-    const report = [`[${status}] ${context.request.method} ${context.url.pathname}`, error];
+    if (isOutage(error)) return outagePage(context, error);
+    if (import.meta.env.DEV) throw error;
+    const report = [`[500] ${context.request.method} ${context.url.pathname}`, error];
     console.error(...report);
-    return errorResponse(status, { request: context.request, number: status === 500 ? numberOfFault(...report) : '' });
+    return errorResponse(500, { request: context.request, number: numberOfFault(...report) });
   }
 }
 

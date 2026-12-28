@@ -122,15 +122,15 @@ const stripe: Gateway = {
 };
 
 const payuHost = (settings: Settings): string => (settings.payu_sandbox ? 'https://secure.snd.payu.com' : 'https://secure.payu.com');
-const tokens = new Map<string, { value: string; until: number }>();
+const tokens = new Map<string, { value: string; /** By a clock nobody can set. */ until: number }>();
 async function payuToken(settings: Settings): Promise<string> {
   const [id, key] = [String(settings.payu_client ?? ''), secret(settings.payu_secret)];
   const name = createHash('sha256').update(`${payuHost(settings)}:${id}:${key}`).digest('hex');
   const known = tokens.get(name);
-  if (known && known.until > Date.now()) return known.value;
+  if (known && known.until > performance.now()) return known.value;
   const { data } = await ask(`${payuHost(settings)}/pl/standard/user/oauth/authorize`, { method: 'POST', body: new URLSearchParams({ grant_type: 'client_credentials', client_id: id, client_secret: key }) }, 'PayU');
   if (!data?.access_token) throw new Error(t('{name} nie odpowiada.', { name: 'PayU' }));
-  tokens.set(name, { value: data.access_token, until: Date.now() + (Number(data.expires_in) - 300) * 1000 });
+  tokens.set(name, { value: data.access_token, until: performance.now() + (Number(data.expires_in) - 300) * 1000 });
   return data.access_token;
 }
 const payuCall = async (settings: Settings, path: string, body?: unknown): Promise<{ data: any }> => ask(`${payuHost(settings)}/api/v2_1${path}`, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${await payuToken(settings)}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }, 'PayU');

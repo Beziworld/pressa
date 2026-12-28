@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { access, constants } from 'node:fs/promises';
 import { all, count, dataDir, get, now, run } from './db.ts';
 import { diskSpace } from './expiry.ts';
+import { missingMailer } from './mail.ts';
 import { t } from './i18n.ts';
 import { decrypt, option, setOption } from './options.ts';
 import { lateTasks } from './schedule.ts';
@@ -92,7 +93,7 @@ export async function examine(): Promise<Part[]> {
     trying('files', async () => { await access(dataDir('uploads'), constants.W_OK); }),
     trying('disk', async () => { const disk = await diskSpace(); if (!disk) return; if (disk.free < 100 * 1048576) throw new Error(`${Math.round(disk.free / 1048576)} MB`); return `${Math.round(disk.free / 1048576)} MB`; }),
     trying('tasks', async () => { if ((await lateTasks()).length) throw new Error('late'); }),
-    trying('mail', async () => { const waiting = await count("SELECT COUNT(*) FROM {mail_log} WHERE status = 'retry'"); if (waiting > 20) throw new Error(`${waiting} waiting`); }),
+    trying('mail', async () => { const missing = await missingMailer(); if (missing) throw new Error(missing); const waiting = await count("SELECT COUNT(*) FROM {mail_log} WHERE status = 'retry'"); if (waiting > 20) throw new Error(`${waiting} waiting`); }),
   ]);
 }
 /** The same in the form Prometheus reads. Totals count from the start of this process, as that program expects. */

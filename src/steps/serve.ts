@@ -1,5 +1,6 @@
 import { isWriter } from '@/core/access';
 import type { Guard } from '@/core/bots';
+import { isOutage } from '@/core/db';
 import { errorResponse } from '@/core/error-page';
 import { applyFilters } from '@/core/hooks';
 import { own, t } from '@/core/i18n';
@@ -15,7 +16,7 @@ import { can } from '@/core/users';
 import type { APIContext, MiddlewareNext } from 'astro';
 import { secure } from '@/steps/finish';
 import { guestPage, keptCopy } from '@/steps/guest-page';
-import { OPEN, OUTAGE, SIGNED } from '@/steps/rules';
+import { OPEN, SIGNED } from '@/steps/rules';
 
 /** Finds what answers an address: a stop on the way, a redirect, a plugin or a page. */
 export async function serve(context: APIContext, next: MiddlewareNext, url: URL, path: string, admin: boolean, inner: string, visitor: Guard | null): Promise<Response> {
@@ -59,7 +60,7 @@ export async function serve(context: APIContext, next: MiddlewareNext, url: URL,
     const go = async (): Promise<Response> => { const made = await (feed ? next('/feed') : next()); return !admin && made.headers.get('content-type')?.startsWith('text/html') ? new Response(await made.text(), made) : made; };
     if (admin || !['GET', 'HEAD'].includes(context.request.method) || locals.preview || isPlainTheme()) return go();
     try { return await go(); } catch (error) {
-      if (OUTAGE.test(String((error as { code?: string }).code ?? ''))) throw error;
+      if (isOutage(error)) throw error;
       locals.preview = { theme: PLAIN, values: {} };
       const page = await go();
       console.error(`[theme] ${option('theme')} failed on ${url.pathname}`, error);

@@ -1,4 +1,4 @@
-import { all, count, get, insert, json, now, run } from './db.ts';
+import { all, count, forLongWork, get, insert, json, now, run, surely } from './db.ts';
 import { asOwner } from './permissions.ts';
 
 /**
@@ -14,6 +14,8 @@ export class Refused extends Error {}
 const DELAYS = [1, 5, 30, 120, 360, 720, 1440, 1440];
 const LOCK = 3 * 6e4;
 const KEPT = 14 * 864e5;
+/** No attempt is planned further away than this, unless the clock has been put back since. */
+const FAR = Math.max(...DELAYS) * 6e4 + 2 * 36e5;
 const store = globalThis as unknown as { __pressaChannels?: Map<string, { owner: string; send: Send }>; __pressaSending?: boolean };
 const channels = (): Map<string, { owner: string; send: Send }> => (store.__pressaChannels ??= new Map());
 export const addChannel = (name: string, send: Send, owner = 'core'): void => void channels().set(owner === 'core' ? name : `${owner}/${name}`, { owner, send });
@@ -26,7 +28,8 @@ export async function send(channel: string, label: string, data: unknown, owner 
   return id;
 }
 /** Sends everything whose time has come. A few go at once, because one slow receiver must not hold the others. */
-export async function runOutbox(date = Date.now()): Promise<number> {
+export const runOutbox = (date = Date.now()): Promise<number> => forLongWork(() => sendWaiting(date));
+async function sendWaiting(date: number): Promise<number> {
   if (store.__pressaSending) return 0;
   store.__pressaSending = true;
   let sent = 0;
@@ -35,7 +38,7 @@ export async function runOutbox(date = Date.now()): Promise<number> {
       const known = [...channels().keys()];
       if (!known.length) return sent;
       const time = new Date(date).toISOString();
-      const rows = await all(`SELECT * FROM {outbox} WHERE channel IN (${known.map(() => '?').join(', ')}) AND status IN ('waiting', 'sending') AND next_at <= ? ORDER BY id LIMIT 8`, ...known, time);
+      const rows = await all(`SELECT * FROM {outbox} WHERE channel IN (${known.map(() => '?').join(', ')}) AND status IN ('waiting', 'sending') AND (next_at <= ? OR (status = 'waiting' AND attempts = 0 AND created_at > ?) OR next_at > ?) ORDER BY id LIMIT 8`, ...known, time, time, new Date(date + FAR).toISOString());
       if (!rows.length) return sent;
       sent += (await Promise.all(rows.map((row) => attempt(row, date)))).filter(Boolean).length;
     }
@@ -48,15 +51,16 @@ async function attempt(row: any, date: number): Promise<boolean> {
   try {
     const { owner, send: work } = channels().get(row.channel)!;
     await asOwner(owner, () => work(json(row.data, null)));
-    await run('DELETE FROM {outbox} WHERE id = ?', row.id);
-    return true;
   } catch (error) {
     const delay = error instanceof Refused ? undefined : DELAYS[row.attempts];
     const note = String((error as Error)?.message ?? error).slice(0, 480);
-    await run('UPDATE {outbox} SET status = ?, attempts = attempts + 1, note = ?, next_at = ? WHERE id = ?', delay ? 'waiting' : 'failed', note, new Date(date + (delay ?? 0) * 6e4).toISOString(), row.id);
+    await surely(() => run('UPDATE {outbox} SET status = ?, attempts = attempts + 1, note = ?, next_at = ? WHERE id = ?', delay ? 'waiting' : 'failed', note, new Date(date + (delay ?? 0) * 6e4).toISOString(), row.id));
     if (!delay) console.error('[outbox]', row.channel, note);
     return false;
   }
+  // The other side has it. While the row is here it would go out again.
+  await surely(() => run('DELETE FROM {outbox} WHERE id = ?', row.id));
+  return true;
 }
 const COLUMNS = 'id, channel, owner, label, status, attempts, note, next_at, created_at';
 export const listOutbox = (limit = 200): Promise<Sending[]> => all<Sending>(`SELECT ${COLUMNS} FROM {outbox} ORDER BY CASE WHEN status = 'failed' THEN 0 ELSE 1 END, id DESC LIMIT ?`, limit);
@@ -74,7 +78,7 @@ export const findSending = (id: number): Promise<Sending | undefined> => get<Sen
 /** Asks another system and turns a bad answer into an error that says whether to try again. */
 export async function call(url: string, init: RequestInit = {}, limit = 15_000): Promise<any> {
   let response: Response;
-  try { response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(limit), ...init }); } catch (error) { throw new Error(`${new URL(url).host}: ${(error as { cause?: { code?: string } }).cause?.code ?? (error as Error).message}`); }
+  try { response = await fetch(url, { redirect: 'manual', ...init, signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(limit)]) : AbortSignal.timeout(limit) }); } catch (error) { throw new Error(`${new URL(url).host}: ${(error as { cause?: { code?: string } }).cause?.code ?? (error as Error).message}`); }
   const text = await response.text().catch(() => '');
   if (response.ok) { try { return JSON.parse(text); } catch { return text; } }
   const message = `${new URL(url).host}: HTTP ${response.status} ${text.replace(/\s+/g, ' ').slice(0, 240)}`;

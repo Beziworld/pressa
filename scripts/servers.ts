@@ -3,6 +3,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
 import * as Y from 'yjs';
+import { onServer } from './site.ts';
 
 /**
  * Starts two servers of one site and checks that they behave like one. They share the database
@@ -18,7 +19,7 @@ rmSync(folder, { recursive: true, force: true });
 mkdirSync(folder, { recursive: true });
 const postgres = process.env.TEST_POSTGRES ? new URL(process.env.TEST_POSTGRES) : null;
 const env = { ...process.env, DATA_DIR: folder, APP_KEY: 'the-same-on-every-server', TRUST_PROXY: '1' };
-const install = spawnSync(process.execPath, ['--no-warnings', 'scripts/cli.ts', 'install', ...(postgres ? ['--driver', 'postgres', '--db-host', postgres.hostname, '--db-port', postgres.port || '5432', '--db-name', postgres.pathname.slice(1) || 'postgres', '--db-user', postgres.username, '--db-password', postgres.password, '--prefix', `s${Date.now().toString(36)}_`] : ['--driver', 'sqlite']), '--title', 'Servers', '--login', 'boss', '--email', 'boss@example.com', '--password', PASSWORD], { env, encoding: 'utf8' });
+const install = spawnSync(process.execPath, ['--no-warnings', 'scripts/cli.ts', 'install', ...(postgres ? onServer(postgres, `s${Date.now().toString(36)}_`) : ['--driver', 'sqlite']), '--title', 'Servers', '--login', 'boss', '--email', 'boss@example.com', '--password', PASSWORD], { env, encoding: 'utf8' });
 if (install.status !== 0) throw new Error(install.stderr || install.stdout);
 
 const port = (): Promise<number> => new Promise((resolve) => { const server = createServer().listen(0, '127.0.0.1', () => { const { port: found } = server.address() as AddressInfo; server.close(() => resolve(found)); }); });

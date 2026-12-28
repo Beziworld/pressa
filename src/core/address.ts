@@ -35,7 +35,7 @@ export async function tryAddress(address: string): Promise<Trial> {
 const PLACES: [table: string, columns: string[], where?: string][] = [
   ['posts', ['content', 'excerpt', 'working']], ['post_meta', ['value']], ['terms', ['description', 'seo']], ['menus', ['items']], ['media', ['caption', 'source_url']], ['redirects', ['target']], ['users', ['bio']],
   // Settings of the address itself and what the site remembers about servers are left alone.
-  ['options', ['value'], "name NOT IN ('site_url', 'old_addresses', 'update_check', 'language_domains', 'sso_providers', 'expiry_last') AND name NOT LIKE 'update!_%' ESCAPE '!'"],
+  ['options', ['value'], "name NOT IN ('site_url', 'old_addresses', 'update_check', 'language_domains', 'sso_providers', 'expiry_last') AND name NOT LIKE 'update!_%' ESCAPE '!' AND name NOT LIKE 'twin!_%' ESCAPE '!'"],
 ];
 /** Forms in which one address stands in texts: with either protocol, and with or without www. */
 export function formsOf(address: string): string[] {

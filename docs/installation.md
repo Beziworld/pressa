@@ -86,6 +86,8 @@ Sessions, settings, ready pages, scheduled tasks and writing together then work 
 
 To update, stop all servers but one, update that one, and then start the others with the new version. `node scripts/servers.ts` starts two servers and checks that they behave like one.
 
+Two separate sites may share one database only with different table prefixes. **System → Site health** warns when two installations with different keys use the same tables.
+
 ## Address, certificate and space
 
 **System → Address and server** shows free space and when the certificate and the domain expire. The owner gets an email about each of them once. The domain is asked about at the public register rdap.org, only when you switch that on.

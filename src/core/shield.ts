@@ -6,7 +6,7 @@ import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
 import { sign, signedEquals, siteUrl } from './render.ts';
 import { SELF_AGENT } from './self.ts';
-import { escapeHtml } from './util.ts';
+import { escapeHtml, isWithin } from './util.ts';
 
 /**
  * Turns away addresses that look for holes or ask for pages without a pause, before the
@@ -57,7 +57,7 @@ export interface Stop { rule: Rule; until: number; detail: string }
 /** Whether this address is turned away now. */
 export function stopFor(address: string): Stop | null {
   const current = state();
-  if (current.read < Date.now() - FRESH) void refresh().catch((error) => console.error('[shield]', error.message));
+  if (!isWithin(current.read, FRESH)) void refresh().catch((error) => console.error('[shield]', error.message));
   if (isTrusted(address)) return null;
   if (option('shield_banned').trim() && isListed(address, option('shield_banned'))) return isDoorOpen() ? null : { rule: 'banned', until: 0, detail: '' };
   if (!current.blocks.size) return null;
@@ -95,7 +95,7 @@ export async function noteRequest(request: Request, path: string, address: strin
   const minutes = Math.max(5, option('shield_minutes'));
   if ((status === 404 || status === 403) && isHole(path) && modeOf('probe') !== 'off') {
     const known = current.probes.get(place);
-    const one = known && known.from > Date.now() - SPAN ? known : { count: 0, from: Date.now(), paths: [] };
+    const one = known && isWithin(known.from, SPAN) ? known : { count: 0, from: Date.now(), paths: [] };
     one.count++;
     if (one.paths.length < 5 && !one.paths.includes(path)) one.paths.push(path.slice(0, 80));
     if (current.probes.size > MOST) current.probes.clear();

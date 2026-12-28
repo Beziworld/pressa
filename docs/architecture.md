@@ -49,5 +49,6 @@ A map for people who want to change something, with the decisions behind it.
 - `tests/upgrade.test.ts`: updates from every published version.
 - `scripts/apache.ts`: the signed package is installed on Apache with each supported PHP, used over HTTP, killed, updated and taken back (`--build`, then `--php 7.4,8.6`; needs Docker).
 - `scripts/secrets.ts`: no key or password in any version of any file.
+- `scripts/hard-times.ts`: a site outlives a database that goes away and servers that never answer, and nothing it sends goes twice.
 - `scripts/bench.ts`: no page may become slower by more than a quarter.
 - Texts without a translation, references out of date and changed files of a published version stop the build.

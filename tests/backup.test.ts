@@ -8,7 +8,7 @@ import ssh2 from 'ssh2';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { acceptServer, alarm, awayIn, finish, lock, unfinished, unlock, folderOf, knownPrint, make, metPrint, useCopy, regionOf, remoteCopies, RHYTHMS, spare, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
 import { baseOf, checkBackup, completed, createBackup, createPassing, guard, isGuard, listBackups, openArchive, openBackup, readBackup, removeBackup, restoreBackup, tarEntries, tarFile } from '../src/core/archive.ts';
-import { closeDb, run } from '../src/core/db.ts';
+import { closeDb, count, insert, now, run, transaction } from '../src/core/db.ts';
 import { encrypt, option, setOption } from '../src/core/options.ts';
 import { emptyTrashNow } from '../src/core/trash.ts';
 import { findPost, savePost, trashPost } from '../src/core/posts.ts';
@@ -345,6 +345,22 @@ describe('which copies stay', () => {
     await guard();
     expect(listBackups()).toEqual([]);
   });
+  it('restores a site in time that grows with its entries and not with their square', async () => {
+    await freshSite();
+    const boss = await account('boss', 'administrator');
+    const fill = async (from: number, to: number): Promise<number> => {
+      const begun = performance.now();
+      await transaction(async () => { for (let index = from; index < to; index++) await insert('posts', { uuid: `20000000-0000-4000-8000-${String(index).padStart(12, '0')}`, type: 'post', status: 'draft', title: 'A', slug: `a-${index}`, content: 'a', excerpt: '', author_id: boss.id, created_at: now(), updated_at: now() }); });
+      return performance.now() - begun;
+    };
+    const taken = await fill(0, 9000);
+    const archive = await readBackup(await createBackup());
+    const begun = performance.now();
+    await restoreBackup(archive);
+    const spent = performance.now() - begun;
+    expect(await count('SELECT COUNT(*) FROM {posts}')).toBe(9000);
+    expect(spent / taken).toBeLessThan(4);
+  }, 120_000);
 });
 describe('trial of a copy', () => {
   beforeEach(freshSite);

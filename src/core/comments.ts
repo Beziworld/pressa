@@ -50,7 +50,7 @@ export async function addComment(post: Post, input: CommentInput, user: User | n
   const limit = moderator || !visitor ? 0 : option('comments_per_hour');
   // Comments of one address are stored one after another, so a burst cannot get ahead of the limit.
   const id = await inTurn(`comment:${visitor || Math.random()}`, async () => {
-    if (limit > 0 && (await count('SELECT COUNT(*) FROM {comments} WHERE visitor = ? AND created_at >= ?', visitor, new Date(Date.now() - 36e5).toISOString())) >= limit) throw new Error('Za dużo komentarzy w krótkim czasie. Spróbuj ponownie za godzinę.');
+    if (limit > 0 && (await count('SELECT COUNT(*) FROM {comments} WHERE visitor = ? AND created_at >= ? AND created_at <= ?', visitor, new Date(Date.now() - 36e5).toISOString(), new Date(Date.now() + 6e4).toISOString())) >= limit) throw new Error('Za dużo komentarzy w krótkim czasie. Spróbuj ponownie za godzinę.');
     return insert('comments', { post_id: post.id, parent_id: parent, user_id: user?.id ?? null, author, email, url: safeUrl(input.url).slice(0, 400), content, status, visitor, notify: input.notify ? 1 : 0, trashed_at: status === 'trash' ? now() : null, created_at: now() });
   });
   const comment = (await get<Comment>('SELECT * FROM {comments} WHERE id = ?', id))!;

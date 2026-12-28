@@ -22,6 +22,12 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Programs that follow events of the site through the API get them at once, instead of waiting without an answer.
 - The package holds a signed list of its components, and every change is tried on Apache with PHP 7.4 to 8.6.
 - An address with a hidden backslash no longer reaches the code of the panel before signing in. A damaged form, a huge page number and an unknown author get a clear answer instead of an error of the server.
+- A site outlives a break of its database: visitors get kept pages or a short page about a break, and Pressa comes back by itself. Messages, letters and background work wait and go out once.
+- A mail server, webhook or another service that never answers no longer holds up pages and tasks.
+- A clock of the server that was wrong and has been set right no longer stops scheduled tasks or keeps old pages.
+- System → Site health warns when two installations use the same database, and when the server has no program for sending mail.
+- Restoring a backup of a large site takes seconds or minutes instead of hours.
+- Installing from the terminal with MySQL or MariaDB ends by itself.
 
 ### Polski
 
@@ -41,6 +47,12 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Programy, które śledzą zdarzenia witryny przez API, dostają je od razu, zamiast czekać bez odpowiedzi.
 - Paczka zawiera podpisaną listę swoich składników, a każda zmiana jest sprawdzana na Apache z PHP od 7.4 do 8.6.
 - Adres z ukrytym ukośnikiem wstecznym nie dociera już do kodu panelu przed zalogowaniem. Uszkodzony formularz, ogromny numer strony i nieznany autor dostają jasną odpowiedź zamiast błędu serwera.
+- Strona przetrwa przerwę w działaniu bazy: odwiedzający dostają zachowane strony albo krótką informację o przerwie, a Pressa wraca sama. Wiadomości, listy i praca w tle czekają i wychodzą raz.
+- Serwer poczty, webhook albo inna usługa, która nie odpowiada, nie wstrzymuje już stron ani zadań.
+- Zegar serwera, który się mylił i został poprawiony, nie zatrzymuje już zadań z harmonogramu i nie utrwala starych stron.
+- System → Zdrowie strony ostrzega, gdy dwie instalacje korzystają z tej samej bazy i gdy serwer nie ma programu do wysyłania poczty.
+- Przywracanie kopii dużej strony trwa sekundy albo minuty zamiast godzin.
+- Instalacja z terminala z MySQL albo MariaDB kończy się sama.
 
 ### Deutsch
 
@@ -60,6 +72,12 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Programme, die Ereignisse der Website über die API verfolgen, erhalten sie sofort, statt ohne Antwort zu warten.
 - Das Paket enthält eine signierte Liste seiner Bestandteile, und jede Änderung wird auf Apache mit PHP 7.4 bis 8.6 erprobt.
 - Eine Adresse mit verstecktem Backslash erreicht den Code des Panels nicht mehr vor der Anmeldung. Ein beschädigtes Formular, eine riesige Seitenzahl und ein unbekannter Autor erhalten eine klare Antwort statt eines Serverfehlers.
+- Eine Website übersteht einen Ausfall ihrer Datenbank: Besucher erhalten aufbewahrte Seiten oder einen kurzen Hinweis, und Pressa kommt von selbst zurück. Nachrichten, E-Mails und Hintergrundarbeit warten und gehen einmal hinaus.
+- Ein Mailserver, Webhook oder anderer Dienst, der nie antwortet, hält Seiten und Aufgaben nicht mehr auf.
+- Eine falsch gehende und dann gestellte Uhr des Servers hält geplante Aufgaben nicht mehr an und bewahrt keine alten Seiten.
+- System → Systemzustand warnt, wenn zwei Installationen dieselbe Datenbank verwenden und wenn dem Server das Programm zum Versenden von E-Mails fehlt.
+- Das Wiederherstellen der Sicherung einer großen Website dauert Sekunden oder Minuten statt Stunden.
+- Die Installation im Terminal mit MySQL oder MariaDB beendet sich von selbst.
 
 ## 1.0.3 (2026-12-28)
 

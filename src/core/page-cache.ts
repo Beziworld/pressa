@@ -22,6 +22,10 @@ export interface Page { key: string; path: string; body: string; status: number;
 const FRESH = 10 * 6e4;
 /** After this time a copy is not shown at all. */
 const STALE = 60 * 6e4;
+/** While the database is away an older copy is better than none. */
+const TROUBLE = 864e5;
+/** Servers that share the folder may differ a little; a copy from further in the future was made by a clock that has been set back. */
+const SKEW = 6e4;
 const PAGES = 500;
 const WEIGHT = 32 * 1048576;
 const DISK_PAGES = 5000;
@@ -134,6 +138,7 @@ export const pageKey = async (request: Request, url: URL): Promise<string> => (a
 
 const folder = (): string => dataDir('pages');
 const fileOf = (key: string): string => path.join(folder(), `${createHash('sha256').update(key).digest('hex').slice(0, 40)}.page`);
+const asideOf = (key: string): string => fileOf(key).replace(/page$/, 'late');
 function readPage(file: string): Page | null {
   try {
     const text = readFileSync(file, 'utf8');
@@ -150,8 +155,9 @@ function writePage(page: Page): void {
   const draft = `${file}.${randomBytes(4).toString('hex')}`;
   try { writeFileSync(draft, `${JSON.stringify({ ...rest, marks: [...marks] })}\n${body}`, { mode: 0o600 }); renameSync(draft, file); } catch (error) { rmSync(draft, { force: true }); console.error('[cache]', (error as Error).message); }
 }
-const isCurrent = (page: Page): boolean => {
-  if (page.version !== version() || page.made + STALE < Date.now()) return false;
+const isCurrent = (page: Page, longest = STALE): boolean => {
+  const age = Date.now() - page.made;
+  if (page.version !== version() || age > longest || age < -SKEW) return false;
   for (const [name, marks] of changes()) if (!page.seen.includes(name) && touches(marks, page.marks)) return false;
   return true;
 };
@@ -166,10 +172,20 @@ export function keptPage(key: string): Kept | null {
   let from = 'memory';
   if (!page) { page = readPage(fileOf(key)); from = 'disk'; if (page && page.key !== key) page = null; }
   if (!page) return null;
-  if (!isCurrent(page)) { pages.delete(key); rmSync(fileOf(key), { force: true }); return null; }
+  if (!isCurrent(page)) {
+    pages.delete(key);
+    // One that is merely old is put aside for an outage.
+    try { if (isCurrent(page, TROUBLE)) renameSync(fileOf(key), asideOf(key)); else for (const file of [fileOf(key), asideOf(key)]) rmSync(file, { force: true }); } catch { rmSync(fileOf(key), { force: true }); }
+    return null;
+  }
   if (from === 'disk') remember(page);
   const old = page.made + FRESH < Date.now();
-  return { response: new Response(page.body, { status: page.status, headers: [...page.headers, ['X-Pressa-Cache', `hit, ${from}`], ['X-Pressa-Made', new Date(page.made).toISOString()], ['Age', String(Math.round((Date.now() - page.made) / 1000))], ...sharedHeaders(page.key, labels(page), page.made), ...cloudflareHeaders(labels(page))] }), old };
+  return { response: new Response(page.body, { status: page.status, headers: [...page.headers, ['X-Pressa-Cache', `hit, ${from}`], ['X-Pressa-Made', new Date(page.made).toISOString()], ['Age', String(Math.max(0, Math.round((Date.now() - page.made) / 1000)))], ...sharedHeaders(page.key, labels(page), page.made), ...cloudflareHeaders(labels(page))] }), old };
+}
+/** The copy of a page for a time when no other can be made. Nothing is removed, because the changes known here may be out of date. */
+export function keptInTrouble(key: string): Response | null {
+  const page = key ? state().pages.get(key) ?? readPage(fileOf(key)) ?? readPage(asideOf(key)) : null;
+  return page?.key === key && isCurrent(page, TROUBLE) ? new Response(page.body, { status: page.status, headers: [...page.headers, ['X-Pressa-Cache', 'hit, outage'], ['X-Pressa-Made', new Date(page.made).toISOString()]] }) : null;
 }
 export const cachedPage = (key: string): Response | null => keptPage(key)?.response ?? null;
 /** Takes the right to make a page again; one request does it for all the others. */
@@ -239,7 +255,7 @@ export function listPages(limit = 200): KeptPage[] {
 export async function dropPage(key: string): Promise<void> {
   const address = state().pages.get(key)?.path ?? readPage(fileOf(key))?.path;
   state().pages.delete(key);
-  rmSync(fileOf(key), { force: true });
+  for (const file of [fileOf(key), asideOf(key)]) rmSync(file, { force: true });
   if (address && hasCopies()) await clearCopies([address], [pageMark(address)]);
 }
 export function clearPages(): void { state().pages.clear(); for (const name of readdirSync(folder())) rmSync(path.join(folder(), name), { force: true }); }
@@ -249,7 +265,7 @@ export function sweepPages(): number {
   let [size, gone] = [0, 0];
   for (const [index, item] of list.entries()) {
     size += item.size;
-    if (index < DISK_PAGES && size <= DISK_WEIGHT && item.time + STALE > Date.now()) continue;
+    if (index < DISK_PAGES && size <= DISK_WEIGHT && item.time + TROUBLE > Date.now()) continue;
     rmSync(item.file, { force: true });
     gone++;
   }
