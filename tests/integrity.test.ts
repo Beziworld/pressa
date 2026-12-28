@@ -34,6 +34,19 @@ it('finds files of a release that were replaced, removed or added', async () => 
   rmSync(path.join(root, 'pressa-app/node.json'));
   expect(await look()).toMatchObject({ state: 'changed', changed: ['pressa-app/app/dist/code.mjs'], missing: ['pressa-app/node.json'], added: ['pressa-app/app/dist/deep/new.mjs'] });
 });
+it('covers the list of components, which lies in the folder of the application', async () => {
+  const text = '{"bomFormat":"CycloneDX"}';
+  put('pressa-app/app/sbom.cdx.json', text);
+  // Without a place on the signed list it would count as a file somebody has added.
+  expect(await look()).toMatchObject({ state: 'changed', added: ['pressa-app/app/sbom.cdx.json'] });
+  const list = Buffer.from(listFiles('1.0.0', [...Object.entries(FILES), ['pressa-app/app/sbom.cdx.json', text]].map(([name, data]) => ({ name, data: Buffer.from(data) }))));
+  put('pressa-app/files.json', list.toString());
+  put('pressa-app/files.json.sig', sign(null, list, privateKey).toString('base64'));
+  expect((await look()).state).toBe('good');
+  put('pressa-app/app/sbom.cdx.json', '{}');
+  expect(await look()).toMatchObject({ state: 'changed' });
+});
+
 it('leaves alone what belongs to the owner and what serves a return', async () => {
   put('.htaccess', 'own rules');
   put('pressa-app/config.php', 'own');

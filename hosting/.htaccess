@@ -10,7 +10,14 @@ RewriteRule ^_astro/(.+)$ pressa-app/app/dist/client/_astro/$1 [L]
 RewriteRule !^index\.php$ index.php [L]
 </IfModule>
 
+# The module of PHP 8 and the one of PHP 7.
 <IfModule mod_php.c>
 php_flag enable_post_data_reading off
 php_value post_max_size 128M
+php_value upload_max_filesize 128M
+</IfModule>
+<IfModule mod_php7.c>
+php_flag enable_post_data_reading off
+php_value post_max_size 128M
+php_value upload_max_filesize 128M
 </IfModule>

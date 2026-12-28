@@ -22,6 +22,9 @@ const npm = (args: string[], cwd = '.'): string => execFileSync(process.platform
 rmSync('release', { recursive: true, force: true });
 mkdirSync(app, { recursive: true });
 execFileSync(process.execPath, ['node_modules/astro/bin/astro.mjs', 'build', '--outDir', `${app}/dist`], { stdio: 'inherit', env: { ...process.env, PRESSA_PACKAGE: '1', SITE_URL: '', ASTRO_TELEMETRY_DISABLED: '1' } });
+// A package signed with another key, such as one for trials, has to trust that key, or it would refuse its own files and updates.
+const trusted = process.env.RELEASE_PUBLIC || PUBLIC_KEY;
+if (trusted !== PUBLIC_KEY) for (const name of readdirSync(`${app}/dist/server`, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.mjs'))) { const code = readFileSync(`${app}/dist/server/${name}`, 'utf8'); if (code.includes(PUBLIC_KEY)) writeFileSync(`${app}/dist/server/${name}`, code.replaceAll(PUBLIC_KEY, trusted)); }
 
 // Libraries that stay outside of the bundle, in the exact versions of the lock file.
 const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages;
@@ -48,6 +51,15 @@ writeFileSync(`${stage}/pressa-app/node.json`, JSON.stringify({ url: `https://no
 writeFileSync(`${stage}/pressa-app/version.json`, JSON.stringify({ version }));
 for (const [from, to] of [['index.php', 'index.php'], ['.htaccess', '.htaccess'], ['user.ini', '.user.ini'], ['server.mjs', 'pressa-app/server.mjs'], ['deny.htaccess', 'pressa-app/.htaccess'], ['assets.htaccess', 'pressa-app/app/dist/client/_astro/.htaccess']]) cpSync(`hosting/${from}`, `${stage}/${to}`);
 if (existsSync('LICENSE')) cpSync('LICENSE', `${stage}/pressa-app/LICENSE`);
+
+// Everything the package is made of, in the CycloneDX format that scanners of known flaws read.
+const parts = JSON.parse(npm(['sbom', '--sbom-format', 'cyclonedx', '--sbom-type', 'application', '--omit', 'dev', '--package-lock-only']));
+// npm names the project after its folder.
+parts.metadata.component = { type: 'application', name: 'pressa', version, 'bom-ref': parts.metadata.component['bom-ref'], purl: `pkg:github/beziworld/pressa@${version}` };
+parts.components.push({ type: 'platform', name: 'node', version: nodeVersion!.slice(1), 'bom-ref': `node@${nodeVersion!.slice(1)}`, purl: `pkg:generic/node@${nodeVersion!.slice(1)}` });
+const components = Buffer.from(JSON.stringify(parts, null, 1));
+// It lies in the folder that an update replaces as a whole, so it is covered by the signed list of files and always describes the installed version.
+writeFileSync(`${app}/sbom.cdx.json`, components);
 
 /** Writes a plain zip; the archive has far fewer files and bytes than the limits of the format. */
 function zipFile(entries: { name: string; data: Buffer }[]): Buffer {
@@ -119,12 +131,7 @@ for (const platform of offline) {
   rmSync(`release/${name}`); rmSync(`release/${inner.split('/')[0]}`, { recursive: true });
 }
 // One file that checks a hosting and installs the package from it.
-writeFileSync('release/pressa-setup.php', readFileSync('hosting/pressa-setup.php', 'utf8').replace('@@KEY@@', process.env.RELEASE_PUBLIC || PUBLIC_KEY));
-
-// Everything the package is made of, in the CycloneDX format that scanners of known flaws read.
-const parts = JSON.parse(npm(['sbom', '--sbom-format', 'cyclonedx', '--sbom-type', 'application', '--omit', 'dev', '--package-lock-only']));
-// npm names the project after its folder.
-parts.metadata.component = { type: 'application', name: 'pressa', version, 'bom-ref': parts.metadata.component['bom-ref'], purl: `pkg:github/beziworld/pressa@${version}` };
-parts.components.push({ type: 'platform', name: 'node', version: nodeVersion!.slice(1), 'bom-ref': `node@${nodeVersion!.slice(1)}`, purl: `pkg:generic/node@${nodeVersion!.slice(1)}` });
-writeFileSync(`${base}.cdx.json`, JSON.stringify(parts, null, 1));
+writeFileSync('release/pressa-setup.php', readFileSync('hosting/pressa-setup.php', 'utf8').replace('@@KEY@@', trusted));
+writeFileSync(`${base}.cdx.json`, components);
+if (key) writeFileSync(`${base}.cdx.json.sig`, signed(components));
 console.log(`${base}.zip, ${list.length} files, ${(statSync(`${base}.zip`).size / 1048576).toFixed(1)} MB, Node.js ${nodeVersion}${key ? ', signed' : ', not signed'}`);
