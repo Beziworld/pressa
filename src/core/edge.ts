@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { wholeAddresses } from './domains.ts';
+import { clearLiteSpeed, hasLiteSpeed } from './litespeed.ts';
 import { decrypt, option, siteAddress } from './options.ts';
 import { addJob, JobStop } from './queue.ts';
 
@@ -14,11 +15,14 @@ export const EDGE_HEADER = 'public, max-age=0, s-maxage=3600, must-revalidate';
 /** More addresses than this are cleared by clearing everything. */
 const MOST = 300;
 
-const store = globalThis as unknown as { __pressaEdge?: { paths: Set<string> | null; timer?: NodeJS.Timeout } };
-/** Notes what has changed; null means everything. Several changes in a row become one request. */
-export function purgeEdge(paths: string[] | null): void {
-  if (!hasEdge() || (paths && !paths.length)) return;
-  const waiting = (store.__pressaEdge ??= { paths: new Set() });
+const store = globalThis as unknown as { __pressaEdge?: { paths: Set<string> | null; marks: Set<string> | null; timer?: NodeJS.Timeout } };
+/** Whether anything in front of the application keeps pages of this site. */
+export const hasCopies = (): boolean => hasEdge() || hasLiteSpeed();
+/** Notes what has changed; null means everything. A network is told addresses, and the web server the marks of the change. Several changes in a row become one request. */
+export function purgeEdge(paths: string[] | null, marks: string[] | null = null): void {
+  if (!hasCopies() || (paths && !paths.length && !hasLiteSpeed())) return;
+  const waiting = (store.__pressaEdge ??= { paths: new Set(), marks: new Set() });
+  if (!marks || !waiting.marks) waiting.marks = null; else for (const mark of marks) waiting.marks.add(mark);
   if (!paths || !waiting.paths) waiting.paths = null; else for (const path of paths) waiting.paths.add(path);
   waiting.timer ??= setTimeout(() => void flushEdge().catch((error) => console.error('[edge]', error)), 1000).unref();
 }
@@ -29,7 +33,7 @@ export async function flushEdge(): Promise<void> {
   if (!waiting) return;
   const paths = waiting.paths && waiting.paths.size <= MOST ? [...waiting.paths] : null;
   // A job tries again when the other side does not answer, so no change is lost.
-  await addJob('edge', 'Czyszczenie kopii w sieci CDN', { paths });
+  await addJob('edge', 'Czyszczenie kopii w sieci CDN', { paths, ...(hasLiteSpeed() ? { marks: waiting.marks && [...waiting.marks] } : {}) });
 }
 
 const answer = async (address: string, init: RequestInit): Promise<any> => {
@@ -42,6 +46,11 @@ const answer = async (address: string, init: RequestInit): Promise<any> => {
   if (!response.ok || data?.success === false) throw new Error(`Sieć CDN odpowiedziała błędem ${response.status}. ${reason}`);
   return data;
 };
+/** Clears what stands in front of the application, the nearest first, so that the network does not take an old page from the web server again. */
+export async function clearCopies(paths: string[] | null, marks: string[] | null): Promise<number> {
+  if (hasLiteSpeed()) await clearLiteSpeed(marks);
+  return Number(hasLiteSpeed()) + (hasEdge() && (!paths || paths.length) ? await clearEdge(paths) : 0);
+}
 /** Asks the network to forget pages, or everything when there is no list. Returns how many requests it took. */
 export async function clearEdge(paths: string[] | null): Promise<number> {
   const [kind, zone, token] = [option('edge'), option('edge_zone').trim(), decrypt(option('edge_token'))];

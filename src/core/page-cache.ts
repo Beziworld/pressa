@@ -4,8 +4,10 @@ import path from 'node:path';
 import { dataDir, run, upsert } from './db.ts';
 import { purgeEdge } from './edge.ts';
 import { addAction, applyFilters } from './hooks.ts';
-import { option, optionMap, rememberOption } from './options.ts';
+import { hasLiteSpeed, sharedHeaders } from './litespeed.ts';
+import { option, optionMap, rememberOption, setOption } from './options.ts';
 import { touches } from './reads.ts';
+import { seenScript } from './seen.ts';
 import { PART } from './types.ts';
 
 /**
@@ -74,7 +76,7 @@ export async function touchPages(marks: string[]): Promise<void> {
   const gone = [...state().pages.values()].filter((page) => touches(marks, page.marks));
   for (const page of gone) state().pages.delete(page.key);
   // Copies on the disk made by other processes may be more, and they are not read here only to be named.
-  purgeEdge(gone.length >= PAGES / 2 ? null : [...new Set(gone.map((page) => page.path))]);
+  purgeEdge(gone.length >= PAGES / 2 ? null : [...new Set(gone.map((page) => page.path))], marks);
   warmSoon();
 }
 
@@ -100,7 +102,7 @@ export function watchContent(): void {
   addAction('comment.deleted', (comment) => (comment.status === 'approved' ? touchPages([`comment:${comment.post_id}`]) : undefined), 1000, 'cache');
   addAction('media.added', () => touchPages(['media:*']), 1000, 'cache');
   for (const name of ['term.saved', 'term.deleted', 'media.replaced', 'media.deleted', 'menu.saved', 'user.updated', 'user.deleted', 'plugin.activated', 'plugin.deactivated', 'theme.switched'] as const) addAction(name, all, 1000, 'cache');
-  addAction('option.saved', (name) => (PRIVATE.test(name) ? undefined : touchContent()), 1000, 'cache');
+  addAction('option.saved', (name) => (name === 'content_version' ? purgeEdge(null) : PRIVATE.test(name) ? undefined : touchContent()), 1000, 'cache');
 }
 
 const lines = (text: string): string[] => text.split(/[\n,]/).map((line) => line.trim()).filter(Boolean);
@@ -163,7 +165,7 @@ export function keptPage(key: string): Kept | null {
   if (!isCurrent(page)) { pages.delete(key); rmSync(fileOf(key), { force: true }); return null; }
   if (from === 'disk') remember(page);
   const old = page.made + FRESH < Date.now();
-  return { response: new Response(page.body, { status: page.status, headers: [...page.headers, ['X-Pressa-Cache', `hit, ${from}`], ['X-Pressa-Made', new Date(page.made).toISOString()], ['Age', String(Math.round((Date.now() - page.made) / 1000))]] }), old };
+  return { response: new Response(page.body, { status: page.status, headers: [...page.headers, ['X-Pressa-Cache', `hit, ${from}`], ['X-Pressa-Made', new Date(page.made).toISOString()], ['Age', String(Math.round((Date.now() - page.made) / 1000))], ...sharedHeaders(page.key, page.marks, page.made)] }), old };
 }
 export const cachedPage = (key: string): Response | null => keptPage(key)?.response ?? null;
 /** Takes the right to make a page again; one request does it for all the others. */
@@ -199,11 +201,21 @@ export const startPage = (): Start => ({ version: version(), seen: [...changes()
  */
 export async function keepPage(key: string, response: Response, personal: boolean, start: Start = { ...startPage(), marks: new Set(['*']) }, address = ''): Promise<Response> {
   if (!key || personal || response.status !== 200 || !STORED.test(response.headers.get('content-type') ?? '') || response.headers.has('set-cookie') || response.headers.has('cache-control') || varies(response)) return response;
-  const body = await response.text();
+  const text = await response.text();
   const headers = [...response.headers] as [string, string][];
-  const page: Page = { key, path: address || key.replace(/^[^/]*/, ''), body, status: response.status, headers, version: start.version, seen: start.seen, marks: start.marks, made: Date.now() };
-  if (isCurrent(page)) { remember(page); writePage(page); }
-  return new Response(body, { status: response.status, headers: [...headers, ['X-Pressa-Made', new Date(page.made).toISOString()]] });
+  const place = address || key.replace(/^[^/]*/, '');
+  const end = hasLiteSpeed() && response.headers.get('content-type')!.startsWith('text/html') ? text.lastIndexOf('</body>') : -1;
+  const body = end < 0 ? text : `${text.slice(0, end)}${seenScript(place)}${text.slice(end)}`;
+  const page: Page = { key, path: place, body, status: response.status, headers, version: start.version, seen: start.seen, marks: start.marks, made: Date.now() };
+  const current = isCurrent(page);
+  if (current) { remember(page); writePage(page); }
+  return new Response(body, { status: response.status, headers: [...headers, ['X-Pressa-Made', new Date(page.made).toISOString()], ...(current ? sharedHeaders(key, page.marks, page.made) : [])] });
+}
+/** Pages name the styles and scripts of the version that made them, so after an update all of them are made again. */
+export async function renewAfterUpdate(version: string): Promise<void> {
+  if (option('cache_made_by') === version) return;
+  await setOption('cache_made_by', version);
+  await touchContent();
 }
 
 export interface KeptPage { key: string; path: string; host: string; made: string; bytes: number; from: 'memory' | 'disk'; hits: number; marks: string[]; current: boolean }

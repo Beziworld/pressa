@@ -4,7 +4,8 @@ import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { jobList } from '@/admin/jobs';
 import { denied, handle } from '@/admin/page';
-import { clearEdge, EDGES, foreignLayers, hasEdge, type Layer } from '@/core/edge';
+import { clearCopies, EDGES, foreignLayers, hasCopies, hasEdge, type Layer } from '@/core/edge';
+import { hasLiteSpeed, mayUseLiteSpeed, startLiteSpeed, stopLiteSpeed } from '@/core/litespeed';
 import { option } from '@/core/options';
 import { clearPages, dropPage, keptWeight, listPages, warmPages } from '@/core/page-cache';
 import { bringOriginal, expectedSavings, forgetOriginals, originalsWeight, pictureWeight, type Savings } from '@/core/pictures';
@@ -27,9 +28,11 @@ const found: { savings?: Savings; layers?: Around } = {};
 const order = async (kind: string, label: string, night: boolean): Promise<void> => { if (await isBusy(kind)) throw new Error('Ta praca już trwa.'); await addJob(kind, label, {}, { user: user.id, ...(night ? { at: nextQuiet() } : {}) }); };
 const { response, notice } = await handle(Astro, {
   weigh: async (input) => { const path = String(input.path ?? ''); if (path) { if (!path.startsWith('/') || path.startsWith('//')) throw new Error('Podaj adres strony tej witryny, na przykład /kontakt/.'); await weighOne(path); return { text: t('Strona zważona.') }; } return { text: t('Zważone strony: {count}.', { count: (await weighSite()).length }) }; },
-  clear: async () => { clearPages(); if (hasEdge()) await clearEdge(null); return { text: t('Kopie usunięte. Strony powstaną na nowo przy najbliższych wejściach.') }; },
+  clear: async () => { clearPages(); if (hasCopies()) await clearCopies(null, null); return { text: t('Kopie usunięte. Strony powstaną na nowo przy najbliższych wejściach.') }; },
   drop: async (input) => { dropPage(String(input.key)); return { text: t('Zapisana strona usunięta.') }; },
   warm: async () => ({ text: t('Przygotowane strony: {count}.', { count: await warmPages() }) }),
+  'litespeed-on': async () => { await startLiteSpeed(); return { text: t('Pamięć LiteSpeed działa. Próba na żywo się udała.') }; },
+  'litespeed-off': async () => { await stopLiteSpeed(); return { text: t('Pamięć LiteSpeed wyłączona, a jej reguły usunięte z pliku .htaccess.') }; },
   layers: async () => {
     const answer = await askSelf('/', { outside: true, headers: { 'Accept-Encoding': 'gzip, br' } }).catch(() => null);
     if (!answer) throw new Error('Serwer nie może otworzyć publicznego adresu witryny. Sprawdź adres w ustawieniach.');
@@ -71,6 +74,7 @@ const originals = tab === 'pictures' ? await originalsWeight() : null;
 const jobs = tab === 'pictures' ? (await listJobs('site', 30)).filter((job) => ['pictures', 'slim'].includes(job.kind)).slice(0, 4) : [];
 const queries = tab === 'queries' ? slowQueries() : [];
 const grams = (bytes: number): string => (carbonOf(bytes) * 1000).toLocaleString(language(), { maximumFractionDigits: 0 });
+const isTold = (layer: Layer): boolean => hasEdge() || (layer.name === 'LiteSpeed Cache' && hasLiteSpeed());
 const LOOK = { ok: 'ok', pending: 'pending', bad: 'bad' } as const;
 ---
 <Layout title={t('Szybkość')} notice={notice} intro={t('Co spowalnia witrynę i co z tym zrobić.')}>
@@ -102,13 +106,18 @@ const LOOK = { ok: 'ok', pending: 'pending', bad: 'bad' } as const;
     <section class="panel"><h2>{t('Strony gotowe od razu')}</h2><p class="muted">{option('cache_pages') ? t('Strona powstaje raz, a kolejne osoby dostają jej kopię. Kopii: {count}, na dysku {size}.', { count: kept!.pages, size: size(kept!.bytes) }) : t('Kopie są wyłączone, więc każda strona powstaje przy każdym wejściu.')} {t('Zalogowani zawsze widzą stronę zrobioną dla nich.')}</p>
       <form method="post" class="inline"><button name="_action" value="clear">{t('Usuń kopie')}</button><button name="_action" value="warm">{t('Przygotuj najczęściej odwiedzane')}</button></form>
     </section>
+    {mayUseLiteSpeed() && <section class="panel"><div class="panel-head"><h2>{t('Pamięć serwera LiteSpeed')}</h2><span class:list={['status', hasLiteSpeed() ? 'ok' : 'pending']}>{hasLiteSpeed() ? t('Działa') : t('Wyłączona')}</span></div>
+      <p class="muted">{t('Gotowe strony oddaje sam serwer hostingu, bez uruchamiania Pressy. Po zmianie usuwamy tylko kopie stron, których dotyczy.')} {!hasLiteSpeed() && t('Dopiszemy kilka reguł do pliku .htaccess i od razu sprawdzimy je na żywo. Jeśli coś się nie zgodzi, plik wróci do poprzedniej postaci.')}</p>
+      {option('litespeed') && !hasLiteSpeed() && <p class="notice error">{t('W pliku .htaccess nie ma reguł, więc pamięć nie działa. Włącz ją ponownie.')}</p>}
+      <form method="post">{hasLiteSpeed() ? <button name="_action" value="litespeed-off" data-busy>{t('Wyłącz')}</button> : <button class="primary" name="_action" value="litespeed-on" data-busy>{t('Sprawdź i włącz')}</button>}</form>
+    </section>}
     <section class="panel"><h2>{t('Inne pamięci po drodze')}</h2><p class="muted">{t('Hosting albo sieć CDN może trzymać własne kopie i pokazywać starą treść.')} {hasEdge() && t('Połączona sieć: {name}. Czyścimy ją po każdej zmianie.', { name: EDGES[option('edge')] })}</p>
       {layers && <ul class="plain-list">
-        {layers.home.map((layer) => <li><span>{layer.name}<br /><small><code>{layer.clue}</code></small></span><span class:list={['status', layer.keeps && !hasEdge() ? 'bad' : 'ok']}>{layer.keeps ? t('Trzyma stronę główną') : t('Przepuszcza')}</span></li>)}
+        {layers.home.map((layer) => <li><span>{layer.name}<br /><small><code>{layer.clue}</code></small></span><span class:list={['status', layer.keeps && !isTold(layer) ? 'bad' : 'ok']}>{layer.keeps ? t('Trzyma stronę główną') : t('Przepuszcza')}</span></li>)}
         {!layers.home.length && <li><span>{t('Między witryną a odwiedzającym nie ma innej pamięci.')}</span><span class="status ok">{t('Dobrze')}</span></li>}
         <li><span>{t('Strony wychodzą skompresowane')}</span><span class:list={['status', layers.packed ? 'ok' : 'pending']}>{layers.packed ? t('Tak') : t('Nie')}</span></li>
         {layers.files !== null && <li><span>{t('Style i skrypty wychodzą skompresowane')}{!layers.files && <><br /><small>{t('Włącz kompresję plików w panelu hostingu albo w ustawieniach serwera.')}</small></>}</span><span class:list={['status', layers.files ? 'ok' : 'pending']}>{layers.files ? t('Tak') : t('Nie')}</span></li>}
-        {layers.home.some((layer) => layer.keeps) && !hasEdge() && <li><span>{t('Wyłącz pamięć stron w panelu hostingu albo podłącz sieć w ustawieniach, żeby zmiany było widać od razu.')}</span><a href="/admin/settings/speed">{t('Ustawienia')}</a></li>}
+        {layers.home.some((layer) => layer.keeps && !isTold(layer)) && <li><span>{t('Wyłącz pamięć stron w panelu hostingu albo podłącz sieć w ustawieniach, żeby zmiany było widać od razu.')}</span><a href="/admin/settings/speed">{t('Ustawienia')}</a></li>}
       </ul>}
       <form method="post"><button name="_action" value="layers" data-busy>{t('Sprawdź')}</button></form>
     </section>

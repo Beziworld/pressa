@@ -7,14 +7,17 @@ Every version is described in English, Polish and German. The panel shows the pa
 ### English
 
 - Includes the fixes of 1.0.1 and 1.0.2.
+- On hosting with LiteSpeed the server itself can hand out finished pages, without starting Pressa. System → Speed turns it on after a trial on the living site, and a change removes only the pages it concerns.
 
 ### Polski
 
 - Zawiera poprawki z wersji 1.0.1 i 1.0.2.
+- Na hostingu z LiteSpeed gotowe strony może oddawać sam serwer, bez uruchamiania Pressy. Włączysz to na ekranie System → Szybkość po próbie na żywo, a zmiana usuwa tylko te kopie, których dotyczy.
 
 ### Deutsch
 
 - Enthält die Korrekturen aus den Versionen 1.0.1 und 1.0.2.
+- Auf Hosting mit LiteSpeed kann der Server fertige Seiten selbst ausliefern, ohne Pressa zu starten. System → Geschwindigkeit schaltet das nach einer Probe an der laufenden Website ein, und eine Änderung entfernt nur die betroffenen Seiten.
 
 ## 1.0.2 (2026-12-25)
 
