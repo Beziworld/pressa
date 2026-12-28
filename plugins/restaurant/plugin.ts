@@ -76,7 +76,7 @@ export default {
     api.addScreen({
       slug: 'orders', label: 'Zamówienia na wynos', icon: 'truck', capability: 'meals', group: 'content',
       actions: {
-        move: async (form) => { const status = String(form.get('to')) as Status; if (!(status in STATUS)) throw new Error('Nieznana operacja.'); await moveMeal(Number(form.get('id')), status, String(form.get('reason') ?? '').trim().slice(0, 300)); return 'Zapisano.'; },
+        move: async (form) => { const status = String(form.get('to')) as Status; if (!Object.hasOwn(STATUS, status)) throw new Error('Nieznana operacja.'); await moveMeal(Number(form.get('id')), status, String(form.get('reason') ?? '').trim().slice(0, 300)); return 'Zapisano.'; },
       },
       render: async ({ params }) => {
         const past = params.get('view') === 'past';

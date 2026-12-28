@@ -133,7 +133,7 @@ async function tellNew(meal: Meal): Promise<void> {
 }
 export async function moveMeal(id: number, status: Status, reason = ''): Promise<void> {
   const meal = await findMeal(id);
-  if (!meal || !(status in STATUS) || meal.status === status) return;
+  if (!meal || !Object.hasOwn(STATUS, status) || meal.status === status) return;
   await run('UPDATE {rs_orders} SET status = ?, changed_at = ? WHERE id = ?', status, now(), id);
   const code = meal.data.language || mainLanguage();
   if (status === 'ready') await deliver(meal.email, meal.kind === 'pickup' ? t('Zamówienie czeka na odbiór', {}, code) : t('Zamówienie jest w drodze', {}, code), rows(meal, code));

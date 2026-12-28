@@ -19,7 +19,7 @@ Unpack the zip into the web root and open the address. The first visit starts th
 
 Requirements:
 
-- PHP 7.4 or newer with `curl`,
+- PHP 7.4 or newer with `curl`; `pressa-setup.php` also needs `zlib` and `sodium`, and 128 MB of memory for PHP are enough for it. Every change of Pressa is tried on Apache with PHP 7.4 to 8.6,
 - a database: SQLite needs nothing more; MariaDB, MySQL or PostgreSQL need a database and a user from the hosting panel.
 - 64-bit Linux, about 250 MB of disk space,
 - the main web folder (`public_html`) or any subfolder of it, such as `public_html/blog` for `example.com/blog`. In a subfolder Pressa adds the folder to its links itself and stores addresses without it, so the site can move later. When the hosting runs Node.js directly, set `BASE_PATH=/blog` for `pressa-app/server.mjs`.
@@ -39,6 +39,8 @@ Shared hostings often disable `proc_open`. The launcher then uses the first of `
 ```
 * * * * * /usr/local/bin/php -q /home/account/public_html/index.php keep-alive > /dev/null 2>&1
 ```
+
+Other blocked functions are passed over when Pressa can do without them. When it cannot, for example without `curl_exec`, the page names the function to ask the hosting for. `open_basedir` may stay on; the data folder then lies inside `pressa-app/`, closed to visitors.
 
 The command line version of PHP rarely has these limits. The job starts the application when it is not running and does nothing otherwise. A hosting with a Node.js screen (cPanel "Setup Node.js App", Passenger) can run `pressa-app/server.mjs` directly instead.
 

@@ -9,7 +9,7 @@ function walk(nodes: Piece[], run: (text: Piece & { data: string }) => void): vo
     else if ('children' in node && !SILENT.has((node as { name?: string }).name ?? '')) walk(node.children as Piece[], run);
   }
 }
-export const wordsIn = (html: string): string[] => { const words: string[] = []; walk(parseDocument(html).children, ({ data }) => words.push(...(data.match(/\S+/g) ?? []))); return words; };
+export const wordsIn = (html: string): string[] => { const words: string[] = []; walk(parseDocument(html).children, ({ data }) => { for (const word of data.match(/\S+/g) ?? []) words.push(word); }); return words; };
 /** All letters of a text, without its tags. */
 export const textIn = (html: string): string => { let text = ''; walk(parseDocument(html).children, ({ data }) => { text += data; }); return text; };
 /** The source of a text with entities turned into letters, also in attributes. */

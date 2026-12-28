@@ -25,6 +25,12 @@ jobs:
       - run: npm run build
       - name: Nothing hidden leaks out of a built site
         run: node --no-warnings scripts/scenarios.ts
+      - name: Every role gets what it may have, and nothing more
+        if: matrix.node == 24
+        run: node --no-warnings scripts/roles.ts
+      - name: Random data does no harm to a built site
+        if: matrix.node == 24
+        run: node --no-warnings scripts/fuzz.ts
       - name: Kill, starve and damage a running site
         run: node --no-warnings scripts/breaking.ts --turns 60
       - name: Make, test and pack a plugin with the kit alone
@@ -37,6 +43,62 @@ jobs:
           npm test
           npm run check
           npm run pack
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      # A key that was removed later stays readable in the history.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: No key or password in any version of any file
+        run: node --no-warnings scripts/secrets.ts
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the package with a key made for this trial
+        run: node --no-warnings scripts/apache.ts --build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          # The archives are compressed already.
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            release/*.tar.gz
+            release/*.zip
+            release/*.sig
+            release/*.cdx.json
+            release/pressa-setup.php
+            release/trial/
+  apache:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.0', '8.1', '8.2', '8.3', '8.4', '8.5', '8.6']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: release
+      - name: Install, use, kill and update the site on Apache
+        run: node --no-warnings scripts/apache.ts --php ${{ matrix.php }} ${{ matrix.php == '8.6' && '--online' || '' }}
   postgres:
     runs-on: ubuntu-latest
     services:

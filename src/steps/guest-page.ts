@@ -42,7 +42,8 @@ export async function guestPage({ context, url, draw, plain, visitor }: GuestPag
   if (isWeighing(context.request, url.pathname)) return noting(async (added) => { const page = await plain(); const whole = new Response(await page.text(), page); whole.headers.set(WEIGH, encodeURIComponent(JSON.stringify(added()))); return secure(whole, true, true); });
   const make = async (): Promise<Response> => {
     const start = startPage();
-    const page = await notingReads(start.marks, async () => { const made = await draw(); return made.body && /^(text|application\/([\w.+-]*xml|json))/.test(made.headers.get('content-type') ?? '') ? new Response(await made.text(), made) : made; });
+    // A stream of events never ends, so it is passed on as it comes.
+    const page = await notingReads(start.marks, async () => { const made = await draw(); return made.body && /^(text(?!\/event-stream)|application\/([\w.+-]*xml|json))/.test(made.headers.get('content-type') ?? '') ? new Response(await made.text(), made) : made; });
     return keepPage(keep && !page.headers.has('X-Pressa-Plain') ? key : '', page, [...context.cookies.headers()].length > 0, start, url.pathname);
   };
   const kept = keptPage(key);

@@ -18,7 +18,9 @@ const user = Astro.locals.user!;
 const post = await findPost(Number(Astro.params.id));
 const type = post && contentType(post.type);
 if (!post || !type) return Astro.redirect('/admin');
-if (!(await levelOf(user, post))) return denied();
+const level = await levelOf(user, post);
+// Entries in the trash are seen only by those who may bring them back, as in the editor.
+if (!level || (level !== 'edit' && post.status === 'trash')) return denied();
 const edits = canEdit(user, post);
 const back = `/admin/content/${post.type}/${post.id}`;
 const here = `/admin/versions/${post.id}`;

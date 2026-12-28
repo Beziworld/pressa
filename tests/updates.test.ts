@@ -69,6 +69,10 @@ describe('the choice of the owner', () => {
     const answer = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json([item(`v${next}`), item(`v${fix}`), item(`v${later}`, { draft: true }), item('forms-v2.0.0'), item('v0.0.1')]));
     expect((await checkUpdates()).releases.map((entry) => entry.version)).toEqual([next, fix]);
     expect(updateState().releases[1]).toMatchObject({ archive: 'a', signature: 's' });
+    // The archive and its signature come from the same file, in whatever order the release lists them.
+    const assets = ['p-with-node-linux-x64.tar.gz', 'p-with-node-linux-x64.tar.gz.sig', 'p.cdx.json.sig', 'p.tar.gz.sig', 'p.tar.gz'].map((name) => ({ name, browser_download_url: name }));
+    answer.mockResolvedValue(Response.json([item(`v${next}`, { assets }), item(`v${fix}`, { assets: assets.slice(0, 2) })]));
+    expect((await checkUpdates()).releases).toMatchObject([{ archive: 'p.tar.gz', signature: 'p.tar.gz.sig' }, { archive: '', signature: '' }]);
     answer.mockResolvedValue(Response.json({ message: 'rate limit' }));
     expect((await checkUpdates()).error).not.toBe('');
     expect(updateState().releases).toHaveLength(2);

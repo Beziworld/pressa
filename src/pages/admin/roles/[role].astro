@@ -12,7 +12,7 @@ const me = Astro.locals.user!;
 if (!can(me, 'manage_roles')) return denied();
 const key = Astro.params.role === 'new' ? undefined : Astro.params.role!;
 const all = roles();
-if (key && !all[key]) return Astro.redirect('/admin/roles');
+if (key && !Object.hasOwn(all, key)) return Astro.redirect('/admin/roles');
 const role = key ? all[key] : undefined;
 const source = all[Astro.url.searchParams.get('from') ?? ''];
 const locked = key === 'administrator' ? t('Administrator ma zawsze wszystkie uprawnienia. Dzięki temu nikt nie odetnie sobie dostępu do panelu.') : key === me.role ? t('To Twoja rola. Zmienić ją może tylko ktoś z inną rolą.') : '';
