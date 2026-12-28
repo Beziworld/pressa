@@ -87,6 +87,13 @@ export async function clearCloudflare(marks: readonly string[]): Promise<number>
   return Math.ceil(tags.length / TAGS);
 }
 
+/** Tries the network on the living site. */
+export const tryCloudflare = (zone = zoneOf()): Promise<void> => tryCopies({
+  network: true,
+  clear: (tag) => clearTags(zone, [tag]),
+  check: (answer) => { if (!answer.headers.has('cf-ray')) throw new Error('Adres witryny nie prowadzi przez Cloudflare. Włącz pomarańczową chmurkę przy rekordzie DNS.'); },
+  idle: new Error('Cloudflare nie trzyma kopii mimo dodanych reguł. Sprawdź, czy na liście Cache Rules nie ma reguły, która to wyłącza.'),
+});
 /** Adds the rules, tries them on the living site, and takes them back when anything is wrong. */
 export async function startCloudflare(): Promise<void> {
   if (option('edge') !== 'cloudflare' || !decrypt(option('edge_token'))) throw new Error('Najpierw wybierz Cloudflare i zapisz klucz w ustawieniach.');
@@ -94,12 +101,7 @@ export async function startCloudflare(): Promise<void> {
   try {
     zone = await findZone();
     await writeRules(zone);
-    await tryCopies({
-      network: true,
-      clear: (tag) => clearTags(zone, [tag]),
-      check: (answer) => { if (!answer.headers.has('cf-ray')) throw new Error('Adres witryny nie prowadzi przez Cloudflare. Włącz pomarańczową chmurkę przy rekordzie DNS.'); },
-      idle: new Error('Cloudflare nie trzyma kopii mimo dodanych reguł. Sprawdź, czy na liście Cache Rules nie ma reguły, która to wyłącza.'),
-    });
+    await tryCloudflare(zone);
     await setOption('edge_zone', zone);
     await setOption('cloudflare', written());
   } catch (error) {
