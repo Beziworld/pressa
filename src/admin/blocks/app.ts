@@ -573,6 +573,12 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     bar.style.left = `${Math.max(8, Math.min(box.left - base.left, base.width - bar.offsetWidth - 8))}px`;
   }
 
+  /** Opens the list of blocks at the first or the last line around the block. The lines are drawn a frame after the cursor moves, so they are put in place first. */
+  function addBeside(end: 0 | -1): void {
+    place();
+    [...document.querySelectorAll<HTMLElement>('.ed-gap:not([hidden], [aria-hidden]) .ed-add')].at(end)?.click();
+  }
+
   /* Formatting of a selected text, right under it */
   const INKS = { '': t('Domyślny'), muted: t('Stonowany'), accent: t('Główny'), light: t('Biały'), dark: t('Ciemny') };
   const bubble = h('div', { className: 'ed-bar ed-bubble', role: 'toolbar', 'aria-label': t('Formatowanie zaznaczenia'), hidden: true });
@@ -1014,8 +1020,8 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     { id: 'up', label: t('blok w górę'), keys: 'Alt+Shift+ArrowUp', run: () => move(-1) },
     { id: 'down', label: t('blok w dół'), keys: 'Alt+Shift+ArrowDown', run: () => move(1) },
     { id: 'block', label: t('zaznaczenie całego bloku, potem tego, w którym stoi'), keys: 'Ctrl+Alt+KeyB', run: whole },
-    { id: 'before', label: t('nowy blok przed'), keys: 'Ctrl+Alt+Shift+Enter', run: () => document.querySelectorAll<HTMLElement>('.ed-gap:not([hidden], [aria-hidden]) .ed-add')[0]?.click() },
-    { id: 'after', label: t('nowy blok po'), keys: 'Ctrl+Alt+Enter', run: () => [...document.querySelectorAll<HTMLElement>('.ed-gap:not([hidden], [aria-hidden]) .ed-add')].at(-1)?.click() },
+    { id: 'before', label: t('nowy blok przed'), keys: 'Ctrl+Alt+Shift+Enter', run: () => addBeside(0) },
+    { id: 'after', label: t('nowy blok po'), keys: 'Ctrl+Alt+Enter', run: () => addBeside(-1) },
     ...(remarks ? [{ id: 'remark', label: t('uwaga do zaznaczonego fragmentu'), keys: 'Ctrl+Alt+KeyM', run: () => remarks.ask() }] : []),
     { id: 'note', label: t('przypis'), keys: 'Ctrl+Alt+KeyF', run: () => editNote(bar) },
     { id: 'find', label: t('znajdź i zamień'), keys: 'Ctrl+KeyF', run: () => finding.open() },

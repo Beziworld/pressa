@@ -120,8 +120,11 @@ check('a block goes right after the current one', (await rows()).startsWith('Raz
   await page.keyboard.type('Między');
   check('and into any gap the pointer comes near', /Trzy\|Między\|Cztery/.test(await rows()), await rows());
 }
+// A busy computer draws late, and the shortcut must still work where the cursor is.
+await page.evaluate(() => { const own = window.requestAnimationFrame; window.requestAnimationFrame = (run) => window.setTimeout(() => run(performance.now()), 2000); Object.assign(window, { drawAgain: () => { window.requestAnimationFrame = own; } }); });
 await text.locator('p', { hasText: 'Drugi w grupie' }).click({ position: { x: 600, y: 10 } });
 await page.keyboard.press('Control+Alt+Enter');
+await page.evaluate(() => (window as unknown as { drawAgain(): void }).drawAgain());
 await page.keyboard.type('akapit');
 await page.keyboard.press('Enter');
 await page.keyboard.type('Trzeci');
