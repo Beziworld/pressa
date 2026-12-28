@@ -17,12 +17,30 @@ beforeEach(async () => {
   await freshSite();
   [boss, ola] = [await account('boss', 'administrator'), await account('ola', 'editor')];
   await setOption('active_plugins', ['bip']);
-  await setOption('plugin_bip', { unit: 'Gmina <Próbna>', address: 'Rynek 1\n00-001 Próbna', people: [{ name: 'Ola Nowak', phone: '123', email: 'ola@example.com' }] });
+  await setOption('plugin_bip', {
+    unit: 'Gmina <Próbna>',
+    address: 'Rynek 1\n00-001 Próbna',
+    people: [{ name: 'Ola Nowak', phone: '123', email: 'ola@example.com' }],
+  });
   stopPlugin('bip');
   bip.register(api());
 });
-const entry = (more: Record<string, unknown> = {}): Promise<Post> => savePost({ type: 'bip', title: 'Majątek', content: '<p>Treść</p>', status: 'publish', author_id: ola.id, meta: { bip_maker: 'Skarbnik', bip_made: '2026-03-01' }, ...more }, undefined, ola.id);
-const log = async (post: Post): Promise<Change[]> => (await api().records.list<Change>('change', { ref: String(post.id) })).map((row) => row.data);
+const entry = (more: Record<string, unknown> = {}): Promise<Post> =>
+  savePost(
+    {
+      type: 'bip',
+      title: 'Majątek',
+      content: '<p>Treść</p>',
+      status: 'publish',
+      author_id: ola.id,
+      meta: { bip_maker: 'Skarbnik', bip_made: '2026-03-01' },
+      ...more,
+    },
+    undefined,
+    ola.id,
+  );
+const log = async (post: Post): Promise<Change[]> =>
+  (await api().records.list<Change>('change', { ref: String(post.id) })).map((row) => row.data);
 
 it('writes down by itself who published what, and every later change', async () => {
   const post = await entry();
@@ -36,14 +54,40 @@ it('writes down by itself who published what, and every later change', async () 
   await savePost({ status: 'publish' }, post.id, ola.id);
   await trashPost(post.id);
   expect((await log(post)).reverse().map(({ what, parts, by, why }) => [what, parts, by, why])).toEqual([
-    ['made', [], ola.name, ''], ['changed', ['tytuł', 'treść'], boss.name, 'Uchwała 12'], ['changed', ['archiwum'], boss.name, ''], ['gone', [], boss.name, ''], ['back', [], ola.name, ''], ['gone', [], ola.name, ''],
+    ['made', [], ola.name, ''],
+    ['changed', ['tytuł', 'treść'], boss.name, 'Uchwała 12'],
+    ['changed', ['archiwum'], boss.name, ''],
+    ['gone', [], boss.name, ''],
+    ['back', [], ola.name, ''],
+    ['gone', [], ola.name, ''],
   ]);
   expect((await meta(post.id))._bip_first).toEqual(first);
 });
 it('shows the card, the bar, the limits and the archive to visitors', async () => {
-  const post = await entry({ meta: { bip_maker: 'Skarbnik & spółka', bip_made: '2026-03-01', bip_archive: true, bip_limited: true, bip_limit_scope: 'Dane osób', bip_limit_law: 'art. 5 ust. 2', bip_limit_who: 'Wójt' } });
+  const post = await entry({
+    meta: {
+      bip_maker: 'Skarbnik & spółka',
+      bip_made: '2026-03-01',
+      bip_archive: true,
+      bip_limited: true,
+      bip_limit_scope: 'Dane osób',
+      bip_limit_law: 'art. 5 ust. 2',
+      bip_limit_who: 'Wójt',
+    },
+  });
   const html = await contentHtml((await findPost(post.id))!);
-  for (const part of ['https://www.gov.pl/web/bip', 'Gmina &lt;Próbna&gt;', 'Skarbnik &amp; spółka', '1 marca 2026', ola.name, 'Informacja archiwalna', 'art. 5 ust. 2', 'name="type" value="bip"', 'Rejestr zmian (1)']) expect(html).toContain(part);
+  for (const part of [
+    'https://www.gov.pl/web/bip',
+    'Gmina &lt;Próbna&gt;',
+    'Skarbnik &amp; spółka',
+    '1 marca 2026',
+    ola.name,
+    'Informacja archiwalna',
+    'art. 5 ust. 2',
+    'name="type" value="bip"',
+    'Rejestr zmian (1)',
+  ])
+    expect(html).toContain(part);
   const plain = await savePost({ type: 'post', title: 'Wpis', content: '<p>x</p>', status: 'publish' }, undefined, boss.id);
   expect(await contentHtml(plain)).not.toContain('bip-');
 });

@@ -14,7 +14,10 @@ const FOLDER = /^(\/[\w.~-]+)+$/;
 const fixedBase = (process.env.BASE_PATH ?? '').replace(/\/+$/, '');
 const { handler } = await import('./app/dist/server/entry.mjs');
 
-const digest = (value) => createHash('sha256').update(String(value ?? '')).digest();
+const digest = (value) =>
+  createHash('sha256')
+    .update(String(value ?? ''))
+    .digest();
 const server = createServer((request, response) => {
   if (secret) {
     if (!timingSafeEqual(digest(request.headers['x-pressa-secret']), digest(secret))) return response.writeHead(403).end();
@@ -30,9 +33,13 @@ const server = createServer((request, response) => {
 /** Takes the folder off the address of the request and puts it back on redirects and cookies. */
 function inFolder(base, request, response) {
   const url = request.url ?? '/';
-  if (url === base || url.startsWith(`${base}/`) || url.startsWith(`${base}?`)) request.url = url.slice(base.length).replace(/^(?!\/)/, '/');
+  if (url === base || url.startsWith(`${base}/`) || url.startsWith(`${base}?`))
+    request.url = url.slice(base.length).replace(/^(?!\/)/, '/');
   request.headers['x-pressa-base'] = base;
-  const move = (address) => (/^\/(?!\/)/.test(address) && address !== base && !address.startsWith(`${base}/`) && !address.startsWith(`${base}?`) ? base + address : address);
+  const move = (address) =>
+    /^\/(?!\/)/.test(address) && address !== base && !address.startsWith(`${base}/`) && !address.startsWith(`${base}?`)
+      ? base + address
+      : address;
   const cookie = (line) => String(line).replace(/;\s*path=(\/[^;]*)/i, (_, path) => `; Path=${path === '/' ? base : move(path)}`);
   const fix = (name, value) => {
     const key = name.toLowerCase();
@@ -61,12 +68,21 @@ const socket = listen && !/^\d+$/.test(listen);
 if (socket) rmSync(listen, { force: true });
 if (socket) process.umask(0o077);
 server.listen(...(socket ? [listen] : [Number(listen || process.env.PORT || 4321), listen ? '127.0.0.1' : process.env.HOST]), () => {
-  if (socket) { chmodSync(listen, 0o600); process.umask(0o022); }
+  if (socket) {
+    chmodSync(listen, 0o600);
+    process.umask(0o022);
+  }
   // The new version works, so the launcher does not have to bring back the previous one.
   rmSync(`${import.meta.dirname}/updated`, { force: true });
 });
-server.on('error', (error) => { console.error(error); process.exit(1); });
-process.on('uncaughtException', (error) => { console.error(error); process.exit(1); });
+server.on('error', (error) => {
+  console.error(error);
+  process.exit(1);
+});
+process.on('uncaughtException', (error) => {
+  console.error(error);
+  process.exit(1);
+});
 
 let closing = false;
 function stop() {

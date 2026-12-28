@@ -20,13 +20,22 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm audit --audit-level=high
+      - run: npx prettier --check --log-level warn "**/*.{ts,js,mjs,css}"
       - run: npm run check
       - run: npm test
       - run: npm run build
       - name: Nothing hidden leaks out of a built site
         run: node --no-warnings scripts/scenarios.ts
+      - name: Every role gets what it may have, and nothing more
+        if: matrix.node == 24
+        run: node --no-warnings scripts/roles.ts
+      - name: Random data does no harm to a built site
+        if: matrix.node == 24
+        run: node --no-warnings scripts/fuzz.ts
       - name: Kill, starve and damage a running site
         run: node --no-warnings scripts/breaking.ts --turns 60
+      - name: Hold the database of a running site and silence the servers it writes to
+        run: node --no-warnings scripts/hard-times.ts
       - name: Make, test and pack a plugin with the kit alone
         run: |
           npm run kit
@@ -37,6 +46,62 @@ jobs:
           npm test
           npm run check
           npm run pack
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      # A key that was removed later stays readable in the history.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: No key or password in any version of any file
+        run: node --no-warnings scripts/secrets.ts
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the package with a key made for this trial
+        run: node --no-warnings scripts/apache.ts --build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          # The archives are compressed already.
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            release/*.tar.gz
+            release/*.zip
+            release/*.sig
+            release/*.cdx.json
+            release/pressa-setup.php
+            release/trial/
+  apache:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.0', '8.1', '8.2', '8.3', '8.4', '8.5', '8.6']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: release
+      - name: Install, use, kill and update the site on Apache
+        run: node --no-warnings scripts/apache.ts --php ${{ matrix.php }} ${{ matrix.php == '8.6' && '--online' || '' }}
   postgres:
     runs-on: ubuntu-latest
     services:
@@ -60,6 +125,10 @@ jobs:
         run: npm run build && node --no-warnings scripts/servers.ts
         env:
           TEST_POSTGRES: postgres://postgres:ci-only@127.0.0.1:5432
+      - name: Take the database away from a running site
+        run: node --no-warnings scripts/hard-times.ts
+        env:
+          TEST_POSTGRES: postgres://postgres:ci-only@127.0.0.1:5432
   mariadb:
     runs-on: ubuntu-latest
     services:
@@ -77,6 +146,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+        env:
+          TEST_MYSQL: mysql://root:ci-only@127.0.0.1:3306
+      - name: Take the database away from a running site
+        run: npm run build && node --no-warnings scripts/hard-times.ts
         env:
           TEST_MYSQL: mysql://root:ci-only@127.0.0.1:3306
   speed:
@@ -115,6 +188,8 @@ jobs:
       - run: npm run build
       - name: The editor in Chrome
         run: node --no-warnings scripts/browser.ts
+      - name: Every screen of the panel
+        run: node --no-warnings scripts/panel-tour.ts
   platforms:
     # The package promises to run on servers with ARM processors and on Windows Server as well.
     strategy:

@@ -16,7 +16,8 @@ import { cleanHtml } from '../src/core/util.ts';
 import { freshSite } from './setup.ts';
 
 const sent: Message[] = [];
-const person = async (login: string, role: string): Promise<User> => (await findUser(await saveUser({ login, email: `${login}@example.com`, name: login, role, password: 'something-long-55' })))!;
+const person = async (login: string, role: string): Promise<User> =>
+  (await findUser(await saveUser({ login, email: `${login}@example.com`, name: login, role, password: 'something-long-55' })))!;
 beforeEach(async () => {
   await freshSite();
   watchApprovals();
@@ -25,16 +26,44 @@ beforeEach(async () => {
   await setOption('scripts_guard', false);
   await setOption('roles', {});
   await setOption('report_to', '');
-  addFilter('mail.transport', () => ({ name: 'test', send: async (message) => { sent.push(message); } }), 10, 'test');
+  addFilter(
+    'mail.transport',
+    () => ({
+      name: 'test',
+      send: async (message) => {
+        sent.push(message);
+      },
+    }),
+    10,
+    'test',
+  );
 });
 afterEach(() => removeOwner('test'));
-const PAGE = '<h2>Oferta</h2><p>Tekst</p><div class="block-columns is-wide"><div class="block-column"><h3>A</h3><p class="ink-muted">a</p></div><div class="block-column"><h3>B</h3><p class="ink-muted">b</p></div></div><ul><li><p>raz</p></li></ul>';
+const PAGE =
+  '<h2>Oferta</h2><p>Tekst</p><div class="block-columns is-wide"><div class="block-column"><h3>A</h3><p class="ink-muted">a</p></div><div class="block-column"><h3>B</h3><p class="ink-muted">b</p></div></div><ul><li><p>raz</p></li></ul>';
 
 it('tells a change of words from a change of the build', () => {
-  const same = PAGE.replace('Oferta', 'Nasza <strong>oferta</strong>').replace('<p>Tekst</p>', '<p>Jeden</p><p>Dwa <a href="/x/">trzy</a></p>').replace('<li><p>raz</p></li>', '<li><p>raz</p></li><li><p>dwa</p></li>').replace('<h3>A</h3>', '<h3>A<br>b</h3>');
+  const same = PAGE.replace('Oferta', 'Nasza <strong>oferta</strong>')
+    .replace('<p>Tekst</p>', '<p>Jeden</p><p>Dwa <a href="/x/">trzy</a></p>')
+    .replace('<li><p>raz</p></li>', '<li><p>raz</p></li><li><p>dwa</p></li>')
+    .replace('<h3>A</h3>', '<h3>A<br>b</h3>');
   expect(sameLayout(PAGE, same)).toBe(true);
-  for (const broken of [PAGE.replace('<h2>Oferta</h2>', ''), PAGE.replace('is-wide', 'is-full'), PAGE.replace('<h3>B</h3>', '<h4>B</h4>'), `${PAGE}<hr>`, PAGE.replace('<p>Tekst</p>', '<p class="align-center">Tekst</p>'), PAGE.replace('<h2>Oferta</h2><p>Tekst</p>', '<p>Tekst</p><h2>Oferta</h2>'), `${PAGE}<div class="block-dynamic" data-block="posts" data-attrs="{}"></div>`]) expect(sameLayout(PAGE, broken)).toBe(false);
-  expect(sameLayout('<figure class="block-image"><img src="/a.jpg" alt="a"><figcaption>x</figcaption></figure>', '<figure class="block-image"><img src="/b.jpg" alt=""><figcaption></figcaption></figure>')).toBe(true);
+  for (const broken of [
+    PAGE.replace('<h2>Oferta</h2>', ''),
+    PAGE.replace('is-wide', 'is-full'),
+    PAGE.replace('<h3>B</h3>', '<h4>B</h4>'),
+    `${PAGE}<hr>`,
+    PAGE.replace('<p>Tekst</p>', '<p class="align-center">Tekst</p>'),
+    PAGE.replace('<h2>Oferta</h2><p>Tekst</p>', '<p>Tekst</p><h2>Oferta</h2>'),
+    `${PAGE}<div class="block-dynamic" data-block="posts" data-attrs="{}"></div>`,
+  ])
+    expect(sameLayout(PAGE, broken)).toBe(false);
+  expect(
+    sameLayout(
+      '<figure class="block-image"><img src="/a.jpg" alt="a"><figcaption>x</figcaption></figure>',
+      '<figure class="block-image"><img src="/b.jpg" alt=""><figcaption></figcaption></figure>',
+    ),
+  ).toBe(true);
   for (const { id, html } of library()) expect([id, layoutOf(cleanHtml(html)) === layoutOf(html)]).toEqual([id, true]);
 });
 it('lets a client change words of a locked page and nothing else, whichever way the save comes', async () => {
@@ -53,13 +82,27 @@ it('lets a client change words of a locked page and nothing else, whichever way 
 });
 it('keeps a field for chosen roles', async () => {
   const [boss, client] = [await person('boss', 'administrator'), await person('client', 'editor')];
-  await insert('field_groups', { name: 'g', title: 'G', active: 1, position: 0, location: JSON.stringify([[{ param: 'type', operator: '==', value: 'page' }]]), fields: JSON.stringify([{ name: 'cena', label: 'Cena', type: 'text', roles: ['author'] }, { name: 'opis', label: 'Opis', type: 'text' }]) });
+  await insert('field_groups', {
+    name: 'g',
+    title: 'G',
+    active: 1,
+    position: 0,
+    location: JSON.stringify([[{ param: 'type', operator: '==', value: 'page' }]]),
+    fields: JSON.stringify([
+      { name: 'cena', label: 'Cena', type: 'text', roles: ['author'] },
+      { name: 'opis', label: 'Opis', type: 'text' },
+    ]),
+  });
   const post = await savePost({ type: 'page', title: 'P', meta: { cena: '10', opis: 'a' } }, undefined, boss.id);
   await savePost({ meta: { cena: '1', opis: 'b' } }, post.id, client.id);
   expect(await meta(post.id)).toMatchObject({ cena: '10', opis: 'b' });
 });
 it('takes a new entry through every step and puts it on the site after the last one', async () => {
-  const [writer, editor, chief] = [await person('writer', 'author'), await person('editor', 'editor'), await person('chief', 'administrator')];
+  const [writer, editor, chief] = [
+    await person('writer', 'author'),
+    await person('editor', 'editor'),
+    await person('chief', 'administrator'),
+  ];
   await setOption('approvals', [{ type: 'post', steps: [{ role: 'editor' }, { role: 'administrator' }] }]);
   expect(stepsFor('post')).toEqual(['editor', 'administrator']);
   let post = await savePost({ type: 'post', status: 'publish', title: 'Nowy', content: '<p>a</p>' }, undefined, writer.id);
@@ -98,11 +141,22 @@ it('keeps the public version until changes are agreed to', async () => {
   expect([(await findPost(post.id))!.content, await findPlan(post.id)]).toEqual(['<p>nowy</p>', null]);
 });
 it('stops scripts nobody has agreed to and remembers what was stopped', async () => {
-  const report = (address: string, directive = 'script-src-elem'): object => ({ 'csp-report': { 'blocked-uri': address, 'effective-directive': directive, 'document-uri': 'https://x.pl/a/?b=1' } });
+  const report = (address: string, directive = 'script-src-elem'): object => ({
+    'csp-report': { 'blocked-uri': address, 'effective-directive': directive, 'document-uri': 'https://x.pl/a/?b=1' },
+  });
   await noteBlocked(report('https://cdn.example.com/a.js'));
   expect([scriptPolicy(), wantedScripts(), await mayPrint('<script>x</script>', 'A')]).toEqual(['', [], true]);
   await setOption('scripts_guard', true);
-  for (const item of [report('https://cdn.example.com/a.js'), report('https://cdn.example.com/b.js'), report('inline'), report('javascript:x'), report('https://img.example.com/a.png', 'img-src'), 'x', null]) await noteBlocked(item);
+  for (const item of [
+    report('https://cdn.example.com/a.js'),
+    report('https://cdn.example.com/b.js'),
+    report('inline'),
+    report('javascript:x'),
+    report('https://img.example.com/a.png', 'img-src'),
+    'x',
+    null,
+  ])
+    await noteBlocked(item);
   expect(wantedScripts()).toMatchObject([{ key: 'https://cdn.example.com', page: '/a/' }]);
   await allowScript('https://cdn.example.com', 'boss');
   expect(scriptPolicy()).toContain("script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.example.com;");
@@ -118,7 +172,11 @@ it('writes to the owner of the site once a month and lets a role have a simpler 
   expect((await clientReport(periodOf())).at(-1)!.value).toBe('<5>');
   expect(await sendClientReport()).toBe(0);
   await setOption('report_to', 'a@example.com; zly, b@example.com');
-  expect([await sendClientReport(), sent.map((message) => message.to), sent[0].html.includes('&lt;5&gt;')]).toEqual([2, ['a@example.com', 'b@example.com'], true]);
+  expect([await sendClientReport(), sent.map((message) => message.to), sent[0].html.includes('&lt;5&gt;')]).toEqual([
+    2,
+    ['a@example.com', 'b@example.com'],
+    true,
+  ]);
   await saveRole('administrator', 'Redaktor', roles().editor.caps, 'editor', ['/admin/media', 'https://evil.example', '/admin/menus']);
   await saveRole('administrator', 'Redaktor', roles().editor.caps, 'editor');
   expect(roles().editor.hidden).toEqual(['/admin/media', '/admin/menus']);
@@ -138,8 +196,15 @@ it('takes every new setting to another site and back', async () => {
   await saveMenu('M', [{ kind: 'url', label: 'A', url: '/', depth: 0, wide: true, text: 'opis' }]);
   const files = JSON.parse(JSON.stringify(await exportConfig()));
   expect([Object.keys(files.theme.options), files.settings.report_to, lookVersions('one').length]).toEqual([['one'], undefined, 2]);
-  await setOption('approvals', []); await setOption('guides', []); await setOption('panel_name', ''); await setOption('roles', {});
+  await setOption('approvals', []);
+  await setOption('guides', []);
+  await setOption('panel_name', '');
+  await setOption('roles', {});
   await importConfig(files);
   expect(await compareConfig(files)).toEqual([]);
-  expect([stepsFor('post'), roles().editor.hidden, (await menus())[0].items[0]]).toMatchObject([['editor'], ['/admin/media'], { wide: true, text: 'opis' }]);
+  expect([stepsFor('post'), roles().editor.hidden, (await menus())[0].items[0]]).toMatchObject([
+    ['editor'],
+    ['/admin/media'],
+    { wide: true, text: 'opis' },
+  ]);
 });

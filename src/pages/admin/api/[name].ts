@@ -33,7 +33,12 @@ import { checkTexts } from '@/core/spelling';
 import { can } from '@/core/users';
 import { forVisitors, parseForm } from '@/core/util';
 
-const mediaItem = (media: Media) => ({ id: media.id, label: media.alt || media.title || media.name, url: mediaUrl(media, 'large'), image: media.mime.startsWith('image/') ? mediaUrl(media, 'thumbnail') : '' });
+const mediaItem = (media: Media) => ({
+  id: media.id,
+  label: media.alt || media.title || media.name,
+  url: mediaUrl(media, 'large'),
+  image: media.mime.startsWith('image/') ? mediaUrl(media, 'thumbnail') : '',
+});
 const refuse = (error: string, status = 403): Response => Response.json({ error: t(error) }, { status });
 
 /** Lists for the picker dialog. */
@@ -41,8 +46,20 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
   if (params.name === 'activity') {
     if (!can(locals.user, 'view_activity')) return refuse('Brak uprawnień.');
     const lines = exportActivity();
-    const body = new ReadableStream<Uint8Array>({ pull: async (out) => { const { value, done } = await lines.next(); if (done) out.close(); else out.enqueue(new TextEncoder().encode(value)); } });
-    return new Response(body, { headers: { 'Content-Type': 'application/jsonl; charset=utf-8', 'Content-Disposition': `attachment; filename="activity-${new Date().toISOString().slice(0, 10)}.jsonl"`, 'Cache-Control': 'private, no-store' } });
+    const body = new ReadableStream<Uint8Array>({
+      pull: async (out) => {
+        const { value, done } = await lines.next();
+        if (done) out.close();
+        else out.enqueue(new TextEncoder().encode(value));
+      },
+    });
+    return new Response(body, {
+      headers: {
+        'Content-Type': 'application/jsonl; charset=utf-8',
+        'Content-Disposition': `attachment; filename="activity-${new Date().toISOString().slice(0, 10)}.jsonl"`,
+        'Cache-Control': 'private, no-store',
+      },
+    });
   }
   // People who only look after settings search as well, each within what they may open.
   if (!isWriter(locals.user) && params.name !== 'find') return refuse('Brak uprawnień.');
@@ -51,13 +68,23 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
   const folder = url.searchParams.get('folder') ?? '';
   const page = Math.max(1, Number(url.searchParams.get('page')) || 1);
   if (params.name === 'locate') {
-    try { const spot = await locate(search); return spot ? Response.json(spot) : refuse('Nie znaleźliśmy tego miejsca.', 404); } catch (error) { return refuse((error as Error).message, 502); }
+    try {
+      const spot = await locate(search);
+      return spot ? Response.json(spot) : refuse('Nie znaleźliśmy tego miejsca.', 404);
+    } catch (error) {
+      return refuse((error as Error).message, 502);
+    }
   }
   if (params.name === 'media') {
     const result = await listMedia({ search, kind, page, ...(folder ? { folder: Number(folder) || null } : {}) });
     return Response.json({ items: result.items.map(mediaItem), pages: result.pages });
   }
-  if (params.name === 'part' && (can(locals.user, 'upload') || can(locals.user, 'manage_options'))) try { return Response.json({ size: received(locals.user!.id, url.searchParams.get('id') ?? '') }); } catch (error) { return refuse((error as Error).message, 422); }
+  if (params.name === 'part' && (can(locals.user, 'upload') || can(locals.user, 'manage_options')))
+    try {
+      return Response.json({ size: received(locals.user!.id, url.searchParams.get('id') ?? '') });
+    } catch (error) {
+      return refuse((error as Error).message, 422);
+    }
   if (params.name === 'find') return Response.json({ items: await findAnything(search, locals.user!, locals.address) });
   if (params.name === 'library') {
     // A section made of a block that is not on this site would be empty.
@@ -67,17 +94,52 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
   }
   if (params.name === 'posts') {
     // Patterns are offered to everybody who writes, but only finished ones.
-    if (kind === PATTERN) { const found = await queryPosts({ type: PATTERN, language: null, open: true, search, page, perPage: 20, order: 'title' }); return Response.json({ items: found.posts.map((post) => ({ id: post.id, type: post.type, link: '', label: post.title || t('(bez tytułu)'), detail: t('Wzór') })), pages: found.pages }); }
-    const result = await queryPosts({ type: contentType(kind) ? kind : contentTypes().map((type) => type.name), status: contentTypes().every((type) => allows(locals.user, 'others', type.name)) ? ['publish', 'draft', 'future', 'private'] : 'publish', search, page, perPage: 30, order: 'updated' });
+    if (kind === PATTERN) {
+      const found = await queryPosts({ type: PATTERN, language: null, open: true, search, page, perPage: 20, order: 'title' });
+      return Response.json({
+        items: found.posts.map((post) => ({
+          id: post.id,
+          type: post.type,
+          link: '',
+          label: post.title || t('(bez tytułu)'),
+          detail: t('Wzór'),
+        })),
+        pages: found.pages,
+      });
+    }
+    const result = await queryPosts({
+      type: contentType(kind) ? kind : contentTypes().map((type) => type.name),
+      status: contentTypes().every((type) => allows(locals.user, 'others', type.name))
+        ? ['publish', 'draft', 'future', 'private']
+        : 'publish',
+      search,
+      page,
+      perPage: 30,
+      order: 'updated',
+    });
     const titled = (post: { title: string }): number => Number(!post.title.toLowerCase().includes(search.toLowerCase()));
     result.posts.sort((a, b) => titled(a) - titled(b));
-    return Response.json({ items: await Promise.all(result.posts.map(async (post) => ({ id: post.id, type: post.type, link: await permalink(post), label: post.title || t('(bez tytułu)'), detail: `${contentType(post.type)?.singular}, ${formatDate(post.published_at ?? post.updated_at, { dateStyle: 'short' })}` }))), pages: result.pages });
+    return Response.json({
+      items: await Promise.all(
+        result.posts.map(async (post) => ({
+          id: post.id,
+          type: post.type,
+          link: await permalink(post),
+          label: post.title || t('(bez tytułu)'),
+          detail: `${contentType(post.type)?.singular}, ${formatDate(post.published_at ?? post.updated_at, { dateStyle: 'short' })}`,
+        })),
+      ),
+      pages: result.pages,
+    });
   }
   if (params.name === 'patterns') {
     const code = url.searchParams.get('language') || undefined;
     const id = Number(url.searchParams.get('id'));
     const item = async (post: Post) => ({ id: post.id, label: post.title || t('(bez tytułu)'), html: await plainPattern(post, code) });
-    if (id) { const post = await visiblePattern(id, code); return Response.json({ items: post ? [await item(post)] : [], pages: 1 }); }
+    if (id) {
+      const post = await visiblePattern(id, code);
+      return Response.json({ items: post ? [await item(post)] : [], pages: 1 });
+    }
     const result = await queryPosts({ type: PATTERN, language: null, open: true, perPage: 20, page, order: 'title', search });
     return Response.json({ items: await Promise.all(result.posts.map(item)), pages: result.pages });
   }
@@ -94,7 +156,12 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     try {
       const content = Buffer.from(await file.arrayBuffer());
       // The same picture added again is the one that is already here.
-      return Response.json(mediaItem((await findTwin(file.name, content)) ?? await storeFile(file.name, content, locals.user!.id, { folder_id: (await folderExists(folder)) ? folder : null })));
+      return Response.json(
+        mediaItem(
+          (await findTwin(file.name, content)) ??
+            (await storeFile(file.name, content, locals.user!.id, { folder_id: (await folderExists(folder)) ? folder : null })),
+        ),
+      );
     } catch (error) {
       return refuse(t((error as Error).message), 422);
     }
@@ -107,10 +174,22 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     const folder = Number(form.get('folder')) || null;
     if (!(part instanceof File)) return refuse('Nie wybrano pliku.', 422);
     try {
-      const size = addPart(locals.user!.id, id, Number(form.get('start')), Buffer.from(await part.arrayBuffer()), total, handed ? 100 * 1024 : undefined);
+      const size = addPart(
+        locals.user!.id,
+        id,
+        Number(form.get('start')),
+        Buffer.from(await part.arrayBuffer()),
+        total,
+        handed ? 100 * 1024 : undefined,
+      );
       if (size < total || handed) return Response.json(size < total ? { size } : { handed: id });
       const [name, content] = [String(form.get('name') ?? ''), await takeWhole(locals.user!.id, id)];
-      return Response.json(mediaItem((await findTwin(name, content)) ?? await storeFile(name, content, locals.user!.id, { folder_id: (await folderExists(folder)) ? folder : null })));
+      return Response.json(
+        mediaItem(
+          (await findTwin(name, content)) ??
+            (await storeFile(name, content, locals.user!.id, { folder_id: (await folderExists(folder)) ? folder : null })),
+        ),
+      );
     } catch (error) {
       return refuse(t((error as Error).message), 422);
     }
@@ -121,7 +200,13 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     if (!media?.mime.startsWith('image/') || media.mime === 'image/svg+xml') return refuse('Tego pliku nie da się opisać.', 422);
     try {
       const small = await rendition(media, 'large');
-      return Response.json({ alt: await describeImage({ type: 'image/webp', data: (await readFile(small!)).toString('base64') }, { name: media.title || media.name, language: mainLanguage() }, locals.user!) });
+      return Response.json({
+        alt: await describeImage(
+          { type: 'image/webp', data: (await readFile(small!)).toString('base64') },
+          { name: media.title || media.name, language: mainLanguage() },
+          locals.user!,
+        ),
+      });
     } catch (error) {
       return refuse(t((error as Error).message), 422);
     }
@@ -136,7 +221,8 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     try {
       if (what === 'summary') return Response.json({ text: await summarise({ ...entry, html: html.slice(0, 500_000) }, user) });
       if (what === 'outline') return Response.json({ parts: await outline({ ...entry, about: String(form.get('about') ?? '') }, user) });
-      if (Object.hasOwn(REWRITES, what)) return Response.json({ html: await rewrite(html.slice(0, 100_000), what as Rewrite, entry, user) });
+      if (Object.hasOwn(REWRITES, what))
+        return Response.json({ html: await rewrite(html.slice(0, 100_000), what as Rewrite, entry, user) });
     } catch (error) {
       return refuse((error as Error).message, 422);
     }
@@ -154,7 +240,10 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     try {
       if (form.get('action') === 'used') return Response.json({ items: await phraseUsers(phrase, id, user) });
       if (form.get('action') === 'links') return Response.json({ items: await suggestLinks({ id, language }, html) });
-      if (form.get('action') === 'suggest' && can(user, 'use_ai')) return Response.json({ ideas: await suggestMeta({ title: String(form.get('title') ?? '').slice(0, 300), html, phrase, language }, user) });
+      if (form.get('action') === 'suggest' && can(user, 'use_ai'))
+        return Response.json({
+          ideas: await suggestMeta({ title: String(form.get('title') ?? '').slice(0, 300), html, phrase, language }, user),
+        });
     } catch (error) {
       return refuse((error as Error).message, 422);
     }
@@ -168,17 +257,34 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     if (!post || !level || !(reaches(level, 'comment') || action === 'list')) return refuse('Nie masz uprawnień do tej operacji.');
     const id = Number(form.get('id'));
     const text = String(form.get('text') ?? '');
-    const answer = async (notes: Note[], more: object = {}): Promise<Response> => Response.json({ notes: noteItems(notes, user, await marksOf(post.id)), ...more });
+    const answer = async (notes: Note[], more: object = {}): Promise<Response> =>
+      Response.json({ notes: noteItems(notes, user, await marksOf(post.id)), ...more });
     try {
       switch (action) {
-        case 'add': { const list = await addNote(post, user, text, Number(form.get('parent')) || null, { quote: String(form.get('quote') ?? ''), assign: Number(form.get('assign')) || null, suggestion: String(form.get('suggestion') ?? '') }); return answer(list, { added: list.added }); }
-        case 'list': return answer(await listNotes(post.id));
-        case 'return': await returnPost(post, user, text); return Response.json({ ok: true });
-        case 'resolve': case 'reopen': return answer(await resolveNote(post, id, action === 'resolve'));
-        case 'mark': return answer(await markNote(post, id, user, text));
-        case 'assign': return answer(await assignNote(post, id, user, Number(form.get('person')) || null));
-        case 'delete': return answer(await deleteNote(post, id, user));
-        default: return refuse('Nieznana operacja.', 422);
+        case 'add': {
+          const list = await addNote(post, user, text, Number(form.get('parent')) || null, {
+            quote: String(form.get('quote') ?? ''),
+            assign: Number(form.get('assign')) || null,
+            suggestion: String(form.get('suggestion') ?? ''),
+          });
+          return answer(list, { added: list.added });
+        }
+        case 'list':
+          return answer(await listNotes(post.id));
+        case 'return':
+          await returnPost(post, user, text);
+          return Response.json({ ok: true });
+        case 'resolve':
+        case 'reopen':
+          return answer(await resolveNote(post, id, action === 'resolve'));
+        case 'mark':
+          return answer(await markNote(post, id, user, text));
+        case 'assign':
+          return answer(await assignNote(post, id, user, Number(form.get('person')) || null));
+        case 'delete':
+          return answer(await deleteNote(post, id, user));
+        default:
+          return refuse('Nieznana operacja.', 422);
       }
     } catch (error) {
       return refuse(t((error as Error).message), 422);
@@ -195,10 +301,17 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     if (post ? !level : !canCreate(user, type)) return refuse('Brak uprawnień.');
     try {
       const draft = !post || level === 'edit' ? form.get('draft') : null;
-      const saved = typeof draft === 'string' ? await keepDraft(user, place, post, Number(form.get('version')) || 0, JSON.parse(draft)) : null;
-      if (form.get('leave')) { if (post) await leave(user, post.id); return Response.json({ saved }); }
+      const saved =
+        typeof draft === 'string' ? await keepDraft(user, place, post, Number(form.get('version')) || 0, JSON.parse(draft)) : null;
+      if (form.get('leave')) {
+        if (post) await leave(user, post.id);
+        return Response.json({ saved });
+      }
       const here = post && (await beHere(user, post, saved !== null));
-      return Response.json({ saved, ...(here ? { ...here, at: formatDate(here.at, { timeStyle: 'short' }), notes: await notesMark(post.id) } : {}) });
+      return Response.json({
+        saved,
+        ...(here ? { ...here, at: formatDate(here.at, { timeStyle: 'short' }), notes: await notesMark(post.id) } : {}),
+      });
     } catch (error) {
       return refuse(error instanceof SyntaxError ? 'Nieprawidłowe dane.' : (error as Error).message, 422);
     }
@@ -211,10 +324,14 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
       const id = Number(form.get('id'));
       const action = String(form.get('action'));
       const note = (text: string): Promise<void> => record(user, text, `/admin/content/${post.type}/${post.id}`, locals.address);
-      const state = async (more: object = {}): Promise<Response> => Response.json({ links: await shareItems(post.id), people: await peopleItems(post), ...more });
+      const state = async (more: object = {}): Promise<Response> =>
+        Response.json({ links: await shareItems(post.id), people: await peopleItems(post), ...more });
       if (action === 'create') {
         const role = String(form.get('role') ?? 'read');
-        const fresh = await shareEntry(user, post, Number(form.get('days')), { password: String(form.get('password') ?? ''), role: role === 'comment' ? 'comment' : 'read' });
+        const fresh = await shareEntry(user, post, Number(form.get('days')), {
+          password: String(form.get('password') ?? ''),
+          role: role === 'comment' ? 'comment' : 'read',
+        });
         await note(t('Link do podglądu: {title}', { title: post.title }));
         return state({ fresh });
       }
@@ -230,7 +347,11 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
         await note(t('Dostęp do „{title}” dla: {name}', { title: post.title, name: person.name }));
         return state();
       }
-      if (action === 'remove') { await takeAccess(user, post, id); await note(t('Koniec dostępu do: {title}', { title: post.title })); return state(); }
+      if (action === 'remove') {
+        await takeAccess(user, post, id);
+        await note(t('Koniec dostępu do: {title}', { title: post.title }));
+        return state();
+      }
       if (action === 'people') return state();
       return refuse('Nieznana operacja.', 422);
     } catch (error) {
@@ -243,38 +364,94 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
     const title = String(form.get('title') ?? '').trim();
     if (!title) return refuse('Podaj nazwę wzoru.', 422);
     // Whoever may not publish leaves the pattern for somebody who may.
-    const saved = await savePost({ type: PATTERN, title, content: forVisitors(String(form.get('html') ?? '')), status: allows(user, 'publish', PATTERN) ? 'publish' : 'pending' }, undefined, user.id);
+    const saved = await savePost(
+      {
+        type: PATTERN,
+        title,
+        content: forVisitors(String(form.get('html') ?? '')),
+        status: allows(user, 'publish', PATTERN) ? 'publish' : 'pending',
+      },
+      undefined,
+      user.id,
+    );
     await record(user, t('Nowy wzór: {title}', { title: saved.title }), `/admin/content/${PATTERN}/${saved.id}`, locals.address);
     return Response.json({ id: saved.id, ready: saved.status === 'publish' });
   }
   if (params.name === 'keys') {
-    const wanted = JSON.parse(String(form.get('keys') ?? '{}')) as Record<string, unknown>;
-    await setOption(`prefs_keys_${locals.user!.id}`, Object.fromEntries(Object.entries(wanted ?? {}).filter(([id, combo]) => /^[a-z]{2,20}$/.test(id) && typeof combo === 'string' && /^(Ctrl\+)?(Alt\+)?(Shift\+)?[A-Za-z0-9]{1,20}$/.test(combo)).slice(0, 60)));
+    let wanted: Record<string, unknown> | null;
+    try {
+      wanted = JSON.parse(String(form.get('keys') ?? '{}'));
+    } catch {
+      return refuse('Nieprawidłowe dane.', 422);
+    }
+    await setOption(
+      `prefs_keys_${locals.user!.id}`,
+      Object.fromEntries(
+        Object.entries(wanted ?? {})
+          .filter(
+            ([id, combo]) =>
+              /^[a-z]{2,20}$/.test(id) && typeof combo === 'string' && /^(Ctrl\+)?(Alt\+)?(Shift\+)?[A-Za-z0-9]{1,20}$/.test(combo),
+          )
+          .slice(0, 60),
+      ),
+    );
     return Response.json({ ok: true });
   }
   if (params.name === 'spelling') {
     if (!isWriter(locals.user)) return refuse('Nieznana operacja.');
-    try { return Response.json({ hints: await checkTexts((JSON.parse(String(form.get('texts') ?? '[]')) as unknown[]).map(String), String(form.get('language') ?? '')) }); } catch (error) { return refuse((error as Error).message, 502); }
+    try {
+      return Response.json({
+        hints: await checkTexts(
+          (JSON.parse(String(form.get('texts') ?? '[]')) as unknown[]).map(String),
+          String(form.get('language') ?? ''),
+        ),
+      });
+    } catch (error) {
+      return refuse((error as Error).message, 502);
+    }
   }
   if (params.name === 'push') {
     const user = locals.user!;
     try {
-      if (form.get('do') === 'add') await addDevice(user.id, JSON.parse(String(form.get('device') ?? '{}')), String(form.get('name') ?? ''));
+      if (form.get('do') === 'add')
+        await addDevice(user.id, JSON.parse(String(form.get('device') ?? '{}')), String(form.get('name') ?? ''));
       const devices = await devicesOf(user.id);
-      const sent = await Promise.allSettled(devices.map((device) => pushTo(device, { title: t('Powiadomienia działają'), body: t('Tak będzie wyglądać wiadomość z panelu.'), url: '/admin' })));
-      return sent.some((item) => item.status === 'fulfilled' && item.value) ? Response.json({ text: t('Wysłaliśmy próbne powiadomienie.') }) : refuse('Usługa powiadomień nie przyjęła wiadomości. Spróbuj ponownie za chwilę.', 502);
-    } catch (error) { return refuse(error instanceof SyntaxError ? 'Nieprawidłowe dane.' : (error as Error).message, 422); }
+      const sent = await Promise.allSettled(
+        devices.map((device) =>
+          pushTo(device, { title: t('Powiadomienia działają'), body: t('Tak będzie wyglądać wiadomość z panelu.'), url: '/admin' }),
+        ),
+      );
+      return sent.some((item) => item.status === 'fulfilled' && item.value)
+        ? Response.json({ text: t('Wysłaliśmy próbne powiadomienie.') })
+        : refuse('Usługa powiadomień nie przyjęła wiadomości. Spróbuj ponownie za chwilę.', 502);
+    } catch (error) {
+      return refuse(error instanceof SyntaxError ? 'Nieprawidłowe dane.' : (error as Error).message, 422);
+    }
   }
   if (params.name === 'notice') {
     if (locals.user) await dismissNotice(locals.user, String(form.get('plugin') ?? ''));
     const back = request.headers.get('referer') ?? '';
-    return new Response(null, { status: 303, headers: { Location: URL.canParse(back) && new URL(back).host === request.headers.get('host') ? new URL(back).pathname + new URL(back).search : '/admin' } });
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location:
+          URL.canParse(back) && new URL(back).host === request.headers.get('host')
+            ? new URL(back).pathname + new URL(back).search
+            : '/admin',
+      },
+    });
   }
   if (params.name === 'block') {
-    if (!isWriter(locals.user) && !(locals.user && await hasShared(locals.user))) return refuse('Brak uprawnień.');
+    if (!isWriter(locals.user) && !(locals.user && (await hasShared(locals.user)))) return refuse('Brak uprawnień.');
     let data = {};
-    try { data = JSON.parse(String(form.get('data') ?? '{}')) ?? {}; } catch { return refuse('Niepoprawne ustawienia bloku.', 422); }
-    return new Response(await renderBlock(String(form.get('name') ?? ''), data, null), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    try {
+      data = JSON.parse(String(form.get('data') ?? '{}')) ?? {};
+    } catch {
+      return refuse('Niepoprawne ustawienia bloku.', 422);
+    }
+    return new Response(await renderBlock(String(form.get('name') ?? ''), data, null), {
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    });
   }
   if (params.name === 'customize') {
     if (!can(locals.user, 'manage_themes')) return refuse('Brak uprawnień.');

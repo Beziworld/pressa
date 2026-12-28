@@ -25,7 +25,17 @@ export function rebaseHtml(html: string, base: string): string {
   const one = (address: string): string => withBase(base, address);
   return html
     .replace(/<html\b(?![^>]*\sdata-base=)/i, `<html data-base="${base}"`)
-    .replace(/(\s(?:href|src|action|formaction|poster|data-[\w-]+)\s*=\s*)(["'])(\/(?!\/)[^"']*)\2/gi, (_, name: string, quote: string, address: string) => `${name}${quote}${one(address)}${quote}`)
-    .replace(/(\s(?:srcset|imagesrcset)\s*=\s*)(["'])([^"']*)\2/gi, (_, name: string, quote: string, list: string) => `${name}${quote}${list.split(',').map((part) => part.replace(/^(\s*)(\S+)/, (__, space: string, address: string) => space + one(address))).join(',')}${quote}`)
+    .replace(
+      /(\s(?:href|src|action|formaction|poster|data-[\w-]+)\s*=\s*)(["'])(\/(?!\/)[^"']*)\2/gi,
+      (_, name: string, quote: string, address: string) => `${name}${quote}${one(address)}${quote}`,
+    )
+    .replace(
+      /(\s(?:srcset|imagesrcset)\s*=\s*)(["'])([^"']*)\2/gi,
+      (_, name: string, quote: string, list: string) =>
+        `${name}${quote}${list
+          .split(',')
+          .map((part) => part.replace(/^(\s*)(\S+)/, (__, space: string, address: string) => space + one(address)))
+          .join(',')}${quote}`,
+    )
     .replace(/url\((["']?)(\/(?!\/)[^"')]*)\1\)/g, (_, quote: string, address: string) => `url(${quote}${one(address)}${quote})`);
 }

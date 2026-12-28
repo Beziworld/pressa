@@ -16,8 +16,28 @@ import { authorPath, isLanguage, isMultilingual, mainLanguage, siteLanguages, t 
 import { folderExists, listFolders } from './folders.ts';
 import { findMedia, listMedia, mediaUrl, storeFile, type Media } from './media.ts';
 import { option } from './options.ts';
-import { excerpt, findPost, meta, permalink, postTerms, queryPosts, savePost, StaleVersion, STATUS, termLink, terms, translations, trashPost, workingText, type Post, type PostInput, type Status, type Term } from './posts.ts';
+import {
+  excerpt,
+  findPost,
+  meta,
+  permalink,
+  postTerms,
+  queryPosts,
+  savePost,
+  StaleVersion,
+  STATUS,
+  termLink,
+  terms,
+  translations,
+  trashPost,
+  workingText,
+  type Post,
+  type PostInput,
+  type Status,
+  type Term,
+} from './posts.ts';
 import { contentHtml, siteUrl } from './render.ts';
+import { byWords } from './search.ts';
 import { tokenUser } from './tokens.ts';
 import { contentTypes, taxonomies, type ContentType } from './types.ts';
 import { can, findUser, type User } from './users.ts';
@@ -29,9 +49,17 @@ import { escapeHtml } from './util.ts';
  */
 export class Refusal extends Error {
   readonly status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
 }
-export interface Access { user: User | null; writes: boolean; via: string; address: string }
+export interface Access {
+  user: User | null;
+  writes: boolean;
+  via: string;
+  address: string;
+}
 const NOT_FOUND = 'Nie znaleziono zasobu.';
 const FORBIDDEN = 'Nie masz uprawnień do tej operacji.';
 
@@ -55,10 +83,13 @@ export function explain(error: unknown): { status: number; message: string } {
   console.error('[api]', error);
   return { status: 500, message: t('Coś poszło nie tak.') };
 }
-export const note = (access: Access, text: string): Promise<void> => record(access.user!, `${access.via}: ${text}`, `/api/${access.via.toLowerCase()}`, access.address);
+export const note = (access: Access, text: string): Promise<void> =>
+  record(access.user!, `${access.via}: ${text}`, `/api/${access.via.toLowerCase()}`, access.address);
 
 /** Keeps what an assistant has done, with the way back. Other programs work without a person watching and have the ordinary log. */
-export const keepAct = async (access: Access, tool: string, label: string, steps: Step[]): Promise<void> => { if (access.via === 'MCP' && access.user) await noteAssistant(access.user, tool, label, steps); };
+export const keepAct = async (access: Access, tool: string, label: string, steps: Step[]): Promise<void> => {
+  if (access.via === 'MCP' && access.user) await noteAssistant(access.user, tool, label, steps);
+};
 /** The present values of what an update is about to change. */
 async function valuesBefore(post: Post, data: PostInput): Promise<PostInput> {
   const { terms: taxonomies_, meta: fields, translates: _, ...rest } = data;
@@ -66,14 +97,49 @@ async function valuesBefore(post: Post, data: PostInput): Promise<PostInput> {
   return {
     ...Object.fromEntries(Object.keys(rest).map((name) => [name, post[name as keyof Post]])),
     ...(data.status === undefined ? {} : { published_at: post.published_at }),
-    ...(taxonomies_ ? { terms: Object.fromEntries(await Promise.all(Object.keys(taxonomies_).map(async (name) => [name, (await postTerms(post.id, name)).map((term) => term.id)]))) } : {}),
+    ...(taxonomies_
+      ? {
+          terms: Object.fromEntries(
+            await Promise.all(
+              Object.keys(taxonomies_).map(async (name) => [name, (await postTerms(post.id, name)).map((term) => term.id)]),
+            ),
+          ),
+        }
+      : {}),
     ...(fields ? { meta: Object.fromEntries(Object.keys(fields).map((name) => [name, old[name] ?? null])) } : {}),
   };
 }
 
-export const mediaJson = (media: Media) => ({ id: media.id, url: siteUrl(mediaUrl(media)), title: media.title, alt: media.alt, type: media.mime, width: media.width, height: media.height, folder: media.folder_id });
-export const termJson = (term: Term) => ({ id: term.id, name: term.name, slug: term.slug, description: term.description, parent: term.parent_id, taxonomy: term.taxonomy, language: term.language || mainLanguage(), url: siteUrl(termLink(term)), ...(term.posts === undefined ? {} : { entries: term.posts }) });
-export const authorJson = (user: User) => ({ id: user.id, name: user.name, slug: user.slug, bio: user.bio, job: user.job, links: linksOf(user).map((link) => link.url), url: siteUrl(authorPath(user.slug)) });
+export const mediaJson = (media: Media) => ({
+  id: media.id,
+  url: siteUrl(mediaUrl(media)),
+  title: media.title,
+  alt: media.alt,
+  type: media.mime,
+  width: media.width,
+  height: media.height,
+  folder: media.folder_id,
+});
+export const termJson = (term: Term) => ({
+  id: term.id,
+  name: term.name,
+  slug: term.slug,
+  description: term.description,
+  parent: term.parent_id,
+  taxonomy: term.taxonomy,
+  language: term.language || mainLanguage(),
+  url: siteUrl(termLink(term)),
+  ...(term.posts === undefined ? {} : { entries: term.posts }),
+});
+export const authorJson = (user: User) => ({
+  id: user.id,
+  name: user.name,
+  slug: user.slug,
+  bio: user.bio,
+  job: user.job,
+  links: linksOf(user).map((link) => link.url),
+  url: siteUrl(authorPath(user.slug)),
+});
 export const typeOf = (name: string): ContentType => {
   const type = contentTypes().find((item) => item.name === name);
   if (!type) throw new Refusal(404, NOT_FOUND);
@@ -81,8 +147,12 @@ export const typeOf = (name: string): ContentType => {
 };
 
 export const about = () => ({
-  title: option('site_title'), tagline: option('tagline'), url: siteUrl('/'), languages: siteLanguages(),
-  types: contentTypes().map((type) => ({ name: type.name, label: type.label, taxonomies: type.taxonomies })), taxonomies: taxonomies().map((item) => ({ name: item.name, label: item.label })),
+  title: option('site_title'),
+  tagline: option('tagline'),
+  url: siteUrl('/'),
+  languages: siteLanguages(),
+  types: contentTypes().map((type) => ({ name: type.name, label: type.label, taxonomies: type.taxonomies })),
+  taxonomies: taxonomies().map((item) => ({ name: item.name, label: item.label })),
 });
 
 /** Parts of an entry read only when somebody asks for them. */
@@ -93,47 +163,103 @@ export const entryParts = (access: Access, post: Post) => {
   return {
     url: async () => siteUrl(await permalink(post)),
     excerpt: async () => excerpt(post),
-    author: async () => { const author = await findUser(post.author_id); return author ? { id: author.id, name: author.name } : null; },
+    author: async () => {
+      const author = await findUser(post.author_id);
+      return author ? { id: author.id, name: author.name } : null;
+    },
     authors: async () => (await authorsOf(post)).map((author) => ({ id: author.id, name: author.name })),
-    image: async () => { const media = await findMedia(post.featured_id); return media ? mediaJson(media) : null; },
-    terms: async () => Object.fromEntries(await Promise.all(typeOf(post.type).taxonomies.map(async (name) => [name, (await postTerms(post.id, name)).map(termJson)] as const))),
-    translations: async (): Promise<Record<string, number>> => Object.fromEntries((isMultilingual() ? await translations(post) : []).filter((item) => item.id !== post.id && (item.status === 'publish' || canEdit(access.user, item))).map((item) => [item.language || mainLanguage(), item.id])),
+    image: async () => {
+      const media = await findMedia(post.featured_id);
+      return media ? mediaJson(media) : null;
+    },
+    terms: async () =>
+      Object.fromEntries(
+        await Promise.all(
+          typeOf(post.type).taxonomies.map(async (name) => [name, (await postTerms(post.id, name)).map(termJson)] as const),
+        ),
+      ),
+    translations: async (): Promise<Record<string, number>> =>
+      Object.fromEntries(
+        (isMultilingual() ? await translations(post) : [])
+          .filter((item) => item.id !== post.id && (item.status === 'publish' || canEdit(access.user, item)))
+          .map((item) => [item.language || mainLanguage(), item.id]),
+      ),
     content: async () => (locked ? null : contentHtml(post, access.user)),
     source: async () => (canEdit(access.user, post) ? workingText(post) : null),
     fields: async () => {
       if (!(await mayAll())) return {};
       const values = Object.fromEntries(Object.entries(await meta(post.id)).filter(([name]) => !name.startsWith('_')));
-      return canEdit(access.user, post) ? values : withoutInner(postBoxes(post.type, post.template ?? '').flatMap((box) => box.fields), values);
+      return canEdit(access.user, post)
+        ? values
+        : withoutInner(
+            postBoxes(post.type, post.template ?? '').flatMap((box) => box.fields),
+            values,
+          );
     },
   };
 };
 export const entryBase = (post: Post) => ({
-  id: post.id, type: post.type, status: post.status, title: post.title, slug: post.slug, language: post.language || mainLanguage(), protected: isShut(post),
-  published_at: post.published_at, expires_at: post.expires_at, updated_at: post.updated_at, parent: post.parent_id, version: post.version,
+  id: post.id,
+  type: post.type,
+  status: post.status,
+  title: post.title,
+  slug: post.slug,
+  language: post.language || mainLanguage(),
+  protected: isShut(post),
+  published_at: post.published_at,
+  expires_at: post.expires_at,
+  updated_at: post.updated_at,
+  parent: post.parent_id,
+  version: post.version,
 });
 export async function entryJson(access: Access, post: Post, full: boolean): Promise<Record<string, unknown>> {
   const { content, source, fields, ...rest } = entryParts(access, post);
   const parts = { ...rest, ...(full ? { content, fields, ...(canEdit(access.user, post) ? { source } : {}) } : {}) };
-  return { ...entryBase(post), ...Object.fromEntries(await Promise.all(Object.entries(parts).map(async ([name, read]) => [name, await read()]))) };
+  return {
+    ...entryBase(post),
+    ...Object.fromEntries(await Promise.all(Object.entries(parts).map(async ([name, read]) => [name, await read()]))),
+  };
 }
 
-export interface ListInput { type: string; search?: string; term?: number; author?: number; page?: number; per_page?: number; sort?: string; order?: string; status?: string; language?: string }
+export interface ListInput {
+  type: string;
+  search?: string;
+  term?: number;
+  author?: number;
+  page?: number;
+  per_page?: number;
+  sort?: string;
+  order?: string;
+  status?: string;
+  language?: string;
+}
 export async function listEntries(access: Access, input: ListInput) {
   typeOf(input.type);
   const status = input.status || 'publish';
   if (status !== 'publish' && !(Object.hasOwn(STATUS, status) && canCreate(access.user, input.type))) throw new Refusal(403, FORBIDDEN);
   const own = status !== 'publish' && !allows(access.user, 'others', input.type) ? access.user!.id : undefined;
   const sort = input.sort ?? 'date';
-  return queryPosts({
-    type: input.type, search: input.search ?? '', term: input.term ?? undefined, author: own ?? input.author ?? undefined, page: Math.max(1, Math.floor(input.page ?? 1)), perPage: Math.min(100, Math.max(1, Math.floor(input.per_page ?? 10))),
-    ...(status === 'publish' ? {} : { status: status as Status }), ...(isLanguage(input.language) ? { language: input.language } : {}),
-    order: sort === 'title' || sort === 'position' || sort === 'updated' ? sort : 'date', direction: input.order === 'asc' ? 'asc' : 'desc',
-  });
+  return queryPosts(
+    await byWords({
+      type: input.type,
+      search: input.search ?? '',
+      term: input.term ?? undefined,
+      author: own ?? input.author ?? undefined,
+      page: Math.max(1, Math.floor(input.page ?? 1)),
+      perPage: Math.min(100, Math.max(1, Math.floor(input.per_page ?? 10))),
+      ...(status === 'publish' ? {} : { status: status as Status }),
+      ...(isLanguage(input.language) ? { language: input.language } : {}),
+      order: sort === 'title' || sort === 'position' || sort === 'updated' ? sort : 'date',
+      direction: input.order === 'asc' ? 'asc' : 'desc',
+    }),
+  );
 }
 /** Finds an entry by its number, or a published one by its slug. */
 export async function findEntry(access: Access, type: string, key: string | number): Promise<Post> {
   typeOf(type);
-  const id = /^\d+$/.test(String(key)) ? Number(key) : (await all("SELECT id FROM {posts} WHERE slug = ? AND type = ? AND status = 'publish'", String(key), type))[0]?.id;
+  const id = /^\d+$/.test(String(key))
+    ? Number(key)
+    : (await all("SELECT id FROM {posts} WHERE slug = ? AND type = ? AND status = 'publish'", String(key), type))[0]?.id;
   const post = await findPost(id);
   if (!post || post.type !== type || (post.status !== 'publish' && !canEdit(access.user, post))) throw new Refusal(404, NOT_FOUND);
   return post;
@@ -163,7 +289,8 @@ function entryInput(body: Record<string, unknown>, type: ContentType, user: User
     data.published_at = new Date(body.published_at).toISOString();
   }
   if (given('expires_at')) {
-    if (body.expires_at !== null && (typeof body.expires_at !== 'string' || !Number.isFinite(Date.parse(body.expires_at)))) throw wrong('expires_at');
+    if (body.expires_at !== null && (typeof body.expires_at !== 'string' || !Number.isFinite(Date.parse(body.expires_at))))
+      throw wrong('expires_at');
     data.expires_at = body.expires_at === null ? null : new Date(body.expires_at as string).toISOString();
   }
   if (given('author') && allows(user, 'others', type.name)) data.author_id = id('author');
@@ -175,14 +302,22 @@ function entryInput(body: Record<string, unknown>, type: ContentType, user: User
   if (given('terms')) {
     const lists = body.terms;
     if (!lists || typeof lists !== 'object') throw wrong('terms');
-    data.terms = Object.fromEntries(Object.entries(lists).map(([name, list]) => {
-      if (!type.taxonomies.includes(name) || !Array.isArray(list) || !list.every(Number.isInteger)) throw wrong(`terms.${name}`);
-      return [name, list as number[]];
-    }));
+    data.terms = Object.fromEntries(
+      Object.entries(lists).map(([name, list]) => {
+        if (!type.taxonomies.includes(name) || !Array.isArray(list) || !list.every(Number.isInteger)) throw wrong(`terms.${name}`);
+        return [name, list as number[]];
+      }),
+    );
   }
   if (given('fields')) {
     const fields = body.fields;
-    if (!fields || typeof fields !== 'object' || Array.isArray(fields) || Object.keys(fields).some((name) => !/^[a-z][a-z0-9_]{0,60}$/.test(name))) throw wrong('fields');
+    if (
+      !fields ||
+      typeof fields !== 'object' ||
+      Array.isArray(fields) ||
+      Object.keys(fields).some((name) => !/^[a-z][a-z0-9_]{0,60}$/.test(name))
+    )
+      throw wrong('fields');
     data.meta = fields as Record<string, unknown>;
   }
   if (given('status')) {
@@ -213,12 +348,17 @@ export async function updateEntry(access: Access, name: string, id: string | num
   const user = writer(access);
   const post = await findEntry(access, name, id);
   if (!canEdit(user, post) || post.status === 'trash') throw new Refusal(403, FORBIDDEN);
-  if (body.version !== undefined && !Number.isInteger(body.version)) throw new Refusal(422, t('Pole „{name}” ma nieprawidłową wartość.', { name: 'version' }));
+  if (body.version !== undefined && !Number.isInteger(body.version))
+    throw new Refusal(422, t('Pole „{name}” ma nieprawidłową wartość.', { name: 'version' }));
   const data = entryInput(body, typeOf(name), user, post);
   await demandChecklist(name, post, data.status);
   const before = await valuesBefore(post, data);
-  const saved = await savePost(data, post.id, user.id, body.version as number | undefined).catch((error) => { throw error instanceof StaleVersion ? new Refusal(409, error.message) : error; });
-  await keepAct(access, 'update_entry', t('zmieniono „{title}”', { title: saved.title }), [{ what: 'post', id: post.id, version: saved.version, before }]);
+  const saved = await savePost(data, post.id, user.id, body.version as number | undefined).catch((error) => {
+    throw error instanceof StaleVersion ? new Refusal(409, error.message) : error;
+  });
+  await keepAct(access, 'update_entry', t('zmieniono „{title}”', { title: saved.title }), [
+    { what: 'post', id: post.id, version: saved.version, before },
+  ]);
   await note(access, t('zmieniono „{title}”', { title: saved.title }));
   return saved;
 }
@@ -226,7 +366,12 @@ export async function updateEntry(access: Access, name: string, id: string | num
  * Puts a change into a text as a suggestion, which a person accepts or rejects in the editor.
  * Visitors see nothing of it. The words have to stand in one place and in one piece.
  */
-export async function suggestChange(access: Access, name: string, id: string | number, { find, replace = '', why = '' }: { find?: unknown; replace?: unknown; why?: unknown }): Promise<{ suggestion: string; entry: number }> {
+export async function suggestChange(
+  access: Access,
+  name: string,
+  id: string | number,
+  { find, replace = '', why = '' }: { find?: unknown; replace?: unknown; why?: unknown },
+): Promise<{ suggestion: string; entry: number }> {
   const user = writer(access);
   typeOf(name);
   const post = await findPost(Number(id) || null);
@@ -236,9 +381,17 @@ export async function suggestChange(access: Access, name: string, id: string | n
   if (!was.trim()) throw new Refusal(422, t('Podaj fragment, który trzeba zmienić.'));
   const mark = randomBytes(5).toString('hex').slice(0, 8);
   const label = `data-by="${escapeHtml(t('Asystent AI ({name})', { name: user.name }))}" data-at="${new Date().toISOString()}"`;
-  const html = markWords(workingText(post), was, (words) => `<del data-suggest="removed:${mark}" ${label}>${words}</del>${now_ ? `<ins data-suggest="added:${mark}" ${label}>${escapeHtml(now_)}</ins>` : ''}`);
-  if (html === null) throw new Refusal(422, t('Ten fragment musi wystąpić w treści dokładnie raz, w jednym akapicie i bez innych sugestii.'));
-  const saved = await savePost({ content: html }, post.id, user.id, post.version).catch((error) => { throw error instanceof StaleVersion ? new Refusal(409, error.message) : error; });
+  const html = markWords(
+    workingText(post),
+    was,
+    (words) =>
+      `<del data-suggest="removed:${mark}" ${label}>${words}</del>${now_ ? `<ins data-suggest="added:${mark}" ${label}>${escapeHtml(now_)}</ins>` : ''}`,
+  );
+  if (html === null)
+    throw new Refusal(422, t('Ten fragment musi wystąpić w treści dokładnie raz, w jednym akapicie i bez innych sugestii.'));
+  const saved = await savePost({ content: html }, post.id, user.id, post.version).catch((error) => {
+    throw error instanceof StaleVersion ? new Refusal(409, error.message) : error;
+  });
   if (String(why ?? '').trim()) await addNote(saved, user, String(why), null, { suggestion: mark, quote: now_ || was });
   await note(access, t('zaproponowano zmianę w „{title}”', { title: saved.title }));
   return { suggestion: mark, entry: saved.id };
@@ -264,7 +417,12 @@ export async function searchMedia(access: Access, input: { search?: string; fold
   if (!access.user) throw new Refusal(401, 'Ta operacja wymaga klucza API.');
   if (!can(access.user, 'upload')) throw new Refusal(403, FORBIDDEN);
   const page = Math.max(1, Math.floor(input.page ?? 1));
-  const result = await listMedia({ search: input.search ?? '', ...(input.folder === undefined || input.folder === null ? {} : { folder: input.folder || null }), page, perPage: Math.min(100, Math.max(1, Math.floor(input.per_page ?? 10))) });
+  const result = await listMedia({
+    search: input.search ?? '',
+    ...(input.folder === undefined || input.folder === null ? {} : { folder: input.folder || null }),
+    page,
+    perPage: Math.min(100, Math.max(1, Math.floor(input.per_page ?? 10))),
+  });
   return { items: result.items.map(mediaJson), page, pages: result.pages, total: result.total };
 }
 export async function mediaFolders(access: Access) {
@@ -272,7 +430,12 @@ export async function mediaFolders(access: Access) {
   if (!can(access.user, 'upload')) throw new Refusal(403, FORBIDDEN);
   return (await listFolders()).map((folder) => ({ id: folder.id, name: folder.name, parent: folder.parent_id, files: folder.files }));
 }
-export async function uploadMedia(access: Access, name: string, bytes: Buffer, { folder, ...extra }: { alt?: string; title?: string; folder?: number }) {
+export async function uploadMedia(
+  access: Access,
+  name: string,
+  bytes: Buffer,
+  { folder, ...extra }: { alt?: string; title?: string; folder?: number },
+) {
   const user = writer(access);
   if (!can(user, 'upload')) throw new Refusal(403, FORBIDDEN);
   if (folder && !(await folderExists(folder))) throw new Refusal(422, 'Nie ma takiego folderu.');

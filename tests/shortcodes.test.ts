@@ -13,7 +13,9 @@ afterEach(() => removeShortcodes('test'));
 
 describe('shortcodes', () => {
   it('work in text, around tags and inside each other', async () => {
-    expect(await doShortcodes('<p>[box kind="b"]</p><p>x [value]</p><p>[/box]</p>')).toContain('<div class="b"></p><p>x javascript:alert(1)</p><p></div>');
+    expect(await doShortcodes('<p>[box kind="b"]</p><p>x [value]</p><p>[/box]</p>')).toContain(
+      '<div class="b"></p><p>x javascript:alert(1)</p><p></div>',
+    );
     expect(await doShortcodes('<p>[[value]] [other]</p>')).toBe('<p>[value] [other]</p>');
     expect(await doShortcodes('[box kind=&quot;c&quot;]y[/box]')).toBe('<div class="c">y</div>');
   });
@@ -40,7 +42,15 @@ describe('addresses', () => {
     expect(network('::1')).toBe('0:0:0:0::/64');
   });
   it('refuses private targets of the import', async () => {
-    for (const address of ['http://127.0.0.1/a', 'http://[::1]/a', 'http://10.1.2.3/', 'http://169.254.169.254/', 'http://192.0.2.1:8080/', 'ftp://192.0.2.1/']) expect(await publicAddress(new URL(address)), address).toBeNull();
+    for (const address of [
+      'http://127.0.0.1/a',
+      'http://[::1]/a',
+      'http://10.1.2.3/',
+      'http://169.254.169.254/',
+      'http://192.0.2.1:8080/',
+      'ftp://192.0.2.1/',
+    ])
+      expect(await publicAddress(new URL(address)), address).toBeNull();
     expect(await publicAddress(new URL('https://93.184.216.34/a.png'))).toEqual({ address: '93.184.216.34', family: 4 });
   });
 });

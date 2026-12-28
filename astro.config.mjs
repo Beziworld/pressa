@@ -19,6 +19,8 @@ export default defineConfig({
   security: { checkOrigin: false },
   devToolbar: { enabled: false },
   vite: {
+    // Browsers run scripts of the panel only from files, and on the site two small ones save a request each.
+    build: { assetsInlineLimit: (file) => (file.endsWith('.js') && !/(Foot|Windows)\.astro/.test(file) ? false : undefined) },
     plugins: tailwind,
     // Compressed data that plugins carry inside of their code.
     assetsInclude: ['**/*.gz'],
@@ -32,6 +34,9 @@ export default defineConfig({
       },
     },
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
-    ssr: { external: ['sharp', 'mysql2', 'nodemailer', 'sanitize-html', 'ssh2', 'pdfkit'], ...(process.env.PRESSA_PACKAGE ? { noExternal: true } : {}) },
+    ssr: {
+      external: ['sharp', 'mysql2', 'nodemailer', 'sanitize-html', 'ssh2', 'pdfkit'],
+      ...(process.env.PRESSA_PACKAGE ? { noExternal: true } : {}),
+    },
   },
 });

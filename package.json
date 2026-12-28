@@ -1,6 +1,6 @@
 {
   "name": "pressa",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "A CMS built on Astro: themes, plugins, hooks, custom fields, media, menus and a full admin panel.",
   "type": "module",
   "license": "MIT",
@@ -22,7 +22,8 @@
     "package": "node --no-warnings scripts/package.ts",
     "pressa": "node scripts/cli.ts",
     "reference": "node --no-warnings scripts/reference.ts",
-    "kit": "node --no-warnings scripts/kit.ts"
+    "kit": "node --no-warnings scripts/kit.ts",
+    "format": "prettier --write \"**/*.{ts,js,mjs,css}\""
   },
   "dependencies": {
     "@astrojs/node": "^11.2.1",
@@ -85,6 +86,7 @@
     "@types/sanitize-html": "^2.16.2",
     "@types/ssh2": "^1.15.6",
     "playwright-core": "1.66.0",
+    "prettier": "^3.10.3",
     "rolldown": "^1.5.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",

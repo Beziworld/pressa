@@ -28,4 +28,5 @@ export async function emptyTrashNow(): Promise<number> {
   return emptyTrash(before);
 }
 /** Daily task; zero days in the settings keep the trash until somebody empties it. */
-export const pruneTrash = async (): Promise<number> => (option('trash_days') > 0 ? emptyTrash(new Date(Date.now() - option('trash_days') * 864e5).toISOString()) : 0);
+export const pruneTrash = async (): Promise<number> =>
+  option('trash_days') > 0 ? emptyTrash(new Date(Date.now() - option('trash_days') * 864e5).toISOString()) : 0;

@@ -25,12 +25,19 @@ export function previewPass(user: User, post: Post): string {
 export function previewAddress(user: User, post: Post): string | null {
   const pattern = String(option('front_preview') ?? '').trim();
   if (!pattern) return null;
-  const values: Record<string, string> = { id: String(post.id), type: post.type, slug: post.slug, language: post.language || mainLanguage(), token: previewPass(user, post) };
+  const values: Record<string, string> = {
+    id: String(post.id),
+    type: post.type,
+    slug: post.slug,
+    language: post.language || mainLanguage(),
+    token: previewPass(user, post),
+  };
   return pattern.replace(/\{(id|type|slug|language|token)\}/g, (_, name: string) => encodeURIComponent(values[name]));
 }
 async function readPass(token: string): Promise<{ user: User; post: Post }> {
   const [, id, person, until, signature] = PASS.exec(token) ?? [];
-  if (!id || !signedEquals(`headless:${id}.${person}.${until}`, signature) || Number(until) < Date.now()) throw new Refusal(401, 'Podgląd wygasł. Otwórz go ponownie z edytora.');
+  if (!id || !signedEquals(`headless:${id}.${person}.${until}`, signature) || Number(until) < Date.now())
+    throw new Refusal(401, 'Podgląd wygasł. Otwórz go ponownie z edytora.');
   const [user, post] = [await findUser(Number(person)), await findPost(Number(id))];
   // Asked every time, so a person who loses the right to edit loses the preview as well.
   if (!user || !post || post.status === 'trash' || !canEdit(user, post)) throw new Refusal(403, 'Nie masz uprawnień do tej operacji.');
@@ -42,11 +49,21 @@ export async function previewEntry(token: string): Promise<Record<string, unknow
   const { user, post } = await readPass(token);
   const draft = await findDraft(user, place(post));
   const form = new Map(draft && draft.version === post.version ? draft.form : []);
-  const shown: Post = { ...post, password: null, title: form.get('title')?.trim() || post.title, excerpt: form.get('excerpt') ?? post.excerpt, content: form.has('content') ? forVisitors(cleanHtml(form.get('content')!)) : post.content };
+  const shown: Post = {
+    ...post,
+    password: null,
+    title: form.get('title')?.trim() || post.title,
+    excerpt: form.get('excerpt') ?? post.excerpt,
+    content: form.has('content') ? forVisitors(cleanHtml(form.get('content')!)) : post.content,
+  };
   const access: Access = { user, writes: false, via: 'REST', address: '' };
   const { source, ...entry } = await entryJson(access, shown, true);
   const fields = { ...(entry.fields as Record<string, unknown>) };
-  for (const [name, value] of form) { const field = /^fields\[(\w+)\]$/.exec(name)?.[1]; if (field && field in fields && ['string', 'number'].includes(typeof fields[field])) fields[field] = typeof fields[field] === 'number' ? Number(value) : value; }
+  for (const [name, value] of form) {
+    const field = /^fields\[(\w+)\]$/.exec(name)?.[1];
+    if (field && field in fields && ['string', 'number'].includes(typeof fields[field]))
+      fields[field] = typeof fields[field] === 'number' ? Number(value) : value;
+  }
   return { ...entry, fields, unsaved: form.size > 0, changed_at: form.size ? draft!.updated_at : post.updated_at };
 }
 /** Tells the front end that the entry it shows has changed; the newest text comes along. */
@@ -54,7 +71,13 @@ export async function previewStream(token: string, signal: AbortSignal): Promise
   const { user, post } = await readPass(token);
   const start = `${place(post)}/`;
   const mark = async (): Promise<string> => {
-    const row = await get('SELECT p.version, (SELECT MAX(d.updated_at) FROM {drafts} d WHERE d.user_id = ? AND SUBSTR(d.place, 1, ?) = ?) AS kept FROM {posts} p WHERE p.id = ?', user.id, start.length, start, post.id);
+    const row = await get(
+      'SELECT p.version, (SELECT MAX(d.updated_at) FROM {drafts} d WHERE d.user_id = ? AND SUBSTR(d.place, 1, ?) = ?) AS kept FROM {posts} p WHERE p.id = ?',
+      user.id,
+      start.length,
+      start,
+      post.id,
+    );
     return row ? `${row.version}:${row.kept ?? ''}` : '';
   };
   return stream(signal, async (send) => {
@@ -62,10 +85,25 @@ export async function previewStream(token: string, signal: AbortSignal): Promise
     let open = true;
     let timer: NodeJS.Timeout;
     const look = async (): Promise<void> => {
-      try { const now = await mark(); if (now !== seen && open) { seen = now; send('preview', await previewEntry(token)); } } catch (error) { if (error instanceof Refusal) { send('closed', { error: error.message }); return; } console.error('[preview]', error); }
+      try {
+        const now = await mark();
+        if (now !== seen && open) {
+          seen = now;
+          send('preview', await previewEntry(token));
+        }
+      } catch (error) {
+        if (error instanceof Refusal) {
+          send('closed', { error: error.message });
+          return;
+        }
+        console.error('[preview]', error);
+      }
       if (open) timer = setTimeout(look, 700);
     };
     await look();
-    return () => { open = false; clearTimeout(timer); };
+    return () => {
+      open = false;
+      clearTimeout(timer);
+    };
   });
 }

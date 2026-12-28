@@ -9,14 +9,37 @@ import { option, setOption } from '@/core/options';
  * the secret behind the marks changes every day.
  */
 const SALT = 'pc_salt';
-const APPS: [RegExp, string][] = [[/AppleCoreMedia|Podcasts\/|iTMS|Apple Podcasts/i, 'Apple Podcasts'], [/Spotify/i, 'Spotify'], [/Overcast/i, 'Overcast'], [/PocketCasts|Pocket Casts/i, 'Pocket Casts'], [/AntennaPod/i, 'AntennaPod'], [/CastBox/i, 'Castbox'], [/Podcast ?Addict/i, 'Podcast Addict'], [/YouTube/i, 'YouTube Music'], [/Amazon ?Music|Alexa/i, 'Amazon Music'], [/Mozilla\//i, 'web']];
+const APPS: [RegExp, string][] = [
+  [/AppleCoreMedia|Podcasts\/|iTMS|Apple Podcasts/i, 'Apple Podcasts'],
+  [/Spotify/i, 'Spotify'],
+  [/Overcast/i, 'Overcast'],
+  [/PocketCasts|Pocket Casts/i, 'Pocket Casts'],
+  [/AntennaPod/i, 'AntennaPod'],
+  [/CastBox/i, 'Castbox'],
+  [/Podcast ?Addict/i, 'Podcast Addict'],
+  [/YouTube/i, 'YouTube Music'],
+  [/Amazon ?Music|Alexa/i, 'Amazon Music'],
+  [/Mozilla\//i, 'web'],
+];
 export const appOf = (agent: string): string => APPS.find(([test]) => test.test(agent))?.[1] ?? 'other';
 const store = globalThis as unknown as { __pressaPlays?: { day: string; salt: string; seen: Set<string> } };
-export async function notePlay(episode: number, request: Request, address: string, day = new Date().toISOString().slice(0, 10)): Promise<boolean> {
+export async function notePlay(
+  episode: number,
+  request: Request,
+  address: string,
+  day = new Date().toISOString().slice(0, 10),
+): Promise<boolean> {
   const agent = request.headers.get('user-agent') ?? '';
   // The rest of a file asked for in pieces belongs to a play already counted.
   const start = Number(/^bytes=(\d+)-/.exec(request.headers.get('range') ?? '')?.[1] ?? 0);
-  if (request.method !== 'GET' || start > 0 || !agent || /bot|crawl|spider|validator|castfeed|preview/i.test(agent) || ['engine', 'search', 'training', 'assistant', 'seo', 'social', 'monitor'].includes(botOf(request.headers)?.kind ?? '')) return false;
+  if (
+    request.method !== 'GET' ||
+    start > 0 ||
+    !agent ||
+    /bot|crawl|spider|validator|castfeed|preview/i.test(agent) ||
+    ['engine', 'search', 'training', 'assistant', 'seo', 'social', 'monitor'].includes(botOf(request.headers)?.kind ?? '')
+  )
+    return false;
   // Two bytes are asked for by programs that check whether the server gives files in pieces.
   if (/^bytes=0-1$/.test(request.headers.get('range') ?? '')) return false;
   let state = store.__pressaPlays;
@@ -31,16 +54,43 @@ export async function notePlay(episode: number, request: Request, address: strin
   if (state.seen.size > 200_000) state.seen.clear();
   state.seen.add(mark);
   const app = appOf(agent);
-  const add = async (): Promise<number> => (await run('UPDATE {pc_plays} SET plays = plays + 1 WHERE day = ? AND post_id = ? AND app = ?', day, episode, app)).changes;
+  const add = async (): Promise<number> =>
+    (await run('UPDATE {pc_plays} SET plays = plays + 1 WHERE day = ? AND post_id = ? AND app = ?', day, episode, app)).changes;
   if (!(await add())) await insert('pc_plays', { day, post_id: episode, app, plays: 1 }).catch(add);
   return true;
 }
-export interface Sums { total: number; episodes: { id: number; title: string; type: string; plays: number; week: number }[]; apps: { name: string; plays: number }[]; days: { day: string; plays: number }[] }
+export interface Sums {
+  total: number;
+  episodes: { id: number; title: string; type: string; plays: number; week: number }[];
+  apps: { name: string; plays: number }[];
+  days: { day: string; plays: number }[];
+}
 export async function playSums(days: number): Promise<Sums> {
   const from = new Date(Date.now() - (days - 1) * 864e5).toISOString().slice(0, 10);
   const week = new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10);
-  const episodes = (await all('SELECT p.id, p.title, p.type, SUM(c.plays) AS plays, SUM(CASE WHEN c.day >= ? THEN c.plays ELSE 0 END) AS week FROM {pc_plays} c JOIN {posts} p ON p.id = c.post_id WHERE c.day >= ? GROUP BY p.id, p.title, p.type ORDER BY plays DESC, p.id DESC LIMIT 300', week, from)).map((row) => ({ id: row.id, title: row.title, type: row.type, plays: Number(row.plays), week: Number(row.week) }));
-  const apps = (await all('SELECT app, SUM(plays) AS plays FROM {pc_plays} WHERE day >= ? GROUP BY app ORDER BY plays DESC', from)).map((row) => ({ name: row.app as string, plays: Number(row.plays) }));
-  const known = new Map((await all('SELECT day, SUM(plays) AS plays FROM {pc_plays} WHERE day >= ? GROUP BY day', from)).map((row) => [row.day as string, Number(row.plays)]));
-  return { total: apps.reduce((sum, app) => sum + app.plays, 0), episodes, apps, days: Array.from({ length: days }, (_, index) => { const day = new Date(Date.parse(`${from}T12:00:00Z`) + index * 864e5).toISOString().slice(0, 10); return { day, plays: known.get(day) ?? 0 }; }) };
+  const episodes = (
+    await all(
+      'SELECT p.id, p.title, p.type, SUM(c.plays) AS plays, SUM(CASE WHEN c.day >= ? THEN c.plays ELSE 0 END) AS week FROM {pc_plays} c JOIN {posts} p ON p.id = c.post_id WHERE c.day >= ? GROUP BY p.id, p.title, p.type ORDER BY plays DESC, p.id DESC LIMIT 300',
+      week,
+      from,
+    )
+  ).map((row) => ({ id: row.id, title: row.title, type: row.type, plays: Number(row.plays), week: Number(row.week) }));
+  const apps = (await all('SELECT app, SUM(plays) AS plays FROM {pc_plays} WHERE day >= ? GROUP BY app ORDER BY plays DESC', from)).map(
+    (row) => ({ name: row.app as string, plays: Number(row.plays) }),
+  );
+  const known = new Map(
+    (await all('SELECT day, SUM(plays) AS plays FROM {pc_plays} WHERE day >= ? GROUP BY day', from)).map((row) => [
+      row.day as string,
+      Number(row.plays),
+    ]),
+  );
+  return {
+    total: apps.reduce((sum, app) => sum + app.plays, 0),
+    episodes,
+    apps,
+    days: Array.from({ length: days }, (_, index) => {
+      const day = new Date(Date.parse(`${from}T12:00:00Z`) + index * 864e5).toISOString().slice(0, 10);
+      return { day, plays: known.get(day) ?? 0 };
+    }),
+  };
 }

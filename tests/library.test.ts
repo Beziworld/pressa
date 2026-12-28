@@ -19,7 +19,13 @@ let file: Media;
 beforeEach(async () => {
   await freshSite();
   admin = await account('admin', 'administrator');
-  file = await storeFile('a.png', await sharp({ create: { width: 4, height: 4, channels: 3, background: '#000' } }).png().toBuffer(), admin.id);
+  file = await storeFile(
+    'a.png',
+    await sharp({ create: { width: 4, height: 4, channels: 3, background: '#000' } })
+      .png()
+      .toBuffer(),
+    admin.id,
+  );
 });
 const old = '2020-01-01T00:00:00.000Z';
 
@@ -28,7 +34,10 @@ describe('folders', () => {
     const outer = await createFolder('Outer');
     const inner = await createFolder('Inner', outer);
     await moveToFolder([file.id], inner);
-    expect((await folderTree()).map(({ name, depth, files }) => [name, depth, files])).toEqual([['Outer', 0, 0], ['Inner', 1, 1]]);
+    expect((await folderTree()).map(({ name, depth, files }) => [name, depth, files])).toEqual([
+      ['Outer', 0, 0],
+      ['Inner', 1, 1],
+    ]);
     expect((await findMedia(file.id))!.file).toBe(file.file);
     expect((await listMedia({ folder: inner })).total).toBe(1);
     expect((await listMedia({ folder: null })).total).toBe(0);
@@ -72,11 +81,19 @@ describe('trash', () => {
 describe('spam', () => {
   const input = { author: 'Ola', email: 'ola@example.com', url: '', content: 'Nice text', parent_id: null };
   let post: Post;
-  beforeEach(async () => { post = await savePost({ type: 'post', status: 'publish', title: 'Talk' }, undefined, admin.id); await setOption('comments_moderation', false); });
+  beforeEach(async () => {
+    post = await savePost({ type: 'post', status: 'publish', title: 'Talk' }, undefined, admin.id);
+    await setOption('comments_moderation', false);
+  });
   it('tells people from programs', () => {
     vi.useFakeTimers();
-    const values = Object.fromEntries([...trapHtml('comment').matchAll(/name="(\w+)"(?:[^>]*value="([^"]*)")?/g)].map((match) => [match[1], match[2] ?? '']));
-    const read = (change = {}) => (name: string) => ({ ...values, ...change } as Record<string, string>)[name] ?? '';
+    const values = Object.fromEntries(
+      [...trapHtml('comment').matchAll(/name="(\w+)"(?:[^>]*value="([^"]*)")?/g)].map((match) => [match[1], match[2] ?? '']),
+    );
+    const read =
+      (change = {}) =>
+      (name: string) =>
+        (({ ...values, ...change }) as Record<string, string>)[name] ?? '';
     expect(judge('comment', read())).toBe('time');
     vi.advanceTimersByTime(2000);
     expect(judge('comment', read())).toBe('human');

@@ -19,10 +19,22 @@ let salts = 0;
 const sender = (text: string, more: Record<string, string> = {}, puzzle = true): Sender => {
   const values: Record<string, string> = { ...hidden(), ...more };
   if (puzzle && !values.work) values.work = solve(values.check, 12, String(++salts).padStart(16, '0'));
-  return { purpose: 'comment', read: (name) => values[name] ?? '', address: '10.0.0.1', agent: 'test', author: 'Ola', email: 'ola@example.com', text };
+  return {
+    purpose: 'comment',
+    read: (name) => values[name] ?? '',
+    address: '10.0.0.1',
+    agent: 'test',
+    author: 'Ola',
+    email: 'ola@example.com',
+    text,
+  };
 };
-beforeEach(async () => { await freshSite(); });
-afterEach(() => { vi.unstubAllGlobals(); });
+beforeEach(async () => {
+  await freshSite();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 const good = (text: string) => ({ author: 'Ola', email: 'ola@example.com', text });
 const bad = (text: string) => ({ author: 'Win', email: 'x@spam.example', text });
 const teach = async (): Promise<void> => {
@@ -33,7 +45,8 @@ const teach = async (): Promise<void> => {
 };
 
 it('counts the same sum in the browser and on the server', () => {
-  for (const text of ['', 'abc', 'x'.repeat(55), 'x'.repeat(56), 'y'.repeat(64), 'z'.repeat(200)]) expect(digest(text)).toBe(createHash('sha256').update(text).digest().readUInt32BE(0));
+  for (const text of ['', 'abc', 'x'.repeat(55), 'x'.repeat(56), 'y'.repeat(64), 'z'.repeat(200)])
+    expect(digest(text)).toBe(createHash('sha256').update(text).digest().readUInt32BE(0));
 });
 it('lets people through and holds what fell into the trap or made the puzzle up', async () => {
   expect(await examine(sender('Hello there'))).toEqual({ state: 'ok', reasons: [] });
@@ -51,7 +64,9 @@ it('learns from decisions, takes a lesson back and stores no words', async () =>
   await teach();
   expect(await guess(bad('Best casino bonus and cheap pills https://pills.example/new'))).toBeGreaterThan(0.95);
   expect(await guess(good('My tomatoes in the gardens grow, thank you'))).toBeLessThan(0.2);
-  expect((await examine({ ...sender('Cheap pills, casino bonus https://pills.example/z'), author: 'Win', email: 'x@spam.example' })).reasons).toEqual(['learned']);
+  expect(
+    (await examine({ ...sender('Cheap pills, casino bonus https://pills.example/z'), author: 'Win', email: 'x@spam.example' })).reasons,
+  ).toEqual(['learned']);
   expect(JSON.stringify(await all('SELECT * FROM {spam_words}'))).not.toMatch(/casino|tomatoes|example/);
   const total = async () => (await all<{ spam: number; good: number }>("SELECT spam, good FROM {spam_words} WHERE word = 'total'"))[0];
   await learn('a:0', bad('Cheap pills and casino bonus 0 https://pills.example/0'), true);
@@ -76,12 +91,17 @@ it('raises the guard during an attack and lowers it by itself', async () => {
 it('asks outside services only when their keys are set, and goes on without them', async () => {
   const calls: string[] = [];
   let reply = (): Response => new Response('true');
-  vi.stubGlobal('fetch', async (url: string) => { calls.push(new URL(url).host); return reply(); });
+  vi.stubGlobal('fetch', async (url: string) => {
+    calls.push(new URL(url).host);
+    return reply();
+  });
   expect((await examine(sender('Hello'))).state).toBe('ok');
   expect(calls).toEqual([]);
   await setOption('spam_akismet', encrypt('key'));
   expect((await examine(sender('Hello'))).reasons).toEqual(['akismet']);
-  reply = () => { throw new Error('away'); };
+  reply = () => {
+    throw new Error('away');
+  };
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   expect((await examine(sender('Hello'))).state).toBe('ok');
   await setOption('spam_akismet', '');

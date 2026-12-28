@@ -37,8 +37,16 @@ beforeEach(async () => {
 describe('patterns', () => {
   const use = (id: number): string => `<div class="block-dynamic" data-block="pattern" data-attrs="{&quot;id&quot;:${id}}"></div>`;
   it('show the same words everywhere and change everywhere at once', async () => {
-    const pattern = await savePost({ type: PATTERN, status: 'publish', title: 'Footer', content: '<p class="is-wide">Call <strong>us</strong></p>' }, undefined, boss.id);
-    const page = await savePost({ type: 'page', status: 'publish', title: 'P', content: `<p>a</p>${use(pattern.id)}<p>b</p>` }, undefined, boss.id);
+    const pattern = await savePost(
+      { type: PATTERN, status: 'publish', title: 'Footer', content: '<p class="is-wide">Call <strong>us</strong></p>' },
+      undefined,
+      boss.id,
+    );
+    const page = await savePost(
+      { type: 'page', status: 'publish', title: 'P', content: `<p>a</p>${use(pattern.id)}<p>b</p>` },
+      undefined,
+      boss.id,
+    );
     expect(await contentHtml(page)).toBe('<p>a</p><p class="is-wide">Call <strong>us</strong></p><p>b</p>');
     await savePost({ content: '<p>Write<ins data-suggest="added:a" data-by="x"> secretly</ins></p>' }, pattern.id, boss.id);
     expect(await contentHtml(page)).toBe('<p>a</p><p>Write</p><p>b</p>');
@@ -55,22 +63,36 @@ describe('patterns', () => {
   it('are written out whole for a copy, go along in a package, and keep the original while a translation is a draft', async () => {
     await setOption('languages', ['de']);
     const inner = await savePost({ type: PATTERN, status: 'publish', title: 'Inner', content: '<p>in</p>' }, undefined, boss.id);
-    const outer = await savePost({ type: PATTERN, status: 'publish', title: 'Outer', content: `<p>out</p>${use(inner.id)}` }, undefined, boss.id);
+    const outer = await savePost(
+      { type: PATTERN, status: 'publish', title: 'Outer', content: `<p>out</p>${use(inner.id)}` },
+      undefined,
+      boss.id,
+    );
     expect(await plainPattern(outer)).toBe('<p>out</p><p>in</p>');
     const page = await savePost({ type: 'page', status: 'publish', title: 'P', content: use(outer.id) }, undefined, boss.id);
     expect((await withPatterns([page.id])).sort()).toEqual([inner.id, outer.id, page.id].sort());
-    const german = await savePost({ type: PATTERN, status: 'draft', title: 'Innen', content: '<p>drin</p>', language: 'de', translates: inner.id }, undefined, boss.id);
+    const german = await savePost(
+      { type: PATTERN, status: 'draft', title: 'Innen', content: '<p>drin</p>', language: 'de', translates: inner.id },
+      undefined,
+      boss.id,
+    );
     expect((await visiblePattern(inner.id, 'de'))!.id).toBe(inner.id);
     await savePost({ status: 'publish' }, german.id, boss.id);
     expect((await visiblePattern(inner.id, 'de'))!.id).toBe(german.id);
     expect(await withPatterns([page.id])).toContain(german.id);
   });
   it('have no page, no search result and no place in the interfaces', async () => {
-    const pattern = await savePost({ type: PATTERN, status: 'publish', title: 'Unique words', content: '<p>Unique words</p>' }, undefined, boss.id);
+    const pattern = await savePost(
+      { type: PATTERN, status: 'publish', title: 'Unique words', content: '<p>Unique words</p>' },
+      undefined,
+      boss.id,
+    );
     expect((await resolve(new URL(`http://x${await permalink(pattern)}`))).kind).toBe('404');
     expect((await resolve(new URL('http://x/szukaj/?q=Unique'))).result.total).toBe(0);
     expect(contentTypes().map((type) => type.name)).not.toContain(PATTERN);
-    await expect(findEntry({ user: null, writes: false, via: 'API', address: '' }, PATTERN, pattern.id)).rejects.toMatchObject({ status: 404 });
+    await expect(findEntry({ user: null, writes: false, via: 'API', address: '' }, PATTERN, pattern.id)).rejects.toMatchObject({
+      status: 404,
+    });
   });
 });
 describe('preview links', () => {
@@ -108,9 +130,15 @@ describe('remarks', () => {
     expect(workingText(saved)).not.toContain('onclick');
     expect(saved.content).not.toContain('data-note');
     expect(await contentHtml(saved)).toBe('<p>one two <strong>words</strong> <span class="ink-accent">red deep</span></p>');
-    expect(withoutNotes('<span class="ink-accent" title="About data-note=42">a</span>')).toBe('<span class="ink-accent" title="About data-note=42">a</span>');
-    expect(withoutNotes('<span class="ink-accent" data-note="4">a <span data-note="5">b</span></span>')).toBe('<span class="ink-accent">a b</span>');
-    expect(keepNotes('<p>new</p><p>one two</p>', '<p>one <span data-note="4">two</span></p>')).toBe('<p>new</p><p>one <span data-note="4">two</span></p>');
+    expect(withoutNotes('<span class="ink-accent" title="About data-note=42">a</span>')).toBe(
+      '<span class="ink-accent" title="About data-note=42">a</span>',
+    );
+    expect(withoutNotes('<span class="ink-accent" data-note="4">a <span data-note="5">b</span></span>')).toBe(
+      '<span class="ink-accent">a b</span>',
+    );
+    expect(keepNotes('<p>new</p><p>one two</p>', '<p>one <span data-note="4">two</span></p>')).toBe(
+      '<p>new</p><p>one <span data-note="4">two</span></p>',
+    );
     const before = await notesMark(post.id);
     await resolveNote(post, note.id, true);
     expect(await notesMark(post.id)).not.toBe(before);
@@ -167,10 +195,18 @@ describe('needs of plugins', () => {
     guardNetwork();
     declareNeeds('demo', {});
     const message = { to: 'a@example.com', subject: 's', html: 'x' };
-    await expect(asOwner('demo', async () => { await Promise.resolve(); return sendMail(message); })).rejects.toThrow(/demo/);
+    await expect(
+      asOwner('demo', async () => {
+        await Promise.resolve();
+        return sendMail(message);
+      }),
+    ).rejects.toThrow(/demo/);
     await expect(asOwner('demo', () => fetch('https://api.example.com/'))).rejects.toThrow(/api\.example\.com/);
     const silent = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    apiFor('demo').addFilter('robots', async (text) => { await fetch('https://api.example.com/'); return `${text}!`; });
+    apiFor('demo').addFilter('robots', async (text) => {
+      await fetch('https://api.example.com/');
+      return `${text}!`;
+    });
     expect(await applyFilters('robots', 'x')).toBe('x');
     silent.mockRestore();
     declareNeeds('demo', { mail: true });
@@ -180,14 +216,21 @@ describe('needs of plugins', () => {
 });
 
 describe('kept pages', () => {
-  const ask = (path: string, headers = {}, method = 'GET') => { const url = new URL(path, 'https://a.example'); return pageKey(new Request(url, { headers: { host: 'a.example', ...headers }, method }), url); };
+  const ask = (path: string, headers = {}, method = 'GET') => {
+    const url = new URL(path, 'https://a.example');
+    return pageKey(new Request(url, { headers: { host: 'a.example', ...headers }, method }), url);
+  };
   const page = (headers = {}, status = 200) => new Response('<p>x</p>', { status, headers: { 'Content-Type': 'text/html', ...headers } });
   // The cache rests in development, which is how tests run.
-  beforeEach(() => { vi.stubEnv('DEV', false); watchContent(); });
+  beforeEach(() => {
+    vi.stubEnv('DEV', false);
+    watchContent();
+  });
   afterEach(() => vi.unstubAllEnvs());
   it('are only those that look the same to everybody', async () => {
     expect(await ask('/a/')).toBe('a.example/a/');
-    for (const other of [ask('/a/?q=1'), ask('/a/', { cookie: 'x=1; pressa_session=2' }), ask('/a/', {}, 'POST')]) expect(await other).toBe('');
+    for (const other of [ask('/a/?q=1'), ask('/a/', { cookie: 'x=1; pressa_session=2' }), ask('/a/', {}, 'POST')])
+      expect(await other).toBe('');
     addFilter('cache.page', (keep, url) => keep && url.pathname !== '/luck/', 10, 'test');
     expect(await ask('/luck/')).toBe('');
     await setOption('cache_pages', false);
@@ -209,7 +252,15 @@ describe('kept pages', () => {
     expect(cachedPage(key)).not.toBeNull();
     await savePost({ status: 'publish' }, post.id, boss.id);
     expect(cachedPage(key)).toBeNull();
-    for (const [response, personal] of [[page(), true], [page({ 'Set-Cookie': 'a=1' }), false], [page({}, 404), false], [page({ 'Cache-Control': 'no-store' }), false]] as const) { await keepPage(key, response, personal); expect(cachedPage(key)).toBeNull(); }
+    for (const [response, personal] of [
+      [page(), true],
+      [page({ 'Set-Cookie': 'a=1' }), false],
+      [page({}, 404), false],
+      [page({ 'Cache-Control': 'no-store' }), false],
+    ] as const) {
+      await keepPage(key, response, personal);
+      expect(cachedPage(key)).toBeNull();
+    }
     await keepPage(key, page(), false);
     // Another process changed something and this one reads the options with its next request.
     await run("UPDATE {options} SET value = '\"other\"' WHERE name = 'content_version'");

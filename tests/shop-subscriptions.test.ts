@@ -4,7 +4,18 @@ import { fullLines, putInto, type FullLine } from '../plugins/shop/cart.ts';
 import { readAnswers, rhythmsOf } from '../plugins/shop/custom.ts';
 import { expireOrders, findOrder, moveOrder, placeOrder, type Order, type Shipping } from '../plugins/shop/orders.ts';
 import { startPayment } from '../plugins/shop/payments.ts';
-import { amountOf, changeSubscription, findSubscription, linkMark, nextDay, promiseOf, renewSubscriptions, subscribe, subscriptionHtml, subscriptionOf } from '../plugins/shop/subscriptions.ts';
+import {
+  amountOf,
+  changeSubscription,
+  findSubscription,
+  linkMark,
+  nextDay,
+  promiseOf,
+  renewSubscriptions,
+  subscribe,
+  subscriptionHtml,
+  subscriptionOf,
+} from '../plugins/shop/subscriptions.ts';
 import { all, get, run } from '../src/core/db.ts';
 import { addFilter, removeOwner } from '../src/core/hooks.ts';
 import type { Message } from '../src/core/mail.ts';
@@ -21,32 +32,101 @@ beforeEach(async () => {
   await setOption('active_plugins', []);
   await setOption('plugin_shop', { account: '11', cod: true, stripe: true, stripe_key: encrypt('sk_test_1') });
   await togglePlugin('shop', true);
-  addFilter('mail.transport', () => ({ name: 'test', send: async (message) => { sent.push(message); } }), 10, 'test');
+  addFilter(
+    'mail.transport',
+    () => ({
+      name: 'test',
+      send: async (message) => {
+        sent.push(message);
+      },
+    }),
+    10,
+    'test',
+  );
 });
-afterEach(async () => { vi.unstubAllGlobals(); vi.restoreAllMocks(); removeOwner('test'); await setOption('active_plugins', []); syncPlugins(); });
-const SHIPPING: Shipping = { id: 'c', name: 'Kurier', price: 1000, rate: '23', about: '', cod: true, pickup: false, carrier: '', point: false, places: '', days: { from: 0, to: 0 } };
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  removeOwner('test');
+  await setOption('active_plugins', []);
+  syncPlugins();
+});
+const SHIPPING: Shipping = {
+  id: 'c',
+  name: 'Kurier',
+  price: 1000,
+  rate: '23',
+  about: '',
+  cod: true,
+  pickup: false,
+  carrier: '',
+  point: false,
+  places: '',
+  days: { from: 0, to: 0 },
+};
 let keys = 0;
 async function first(payment = 'cod', every = 'm1', stock = 10): Promise<{ order: Order; lines: FullLine[]; item: number; post: number }> {
-  const post = await savePost({ type: 'product', status: 'publish', title: `Kawa ${++keys}`, meta: { shop_kind: 'simple', shop_price: '50', shop_every: ['w2', 'm1'], shop_every_off: 10 } });
+  const post = await savePost({
+    type: 'product',
+    status: 'publish',
+    title: `Kawa ${++keys}`,
+    meta: { shop_kind: 'simple', shop_price: '50', shop_every: ['w2', 'm1'], shop_every_off: 10 },
+  });
   const [item] = await itemsOf(post.id);
   await setStock(item.id, stock, '', null);
   const form = new FormData();
   form.set('every', every);
   const custom = await readAnswers([], form, rhythmsOf(await meta(post.id)));
   const { lines } = await fullLines(putInto({ lines: [] }, item.id, 2, custom));
-  const { order } = await placeOrder({ key: `s-${keys}`, email: 'ola@example.com', userId: null, visitor: '', lines, shipping: SHIPPING, currency: 'PLN', payment: { id: payment, name: payment, about: '', text: '', fee: 0, later: payment === 'cod', hold: 60 }, data: { address: { name: 'Ola', street: 'S 1', postcode: '00-001', city: 'W', country: 'PL' }, phone: '1', company: '', nip: '', note: 'raz', language: 'pl', shippingName: 'Kurier', paymentName: payment, paymentText: '', extra: [], consents: [] } });
+  const { order } = await placeOrder({
+    key: `s-${keys}`,
+    email: 'ola@example.com',
+    userId: null,
+    visitor: '',
+    lines,
+    shipping: SHIPPING,
+    currency: 'PLN',
+    payment: { id: payment, name: payment, about: '', text: '', fee: 0, later: payment === 'cod', hold: 60 },
+    data: {
+      address: { name: 'Ola', street: 'S 1', postcode: '00-001', city: 'W', country: 'PL' },
+      phone: '1',
+      company: '',
+      nip: '',
+      note: 'raz',
+      language: 'pl',
+      shippingName: 'Kurier',
+      paymentName: payment,
+      paymentText: '',
+      extra: [],
+      consents: [],
+    },
+  });
   await subscribe(order, lines, SHIPPING);
   return { order, lines, item: item.id, post: post.id };
 }
 const due = (day = today()): Promise<unknown> => run('UPDATE {shop_subscriptions} SET next_on = ?', day);
-const later = async (): Promise<Order[]> => Promise.all((await all<{ id: number }>('SELECT id FROM {shop_orders} ORDER BY id')).slice(1).map(async (row) => (await findOrder(row.id))!));
+const later = async (): Promise<Order[]> =>
+  Promise.all(
+    (await all<{ id: number }>('SELECT id FROM {shop_orders} ORDER BY id')).slice(1).map(async (row) => (await findOrder(row.id))!),
+  );
 
 it('finds the next day, also at the end of a month', () => {
-  expect([nextDay('2026-01-31', 'm1'), nextDay('2026-02-28', 'm1', 31), nextDay('2026-12-15', 'm2'), nextDay('2026-12-28', 'w1'), nextDay('2028-02-29', 'y1'), nextDay('2026-08-31', 'm6')]).toEqual(['2026-02-28', '2026-03-31', '2027-02-15', '2027-01-04', '2029-02-28', '2027-02-28']);
+  expect([
+    nextDay('2026-01-31', 'm1'),
+    nextDay('2026-02-28', 'm1', 31),
+    nextDay('2026-12-15', 'm2'),
+    nextDay('2026-12-28', 'w1'),
+    nextDay('2028-02-29', 'y1'),
+    nextDay('2026-08-31', 'm6'),
+  ]).toEqual(['2026-02-28', '2026-03-31', '2027-02-15', '2027-01-04', '2029-02-28', '2027-02-28']);
 });
 it('gives a lower price for coming back and only in rhythms of the product', async () => {
   const { lines, item, post } = await first();
-  expect([lines[0].price.now, lines[0].custom, promiseOf(lines, 1000).map((text) => text.replace(/\s/g, ' '))]).toEqual([4500, [{ label: 'Dostawa cykliczna', value: 'Co miesiąc', price: 0, key: 'every', code: 'm1' }], ['Co miesiąc: 100,00 zł z dostawą']]);
+  expect([lines[0].price.now, lines[0].custom, promiseOf(lines, 1000).map((text) => text.replace(/\s/g, ' '))]).toEqual([
+    4500,
+    [{ label: 'Dostawa cykliczna', value: 'Co miesiąc', price: 0, key: 'every', code: 'm1' }],
+    ['Co miesiąc: 100,00 zł z dostawą'],
+  ]);
   const form = new FormData();
   form.set('every', 'y1');
   await expect(readAnswers([], form, rhythmsOf(await meta(post)))).rejects.toThrow('Popraw');
@@ -63,7 +143,14 @@ it('makes one order for a day at the agreed price, however many times it runs', 
   expect((await Promise.all([renewSubscriptions(), renewSubscriptions()])).reduce((sum, value) => sum + value, 0)).toBe(1);
   expect(await renewSubscriptions()).toBe(0);
   const [next] = await later();
-  expect([(await later()).length, next.status, next.total, next.data.subscription, next.data.note, next.email]).toEqual([1, 'paid', 10000, 1, '', order.email]);
+  expect([(await later()).length, next.status, next.total, next.data.subscription, next.data.note, next.email]).toEqual([
+    1,
+    'paid',
+    10000,
+    1,
+    '',
+    order.email,
+  ]);
   expect((await findSubscription(1))!.next_on).toBe(nextDay(today(), 'm1'));
 });
 it('tells before a delivery once, and lets the customer skip, change, pause and end it', async () => {
@@ -111,12 +198,20 @@ it('begins with the first payment and stops after two unpaid deliveries', async 
 it('waits a week for goods and ends when they are no longer sold', async () => {
   const { item, post } = await first('cod', 'm1', 3);
   await due();
-  expect([await renewSubscriptions(), (await later()).length, (await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock]).toEqual([0, 0, 1]);
+  expect([
+    await renewSubscriptions(),
+    (await later()).length,
+    (await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock,
+  ]).toEqual([0, 0, 1]);
   await setStock(item, 5, '', null);
   expect(await renewSubscriptions()).toBe(1);
   await trashPost(post);
   await due();
-  expect([await renewSubscriptions(), (await findSubscription(1))!.status, sent.at(-1)!.subject]).toEqual([0, 'ended', 'Dostawy cykliczne zakończone']);
+  expect([await renewSubscriptions(), (await findSubscription(1))!.status, sent.at(-1)!.subject]).toEqual([
+    0,
+    'ended',
+    'Dostawy cykliczne zakończone',
+  ]);
 });
 it('takes the money with the card kept by the operator, or asks the customer to pay', async () => {
   const calls: { path: string; body: Record<string, string>; key: string }[] = [];
@@ -125,10 +220,17 @@ it('takes the money with the card kept by the operator, or asks the customer to 
   let lost = true;
   vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
     const { pathname } = new URL(input);
-    calls.push({ path: `${init.method} ${pathname}`, body: Object.fromEntries((init.body as URLSearchParams | undefined) ?? []), key: new Headers(init.headers).get('idempotency-key') ?? '' });
+    calls.push({
+      path: `${init.method} ${pathname}`,
+      body: Object.fromEntries((init.body as URLSearchParams | undefined) ?? []),
+      key: new Headers(init.headers).get('idempotency-key') ?? '',
+    });
     if (pathname.endsWith('/sessions')) return Response.json({ id: 'cs_1', url: 'https://checkout.stripe.com/x' });
     if (pathname.endsWith('/pi_1')) return Response.json({ id: 'pi_1', customer: 'cus_1', payment_method: 'pm_1' });
-    if (lost) { lost = false; throw new TypeError('broken'); }
+    if (lost) {
+      lost = false;
+      throw new TypeError('broken');
+    }
     return typeof intent === 'number' ? Response.json({ error: { message: 'declined' } }, { status: intent }) : Response.json(intent);
   });
   const { order } = await first('stripe');
@@ -140,7 +242,12 @@ it('takes the money with the card kept by the operator, or asks the customer to 
   expect(await renewSubscriptions()).toBe(1);
   const charges = calls.filter((call) => call.path === 'POST /v1/payment_intents');
   // The answer got lost once, so the same question went twice under one name.
-  expect([charges.length, charges[0].key === charges[1].key, charges[1].body.customer, charges[1].body.amount]).toEqual([2, true, 'cus_1', '10000']);
+  expect([charges.length, charges[0].key === charges[1].key, charges[1].body.customer, charges[1].body.amount]).toEqual([
+    2,
+    true,
+    'cus_1',
+    '10000',
+  ]);
   expect([(await later())[0].status, sent.some((message) => message.subject.includes('czeka na płatność'))]).toEqual(['paid', false]);
   intent = 402;
   await due(today(new Date(Date.now() - 864e5)));

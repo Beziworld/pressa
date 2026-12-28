@@ -1,6 +1,7 @@
 import { safeHtml } from './safe-html.ts';
 
-const PIECE = /<(script|style|template|noscript)\b(?:"[^"]*"|'[^']*'|[^'">])*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->|<\/?[a-z](?:"[^"]*"|'[^']*'|[^'">])*>/gi;
+const PIECE =
+  /<(script|style|template|noscript)\b(?:"[^"]*"|'[^']*'|[^'">])*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->|<\/?[a-z](?:"[^"]*"|'[^']*'|[^'">])*>/gi;
 /**
  * Joins a page with what a packaged plugin has made of it. Elements that were in the page before
  * stay exactly as they were, scripts and forms of others included. Everything new passes through
@@ -16,9 +17,16 @@ export function mergeHtml(before: string, after: string, slug = ''): string {
     result += text(after.slice(at, match.index));
     at = match.index + match[0].length;
     const [piece] = match;
-    if (known.has(piece)) { result += piece; continue; }
+    if (known.has(piece)) {
+      result += piece;
+      continue;
+    }
     if (match[1] || piece.startsWith('<!--')) continue;
-    if (piece.startsWith('</')) { if (safeHtml(`${piece.replace('</', '<')}x${piece}`).includes('<') || known.has(piece)) result += piece.toLowerCase().replace(/\s+/g, ''); continue; }
+    if (piece.startsWith('</')) {
+      if (safeHtml(`${piece.replace('</', '<')}x${piece}`).includes('<') || known.has(piece))
+        result += piece.toLowerCase().replace(/\s+/g, '');
+      continue;
+    }
     // One opening tag at a time: the sieve closes it, and only the part up to its end is taken.
     const clean = /^<(?:"[^"]*"|'[^']*'|[^'">])*>/.exec(safeHtml(piece, slug))?.[0];
     if (clean) result += clean;

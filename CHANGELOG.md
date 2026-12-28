@@ -2,6 +2,83 @@
 
 Every version is described in English, Polish and German. The panel shows the part in the language of the account before an update.
 
+## 1.1.0 (2026-12-28)
+
+### English
+
+- Includes the fixes of 1.0.1, 1.0.2 and 1.0.3.
+- On hosting with LiteSpeed the server itself can hand out finished pages, without starting Pressa. System → Speed turns it on after a trial on the living site, and a change removes only the pages it concerns.
+- Cloudflare is set up with one button: Pressa adds its two rules next to yours, tries them on the living site and removes only the pages that a change concerns.
+- System → Speed shows every place that keeps finished pages, says which one answers visitors, and clears or checks all of them with one button.
+- In the editor a line with a plus stands between blocks and adds a new one right there, also on a phone, with the keyboard and inside groups and columns.
+- The chosen block keeps its frame when the pointer goes away. The grip, Ctrl+Alt+B or Shift choose whole blocks, and several can be moved, copied, grouped and deleted together.
+- On a phone the bar of the editor shows all its buttons again.
+- A site with many entries works faster. With fifty thousand of them the search in the panel answers in 9 ms instead of 313, the dashboard in 8 instead of 98, the site map in 1 instead of 111 and a far page of a list in 5 instead of 33.
+- The panel runs only scripts of Pressa. A script smuggled into a screen, for example through a comment or an order, is stopped by the browser.
+- An account can be deleted at the request of its owner, and then it goes away again after an older backup is restored. New sites forget email addresses from comments after a year; on others Tools suggests it.
+- A password on the screen Backups encrypts every new backup, on this server as well as outside it. Without the password nobody can open such a backup, so write it down somewhere else.
+- `pressa-setup.php` installs Pressa on hosting that gives PHP 128 MB of memory. Before, it ended with an empty page there.
+- Pressa starts on hosting with `open_basedir`, in folders with letters such as “ż” and without the less important functions of PHP. When a required one is blocked, a page names it instead of staying empty.
+- Programs that follow events of the site through the API get them at once, instead of waiting without an answer.
+- The package holds a signed list of its components, and every change is tried on Apache with PHP 7.4 to 8.6.
+- An address with a hidden backslash no longer reaches the code of the panel before signing in. A damaged form, a huge page number and an unknown author get a clear answer instead of an error of the server.
+- A site outlives a break of its database: visitors get kept pages or a short page about a break, and Pressa comes back by itself. Messages, letters and background work wait and go out once.
+- A mail server, webhook or another service that never answers no longer holds up pages and tasks.
+- A clock of the server that was wrong and has been set right no longer stops scheduled tasks or keeps old pages.
+- System → Site health warns when two installations use the same database, and when the server has no program for sending mail.
+- Restoring a backup of a large site is many times faster: 5000 entries take 3 seconds instead of 46, and 100 000 take about a minute.
+- Installing from the terminal with MySQL or MariaDB ends by itself.
+
+### Polski
+
+- Zawiera poprawki z wersji 1.0.1, 1.0.2 i 1.0.3.
+- Na hostingu z LiteSpeed gotowe strony może oddawać sam serwer, bez uruchamiania Pressy. Włączysz to na ekranie System → Szybkość po próbie na żywo, a zmiana usuwa tylko te kopie, których dotyczy.
+- Cloudflare ustawisz jednym przyciskiem: Pressa dopisuje dwie reguły obok Twoich, sprawdza je na żywo i po zmianie usuwa tylko strony, których dotyczy.
+- Ekran System → Szybkość pokazuje wszystkie miejsca, które trzymają gotowe strony, mówi, które z nich odpowiada odwiedzającym, i jednym przyciskiem czyści albo sprawdza wszystkie.
+- W edytorze między blokami stoi linia z plusem, która dodaje blok dokładnie w tym miejscu, także na telefonie, z klawiatury oraz wewnątrz grup i kolumn.
+- Wybrany blok zachowuje ramkę po odjechaniu kursorem. Uchwyt, Ctrl+Alt+B albo Shift zaznaczają całe bloki, a kilka naraz można przenosić, kopiować, grupować i usuwać.
+- Na telefonie pasek edytora znów pokazuje wszystkie przyciski.
+- Witryna z wieloma wpisami działa szybciej. Przy pięćdziesięciu tysiącach wpisów szukanie w panelu odpowiada w 9 ms zamiast 313, kokpit w 8 zamiast 98, mapa witryny w 1 zamiast 111, a daleka strona listy w 5 zamiast 33.
+- Panel uruchamia tylko skrypty Pressy. Skrypt przemycony na ekran, na przykład w komentarzu albo zamówieniu, zatrzyma przeglądarka.
+- Konto można usunąć na prośbę jego właściciela, a wtedy zniknie ponownie także po przywróceniu starszej kopii. Nowe witryny po roku zapominają adresy e-mail z komentarzy, a na pozostałych proponują to Narzędzia.
+- Hasło na ekranie Kopie zapasowe szyfruje każdą nową kopię, na tym serwerze i poza nim. Bez hasła nikt takiej kopii nie otworzy, więc zapisz je w innym miejscu.
+- `pressa-setup.php` instaluje Pressę na hostingu, który daje PHP 128 MB pamięci. Wcześniej kończyło się to pustą stroną.
+- Pressa rusza na hostingu z `open_basedir`, w katalogach z literami takimi jak „ż” i bez mniej ważnych funkcji PHP. Gdy hosting blokuje funkcję niezbędną, strona podaje jej nazwę, zamiast być pusta.
+- Programy, które śledzą zdarzenia witryny przez API, dostają je od razu, zamiast czekać bez odpowiedzi.
+- Paczka zawiera podpisaną listę swoich składników, a każda zmiana jest sprawdzana na Apache z PHP od 7.4 do 8.6.
+- Adres z ukrytym ukośnikiem wstecznym nie dociera już do kodu panelu przed zalogowaniem. Uszkodzony formularz, ogromny numer strony i nieznany autor dostają jasną odpowiedź zamiast błędu serwera.
+- Strona przetrwa przerwę w działaniu bazy: odwiedzający dostają zachowane strony albo krótką informację o przerwie, a Pressa wraca sama. Wiadomości, listy i praca w tle czekają i wychodzą raz.
+- Serwer poczty, webhook albo inna usługa, która nie odpowiada, nie wstrzymuje już stron ani zadań.
+- Zegar serwera, który się mylił i został poprawiony, nie zatrzymuje już zadań z harmonogramu i nie utrwala starych stron.
+- System → Zdrowie strony ostrzega, gdy dwie instalacje korzystają z tej samej bazy i gdy serwer nie ma programu do wysyłania poczty.
+- Przywracanie kopii dużej strony jest wielokrotnie szybsze: 5000 wpisów zajmuje 3 sekundy zamiast 46, a 100 tysięcy około minuty.
+- Instalacja z terminala z MySQL albo MariaDB kończy się sama.
+
+### Deutsch
+
+- Enthält die Korrekturen aus den Versionen 1.0.1, 1.0.2 und 1.0.3.
+- Auf Hosting mit LiteSpeed kann der Server fertige Seiten selbst ausliefern, ohne Pressa zu starten. System → Geschwindigkeit schaltet das nach einer Probe an der laufenden Website ein, und eine Änderung entfernt nur die betroffenen Seiten.
+- Cloudflare wird mit einem Knopf eingerichtet: Pressa fügt zwei Regeln neben Ihren hinzu, prüft sie auf der laufenden Website und entfernt nach einer Änderung nur die betroffenen Seiten.
+- System → Geschwindigkeit zeigt alle Orte, die fertige Seiten aufbewahren, nennt den, der den Besuchern antwortet, und leert oder prüft alle mit einer Schaltfläche.
+- Im Editor steht zwischen Blöcken eine Linie mit einem Plus, die genau dort einen Block einfügt, auch auf dem Telefon, mit der Tastatur und in Gruppen und Spalten.
+- Der gewählte Block behält seinen Rahmen, wenn der Zeiger weggeht. Der Griff, Strg+Alt+B oder Umschalt wählen ganze Blöcke, und mehrere lassen sich zusammen verschieben, kopieren, gruppieren und löschen.
+- Auf dem Telefon zeigt die Leiste des Editors wieder alle Knöpfe.
+- Eine Website mit vielen Einträgen arbeitet schneller. Bei fünfzigtausend antwortet die Suche im Panel in 9 ms statt 313, die Übersicht in 8 statt 98, die Sitemap in 1 statt 111 und eine weit hinten liegende Seite einer Liste in 5 statt 33.
+- Das Panel führt nur Skripte von Pressa aus. Ein eingeschleustes Skript, etwa aus einem Kommentar oder einer Bestellung, hält der Browser an.
+- Ein Konto lässt sich auf Wunsch der Person löschen und verschwindet dann auch nach dem Einspielen einer älteren Sicherung erneut. Neue Websites vergessen E-Mail-Adressen aus Kommentaren nach einem Jahr, auf anderen schlagen die Werkzeuge es vor.
+- Ein Passwort auf der Seite Sicherungen verschlüsselt jede neue Sicherung, auf diesem Server und außerhalb. Ohne das Passwort kann niemand sie öffnen, notieren Sie es also an einem anderen Ort.
+- `pressa-setup.php` installiert Pressa auch auf Hosting, das PHP 128 MB Speicher gibt. Vorher endete das mit einer leeren Seite.
+- Pressa startet auf Hosting mit `open_basedir`, in Ordnern mit Buchstaben wie „ż“ und ohne die weniger wichtigen Funktionen von PHP. Ist eine notwendige gesperrt, nennt eine Seite ihren Namen, statt leer zu bleiben.
+- Programme, die Ereignisse der Website über die API verfolgen, erhalten sie sofort, statt ohne Antwort zu warten.
+- Das Paket enthält eine signierte Liste seiner Bestandteile, und jede Änderung wird auf Apache mit PHP 7.4 bis 8.6 erprobt.
+- Eine Adresse mit verstecktem Backslash erreicht den Code des Panels nicht mehr vor der Anmeldung. Ein beschädigtes Formular, eine riesige Seitenzahl und ein unbekannter Autor erhalten eine klare Antwort statt eines Serverfehlers.
+- Eine Website übersteht einen Ausfall ihrer Datenbank: Besucher erhalten aufbewahrte Seiten oder einen kurzen Hinweis, und Pressa kommt von selbst zurück. Nachrichten, E-Mails und Hintergrundarbeit warten und gehen einmal hinaus.
+- Ein Mailserver, Webhook oder anderer Dienst, der nie antwortet, hält Seiten und Aufgaben nicht mehr auf.
+- Eine falsch gehende und dann gestellte Uhr des Servers hält geplante Aufgaben nicht mehr an und bewahrt keine alten Seiten.
+- System → Systemzustand warnt, wenn zwei Installationen dieselbe Datenbank verwenden und wenn dem Server das Programm zum Versenden von E-Mails fehlt.
+- Das Wiederherstellen der Sicherung einer großen Website ist um ein Vielfaches schneller: 5000 Beiträge brauchen 3 statt 46 Sekunden, 100 000 etwa eine Minute.
+- Die Installation im Terminal mit MySQL oder MariaDB beendet sich von selbst.
+
 ## 1.0.3 (2026-12-28)
 
 ### English

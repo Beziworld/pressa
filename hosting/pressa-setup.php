@@ -7,9 +7,15 @@
  * damaged or replaced package is refused.
  */
 
+// A function blocked by the hosting ends PHP 8 with an error, and the owner would see an empty page.
+set_exception_handler(function ($error) {
+    http_response_code(503);
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!doctype html><meta charset="utf-8"><title>Pressa</title><h1>' . say('Hosting blokuje potrzebną funkcję', 'The hosting blocks a required function') . '</h1><p>' . say('Prześlij ten komunikat dostawcy hostingu:', 'Send this message to the provider of the hosting:') . '</p><pre>' . safe($error->getMessage()) . '</pre>';
+});
 error_reporting(E_ALL);
-ini_set('display_errors', '0');
-set_time_limit(600);
+optional('ini_set', 'display_errors', '0');
+optional('set_time_limit', 600);
 
 const RELEASES = 'https://api.github.com/repos/Beziworld/pressa/releases?per_page=30';
 const PUBLIC_KEY = '@@KEY@@';
@@ -30,6 +36,11 @@ function safe($value)
 function available($name)
 {
     return function_exists($name) && !in_array($name, array_map('trim', explode(',', (string) ini_get('disable_functions'))), true);
+}
+/** Calls a function that hostings block now and then and that this file can do without. */
+function optional($name, ...$values)
+{
+    return available($name) ? @$name(...$values) : null;
 }
 function run($command)
 {
@@ -83,13 +94,14 @@ function checks()
         $list[] = array('state' => $good ? 'ok' : ($must ? 'bad' : 'warn'), 'label' => $label, 'value' => $value, 'help' => $good ? '' : $help);
     };
     $add(version_compare(PHP_VERSION, '7.4', '>='), true, 'PHP', PHP_VERSION, say('Wybierz w panelu hostingu PHP 7.4 lub nowsze.', 'Choose PHP 7.4 or newer in the panel of the hosting.'));
-    $add(available('curl_init'), true, 'curl', available('curl_init') ? say('jest', 'present') : say('brak', 'missing'), say('Włącz rozszerzenie curl w ustawieniach PHP.', 'Enable the curl extension in the PHP settings.'));
+    $curl = available('curl_init') && available('curl_exec');
+    $add($curl, true, 'curl', $curl ? say('jest', 'present') : (available('curl_init') ? say('zablokowana funkcja curl_exec', 'the function curl_exec is blocked') : say('brak', 'missing')), say('Włącz rozszerzenie curl i jego funkcje w ustawieniach PHP.', 'Enable the curl extension and its functions in the PHP settings.'));
     $signed = function_exists('sodium_crypto_sign_verify_detached') ? 'sodium' : (available('openssl_verify') && PHP_VERSION_ID >= 80400 ? 'openssl' : '');
     $add($signed !== '', true, say('Sprawdzanie podpisów', 'Checking signatures'), $signed !== '' ? $signed : say('brak', 'missing'), say('Włącz rozszerzenie sodium.', 'Enable the sodium extension.'));
-    $add(class_exists('PharData') || class_exists('ZipArchive'), true, say('Rozpakowywanie', 'Unpacking'), class_exists('ZipArchive') ? 'zip' : 'phar', say('Włącz rozszerzenie zip albo phar.', 'Enable the zip or phar extension.'));
-    $add(PHP_INT_SIZE === 8, true, say('System 64-bitowy', '64-bit system'), php_uname('s') . ' ' . php_uname('m'), say('Ten serwer jest 32-bitowy. Pressa na nim nie ruszy.', 'This server is 32-bit. Pressa will not run on it.'));
+    $add(available('gzopen'), true, say('Rozpakowywanie', 'Unpacking'), available('gzopen') ? 'zlib' : say('brak', 'missing'), say('Włącz rozszerzenie zlib albo rozpakuj plik zip z wydania w panelu hostingu.', 'Enable the zlib extension, or unpack the zip from the release in the panel of the hosting.'));
+    $add(PHP_INT_SIZE === 8, true, say('System 64-bitowy', '64-bit system'), trim(PHP_OS . ' ' . optional('php_uname', 'm')), say('Ten serwer jest 32-bitowy. Pressa na nim nie ruszy.', 'This server is 32-bit. Pressa will not run on it.'));
     $add(is_writable(__DIR__), true, say('Zapis do katalogu strony', 'Writing to the web folder'), __DIR__, say('Ustaw prawa 755 i właściciela zgodnego z kontem hostingu.', 'Set permissions 755 and the hosting account as the owner.'));
-    $free = @disk_free_space(__DIR__);
+    $free = optional('disk_free_space', __DIR__) ?: false;
     $add($free === false || $free > NEED_SPACE * 1048576, true, say('Wolne miejsce', 'Free space'), $free === false ? say('nieznane', 'unknown') : round($free / 1048576) . ' MB', say('Potrzeba co najmniej 400 MB.', 'At least 400 MB are needed.'));
     $runner = '';
     foreach (array('proc_open', 'popen', 'exec', 'shell_exec', 'system', 'passthru') as $name) {
@@ -106,8 +118,8 @@ function checks()
             $add(version_compare($version, '2.28', '>='), true, say('Biblioteki systemu (glibc)', 'System libraries (glibc)'), $version, say('System jest za stary dla Node.js 24. Poproś hosting o nowszy serwer.', 'The system is too old for Node.js 24. Ask the hosting for a newer server.'));
         }
         $node = '';
-        foreach (array_merge(array_reverse((array) @glob('/opt/alt/alt-nodejs*/root/usr/bin/node')), array_reverse((array) @glob('/opt/cpanel/ea-nodejs*/bin/node')), array('node')) as $place) {
-            $found = run(escapeshellarg($place) . ' -v');
+        foreach (array_merge(array_filter(array_reverse((array) optional('glob', '/opt/alt/alt-nodejs*/root/usr/bin/node'))), array_filter(array_reverse((array) optional('glob', '/opt/cpanel/ea-nodejs*/bin/node'))), array('node')) as $place) {
+            $found = run($place . ' -v');
             if ($found !== null && preg_match('/^v(\d+)\./', $found, $match) && (int) $match[1] >= 24) {
                 $node = $found;
                 break;
@@ -115,7 +127,7 @@ function checks()
         }
         $add(true, false, 'Node.js', $node !== '' ? $node : say('pobierzemy przy pierwszym uruchomieniu', 'fetched at the first start'));
     }
-    if (available('curl_init')) {
+    if ($curl) {
         $online = fetch('https://nodejs.org/dist/index.json') !== false;
         $add($online, false, say('Połączenie z nodejs.org', 'Connection to nodejs.org'), $online ? say('jest', 'present') : say('brak', 'missing'), say('Użyj paczki z Node.js w środku.', 'Use the package that includes Node.js.'));
         $online = fetch(RELEASES) !== false;
@@ -146,7 +158,8 @@ function is_signed($file, $signature)
 /** A package lying beside this file is used first, so a server without the internet can be served by hand. */
 function package()
 {
-    foreach ((array) glob(__DIR__ . '/pressa-*.tar.gz') as $file) {
+    foreach (preg_grep('/^pressa-.*\.tar\.gz$/', (array) scandir(__DIR__)) as $name) {
+        $file = __DIR__ . '/' . $name;
         if (is_file($file . '.sig') && is_signed($file, (string) file_get_contents($file . '.sig'))) {
             return array($file, '');
         }
@@ -176,6 +189,55 @@ function package()
     }
     return array('', say('Nie znaleźliśmy wydania do pobrania.', 'No release to download was found.'));
 }
+/**
+ * Unpacks the package piece by piece. The reader of archives that comes with PHP holds whole files
+ * in memory and needs far more of it than the 128 MB most hostings give.
+ */
+function unpack_to($file, $folder)
+{
+    $source = gzopen($file, 'rb');
+    $text = function ($block, $from, $length) {
+        return explode("\0", substr($block, $from, $length), 2)[0];
+    };
+    // One reading may give less than was asked for, also in the middle of the file.
+    $read = function ($length) use ($source) {
+        for ($data = ''; strlen($data) < $length; $data .= $part) {
+            $part = (string) gzread($source, $length - strlen($data));
+            if ($part === '') {
+                break;
+            }
+        }
+        return $data;
+    };
+    $ended = false;
+    while ($source && strlen($block = $read(512)) === 512) {
+        $name = $text($block, 0, 100);
+        if ($name === '') {
+            $ended = true;
+            break;
+        }
+        $name = ltrim($text($block, 345, 155) . '/' . $name, '/');
+        $size = (int) octdec(trim($text($block, 124, 12)));
+        $path = $folder . '/' . $name;
+        if (in_array('..', explode('/', $name), true) || (!is_dir(dirname($path)) && !@mkdir(dirname($path), 0755, true)) || !($target = @fopen($path, 'wb'))) {
+            throw new RuntimeException($name);
+        }
+        for ($left = $size; $left > 0; $left -= strlen($part)) {
+            $part = $read(min($left, 262144));
+            if ($part === '' || fwrite($target, $part) !== strlen($part)) {
+                throw new RuntimeException($name);
+            }
+        }
+        fclose($target);
+        if ($size % 512) {
+            $read(512 - $size % 512);
+        }
+    }
+    if (!$ended) {
+        throw new RuntimeException(basename($file));
+    }
+    gzclose($source);
+}
 function install()
 {
     list($file, $problem) = package();
@@ -188,12 +250,15 @@ function install()
         }
     }
     try {
-        // A copy under a plain name, because the version in the name confuses the reader of archives.
-        $plain = __DIR__ . '/pressa-package.tar.gz';
-        copy($file, $plain);
-        (new PharData($plain))->extractTo(__DIR__, null, true);
-        @unlink($plain);
+        unpack_to($file, __DIR__);
     } catch (Exception $exception) {
+        // What was here before works again.
+        foreach (array('index.php', '.htaccess', '.user.ini') as $name) {
+            @unlink(__DIR__ . '/' . $name);
+            if (is_file(__DIR__ . '/' . $name . '.before')) {
+                @rename(__DIR__ . '/' . $name . '.before', __DIR__ . '/' . $name);
+            }
+        }
         return say('Nie udało się rozpakować paczki: ', 'The package could not be unpacked: ') . $exception->getMessage();
     }
     if (!is_file(__DIR__ . '/pressa-app/server.mjs')) {
@@ -212,7 +277,7 @@ $blocked = array_filter($list, function ($item) {
 });
 $error = '';
 // Only somebody who has opened this page can press its button.
-$token = hash('sha256', __FILE__ . filemtime(__FILE__) . php_uname() . (isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : ''));
+$token = hash('sha256', __FILE__ . filemtime(__FILE__) . optional('php_uname') . (isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : ''));
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$blocked) {
     $error = hash_equals($token, isset($_POST['token']) ? (string) $_POST['token'] : '') ? install() : say('Odśwież stronę i spróbuj jeszcze raz.', 'Refresh the page and try once more.');
 }

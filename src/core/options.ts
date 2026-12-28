@@ -1,56 +1,222 @@
 import { doAction } from './hooks.ts';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { all, dataDir, json, now, run, upsert } from './db.ts';
+import { all, dataDir, json, now, run, upsert, withPatience } from './db.ts';
 import { secretIn } from './whole-file.ts';
 import type { Role } from './roles.ts';
 import type { ContentType, Taxonomy } from './types.ts';
 
-export interface WidgetInstance { type: string; settings: Record<string, any> }
+export interface WidgetInstance {
+  type: string;
+  settings: Record<string, any>;
+}
 
 export const DEFAULTS = {
-  site_title: 'Pressa', tagline: 'Nowa strona na Pressie', admin_email: '', language: 'pl', languages: [] as string[], language_fallback: '', language_domains: {} as Record<string, string>, ai_glossary: [] as { term: string; language: string; translation: string }[], timezone: 'Europe/Warsaw', date_format: 'long',
-  site_icon: null as number | null, front_page: null as number | null, posts_page: null as number | null,
-  posts_per_page: 10, search_fields: '', search_filters: '', search_suggest: true, search_pins: [] as { query: string; post: number | null }[], feed_items: 10, discourage_search: false,
-  permalink: '/%slug%/', category_base: 'kategoria', tag_base: 'tag', /** Whether bases of types from plugins follow the language, as in /product/. */ native_slugs: false,
-  comments_enabled: true, comments_moderation: true, comments_notify: true, comments_close_days: 0, comments_per_hour: 10, comments_blocked: '', spelling_url: '', update_return: true, spam_guard: 'auto', spam_days: 30, spam_akismet: '', spam_turnstile_key: '', spam_turnstile_secret: '',
-  image_sizes: { thumbnail: 320, medium: 768, large: 1280 } as Record<string, number>, live_people_max: 20, shield_probe: 'block' as 'off' | 'trial' | 'block', shield_flood: 'trial' as 'off' | 'trial' | 'block', shield_limit: 240, shield_minutes: 60, shield_banned: '', shield_trusted: '', shield_since: {} as Record<string, string>, upload_max_mb: 25, media_store: '', store_endpoint: '', store_region: '', store_bucket: '', store_key: '', store_secret: '', store_folder: 'media', store_free: 0, strip_place: true, image_format: 'auto' as 'auto' | 'webp', image_soft: true, image_ready: true, image_space_mb: 2048, image_max: 2560, image_look: '', mark_image: null as number | null, mark_place: 'br', mark_size: 20, mark_opacity: 60, mark_folders: [] as string[], frames_later: true, weight_budget: 1500, quiet_hour: '', panel_addresses: '', safe_mode: false, update_days: ['1', '2', '3', '4', '5'], update_hour: 4, update_skipped: '', device_alerts: true, leak_check: false,
-  activity_days: 90, front_preview: '', geo_service: '', trash_days: 30, mail_log_days: 30, search_days: 180, missing_days: 30, draft_days: 90, revision_days: 0, contact_days: 0, mail_logo: null as number | null, mail_footer: '', watch_domain: false, calm: false, sso_only: false, scim_domains: '', scim_groups: '', scim_role: 'subscriber', role_rules: [] as import('./users.ts').RoleRule[], activity_url: '', activity_secret: '', comments_members: false, comments_edit_minutes: 10, comments_hide_after: 3, reactions: [] as string[], ai_off: false, ai_label: true, bots_search: true, bots_training: true, bots_assistants: true, bots_limit: 120, ai_provider: '', ai_key: '', ai_model: '', ai_url: '', ai_limit: 200_000, environment: 'production' as 'production' | 'test', site_url: '', api_rest: true, api_graphql: true, api_mcp: true, cache_pages: true, cache_exact: true, cache_warm: true, cache_skip_paths: '', cache_skip_cookies: '', cache_params: '', edge: '', edge_zone: '', edge_token: '', edge_url: '', vitals: true, auto_update: false, update_tests: false, update_declined: '', publish_mail: true, publish_chat: '', maintenance: false, maintenance_text: '', schedule_off: [] as string[],
-  approvals: [] as { type: string; steps: { role: string }[] }[], layout_lock: [] as string[], panel_name: '', panel_logo: null as number | null, panel_color: '', panel_help: '', guides: [] as { screen: string; title: string; text: string; video: string }[], report_to: '', report_text: '', scripts_guard: false,
-  roles: {} as Record<string, Role>, seo: {} as Record<string, any>,
-  registration_open: false, default_role: 'subscriber', two_factor_roles: [] as string[],
-  theme: 'one', active_plugins: ['fields', 'smtp', 'forms', 'limit-login', 'backup'] as string[],
-  menu_locations: {} as Record<string, number>, widgets: {} as Record<string, WidgetInstance[]>,
+  site_title: 'Pressa',
+  tagline: 'Nowa strona na Pressie',
+  admin_email: '',
+  language: 'pl',
+  languages: [] as string[],
+  language_fallback: '',
+  language_domains: {} as Record<string, string>,
+  ai_glossary: [] as { term: string; language: string; translation: string }[],
+  timezone: 'Europe/Warsaw',
+  date_format: 'long',
+  site_icon: null as number | null,
+  front_page: null as number | null,
+  posts_page: null as number | null,
+  posts_per_page: 10,
+  search_fields: '',
+  search_filters: '',
+  search_suggest: true,
+  search_pins: [] as { query: string; post: number | null }[],
+  feed_items: 10,
+  discourage_search: false,
+  permalink: '/%slug%/',
+  category_base: 'kategoria',
+  tag_base: 'tag',
+  /** Whether bases of types from plugins follow the language, as in /product/. */ native_slugs: false,
+  comments_enabled: true,
+  comments_moderation: true,
+  comments_notify: true,
+  comments_close_days: 0,
+  comments_per_hour: 10,
+  comments_blocked: '',
+  spelling_url: '',
+  update_return: true,
+  spam_guard: 'auto',
+  spam_days: 30,
+  spam_akismet: '',
+  spam_turnstile_key: '',
+  spam_turnstile_secret: '',
+  image_sizes: { thumbnail: 320, medium: 768, large: 1280 } as Record<string, number>,
+  live_people_max: 20,
+  shield_probe: 'block' as 'off' | 'trial' | 'block',
+  shield_flood: 'trial' as 'off' | 'trial' | 'block',
+  shield_limit: 240,
+  shield_minutes: 60,
+  shield_banned: '',
+  shield_trusted: '',
+  shield_since: {} as Record<string, string>,
+  upload_max_mb: 25,
+  media_store: '',
+  store_endpoint: '',
+  store_region: '',
+  store_bucket: '',
+  store_key: '',
+  store_secret: '',
+  store_folder: 'media',
+  store_free: 0,
+  strip_place: true,
+  image_format: 'auto' as 'auto' | 'webp',
+  image_soft: true,
+  image_ready: true,
+  image_space_mb: 2048,
+  image_max: 2560,
+  image_look: '',
+  mark_image: null as number | null,
+  mark_place: 'br',
+  mark_size: 20,
+  mark_opacity: 60,
+  mark_folders: [] as string[],
+  frames_later: true,
+  weight_budget: 1500,
+  quiet_hour: '',
+  panel_addresses: '',
+  safe_mode: false,
+  update_days: ['1', '2', '3', '4', '5'],
+  update_hour: 4,
+  update_skipped: '',
+  device_alerts: true,
+  leak_check: false,
+  activity_days: 90,
+  front_preview: '',
+  geo_service: '',
+  trash_days: 30,
+  mail_log_days: 30,
+  search_days: 180,
+  missing_days: 30,
+  draft_days: 90,
+  revision_days: 0,
+  contact_days: 0,
+  mail_logo: null as number | null,
+  mail_footer: '',
+  watch_domain: false,
+  calm: false,
+  sso_only: false,
+  scim_domains: '',
+  scim_groups: '',
+  scim_role: 'subscriber',
+  role_rules: [] as import('./users.ts').RoleRule[],
+  activity_url: '',
+  activity_secret: '',
+  comments_members: false,
+  comments_edit_minutes: 10,
+  comments_hide_after: 3,
+  reactions: [] as string[],
+  ai_off: false,
+  ai_label: true,
+  bots_search: true,
+  bots_training: true,
+  bots_assistants: true,
+  bots_limit: 120,
+  ai_provider: '',
+  ai_key: '',
+  ai_model: '',
+  ai_url: '',
+  ai_limit: 200_000,
+  environment: 'production' as 'production' | 'test',
+  site_url: '',
+  api_rest: true,
+  api_graphql: true,
+  api_mcp: true,
+  cache_pages: true,
+  /** Whether the web server keeps pages; it works only together with the rules in .htaccess. */ litespeed: false,
+  cloudflare: '',
+  /** Version of the application that made the kept pages. */ cache_made_by: '',
+  cache_exact: true,
+  cache_warm: true,
+  cache_skip_paths: '',
+  cache_skip_cookies: '',
+  cache_params: '',
+  edge: '',
+  edge_zone: '',
+  edge_token: '',
+  edge_url: '',
+  vitals: true,
+  auto_update: false,
+  update_tests: false,
+  update_declined: '',
+  publish_mail: true,
+  publish_chat: '',
+  maintenance: false,
+  maintenance_text: '',
+  schedule_off: [] as string[],
+  approvals: [] as { type: string; steps: { role: string }[] }[],
+  layout_lock: [] as string[],
+  panel_name: '',
+  panel_logo: null as number | null,
+  panel_color: '',
+  panel_help: '',
+  guides: [] as { screen: string; title: string; text: string; video: string }[],
+  report_to: '',
+  report_text: '',
+  scripts_guard: false,
+  roles: {} as Record<string, Role>,
+  seo: {} as Record<string, any>,
+  registration_open: false,
+  default_role: 'subscriber',
+  two_factor_roles: [] as string[],
+  theme: 'one',
+  active_plugins: ['fields', 'smtp', 'forms', 'limit-login', 'backup'] as string[],
+  menu_locations: {} as Record<string, number>,
+  widgets: {} as Record<string, WidgetInstance[]>,
   checklist: [] as { text: string; type: string; required: boolean }[],
-  content_types: [] as ContentType[], taxonomies: [] as Taxonomy[],
+  content_types: [] as ContentType[],
+  taxonomies: [] as Taxonomy[],
 };
 export type Options = typeof DEFAULTS;
 
 const store = globalThis as unknown as { __pressaOptions?: Map<string, unknown> };
 const cache = (): Map<string, unknown> => (store.__pressaOptions ??= new Map());
 
-const kindOf = (value: unknown): string => (Array.isArray(value) ? 'list' : value === null || value === undefined ? 'nothing' : typeof value);
+const kindOf = (value: unknown): string =>
+  Array.isArray(value) ? 'list' : value === null || value === undefined ? 'nothing' : typeof value;
 /**
  * Whether a stored value has the shape the application counts on. One that was damaged, or written
  * by hand, gives way to the initial value, so a single bad row never closes the whole site.
  */
 export function isSound(name: string, value: unknown): boolean {
-  const known = Object.hasOwn(DEFAULTS, name) ? kindOf((DEFAULTS as Record<string, unknown>)[name]) : /^(plugin|theme|strings)_[\w-]+$/.test(name) ? 'settings' : '';
+  const known = Object.hasOwn(DEFAULTS, name)
+    ? kindOf((DEFAULTS as Record<string, unknown>)[name])
+    : /^(plugin|theme|strings)_[\w-]+$/.test(name)
+      ? 'settings'
+      : '';
   if (known === 'settings') return kindOf(value) === 'object';
   // A value that begins as nothing may become anything, and single values are checked where they are used.
   return !['list', 'object'].includes(known) || kindOf(value) === known;
 }
 const told = new Set<string>();
+/** The list of settings is short, so a database that takes longer has gone silent. */
+const PATIENCE = 8000;
 /** Reads every option once per request, so several processes see each other's changes. */
 export async function loadOptions(): Promise<void> {
-  store.__pressaOptions = new Map((await all('SELECT name, value FROM {options}')).flatMap((row): [string, unknown][] => {
-    const [name, value] = [row.name as string, json<unknown>(row.value, null)];
-    if (isSound(name, value)) return [[name, name === 'active_plugins' ? (value as unknown[]).filter((item) => typeof item === 'string') : value]];
-    if (!told.has(name)) { told.add(name); console.error(`[options] The setting ${name} is damaged, so its initial value is used`); }
-    return [];
-  }));
+  store.__pressaOptions = new Map(
+    (await withPatience(PATIENCE, () => all('SELECT name, value FROM {options}'))).flatMap((row): [string, unknown][] => {
+      const [name, value] = [row.name as string, json<unknown>(row.value, null)];
+      if (isSound(name, value))
+        return [[name, name === 'active_plugins' ? (value as unknown[]).filter((item) => typeof item === 'string') : value]];
+      if (!told.has(name)) {
+        told.add(name);
+        console.error(`[options] The setting ${name} is damaged, so its initial value is used`);
+      }
+      return [];
+    }),
+  );
 }
-export const resetOptions = (): void => { store.__pressaOptions = undefined; };
+export const resetOptions = (): void => {
+  store.__pressaOptions = undefined;
+};
 
 export function option<K extends keyof Options>(name: K): Options[K];
 export function option<T = any>(name: string, fallback: T): T;
@@ -60,7 +226,10 @@ export function option(name: string, fallback?: unknown): unknown {
 /** Every stored option whose name begins like this. The map of the request is passed along, so a caller can remember what it has worked out from it. */
 export const optionMap = (): ReadonlyMap<string, unknown> => cache();
 /** Puts a value into the memory of this process alone; other processes read it with their next request. */
-export const rememberOption = (name: string, value: unknown): void => { if (value === undefined) cache().delete(name); else cache().set(name, value); };
+export const rememberOption = (name: string, value: unknown): void => {
+  if (value === undefined) cache().delete(name);
+  else cache().set(name, value);
+};
 export const optionNames = (): string[] => [...cache().keys()];
 export async function setOption(name: string, value: unknown): Promise<void> {
   const before = cache().get(name);
@@ -101,14 +270,18 @@ export async function markAsTest(url = '', since = now()): Promise<void> {
 export const siteAddress = (): string => (process.env.SITE_URL || option('site_url') || 'http://localhost:4321').replace(/\/+$/, '');
 
 export function encryptionKey(): Buffer {
-  return createHash('sha256').update(process.env.APP_KEY || secretIn(path.join(dataDir(), '.key'))).digest();
+  return createHash('sha256')
+    .update(process.env.APP_KEY || secretIn(path.join(dataDir(), '.key')))
+    .digest();
 }
 /**
  * Key of this installation alone. It is not a part of backups and copies, so whoever has a test
  * copy cannot sign commands for the live site.
  */
 export function instanceKey(): Buffer {
-  return createHash('sha256').update(secretIn(path.join(dataDir(), '.instance'))).digest();
+  return createHash('sha256')
+    .update(secretIn(path.join(dataDir(), '.instance')))
+    .digest();
 }
 export function encrypt(value: string): string {
   const iv = randomBytes(12);

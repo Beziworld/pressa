@@ -8,7 +8,11 @@ import { account, freshSite } from './setup.ts';
 
 let user: User;
 let other: User;
-beforeAll(async () => { await freshSite(); user = await account('anna', await saveRole('administrator', 'Integrator', ['edit.post', 'use_api'])); other = await account('jan', user.role); });
+beforeAll(async () => {
+  await freshSite();
+  user = await account('anna', await saveRole('administrator', 'Integrator', ['edit.post', 'use_api']));
+  other = await account('jan', user.role);
+});
 
 describe('API keys', () => {
   it('recognises the account and never stores the key', async () => {

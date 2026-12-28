@@ -19,7 +19,7 @@ Unpack the zip into the web root and open the address. The first visit starts th
 
 Requirements:
 
-- PHP 7.4 or newer with `curl`,
+- PHP 7.4 or newer with `curl`; `pressa-setup.php` also needs `zlib` and `sodium`, and 128 MB of memory for PHP are enough for it. Every change of Pressa is tried on Apache with PHP 7.4 to 8.6,
 - a database: SQLite needs nothing more; MariaDB, MySQL or PostgreSQL need a database and a user from the hosting panel.
 - 64-bit Linux, about 250 MB of disk space,
 - the main web folder (`public_html`) or any subfolder of it, such as `public_html/blog` for `example.com/blog`. In a subfolder Pressa adds the folder to its links itself and stores addresses without it, so the site can move later. When the hosting runs Node.js directly, set `BASE_PATH=/blog` for `pressa-app/server.mjs`.
@@ -39,6 +39,8 @@ Shared hostings often disable `proc_open`. The launcher then uses the first of `
 ```
 * * * * * /usr/local/bin/php -q /home/account/public_html/index.php keep-alive > /dev/null 2>&1
 ```
+
+Other blocked functions are passed over when Pressa can do without them. When it cannot, for example without `curl_exec`, the page names the function to ask the hosting for. `open_basedir` may stay on; the data folder then lies inside `pressa-app/`, closed to visitors.
 
 The command line version of PHP rarely has these limits. The job starts the application when it is not running and does nothing otherwise. A hosting with a Node.js screen (cPanel "Setup Node.js App", Passenger) can run `pressa-app/server.mjs` directly instead.
 
@@ -83,6 +85,8 @@ Sessions, settings, ready pages, scheduled tasks and writing together then work 
 `/pressa/health` answers `200` when a server works and `503` when it cannot reach the database or is about to stop. With `PRESSA_DRAIN=10` a server that gets `SIGTERM` reports `503` and serves people for ten more seconds.
 
 To update, stop all servers but one, update that one, and then start the others with the new version. `node scripts/servers.ts` starts two servers and checks that they behave like one.
+
+Two separate sites may share one database only with different table prefixes. **System → Site health** warns when two installations with different keys use the same tables.
 
 ## Address, certificate and space
 
@@ -195,6 +199,21 @@ Patch releases can install themselves, which is an option on the same screen. An
 
 The plugin **Backups** is on in new installations. It makes a copy of the database and the files every night, and once a week it restores the newest copy for trial into a separate database in memory. The screen **Backups** shows when that last worked and warns when a copy is missing, much smaller than before or cannot be restored.
 
+### A password for backups
+
+A backup holds everything the site knows, and without a password anybody who gets the file can read it. Set one on the screen **Backups**, under **Backup password**. From then on every new backup is encrypted: made by hand, every night, before a big change or an update, from the command line, and sent outside of the server. It is off until you set a password.
+
+- **Write the password down somewhere else.** A lost password means lost backups. Nobody can open them without it.
+- It protects a file that got out: downloaded, left on a disk, taken from the storage. It does not protect against somebody who has taken over the server. Backups are made while nobody is there to enter the password, so it is kept on the server, encrypted with the key of the site (`.key` in the data folder or `APP_KEY`), and whoever has both can read it. The live database and the uploads are not encrypted either.
+- There is one password for backups here and outside of the server. Changing it does not touch older backups: each opens with the password it was made with, so keep the earlier ones as long as you keep those backups. Backups from before stay readable; remove them when they should not lie there.
+- The form **Restore a backup** takes a password. Leave it empty for the present one. On another server, or after the key of the site is lost, enter it. A wrong password, or a file that was cut or changed, stops the restore before anything on the site changes.
+- When the saved password cannot be read, for example because `APP_KEY` has changed, no backup is made and the screen says so. Pressa never makes a readable backup instead. Set the password again.
+- Restoring an older backup does not switch encryption off and does not bring an earlier password back.
+- Archives that carry the site to a test copy or to a new server are not encrypted with this password. They are removed as soon as the copy is ready, and on the way to a new server they are sealed with the code of the move.
+- Versions before 1.1.0 do not show encrypted backups of this server on the list. Their command line opens them with `BACKUP_PASSWORD`.
+
+The file begins with the mark `PRESSA1`, which names the format and the cost of scrypt (N = 2^15, r = 8, p = 1), followed by a random salt and the start of the nonce. Then come pieces of 1 MiB, each sealed with AES-256-GCM. The nonce of a piece holds its number and says whether it is the last one, so pieces cannot be changed, swapped, left out or cut off without notice.
+
 ### Copies outside of the server
 
 A copy on the same disk is lost together with the server. In the settings of the plugin, choose a storage that speaks the S3 protocol or another server reached over SFTP, and enter its address, the access and a password for the copies.
@@ -208,7 +227,7 @@ A copy on the same disk is lost together with the server. In the settings of the
 - When the connection breaks, the parts that have arrived wait and the transfer goes on within an hour from where it stopped.
 - **Between full backups, save only changed files** saves space with a large library: the database is whole in every copy, and unchanged files are taken from the last whole one. On a site with 2 GB of pictures such a copy took 5 seconds instead of a minute and held only the database. Its name says which whole copy it needs, and that one is never removed while it is needed.
 - While a new copy is much smaller than usual, no older one is removed, and the last copy that passed the trial always stays.
-- Copies are read piece by piece, so their size is limited by the disk, not by memory. A restore needs free space for the files of the copy, because nothing on the site changes until the whole copy has been read and proved. Two things are still held in memory: the data of the database, and a file sent through the form in the panel. Restore a large file from your disk with the command line, or, when it is not encrypted, put it into `data/backups` under its original name and choose it from the list.
+- Copies are read piece by piece, so their size is limited by the disk, not by memory. A restore needs free space for the files of the copy, because nothing on the site changes until the whole copy has been read and proved. Two things are still held in memory: the data of the database, and a file sent through the form in the panel. Restore a large file from your disk with the command line, or put it into `data/backups` under its original name and choose it from the list.
 - When a restored copy is older than the erasure of somebody's data on the screen **Personal data**, that data is erased again. The addresses are kept encrypted for this, for a year or as long as an older copy lies on the server. An installation begun from nothing has no such list, so erase the data there by hand.
 
 ### After a failure
@@ -246,6 +265,8 @@ npm run pressa backup
 npm run pressa backup:check data/backups/file.tar.gz
 npm run pressa restore data/backups/file.tar.gz -- --yes
 ```
+
+Encrypted backups end with `.tar.gz.enc`. On the site that made them the commands know the password; for an earlier one, or on another server, give it in `BACKUP_PASSWORD`.
 
 ## A site for trying out
 

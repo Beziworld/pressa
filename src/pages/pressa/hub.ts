@@ -12,8 +12,11 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const { action, data } = JSON.parse(body) as { action: string; data?: unknown };
   try {
     const answer = await answerHub(action, data);
-    if (!['status', 'config-get'].includes(action)) await record({ id: null, name: 'Panel witryn' }, `Panel witryn: ${action}.`, '/admin/hub', locals.address);
+    if (!['status', 'config-get'].includes(action))
+      await record({ id: null, name: 'Panel witryn' }, `Panel witryn: ${action}.`, '/admin/hub', locals.address);
     return Response.json(answer, { headers: { 'Cache-Control': 'no-store' } });
-  } catch (error) { return Response.json({ message: (error as Error).message }, { status: 422 }); }
+  } catch (error) {
+    return Response.json({ message: (error as Error).message }, { status: 422 });
+  }
 };
 export const ALL: APIRoute = ({ request }) => errorResponse(404, { request });

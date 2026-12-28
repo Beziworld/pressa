@@ -11,7 +11,8 @@ export type Verdict = 'bot' | 'time' | 'human';
 
 /** How hard the puzzle of a browser is, in leading zero bits: a moment that nobody notices, or a good part of a second during an attack. */
 export const effort = (strict: boolean): number => (strict ? 17 : 12);
-const isGuarded = (): boolean => option('spam_guard') === 'strict' || (option('spam_guard') === 'auto' && option('spam_until', '') > new Date().toISOString());
+const isGuarded = (): boolean =>
+  option('spam_guard') === 'strict' || (option('spam_guard') === 'auto' && option('spam_until', '') > new Date().toISOString());
 /** Hidden inputs that tell people from programs without any outside service: a trap and a signed moment of display. */
 export function trapHtml(purpose: string): string {
   const stamp = String(Date.now());
@@ -24,10 +25,15 @@ export function judge(purpose: string, read: (name: string) => string): Verdict 
 }
 
 /** The address of a visitor is stored only as a keyed hash that serves the sending limits. */
-export const visitorKey = (purpose: string, address: string): string => createHmac('sha256', encryptionKey()).update(`${purpose}:${address}`).digest('hex').slice(0, 32);
+export const visitorKey = (purpose: string, address: string): string =>
+  createHmac('sha256', encryptionKey()).update(`${purpose}:${address}`).digest('hex').slice(0, 32);
 
 /** Whether a text or a sender matches the list of the owner, which has a word, phrase, email or IP address in each line. */
 export function isBlocked(list: string, texts: string[], address: string): boolean {
   const haystack = texts.join('\n').toLowerCase();
-  return list.split('\n').map((line) => line.trim().toLowerCase()).filter(Boolean).some((line) => line === address.toLowerCase() || haystack.includes(line));
+  return list
+    .split('\n')
+    .map((line) => line.trim().toLowerCase())
+    .filter(Boolean)
+    .some((line) => line === address.toLowerCase() || haystack.includes(line));
 }

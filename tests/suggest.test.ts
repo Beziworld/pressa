@@ -11,16 +11,33 @@ import { cleanHtml, forVisitors } from '../src/core/util.ts';
 import { account, freshSite } from './setup.ts';
 
 const schema: Schema = getSchema([StarterKit, ...suggestions(['paragraph', 'heading', 'blockquote', 'bulletList', 'codeBlock'])]);
-const p = (...parts: (string | Block)[]): Block => schema.node('paragraph', null, parts.filter((part) => part !== '').map((part) => (typeof part === 'string' ? schema.text(part) : part)));
+const p = (...parts: (string | Block)[]): Block =>
+  schema.node(
+    'paragraph',
+    null,
+    parts.filter((part) => part !== '').map((part) => (typeof part === 'string' ? schema.text(part) : part)),
+  );
 const start = (...blocks: Block[]): EditorState => EditorState.create({ schema, doc: schema.node('doc', null, blocks) });
 /** The text with [added] and {removed} words, one line for each block with + or - in front of whole blocks. */
-const show = (doc: Block): string => doc.children.map((block) => {
-  const words = (node: Block): string => (node.isText ? (node.marks.some((mark) => mark.type.name === 'suggestAdded') ? `[${node.text}]` : node.marks.some((mark) => mark.type.name === 'suggestRemoved') ? `{${node.text}}` : node.text!) : node.children.map(words).join(node.inlineContent ? '' : '|'));
-  const [state] = JSON.parse(String(block.attrs.suggest ?? '[]')) as string[];
-  return `${state === 'added' ? '+' : state === 'removed' ? '-' : ''}${words(block)}`;
-}).join('\n');
-const at = (state: EditorState, from: number, to = from): EditorState => state.apply(state.tr.setSelection(TextSelection.create(state.doc, from, to)));
-const suggest = (state: EditorState, change: (tr: Transaction) => Transaction, by = 'Anna'): EditorState => state.apply(asSuggestion(state, change(state.tr), by));
+const show = (doc: Block): string =>
+  doc.children
+    .map((block) => {
+      const words = (node: Block): string =>
+        node.isText
+          ? node.marks.some((mark) => mark.type.name === 'suggestAdded')
+            ? `[${node.text}]`
+            : node.marks.some((mark) => mark.type.name === 'suggestRemoved')
+              ? `{${node.text}}`
+              : node.text!
+          : node.children.map(words).join(node.inlineContent ? '' : '|');
+      const [state] = JSON.parse(String(block.attrs.suggest ?? '[]')) as string[];
+      return `${state === 'added' ? '+' : state === 'removed' ? '-' : ''}${words(block)}`;
+    })
+    .join('\n');
+const at = (state: EditorState, from: number, to = from): EditorState =>
+  state.apply(state.tr.setSelection(TextSelection.create(state.doc, from, to)));
+const suggest = (state: EditorState, change: (tr: Transaction) => Transaction, by = 'Anna'): EditorState =>
+  state.apply(asSuggestion(state, change(state.tr), by));
 
 describe('suggested changes', () => {
   it('keep old words beside the new ones', () => {
@@ -38,7 +55,10 @@ describe('suggested changes', () => {
     state = suggest(state, (tr) => tr.delete(5, 6));
     expect(show(state.doc)).toBe('abc[x]');
     state = at(start(p('abcd')), 4);
-    for (let step = 0; step < 2; step++) { const { from } = state.selection; state = suggest(state, (tr) => tr.delete(from - 1, from)); }
+    for (let step = 0; step < 2; step++) {
+      const { from } = state.selection;
+      state = suggest(state, (tr) => tr.delete(from - 1, from));
+    }
     expect(show(state.doc)).toBe('a{bc}d');
     expect(state.selection.from).toBe(2);
     expect(listSuggestions(state.doc)).toHaveLength(1);
@@ -101,7 +121,14 @@ describe('suggested changes', () => {
       let [state, plain] = [origin, origin];
       // The same edit is made with and without suggestions; the first one starts from a clean text, so positions agree.
       const [a, b] = [1 + random(origin.doc.content.size - 1), 1 + random(origin.doc.content.size - 1)].sort((x, y) => x - y);
-      const edit = (tr: Transaction): Transaction => { const kind = random(3); return kind === 0 ? tr.setSelection(TextSelection.between(tr.doc.resolve(a), tr.doc.resolve(b))).deleteSelection() : kind === 1 ? tr.insertText('new', TextSelection.near(tr.doc.resolve(a)).from) : tr.split(TextSelection.near(tr.doc.resolve(a)).from); };
+      const edit = (tr: Transaction): Transaction => {
+        const kind = random(3);
+        return kind === 0
+          ? tr.setSelection(TextSelection.between(tr.doc.resolve(a), tr.doc.resolve(b))).deleteSelection()
+          : kind === 1
+            ? tr.insertText('new', TextSelection.near(tr.doc.resolve(a)).from)
+            : tr.split(TextSelection.near(tr.doc.resolve(a)).from);
+      };
       const change = edit(plain.tr);
       plain = plain.apply(change);
       state = state.apply(asSuggestion(state, change, 'Anna'));
@@ -116,13 +143,23 @@ describe('suggested changes', () => {
 });
 /** Writes a document the way the editor stores it. The serializer needs a page, so this small one stands in for it. */
 function render(doc: Block): string {
-  const write = (spec: any, inner: string): string => { const [tag, attributes, hole] = spec; const list = attributes && typeof attributes === 'object' && !Array.isArray(attributes) ? attributes : {}; return `<${tag}${Object.entries(list).map(([name, value]) => ` ${name}="${value}"`).join('')}>${hole === 0 || attributes === 0 ? inner : ''}</${tag}>`; };
-  const one = (node: Block): string => (node.isText ? node.marks.reduce((text, mark) => write(DOMSerializer.marksFromSchema(schema)[mark.type.name](mark, true), text), node.text!) : write(DOMSerializer.nodesFromSchema(schema)[node.type.name](node), node.children.map(one).join('')));
+  const write = (spec: any, inner: string): string => {
+    const [tag, attributes, hole] = spec;
+    const list = attributes && typeof attributes === 'object' && !Array.isArray(attributes) ? attributes : {};
+    return `<${tag}${Object.entries(list)
+      .map(([name, value]) => ` ${name}="${value}"`)
+      .join('')}>${hole === 0 || attributes === 0 ? inner : ''}</${tag}>`;
+  };
+  const one = (node: Block): string =>
+    node.isText
+      ? node.marks.reduce((text, mark) => write(DOMSerializer.marksFromSchema(schema)[mark.type.name](mark, true), text), node.text!)
+      : write(DOMSerializer.nodesFromSchema(schema)[node.type.name](node), node.children.map(one).join(''));
   return doc.children.map(one).join('');
 }
 
 describe('text for visitors', () => {
-  const html = '<p>old <del data-suggest="removed:a" data-by="A">gone <strong>x</strong></del><ins data-suggest="added:a" data-by="A">secret</ins></p><h2 data-suggest="added:b" data-by="A">plan</h2><p class="is-wide" data-suggest="removed:c" data-at="2026">stays</p><p><del>own</del></p>';
+  const html =
+    '<p>old <del data-suggest="removed:a" data-by="A">gone <strong>x</strong></del><ins data-suggest="added:a" data-by="A">secret</ins></p><h2 data-suggest="added:b" data-by="A">plan</h2><p class="is-wide" data-suggest="removed:c" data-at="2026">stays</p><p><del>own</del></p>';
   const clean = '<p>old gone <strong>x</strong></p><p class="is-wide">stays</p><p><del>own</del></p>';
   beforeEach(freshSite);
   it('has no suggestions anywhere', async () => {

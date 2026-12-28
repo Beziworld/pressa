@@ -22,7 +22,11 @@ export async function plainPattern(post: Post, code = language(), open: number[]
   let from = 0;
   for (const match of post.content.matchAll(PLACE)) {
     const inner = await visiblePattern(idIn(match[0]), code);
-    html += post.content.slice(from, match.index) + (inner && inner.id !== post.id && !open.includes(inner.id) && open.length < DEEPEST ? await plainPattern(inner, code, [...open, post.id]) : '');
+    html +=
+      post.content.slice(from, match.index) +
+      (inner && inner.id !== post.id && !open.includes(inner.id) && open.length < DEEPEST
+        ? await plainPattern(inner, code, [...open, post.id])
+        : '');
     from = match.index + match[0].length;
   }
   return html + post.content.slice(from);
@@ -36,7 +40,9 @@ export async function withPatterns(ids: number[]): Promise<number[]> {
       const found = await findPost(idIn(place));
       if (found?.type !== PATTERN || found.status === 'trash') continue;
       list.add(found.id);
-      if (found.translation) for (const other of await all("SELECT id FROM {posts} WHERE translation = ? AND status != 'trash'", found.translation)) list.add(other.id);
+      if (found.translation)
+        for (const other of await all("SELECT id FROM {posts} WHERE translation = ? AND status != 'trash'", found.translation))
+          list.add(other.id);
     }
   }
   return [...list];

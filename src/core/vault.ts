@@ -2,12 +2,13 @@ import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:cryp
 import { promisify } from 'node:util';
 
 /**
- * Encryption of files that leave the server, with a password only the owner knows.
+ * Encryption of copies with a password of the owner, both of those that leave the server and of those that stay.
  *
  * Layout: the mark (8 bytes), salt (16), start of the nonce (7), then pieces of up to 1 MiB, each
  * followed by its 16-byte seal. The nonce of a piece holds its number and tells whether it is the
  * last one, so pieces cannot be swapped, left out or cut off without notice. The key comes from
- * scrypt with N = 2^15, r = 8, p = 1 and the cipher is AES-256-GCM.
+ * scrypt with N = 2^15, r = 8, p = 1 and the cipher is AES-256-GCM. The number in the mark stands
+ * for these parameters: other ones need another mark, so older versions never misread a file.
  */
 const MARK = Buffer.from('PRESSA1\n');
 const PIECE = 1024 * 1024;
@@ -16,8 +17,14 @@ const HEAD = MARK.length + 16 + 7;
 export const SHORTEST_PASSWORD = 12;
 
 const derive = promisify<string, Buffer, number, object, Buffer>(scrypt);
-const keyOf = (password: string, salt: Buffer): Promise<Buffer> => derive(password.normalize('NFC'), salt, 32, { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
-const nonce = (start: Buffer, number: number, last: boolean): Buffer => { const rest = Buffer.alloc(5); rest.writeUInt32BE(number, 0); rest[4] = last ? 1 : 0; return Buffer.concat([start, rest]); };
+const keyOf = (password: string, salt: Buffer): Promise<Buffer> =>
+  derive(password.normalize('NFC'), salt, 32, { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+const nonce = (start: Buffer, number: number, last: boolean): Buffer => {
+  const rest = Buffer.alloc(5);
+  rest.writeUInt32BE(number, 0);
+  rest[4] = last ? 1 : 0;
+  return Buffer.concat([start, rest]);
+};
 
 export const isSealed = (data: Buffer): boolean => data.subarray(0, MARK.length).equals(MARK);
 
@@ -45,7 +52,10 @@ export async function* seal(source: AsyncIterable<Buffer>, password: string, beg
   const [salt, start] = [begin.subarray(0, 16), begin.subarray(16, 23)];
   const key = await keyOf(password, salt);
   yield Buffer.concat([MARK, salt, start]);
-  const close = (data: Buffer, number: number, last: boolean): Buffer => { const cipher = createCipheriv('aes-256-gcm', key, nonce(start, number, last)); return Buffer.concat([cipher.update(data), cipher.final(), cipher.getAuthTag()]); };
+  const close = (data: Buffer, number: number, last: boolean): Buffer => {
+    const cipher = createCipheriv('aes-256-gcm', key, nonce(start, number, last));
+    return Buffer.concat([cipher.update(data), cipher.final(), cipher.getAuthTag()]);
+  };
   let number = 0;
   let held: Buffer = Buffer.alloc(0);
   let first = true;
@@ -57,10 +67,11 @@ export async function* seal(source: AsyncIterable<Buffer>, password: string, beg
 }
 
 const WRONG = 'Nie udało się otworzyć kopii. Hasło jest inne albo plik jest uszkodzony.';
+const BROKEN = 'Nie udało się otworzyć kopii do końca. Hasło pasuje, ale plik jest uszkodzony albo niepełny.';
 /**
  * Opens a sealed file piece by piece, so its size does not matter. Each piece is proved before it is
  * given out, and only the end tells whether the file is whole: nothing may be acted on before that.
- * A wrong password and a damaged file cannot be told apart.
+ * A wrong password and a damaged beginning cannot be told apart; once a piece has opened, the password is right.
  */
 export async function* unsealStream(source: AsyncIterable<Buffer>, password: string): AsyncGenerator<Buffer> {
   const reader = new Reader(source);
@@ -79,7 +90,9 @@ export async function* unsealStream(source: AsyncIterable<Buffer>, password: str
         const decipher = createDecipheriv('aes-256-gcm', key, nonce(start, number, last), { authTagLength: SEAL });
         decipher.setAuthTag(piece.subarray(piece.length - SEAL));
         open = Buffer.concat([decipher.update(piece.subarray(0, piece.length - SEAL)), decipher.final()]);
-      } catch { throw new Error(WRONG); }
+      } catch {
+        throw new Error(number ? BROKEN : WRONG);
+      }
       if (open.length) yield open;
       if (last) return;
       piece = next;
@@ -94,16 +107,24 @@ export async function unseal(data: Buffer, password: string): Promise<Buffer> {
   for await (const part of unsealStream(once(data), password)) parts.push(part);
   return Buffer.concat(parts);
 }
-export async function* once(data: Buffer): AsyncGenerator<Buffer> { yield data; }
+export async function* once(data: Buffer): AsyncGenerator<Buffer> {
+  yield data;
+}
 
 /** Reads a stream in portions of any size. */
 export class Reader {
   private readonly source: AsyncIterator<Buffer>;
   private held: Buffer = Buffer.alloc(0);
-  constructor(source: AsyncIterable<Buffer>) { this.source = source[Symbol.asyncIterator](); }
+  constructor(source: AsyncIterable<Buffer>) {
+    this.source = source[Symbol.asyncIterator]();
+  }
   /** The next part as it came, up to `most` bytes; empty at the end. */
   async some(most: number): Promise<Buffer> {
-    while (!this.held.length) { const { value, done } = await this.source.next(); if (done) return this.held; this.held = Buffer.isBuffer(value) ? value : Buffer.from(value); }
+    while (!this.held.length) {
+      const { value, done } = await this.source.next();
+      if (done) return this.held;
+      this.held = Buffer.isBuffer(value) ? value : Buffer.from(value);
+    }
     const part = this.held.subarray(0, most);
     this.held = this.held.subarray(part.length);
     return part;
@@ -112,11 +133,25 @@ export class Reader {
   async take(size: number): Promise<Buffer> {
     const parts: Buffer[] = [];
     let length = 0;
-    while (length < size) { const part = await this.some(size - length); if (!part.length) break; parts.push(part); length += part.length; }
+    while (length < size) {
+      const part = await this.some(size - length);
+      if (!part.length) break;
+      parts.push(part);
+      length += part.length;
+    }
     return parts.length === 1 ? parts[0] : Buffer.concat(parts);
   }
   /** Tells the source that nobody reads any more, so it can close its file or connection. */
-  async stop(): Promise<void> { await this.source.return?.(undefined); }
+  async stop(): Promise<void> {
+    await this.source.return?.(undefined);
+  }
   /** What has been read too early, followed by the rest. */
-  async *rest(before: Buffer): AsyncGenerator<Buffer> { try { if (before.length) yield before; for (let part = await this.some(1 << 20); part.length; part = await this.some(1 << 20)) yield part; } finally { await this.stop(); } }
+  async *rest(before: Buffer): AsyncGenerator<Buffer> {
+    try {
+      if (before.length) yield before;
+      for (let part = await this.some(1 << 20); part.length; part = await this.some(1 << 20)) yield part;
+    } finally {
+      await this.stop();
+    }
+  }
 }

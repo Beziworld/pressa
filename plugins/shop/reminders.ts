@@ -18,18 +18,29 @@ export async function remindCarts(cartPath: (code: string) => Promise<string>): 
   const settings = option<Record<string, any>>('plugin_shop', {});
   if (!settings.remind) return 0;
   const hours = Math.max(1, Number(settings.remind_hours) || 4);
-  const rows = await all<{ id: number; data: string }>("SELECT id, data FROM {shop_carts} WHERE data LIKE '%\"remind\"%' AND updated_at <= ? AND updated_at >= ? ORDER BY id LIMIT 100", new Date(Date.now() - hours * 36e5).toISOString(), new Date(Date.now() - 7 * 864e5).toISOString());
+  const rows = await all<{ id: number; data: string }>(
+    'SELECT id, data FROM {shop_carts} WHERE data LIKE \'%"remind"%\' AND updated_at <= ? AND updated_at >= ? ORDER BY id LIMIT 100',
+    new Date(Date.now() - hours * 36e5).toISOString(),
+    new Date(Date.now() - 7 * 864e5).toISOString(),
+  );
   let sent = 0;
   for (const row of rows) {
     const data = json<CartData>(row.data, { lines: [] });
     const { remind, ...rest } = data;
     if (!remind) continue;
     // The wish is used up before the message goes, so a fault never turns into a second one.
-    if (!(await run('UPDATE {shop_carts} SET data = ? WHERE id = ? AND data = ?', JSON.stringify(rest), row.id, row.data)).changes) continue;
+    if (!(await run('UPDATE {shop_carts} SET data = ? WHERE id = ? AND data = ?', JSON.stringify(rest), row.id, row.data)).changes)
+      continue;
     const { lines } = await fullLines(data);
     if (!lines.length || !lines.some((line) => !line.problem)) continue;
     const code = remind.language || mainLanguage();
-    await withLanguage(code, true, async () => sendMail({ to: remind.email, subject: t('Twój koszyk czeka: {site}', { site: option('site_title') }), html: `<p>${escapeHtml(t('Prosisz o przypomnienie, gdyby coś przerwało Ci zakupy. W koszyku są:'))}</p><ul>${lines.map((line) => `<li>${escapeHtml(line.post.title)}${line.item.name ? `, ${escapeHtml(t(line.item.name))}` : ''}, ${line.quantity} × ${escapeHtml(money(line.price.now, 'PLN', code))}</li>`).join('')}</ul><p><a href="${escapeHtml(siteUrl(`/pressa/shop/resume?cart=${resumeMark(Number(row.id))}&to=${encodeURIComponent(await cartPath(code))}`))}">${escapeHtml(t('Wróć do koszyka'))}</a></p><p>${escapeHtml(t('To jedyne przypomnienie. Koszyk nie rezerwuje produktów.'))}</p>` })).catch((error) => console.error('[shop]', error.message));
+    await withLanguage(code, true, async () =>
+      sendMail({
+        to: remind.email,
+        subject: t('Twój koszyk czeka: {site}', { site: option('site_title') }),
+        html: `<p>${escapeHtml(t('Prosisz o przypomnienie, gdyby coś przerwało Ci zakupy. W koszyku są:'))}</p><ul>${lines.map((line) => `<li>${escapeHtml(line.post.title)}${line.item.name ? `, ${escapeHtml(t(line.item.name))}` : ''}, ${line.quantity} × ${escapeHtml(money(line.price.now, 'PLN', code))}</li>`).join('')}</ul><p><a href="${escapeHtml(siteUrl(`/pressa/shop/resume?cart=${resumeMark(Number(row.id))}&to=${encodeURIComponent(await cartPath(code))}`))}">${escapeHtml(t('Wróć do koszyka'))}</a></p><p>${escapeHtml(t('To jedyne przypomnienie. Koszyk nie rezerwuje produktów.'))}</p>`,
+      }),
+    ).catch((error) => console.error('[shop]', error.message));
     sent++;
   }
   return sent;

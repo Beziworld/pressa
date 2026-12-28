@@ -9,10 +9,10 @@ import { watchHappenings } from './happenings.ts';
 import { watchApprovals } from './approvals.ts';
 import { watchParts } from './parts.ts';
 import { watchPublications } from './confirm.ts';
-import { configure, dbConfig } from './db.ts';
+import { configure, dbConfig, forLongWork, isOutage } from './db.ts';
 import { doAction } from './hooks.ts';
 import { isSafe, loadOptions, option } from './options.ts';
-import { watchContent } from './page-cache.ts';
+import { renewAfterUpdate, watchContent } from './page-cache.ts';
 import { countVisit } from './permissions.ts';
 import { hasForeignPlugins, syncPlugins } from './plugins.ts';
 import { repeatErasures } from './privacy.ts';
@@ -20,9 +20,17 @@ import { runDue } from './schedule.ts';
 import { watchSearch } from './search.ts';
 import { startSeo } from './seo/index.ts';
 import { startTheme } from './themes.ts';
+import { leaveMark } from './twins.ts';
+import { VERSION } from './updates.ts';
 import { userCount } from './users.ts';
 
-const store = globalThis as unknown as { __pressaInstalled?: boolean; __pressaTheme?: string; __pressaTimer?: NodeJS.Timeout; __pressaCopying?: Promise<void> };
+const store = globalThis as unknown as {
+  __pressaInstalled?: boolean;
+  __pressaTheme?: string;
+  __pressaRenewed?: boolean;
+  __pressaTimer?: NodeJS.Timeout;
+  __pressaCopying?: Promise<void>;
+};
 
 /** The site counts as installed once the database answers and has at least one account. */
 export async function isInstalled(): Promise<boolean> {
@@ -71,18 +79,33 @@ export async function prepare(): Promise<void> {
     store.__pressaTheme = theme;
     await doAction('site.ready');
   }
+  if (!store.__pressaRenewed) {
+    store.__pressaRenewed = true;
+    await renewAfterUpdate(VERSION);
+  }
+  void leaveMark().catch((error) => {
+    if (!isOutage(error)) console.error('[twins]', error.message);
+  });
   // With SCHEDULER=cron the system calls `npm run pressa schedule:run` every minute instead.
   // The first look makes tasks known, so those due in the very next minute are not missed. Later ones come right after each minute begins.
   if (process.env.SCHEDULER !== 'cron' && !store.__pressaTimer) {
     void tick();
-    store.__pressaTimer = setTimeout(() => { void tick(); store.__pressaTimer = setInterval(() => void tick(), 60_000).unref(); }, 60_500 - (Date.now() % 60_000)).unref();
+    store.__pressaTimer = setTimeout(
+      () => {
+        void tick();
+        store.__pressaTimer = setInterval(() => void tick(), 60_000).unref();
+      },
+      60_500 - (Date.now() % 60_000),
+    ).unref();
   }
 }
-async function tick(): Promise<void> {
-  try {
-    await loadOptions();
-    await runDue();
-  } catch (error) {
-    console.error('[schedule]', error);
-  }
-}
+const tick = (): Promise<void> =>
+  forLongWork(async () => {
+    try {
+      await loadOptions();
+      await runDue();
+    } catch (error) {
+      if (isOutage(error)) console.error(`[schedule] The database does not answer (${(error as Error).message})`);
+      else console.error('[schedule]', error);
+    }
+  });

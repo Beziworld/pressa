@@ -19,7 +19,7 @@ A map for people who want to change something, with the decisions behind it.
 
 ## The way of a request
 
-1. `src/middleware.ts` checks where the request comes from, loads the options and starts plugins and the theme that are not running yet.
+1. `src/middleware.ts`, with its steps in `src/steps`, checks where the request comes from, loads the options and starts plugins and the theme that are not running yet.
 2. A page for a visitor comes from the store of ready pages when it can (`page-cache.ts`).
 3. Otherwise `query.ts` turns the address into an entry, a list or a search, and `themes.ts` picks the most exact template.
 4. `render.ts` prepares the text: patterns, blocks made on the server, shortcodes, filters of plugins, pictures.
@@ -47,5 +47,8 @@ A map for people who want to change something, with the decisions behind it.
 
 - `tests/public-api.txt`: what plugins and programs may count on.
 - `tests/upgrade.test.ts`: updates from every published version.
+- `scripts/apache.ts`: the signed package is installed on Apache with each supported PHP, used over HTTP, killed, updated and taken back (`--build`, then `--php 7.4,8.6`; needs Docker).
+- `scripts/secrets.ts`: no key or password in any version of any file.
+- `scripts/hard-times.ts`: a site outlives a database that goes away and servers that never answer, and nothing it sends goes twice.
 - `scripts/bench.ts`: no page may become slower by more than a quarter.
 - Texts without a translation, references out of date and changed files of a published version stop the build.

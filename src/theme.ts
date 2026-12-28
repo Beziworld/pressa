@@ -26,7 +26,20 @@ export { default as Languages } from './components/Languages.astro';
 export { menuTree } from './core/menus.ts';
 export { partFor, pieces, placeHtml } from './core/parts.ts';
 export { option } from './core/options.ts';
-export { excerpt, field, findPost, formatDate, mainTerm, permalink, postTerms, queryPosts, termLink, terms, type Post, type Term } from './core/posts.ts';
+export {
+  excerpt,
+  field,
+  findPost,
+  formatDate,
+  mainTerm,
+  permalink,
+  postTerms,
+  queryPosts,
+  termLink,
+  terms,
+  type Post,
+  type Term,
+} from './core/posts.ts';
 export { contentHtml, siteUrl, titleHtml } from './core/render.ts';
 export { styleSheets, type Theme } from './core/themes.ts';
 export { findUser } from './core/users.ts';

@@ -6,7 +6,8 @@ import { freshSite } from './setup.ts';
 const at = (text: string): Date => new Date(`${text}Z`);
 describe('expressions', () => {
   it('refuses what cron would not understand', () => {
-    for (const bad of ['', '* * * *', '60 * * * *', '* 24 * * *', '5-1 * * * *', '*/0 * * * *', 'a * * * *']) expect(() => parseCron(bad)).toThrow();
+    for (const bad of ['', '* * * *', '60 * * * *', '* 24 * * *', '5-1 * * * *', '*/0 * * * *', 'a * * * *'])
+      expect(() => parseCron(bad)).toThrow();
   });
   it('finds the neighbouring runs', () => {
     expect(nearest('*/15 * * * *', at('2026-03-01T10:07'), -1)).toBe('2026-03-01T10:00');
@@ -14,7 +15,8 @@ describe('expressions', () => {
     expect(nearest('0 0 29 2 *', at('2026-03-01T00:00'), 1)).toBe('2028-02-29T00:00');
     expect(nearest('0 8 * * 1', at('2026-12-21T09:00'), 1)).toBe('2026-12-28T08:00');
   });
-  it('takes either day field when both are restricted', () => expect(nearest('0 0 13 * 5', at('2026-12-01T00:00'), 1)).toBe('2026-12-04T00:00'));
+  it('takes either day field when both are restricted', () =>
+    expect(nearest('0 0 13 * 5', at('2026-12-01T00:00'), 1)).toBe('2026-12-04T00:00'));
 });
 
 describe('runs', () => {

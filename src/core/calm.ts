@@ -6,5 +6,7 @@ const LONGEST = 15_000;
 export const isCalm = (): boolean => option('calm');
 export async function rest(worked: number): Promise<void> {
   if (!isCalm() || process.env.VITEST) return;
-  await new Promise((resolve) => { setTimeout(resolve, Math.min(LONGEST, Math.max(20, worked * PART))); });
+  await new Promise((resolve) => {
+    setTimeout(resolve, Math.min(LONGEST, Math.max(20, worked * PART)));
+  });
 }

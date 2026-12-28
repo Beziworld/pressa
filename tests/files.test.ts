@@ -9,9 +9,18 @@ import { addPart, received, takeWhole } from '../src/core/upload-parts.ts';
 import { freshSite } from './setup.ts';
 
 let server: Server | undefined;
-beforeEach(async () => { await freshSite(); });
-afterEach(() => { delete process.env.CLAMAV; server?.close(); server = undefined; });
-const picture = (width = 200, height = 100): Promise<Buffer> => sharp({ create: { width, height, channels: 3, background: '#336699' } }).jpeg().toBuffer();
+beforeEach(async () => {
+  await freshSite();
+});
+afterEach(() => {
+  delete process.env.CLAMAV;
+  server?.close();
+  server = undefined;
+});
+const picture = (width = 200, height = 100): Promise<Buffer> =>
+  sharp({ create: { width, height, channels: 3, background: '#336699' } })
+    .jpeg()
+    .toBuffer();
 
 it('looks at the content and not at the name', async () => {
   checkContent(await picture(), 'image/jpeg');
@@ -21,20 +30,37 @@ it('looks at the content and not at the name', async () => {
   await expect(storeFile('photo.jpg', Buffer.from('GIF89a and more'), null)).rejects.toThrow();
 });
 it('keeps a drawing and drops everything that acts or reaches out', async () => {
-  const svg = cleanSvg(Buffer.from(`<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]><svg viewBox="0 0 10 10" onload="alert(1)"><style>.a{fill:red}.b{fill:url(https://evil.example/x)}</style><script>alert(1)</script>
+  const svg = cleanSvg(
+    Buffer.from(`<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]><svg viewBox="0 0 10 10" onload="alert(1)"><style>.a{fill:red}.b{fill:url(https://evil.example/x)}</style><script>alert(1)</script>
     <defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient></defs><path class="a" d="M0 0h10v10z" fill="url(#g)"/><rect class="b" width="1" height="1" style="background:url('//evil.example')"/><use href="#g"/><use xlink:href="https://evil.example/a.svg#x"/>
-    <a href="javascript:alert(1)"><text>Hi</text></a><foreignObject><div>html</div></foreignObject><image href="https://evil.example/p.png"/><animate attributeName="href" to="javascript:alert(1)"/></svg>`)).toString();
+    <a href="javascript:alert(1)"><text>Hi</text></a><foreignObject><div>html</div></foreignObject><image href="https://evil.example/p.png"/><animate attributeName="href" to="javascript:alert(1)"/></svg>`),
+  ).toString();
   expect(svg).toMatch(/^<svg xmlns=/);
   for (const part of ['viewBox', 'linearGradient', 'M0 0h10v10z', 'url(#g)', 'fill:red', 'href="#g"']) expect(svg).toContain(part);
-  for (const part of ['script', 'onload', 'evil', 'javascript', 'foreignObject', 'animate', 'ENTITY', '<style']) expect(svg).not.toContain(part);
+  for (const part of ['script', 'onload', 'evil', 'javascript', 'foreignObject', 'animate', 'ENTITY', '<style'])
+    expect(svg).not.toContain(part);
   expect(() => cleanSvg(Buffer.from('<html></html>'))).toThrow();
-  const media = await storeFile('logo.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>'), null);
+  const media = await storeFile(
+    'logo.svg',
+    Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>'),
+    null,
+  );
   expect(media).toMatchObject({ mime: 'image/svg+xml', width: 40, height: 20 });
 });
 it('asks a virus scanner when there is one, and takes nothing it could not check', async () => {
   let reply = 'stream: OK\0';
-  server = createServer((socket) => { let all: Buffer = Buffer.alloc(0); socket.on('error', () => undefined).on('data', (data: Buffer) => { all = Buffer.concat([all, data]); if (all.subarray(-4).equals(Buffer.alloc(4))) socket.end(reply); }); });
-  await new Promise<void>((resolve) => { server!.listen(0, '127.0.0.1', resolve); });
+  server = createServer((socket) => {
+    let all: Buffer = Buffer.alloc(0);
+    socket
+      .on('error', () => undefined)
+      .on('data', (data: Buffer) => {
+        all = Buffer.concat([all, data]);
+        if (all.subarray(-4).equals(Buffer.alloc(4))) socket.end(reply);
+      });
+  });
+  await new Promise<void>((resolve) => {
+    server!.listen(0, '127.0.0.1', resolve);
+  });
   process.env.CLAMAV = `127.0.0.1:${(server.address() as AddressInfo).port}`;
   await scanFile(Buffer.alloc(200_000, 'a'));
   reply = 'stream: Eicar-Test-Signature FOUND\0';
@@ -86,7 +112,14 @@ it('opens a protected file only to those it is for', async () => {
 });
 it('names the author under a picture, once and safely', async () => {
   const media = await storeFile('b.jpg', await picture(), null);
-  await updateMedia(media.id, { alt: '', title: '', caption: '', credit: 'Jan <b>', license: 'CC BY', source_url: 'https://photos.example/1' });
+  await updateMedia(media.id, {
+    alt: '',
+    title: '',
+    caption: '',
+    credit: 'Jan <b>',
+    license: 'CC BY',
+    source_url: 'https://photos.example/1',
+  });
   const html = `<figure><img src="/uploads/${media.file}?size=large"></figure><figure><img src="/uploads/${media.file}"><figcaption>Lake</figcaption></figure>`;
   const shown = await withCredits(html);
   expect(shown.match(/image-credit/g)).toHaveLength(2);

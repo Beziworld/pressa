@@ -9,6 +9,7 @@ import { denied, handle, signIn } from '@/admin/page';
 import { isLanguage, LANGUAGES, mainLanguage, PANEL, SOURCE, t } from '@/core/i18n';
 import { isPowerful, outranks, roles } from '@/core/roles';
 import { removeTwoFactor } from '@/core/two-factor';
+import { deleteForGood } from '@/core/privacy';
 import { can, checkPassword, deleteUser, findUser, listUsers, saveUser, disableUser, enableUser } from '@/core/users';
 
 const me = Astro.locals.user!;
@@ -58,7 +59,7 @@ const { response, notice, values } = await handle(Astro, {
     if (!target || self) throw new Error('Nie możesz usunąć własnego konta.');
     const heir = others.find((user) => user.id === Number(input.heir));
     if (!heir) throw new Error('Wskaż, komu przekazać treści.');
-    await deleteUser(target.id, heir.id);
+    await (input.wish === '1' ? deleteForGood : deleteUser)(target.id, heir.id);
     return { to: '/admin/users', text: t('Konto usunięte, treści przekazane.') };
   },
 });
@@ -93,7 +94,7 @@ const shown = { ...target, ...values };
   )}
   {admin && target && !self && others.length > 0 && (
     <form method="post" class="panel"><h2>{target!.disabled ? t('Konto wyłączone') : t('Wyłącz konto')}</h2><p class="muted">{target!.disabled ? t('Nikt się na nie nie zaloguje. Treści i podpis zostały.') : t('Wyloguje je wszędzie i unieważni jego klucze API. Treści i podpis zostaną.')}</p><button name="_action" value="power">{target!.disabled ? t('Włącz konto') : t('Wyłącz konto')}</button></form>
-    <form method="post" class="panel"><h2>{t('Usuń konto')}</h2><div class="inline"><label for="heir">{t('Treści przekaż:')}</label><select id="heir" name="heir">{others.map((user) => <option value={user.id}>{user.name}</option>)}</select><button class="danger" name="_action" value="delete" data-confirm-text={t('Usunąć konto „{name}”?', { name: target.name })}>{t('Usuń konto')}</button></div></form>
+    <form method="post" class="panel stack"><h2>{t('Usuń konto')}</h2><div class="inline"><label for="heir">{t('Treści przekaż:')}</label><select id="heir" name="heir">{others.map((user) => <option value={user.id}>{user.name}</option>)}</select><button class="danger" name="_action" value="delete" data-confirm-text={t('Usunąć konto „{name}”?', { name: target.name })}>{t('Usuń konto')}</button></div><div><label class="toggle"><input type="checkbox" name="wish" value="1" />{t('Usuwam na prośbę tej osoby')}</label></div><small>{t('Gdy przywrócisz starszą kopię, konto zniknie ponownie. Bez zaznaczenia wróci razem z kopią.')}</small></form>
   )}
   {self && <form method="post" id="device-off"><input type="hidden" name="_action" value="device-off" /></form>}
 </Layout>

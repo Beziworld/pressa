@@ -9,8 +9,10 @@ import { databaseVersion, programWorries, SUPPORT, supportOf } from '@/core/envi
 import { language, t } from '@/core/i18n';
 import { encrypt, option, setOption } from '@/core/options';
 import { formatDate } from '@/core/posts';
+import { missingMailer } from '@/core/mail';
 import { examine, flushPulse, hours, type Hour } from '@/core/pulse';
 import { siteUrl } from '@/core/render';
+import { twinWarnings } from '@/core/twins';
 import { can } from '@/core/users';
 
 const user = Astro.locals.user!;
@@ -27,6 +29,8 @@ await flushPulse();
 const week = Date.now() - 7 * 864e5;
 const rows = await hours(new Date(week).toISOString());
 const parts = await examine();
+const mailer = await missingMailer();
+const serious = [...twinWarnings(), ...(mailer ? [mailer] : [])];
 const NAMES: Record<string, string> = { database: t('Baza danych'), files: t('Zapis plików'), disk: t('Miejsce na dysku'), tasks: t('Zadania w tle'), mail: t('Poczta') };
 const driver = dbConfig()?.driver ?? 'sqlite';
 const said = await get(driver === 'sqlite' ? 'SELECT sqlite_version() AS v' : driver === 'postgres' ? 'SHOW server_version' : 'SELECT VERSION() AS v').catch(() => undefined);
@@ -50,6 +54,7 @@ const plots = [
 const worst = slots.filter((slot) => slot.faults).sort((a, b) => b.faults - a.faults).slice(0, 10);
 ---
 <Layout title={t('Zdrowie strony')} notice={notice} intro={t('Ostatnie 7 dni. Odpowiedzi: {requests}, w tym błędy: {faults}.', { requests: number(total.requests), faults: number(total.faults) })}>
+  {serious.map((text) => <p class="notice error">{text}</p>)}
   {programWorries(programs, day).map((text) => <p class="notice warning">{text}</p>)}
   <section class="panel"><h2>{t('Teraz')}</h2><ul class="plain-list">{parts.map((part) => <li><span>{NAMES[part.name]}{part.note && part.name !== 'tasks' && part.name !== 'mail' && <><br /><small>{part.note}</small></>}</span><span class={`status ${part.ok ? 'ok' : 'bad'}`}>{part.ok ? t('Działa') : t('Nie działa')}</span></li>)}
     {programs.map((item) => <li><span>{item.name} {item.version}{item.until && <><br /><small>{t('poprawki bezpieczeństwa do {date}', { date: day(item.until) })}</small></>}</span><span class={`status ${{ ok: 'ok', soon: 'pending', over: 'bad', unknown: '' }[item.support]}`}>{t(SUPPORT[item.support])}</span></li>)}</ul></section>

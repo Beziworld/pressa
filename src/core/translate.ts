@@ -17,18 +17,34 @@ export async function translateEntry(post: Post, code: string, user: User): Prom
   const claim = `${post.translation ?? post.id}:${code}`;
   if (working.has(claim)) throw new Error('To tłumaczenie właśnie powstaje.');
   working.add(claim);
-  try { return await makeVersion(post, from, code, user); } finally { working.delete(claim); }
+  try {
+    return await makeVersion(post, from, code, user);
+  } finally {
+    working.delete(claim);
+  }
 }
 async function makeVersion(post: Post, from: string, code: string, user: User): Promise<{ post: Post; kept: number }> {
   const { segments } = await pairOf(post, code);
-  const { texts, kept } = await translate(segments.map(({ source, html }) => ({ source, html })), from, code, user, post.title);
+  const { texts, kept } = await translate(
+    segments.map(({ source, html }) => ({ source, html })),
+    from,
+    code,
+    user,
+    post.title,
+  );
   const { post: saved } = await saveVersion(post, code, new Map(segments.map((segment, index) => [segment.source, texts[index]])), user);
   return { post: saved, kept };
 }
 /** Translations of the sentences that have none yet. Nothing is saved until somebody accepts them. */
 export async function proposeSegments(source: Post, code: string, user: User): Promise<Map<string, string>> {
   const missing = (await pairOf(source, code)).segments.filter((segment) => segment.state === 'new');
-  const { texts } = await translate(missing.map(({ source: text, html }) => ({ source: text, html })), source.language || mainLanguage(), code, user, source.title);
+  const { texts } = await translate(
+    missing.map(({ source: text, html }) => ({ source: text, html })),
+    source.language || mainLanguage(),
+    code,
+    user,
+    source.title,
+  );
   return new Map(missing.map((segment, index) => [segment.source, texts[index]] as const).filter(([text, value]) => text !== value));
 }
 
@@ -36,12 +52,18 @@ export async function proposeSegments(source: Post, code: string, user: User): P
 export async function proposeTexts(items: InterfaceText[], code: string, user: User, subject: string): Promise<Record<string, string>> {
   const proposals: Record<string, string> = {};
   // The owner writes in the main language of the site, and the interface is written in Polish.
-  for (const [from, list] of [[mainLanguage(), items.filter((item) => item.area === 'own' || item.area === 'slug')], [SOURCE, items.filter((item) => item.area !== 'own' && item.area !== 'slug')]] as const) {
+  for (const [from, list] of [
+    [mainLanguage(), items.filter((item) => item.area === 'own' || item.area === 'slug')],
+    [SOURCE, items.filter((item) => item.area !== 'own' && item.area !== 'slug')],
+  ] as const) {
     if (!list.length || from === code) continue;
     const collector = new Collector();
     const puts = list.map((item) => (/<[a-z]/i.test(item.source) ? collector.html(item.source) : collector.plain(item.source)));
     const { texts } = await translate(collector.texts, from, code, user, subject);
-    list.forEach((item, index) => { const value = puts[index](texts); if (value !== item.source) proposals[item.source] = value; });
+    list.forEach((item, index) => {
+      const value = puts[index](texts);
+      if (value !== item.source) proposals[item.source] = value;
+    });
   }
   return proposals;
 }

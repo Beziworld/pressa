@@ -18,22 +18,49 @@ beforeAll(async () => {
     for await (const part of request) parts.push(part as Buffer);
     const url = new URL(request.url!, 'http://x');
     const name = decodeURIComponent(url.pathname.replace(/^\/box\/?/, ''));
-    if (!name) { response.end(`<ListBucketResult><IsTruncated>false</IsTruncated>${[...files].map(([key, data]) => `<Contents><Key>${key}</Key><Size>${data.length}</Size><LastModified>2026-01-01T00:00:00Z</LastModified></Contents>`).join('')}</ListBucketResult>`); return; }
-    if (request.method === 'PUT') { files.set(name, Buffer.concat(parts)); response.end(); return; }
-    if (request.method === 'DELETE') { files.delete(name); response.writeHead(204).end(); return; }
+    if (!name) {
+      response.end(
+        `<ListBucketResult><IsTruncated>false</IsTruncated>${[...files].map(([key, data]) => `<Contents><Key>${key}</Key><Size>${data.length}</Size><LastModified>2026-01-01T00:00:00Z</LastModified></Contents>`).join('')}</ListBucketResult>`,
+      );
+      return;
+    }
+    if (request.method === 'PUT') {
+      files.set(name, Buffer.concat(parts));
+      response.end();
+      return;
+    }
+    if (request.method === 'DELETE') {
+      files.delete(name);
+      response.writeHead(204).end();
+      return;
+    }
     const file = files.get(name);
-    if (!file) { response.writeHead(404).end('<Error><Code>NoSuchKey</Code></Error>'); return; }
+    if (!file) {
+      response.writeHead(404).end('<Error><Code>NoSuchKey</Code></Error>');
+      return;
+    }
     if (request.method === 'GET') reads++;
     response.writeHead(200, { 'content-length': file.length }).end(request.method === 'HEAD' ? undefined : file);
   });
-  await new Promise<void>((ready) => { server.listen(0, '127.0.0.1', ready); });
+  await new Promise<void>((ready) => {
+    server.listen(0, '127.0.0.1', ready);
+  });
 });
 afterAll(() => void server.close());
 beforeEach(async () => {
   await freshSite();
   files.clear();
   reads = 0;
-  const values = { media_store: 's3', store_endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, store_region: 'auto', store_bucket: 'box', store_key: 'key', store_secret: encrypt('secret'), store_folder: 'site-a', store_free: 7 };
+  const values = {
+    media_store: 's3',
+    store_endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    store_region: 'auto',
+    store_bucket: 'box',
+    store_key: 'key',
+    store_secret: encrypt('secret'),
+    store_folder: 'site-a',
+    store_free: 7,
+  };
   for (const [name, value] of Object.entries(values)) await setOption(name, value);
 });
 const again = async (media: Media): Promise<Media> => (await findMedia(media.id))!;

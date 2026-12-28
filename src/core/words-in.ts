@@ -9,11 +9,30 @@ function walk(nodes: Piece[], run: (text: Piece & { data: string }) => void): vo
     else if ('children' in node && !SILENT.has((node as { name?: string }).name ?? '')) walk(node.children as Piece[], run);
   }
 }
-export const wordsIn = (html: string): string[] => { const words: string[] = []; walk(parseDocument(html).children, ({ data }) => words.push(...(data.match(/\S+/g) ?? []))); return words; };
+export const wordsIn = (html: string): string[] => {
+  const words: string[] = [];
+  walk(parseDocument(html).children, ({ data }) => {
+    for (const word of data.match(/\S+/g) ?? []) words.push(word);
+  });
+  return words;
+};
 /** All letters of a text, without its tags. */
-export const textIn = (html: string): string => { let text = ''; walk(parseDocument(html).children, ({ data }) => { text += data; }); return text; };
+export const textIn = (html: string): string => {
+  let text = '';
+  walk(parseDocument(html).children, ({ data }) => {
+    text += data;
+  });
+  return text;
+};
 /** The source of a text with entities turned into letters, also in attributes. */
-export const decodeText = (html: string): string => html.replace(/&(?:quot|#34);/g, '"').replace(/&(?:apos|#39);/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, '\u00a0').replace(/&amp;/g, '&');
+export const decodeText = (html: string): string =>
+  html
+    .replace(/&(?:quot|#34);/g, '"')
+    .replace(/&(?:apos|#39);/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, '\u00a0')
+    .replace(/&amp;/g, '&');
 /** Rewrites the only place where given words stand in one piece of text. Returns null when there is none, more than one, or it is a suggestion already. */
 export function markWords(html: string, words: string, change: (source: string) => string): string | null {
   const wanted = words.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -21,7 +40,8 @@ export function markWords(html: string, words: string, change: (source: string) 
   walk(parseDocument(html, { withStartIndices: true, withEndIndices: true, decodeEntities: false }).children, (node) => {
     const source = html.slice(node.startIndex!, node.endIndex! + 1);
     let free = true;
-    for (let above = node.parent; above; above = above.parent) if ('attribs' in above && (above.attribs['data-suggest'] || ['pre', 'code'].includes(above.name))) free = false;
+    for (let above = node.parent; above; above = above.parent)
+      if ('attribs' in above && (above.attribs['data-suggest'] || ['pre', 'code'].includes(above.name))) free = false;
     for (let at = source.indexOf(wanted); at >= 0; at = source.indexOf(wanted, at + 1)) found.push({ from: node.startIndex! + at, free });
   });
   if (found.length !== 1 || !found[0].free) return null;
@@ -29,7 +49,11 @@ export function markWords(html: string, words: string, change: (source: string) 
   return `${html.slice(0, from)}${change(wanted)}${html.slice(from + wanted.length)}`;
 }
 /** Rewrites each word of a text, given its number, and leaves the tags as they are. */
-export function mapWords(html: string, change: (index: number, words: string) => string | null, groups: { from: number; to: number }[]): string {
+export function mapWords(
+  html: string,
+  change: (index: number, words: string) => string | null,
+  groups: { from: number; to: number }[],
+): string {
   let result = '';
   let at = 0;
   let index = 0;

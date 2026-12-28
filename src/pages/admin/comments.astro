@@ -22,7 +22,7 @@ const { response, notice } = await handle(Astro, {
     const steps: Step[] = [];
     if (input.operation === 'clear') for (const id of ids) await clearReports(id);
     else if (input.operation === 'delete') for (const id of ids) await deleteComment(id);
-    else if (input.operation in COMMENT_STATUS) for (const id of ids) { const before = (await get('SELECT status FROM {comments} WHERE id = ?', id))?.status as string | undefined; await setCommentStatus(id, input.operation as CommentStatus); if (before && before !== input.operation) steps.push({ what: 'comment', id, status: before, after: input.operation }); }
+    else if (Object.hasOwn(COMMENT_STATUS, String(input.operation))) for (const id of ids) { const before = (await get('SELECT status FROM {comments} WHERE id = ?', id))?.status as string | undefined; await setCommentStatus(id, input.operation as CommentStatus); if (before && before !== input.operation) steps.push({ what: 'comment', id, status: before, after: input.operation }); }
     else throw new Error('Wybierz operację.');
     const text = t('Zmieniono komentarze: {length}.', { length: ids.length });
     return { text, undo: await offerUndo(user.id, text, steps) };

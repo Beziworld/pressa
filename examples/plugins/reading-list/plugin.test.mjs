@@ -3,7 +3,9 @@ import { after, before, test } from 'node:test';
 import { startPlugin } from 'pressa-kit/testing';
 
 let plugin;
-before(async () => { plugin = await startPlugin(import.meta.dirname); });
+before(async () => {
+  plugin = await startPlugin(import.meta.dirname);
+});
 after(() => plugin.stop());
 
 test('shows books that are still to be read', async () => {

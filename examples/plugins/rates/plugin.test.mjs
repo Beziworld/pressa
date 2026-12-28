@@ -4,8 +4,20 @@ import { startPlugin } from 'pressa-kit/testing';
 
 let plugin;
 let works = true;
-const table = [{ effectiveDate: '2026-12-22', rates: [{ code: 'EUR', currency: 'euro', mid: 4.2513 }, { code: 'JPY', currency: 'jen', mid: 0.0251 }] }];
-before(async () => { plugin = await startPlugin(import.meta.dirname, { network: { 'https://api.nbp.pl/': () => (works ? Response.json(table) : new Response(null, { status: 503 })) } }); });
+const table = [
+  {
+    effectiveDate: '2026-12-22',
+    rates: [
+      { code: 'EUR', currency: 'euro', mid: 4.2513 },
+      { code: 'JPY', currency: 'jen', mid: 0.0251 },
+    ],
+  },
+];
+before(async () => {
+  plugin = await startPlugin(import.meta.dirname, {
+    network: { 'https://api.nbp.pl/': () => (works ? Response.json(table) : new Response(null, { status: 503 })) },
+  });
+});
 after(() => plugin.stop());
 
 test('keeps the last rates when the bank does not answer', async () => {

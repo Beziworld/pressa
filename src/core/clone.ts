@@ -1,11 +1,14 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { createBackup, readBackup, removeBackup, restoreBackup } from './archive.ts';
+import { createPassing, readBackup, removeBackup, restoreBackup } from './archive.ts';
 import { closeDb, configure, dataDir, dbConfig, type DbConfig } from './db.ts';
 import { resetOptions } from './options.ts';
 import { userCount } from './users.ts';
 
-const place = (config: DbConfig, folder: string): string => (config.driver === 'sqlite' ? path.resolve(folder, config.file || 'pressa.db') : [config.driver, config.host, config.port, config.database, config.prefix].join('|'));
+const place = (config: DbConfig, folder: string): string =>
+  config.driver === 'sqlite'
+    ? path.resolve(folder, config.file || 'pressa.db')
+    : [config.driver, config.host, config.port, config.database, config.prefix].join('|');
 
 /**
  * Copies the whole site into another data folder and database and marks the copy as a place for
@@ -15,9 +18,10 @@ export async function cloneSite(folder: string, config: DbConfig, url: string): 
   const source = dbConfig();
   if (!source) throw new Error('Pressa nie jest jeszcze zainstalowana.');
   const target = path.resolve(folder);
-  if (target === dataDir() || place(source, dataDir()) === place(config, target)) throw new Error('Kopia musi mieć inny katalog i inną bazę albo inny prefiks tabel.');
+  if (target === dataDir() || place(source, dataDir()) === place(config, target))
+    throw new Error('Kopia musi mieć inny katalog i inną bazę albo inny prefiks tabel.');
   if (existsSync(target) && readdirSync(target).length) throw new Error('Katalog kopii nie jest pusty.');
-  const name = await createBackup();
+  const name = await createPassing();
   const archive = await readBackup(name);
   removeBackup(name);
   const key = path.join(dataDir(), '.key');

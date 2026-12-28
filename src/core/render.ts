@@ -31,15 +31,18 @@ export function visitedUrl(request: Request): string {
 
 /** Body of an entry with shortcodes and plugin filters applied. */
 export async function contentHtml(post: Post, user: User | null = currentVisit()?.user ?? null): Promise<string> {
-  const make = async (text: string): Promise<string> => withCredits(finishText(await doShortcodes(await renderBlocks(await prepareText(text), post), post)));
+  const make = async (text: string): Promise<string> =>
+    withCredits(finishText(await doShortcodes(await renderBlocks(await prepareText(text), post), post)));
   const note = await usedNote(post);
-  if (!post.closed) return dress(await applyFilters('content', await make(post.content), post) + note);
+  if (!post.closed) return dress((await applyFilters('content', await make(post.content), post)) + note);
   // Every way out of the site leads through here, so this is the one place that decides.
-  if (await mayRead(post, user)) return dress(await openFiles(await applyFilters('content', await make(post.content), post) + note, !!user));
+  if (await mayRead(post, user))
+    return dress(await openFiles((await applyFilters('content', await make(post.content), post)) + note, !!user));
   return dress(`${await make(openPart(post.content))}${await wallHtml(post, user)}`);
 }
 /** Touches meant for a browser that shows a page of this site; feeds, letters and other programs get the plain text. */
-const dress = async (html: string): Promise<string> => (currentVisit()?.page ? evenHeadings(laterFrames(await finishPictures(html))) : html);
+const dress = async (html: string): Promise<string> =>
+  currentVisit()?.page ? evenHeadings(laterFrames(await finishPictures(html))) : html;
 /**
  * Tells programs that read a page aloud the true level of a heading when the text skips one. The
  * title of the page comes first, so a text that begins with a third level is announced as the second.
@@ -50,7 +53,10 @@ export function evenHeadings(html: string): string {
   return html.replace(/<h([1-6])(\s[^>]*)?>/gi, (tag, digit: string, rest = '') => {
     if (/aria-level=/i.test(rest)) return tag;
     const level = Number(digit);
-    while (given.length && given.at(-1)! >= level) { given.pop(); told.pop(); }
+    while (given.length && given.at(-1)! >= level) {
+      given.pop();
+      told.pop();
+    }
     const now = Math.min(level, (told.at(-1) ?? 1) + 1);
     given.push(level);
     told.push(now);
@@ -66,7 +72,9 @@ export const prepareText = async (html: string): Promise<string> => flowAround(a
 async function expandEmbeds(html: string): Promise<string> {
   return html.replace(/<p>\s*(?:<a [^>]*>)?(https:\/\/[^\s<]+)(?:<\/a>)?\s*<\/p>/g, (whole, address: string) => {
     const source = embedSource(address);
-    return source ? `<div class="embed"><iframe src="${source}" title="${t('Film')}" loading="lazy" allowfullscreen></iframe></div>` : whole;
+    return source
+      ? `<div class="embed"><iframe src="${source}" title="${t('Film')}" loading="lazy" allowfullscreen></iframe></div>`
+      : whole;
   });
 }
 
@@ -74,9 +82,18 @@ async function expandEmbeds(html: string): Promise<string> {
 export async function headHtml(context: PageContext): Promise<string> {
   const { query } = context;
   const site = own(option('site_title'));
-  const hidden = isHidden() || query.kind === 'search' || query.kind === '404' || query.post?.status === 'private' || !!query.post?.password;
-  const address = query.kind === '404' || query.kind === 'search' ? '' : siteUrl(`${query.post && query.kind !== 'home' ? await permalink(query.post) : query.path}${query.page > 1 ? `${part('page')}/${query.page}/` : ''}`);
-  const simple = query.root && query.page === 1 ? [site, own(option('tagline'))].filter(Boolean).join(' - ') : `${query.title}${query.page > 1 ? `, ${t('strona {page}', { page: query.page })}` : ''} - ${site}`;
+  const hidden =
+    isHidden() || query.kind === 'search' || query.kind === '404' || query.post?.status === 'private' || !!query.post?.password;
+  const address =
+    query.kind === '404' || query.kind === 'search'
+      ? ''
+      : siteUrl(
+          `${query.post && query.kind !== 'home' ? await permalink(query.post) : query.path}${query.page > 1 ? `${part('page')}/${query.page}/` : ''}`,
+        );
+  const simple =
+    query.root && query.page === 1
+      ? [site, own(option('tagline'))].filter(Boolean).join(' - ')
+      : `${query.title}${query.page > 1 ? `, ${t('strona {page}', { page: query.page })}` : ''} - ${site}`;
   const seo = await seoHead(context, { title: simple, canonical: address, hidden });
   const canonical = seo.canonical ?? address;
   const icon = await findMedia(option('site_icon'));
@@ -87,7 +104,8 @@ export async function headHtml(context: PageContext): Promise<string> {
     ...(seo.robots.includes('noindex') || !canonical ? [] : alternates(await languageLinks(query))),
     seo.robots.length > 0 && `<meta name="robots" content="${seo.robots.join(', ')}">`,
     `<link rel="icon" href="${escapeHtml(icon ? mediaUrl(icon, 'thumbnail') : '/favicon.svg')}">`,
-    '<meta name="generator" content="Pressa">', seo.html,
+    '<meta name="generator" content="Pressa">',
+    seo.html,
   ];
   return applyFilters('head', parts.filter(Boolean).join('\n'), context);
 }
@@ -95,7 +113,10 @@ export async function headHtml(context: PageContext): Promise<string> {
 function alternates(links: LanguageLink[]): string[] {
   const exact = links.filter((link) => link.exact);
   if (exact.length < 2) return [];
-  return [...exact.map((link) => `<link rel="alternate" hreflang="${link.language}" href="${escapeHtml(siteUrl(link.url))}">`), `<link rel="alternate" hreflang="x-default" href="${escapeHtml(siteUrl(exact[0].url))}">`];
+  return [
+    ...exact.map((link) => `<link rel="alternate" hreflang="${link.language}" href="${escapeHtml(siteUrl(link.url))}">`),
+    `<link rel="alternate" hreflang="x-default" href="${escapeHtml(siteUrl(exact[0].url))}">`,
+  ];
 }
 export const bodyStartHtml = (context: PageContext): Promise<string> => applyFilters('body.start', '', context);
 export const footerHtml = (context: PageContext): Promise<string> => applyFilters('footer', '', context);
@@ -108,4 +129,5 @@ export function signedEquals(value: string, signature: string | undefined): bool
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 export const unlockCookie = (post: Post): string => `pressa_post_${post.id}`;
-export const isUnlocked = (post: Post, cookie: string | undefined): boolean => !post.password || signedEquals(`post:${post.id}:${post.password}`, cookie);
+export const isUnlocked = (post: Post, cookie: string | undefined): boolean =>
+  !post.password || signedEquals(`post:${post.id}:${post.password}`, cookie);

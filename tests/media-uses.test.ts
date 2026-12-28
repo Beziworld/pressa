@@ -3,7 +3,18 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { beforeEach, expect, it } from 'vitest';
 import { dataDir, update } from '../src/core/db.ts';
-import { deleteMedia, findMedia, findTwin, freshAddresses, mediaUrl, rendition, replaceFile, storeFile, trashMedia, type Media } from '../src/core/media.ts';
+import {
+  deleteMedia,
+  findMedia,
+  findTwin,
+  freshAddresses,
+  mediaUrl,
+  rendition,
+  replaceFile,
+  storeFile,
+  trashMedia,
+  type Media,
+} from '../src/core/media.ts';
 import { mediaUses, unusedMedia, usesOf } from '../src/core/media-uses.ts';
 import { setOption } from '../src/core/options.ts';
 import { savePost } from '../src/core/posts.ts';
@@ -11,18 +22,32 @@ import type { User } from '../src/core/users.ts';
 import { account, freshSite } from './setup.ts';
 
 let admin: User;
-const picture = (color: string, width = 900, format: 'png' | 'jpeg' = 'png') => sharp({ create: { width, height: 300, channels: 3, background: color } }).toFormat(format).toBuffer();
+const picture = (color: string, width = 900, format: 'png' | 'jpeg' = 'png') =>
+  sharp({ create: { width, height: 300, channels: 3, background: color } })
+    .toFormat(format)
+    .toBuffer();
 let files: Media[];
 beforeEach(async () => {
   await freshSite();
   admin = await account('admin', 'administrator');
   files = [];
-  for (const color of ['#111', '#222', '#333', '#444', '#555', '#666']) files.push(await storeFile(`${color.slice(1)}.png`, await picture(color), admin.id));
+  for (const color of ['#111', '#222', '#333', '#444', '#555', '#666'])
+    files.push(await storeFile(`${color.slice(1)}.png`, await picture(color), admin.id));
 });
 
 it('finds files in texts, fields, settings and accounts, and those nothing uses', async () => {
   const [text, featured, seo, block, icon, loose] = files;
-  const post = await savePost({ type: 'post', title: 'A', content: `<p><img src="${mediaUrl(text, 'medium')}"></p>`, featured_id: featured.id, meta: { seo_image: seo.id } }, undefined, admin.id);
+  const post = await savePost(
+    {
+      type: 'post',
+      title: 'A',
+      content: `<p><img src="${mediaUrl(text, 'medium')}"></p>`,
+      featured_id: featured.id,
+      meta: { seo_image: seo.id },
+    },
+    undefined,
+    admin.id,
+  );
   await savePost({ type: 'page', title: 'B', content: `<p><a href="${mediaUrl(block)}">x</a></p>` }, undefined, admin.id);
   await setOption('site_icon', icon.id);
   const uses = await mediaUses();
@@ -35,7 +60,12 @@ it('finds files in texts, fields, settings and accounts, and those nothing uses'
   expect((await unusedMedia()).total).toBe(0);
 });
 it('looks through more entries than one batch', async () => {
-  for (let index = 0; index < 505; index++) await savePost({ type: 'post', title: `n${index}`, content: index === 504 ? `<p><img src="${mediaUrl(files[0])}"></p>` : '' }, undefined, admin.id);
+  for (let index = 0; index < 505; index++)
+    await savePost(
+      { type: 'post', title: `n${index}`, content: index === 504 ? `<p><img src="${mediaUrl(files[0])}"></p>` : '' },
+      undefined,
+      admin.id,
+    );
   expect(await usesOf(files[0])).toMatchObject([{ label: 'n504' }]);
 });
 it('replaces a file under the same address and shows the new one at once', async () => {
@@ -49,7 +79,11 @@ it('replaces a file under the same address and shows the new one at once', async
   expect(next).toMatchObject({ id: file.id, file: file.file, mime: 'image/png', width: 1000, height: 300 });
   expect((await sharp(path.join(dataDir('uploads'), file.file)).metadata()).format).toBe('png');
   expect(readFileSync((await rendition(next, 'thumbnail'))!).equals(before)).toBe(false);
-  expect(freshAddresses(html)).toMatch(new RegExp(`${file.file}\\?size=thumbnail&amp;v=\\w+"><a href="/uploads/${file.file}\\?v=\\w+">x</a><img src="${mediaUrl(files[1])}">$`));
+  expect(freshAddresses(html)).toMatch(
+    new RegExp(
+      `${file.file}\\?size=thumbnail&amp;v=\\w+"><a href="/uploads/${file.file}\\?v=\\w+">x</a><img src="${mediaUrl(files[1])}">$`,
+    ),
+  );
   await deleteMedia(file.id);
   expect(freshAddresses(html)).toBe(html);
 });

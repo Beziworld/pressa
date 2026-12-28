@@ -6,10 +6,16 @@ What is planned, without dates. A thing moves up when more people need it, so [v
 
 Everything in the [changelog](CHANGELOG.md) under 1.0.0. From that version on, plugins and themes keep working through the whole 1.x. See [Compatibility](docs/compatibility.md).
 
-## After 1.0.0
+## 1.1.0
 
+Finished pages handed out by LiteSpeed and Cloudflare, an editor that works on whole blocks, a faster panel, encrypted backups and trials of every role and of outages. The [changelog](CHANGELOG.md) has the whole list.
+
+## What comes next
+
+- The panel in Ukrainian, Czech, French, Spanish and Italian.
+- Newer main versions of the libraries that Pressa is built on.
 - Tests by people who use screen readers every day, and fixes of what they find.
-- More languages of the panel, corrected by people who speak them.
+- Translations of the panel corrected by people who speak the language.
 - Trials on accounts of popular hosting companies, with instructions for each.
 - An outside audit of security.
 - More themes and plugins in the catalogue, also from other authors.
