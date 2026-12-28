@@ -1,4 +1,4 @@
-import { all, count, get, insert, json, now, run } from '@/core/db';
+import { all, count, get, insert, json, now, run, surely } from '@/core/db';
 import { labels, language, mainLanguage, t, withLanguage } from '@/core/i18n';
 import { isPassing, sendLetter, sendMail } from '@/core/mail';
 import { readable } from '@/core/mail-look';
@@ -166,25 +166,26 @@ export async function deliver(budget = 50_000): Promise<number> {
       if (!letters.has(row.issue_id)) letters.set(row.issue_id, (await findIssue(row.issue_id))!);
       const issue = letters.get(row.issue_id)!;
       if (!(await run("UPDATE {nl_sends} SET status = 'busy', due_at = ?, tries = tries + 1 WHERE id = ? AND status = 'wait'", now(), row.id)).changes) continue;
-      const person = await findPerson(row.person_id);
+      const person = await surely(() => findPerson(row.person_id));
       // Somebody may have left between planning and now.
-      if (person?.status !== 'active') { await run("UPDATE {nl_sends} SET status = 'left' WHERE id = ?", row.id); continue; }
+      if (person?.status !== 'active') { await surely(() => run("UPDATE {nl_sends} SET status = 'left' WHERE id = ?", row.id)); continue; }
       try {
-        const letter = await fill(issue, person, row.version, row.id);
+        const letter = await surely(() => fill(issue, person, row.version, row.id));
         await sendLetter({ to: person.email, ...letter, ...(settingsOf().reply ? { replyTo: String(settingsOf().reply) } : {}) });
-        await run("UPDATE {nl_sends} SET status = 'sent', sent_at = ?, error = '' WHERE id = ?", now(), row.id);
-        if (person.misses) await run('UPDATE {nl_people} SET misses = 0 WHERE id = ?', person.id);
+        // The letter has left. An outage of the database here must not look like a letter that has not.
+        await surely(() => run("UPDATE {nl_sends} SET status = 'sent', sent_at = ?, error = '' WHERE id = ?", now(), row.id));
+        if (person.misses) await surely(() => run('UPDATE {nl_people} SET misses = 0 WHERE id = ?', person.id));
         sent++;
       } catch (error) {
         const text = String((error as Error).message ?? error).slice(0, 480);
         if (isPassing(error) && row.tries < 4) {
-          await run("UPDATE {nl_sends} SET status = 'wait', due_at = ?, error = ? WHERE id = ?", new Date(Date.now() + [5, 30, 120, 480][row.tries] * 6e4).toISOString(), text, row.id);
+          await surely(() => run("UPDATE {nl_sends} SET status = 'wait', due_at = ?, error = ? WHERE id = ?", new Date(Date.now() + [5, 30, 120, 480][row.tries] * 6e4).toISOString(), text, row.id));
           // A server out of reach is out of reach for everybody.
           if (!(Number((error as any).responseCode) >= 400)) break;
           continue;
         }
         const refused = /\b(5[0-5]\d)\b/.test(String((error as any).responseCode ?? '')) && isAddress(text);
-        await run('UPDATE {nl_sends} SET status = ?, error = ? WHERE id = ?', refused ? 'bounced' : 'failed', text, row.id);
+        await surely(() => run('UPDATE {nl_sends} SET status = ?, error = ? WHERE id = ?', refused ? 'bounced' : 'failed', text, row.id));
         if (refused) await bounce(person.id, true);
         const hurt = await isHurt(issue);
         // A fault that is not about one address will come back with everybody.

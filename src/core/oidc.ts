@@ -4,6 +4,7 @@ import { get, now, run, update } from './db.ts';
 import { decrypt, encrypt } from './options.ts';
 import { siteUrl } from './render.ts';
 import { endAccess, type User } from './users.ts';
+import { isWithin } from './util.ts';
 
 /** Signing in over OpenID Connect: the code flow with PKCE, for Google, Microsoft and any other system that speaks it. */
 interface Setup { issuer: string; authorization_endpoint: string; token_endpoint: string; jwks_uri: string; userinfo_endpoint?: string; token_endpoint_auth_methods_supported?: string[]; scopes_supported?: string[] }
@@ -30,7 +31,7 @@ async function read(address: string, init: RequestInit = {}): Promise<{ status: 
 }
 async function remembered(address: string, fresh = false): Promise<any> {
   const known = kept().get(address);
-  if (known && !fresh && Date.now() - known.at < HOUR) return known.data;
+  if (known && !fresh && isWithin(known.at, HOUR)) return known.data;
   const { status, data } = await read(address);
   if (status !== 200 || !data) throw new Error('System firmowy nie podał swoich ustawień. Sprawdź adres.');
   kept().set(address, { data, at: Date.now() });

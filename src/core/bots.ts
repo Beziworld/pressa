@@ -130,7 +130,7 @@ export async function guard(request: Request, path: string, address: string): Pr
   const seen = (current.seen.get(key) ?? 0) + 1;
   if (current.seen.size < TOLD_APART || current.seen.has(key)) current.seen.set(key, seen);
   const now_ = Date.now();
-  current.busy = Math.max(0, current.busy - (now_ - current.at) * SHARE);
+  current.busy = Math.max(0, current.busy - Math.max(0, now_ - current.at) * SHARE);
   current.at = now_;
   const tired = current.busy > BURST;
   if (seen <= limit && !tired) return { bot };

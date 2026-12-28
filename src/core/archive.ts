@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
-import { dialect, all, bind, dataDir, insert, moveOldData, now, run, syncIds, transaction } from './db.ts';
+import { dialect, all, bind, dataDir, insertMany, moveOldData, now, run, syncIds, transaction } from './db.ts';
 import { t } from './i18n.ts';
 import { isActive, plugins, pluginSettings, syncPlugins } from './plugins.ts';
 import { erased, keepErased, repeatErasures } from './privacy.ts';
@@ -337,15 +337,17 @@ async function restoreData(data: Stored, copy?: { url: string }): Promise<void> 
       for (const table of TABLES) if (!PRIVATE.includes(table) || isKept(table)) live[table] = await all(`SELECT * FROM {${table}}`);
       tables = { ...withLive(tables, live, await dialect()), ...(await dumpTables()) };
     }
+    // Every row removed asks which others point at it, which without an index reads the whole table each time. MySQL keeps such indexes by itself.
+    const nested = (await dialect()) === 'mysql' ? [] : ['posts', 'terms', 'comments', 'media_folders', 'editorial_notes'];
+    for (const table of nested) await run(`CREATE INDEX {${table}_restore} ON {${table}} (parent_id)`);
     for (const table of [...TABLES].reverse()) await run(`DELETE FROM {${table}}`);
+    for (const table of nested) await run(`DROP INDEX {${table}_restore}`);
     for (const table of TABLES) {
       if (PRIVATE.includes(table) && !(merged && isKept(table))) continue;
       const rows = tables[table] ?? [];
       // Rows may point at others of the same table, so the links are set once all of them exist.
-      for (const row of rows) {
-        if (!Object.keys(row).every((key) => /^\w+$/.test(key))) throw new Error('Archiwum jest uszkodzone.');
-        await insert(table, 'parent_id' in row ? { ...row, parent_id: null } : row);
-      }
+      if (!rows.every((row) => Object.keys(row).every((key) => /^\w+$/.test(key)))) throw new Error('Archiwum jest uszkodzone.');
+      await insertMany(table, rows.map((row) => ('parent_id' in row ? { ...row, parent_id: null } : row)));
       for (const row of rows) if (row.parent_id) await run(`UPDATE {${table}} SET parent_id = ? WHERE id = ?`, bind(row.parent_id), bind(row.id));
     }
     await fillTables(own, tables);

@@ -1,5 +1,5 @@
 import type { ColumnKind, TableDefinition } from '../box/package.ts';
-import { all, bind, count, dialect, insert, run, type Param } from './db.ts';
+import { all, bind, count, dialect, insert, insertMany, run, type Param } from './db.ts';
 import { option, setOption } from './options.ts';
 
 /**
@@ -89,5 +89,5 @@ export async function dumpTables(): Promise<Record<string, Record<string, unknow
 export function tablesIn(options: Record<string, unknown>[] = []): Known { const row = options.find((item) => item.name === 'own_tables'); try { return row ? JSON.parse(String(row.value)) ?? {} : {}; } catch { return {}; } }
 export async function fillTables(definitions: Known, data: Record<string, Record<string, unknown>[]>): Promise<void> {
   for (const name of new Set([...ownTableNames(), ...Object.keys(definitions)])) await run(`DELETE FROM {${name}}`);
-  for (const [name, { columns }] of Object.entries(definitions)) for (const row of data[name] ?? []) await insert(name, Object.fromEntries(Object.entries(row).filter(([key]) => key === 'id' || key in columns).map(([key, given]) => [key, bind(given)])));
+  for (const [name, { columns }] of Object.entries(definitions)) await insertMany(name, (data[name] ?? []).map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => key === 'id' || key in columns).map(([key, given]) => [key, bind(given)]))));
 }

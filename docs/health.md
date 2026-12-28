@@ -32,6 +32,14 @@ npm run pressa db:check
 npm run pressa db:check -- --fix
 ```
 
+When the database cannot be reached, visitors get the pages that are kept, up to a day old, and for anything else a short page with the status 503. Pressa finds the database again by itself, without a restart. Messages and background work wait and go out once.
+
+Two installations with different keys on the same tables send the same messages and cannot read the passwords of services that the other has stored. **Site health** then shows a warning with the address, server and folder of the other one. Servers of one site with a shared folder and `APP_KEY` are not reported.
+
+## Mail
+
+A server without the program `sendmail` cannot send letters by itself. **Site health** says so, and every letter stays marked as not sent in the mail log. Switch on the SMTP plugin to send through a mailbox.
+
 ## For monitoring
 
 | Address | Who | What |

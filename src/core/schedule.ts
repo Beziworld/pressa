@@ -1,4 +1,4 @@
-import { all, get, insert, now, run } from './db.ts';
+import { all, get, insert, isOutage, now, run, surely } from './db.ts';
 import { mainLanguage, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
@@ -111,7 +111,7 @@ function clock(time: string): string {
   return `${Number(match[2])} ${Number(match[1])}`;
 }
 
-const store = globalThis as unknown as { __pressaTasks?: Map<string, Task> };
+const store = globalThis as unknown as { __pressaTasks?: Map<string, Task>; /** Tasks this process is doing, with their beginnings by a clock nobody can set. */ __pressaDoing?: Map<string, number> };
 const registry = (): Map<string, Task> => (store.__pressaTasks ??= new Map());
 export function addTask(name: string, label: string, work: Work, owner = 'site'): Task {
   const task = new Task(owner === 'site' ? name : `${owner}/${name}`, label, work, owner);
@@ -151,7 +151,11 @@ export async function runDue(date = new Date()): Promise<string[]> {
       await insert('schedule', { name: task.name, slot, output: '' }).catch(() => undefined);
       return '';
     }
-    if (isPaused(task.name) || slot <= state.slot) return '';
+    if (isPaused(task.name)) return '';
+    // A clock that ran ahead and was put back would silence the task until that time comes. Clock time of a zone goes back by an hour every autumn, which is nothing unusual.
+    const ahead = (Date.parse(`${state.slot}Z`) - Date.parse(`${slot}Z`)) / 6e4;
+    if (ahead > gapOf(task, slot) + (task.expression.split(/\s+/)[1] === '*' ? 0 : 60)) await run('UPDATE {schedule} SET slot = ? WHERE name = ? AND slot = ?', slot, task.name, state.slot);
+    if (ahead >= 0) return '';
     const gone = (task.time(date).getTime() - Date.parse(`${state.slot}Z`)) / 6e4 - gapOf(task, state.slot);
     if (!(await execute(task, slot))) return '';
     if (gone >= MISSED) { missed.push(t(task.label, {}, mainLanguage())); if (state.started_at && state.started_at > since) since = state.started_at; }
@@ -194,20 +198,32 @@ export async function runNow(name: string): Promise<TaskState> {
   return (await get<TaskState>('SELECT * FROM {schedule} WHERE name = ?', name))!;
 }
 
+/** A lock further away than this past the limit was set by a clock that has been put back since. */
+const SLACK = 2 * 36e5;
 async function execute(task: Task, slot?: string): Promise<boolean> {
-  const started = Date.now();
+  const doing = (store.__pressaDoing ??= new Map());
+  const begun = doing.get(task.name);
+  // The lock in the database goes by the clock, and a clock put forward would end it at once.
+  if (begun !== undefined && performance.now() - begun < task.limit * 6e4) return false;
+  const mine = performance.now();
+  doing.set(task.name, mine);
+  try { return await perform(task, slot); } finally { if (doing.get(task.name) === mine) doing.delete(task.name); }
+}
+async function perform(task: Task, slot?: string): Promise<boolean> {
+  const [started, clocked] = [Date.now(), performance.now()];
   const lock = new Date(started + task.limit * 6e4).toISOString();
+  // Only the clock starts a task over a lock it could not have set; a person who presses the button hears that the task is running.
   const claim = await run(
-    `UPDATE {schedule} SET locked_until = ?, started_at = ?, status = 'running'${slot ? ', slot = ?' : ''} WHERE name = ? AND (locked_until IS NULL OR locked_until < ?)${slot ? ' AND slot < ?' : ''}`,
-    lock, now(), ...(slot ? [slot] : []), task.name, now(), ...(slot ? [slot] : []),
+    `UPDATE {schedule} SET locked_until = ?, started_at = ?, status = 'running'${slot ? ', slot = ?' : ''} WHERE name = ? AND (locked_until IS NULL OR locked_until < ?${slot ? ' OR locked_until > ?' : ''})${slot ? ' AND slot < ?' : ''}`,
+    lock, now(), ...(slot ? [slot] : []), task.name, now(), ...(slot ? [new Date(started + task.limit * 6e4 + SLACK).toISOString(), slot] : []),
   );
   if (!claim.changes) return false;
-  const before = await get<TaskState>('SELECT * FROM {schedule} WHERE name = ?', task.name);
+  const before = await surely(() => get<TaskState>('SELECT * FROM {schedule} WHERE name = ?', task.name));
   let status = 'ok';
   let output = '';
   try {
     if (!(await asOwner(task.owner, task.condition))) {
-      await run("UPDATE {schedule} SET locked_until = NULL, status = 'ok', output = '' WHERE name = ? AND locked_until = ?", task.name, lock);
+      await surely(() => run("UPDATE {schedule} SET locked_until = NULL, status = 'ok', output = '' WHERE name = ? AND locked_until = ?", task.name, lock));
       return false;
     }
     const result = await asOwner(task.owner, task.work);
@@ -216,11 +232,12 @@ async function execute(task: Task, slot?: string): Promise<boolean> {
   } catch (error) {
     status = 'failed';
     output = String((error as Error)?.message ?? error).slice(0, 2000);
-    console.error(`[schedule] ${task.name}`, error);
+    if (isOutage(error)) console.error(`[schedule] ${task.name}: the database does not answer (${output})`); else console.error(`[schedule] ${task.name}`, error);
   }
   const failed = status === 'failed';
   // The lock is part of the condition, so a run that outlived its limit does not overwrite a newer one.
-  await run('UPDATE {schedule} SET locked_until = NULL, status = ?, output = ?, duration = ?, runs = runs + 1, failures = ? WHERE name = ? AND locked_until = ?', status, output, Date.now() - started, failed ? (before?.failures ?? 0) + 1 : 0, task.name, lock);
+  const duration = Math.round(performance.now() - clocked);
+  await surely(() => run('UPDATE {schedule} SET locked_until = NULL, status = ?, output = ?, duration = ?, runs = runs + 1, failures = ? WHERE name = ? AND locked_until = ?', status, output, duration, failed ? (before?.failures ?? 0) + 1 : 0, task.name, lock));
   if (failed && !before?.failures && option('admin_email')) {
     const say = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
     const label = say(task.label);

@@ -3,6 +3,7 @@ import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync }
 import path from 'node:path';
 import { instanceKey, option, setOption, siteAddress } from './options.ts';
 import { SELF_AGENT } from './self.ts';
+import { isWithin } from './util.ts';
 
 /**
  * The cache of a LiteSpeed server. Pages for visitors are kept by the web server itself, which
@@ -37,7 +38,7 @@ export const mayUseLiteSpeed = (): boolean => !!rulesFile() && existsSync(rulesF
 export function hasLiteSpeed(): boolean {
   if (!option('litespeed')) return false;
   const known = store.__pressaLiteSpeed;
-  if (known && known.at + 30_000 > Date.now()) return known.rules;
+  if (known && isWithin(known.at, 30_000)) return known.rules;
   let rules = false;
   try { rules = !!rulesFile() && readFileSync(rulesFile(), 'utf8').includes(BEGIN); } catch { /* no rules to read */ }
   store.__pressaLiteSpeed = { at: Date.now(), rules };

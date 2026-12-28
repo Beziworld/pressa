@@ -1,5 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { all, count, get, insert, now, run } from './db.ts';
+import { isWithin } from './util.ts';
 import { formatDate, findPost, type Post } from './posts.ts';
 import { sign, siteUrl } from './render.ts';
 import { digest, hashPassword, verifyPassword, type User } from './users.ts';
@@ -39,7 +40,7 @@ export async function opensLink(token: string, password: string): Promise<boolea
   const link = await linkOf(token);
   if (!link?.password) return !!link;
   const known = tries.get(link.id);
-  const past = known && known.from > Date.now() - 9e5 ? known : { count: 0, from: Date.now() };
+  const past = known && isWithin(known.from, 9e5) ? known : { count: 0, from: Date.now() };
   if (past.count >= TRIES) throw new Error('Zbyt wiele prób. Spróbuj za kwadrans.');
   // Counted before the check, because several tries may come at once.
   past.count++;

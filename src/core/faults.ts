@@ -69,11 +69,25 @@ export async function flushFaults(): Promise<void> {
     if (old) await run('DELETE FROM {faults} WHERE last_at <= ?', old.last_at);
   } catch { /* the log of the server has them */ } finally { current.quiet = false; }
 }
+/** Words that say the same with every letter or request; the log gets them once a day. */
+const repeated = new Map<string, number>();
+const DAY = 864e5;
+export const sayOnce = (words: string): void => { if (!repeated.has(words)) repeated.set(words, -DAY); };
+/** The report as it goes to the log: whole, one line without a stack for words said once, or null when they have been said. */
+export function saying(parts: unknown[]): unknown[] | null {
+  if (!repeated.size) return parts;
+  const text = parts.map((part) => (part instanceof Error ? part.message : String(part))).join(' ');
+  const words = [...repeated.keys()].find((item) => text.includes(item));
+  if (!words) return parts;
+  if (performance.now() - repeated.get(words)! < DAY) return null;
+  repeated.set(words, performance.now());
+  return [text];
+}
 /** Lets everything written to the log of the server through, and remembers it. */
 export function watchFaults(): void {
   const own = console.error as typeof console.error & { __pressa?: boolean };
   if (own.__pressa || process.env.VITEST) return;
-  console.error = Object.assign((...parts: unknown[]) => { own(...parts); try { noteFault(parts); } catch { /* never in the way */ } }, { __pressa: true });
+  console.error = Object.assign((...all: unknown[]) => { const parts = saying(all); if (!parts) return; own(...parts); try { noteFault(parts); } catch { /* never in the way */ } }, { __pressa: true });
 }
 export async function listFaults(limit = 200): Promise<Fault[]> { await flushFaults(); return all<Fault>('SELECT id, mark, area, message, detail, total, first_at, last_at FROM {faults} ORDER BY last_at DESC LIMIT ?', limit); }
 export const freshFaults = (since: string): Promise<number> => count('SELECT COUNT(*) FROM {faults} WHERE last_at > ?', since);

@@ -3,6 +3,7 @@ import { option, setOption } from './options.ts';
 import { installed } from './packages.ts';
 import { fits, newer } from '../box/package.ts';
 import { isAuthentic, VERSION } from './updates.ts';
+import { isWithin } from './util.ts';
 
 /** What the automatic check has found about a version, from 0 to 100, with plain remarks. */
 export interface Marks { security: number; speed: number; accessibility: number; remarks: string[] }
@@ -16,7 +17,7 @@ const load = async (url: string, limit: number): Promise<Buffer> => { const resp
 /** Reads the catalogue. The public one has to carry the signature of Pressa, so a stolen address cannot put another key next to a known plugin. */
 export async function readCatalog(fresh = false): Promise<Catalog> {
   const url = catalogUrl();
-  if (!fresh && memory.value && memory.url === url && Date.now() - memory.at < 36e5) return memory.value;
+  if (!fresh && memory.value && memory.url === url && isWithin(memory.at, 36e5)) return memory.value;
   try {
     const data = await load(url, 5 * 1048576);
     if (url === PUBLIC && !isAuthentic(data, (await load(`${url}.sig`, 1024)).toString())) throw new Error('signature');

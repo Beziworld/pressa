@@ -48,6 +48,8 @@ export function localLinks(html: string, address: string): string {
 /** Size of a file or of data in words, such as 12 KB. */
 export const sizeText = (bytes: number): string => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
 export { escapeHtml, safeUrl } from './links.ts';
+/** Whether something from this moment is younger than the span. Something from the future is not: the clock has been put back since. */
+export const isWithin = (at: number, span: number, now = Date.now()): boolean => now >= at && now - at < span;
 
 /** Files of a field that takes many of them, whichever way the hosting has passed them on. */
 export const formFiles = (form: FormData, name: string): File[] => [...form.entries()].filter(([key, value]) => key.replace(/\[\d*\]$/, '') === name && value instanceof File && value.size > 0).map(([, value]) => value as File);

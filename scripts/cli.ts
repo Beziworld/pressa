@@ -497,6 +497,8 @@ if (!command) {
     else console.error(error.message);
     process.exitCode = 1;
   }
+  // Pictures made in the background would open the database again once it is closed.
+  if ((globalThis as { __pressaPictures?: { busy: boolean } }).__pressaPictures?.busy) await (await import('../src/core/pictures.ts')).picturesReady();
   // A pool of database connections would keep the process alive.
   if (name !== 'serve') await (await import('../src/core/db.ts')).closeDb();
 }

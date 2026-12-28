@@ -5,7 +5,7 @@ import { plainPage } from '@/core/plain-page';
 import { formatDate } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { keepsake, needsPassword, opensLink, shareCookie, sharedEntry } from '@/core/share';
-import { escapeHtml } from '@/core/util';
+import { escapeHtml, isWithin } from '@/core/util';
 
 const LIMIT = 30;
 const written = new Map<string, { count: number; from: number }>();
@@ -51,7 +51,7 @@ export const POST: APIRoute = async (context) => {
   if (!post) return away(`${localPath('/')}?shared=0`);
   // One address may not bury a document under remarks.
   const known = written.get(context.locals.address);
-  const past = known && known.from > Date.now() - 36e5 ? known : { count: 0, from: Date.now() };
+  const past = known && isWithin(known.from, 36e5) ? known : { count: 0, from: Date.now() };
   if (++past.count > LIMIT) return view(context, t('Za dużo uwag naraz. Spróbuj za godzinę.'), read('text'));
   if (written.size > 5000) written.clear();
   written.set(context.locals.address, past);

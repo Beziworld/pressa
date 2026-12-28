@@ -1,7 +1,7 @@
 import { doAction } from './hooks.ts';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { all, dataDir, json, now, run, upsert } from './db.ts';
+import { all, dataDir, json, now, run, upsert, withPatience } from './db.ts';
 import { secretIn } from './whole-file.ts';
 import type { Role } from './roles.ts';
 import type { ContentType, Taxonomy } from './types.ts';
@@ -41,9 +41,11 @@ export function isSound(name: string, value: unknown): boolean {
   return !['list', 'object'].includes(known) || kindOf(value) === known;
 }
 const told = new Set<string>();
+/** The list of settings is short, so a database that takes longer has gone silent. */
+const PATIENCE = 8000;
 /** Reads every option once per request, so several processes see each other's changes. */
 export async function loadOptions(): Promise<void> {
-  store.__pressaOptions = new Map((await all('SELECT name, value FROM {options}')).flatMap((row): [string, unknown][] => {
+  store.__pressaOptions = new Map((await withPatience(PATIENCE, () => all('SELECT name, value FROM {options}'))).flatMap((row): [string, unknown][] => {
     const [name, value] = [row.name as string, json<unknown>(row.value, null)];
     if (isSound(name, value)) return [[name, name === 'active_plugins' ? (value as unknown[]).filter((item) => typeof item === 'string') : value]];
     if (!told.has(name)) { told.add(name); console.error(`[options] The setting ${name} is damaged, so its initial value is used`); }
