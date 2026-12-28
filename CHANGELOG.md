@@ -13,6 +13,10 @@ Every version is described in English, Polish and German. The panel shows the pa
 - In the editor a line with a plus stands between blocks and adds a new one right there, also on a phone, with the keyboard and inside groups and columns.
 - The chosen block keeps its frame when the pointer goes away. The grip, Ctrl+Alt+B or Shift choose whole blocks, and several can be moved, copied, grouped and deleted together.
 - On a phone the bar of the editor shows all its buttons again.
+- `pressa-setup.php` installs Pressa on hosting that gives PHP 128 MB of memory. Before, it ended with an empty page there.
+- Pressa starts on hosting with `open_basedir`, in folders with letters such as “ż” and without the less important functions of PHP. When a required one is blocked, a page names it instead of staying empty.
+- Programs that follow events of the site through the API get them at once, instead of waiting without an answer.
+- The package holds a signed list of its components, and every change is tried on Apache with PHP 7.4 to 8.6.
 
 ### Polski
 
@@ -23,6 +27,10 @@ Every version is described in English, Polish and German. The panel shows the pa
 - W edytorze między blokami stoi linia z plusem, która dodaje blok dokładnie w tym miejscu, także na telefonie, z klawiatury oraz wewnątrz grup i kolumn.
 - Wybrany blok zachowuje ramkę po odjechaniu kursorem. Uchwyt, Ctrl+Alt+B albo Shift zaznaczają całe bloki, a kilka naraz można przenosić, kopiować, grupować i usuwać.
 - Na telefonie pasek edytora znów pokazuje wszystkie przyciski.
+- `pressa-setup.php` instaluje Pressę na hostingu, który daje PHP 128 MB pamięci. Wcześniej kończyło się to pustą stroną.
+- Pressa rusza na hostingu z `open_basedir`, w katalogach z literami takimi jak „ż” i bez mniej ważnych funkcji PHP. Gdy hosting blokuje funkcję niezbędną, strona podaje jej nazwę, zamiast być pusta.
+- Programy, które śledzą zdarzenia witryny przez API, dostają je od razu, zamiast czekać bez odpowiedzi.
+- Paczka zawiera podpisaną listę swoich składników, a każda zmiana jest sprawdzana na Apache z PHP od 7.4 do 8.6.
 
 ### Deutsch
 
@@ -33,6 +41,10 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Im Editor steht zwischen Blöcken eine Linie mit einem Plus, die genau dort einen Block einfügt, auch auf dem Telefon, mit der Tastatur und in Gruppen und Spalten.
 - Der gewählte Block behält seinen Rahmen, wenn der Zeiger weggeht. Der Griff, Strg+Alt+B oder Umschalt wählen ganze Blöcke, und mehrere lassen sich zusammen verschieben, kopieren, gruppieren und löschen.
 - Auf dem Telefon zeigt die Leiste des Editors wieder alle Knöpfe.
+- `pressa-setup.php` installiert Pressa auch auf Hosting, das PHP 128 MB Speicher gibt. Vorher endete das mit einer leeren Seite.
+- Pressa startet auf Hosting mit `open_basedir`, in Ordnern mit Buchstaben wie „ż“ und ohne die weniger wichtigen Funktionen von PHP. Ist eine notwendige gesperrt, nennt eine Seite ihren Namen, statt leer zu bleiben.
+- Programme, die Ereignisse der Website über die API verfolgen, erhalten sie sofort, statt ohne Antwort zu warten.
+- Das Paket enthält eine signierte Liste seiner Bestandteile, und jede Änderung wird auf Apache mit PHP 7.4 bis 8.6 erprobt.
 
 ## 1.0.3 (2026-12-28)
 
