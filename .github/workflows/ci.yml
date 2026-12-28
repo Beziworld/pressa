@@ -28,6 +28,9 @@ jobs:
       - name: Every role gets what it may have, and nothing more
         if: matrix.node == 24
         run: node --no-warnings scripts/roles.ts
+      - name: Random data does no harm to a built site
+        if: matrix.node == 24
+        run: node --no-warnings scripts/fuzz.ts
       - name: Kill, starve and damage a running site
         run: node --no-warnings scripts/breaking.ts --turns 60
       - name: Make, test and pack a plugin with the kit alone
