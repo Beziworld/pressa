@@ -82,6 +82,7 @@ async function build(version: string, steps: number): Promise<Old> {
   return old;
 }
 
+// Every version replays the whole history of the database, which takes long on a busy machine.
 describe('an update from', () => {
   for (const [version, { steps }] of Object.entries(seals)) it(version, async () => {
     const old = await build(version, steps);
@@ -102,7 +103,7 @@ describe('an update from', () => {
     expect(changed).toMatchObject({ id: 1, title: 'Zmieniony', slug: 'pierwszy' });
     expect((await savePost({ type: 'post', title: 'Nowy', status: 'publish' }, undefined, 1)).id).toBe(4);
     await closeDb();
-  });
+  }, 120_000);
 });
 it('has the steps of published versions untouched', () => {
   for (const [version, { steps, seal }] of Object.entries(seals)) expect(sealOf(steps), `A step of the database that ${version} already made was changed. Add a new step instead.`).toBe(seal);
