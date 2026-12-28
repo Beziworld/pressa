@@ -9414,5 +9414,8 @@
  "Gotowe strony czekają w serwerowni blisko odwiedzającego. Po zmianie usuwamy tylko te, których dotyczy.": "Fertige Seiten warten in einem Rechenzentrum nahe beim Besucher. Nach einer Änderung entfernen wir nur die betroffenen Seiten.",
  "Najpierw wybierz Cloudflare i zapisz klucz w ustawieniach.": "Wählen Sie zuerst Cloudflare und speichern Sie den Schlüssel in den Einstellungen.",
  "Reguły Pressy usunięte z Cloudflare. Inne reguły zostały.": "Die Regeln von Pressa wurden aus Cloudflare entfernt. Andere Regeln bleiben.",
- "Ten klucz nie widzi strefy tej witryny. Dodaj mu prawo Zone Read albo wpisz identyfikator strefy w ustawieniach.": "Dieser Schlüssel sieht die Zone dieser Website nicht. Geben Sie ihm das Recht Zone Read oder tragen Sie die Zonen-ID in den Einstellungen ein."
+ "Ten klucz nie widzi strefy tej witryny. Dodaj mu prawo Zone Read albo wpisz identyfikator strefy w ustawieniach.": "Dieser Schlüssel sieht die Zone dieser Website nicht. Geben Sie ihm das Recht Zone Read oder tragen Sie die Zonen-ID in den Einstellungen ein.",
+ "Nie udało się odczytać tego formularza": "Dieses Formular konnte nicht gelesen werden",
+ "Wróć do poprzedniej strony, odśwież ją i wyślij formularz jeszcze raz.": "Gehen Sie zur vorherigen Seite zurück, laden Sie sie neu und senden Sie das Formular noch einmal.",
+ "Nie ma takiego konta.": "Dieses Konto gibt es nicht."
 }

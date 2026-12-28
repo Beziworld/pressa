@@ -2,6 +2,7 @@ import { homePath, directionOf, language, t } from './i18n.ts';
 import { escapeHtml } from './util.ts';
 
 export const ERRORS: Record<number, { title: string; text: string }> = {
+  400: { title: 'Nie udało się odczytać tego formularza', text: 'Wróć do poprzedniej strony, odśwież ją i wyślij formularz jeszcze raz.' },
   403: { title: 'Nie masz tu dostępu', text: 'Twoje konto nie ma uprawnień do tego miejsca. Jeśli powinno je mieć, poproś administratora.' },
   404: { title: 'Nie ma takiej strony', text: 'Adres mógł się zmienić albo zawiera literówkę.' },
   410: { title: 'Tej strony już nie ma', text: 'Usunęliśmy ją na stałe. Poszukaj podobnej treści na stronie głównej.' },
