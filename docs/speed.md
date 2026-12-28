@@ -35,7 +35,21 @@ api.addShortcode('hello', () => livePart('my-plugin/hello', 'Hello'));
 
 ## A network in front of the site
 
-Choose Cloudflare, Bunny or your own address in **Ustawienia → Szybkość**. Pages then leave with `s-maxage`, and each change asks the network to forget the pages it concerns. The network has to let through requests with cookies that begin with `pressa_`: they belong to people who are signed in or have a basket. In Cloudflare make a cache rule for the whole site with that exception, because without a rule it does not keep pages at all.
+Choose Cloudflare, Bunny or your own address in **Ustawienia → Szybkość**. Pages then leave with `s-maxage`, and each change asks the network to forget the pages it concerns. The network has to let through requests with cookies that begin with `pressa_`: they belong to people who are signed in or have a basket.
+
+### Cloudflare
+
+Cloudflare keeps no pages until a rule tells it to, and Pressa adds that rule itself:
+
+1. In Cloudflare make an API token for this one zone with the permissions **Zone Read**, **Cache Purge** and **Cache Rules Edit**.
+2. Choose Cloudflare in **Ustawienia → Szybkość** and paste the token. The zone ID may stay empty.
+3. Press **Dodaj reguły i sprawdź** in **System → Speed → Ready pages**.
+
+Two rules appear at the end of the list Cache Rules: one keeps pages of visitors, the other keeps the network away from people who are signed in and from the cookies in the settings. Your own rules are never changed. Pressa then tries the living site and takes its rules back when pages are not kept, would reach people who are signed in, or do not go away when told. The free plan of Cloudflare allows ten rules.
+
+Pages carry `Cache-Tag` with what they were made of, so a change removes only the pages it concerns, on every plan. The free plan takes 5 such orders a minute after a burst of 25. When there are more, they wait and go out together, so a change may take a few minutes to be seen. Visits are reported by the browser, the same way as with LiteSpeed below. Addresses with campaign parameters have copies of their own there, because only the Enterprise plan can leave single parameters out.
+
+### Your own address
 
 Your own address gets a `POST` with `{ "everything": false, "urls": ["https://…"] }` and the header `X-Pressa-Signature: sha256=…`, an HMAC of the body made with the key from the settings.
 

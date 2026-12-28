@@ -19,6 +19,8 @@ const [BEGIN, END] = ['# BEGIN Pressa LiteSpeed', '# END Pressa LiteSpeed'];
 const LIFE = 3600;
 /** The server answers visitors with an error when the list of labels is a few kilobytes long, so a longer one becomes "depends on everything". */
 const LONGEST = 2000;
+/** Beginning of the word in a trial of a network. */
+const NETWORK = 'net';
 /** Seconds for which a signed request is accepted. */
 const WINDOW = 300;
 /** Parameters of campaigns, which do not change the page and share one copy. */
@@ -52,10 +54,10 @@ export function tagsOf(marks: Iterable<string>): string {
 }
 /** What has to go after a change: pages that carry its marks, those that depend on all entries of a kind, and those that depend on everything. */
 export function purgeOf(marks: readonly string[] | null): string {
-  if (!marks || marks.includes('*')) return `tag=${siteTag()}`;
-  const list = [...new Set(marks.flatMap((mark) => [tagOf(mark), tagOf(`${mark.split(':')[0]}:*`)]).concat(tagOf('*')))].map((tag) => `tag=${tag}`).join(',');
+  const list = orderTags(marks).map((tag) => `tag=${tag}`).join(',');
   return list.length > LONGEST ? `tag=${siteTag()}` : list;
 }
+export const orderTags = (marks: readonly string[] | null): string[] => (!marks || marks.includes('*') ? [siteTag()] : [...new Set(marks.flatMap((mark) => [tagOf(mark), tagOf(`${mark.split(':')[0]}:*`)]).concat(tagOf('*')))]);
 /** Headers of a page that the server may keep. Domains of single languages are left out, because the orders to clear go to the main address. */
 export function sharedHeaders(key: string, marks: Iterable<string>, made: number): [string, string][] {
   if (!hasLiteSpeed() || !key.startsWith(`${new URL(siteAddress()).host}/`)) return [];
@@ -93,6 +95,8 @@ export async function answerLiteSpeed(request: Request, url: URL): Promise<Respo
   const word = url.searchParams.get('word') ?? '';
   if (request.method !== 'GET' || !isSeal(word, url.searchParams.get('seal') ?? '')) return no;
   const own = /(?:^|;\s*)pressa_/.test(request.headers.get('cookie') ?? '');
+  // A word for a network is kept by the network alone, so each trial tells about one cache.
+  if (word.startsWith(NETWORK)) return new Response(randomBytes(12).toString('hex'), { headers: { 'Content-Type': 'text/plain', [CONTROL]: 'no-cache', ...(own ? { 'Cache-Control': 'private, no-store' } : { 'Cache-Control': 'public, max-age=0, s-maxage=120', 'Cache-Tag': tagOf(word) }) } });
   return new Response(randomBytes(12).toString('hex'), { headers: { 'Content-Type': 'text/plain', [CONTROL]: own ? 'no-cache' : 'public,max-age=120', ...(own ? {} : { [TAG]: tagOf(word) }) } });
 }
 
@@ -120,23 +124,35 @@ function writeRules(change: (text: string) => string): void {
 export function refreshRules(): void { if (hasLiteSpeed()) writeRules((text) => rulesText(option('cache_skip_cookies')) + withoutRules(text)); }
 
 const wait = (time: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, time); });
-/** Tries on the living site whether the server keeps a page, leaves alone those who are signed in, and forgets when it is told to. */
-async function trial(): Promise<void> {
+export interface Trial {
+  /** Tries a network such as Cloudflare instead of the web server. */
+  network?: boolean;
+  clear: (tag: string) => Promise<unknown>;
+  /** Looks at each answer and throws when something is wrong with the way it came. */
+  check?: (answer: Response) => void;
+  /** Thrown when nothing is kept. */
+  idle: Error;
+}
+/** Tries on the living site whether a page is kept, people who are signed in are left alone, and the copy goes away when it is told to. */
+export async function tryCopies({ network = false, clear, check, idle }: Trial): Promise<void> {
+  // A network has many machines, and a rule needs a few seconds to reach them.
+  const [turns, pause] = network ? [10, 1000] : [5, 300];
   const home = await outside('/').catch(() => null);
   if (!home || home.status >= 500) throw new Error('Po dopisaniu reguł strona główna przestała odpowiadać.');
-  const word = randomBytes(9).toString('hex');
+  const word = `${network ? NETWORK : ''}${randomBytes(9).toString('hex')}`;
   const ask = async (cookie = ''): Promise<string> => {
     const response = await outside(`${LITESPEED_PATH}?word=${word}&seal=${encodeURIComponent(seal(word))}`, cookie ? { headers: { Cookie: cookie } } : {});
     const text = await response.text();
     if (!/^[0-9a-f]{24}$/.test(text)) throw new Error('Serwer nie może otworzyć publicznego adresu witryny. Sprawdź adres w ustawieniach.');
+    check?.(response);
     return text;
   };
   let kept = '';
-  for (let turn = 0, last = await ask(); turn < 5 && !kept; turn++) { await wait(300); const next = await ask(); if (next === last) kept = next; last = next; }
-  if (!kept) throw new Error('Ten serwer nie trzyma kopii stron. Hosting nie używa LiteSpeed albo wyłączył jego pamięć.');
+  for (let turn = 0, last = await ask(); turn < turns && !kept; turn++) { await wait(pause); const next = await ask(); if (next === last) kept = next; last = next; }
+  if (!kept) throw idle;
   if ((await ask('pressa_trial=1')) === kept) throw new Error('Serwer oddaje kopię także osobom zalogowanym, więc nie można jej bezpiecznie używać.');
-  await order(`tag=${tagOf(word)}`);
-  for (let turn = 0; turn < 5; turn++) { await wait(300); if ((await ask()) !== kept) return; }
+  await clear(tagOf(word));
+  for (let turn = 0; turn < turns; turn++) { await wait(pause); if ((await ask()) !== kept) return; }
   throw new Error('Serwer nie usuwa kopii na prośbę, więc zmiany nie byłyby widoczne od razu.');
 }
 /** Writes the rules, tries them, and takes them back when anything is wrong. */
@@ -145,7 +161,7 @@ export async function startLiteSpeed(): Promise<void> {
   const before = readFileSync(rulesFile(), 'utf8');
   try {
     writeRules((text) => rulesText(option('cache_skip_cookies')) + withoutRules(text));
-    await trial();
+    await tryCopies({ clear: (tag) => order(`tag=${tag}`), idle: new Error('Ten serwer nie trzyma kopii stron. Hosting nie używa LiteSpeed albo wyłączył jego pamięć.') });
     await setOption('litespeed', true);
   } catch (error) {
     writeRules(() => before);

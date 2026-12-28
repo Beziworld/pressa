@@ -1,4 +1,6 @@
 import { createHmac } from 'node:crypto';
+import { askNetwork, clearCloudflare, hasCloudflare, isZone } from './cloudflare.ts';
+import { all, run } from './db.ts';
 import { wholeAddresses } from './domains.ts';
 import { clearLiteSpeed, hasLiteSpeed } from './litespeed.ts';
 import { decrypt, option, siteAddress } from './options.ts';
@@ -18,14 +20,20 @@ const MOST = 300;
 const store = globalThis as unknown as { __pressaEdge?: { paths: Set<string> | null; marks: Set<string> | null; timer?: NodeJS.Timeout } };
 /** Whether anything in front of the application keeps pages of this site. */
 export const hasCopies = (): boolean => hasEdge() || hasLiteSpeed();
+/** Whether anything clears pages by what they were made of instead of by their addresses. */
+const usesMarks = (): boolean => hasLiteSpeed() || hasCloudflare();
 /** Notes what has changed; null means everything. A network is told addresses, and the web server the marks of the change. Several changes in a row become one request. */
 export function purgeEdge(paths: string[] | null, marks: string[] | null = null): void {
-  if (!hasCopies() || (paths && !paths.length && !hasLiteSpeed())) return;
+  if (!hasCopies() || (paths && !paths.length && !usesMarks())) return;
   const waiting = (store.__pressaEdge ??= { paths: new Set(), marks: new Set() });
   if (!marks || !waiting.marks) waiting.marks = null; else for (const mark of marks) waiting.marks.add(mark);
   if (!paths || !waiting.paths) waiting.paths = null; else for (const path of paths) waiting.paths.add(path);
   waiting.timer ??= setTimeout(() => void flushEdge().catch((error) => console.error('[edge]', error)), 1000).unref();
 }
+interface Order { paths: string[] | null; marks?: string[] | null }
+const both = (a: string[] | null, b: string[] | null): string[] | null => (a && b ? [...new Set([...a, ...b])] : null);
+/** An order without marks was made before anything used them, so it clears everything. */
+const joined = (a: Order, b: Order): Order => ({ paths: both(a.paths, b.paths), ...(a.marks === undefined ? {} : { marks: both(a.marks, b.marks ?? null) }) });
 export async function flushEdge(): Promise<void> {
   const waiting = store.__pressaEdge;
   store.__pressaEdge = undefined;
@@ -33,46 +41,41 @@ export async function flushEdge(): Promise<void> {
   if (!waiting) return;
   const paths = waiting.paths && waiting.paths.size <= MOST ? [...waiting.paths] : null;
   // A job tries again when the other side does not answer, so no change is lost.
-  await addJob('edge', 'Czyszczenie kopii w sieci CDN', { paths, ...(hasLiteSpeed() ? { marks: waiting.marks && [...waiting.marks] } : {}) });
+  const data: Order = { paths, ...(usesMarks() ? { marks: waiting.marks && [...waiting.marks] } : {}) };
+  // Networks take only a few orders a minute, so those that still wait become a part of this one.
+  const earlier = await all<{ id: number; data: string }>("SELECT id, data FROM {jobs} WHERE kind = 'edge' AND status = 'waiting'");
+  await addJob('edge', 'Czyszczenie kopii w sieci CDN', earlier.map((job) => JSON.parse(job.data) as Order).reduce(joined, data));
+  for (const { id } of earlier) await run("DELETE FROM {jobs} WHERE id = ? AND status = 'waiting'", id);
 }
 
-const answer = async (address: string, init: RequestInit): Promise<any> => {
-  const response = await fetch(address, { ...init, redirect: 'error', signal: AbortSignal.timeout(20_000) });
-  const text = (await response.text()).slice(0, 20_000);
-  let data: any = null;
-  try { data = JSON.parse(text); } catch { /* some answers are plain */ }
-  const reason = data?.errors?.[0]?.message ?? data?.Message ?? text.replace(/<[^>]+>/g, ' ').trim().slice(0, 200);
-  if (response.status === 401 || response.status === 403) throw new JobStop(`Sieć CDN odrzuciła klucz. ${reason}`);
-  if (!response.ok || data?.success === false) throw new Error(`Sieć CDN odpowiedziała błędem ${response.status}. ${reason}`);
-  return data;
-};
 /** Clears what stands in front of the application, the nearest first, so that the network does not take an old page from the web server again. */
 export async function clearCopies(paths: string[] | null, marks: string[] | null): Promise<number> {
   if (hasLiteSpeed()) await clearLiteSpeed(marks);
-  return Number(hasLiteSpeed()) + (hasEdge() && (!paths || paths.length) ? await clearEdge(paths) : 0);
+  const network = hasCloudflare() && marks ? await clearCloudflare(marks) : hasEdge() && (!paths || paths.length) ? await clearEdge(paths) : 0;
+  return Number(hasLiteSpeed()) + network;
 }
 /** Asks the network to forget pages, or everything when there is no list. Returns how many requests it took. */
 export async function clearEdge(paths: string[] | null): Promise<number> {
   const [kind, zone, token] = [option('edge'), option('edge_zone').trim(), decrypt(option('edge_token'))];
   const urls = paths?.map((path) => wholeAddresses(siteAddress() + path)) ?? null;
   if (kind === 'cloudflare') {
-    if (!/^[a-f0-9]{32}$/i.test(zone)) throw new JobStop('Podaj identyfikator strefy Cloudflare: 32 znaki z zakładki Overview.');
+    if (!isZone(zone)) throw new JobStop('Podaj identyfikator strefy Cloudflare: 32 znaki z zakładki Overview.');
     const chunks = urls ? Array.from({ length: Math.ceil(urls.length / 30) }, (_, index) => ({ files: urls.slice(index * 30, index * 30 + 30) })) : [{ purge_everything: true }];
-    for (const body of chunks) await answer(`https://api.cloudflare.com/client/v4/zones/${zone}/purge_cache`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    for (const body of chunks) await askNetwork(`https://api.cloudflare.com/client/v4/zones/${zone}/purge_cache`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     return chunks.length;
   }
   if (kind === 'bunny') {
     if (!urls || urls.length > 20) {
       if (!/^\d+$/.test(zone)) throw new JobStop('Podaj numer strefy Bunny (Pull Zone ID).');
-      await answer(`https://api.bunny.net/pullzone/${zone}/purgeCache`, { method: 'POST', headers: { AccessKey: token } });
+      await askNetwork(`https://api.bunny.net/pullzone/${zone}/purgeCache`, { method: 'POST', headers: { AccessKey: token } });
       return 1;
     }
-    for (const url of urls) await answer(`https://api.bunny.net/purge?url=${encodeURIComponent(url)}&async=true`, { method: 'POST', headers: { AccessKey: token } });
+    for (const url of urls) await askNetwork(`https://api.bunny.net/purge?url=${encodeURIComponent(url)}&async=true`, { method: 'POST', headers: { AccessKey: token } });
     return urls.length;
   }
   if (kind === 'url') {
     const body = JSON.stringify({ everything: !urls, urls: urls ?? [] });
-    await answer(option('edge_url'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pressa-Signature': `sha256=${createHmac('sha256', token).update(body).digest('hex')}` }, body });
+    await askNetwork(option('edge_url'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pressa-Signature': `sha256=${createHmac('sha256', token).update(body).digest('hex')}` }, body });
     return 1;
   }
   return 0;

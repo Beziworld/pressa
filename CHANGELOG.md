@@ -8,6 +8,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 - Includes the fixes of 1.0.1, 1.0.2 and 1.0.3.
 - On hosting with LiteSpeed the server itself can hand out finished pages, without starting Pressa. System → Speed turns it on after a trial on the living site, and a change removes only the pages it concerns.
+- Cloudflare is set up with one button: Pressa adds its two rules next to yours, tries them on the living site and removes only the pages that a change concerns.
 - In the editor a line with a plus stands between blocks and adds a new one right there, also on a phone, with the keyboard and inside groups and columns.
 - The chosen block keeps its frame when the pointer goes away. The grip, Ctrl+Alt+B or Shift choose whole blocks, and several can be moved, copied, grouped and deleted together.
 - On a phone the bar of the editor shows all its buttons again.
@@ -16,6 +17,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 - Zawiera poprawki z wersji 1.0.1, 1.0.2 i 1.0.3.
 - Na hostingu z LiteSpeed gotowe strony może oddawać sam serwer, bez uruchamiania Pressy. Włączysz to na ekranie System → Szybkość po próbie na żywo, a zmiana usuwa tylko te kopie, których dotyczy.
+- Cloudflare ustawisz jednym przyciskiem: Pressa dopisuje dwie reguły obok Twoich, sprawdza je na żywo i po zmianie usuwa tylko strony, których dotyczy.
 - W edytorze między blokami stoi linia z plusem, która dodaje blok dokładnie w tym miejscu, także na telefonie, z klawiatury oraz wewnątrz grup i kolumn.
 - Wybrany blok zachowuje ramkę po odjechaniu kursorem. Uchwyt, Ctrl+Alt+B albo Shift zaznaczają całe bloki, a kilka naraz można przenosić, kopiować, grupować i usuwać.
 - Na telefonie pasek edytora znów pokazuje wszystkie przyciski.
@@ -24,6 +26,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 - Enthält die Korrekturen aus den Versionen 1.0.1, 1.0.2 und 1.0.3.
 - Auf Hosting mit LiteSpeed kann der Server fertige Seiten selbst ausliefern, ohne Pressa zu starten. System → Geschwindigkeit schaltet das nach einer Probe an der laufenden Website ein, und eine Änderung entfernt nur die betroffenen Seiten.
+- Cloudflare wird mit einem Knopf eingerichtet: Pressa fügt zwei Regeln neben Ihren hinzu, prüft sie auf der laufenden Website und entfernt nach einer Änderung nur die betroffenen Seiten.
 - Im Editor steht zwischen Blöcken eine Linie mit einem Plus, die genau dort einen Block einfügt, auch auf dem Telefon, mit der Tastatur und in Gruppen und Spalten.
 - Der gewählte Block behält seinen Rahmen, wenn der Zeiger weggeht. Der Griff, Strg+Alt+B oder Umschalt wählen ganze Blöcke, und mehrere lassen sich zusammen verschieben, kopieren, gruppieren und löschen.
 - Auf dem Telefon zeigt die Leiste des Editors wieder alle Knöpfe.

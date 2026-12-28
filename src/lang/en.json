@@ -6393,7 +6393,6 @@
  "Ciasteczka, przy których strona powstaje od nowa": "Cookies that cause a page to be generated from scratch",
  "Cięższe strony pokażemy w kokpicie razem z winowajcą. 0: nie sprawdzaj.": "Heavier pages are shown on the dashboard along with the cause. 0: do not check.",
  "Cloudflare": "Cloudflare",
- "Cloudflare: Zone ID z zakładki Overview. Bunny: numer Pull Zone.": "Cloudflare: Zone ID from the Overview tab. Bunny: Pull Zone number.",
  "Co spowalnia witrynę i co z tym zrobić.": "What slows the site down and what to do about it.",
  "CO₂ na 1000 odsłon": "CO₂ per 1000 views",
  "Czcionki ważą {size}. Wybierz jeden krój zamiast dwóch albo mniej grubości.": "The fonts weigh {size}. Choose one typeface instead of two, or fewer weights.",
@@ -9393,5 +9392,18 @@
  "Bloki: {count}": "Blocks: {count}",
  "zaznaczenie całego bloku, potem tego, w którym stoi": "select the whole block, then the one around it",
  "Dodaj blok po": "Add a block after",
- "Zaznacz też następny blok": "Select the next block too"
+ "Zaznacz też następny blok": "Select the next block too",
+ "Cloudflare nie trzyma kopii mimo dodanych reguł. Sprawdź, czy na liście Cache Rules nie ma reguły, która to wyłącza.": "Cloudflare keeps no copies although the rules were added. Check whether another rule on the Cache Rules list turns it off.",
+ "Adres witryny nie prowadzi przez Cloudflare. Włącz pomarańczową chmurkę przy rekordzie DNS.": "The address of the site does not lead through Cloudflare. Turn on the orange cloud next to the DNS record.",
+ "Cloudflare odrzuciło klucz. Potrzebuje praw: Zone Read, Cache Purge i Cache Rules Edit dla tej strefy.": "Cloudflare rejected the key. It needs these permissions for this zone: Zone Read, Cache Purge and Cache Rules Edit.",
+ "Cloudflare trzyma gotowe strony. Próba na żywo się udała.": "Cloudflare keeps finished pages. The live trial succeeded.",
+ "Cloudflare: API Token z prawami Zone Read, Cache Purge i Cache Rules Edit dla tej strefy. Zapisujemy go w postaci zaszyfrowanej. Puste: bez zmian.": "Cloudflare: an API Token with the permissions Zone Read, Cache Purge and Cache Rules Edit for this zone. It is saved encrypted. Empty: no change.",
+ "Cloudflare: Zone ID z zakładki Overview, a puste znajdziemy sami. Bunny: numer Pull Zone.": "Cloudflare: Zone ID from the Overview tab, or leave it empty and we will find it. Bunny: number of the Pull Zone.",
+ "Dodaj reguły i sprawdź": "Add the rules and check",
+ "Dodamy dwie reguły na końcu listy Cache Rules i od razu sprawdzimy je na żywo. Twoich reguł nie ruszamy. Jeśli coś się nie zgodzi, zabierzemy swoje.": "We will add two rules at the end of the Cache Rules list and try them on the live site at once. Your own rules stay untouched. If anything is wrong, we will take ours back.",
+ "Gotowe strony czekają w serwerowni blisko odwiedzającego. Po zmianie usuwamy tylko te, których dotyczy.": "Finished pages wait in a data centre close to the visitor. After a change we remove only the pages it concerns.",
+ "Najpierw wybierz Cloudflare i zapisz klucz w ustawieniach.": "First choose Cloudflare and save the key in the settings.",
+ "Reguły Pressy usunięte z Cloudflare. Inne reguły zostały.": "The rules of Pressa have been removed from Cloudflare. Other rules stay.",
+ "Strony w Cloudflare": "Pages in Cloudflare",
+ "Ten klucz nie widzi strefy tej witryny. Dodaj mu prawo Zone Read albo wpisz identyfikator strefy w ustawieniach.": "This key does not see the zone of this site. Give it the permission Zone Read or enter the zone ID in the settings."
 }
