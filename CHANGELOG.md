@@ -13,6 +13,12 @@ Every version is described in English, Polish and German. The panel shows the pa
 - In the editor a line with a plus stands between blocks and adds a new one right there, also on a phone, with the keyboard and inside groups and columns.
 - The chosen block keeps its frame when the pointer goes away. The grip, Ctrl+Alt+B or Shift choose whole blocks, and several can be moved, copied, grouped and deleted together.
 - On a phone the bar of the editor shows all its buttons again.
+- A site outlives a break of its database: visitors get kept pages or a short page about a break, and Pressa comes back by itself. Messages, letters and background work wait and go out once.
+- A mail server, webhook or another service that never answers no longer holds up pages and tasks.
+- A clock of the server that was wrong and has been set right no longer stops scheduled tasks or keeps old pages.
+- System → Site health warns when two installations use the same database, and when the server has no program for sending mail.
+- Restoring a backup of a large site takes seconds or minutes instead of hours.
+- Installing from the terminal with MySQL or MariaDB ends by itself.
 
 ### Polski
 
@@ -23,6 +29,12 @@ Every version is described in English, Polish and German. The panel shows the pa
 - W edytorze między blokami stoi linia z plusem, która dodaje blok dokładnie w tym miejscu, także na telefonie, z klawiatury oraz wewnątrz grup i kolumn.
 - Wybrany blok zachowuje ramkę po odjechaniu kursorem. Uchwyt, Ctrl+Alt+B albo Shift zaznaczają całe bloki, a kilka naraz można przenosić, kopiować, grupować i usuwać.
 - Na telefonie pasek edytora znów pokazuje wszystkie przyciski.
+- Strona przetrwa przerwę w działaniu bazy: odwiedzający dostają zachowane strony albo krótką informację o przerwie, a Pressa wraca sama. Wiadomości, listy i praca w tle czekają i wychodzą raz.
+- Serwer poczty, webhook albo inna usługa, która nie odpowiada, nie wstrzymuje już stron ani zadań.
+- Zegar serwera, który się mylił i został poprawiony, nie zatrzymuje już zadań z harmonogramu i nie utrwala starych stron.
+- System → Zdrowie strony ostrzega, gdy dwie instalacje korzystają z tej samej bazy i gdy serwer nie ma programu do wysyłania poczty.
+- Przywracanie kopii dużej strony trwa sekundy albo minuty zamiast godzin.
+- Instalacja z terminala z MySQL albo MariaDB kończy się sama.
 
 ### Deutsch
 
@@ -33,6 +45,12 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Im Editor steht zwischen Blöcken eine Linie mit einem Plus, die genau dort einen Block einfügt, auch auf dem Telefon, mit der Tastatur und in Gruppen und Spalten.
 - Der gewählte Block behält seinen Rahmen, wenn der Zeiger weggeht. Der Griff, Strg+Alt+B oder Umschalt wählen ganze Blöcke, und mehrere lassen sich zusammen verschieben, kopieren, gruppieren und löschen.
 - Auf dem Telefon zeigt die Leiste des Editors wieder alle Knöpfe.
+- Eine Website übersteht einen Ausfall ihrer Datenbank: Besucher erhalten aufbewahrte Seiten oder einen kurzen Hinweis, und Pressa kommt von selbst zurück. Nachrichten, E-Mails und Hintergrundarbeit warten und gehen einmal hinaus.
+- Ein Mailserver, Webhook oder anderer Dienst, der nie antwortet, hält Seiten und Aufgaben nicht mehr auf.
+- Eine falsch gehende und dann gestellte Uhr des Servers hält geplante Aufgaben nicht mehr an und bewahrt keine alten Seiten.
+- System → Systemzustand warnt, wenn zwei Installationen dieselbe Datenbank verwenden und wenn dem Server das Programm zum Versenden von E-Mails fehlt.
+- Das Wiederherstellen der Sicherung einer großen Website dauert Sekunden oder Minuten statt Stunden.
+- Die Installation im Terminal mit MySQL oder MariaDB beendet sich von selbst.
 
 ## 1.0.3 (2026-12-28)
 

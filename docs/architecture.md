@@ -47,5 +47,6 @@ A map for people who want to change something, with the decisions behind it.
 
 - `tests/public-api.txt`: what plugins and programs may count on.
 - `tests/upgrade.test.ts`: updates from every published version.
+- `scripts/hard-times.ts`: a site outlives a database that goes away and servers that never answer, and nothing it sends goes twice.
 - `scripts/bench.ts`: no page may become slower by more than a quarter.
 - Texts without a translation, references out of date and changed files of a published version stop the build.
