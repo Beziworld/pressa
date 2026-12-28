@@ -7,8 +7,8 @@ type Area = 'site' | 'panel' | 'client';
 const SHOWN = new Set(['label', 'title', 'help', 'text', 'placeholder', 'singular', 'description', 'button', 'hint', 'notice', 'keywords']);
 /** Properties that hold a map of values and their names. */
 const MAPS = new Set(['options', 'pageTemplates', 'menus', 'areas', 'palette']);
-const DECLARING = /^(themes|plugins)\/|^src\/core\/(seo\/settings|seo\/local|options|roles|error-page|fields|field-builder|widgets|blocks|types|themes|look|parts|part-blocks|more-blocks|listing|site-start)\.ts$|^src\/admin\/|^src\/pages\/(admin|uploads|sitemap)|^schedule\.ts$|^src\/middleware\.ts$/;
-const PUBLIC = /^themes\/|^src\/components\/|^src\/pages\/(\[\.\.\.path\]|500|feed|pressa)|^src\/middleware\.ts$|^src\/core\/(antispam|blocks|comments|error-page|posts|query|render|widgets|parts|part-blocks|plain-site)\.ts$/;
+const DECLARING = /^(themes|plugins)\/|^src\/core\/(seo\/settings|seo\/local|options|roles|error-page|fields|field-builder|widgets|blocks|types|themes|look|parts|part-blocks|more-blocks|listing|site-start)\.ts$|^src\/admin\/|^src\/pages\/(admin|uploads|sitemap)|^schedule\.ts$|^src\/(middleware\.ts$|steps\/)/;
+const PUBLIC = /^themes\/|^src\/components\/|^src\/pages\/(\[\.\.\.path\]|500|feed|pressa)|^src\/(middleware\.ts$|steps\/)|^src\/core\/(antispam|blocks|comments|error-page|posts|query|render|widgets|parts|part-blocks|plain-site)\.ts$/;
 const isText = (value: string): boolean => /\p{L}{2}/u.test(value) && !/^[a-z0-9_./:#-]+$/.test(value) && !/^(https?:)?\/\/|[<>]/.test(value) && !/^[%\w\s]*%[%\w\s]*$/.test(value);
 /** Names some helpers called `say` take in place of a text. */
 const CODES = new Set(['error', 'many', 'sent', 'slow', 'wrong']);
@@ -67,7 +67,7 @@ for (const path of globSync('{src,themes,plugins}/**/*.{ts,astro}').concat('sche
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && /^[A-Z_]+$/.test(node.name.text) && node.initializer && ts.isStringLiteral(node.initializer) && node.initializer.text.endsWith('.')) add(node.initializer, 'panel');
     if (ts.isPropertyAssignment(node) && DECLARING.test(file)) {
       const name = ts.isIdentifier(node.name) || ts.isStringLiteral(node.name) ? node.name.text : '';
-      if (SHOWN.has(name) || name === 'name' && /\/(plugin|theme)\.ts$/.test(file) && ts.isStringLiteral(node.initializer) && !/^[a-z_]+$/.test(node.initializer.text) || MAPS.has(name) && ts.isObjectLiteralExpression(node.initializer)) add(node.initializer, area === 'client' ? 'client' : /(error-page|middleware)\.ts$/.test(file) ? 'site' : 'panel');
+      if (SHOWN.has(name) || name === 'name' && /\/(plugin|theme)\.ts$/.test(file) && ts.isStringLiteral(node.initializer) && !/^[a-z_]+$/.test(node.initializer.text) || MAPS.has(name) && ts.isObjectLiteralExpression(node.initializer)) add(node.initializer, area === 'client' ? 'client' : /(error-page|middleware)\.ts$|^src\/steps\//.test(file) ? 'site' : 'panel');
     }
     ts.forEachChild(node, visit);
   };
