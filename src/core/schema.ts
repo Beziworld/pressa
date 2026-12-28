@@ -555,5 +555,9 @@ export function schema(dialect: Dialect): Step[][] {
       // Answers to requests that may be sent again under the same name.
       `CREATE TABLE IF NOT EXISTS {api_repeats} (mark ${key} NOT NULL PRIMARY KEY, content ${key} NOT NULL, status INTEGER NOT NULL, answer ${long} NOT NULL, created_at ${date} NOT NULL)`,
     ],
+    [
+      // The front page and archives in their own order, so a far page of them is read and not sorted.
+      index('posts_front', 'posts', 'type, status, sticky, published_at, id, language'),
+    ],
   ];
 }

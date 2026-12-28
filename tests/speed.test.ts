@@ -334,6 +334,17 @@ describe('large sites', () => {
     expect(await counts()).toEqual([0, 0]);
     expect((await queryPosts({ term: news })).total).toBe(0);
   });
+  it('keep the map of the site and renew it after every change, a change of the text alone too', async () => {
+    watchContent();
+    const one = await savePost({ status: 'publish', title: 'Mapa', content: '<p>a</p>' }, undefined, boss.id);
+    const first = await sitemap();
+    expect(first).toContain('/mapa/');
+    expect(await sitemap()).toBe(first);
+    await savePost({ content: '<p><img src="/uploads/nowy.jpg" alt=""></p>' }, one.id, boss.id);
+    expect(await sitemap()).toContain('nowy.jpg');
+    await savePost({ meta: { seo_noindex: true } }, one.id, boss.id);
+    expect(await sitemap()).not.toContain('/mapa/');
+  });
   it('get a list of maps, where every entry stands once', async () => {
     const add = async (count: number, from: number): Promise<void> => { for (let index = 0; index < count; index++) await insert('posts', { type: 'post', status: 'publish', title: `N${from + index}`, slug: `n-${from + index}`, content: '', excerpt: '', closed: '', language: 'pl', published_at: now(), created_at: now(), updated_at: now() }); };
     await add(3, 0);

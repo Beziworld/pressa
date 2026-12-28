@@ -18,6 +18,7 @@ import { findMedia, listMedia, mediaUrl, storeFile, type Media } from './media.t
 import { option } from './options.ts';
 import { excerpt, findPost, meta, permalink, postTerms, queryPosts, savePost, StaleVersion, STATUS, termLink, terms, translations, trashPost, workingText, type Post, type PostInput, type Status, type Term } from './posts.ts';
 import { contentHtml, siteUrl } from './render.ts';
+import { byWords } from './search.ts';
 import { tokenUser } from './tokens.ts';
 import { contentTypes, taxonomies, type ContentType } from './types.ts';
 import { can, findUser, type User } from './users.ts';
@@ -124,11 +125,11 @@ export async function listEntries(access: Access, input: ListInput) {
   if (status !== 'publish' && !(Object.hasOwn(STATUS, status) && canCreate(access.user, input.type))) throw new Refusal(403, FORBIDDEN);
   const own = status !== 'publish' && !allows(access.user, 'others', input.type) ? access.user!.id : undefined;
   const sort = input.sort ?? 'date';
-  return queryPosts({
+  return queryPosts(await byWords({
     type: input.type, search: input.search ?? '', term: input.term ?? undefined, author: own ?? input.author ?? undefined, page: Math.max(1, Math.floor(input.page ?? 1)), perPage: Math.min(100, Math.max(1, Math.floor(input.per_page ?? 10))),
     ...(status === 'publish' ? {} : { status: status as Status }), ...(isLanguage(input.language) ? { language: input.language } : {}),
     order: sort === 'title' || sort === 'position' || sort === 'updated' ? sort : 'date', direction: input.order === 'asc' ? 'asc' : 'desc',
-  });
+  }));
 }
 /** Finds an entry by its number, or a published one by its slug. */
 export async function findEntry(access: Access, type: string, key: string | number): Promise<Post> {

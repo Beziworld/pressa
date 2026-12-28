@@ -3,6 +3,7 @@ import { all, json } from './db.ts';
 import { applyFilters } from './hooks.ts';
 import { homePath, mainLanguage, siteLanguages } from './i18n.ts';
 import { mediaUrl, type Media } from './media.ts';
+import { rememberedText } from './memo.ts';
 import { option } from './options.ts';
 import { permalink, termLink, terms, type Post } from './posts.ts';
 import { siteUrl } from './render.ts';
@@ -20,12 +21,12 @@ interface Entry { path: string; modified?: string; images?: string[]; videos?: V
 const types = (): string[] => contentTypes().map((type) => type.name);
 const marks = (list: unknown[]): string => list.map(() => '?').join(', ');
 /** The last number of each part. The numbers never change, so an old entry stays in the same part. */
-async function bounds(): Promise<{ last: number; modified: string }[]> {
+const bounds = (): Promise<{ last: number; modified: string }[]> => rememberedText('sitemap parts', async () => {
   const rows = await all<{ id: number; updated_at: string }>(`SELECT id, updated_at FROM {posts} WHERE type IN (${marks(types())}) AND status = 'publish' ORDER BY id`, ...types());
   const parts: { last: number; modified: string }[] = [];
   for (let start = 0; start < rows.length; start += PART) { const part = rows.slice(start, start + PART); parts.push({ last: Number(part.at(-1)!.id), modified: part.reduce((newest, row) => (row.updated_at > newest ? row.updated_at : newest), '') }); }
   return parts;
-}
+});
 /** Pictures of an entry: the cover and those in the text. */
 const imagesOf = (post: Post, cover?: Media): string[] => [...new Set([...(cover ? [siteUrl(mediaUrl(cover))] : []), ...[...post.content.matchAll(/<img\b[^>]*\ssrc="([^"?]+)/g)].map((match) => (match[1].startsWith('/') ? siteUrl(match[1]) : match[1]))])].slice(0, 100);
 async function entries(after: number, last: number): Promise<Entry[]> {
@@ -51,7 +52,8 @@ ${list.map((item) => `<url><loc>${escapeHtml(siteUrl(item.path))}</loc>${item.mo
 export async function sitemap(): Promise<string> {
   const parts = await bounds();
   if (parts.length < 2) {
-    const [home, rest] = [await entries(0, parts[0]?.last ?? 0), await others()];
+    // Kept without what plugins add, because their own data may change at any time.
+    const [home, rest] = (await rememberedText('sitemap', async () => [await entries(0, parts[0]?.last ?? 0), await others()])).map((list) => list.map((item) => ({ ...item })));
     const fronts = rest.filter((item) => item.modified);
     return mapOf(await applyFilters('sitemap', [...fronts, ...home, ...rest.filter((item) => !item.modified)]));
   }
@@ -64,9 +66,9 @@ ${parts.map((part, index) => `<sitemap><loc>${escapeHtml(siteUrl(`/sitemap-${ind
 export async function sitemapPart(number: number): Promise<string | null> {
   const parts = await bounds();
   if (parts.length < 2) return null;
-  if (number === 0) return mapOf(await applyFilters('sitemap', await others()));
+  if (number === 0) return mapOf(await applyFilters('sitemap', (await rememberedText('sitemap others', others)).map((item) => ({ ...item }))));
   const part = parts[number - 1];
-  return part ? mapOf(await entries(parts[number - 2]?.last ?? 0, part.last)) : null;
+  return part ? rememberedText(`sitemap ${number}`, async () => mapOf(await entries(parts[number - 2]?.last ?? 0, part.last))) : null;
 }
 /** Entries of the last two days for Google News, or null when the owner does not want the map. */
 export async function newsMap(): Promise<string | null> {
