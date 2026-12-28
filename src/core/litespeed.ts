@@ -155,13 +155,15 @@ export async function tryCopies({ network = false, clear, check, idle }: Trial):
   for (let turn = 0; turn < turns; turn++) { await wait(pause); if ((await ask()) !== kept) return; }
   throw new Error('Serwer nie usuwa kopii na prośbę, więc zmiany nie byłyby widoczne od razu.');
 }
+/** Tries the cache of the web server on the living site. */
+export const tryLiteSpeed = (): Promise<void> => tryCopies({ clear: (tag) => order(`tag=${tag}`), idle: new Error('Ten serwer nie trzyma kopii stron. Hosting nie używa LiteSpeed albo wyłączył jego pamięć.') });
 /** Writes the rules, tries them, and takes them back when anything is wrong. */
 export async function startLiteSpeed(): Promise<void> {
   if (!mayUseLiteSpeed()) throw new Error('Ta instalacja nie działa z pliku .htaccess, więc nie ma gdzie wpisać reguł.');
   const before = readFileSync(rulesFile(), 'utf8');
   try {
     writeRules((text) => rulesText(option('cache_skip_cookies')) + withoutRules(text));
-    await tryCopies({ clear: (tag) => order(`tag=${tag}`), idle: new Error('Ten serwer nie trzyma kopii stron. Hosting nie używa LiteSpeed albo wyłączył jego pamięć.') });
+    await tryLiteSpeed();
     await setOption('litespeed', true);
   } catch (error) {
     writeRules(() => before);

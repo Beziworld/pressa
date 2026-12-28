@@ -2,7 +2,7 @@
 
 The screen **System → Speed** shows what slows a site down. This page says what happens behind it.
 
-## Ready pages
+## Cached pages
 
 A page for visitors is made once. The next people get its copy from memory, and after a restart from the folder `pages` in the data directory. People who are signed in always get a page made for them.
 
@@ -43,7 +43,7 @@ Cloudflare keeps no pages until a rule tells it to, and Pressa adds that rule it
 
 1. In Cloudflare make an API token for this one zone with the permissions **Zone Read**, **Cache Purge** and **Cache Rules Edit**.
 2. Choose Cloudflare in **Ustawienia → Szybkość** and paste the token. The zone ID may stay empty.
-3. Press **Dodaj reguły i sprawdź** in **System → Speed → Ready pages**.
+3. Press **Dodaj reguły i sprawdź** in **System → Speed → Cached pages**.
 
 Two rules appear at the end of the list Cache Rules: one keeps pages of visitors, the other keeps the network away from people who are signed in and from the cookies in the settings. Your own rules are never changed. Pressa then tries the living site and takes its rules back when pages are not kept, would reach people who are signed in, or do not go away when told. The free plan of Cloudflare allows ten rules.
 
@@ -62,7 +62,7 @@ gzip_types text/css application/javascript application/json image/svg+xml;
 
 ## The cache of a LiteSpeed server
 
-Much shared hosting runs on LiteSpeed, which can keep finished pages itself and hand them out without starting PHP or Pressa. Turn it on in **System → Speed → Ready pages**. Pressa writes a block between `# BEGIN Pressa LiteSpeed` and `# END Pressa LiteSpeed` in `.htaccess`, tries it on the living site and takes it back when the server does not keep pages, would give them to people who are signed in, or does not forget them when told. Turning it off removes the block.
+Much shared hosting runs on LiteSpeed, which can keep finished pages itself and hand them out without starting PHP or Pressa. Turn it on in **System → Speed → Cached pages**. Pressa writes a block between `# BEGIN Pressa LiteSpeed` and `# END Pressa LiteSpeed` in `.htaccess`, tries it on the living site and takes it back when the server does not keep pages, would give them to people who are signed in, or does not forget them when told. Turning it off removes the block.
 
 | What | How it works |
 | --- | --- |
@@ -74,6 +74,17 @@ Much shared hosting runs on LiteSpeed, which can keep finished pages itself and 
 | Statistics | The browser reports the visit, because the page may not have reached Pressa. Nothing is stored in the browser. Programs that take a ready copy are not counted |
 
 The orders to clear go through the public address, so the server has to be able to open its own site. Languages with domains of their own are not kept by LiteSpeed. The block works on LiteSpeed Enterprise; OpenLiteSpeed reads only the rewrite rules from `.htaccess`, so the trial will say that it keeps nothing.
+
+## All places at once
+
+**System → Speed → Cached pages** shows the way of a page to the visitor: the network, the server and Pressa itself, each with its state. Two buttons work on all of them.
+
+- **Clear everything** goes from Pressa outwards, so no place takes an old page from the next one. When one of them refuses, the others are cleared anyway, the screen names the one that failed, and Pressa tries again in the background.
+- **Check everything** opens the front page the way a visitor does and says who has answered, how fast and whether it came compressed. Then it tries each connected place. LiteSpeed and Cloudflare have to keep a trial page, leave out people who are signed in and forget the page when told. For Bunny and a webhook only an order to clear the front page is sent, which shows that the address and the key work. Caches nobody has connected are listed as well.
+
+Only the copies in Pressa are counted. LiteSpeed and the networks do not say how many pages they keep.
+
+When the last order to clear has not been accepted, the screen says so and gives the reason. **Delete cached copy** next to a page removes it from every place.
 
 ## Pictures
 
