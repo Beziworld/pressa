@@ -16,6 +16,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - A site with many entries works faster. With fifty thousand of them the search in the panel answers in 9 ms instead of 313, the dashboard in 8 instead of 98, the site map in 1 instead of 111 and a far page of a list in 5 instead of 33.
 - The panel runs only scripts of Pressa. A script smuggled into a screen, for example through a comment or an order, is stopped by the browser.
 - An account can be deleted at the request of its owner, and then it goes away again after an older backup is restored. New sites forget email addresses from comments after a year; on others Tools suggests it.
+- A password on the screen Backups encrypts every new backup, on this server as well as outside it. Without the password nobody can open such a backup, so write it down somewhere else.
 
 ### Polski
 
@@ -29,6 +30,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Witryna z wieloma wpisami działa szybciej. Przy pięćdziesięciu tysiącach wpisów szukanie w panelu odpowiada w 9 ms zamiast 313, kokpit w 8 zamiast 98, mapa witryny w 1 zamiast 111, a daleka strona listy w 5 zamiast 33.
 - Panel uruchamia tylko skrypty Pressy. Skrypt przemycony na ekran, na przykład w komentarzu albo zamówieniu, zatrzyma przeglądarka.
 - Konto można usunąć na prośbę jego właściciela, a wtedy zniknie ponownie także po przywróceniu starszej kopii. Nowe witryny po roku zapominają adresy e-mail z komentarzy, a na pozostałych proponują to Narzędzia.
+- Hasło na ekranie Kopie zapasowe szyfruje każdą nową kopię, na tym serwerze i poza nim. Bez hasła nikt takiej kopii nie otworzy, więc zapisz je w innym miejscu.
 
 ### Deutsch
 
@@ -42,6 +44,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Eine Website mit vielen Einträgen arbeitet schneller. Bei fünfzigtausend antwortet die Suche im Panel in 9 ms statt 313, die Übersicht in 8 statt 98, die Sitemap in 1 statt 111 und eine weit hinten liegende Seite einer Liste in 5 statt 33.
 - Das Panel führt nur Skripte von Pressa aus. Ein eingeschleustes Skript, etwa aus einem Kommentar oder einer Bestellung, hält der Browser an.
 - Ein Konto lässt sich auf Wunsch der Person löschen und verschwindet dann auch nach dem Einspielen einer älteren Sicherung erneut. Neue Websites vergessen E-Mail-Adressen aus Kommentaren nach einem Jahr, auf anderen schlagen die Werkzeuge es vor.
+- Ein Passwort auf der Seite Sicherungen verschlüsselt jede neue Sicherung, auf diesem Server und außerhalb. Ohne das Passwort kann niemand sie öffnen, also notiere es an einem anderen Ort.
 
 ## 1.0.3 (2026-12-28)
 

@@ -5,7 +5,7 @@ import { open } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { backupFile, createBackup, openArchive, restoreBackup } from './archive.ts';
+import { backupFile, createPassing, openArchive, restoreBackup } from './archive.ts';
 import { moveAddress } from './address.ts';
 import { dataDir } from './db.ts';
 import { t } from './i18n.ts';
@@ -33,7 +33,7 @@ const KEY = 'secret-key:';
 export async function giveSite(secret: string): Promise<ReadableStream | null> {
   const offer = offerNow();
   if (!offer || digest(secret) !== offer.mark) return null;
-  const name = await createBackup();
+  const name = await createPassing();
   const file = backupFile(name);
   const key = process.env.APP_KEY || readFileSync(path.join(dataDir(), '.key'), 'utf8').trim();
   async function* whole(): AsyncGenerator<Buffer> {

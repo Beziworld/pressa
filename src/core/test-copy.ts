@@ -4,7 +4,7 @@ import { constants, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, st
 import { copyFile } from 'node:fs/promises';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
-import { backupFile, backupSource, createBackup, removeBackup, restoreBackup } from './archive.ts';
+import { backupFile, backupSource, createPassing, removeBackup, restoreBackup } from './archive.ts';
 import { withBase } from './base.ts';
 import { dataDir } from './db.ts';
 import { t } from './i18n.ts';
@@ -70,7 +70,7 @@ export async function makeCopy(masked: boolean, tell: (text: string) => void = (
   await dropCopy();
   const secret = randomBytes(24).toString('base64url');
   tell(t('Zapisuję bazę danych.'));
-  const archive = await createBackup([]);
+  const archive = await createPassing([]);
   try {
     mkdirSync(folder(), { recursive: true, mode: 0o700 });
     const uploads = dataDir('uploads');

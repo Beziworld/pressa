@@ -103,7 +103,7 @@ The panel has a light and a dark mode, works on a phone, and speaks English, Pol
 
 ### Safety
 
-- Backups every hour, day or week, encrypted storage elsewhere, and a trial restore every week. Bring back the whole site, one entry or one file.
+- Backups every hour, day or week, encrypted with your password here and elsewhere, and a trial restore every week. Bring back the whole site, one entry or one file.
 - Signed updates. The signature is checked before any file changes, a backup comes first, and the previous version returns if the new one does not start.
 - Two-factor sign-in, passkeys, a list of devices, rules for each role and a sealed activity log.
 - Company accounts with OpenID Connect, SAML and SCIM. See [Company accounts](docs/company.md) and [Protection](docs/protection.md).
