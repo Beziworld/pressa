@@ -29,27 +29,70 @@ beforeAll(async () => {
     const url = new URL(incoming.url!, address);
     const gone = new AbortController();
     outgoing.on('close', () => gone.abort());
-    const request = new Request(url, { method: incoming.method, headers: incoming.headers as Record<string, string>, signal: gone.signal, ...(['GET', 'HEAD'].includes(incoming.method!) ? {} : { body: Readable.toWeb(incoming) as ReadableStream, duplex: 'half' }) } as RequestInit);
-    const context = { url, request, locals: { address: '127.0.0.1', user: null }, params: { path: url.pathname.replace(/^\/api\/v1\/?/, '') } } as any;
+    const request = new Request(url, {
+      method: incoming.method,
+      headers: incoming.headers as Record<string, string>,
+      signal: gone.signal,
+      ...(['GET', 'HEAD'].includes(incoming.method!) ? {} : { body: Readable.toWeb(incoming) as ReadableStream, duplex: 'half' }),
+    } as RequestInit);
+    const context = {
+      url,
+      request,
+      locals: { address: '127.0.0.1', user: null },
+      params: { path: url.pathname.replace(/^\/api\/v1\/?/, '') },
+    } as any;
     const response = (await (url.pathname === '/api/graphql' ? GRAPHQL : ALL)(context)) as Response;
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
     outgoing.flushHeaders();
-    if (response.body) Readable.fromWeb(response.body as any).on('error', () => undefined).pipe(outgoing); else outgoing.end();
+    if (response.body)
+      Readable.fromWeb(response.body as any)
+        .on('error', () => undefined)
+        .pipe(outgoing);
+    else outgoing.end();
   });
-  await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
   address = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
-afterAll(() => { server.closeAllConnections(); server.close(); });
-beforeEach(async () => { await freshSite(); watchEvents(); });
+afterAll(() => {
+  server.closeAllConnections();
+  server.close();
+});
+beforeEach(async () => {
+  await freshSite();
+  watchEvents();
+});
 
 /** Compares an answer with its description, so neither of them can change alone. */
 function fits(value: any, kind: string, place = kind): void {
-  if (kind.endsWith('?')) { if (value !== null) fits(value, kind.slice(0, -1), place); return; }
-  if (kind.endsWith('[]')) { expect(Array.isArray(value), place).toBe(true); value.forEach((item: unknown) => fits(item, kind.slice(0, -2), `${place}[]`)); return; }
+  if (kind.endsWith('?')) {
+    if (value !== null) fits(value, kind.slice(0, -1), place);
+    return;
+  }
+  if (kind.endsWith('[]')) {
+    expect(Array.isArray(value), place).toBe(true);
+    value.forEach((item: unknown) => fits(item, kind.slice(0, -2), `${place}[]`));
+    return;
+  }
   const map = /^map<(.+)>$/.exec(kind)?.[1];
-  if (map) { Object.values(value).forEach((item) => fits(item, map, `${place}{}`)); return; }
+  if (map) {
+    Object.values(value).forEach((item) => fits(item, map, `${place}{}`));
+    return;
+  }
   const shape = SHAPES[kind];
-  if (shape) { expect(Object.keys(value).filter((name) => !shape.properties[name]), `${place}: unknown properties`).toEqual([]); for (const [name, property] of Object.entries(shape.properties)) if (!(property.rare && value[name] === undefined)) { expect(value[name], `${place}.${name}`).not.toBeUndefined(); fits(value[name], property.kind, `${place}.${name}`); } return; }
+  if (shape) {
+    expect(
+      Object.keys(value).filter((name) => !shape.properties[name]),
+      `${place}: unknown properties`,
+    ).toEqual([]);
+    for (const [name, property] of Object.entries(shape.properties))
+      if (!(property.rare && value[name] === undefined)) {
+        expect(value[name], `${place}.${name}`).not.toBeUndefined();
+        fits(value[name], property.kind, `${place}.${name}`);
+      }
+    return;
+  }
   if (kind === 'integer') expect(Number.isInteger(value), place).toBe(true);
   else if (kind === 'boolean') expect(typeof value, place).toBe('boolean');
   else if (kind === 'map') expect(typeof value, place).toBe('object');
@@ -58,7 +101,8 @@ function fits(value: any, kind: string, place = kind): void {
 }
 
 it('keeps what is written from the code up to date', () => {
-  for (const [file, text] of Object.entries(written())) expect(existsSync(file) && readFileSync(file, 'utf8').replace(/\r/g, ''), `${file}: run npm run reference`).toBe(text);
+  for (const [file, text] of Object.entries(written()))
+    expect(existsSync(file) && readFileSync(file, 'utf8').replace(/\r/g, ''), `${file}: run npm run reference`).toBe(text);
 });
 
 it('answers as the description says, through the client for JavaScript', async () => {
@@ -77,7 +121,10 @@ it('answers as the description says, through the client for JavaScript', async (
   fits(await site.media({ folder: 0 }), 'MediaList');
   const changed = await site.update('post', made.id, { title: 'Drugi', image: file.id, version: made.version });
   expect([changed.title, changed.image?.alt]).toEqual(['Drugi', 'Opis']);
-  await expect(site.update('post', made.id, { title: 'Trzeci', version: made.version })).rejects.toMatchObject({ name: 'PressaError', status: 409 });
+  await expect(site.update('post', made.id, { title: 'Trzeci', version: made.version })).rejects.toMatchObject({
+    name: 'PressaError',
+    status: 409,
+  });
   for (let n = 0; n < 4; n++) await site.create('post', { title: `Wpis ${n}`, status: 'publish' });
   const titles: string[] = [];
   for await (const entry of site.all('post', { per_page: 2, sort: 'title', order: 'asc' })) titles.push(entry.title);
@@ -88,7 +135,8 @@ it('answers as the description says, through the client for JavaScript', async (
   const description = await (await fetch(`${address}/api/v1/openapi.json`)).json();
   expect(description.paths['/content/{type}/{key}'].patch.operationId).toBe('update');
   // Every reference inside of the description leads somewhere.
-  for (const [, name] of JSON.stringify(openapi()).matchAll(/#\/components\/schemas\/(\w+)/g)) expect(description.components.schemas[name], name).toBeTruthy();
+  for (const [, name] of JSON.stringify(openapi()).matchAll(/#\/components\/schemas\/(\w+)/g))
+    expect(description.components.schemas[name], name).toBeTruthy();
 });
 
 it('tells programs what has changed, also after a break in the connection', async () => {
@@ -96,15 +144,22 @@ it('tells programs what has changed, also after a break in the connection', asyn
   const site = createClient({ url: address });
   const { last } = await site.eventsAfter();
   const heard: string[] = [];
-  const stop = site.onEvent(({ name, data }) => heard.push(`${name} ${data.title ?? data.slug ?? ''}`), { names: ['content.published', 'content.updated', 'content.removed'] });
-  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  const stop = site.onEvent(({ name, data }) => heard.push(`${name} ${data.title ?? data.slug ?? ''}`), {
+    names: ['content.published', 'content.updated', 'content.removed'],
+  });
+  await new Promise((resolve) => {
+    setTimeout(resolve, 300);
+  });
   await savePost({ title: 'Tajny szkic', author_id: boss.id, status: 'draft' }, undefined, boss.id);
   const post = await savePost({ title: 'Nowość', author_id: boss.id, status: 'publish' }, undefined, boss.id);
   await vi.waitFor(() => expect(heard).toEqual(['content.published Nowość']), 8000);
   server.closeAllConnections();
   await savePost({ title: 'Nowość po zmianie' }, post.id, boss.id);
   await trashPost(post.id);
-  await vi.waitFor(() => expect(heard).toEqual(['content.published Nowość', 'content.updated Nowość po zmianie', 'content.removed nowosc']), 12_000);
+  await vi.waitFor(
+    () => expect(heard).toEqual(['content.published Nowość', 'content.updated Nowość po zmianie', 'content.removed nowosc']),
+    12_000,
+  );
   stop();
   const missed = await site.eventsAfter(last, ['content.removed']);
   fits(missed, 'EventList');
@@ -124,7 +179,10 @@ it('shows words on a site made with another program while they are being written
   const seen: Entry[] = [];
   const stop = site.onPreview(token, (entry) => seen.push(entry));
   await vi.waitFor(() => expect(seen.length).toBe(1), 8000);
-  await keepDraft(writer, place, post, post.version, [['title', 'Szkic pisany'], ['content', '<p>Nowe <script>x()</script>słowa.</p>']]);
+  await keepDraft(writer, place, post, post.version, [
+    ['title', 'Szkic pisany'],
+    ['content', '<p>Nowe <script>x()</script>słowa.</p>'],
+  ]);
   await vi.waitFor(() => expect(seen.at(-1)!.title).toBe('Szkic pisany'), 8000);
   stop();
   expect(seen.at(-1)).toMatchObject({ unsaved: true, content: expect.stringContaining('słowa.') });
@@ -143,7 +201,9 @@ it.skipIf(php.status !== 0 || !/^curl$/m.test(php.stdout))('gives the same throu
   const boss = await account('boss', 'administrator');
   const key = await createToken(boss, 'test', true, 0);
   const script = path.join(tmpdir(), `pressa-client-${process.pid}.php`);
-  writeFileSync(script, `<?php
+  writeFileSync(
+    script,
+    `<?php
 spl_autoload_register(fn (string $name) => require ${JSON.stringify(path.resolve('clients/php/src').replaceAll('\\', '/'))} . '/' . substr($name, 7) . '.php');
 $site = new Pressa\\Client($argv[1], $argv[2]);
 $entry = $site->create('post', ['title' => 'Z PHP', 'content' => '<p>Zażółć</p>', 'status' => 'publish']);
@@ -151,15 +211,37 @@ $changed = $site->update('post', $entry->id, ['title' => 'Z PHP 2', 'version' =>
 try { $site->update('post', $entry->id, ['title' => 'x', 'version' => $entry->version]); } catch (Pressa\\PressaException $error) { $refused = $error->getCode(); }
 $file = $site->upload(${JSON.stringify(path.resolve('themes/one/screenshot.webp').replaceAll('\\', '/'))}, ['alt' => 'Opis']);
 echo json_encode(['title' => $changed->title, 'content' => $entry->content, 'author' => $entry->author->name, 'date' => $entry->published_at->format('Y') === date('Y'), 'refused' => $refused, 'alt' => $file->alt, 'all' => iterator_count($site->all('post')), 'missing' => $site->find('post', 9999), 'types' => count($site->site()->types) > 0, 'terms' => is_array($site->terms('category')), 'total' => $site->graphql('{ entries(type: "post") { total } }')['entries']['total'], 'last' => $site->eventsAfter()->last]);
-`);
-  const output = await new Promise<string>((resolve, reject) => { execFile('php', [script, address, key], { encoding: 'utf8' }, (error, stdout, stderr) => (error ? reject(new Error(stdout + stderr)) : resolve(stdout))); });
-  expect(JSON.parse(output)).toEqual({ title: 'Z PHP 2', content: expect.stringContaining('Zażółć'), author: boss.name, date: true, refused: 409, alt: 'Opis', all: 1, missing: null, types: true, terms: true, total: 1, last: expect.any(Number) });
+`,
+  );
+  const output = await new Promise<string>((resolve, reject) => {
+    execFile('php', [script, address, key], { encoding: 'utf8' }, (error, stdout, stderr) =>
+      error ? reject(new Error(stdout + stderr)) : resolve(stdout),
+    );
+  });
+  expect(JSON.parse(output)).toEqual({
+    title: 'Z PHP 2',
+    content: expect.stringContaining('Zażółć'),
+    author: boss.name,
+    date: true,
+    refused: 409,
+    alt: 'Opis',
+    all: 1,
+    missing: null,
+    types: true,
+    terms: true,
+    total: 1,
+    last: expect.any(Number),
+  });
 });
 
 it('measures queries, listeners and parts of a page only for the person who asked', async () => {
   addFilter('excerpt', (value) => value, 10, 'mierzona');
   const profile = newProfile();
-  await profiled(profile, async () => { await all('SELECT id FROM {posts} WHERE id = ?', 1); await all('SELECT id FROM {posts} WHERE id = ?', 2); await applyFilters('excerpt', 'x', {} as never); });
+  await profiled(profile, async () => {
+    await all('SELECT id FROM {posts} WHERE id = ?', 1);
+    await all('SELECT id FROM {posts} WHERE id = ?', 2);
+    await applyFilters('excerpt', 'x', {} as never);
+  });
   await all('SELECT 1 AS other');
   const queries = profile.list.filter((item) => item.kind === 'query');
   expect(queries.map((item) => item.name)).toEqual(['SELECT id FROM {posts} WHERE id = ?', 'SELECT id FROM {posts} WHERE id = ?']);

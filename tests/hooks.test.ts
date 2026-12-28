@@ -23,7 +23,14 @@ describe('hooks', () => {
   });
   it('keeps the site running when a listener fails', async () => {
     const silent = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    addFilter('test:value', () => { throw new Error('broken'); }, 10, 'test');
+    addFilter(
+      'test:value',
+      () => {
+        throw new Error('broken');
+      },
+      10,
+      'test',
+    );
     expect(await applyFilters('test:value', 'kept')).toBe('kept');
     silent.mockRestore();
   });

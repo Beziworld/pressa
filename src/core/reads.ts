@@ -10,9 +10,34 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 const store = ((globalThis as unknown as { __pressaReads?: AsyncLocalStorage<Set<string>> }).__pressaReads ??= new AsyncLocalStorage());
 export const notingReads = <T>(marks: Set<string>, work: () => T): T => store.run(marks, work);
 /** Lets a part of the site say what its output depends on, for data that does not come from the database. */
-export const noteRead = (mark: string): void => { store.getStore()?.add(mark); };
+export const noteRead = (mark: string): void => {
+  store.getStore()?.add(mark);
+};
 
-const KNOWN = new Set(['posts', 'post_meta', 'terms', 'term_meta', 'term_links', 'media', 'folders', 'comments', 'reactions', 'co_authors', 'users', 'user_meta', 'options', 'menus', 'menu_items', 'redirects', 'field_facts', 'fact_state', 'two_factor', 'identities', 'sessions', 'schedule']);
+const KNOWN = new Set([
+  'posts',
+  'post_meta',
+  'terms',
+  'term_meta',
+  'term_links',
+  'media',
+  'folders',
+  'comments',
+  'reactions',
+  'co_authors',
+  'users',
+  'user_meta',
+  'options',
+  'menus',
+  'menu_items',
+  'redirects',
+  'field_facts',
+  'fact_state',
+  'two_factor',
+  'identities',
+  'sessions',
+  'schedule',
+]);
 /** More rows than this are remembered as all entries. */
 const MANY = 400;
 /** A list of whole entries, which depends on nothing but the rows it has returned. */
@@ -36,8 +61,10 @@ export function marksOf(sql: string, params: readonly unknown[], rows: readonly 
   }
   if (tables.includes('post_meta')) marks.push(tables.length === 1 && /WHERE post_id = \?/i.test(sql) ? `meta:${params[0]}` : 'meta:*');
   if (tables.includes('field_facts')) marks.push('meta:*');
-  if (tables.includes('comments')) marks.push(tables.length === 1 && /WHERE post_id = \?/i.test(sql) ? `comment:${params[0]}` : 'comment:*');
-  if (tables.includes('reactions')) marks.push(tables.length === 1 && /WHERE post_id = \?/i.test(sql) ? `comment:${params[0]}` : 'comment:*');
+  if (tables.includes('comments'))
+    marks.push(tables.length === 1 && /WHERE post_id = \?/i.test(sql) ? `comment:${params[0]}` : 'comment:*');
+  if (tables.includes('reactions'))
+    marks.push(tables.length === 1 && /WHERE post_id = \?/i.test(sql) ? `comment:${params[0]}` : 'comment:*');
   if (tables.includes('co_authors')) marks.push('meta:*');
   if (tables.includes('media') && !/\{media\} WHERE (id|file) (=|IN)\b/i.test(sql)) marks.push('media:*');
   return marks;

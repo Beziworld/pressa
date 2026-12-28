@@ -15,7 +15,12 @@ export const POST: APIRoute = async ({ request, url }) => {
       const { archive, yes } = JSON.parse(body) as { archive: string; yes: boolean };
       const data = Buffer.from(archive, 'base64');
       const { manifest, key, needs, newKey, problem, from } = propose(data);
-      const about = [`${manifest.name} ${manifest.version}, ${manifest.author}`, `Klucz: ${key}${newKey ? ' (INNY niż dotąd)' : ''}`, ...(from ? [`Teraz jest: ${from}`] : []), `Potrzebuje: ${needs.join(', ') || 'niczego poza własnymi danymi'}`];
+      const about = [
+        `${manifest.name} ${manifest.version}, ${manifest.author}`,
+        `Klucz: ${key}${newKey ? ' (INNY niż dotąd)' : ''}`,
+        ...(from ? [`Teraz jest: ${from}`] : []),
+        `Potrzebuje: ${needs.join(', ') || 'niczego poza własnymi danymi'}`,
+      ];
       if (problem) return Response.json({ error: problem });
       if (!yes) return Response.json({ done: false, text: [...about, 'Dodaj --yes, aby się zgodzić i zainstalować.'].join('\n') });
       await installPackage(data, { agreedKey: key, agreedNeeds: true });

@@ -5,7 +5,10 @@ export function start(box: HTMLElement): void {
   const words = JSON.parse(box.dataset.words ?? '{}') as Record<'handle', string>;
   const input = Object.assign(document.createElement('input'), { type: 'range', min: '0', max: '100', value: '50' });
   input.setAttribute('aria-label', words.handle);
-  const show = (): void => { box.style.setProperty('--at', `${input.value}%`); input.setAttribute('aria-valuetext', `${input.value}%`); };
+  const show = (): void => {
+    box.style.setProperty('--at', `${input.value}%`);
+    input.setAttribute('aria-valuetext', `${input.value}%`);
+  };
   input.addEventListener('input', show);
   box.classList.add('is-ready');
   box.append(input);

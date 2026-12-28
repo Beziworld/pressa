@@ -1,19 +1,38 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { count, get } from '../src/core/db.ts';
 import { publishDue, findPost, savePost } from '../src/core/posts.ts';
-import { can, checkPassword, createReset, consumeReset, deleteUser, disableUser, endSessions, saveUser, sessionUser, startSession, type User } from '../src/core/users.ts';
+import {
+  can,
+  checkPassword,
+  createReset,
+  consumeReset,
+  deleteUser,
+  disableUser,
+  endSessions,
+  saveUser,
+  sessionUser,
+  startSession,
+  type User,
+} from '../src/core/users.ts';
 import { beginSetup, checkCode, confirmSetup, removeTwoFactor, totp } from '../src/core/two-factor.ts';
 import { account, freshSite, PASSWORD } from './setup.ts';
 
 /** Situations in which people must not lose access, and others must not gain it. */
 let boss: User;
-beforeEach(async () => { await freshSite(); boss = await account('boss', 'administrator'); });
+beforeEach(async () => {
+  await freshSite();
+  boss = await account('boss', 'administrator');
+});
 const as = (user: User, role: string): Parameters<typeof saveUser>[0] => ({ login: user.login, email: user.email, name: user.name, role });
 
 describe('the last administrator', () => {
   const left = (): Promise<number> => count("SELECT COUNT(*) FROM {users} WHERE role = 'administrator' AND disabled = 0");
   it('stays, also when two are demoted, deleted or switched off at the same moment', async () => {
-    for (const act of [(user: User) => saveUser(as(user, 'editor'), user.id), (user: User) => deleteUser(user.id, boss.id), (user: User) => disableUser(user.id)]) {
+    for (const act of [
+      (user: User) => saveUser(as(user, 'editor'), user.id),
+      (user: User) => deleteUser(user.id, boss.id),
+      (user: User) => disableUser(user.id),
+    ]) {
       await freshSite();
       boss = await account('boss', 'administrator');
       const second = await account('second', 'administrator');
@@ -60,7 +79,9 @@ describe('the second step', () => {
   it('takes a code once, also when two people send it in the same second', async () => {
     const { secret, codes } = await prepare();
     const code = totp(secret, Math.floor(Date.now() / 30_000));
-    expect((await Promise.all([checkCode(boss.id, code), checkCode(boss.id, code), checkCode(boss.id, code)])).filter(Boolean)).toHaveLength(1);
+    expect(
+      (await Promise.all([checkCode(boss.id, code), checkCode(boss.id, code), checkCode(boss.id, code)])).filter(Boolean),
+    ).toHaveLength(1);
     expect((await Promise.all([checkCode(boss.id, codes[0]), checkCode(boss.id, codes[0])])).filter(Boolean)).toHaveLength(1);
     expect(await checkCode(boss.id, codes[1])).toBe(true);
   });
@@ -85,14 +106,25 @@ it('gives a link for a new password that works once', async () => {
 });
 
 it('publishes what was planned once, also when two servers look at the same moment', async () => {
-  const post = await savePost({ type: 'post', status: 'future', title: 'Na 9:00', published_at: new Date(Date.now() + 60_000).toISOString() }, undefined, boss.id);
+  const post = await savePost(
+    { type: 'post', status: 'future', title: 'Na 9:00', published_at: new Date(Date.now() + 60_000).toISOString() },
+    undefined,
+    boss.id,
+  );
   expect(await publishDue()).toBe(0);
   expect((await findPost(post.id))!.status).toBe('future');
   const { run } = await import('../src/core/db.ts');
   await run('UPDATE {posts} SET published_at = ? WHERE id = ?', new Date(Date.now() - 1000).toISOString(), post.id);
   const { addAction, removeOwner } = await import('../src/core/hooks.ts');
   let heard = 0;
-  addAction('post.published', () => { heard++; }, 10, 'test');
+  addAction(
+    'post.published',
+    () => {
+      heard++;
+    },
+    10,
+    'test',
+  );
   await Promise.all([publishDue(), publishDue(), publishDue()]);
   removeOwner('test');
   expect([(await findPost(post.id))!.status, heard]).toEqual(['publish', 1]);

@@ -23,16 +23,55 @@ beforeEach(async () => {
   await setOption('active_plugins', []);
   await setOption('plugin_shop', { remind: true, remind_hours: 4 });
   await togglePlugin('shop', true);
-  addFilter('mail.transport', () => ({ name: 'test', send: async (message) => { sent.push(message); } }), 10, 'test');
+  addFilter(
+    'mail.transport',
+    () => ({
+      name: 'test',
+      send: async (message) => {
+        sent.push(message);
+      },
+    }),
+    10,
+    'test',
+  );
 });
-afterEach(async () => { removeOwner('test'); await setOption('active_plugins', []); syncPlugins(); });
-const product = (title: string, more: Record<string, unknown>): Promise<Post> => savePost({ type: 'product', status: 'publish', title, meta: { shop_kind: 'simple', ...more } });
-const change = (more: Partial<PriceChange>): PriceChange => ({ category: 0, brand: '', how: 'percent', by: 1000, field: 'price', round: 'none', from: '', to: '', ...more });
+afterEach(async () => {
+  removeOwner('test');
+  await setOption('active_plugins', []);
+  syncPlugins();
+});
+const product = (title: string, more: Record<string, unknown>): Promise<Post> =>
+  savePost({ type: 'product', status: 'publish', title, meta: { shop_kind: 'simple', ...more } });
+const change = (more: Partial<PriceChange>): PriceChange => ({
+  category: 0,
+  brand: '',
+  how: 'percent',
+  by: 1000,
+  field: 'price',
+  round: 'none',
+  from: '',
+  to: '',
+  ...more,
+});
 
 it('shows a change of prices before doing it and takes it back without losing later corrections', async () => {
-  expect([rounded(1950, '99'), rounded(1940, '99'), rounded(30, '99'), rounded(1950, '00'), rounded(-5, 'none')]).toEqual([1999, 1899, 99, 2000, 1]);
-  const [a, b] = [await product('A', { shop_price: '10', shop_brand: 'X' }), await product('B', { shop_kind: 'variants', shop_price: '20', shop_brand: 'Y', shop_variants: [{ name: 'S' }, { name: 'M', price: '30', sale_price: '25' }] })];
-  expect((await planPrices(change({}))).map((step) => [step.title, step.variant, step.before, step.after])).toEqual([['A', '', '10,00', '11,00'], ['B', '', '20,00', '22,00'], ['B', 'M', '30,00', '33,00']]);
+  expect([rounded(1950, '99'), rounded(1940, '99'), rounded(30, '99'), rounded(1950, '00'), rounded(-5, 'none')]).toEqual([
+    1999, 1899, 99, 2000, 1,
+  ]);
+  const [a, b] = [
+    await product('A', { shop_price: '10', shop_brand: 'X' }),
+    await product('B', {
+      shop_kind: 'variants',
+      shop_price: '20',
+      shop_brand: 'Y',
+      shop_variants: [{ name: 'S' }, { name: 'M', price: '30', sale_price: '25' }],
+    }),
+  ];
+  expect((await planPrices(change({}))).map((step) => [step.title, step.variant, step.before, step.after])).toEqual([
+    ['A', '', '10,00', '11,00'],
+    ['B', '', '20,00', '22,00'],
+    ['B', 'M', '30,00', '33,00'],
+  ]);
   expect((await planPrices(change({ brand: 'x' }))).map((step) => step.title)).toEqual(['A']);
   expect((await itemsOf(a.id))[0].price).toBe(1000);
   const { id, done } = await applyPrices(change({}), 'Up', null);
@@ -57,14 +96,53 @@ it('makes a promotion from the regular price, so repeating it does not lower it 
 
 let keys = 0;
 async function buy(things: [Post, number][], more = {}): Promise<Order> {
-  const lines = await Promise.all(things.map(async ([post, quantity]) => { const [item] = await itemsOf(post.id); return { item, post, fields: {}, price: priceOf(item), quantity, total: priceOf(item).now * quantity, problem: '' as const }; }));
-  return (await placeOrder({ key: `w-${++keys}`, email: `buyer${keys}@example.com`, userId: null, visitor: '', lines, shipping: null, currency: 'PLN', payment: { id: 'cod', name: '', about: '', text: '', fee: 0, later: true, hold: 0 }, data: { address: { name: 'Ola', street: '', postcode: '', city: '', country: 'PL' }, phone: '', company: '', nip: '', note: '', language: 'pl', shippingName: '', paymentName: 'COD', paymentText: '', extra: [], consents: [] }, ...more })).order;
+  const lines = await Promise.all(
+    things.map(async ([post, quantity]) => {
+      const [item] = await itemsOf(post.id);
+      return { item, post, fields: {}, price: priceOf(item), quantity, total: priceOf(item).now * quantity, problem: '' as const };
+    }),
+  );
+  return (
+    await placeOrder({
+      key: `w-${++keys}`,
+      email: `buyer${keys}@example.com`,
+      userId: null,
+      visitor: '',
+      lines,
+      shipping: null,
+      currency: 'PLN',
+      payment: { id: 'cod', name: '', about: '', text: '', fee: 0, later: true, hold: 0 },
+      data: {
+        address: { name: 'Ola', street: '', postcode: '', city: '', country: 'PL' },
+        phone: '',
+        company: '',
+        nip: '',
+        note: '',
+        language: 'pl',
+        shippingName: '',
+        paymentName: 'COD',
+        paymentText: '',
+        extra: [],
+        consents: [],
+      },
+      ...more,
+    })
+  ).order;
 }
 it('counts picked pieces by code, never too many, also when two people scan at once', async () => {
-  const [a, b] = [await product('A', { shop_price: '10', shop_ean: '5901234123457' }), await product('B', { shop_price: '10', shop_sku: 'B-1' })];
-  const order = await buy([[a, 2], [b, 1]]);
+  const [a, b] = [
+    await product('A', { shop_price: '10', shop_ean: '5901234123457' }),
+    await product('B', { shop_price: '10', shop_sku: 'B-1' }),
+  ];
+  const order = await buy([
+    [a, 2],
+    [b, 1],
+  ]);
   await buy([[a, 3]]);
-  expect((await pickList()).map((row) => [row.name, row.quantity, row.orders])).toEqual([['A', 5, 2], ['B', 1, 1]]);
+  expect((await pickList()).map((row) => [row.name, row.quantity, row.orders])).toEqual([
+    ['A', 5, 2],
+    ['B', 1, 1],
+  ]);
   const scans = await Promise.allSettled(Array.from({ length: 4 }, () => pickPiece(order.id, '5901234123457', null)));
   expect(scans.filter((one) => one.status === 'fulfilled')).toHaveLength(2);
   expect((await findOrder(order.id))!.status).toBe('packing');
@@ -77,7 +155,10 @@ it('counts picked pieces by code, never too many, also when two people scan at o
 });
 it('reports what was sold, what it cost and what was given back', async () => {
   const [a, b] = [await product('A', { shop_price: '123', shop_cost: '60' }), await product('B', { shop_price: '10' })];
-  const first = await buy([[a, 2], [b, 1]]);
+  const first = await buy([
+    [a, 2],
+    [b, 1],
+  ]);
   const gone = await buy([[a, 5]]);
   await moveOrder(gone, 'cancelled', null);
   await run('UPDATE {shop_orders} SET email = ? WHERE id = ?', 'same@example.com', first.id);
@@ -88,7 +169,10 @@ it('reports what was sold, what it cost and what was given back', async () => {
   const data = await report(day, day);
   expect([data.orders, data.pieces, data.revenue, data.fresh, data.regular]).toEqual([2, 4, 26600, 1, 0]);
   expect([data.margin, data.costed]).toEqual([2 * (10000 - 6000), 2]);
-  expect(data.products.map((row) => [row.name, row.pieces, row.margin])).toEqual([['A', 2, 8000], ['B', 2, null]]);
+  expect(data.products.map((row) => [row.name, row.pieces, row.margin])).toEqual([
+    ['A', 2, 8000],
+    ['B', 2, null],
+  ]);
   expect(data.days).toEqual([{ day, revenue: 26600, orders: 2 }]);
   expect((await report('2020-01-01', '2020-01-10')).days).toHaveLength(10);
   expect(await reportSheet(day, day)).toContain('"266,00"');

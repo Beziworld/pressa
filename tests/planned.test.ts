@@ -45,7 +45,10 @@ it('wait and tell their author when both changed the same words', async () => {
   await due();
   expect(await applyPlans()).toBe(0);
   expect((await now()).content).toContain('90');
-  expect(await findPlan(page.id)).toMatchObject({ error: expect.stringContaining('te same fragmenty'), data: { input: { content: '<p>120</p><p>Call us</p>' } } });
+  expect(await findPlan(page.id)).toMatchObject({
+    error: expect.stringContaining('te same fragmenty'),
+    data: { input: { content: '<p>120</p><p>Call us</p>' } },
+  });
   expect(sent.mock.calls.map(([message]) => message.to)).toEqual([boss.email]);
   await applyPlans();
   expect(sent).toHaveBeenCalledTimes(1);
@@ -88,7 +91,12 @@ it('go live once, however many processes look at them', async () => {
 });
 it('leave the state and the date alone and make new tags only when they go live', async () => {
   const post = await savePost({ type: 'post', status: 'publish', title: 'News' }, undefined, boss.id);
-  await planChanges(boss, post, plan({ status: 'draft', published_at: '2099-01-01T00:00:00.000Z', title: 'News 2' }, { tag: 'fresh, sale' }), later());
+  await planChanges(
+    boss,
+    post,
+    plan({ status: 'draft', published_at: '2099-01-01T00:00:00.000Z', title: 'News 2' }, { tag: 'fresh, sale' }),
+    later(),
+  );
   expect(await count("SELECT COUNT(*) FROM {terms} WHERE taxonomy = 'tag'")).toBe(0);
   await due();
   await applyPlans();

@@ -40,13 +40,21 @@ it('moves an earlier password to the present cost with the first sign-in and lea
 it('keeps passwords readable for the version before while the site may go back to it', async () => {
   const user = await account('ola', 'editor');
   await keep(user.id, early(PASSWORD));
-  const watch = (from: string, days: number) => setOption('update_watch', { from, to: '1.0.3', at: new Date(Date.now() - days * 864e5).toISOString(), before: 0 });
+  const watch = (from: string, days: number) =>
+    setOption('update_watch', { from, to: '1.0.3', at: new Date(Date.now() - days * 864e5).toISOString(), before: 0 });
   await watch('1.0.2', 1);
   expect((await authenticate('ola', PASSWORD))?.id).toBe(user.id);
   expect(await stored(user.id)).toBe(early(PASSWORD));
   const fresh = await hashPassword(PASSWORD);
   expect([fresh.split('$').length, await verifyPassword(PASSWORD, fresh)]).toEqual([3, true]);
-  for (const [from, days] of [['1.0.3', 1], ['1.0.20', 1], ['1.0.2', 3]] as const) { await watch(from, days); expect(await hashPassword(PASSWORD)).toMatch(/^scrypt\$16384\$/); }
+  for (const [from, days] of [
+    ['1.0.3', 1],
+    ['1.0.20', 1],
+    ['1.0.2', 3],
+  ] as const) {
+    await watch(from, days);
+    expect(await hashPassword(PASSWORD)).toMatch(/^scrypt\$16384\$/);
+  }
   await authenticate('ola', PASSWORD);
   expect(await stored(user.id)).toMatch(/^scrypt\$16384\$8\$5\$/);
 });
@@ -60,6 +68,17 @@ it('opens a password of another system wrapped by an earlier version', async () 
   expect((await authenticate('jan', 'test12345'))?.id).toBe(user.id);
   expect(await stored(user.id)).toMatch(/^scrypt\$16384\$8\$5\$/);
 });
-it.each(['', 'scrypt', 'scrypt$', 'scrypt$1073741824$8$1$00$00', 'scrypt$16384$8$9999$00$00', 'scrypt$x$8$5$00$00', 'scrypt$-2$8$5$00$00', 'scrypt$1000$8$5$00$00', 'scrypt$16384$8$5$$', 'scrypt$16384$0$5$00$00'])('refuses a damaged record %j without a fault', async (hash) => {
+it.each([
+  '',
+  'scrypt',
+  'scrypt$',
+  'scrypt$1073741824$8$1$00$00',
+  'scrypt$16384$8$9999$00$00',
+  'scrypt$x$8$5$00$00',
+  'scrypt$-2$8$5$00$00',
+  'scrypt$1000$8$5$00$00',
+  'scrypt$16384$8$5$$',
+  'scrypt$16384$0$5$00$00',
+])('refuses a damaged record %j without a fault', async (hash) => {
   expect(await verifyPassword(PASSWORD, hash)).toBe(false);
 });

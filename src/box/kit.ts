@@ -12,7 +12,8 @@ const KEY = '.pressa-key';
 export function keyOf(folder: string): string {
   const given = process.env.PRESSA_KEY?.trim();
   if (given) return given;
-  for (const place of [folder, process.cwd()]) if (existsSync(path.join(place, KEY))) return readFileSync(path.join(place, KEY), 'utf8').trim();
+  for (const place of [folder, process.cwd()])
+    if (existsSync(path.join(place, KEY))) return readFileSync(path.join(place, KEY), 'utf8').trim();
   throw new Error(`Nie ma klucza. Utwórz go poleceniem key i zachowaj plik ${KEY}: bez niego nie wydasz następnej wersji.`);
 }
 export function newKey(folder: string): string {
@@ -37,27 +38,63 @@ export async function packPlugin(folder: string, out = ''): Promise<{ file: stri
 export async function checkPlugin(target: string): Promise<{ text: string; good: boolean; report: Awaited<ReturnType<typeof check>> }> {
   const found = target.endsWith('.pressa') ? open(readFileSync(target)) : { ...(await build(target, work())), key: '', publicKey: '' };
   const place = path.join(work(), `check-${process.pid}-${Date.now()}`);
-  for (const [name, data] of found.files) { mkdirSync(path.dirname(path.join(place, name)), { recursive: true }); writeFileSync(path.join(place, name), data); }
+  for (const [name, data] of found.files) {
+    mkdirSync(path.dirname(path.join(place, name)), { recursive: true });
+    writeFileSync(path.join(place, name), data);
+  }
   const report = await check(found, place, work());
   const { manifest } = found;
-  return { report, good: report.security > 0 && report.accessibility >= 90 && report.speed >= 60, text: [`${manifest.name} ${manifest.version}`, `Bezpieczeństwo: ${report.security}`, `Szybkość: ${report.speed}`, `Dostępność: ${report.accessibility}`, ...Object.entries(report.times).map(([name, time]) => `  ${name}: ${time} ms`), ...(report.remarks.length ? ['', ...report.remarks.map((text) => `- ${text}`)] : ['', 'Bez uwag.'])].join('\n') };
+  return {
+    report,
+    good: report.security > 0 && report.accessibility >= 90 && report.speed >= 60,
+    text: [
+      `${manifest.name} ${manifest.version}`,
+      `Bezpieczeństwo: ${report.security}`,
+      `Szybkość: ${report.speed}`,
+      `Dostępność: ${report.accessibility}`,
+      ...Object.entries(report.times).map(([name, time]) => `  ${name}: ${time} ms`),
+      ...(report.remarks.length ? ['', ...report.remarks.map((text) => `- ${text}`)] : ['', 'Bez uwag.']),
+    ].join('\n'),
+  };
 }
 /** Collects texts of a plugin that people see into files of languages, and says how many wait for a translation. */
 export async function collectStrings(folder: string, languages: string[]): Promise<string[]> {
   const { files, manifest } = await build(folder, work());
   const texts = new Set<string>();
-  for (const [, , text] of files.get('plugin.mjs')!.toString().matchAll(/\.t\(\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)) texts.add(text.replace(/\\(.)/g, '$1'));
+  for (const [, , text] of files
+    .get('plugin.mjs')!
+    .toString()
+    .matchAll(/\.t\(\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/g))
+    texts.add(text.replace(/\\(.)/g, '$1'));
   const visit = (value: unknown, name = ''): void => {
-    if (typeof value === 'string') { if (['label', 'title', 'help', 'description', 'button', 'placeholder', 'name'].includes(name) && /\p{L}{2}/u.test(value) && !/^[a-z0-9_-]+$/.test(value)) texts.add(value); return; }
-    if (Array.isArray(value)) value.forEach((item) => visit(item, name)); else if (value && typeof value === 'object') for (const [key, item] of Object.entries(value)) if (name === 'options' && typeof item === 'string') texts.add(item); else visit(item, key);
+    if (typeof value === 'string') {
+      if (
+        ['label', 'title', 'help', 'description', 'button', 'placeholder', 'name'].includes(name) &&
+        /\p{L}{2}/u.test(value) &&
+        !/^[a-z0-9_-]+$/.test(value)
+      )
+        texts.add(value);
+      return;
+    }
+    if (Array.isArray(value)) value.forEach((item) => visit(item, name));
+    else if (value && typeof value === 'object')
+      for (const [key, item] of Object.entries(value))
+        if (name === 'options' && typeof item === 'string') texts.add(item);
+        else visit(item, key);
   };
   visit({ name: manifest.name, description: manifest.description, settings: manifest.settings, things: manifest.things });
   mkdirSync(path.join(folder, 'lang'), { recursive: true });
-  const all = new Set([...languages, ...readdirSync(path.join(folder, 'lang')).flatMap((file) => /^([a-z]{2})\.json$/.exec(file)?.[1] ?? [])]);
+  const all = new Set([
+    ...languages,
+    ...readdirSync(path.join(folder, 'lang')).flatMap((file) => /^([a-z]{2})\.json$/.exec(file)?.[1] ?? []),
+  ]);
   return [...all].map((code) => {
     const file = path.join(folder, 'lang', `${code}.json`);
     const known: Record<string, string> = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-    writeFileSync(file, `${JSON.stringify(Object.fromEntries([...texts].sort((a, b) => a.localeCompare(b, 'pl')).map((text) => [text, known[text] ?? ''])), null, 2)}\n`);
+    writeFileSync(
+      file,
+      `${JSON.stringify(Object.fromEntries([...texts].sort((a, b) => a.localeCompare(b, 'pl')).map((text) => [text, known[text] ?? ''])), null, 2)}\n`,
+    );
     return `${code}: ${[...texts].filter((text) => known[text]).length} / ${texts.size}`;
   });
 }
@@ -130,22 +167,50 @@ export function newPlugin(folder: string, kit = KIT): { slug: string; key: strin
   if (existsSync(folder) && readdirSync(folder).some((name) => name !== '.git')) throw new Error(`Katalog ${folder} nie jest pusty.`);
   const name = slug.replace(/-/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
   const files: Record<string, string> = {
-    'plugin.ts': PLUGIN(slug, name), 'plugin.test.mjs': TEST(slug), '.github/workflows/plugin.yml': WORKFLOW, '.gitignore': 'node_modules/\ndist/\n',
+    'plugin.ts': PLUGIN(slug, name),
+    'plugin.test.mjs': TEST(slug),
+    '.github/workflows/plugin.yml': WORKFLOW,
+    '.gitignore': 'node_modules/\ndist/\n',
     'package.json': `${JSON.stringify({ name: slug, version: '1.0.0', private: true, type: 'module', scripts: { test: 'node --test', check: 'pressa-kit check .', pack: 'pressa-kit pack .', strings: 'pressa-kit strings . en de' }, devDependencies: { 'pressa-kit': kit } }, null, 2)}\n`,
     'tsconfig.json': `${JSON.stringify({ compilerOptions: { strict: true, module: 'esnext', moduleResolution: 'bundler', target: 'es2024', lib: ['es2024', 'dom'], noEmit: true, skipLibCheck: true } }, null, 2)}\n`,
     'README.md': `# ${name}\n\nWtyczka do Pressy.\n\n\`\`\`bash\nnpm install\nnpm test        # testy w tym samym zamkniętym procesie co na stronie\nnpm run check   # bezpieczeństwo, szybkość i dostępność\nnpm run pack    # podpisany plik w katalogu dist\n\`\`\`\n\nPlik \`.pressa\` z katalogu \`dist\` wgraj w panelu: Wtyczki, Dodaj wtyczkę.\n\nPlik \`.pressa-key\` podpisuje wydania. Zachowaj jego kopię i nie umieszczaj go w repozytorium. Do wydań z GitHuba wpisz jego treść jako sekret \`PRESSA_KEY\`, zmień numer wersji i wypchnij znacznik \`v1.0.0\`.\n`,
   };
-  for (const [file, text] of Object.entries(files)) { mkdirSync(path.dirname(path.join(folder, file)), { recursive: true }); writeFileSync(path.join(folder, file), text); }
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
+    writeFileSync(path.join(folder, file), text);
+  }
   return { slug, key: newKey(folder) };
 }
 /** The program of the kit. */
 export async function runKit([name = '', target = '.', ...rest]: string[]): Promise<number> {
   switch (name) {
-    case 'new': { const { slug, key } = newPlugin(target); console.log(`Wtyczka ${slug} jest gotowa do pracy.\nKlucz: ${key}. Zachowaj kopię pliku .pressa-key.\n\ncd ${target}\nnpm install\nnpm test`); return 0; }
-    case 'key': console.log(`Klucz: ${newKey(target)}. Zachowaj kopię pliku .pressa-key.`); return 0;
-    case 'pack': { const { file, key } = await packPlugin(target, rest[0]); console.log(`${file}\nKlucz: ${key}`); return 0; }
-    case 'check': { const { text, good } = await checkPlugin(target); console.log(text); return good ? 0 : 1; }
-    case 'strings': console.log((await collectStrings(target, rest)).join('\n')); return 0;
-    default: console.log('pressa-kit new <katalog>             nowa wtyczka z testami i wydawaniem\npressa-kit check <katalog|plik>      bezpieczeństwo, szybkość i dostępność\npressa-kit pack <katalog> [plik]     podpisana paczka\npressa-kit strings <katalog> [en de] teksty do tłumaczenia\npressa-kit key <katalog>             klucz autora'); return name ? 1 : 0;
+    case 'new': {
+      const { slug, key } = newPlugin(target);
+      console.log(
+        `Wtyczka ${slug} jest gotowa do pracy.\nKlucz: ${key}. Zachowaj kopię pliku .pressa-key.\n\ncd ${target}\nnpm install\nnpm test`,
+      );
+      return 0;
+    }
+    case 'key':
+      console.log(`Klucz: ${newKey(target)}. Zachowaj kopię pliku .pressa-key.`);
+      return 0;
+    case 'pack': {
+      const { file, key } = await packPlugin(target, rest[0]);
+      console.log(`${file}\nKlucz: ${key}`);
+      return 0;
+    }
+    case 'check': {
+      const { text, good } = await checkPlugin(target);
+      console.log(text);
+      return good ? 0 : 1;
+    }
+    case 'strings':
+      console.log((await collectStrings(target, rest)).join('\n'));
+      return 0;
+    default:
+      console.log(
+        'pressa-kit new <katalog>             nowa wtyczka z testami i wydawaniem\npressa-kit check <katalog|plik>      bezpieczeństwo, szybkość i dostępność\npressa-kit pack <katalog> [plik]     podpisana paczka\npressa-kit strings <katalog> [en de] teksty do tłumaczenia\npressa-kit key <katalog>             klucz autora',
+      );
+      return name ? 1 : 0;
   }
 }

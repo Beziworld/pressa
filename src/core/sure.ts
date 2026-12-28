@@ -41,7 +41,10 @@ export function riskyActions(address: string): string[] {
   return RISKY.find(([pattern]) => pattern.test(path))?.[1] ?? [];
 }
 
-const sign = (session: string, until: number): string => createHmac('sha256', instanceKey()).update(`sure:${digest(session)}:${until}`).digest('base64url');
+const sign = (session: string, until: number): string =>
+  createHmac('sha256', instanceKey())
+    .update(`sure:${digest(session)}:${until}`)
+    .digest('base64url');
 /** Value of the cookie that remembers a password given a moment ago. */
 export function sureMark(session: string, now = Date.now()): string {
   const until = now + SURE_LIFE;
@@ -56,5 +59,6 @@ export function sureFor(session = '', mark = '', now = Date.now()): number {
   return given.length === real.length && timingSafeEqual(given, real) ? until - now : 0;
 }
 /** Where to go after the password: a screen of the panel or an address of a plugin, never another site. */
-export const safeNext = (next: string | null): string => (next && /^\/(admin|pressa|pressa-test)(?:[/?]|$)/.test(next) && !next.includes('\\') ? next : '/admin');
+export const safeNext = (next: string | null): string =>
+  next && /^\/(admin|pressa|pressa-test)(?:[/?]|$)/.test(next) && !next.includes('\\') ? next : '/admin';
 export const sureAddress = (next: string): string => `/admin/sure?next=${encodeURIComponent(next)}`;

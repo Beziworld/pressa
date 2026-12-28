@@ -3,7 +3,9 @@ import { siteUrl } from '@/core/render';
 import { t } from '@/core/i18n';
 
 /** The worker shows notifications, and a sentence instead of an error of the browser when there is no connection. It keeps no screens, because they would grow old. */
-export const GET: APIRoute = () => new Response(`const words = ${JSON.stringify({ title: t('Brak połączenia'), text: t('Panel wróci, gdy wróci internet. Tekst, który piszesz w otwartym edytorze, jest bezpieczny.'), again: t('Spróbuj ponownie') }).replace(/</g, '\\u003c')};
+export const GET: APIRoute = () =>
+  new Response(
+    `const words = ${JSON.stringify({ title: t('Brak połączenia'), text: t('Panel wróci, gdy wróci internet. Tekst, który piszesz w otwartym edytorze, jest bezpieczny.'), again: t('Spróbuj ponownie') }).replace(/</g, '\\u003c')};
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (event) => {
@@ -20,4 +22,12 @@ self.addEventListener('notificationclick', (event) => {
   const url = self.registration.scope + event.notification.data.url.replace(/^\\/admin/, '');
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => { const open = list.find((client) => client.url === url); return open ? open.focus() : self.clients.openWindow(url); }));
 });
-`, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': new URL(siteUrl('/admin')).pathname } });
+`,
+    {
+      headers: {
+        'Content-Type': 'text/javascript; charset=utf-8',
+        'Cache-Control': 'no-cache',
+        'Service-Worker-Allowed': new URL(siteUrl('/admin')).pathname,
+      },
+    },
+  );

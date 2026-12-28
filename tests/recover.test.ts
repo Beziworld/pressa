@@ -13,7 +13,8 @@ const read = (...name: string[]): string => readFileSync(at(...name), 'utf8');
 function put(folder: string, version: string, page: string): void {
   mkdirSync(path.join(folder, 'app'), { recursive: true });
   writeFileSync(path.join(folder, 'app', 'code.mjs'), version);
-  for (const name of ['server.mjs', 'node.json', 'version.json']) writeFileSync(path.join(folder, name), name === 'version.json' ? JSON.stringify({ version }) : version);
+  for (const name of ['server.mjs', 'node.json', 'version.json'])
+    writeFileSync(path.join(folder, name), name === 'version.json' ? JSON.stringify({ version }) : version);
   writeFileSync(page, version);
 }
 beforeEach(async () => {
@@ -24,15 +25,30 @@ beforeEach(async () => {
 });
 const update = (kept: object = {}): void => {
   put(at('next', 'pressa-app'), '1.0.1', at('next', 'index.php'));
-  exchange(at(), at('next', 'pressa-app', 'app'), at('next', 'pressa-app'), at('next', 'index.php'), { version: '1.0.0', schema: 1, ...kept });
+  exchange(at(), at('next', 'pressa-app', 'app'), at('next', 'pressa-app'), at('next', 'index.php'), {
+    version: '1.0.0',
+    schema: 1,
+    ...kept,
+  });
 };
-const versions = (): string[] => [read('app', 'code.mjs'), read('server.mjs'), read('node.json'), JSON.parse(read('version.json')).version, readFileSync(path.join(root, 'index.php'), 'utf8'), read('previous', 'code.mjs')];
+const versions = (): string[] => [
+  read('app', 'code.mjs'),
+  read('server.mjs'),
+  read('node.json'),
+  JSON.parse(read('version.json')).version,
+  readFileSync(path.join(root, 'index.php'), 'utf8'),
+  read('previous', 'code.mjs'),
+];
 
 it('goes to the next version and back with everything that starts it', () => {
   update();
   expect(versions()).toEqual(['1.0.1', '1.0.1', '1.0.1', '1.0.1', '1.0.1', '1.0.0']);
   expect(read('updated')).toBe('1.0.0');
-  const back = (): void => exchange(at(), at('previous'), at('previous', 'launcher'), at('previous', 'launcher', 'index.php'), { version: JSON.parse(read('version.json')).version, schema: 1 });
+  const back = (): void =>
+    exchange(at(), at('previous'), at('previous', 'launcher'), at('previous', 'launcher', 'index.php'), {
+      version: JSON.parse(read('version.json')).version,
+      schema: 1,
+    });
   back();
   expect(versions()).toEqual(['1.0.0', '1.0.0', '1.0.0', '1.0.0', '1.0.0', '1.0.1']);
   back();
@@ -56,7 +72,10 @@ it('offers the previous version only while it understands the database', async (
     update({ schema: (await schemaVersion()) - 1 });
     expect((await previousVersion())!.problem).toContain('budowa bazy');
     await expect(goBack()).rejects.toThrow('budowa bazy');
-  } finally { if (home === undefined) delete process.env.PRESSA_HOME; else process.env.PRESSA_HOME = home; }
+  } finally {
+    if (home === undefined) delete process.env.PRESSA_HOME;
+    else process.env.PRESSA_HOME = home;
+  }
 });
 it('does not go back to a version that cannot read the passwords', async () => {
   const home = process.env.PRESSA_HOME;
@@ -73,7 +92,10 @@ it('does not go back to a version that cannot read the passwords', async () => {
     await run("UPDATE {users} SET password = 'scrypt$00$00'");
     update({ schema });
     expect((await previousVersion())!.problem).not.toContain('zapis haseł');
-  } finally { if (home === undefined) delete process.env.PRESSA_HOME; else process.env.PRESSA_HOME = home; }
+  } finally {
+    if (home === undefined) delete process.env.PRESSA_HOME;
+    else process.env.PRESSA_HOME = home;
+  }
 });
 it('installs fixes on chosen days of the site, not of the server', async () => {
   // Friday, half past eleven in the evening in London, is Saturday in Warsaw.
@@ -95,7 +117,10 @@ it('does not repeat a fix that the owner left or that did not start', async () =
     expect([installsItself('1.0.1', day), installsItself('1.0.2', day)]).toEqual([false, true]);
     writeFileSync(at('refused.json'), JSON.stringify({ version: '1.0.2' }));
     expect([installsItself('1.0.2', day), installsItself('1.0.3', day)]).toEqual([false, true]);
-  } finally { if (home === undefined) delete process.env.PRESSA_HOME; else process.env.PRESSA_HOME = home; }
+  } finally {
+    if (home === undefined) delete process.env.PRESSA_HOME;
+    else process.env.PRESSA_HOME = home;
+  }
 });
 it('has a mode for emergencies, also from the server', async () => {
   expect(isSafe()).toBe(false);

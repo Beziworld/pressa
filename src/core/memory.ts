@@ -19,6 +19,12 @@ let collector: (() => void) | null | undefined;
  */
 export function releaseMemory(): void {
   if (!isSmall()) return;
-  if (collector === undefined) try { setFlagsFromString('--expose-gc'); collector = runInNewContext('gc') as () => void; } catch { collector = null; }
+  if (collector === undefined)
+    try {
+      setFlagsFromString('--expose-gc');
+      collector = runInNewContext('gc') as () => void;
+    } catch {
+      collector = null;
+    }
   collector?.();
 }

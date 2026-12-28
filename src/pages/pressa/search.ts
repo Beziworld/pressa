@@ -15,7 +15,13 @@ export const GET: APIRoute = async ({ url }) => {
   if (!option('search_suggest') || question.length < 2) return Response.json({ items: [] });
   return withLanguage(code, true, async () => {
     const { posts } = await searchPosts(question, { perPage: 6 });
-    const items = await Promise.all(posts.map(async (post) => ({ title: plain(await titleHtml(post)), url: await permalink(post), type: own(contentType(post.type)?.singular ?? '') })));
+    const items = await Promise.all(
+      posts.map(async (post) => ({
+        title: plain(await titleHtml(post)),
+        url: await permalink(post),
+        type: own(contentType(post.type)?.singular ?? ''),
+      })),
+    );
     return Response.json({ items }, { headers: { 'Cache-Control': 'public, max-age=60' } });
   });
 };

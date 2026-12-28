@@ -24,7 +24,9 @@ const context = await browser.newContext({ locale: 'pl-PL', serviceWorkers: 'blo
 await context.addInitScript(() => {
   const found: string[] = [];
   Object.assign(window, { broken: found });
-  document.addEventListener('securitypolicyviolation', (event) => found.push(`${event.effectiveDirective} ${event.blockedURI} ${event.sourceFile}:${event.lineNumber} ${event.sample}`));
+  document.addEventListener('securitypolicyviolation', (event) =>
+    found.push(`${event.effectiveDirective} ${event.blockedURI} ${event.sourceFile}:${event.lineNumber} ${event.sample}`),
+  );
 });
 const wrong: string[] = [];
 const first = await context.newPage();
@@ -37,10 +39,17 @@ await first.waitForURL('**/admin');
 const stopped = await first.evaluate(() => {
   document.body.append(Object.assign(document.createElement('script'), { textContent: 'window.slipped = true' }));
   document.body.insertAdjacentHTML('beforeend', '<img src="data:," onerror="window.slipped = true">');
-  return new Promise<boolean>((resolve) => { setTimeout(() => resolve(!('slipped' in window) && (window as unknown as { broken: string[] }).broken.length > 0), 500); });
+  return new Promise<boolean>((resolve) => {
+    setTimeout(() => resolve(!('slipped' in window) && (window as unknown as { broken: string[] }).broken.length > 0), 500);
+  });
 });
 if (!stopped) wrong.push('/admin: a script without the key of the page has run');
-for (const slug of readdirSync('plugins').filter((name) => name !== 'shared')) await context.request.post(`${site.base}/admin/plugins`, { form: { _action: 'on', slug }, headers: { Origin: site.base }, maxRedirects: 0 });
+for (const slug of readdirSync('plugins').filter((name) => name !== 'shared'))
+  await context.request.post(`${site.base}/admin/plugins`, {
+    form: { _action: 'on', slug },
+    headers: { Origin: site.base },
+    maxRedirects: 0,
+  });
 
 /** Most queries that one screen may send and most kilobytes of scripts it may bring, compressed. Only the editor needs more scripts. */
 const QUERIES = 90;
@@ -52,7 +61,8 @@ const note = (kind: string, address: string, value: number, limit: number): void
 };
 const sizes = new Map<string, number>();
 /** Size on the way to the browser: servers in front of Pressa compress its files. */
-const packedSize = (name: string): number => sizes.get(name) ?? sizes.set(name, gzipSync(readFileSync(`dist/client${name}`)).length).get(name)!;
+const packedSize = (name: string): number =>
+  sizes.get(name) ?? sizes.set(name, gzipSync(readFileSync(`dist/client${name}`)).length).get(name)!;
 const cookies = `${(await context.cookies()).map(({ name, value }) => `${name}=${value}`).join('; ')}; pressa_dev=1`;
 
 /** Addresses of the menu and those that screens link to, one of each kind. */
@@ -75,7 +85,11 @@ async function visit(): Promise<void> {
   page.on('pageerror', (error) => wrong.push(`${address}: ${error.message}`));
   for (let idle = 0; idle < 20;) {
     const next = waiting.shift();
-    if (!next || done >= REACH) { idle++; await page.waitForTimeout(150); continue; }
+    if (!next || done >= REACH) {
+      idle++;
+      await page.waitForTimeout(150);
+      continue;
+    }
     idle = 0;
     done++;
     address = next;
@@ -84,24 +98,48 @@ async function visit(): Promise<void> {
       const answer = await page.goto(site.base + next, { waitUntil: 'load' });
       const policy = answer?.headers()['content-security-policy'] ?? '';
       if (!answer || answer.status() >= 500) wrong.push(`${next}: status ${answer?.status()}`);
-      if (answer?.headers()['content-type']?.startsWith('text/html') && !/script-src/.test(policy)) wrong.push(`${next}: no rule about scripts`);
+      if (answer?.headers()['content-type']?.startsWith('text/html') && !/script-src/.test(policy))
+        wrong.push(`${next}: no rule about scripts`);
       for (const line of await page.evaluate(() => (window as unknown as { broken: string[] }).broken)) wrong.push(`${next}: ${line}`);
       const editor = /^\/admin\/content\/[^/?]+\/(new|\d+)(\?|$)/.test(next);
       // The editor comes after the page itself.
       if (editor) await page.waitForSelector('.ProseMirror', { timeout: 5000 }).catch(() => undefined);
-      const files = await page.evaluate(() => [...new Set(performance.getEntriesByType('resource').map(({ name }) => new URL(name).pathname))].filter((name) => /^\/_astro\/.*\.js$/.test(name)));
+      const files = await page.evaluate(() =>
+        [...new Set(performance.getEntriesByType('resource').map(({ name }) => new URL(name).pathname))].filter((name) =>
+          /^\/_astro\/.*\.js$/.test(name),
+        ),
+      );
       const kilobytes = Math.round(files.reduce((sum, name) => sum + packedSize(name), 0) / 1024);
       note(editor ? 'editor' : 'scripts', next, kilobytes, editor ? EDITOR_WEIGHT : WEIGHT);
-      const counted = (await (await context.request.get(site.base + next, { headers: { cookie: cookies } })).text()).match(/<details name="pressa-dev"><summary>[^<:]+: (\d+),/);
+      const counted = (await (await context.request.get(site.base + next, { headers: { cookie: cookies } })).text()).match(
+        /<details name="pressa-dev"><summary>[^<:]+: (\d+),/,
+      );
       if (counted) note('queries', next, Number(counted[1]), QUERIES);
-      const links = await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>('a[href]')].filter((link) => link.origin === location.origin && link.pathname.startsWith('/admin') && !link.download).map((link) => link.pathname + link.search));
-      for (const link of links) if (!LEAVE.test(link) && !known.has(kindOf(link))) { known.add(kindOf(link)); waiting.push(link); }
+      const links = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLAnchorElement>('a[href]')]
+          .filter((link) => link.origin === location.origin && link.pathname.startsWith('/admin') && !link.download)
+          .map((link) => link.pathname + link.search),
+      );
+      for (const link of links)
+        if (!LEAVE.test(link) && !known.has(kindOf(link))) {
+          known.add(kindOf(link));
+          waiting.push(link);
+        }
     } catch (error) {
       // Asked from outside of the browser, the server shows on which side the fault is.
       const asked = performance.now();
-      const outside = await fetch(site.base + next, { headers: { cookie: cookies }, signal: AbortSignal.timeout(20_000) }).then(async (answer) => `${answer.status}, ${(await answer.text()).length} characters`, String);
+      const outside = await fetch(site.base + next, { headers: { cookie: cookies }, signal: AbortSignal.timeout(20_000) }).then(
+        async (answer) => `${answer.status}, ${(await answer.text()).length} characters`,
+        String,
+      );
       // An address that starts a download is not a screen.
-      if (!/Download is starting|ERR_ABORTED/.test(String(error))) wrong.push(`${next}: ${String(error).split('\n')[0]} ${[...open].map((request) => `${request.method()} ${request.url().replace(site.base, '')}`).join(', ')} Outside: ${outside} in ${Math.round(performance.now() - asked)} ms. Tabs: ${context.pages().map((tab) => tab.url().replace(site.base, '')).join(' ')} ${site.said().slice(-300)}`);
+      if (!/Download is starting|ERR_ABORTED/.test(String(error)))
+        wrong.push(
+          `${next}: ${String(error).split('\n')[0]} ${[...open].map((request) => `${request.method()} ${request.url().replace(site.base, '')}`).join(', ')} Outside: ${outside} in ${Math.round(performance.now() - asked)} ms. Tabs: ${context
+            .pages()
+            .map((tab) => tab.url().replace(site.base, ''))
+            .join(' ')} ${site.said().slice(-300)}`,
+        );
     }
   }
   await page.close();

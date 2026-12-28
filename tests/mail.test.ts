@@ -67,17 +67,30 @@ describe('mail log', () => {
 });
 
 describe('records of a domain', () => {
-  const dns = (records: Record<string, string[]>) => async (name: string) => { if (!records[name]) throw fault('ENOTFOUND'); return records[name].map((record) => [record]); };
-  const states = async (records: Record<string, string[]>, domain = 'example.com', selector = '') => Object.fromEntries((await checkDomain(domain, selector, dns(records))).map((item) => [item.name, item.state]));
+  const dns = (records: Record<string, string[]>) => async (name: string) => {
+    if (!records[name]) throw fault('ENOTFOUND');
+    return records[name].map((record) => [record]);
+  };
+  const states = async (records: Record<string, string[]>, domain = 'example.com', selector = '') =>
+    Object.fromEntries((await checkDomain(domain, selector, dns(records))).map((item) => [item.name, item.state]));
   it('tells good records from missing and careless ones', async () => {
     expect(await states({})).toEqual({ SPF: 'bad', DKIM: 'pending', DMARC: 'bad' });
-    expect(await states({ 'example.com': ['v=spf1 mx ~all'], 'google._domainkey.example.com': ['v=DKIM1; p=abc'], '_dmarc.example.com': ['v=DMARC1; p=quarantine'] })).toEqual({ SPF: 'ok', DKIM: 'ok', DMARC: 'ok' });
+    expect(
+      await states({
+        'example.com': ['v=spf1 mx ~all'],
+        'google._domainkey.example.com': ['v=DKIM1; p=abc'],
+        '_dmarc.example.com': ['v=DMARC1; p=quarantine'],
+      }),
+    ).toEqual({ SPF: 'ok', DKIM: 'ok', DMARC: 'ok' });
     expect((await states({ 'example.com': ['v=spf1 +all'] })).SPF).toBe('bad');
     expect((await states({ 'example.com': ['v=spf1 mx -all', 'v=spf1 a -all'] })).SPF).toBe('bad');
     expect((await states({ 'own._domainkey.example.com': ['p='] }, 'example.com', 'own')).DKIM).toBe('bad');
   });
-  it('takes the policy of the domain above', async () => expect((await states({ '_dmarc.example.com': ['v=DMARC1; p=none'] }, 'news.example.com')).DMARC).toBe('pending'));
-  it('refuses what is not a domain', async () => { for (const bad of ['', 'a b', 'localhost', '../x']) await expect(checkDomain(bad)).rejects.toThrow(); });
+  it('takes the policy of the domain above', async () =>
+    expect((await states({ '_dmarc.example.com': ['v=DMARC1; p=none'] }, 'news.example.com')).DMARC).toBe('pending'));
+  it('refuses what is not a domain', async () => {
+    for (const bad of ['', 'a b', 'localhost', '../x']) await expect(checkDomain(bad)).rejects.toThrow();
+  });
 });
 
 describe('look of messages', () => {
@@ -103,10 +116,22 @@ describe('look of messages', () => {
 describe('mail services', () => {
   const letter = { ...message, text: 'Text', from: '"Shop" <shop@example.com>', replyTo: 'ann@example.com' };
   const access = { key: 'k', domain: '', region: 'eu' };
-  const answer = (status: number, body = '{}') => { const fetched = vi.fn(async (_url: string, _init: RequestInit) => new Response(body, { status })); vi.stubGlobal('fetch', fetched); return fetched; };
-  afterEach(() => { vi.unstubAllGlobals(); });
+  const answer = (status: number, body = '{}') => {
+    const fetched = vi.fn(async (_url: string, _init: RequestInit) => new Response(body, { status }));
+    vi.stubGlobal('fetch', fetched);
+    return fetched;
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
   it('get the sender, the recipient and the address for answers', async () => {
-    const hosts: Record<string, string> = { brevo: 'api.brevo.com', mailgun: 'api.eu.mailgun.net', postmark: 'api.postmarkapp.com', resend: 'api.resend.com', sendgrid: 'api.eu.sendgrid.com' };
+    const hosts: Record<string, string> = {
+      brevo: 'api.brevo.com',
+      mailgun: 'api.eu.mailgun.net',
+      postmark: 'api.postmarkapp.com',
+      resend: 'api.resend.com',
+      sendgrid: 'api.eu.sendgrid.com',
+    };
     for (const [name, host] of Object.entries(hosts)) {
       const fetched = answer(202);
       await sendByApi(name, letter, access);

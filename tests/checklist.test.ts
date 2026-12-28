@@ -13,7 +13,12 @@ let boss: User;
 beforeEach(async () => {
   await freshSite();
   boss = await account('boss', 'editor');
-  await setOption('checklist', [{ text: 'Read twice', type: '', required: true }, { text: 'Has a cover', type: 'post', required: false }, { text: 'Prices checked', type: 'page', required: true }, { text: ' ', type: '', required: true }]);
+  await setOption('checklist', [
+    { text: 'Read twice', type: '', required: true },
+    { text: 'Has a cover', type: 'post', required: false },
+    { text: 'Prices checked', type: 'page', required: true },
+    { text: ' ', type: '', required: true },
+  ]);
 });
 it('asks for what belongs to the type, and only for required points', async () => {
   expect(checklistFor('post').map((item) => item.text)).toEqual(['Read twice', 'Has a cover']);
@@ -40,7 +45,14 @@ it('is not skipped by programs', async () => {
 it('covers private and scheduled entries, also when a point was added later', async () => {
   const hidden = await savePost({ type: 'post', status: 'private', title: 'P' }, undefined, boss.id);
   await expect(demandChecklist('post', hidden, 'publish')).rejects.toThrow('Read twice');
-  const [planned, ticked] = [await savePost({ type: 'post', status: 'publish', published_at: '2099-01-01T00:00:00.000Z', title: 'F' }, undefined, boss.id), await savePost({ type: 'post', status: 'publish', published_at: '2099-01-01T00:00:00.000Z', title: 'G', meta: { [CHECKED]: [':Read twice'] } }, undefined, boss.id)];
+  const [planned, ticked] = [
+    await savePost({ type: 'post', status: 'publish', published_at: '2099-01-01T00:00:00.000Z', title: 'F' }, undefined, boss.id),
+    await savePost(
+      { type: 'post', status: 'publish', published_at: '2099-01-01T00:00:00.000Z', title: 'G', meta: { [CHECKED]: [':Read twice'] } },
+      undefined,
+      boss.id,
+    ),
+  ];
   expect(planned.status).toBe('future');
   await run('UPDATE {posts} SET published_at = ? WHERE status = ?', '2020-01-01T00:00:00.000Z', 'future');
   await publishChecked();

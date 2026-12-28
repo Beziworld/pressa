@@ -14,26 +14,38 @@ import { escapeHtml } from './util.ts';
  * also change this check, so a clean result is a good sign and not a proof.
  */
 export const FILE_LIST = 'files.json';
-interface FileList { version: string; files: Record<string, string> }
+interface FileList {
+  version: string;
+  files: Record<string, string>;
+}
 export interface FileReport {
   /** `none`: not a package; `unsigned`: made without the key; `forged`: the list itself is not the released one. */
   state: 'none' | 'unsigned' | 'forged' | 'changed' | 'good';
-  checked: string; count: number; changed: string[]; missing: string[]; added: string[];
+  checked: string;
+  count: number;
+  changed: string[];
+  missing: string[];
+  added: string[];
 }
 const digest = (data: Buffer): string => createHash('sha256').update(data).digest('hex');
 const APP = 'pressa-app/app/';
 /** Files of the application. The .htaccess, .user.ini and config.php belong to the owner, who may change them. */
-const isOurs = (name: string): boolean => name.startsWith(APP) || ['index.php', 'pressa-app/server.mjs', 'pressa-app/node.json', 'pressa-app/version.json'].includes(name);
+const isOurs = (name: string): boolean =>
+  name.startsWith(APP) || ['index.php', 'pressa-app/server.mjs', 'pressa-app/node.json', 'pressa-app/version.json'].includes(name);
 /** The list of files that goes into a package. */
 export const listFiles = (version: string, files: { name: string; data: Buffer }[]): string =>
-  JSON.stringify({ version, files: Object.fromEntries(files.filter(({ name }) => isOurs(name)).map(({ name, data }) => [name, digest(data)])) } satisfies FileList);
+  JSON.stringify({
+    version,
+    files: Object.fromEntries(files.filter(({ name }) => isOurs(name)).map(({ name, data }) => [name, digest(data)])),
+  } satisfies FileList);
 
 async function* walk(root: string, folder: string): AsyncGenerator<string> {
   for (const entry of await readdir(path.join(root, folder), { withFileTypes: true })) {
     const name = `${folder}${entry.name}`;
     // Files that start this version again after a return to it.
     if (name === `${APP}launcher`) continue;
-    if (entry.isDirectory()) yield* walk(root, `${name}/`); else yield name;
+    if (entry.isDirectory()) yield* walk(root, `${name}/`);
+    else yield name;
   }
 }
 export async function checkFiles(key?: Parameters<typeof isAuthentic>[2], version = VERSION): Promise<FileReport> {
@@ -54,7 +66,8 @@ export async function checkFiles(key?: Parameters<typeof isAuthentic>[2], versio
   if (known.version !== version) return { ...report, state: 'forged' };
   for (const [name, wanted] of Object.entries(known.files)) {
     const data = await read(name);
-    if (!data) report.missing.push(name); else if (digest(data) !== wanted) report.changed.push(name);
+    if (!data) report.missing.push(name);
+    else if (digest(data) !== wanted) report.changed.push(name);
     report.count++;
   }
   for await (const name of walk(root, APP)) if (!Object.hasOwn(known.files, name)) report.added.push(name);
@@ -70,7 +83,11 @@ export function tellFiles(report: FileReport): string {
   if (report.state === 'unsigned') return t('To paczka próbna bez podpisanej listy plików.');
   if (report.state === 'forged') return t('Brakuje podpisanej listy plików albo ktoś ją zmienił.');
   if (report.state === 'good') return t('Wszystkie pliki są takie jak w wydaniu: {count}.', { count: report.count });
-  return t('Pliki inne niż w wydaniu: zmienione {changed}, brakujące {missing}, dodane {added}.', { changed: report.changed.length, missing: report.missing.length, added: report.added.length });
+  return t('Pliki inne niż w wydaniu: zmienione {changed}, brakujące {missing}, dodane {added}.', {
+    changed: report.changed.length,
+    missing: report.missing.length,
+    added: report.added.length,
+  });
 }
 /** Checks the files, remembers the result and writes to the owner once about each new difference. */
 export async function watchFiles(): Promise<FileReport> {
@@ -80,7 +97,12 @@ export async function watchFiles(): Promise<FileReport> {
   await setOption('files_state', report);
   if (mark && mark !== option('files_told', '') && option('admin_email')) {
     const url = siteUrl('/admin/tools#files');
-    await sendMail({ topic: 'system', to: option('admin_email'), subject: t('Zmienione pliki Pressy: {site}', { site: option('site_title') }), html: `<p>${escapeHtml(tellFiles(full))}</p><p>${escapeHtml(t('Jeśli to nie Ty je zmieniasz, ktoś mógł włamać się na serwer. Lista jest tutaj:'))} <a href="${url}">${url}</a></p>` });
+    await sendMail({
+      topic: 'system',
+      to: option('admin_email'),
+      subject: t('Zmienione pliki Pressy: {site}', { site: option('site_title') }),
+      html: `<p>${escapeHtml(tellFiles(full))}</p><p>${escapeHtml(t('Jeśli to nie Ty je zmieniasz, ktoś mógł włamać się na serwer. Lista jest tutaj:'))} <a href="${url}">${url}</a></p>`,
+    });
   }
   await setOption('files_told', mark);
   return report;

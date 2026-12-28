@@ -8,5 +8,11 @@ import { can } from '@/core/users';
 export const POST: APIRoute = ({ locals, request }) => {
   if (!can(locals.user, '*')) return errorResponse(403, { request });
   const stream = Readable.from(wordpressExport(), { objectMode: false }).on('error', (error) => console.error('[wordpress]', error));
-  return new Response(Readable.toWeb(stream) as ReadableStream, { headers: { 'Content-Type': 'application/rss+xml; charset=utf-8', 'Content-Disposition': `attachment; filename="wordpress-${new Date().toISOString().slice(0, 10)}.xml"`, 'Cache-Control': 'private, no-store' } });
+  return new Response(Readable.toWeb(stream) as ReadableStream, {
+    headers: {
+      'Content-Type': 'application/rss+xml; charset=utf-8',
+      'Content-Disposition': `attachment; filename="wordpress-${new Date().toISOString().slice(0, 10)}.xml"`,
+      'Cache-Control': 'private, no-store',
+    },
+  });
 };

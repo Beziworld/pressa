@@ -10,7 +10,10 @@ import { cleanHtml } from '../src/core/util.ts';
 import { account, freshSite } from './setup.ts';
 
 let boss: User;
-beforeEach(async () => { await freshSite(); boss = await account('boss', 'administrator'); });
+beforeEach(async () => {
+  await freshSite();
+  boss = await account('boss', 'administrator');
+});
 const ids = (html: string): string[] => checkAccess(html).map((check) => check.id);
 
 it('finds what stops people who read with a screen reader', () => {
@@ -20,7 +23,9 @@ it('finds what stops people who read with a screen reader', () => {
   expect(ids('<p><strong>Nasza oferta</strong></p>')).toEqual(['a11y-heading-fake']);
   expect(ids('<p><strong>Uwaga, dziś zamknięte.</strong></p>')).toEqual(['a11y-good']);
   expect(ids('<img src="/uploads/a.jpg" alt="">')).toEqual(['a11y-alt-none']);
-  expect(ids('<img src="/a.jpg" alt="IMG_2031"><img src="/b.jpg" alt="kuchnia.jpg"><img src="/c.jpg" alt="Kuchnia z oknem">')).toEqual(['a11y-alt-file']);
+  expect(ids('<img src="/a.jpg" alt="IMG_2031"><img src="/b.jpg" alt="kuchnia.jpg"><img src="/c.jpg" alt="Kuchnia z oknem">')).toEqual([
+    'a11y-alt-file',
+  ]);
   expect(ids('<a href="/x/">Kliknij tutaj</a>')).toEqual(['a11y-link-vague']);
   expect(ids('<a href="/x/"><img src="/a.jpg" alt=""></a>')).toEqual(['a11y-alt-none', 'a11y-link-empty']);
   expect(ids('<a href="/x/"><img src="/a.jpg" alt="Cennik"></a>')).toEqual(['a11y-good']);
@@ -47,12 +52,29 @@ it('takes subtitles in the older format, also of Polish films', async () => {
   expect(() => toVtt(Buffer.from('tekst'))).toThrow('napisami');
   const file = await storeFile('film.srt', Buffer.from(srt), boss.id);
   expect([file.mime, file.file.endsWith('.vtt')]).toEqual(['text/vtt', true]);
-  expect(cleanHtml('<video src="/f.mp4" controls><track kind="captions" src="/f.vtt" onload="x()"></video>')).toMatch(/^<video src="\/f\.mp4" controls(="")?><track kind="captions" src="\/f\.vtt"( \/>|><\/track>)<\/video>$/);
+  expect(cleanHtml('<video src="/f.mp4" controls><track kind="captions" src="/f.vtt" onload="x()"></video>')).toMatch(
+    /^<video src="\/f\.mp4" controls(="")?><track kind="captions" src="\/f\.vtt"( \/>|><\/track>)<\/video>$/,
+  );
 });
 it('writes a statement with the identifiers the law asks for', async () => {
   await setOption('site_title', 'Szkoła <1>');
   const text = statementText('public', ['Filmy nie mają napisów.'], '2026-12-23');
-  for (const id of ['wstep', 'podmiot', 'url', 'data-publikacja', 'data-aktualizacja', 'status', 'data-sporzadzenie', 'kontakt', 'osoba', 'email', 'telefon', 'procedura', 'architektura']) expect(text).toContain(`id="a11y-${id}"`);
+  for (const id of [
+    'wstep',
+    'podmiot',
+    'url',
+    'data-publikacja',
+    'data-aktualizacja',
+    'status',
+    'data-sporzadzenie',
+    'kontakt',
+    'osoba',
+    'email',
+    'telefon',
+    'procedura',
+    'architektura',
+  ])
+    expect(text).toContain(`id="a11y-${id}"`);
   expect(text).toContain('częściowo zgodna');
   expect(statementText('public', [])).toContain('jest zgodna');
   expect(text).toContain('Szkoła &lt;1&gt;');

@@ -10,9 +10,25 @@ import { decodeText, textIn } from './words-in.ts';
  * the suggestions of this very person are taken away, both have to say the same.
  */
 export const TEXT = 'text';
-interface Mark { type: string; attrs?: Record<string, unknown> }
-interface Part { type: string; text?: string; attrs?: Record<string, unknown>; marks?: Mark[]; content?: Part[] }
-const stampOf = (value: unknown): { kind: string; by: string } | null => { try { const [kind, , , by] = JSON.parse(String(value)) as string[]; return kind ? { kind, by: String(by ?? '') } : null; } catch { return null; } };
+interface Mark {
+  type: string;
+  attrs?: Record<string, unknown>;
+}
+interface Part {
+  type: string;
+  text?: string;
+  attrs?: Record<string, unknown>;
+  marks?: Mark[];
+  content?: Part[];
+}
+const stampOf = (value: unknown): { kind: string; by: string } | null => {
+  try {
+    const [kind, , , by] = JSON.parse(String(value)) as string[];
+    return kind ? { kind, by: String(by ?? '') } : null;
+  } catch {
+    return null;
+  }
+};
 
 /** A part without the suggestions of `by` and without remarks; null when it exists only as such a suggestion. */
 function bare(part: Part, by: string | null): Part | null {
@@ -30,10 +46,19 @@ function bare(part: Part, by: string | null): Part | null {
     if (!clean) continue;
     const last = content.at(-1);
     // The same words may be cut into pieces differently before and after a mark has gone.
-    if (clean.type === 'text' && last?.type === 'text' && JSON.stringify(last.marks ?? []) === JSON.stringify(clean.marks ?? [])) last.text += clean.text ?? '';
+    if (clean.type === 'text' && last?.type === 'text' && JSON.stringify(last.marks ?? []) === JSON.stringify(clean.marks ?? []))
+      last.text += clean.text ?? '';
     else content.push(clean);
   }
-  return { type: part.type, ...(part.text === undefined ? {} : { text: part.text }), ...(Object.keys(attrs).length ? { attrs: Object.fromEntries(Object.entries(attrs).sort(([a], [b]) => a.localeCompare(b))) } : {}), ...(kept.length ? { marks: kept.sort((a, b) => `${a.type}${JSON.stringify(a.attrs)}`.localeCompare(`${b.type}${JSON.stringify(b.attrs)}`)) } : {}), ...(content.length ? { content } : {}) };
+  return {
+    type: part.type,
+    ...(part.text === undefined ? {} : { text: part.text }),
+    ...(Object.keys(attrs).length ? { attrs: Object.fromEntries(Object.entries(attrs).sort(([a], [b]) => a.localeCompare(b))) } : {}),
+    ...(kept.length
+      ? { marks: kept.sort((a, b) => `${a.type}${JSON.stringify(a.attrs)}`.localeCompare(`${b.type}${JSON.stringify(b.attrs)}`)) }
+      : {}),
+    ...(content.length ? { content } : {}),
+  };
 }
 function saying(doc: Y.Doc, by: string | null): string {
   const root = yXmlFragmentToProsemirrorJSON(doc.getXmlFragment(TEXT)) as Part;
@@ -64,7 +89,12 @@ export function isFaithful(seed: Y.Doc, title: string, html: string): boolean {
     if (value && typeof value === 'object') return Object.values(value).every(honest);
     // Short names of looks may come from the editor; addresses and sentences have to come from the text.
     if (typeof value !== 'string' || (value.length < 25 && !/[:/\s]/.test(value))) return true;
-    if (value.startsWith('[')) try { return honest(JSON.parse(value)); } catch { /* an ordinary text */ }
+    if (value.startsWith('['))
+      try {
+        return honest(JSON.parse(value));
+      } catch {
+        /* an ordinary text */
+      }
     return known.includes(value.replaceAll('\\', ''));
   };
   const walk = (part: Part): boolean => {

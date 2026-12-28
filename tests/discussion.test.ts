@@ -1,6 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { authorsOf, CO_AUTHORS, linksOf } from '../src/core/authors.ts';
-import { addComment, commentTree, correctComment, deleteComment, listComments, ownComment, ownKey, readNoticeKey, reportComment, setCommentStatus, setNotices, type Comment } from '../src/core/comments.ts';
+import {
+  addComment,
+  commentTree,
+  correctComment,
+  deleteComment,
+  listComments,
+  ownComment,
+  ownKey,
+  readNoticeKey,
+  reportComment,
+  setCommentStatus,
+  setNotices,
+  type Comment,
+} from '../src/core/comments.ts';
 import { all, get, run } from '../src/core/db.ts';
 import { addFilter } from '../src/core/hooks.ts';
 import type { Message } from '../src/core/mail.ts';
@@ -21,10 +34,29 @@ beforeEach(async () => {
   await setOption('comments_notify', false);
   post = await savePost({ type: 'post', title: 'Wpis', status: 'publish', author_id: boss.id, comments_open: 1 }, undefined, boss.id);
   sent = [];
-  addFilter('mail.transport', () => ({ name: 'probe', send: async (message: Message) => { sent.push(message); } }), 10, 'test');
+  addFilter(
+    'mail.transport',
+    () => ({
+      name: 'probe',
+      send: async (message: Message) => {
+        sent.push(message);
+      },
+    }),
+    10,
+    'test',
+  );
 });
-const say = (email: string, content: string, parent: Comment | null = null, notify = false): Promise<Comment> => addComment(post, { author: email.split('@')[0], email, url: '', content, parent_id: parent?.id ?? null, notify }, null, `1.1.1.${email.length}`);
-const settled = (count: number): Promise<void> => vi.waitFor(() => { expect(sent.length).toBe(count); });
+const say = (email: string, content: string, parent: Comment | null = null, notify = false): Promise<Comment> =>
+  addComment(
+    post,
+    { author: email.split('@')[0], email, url: '', content, parent_id: parent?.id ?? null, notify },
+    null,
+    `1.1.1.${email.length}`,
+  );
+const settled = (count: number): Promise<void> =>
+  vi.waitFor(() => {
+    expect(sent.length).toBe(count);
+  });
 
 describe('messages about answers', () => {
   it('go once, to the person who asked for them, with a way out in one click', async () => {
@@ -39,7 +71,9 @@ describe('messages about answers', () => {
     // One's own answer and an answer to somebody who did not ask.
     await say('OLA@example.com', 'Sama sobie', first);
     await say('ewa@example.com', 'Do Jana', answer);
-    await new Promise((done) => { setTimeout(done, 60); });
+    await new Promise((done) => {
+      setTimeout(done, 60);
+    });
     expect(sent).toHaveLength(1);
     const key = /stop=([\w.%-]+)>/.exec(sent[0].headers!['List-Unsubscribe'])![1];
     expect([readNoticeKey(key), readNoticeKey(`${first.id}.x`), readNoticeKey(key.replace(/^\d+/, '999'))]).toEqual([first.id, 0, 0]);
@@ -47,14 +81,18 @@ describe('messages about answers', () => {
     await setNotices(readNoticeKey(key), false);
     await say('jan@example.com', 'Kolejna', first);
     await say('jan@example.com', 'I tu', other);
-    await new Promise((done) => { setTimeout(done, 60); });
+    await new Promise((done) => {
+      setTimeout(done, 60);
+    });
     expect(sent).toHaveLength(1);
   });
   it('wait until the answer is visible', async () => {
     const first = await say('ola@example.com', 'Pytanie', null, true);
     await setOption('comments_moderation', true);
     const answer = await say('jan@example.com', 'Odpowiedź', first);
-    await new Promise((done) => { setTimeout(done, 40); });
+    await new Promise((done) => {
+      setTimeout(done, 40);
+    });
     expect(sent).toHaveLength(0);
     await Promise.all([setCommentStatus(answer.id, 'approved'), setCommentStatus(answer.id, 'approved')]);
     await settled(1);
@@ -105,7 +143,9 @@ it('counts one reaction of a person, which can be changed and taken back', async
   expect(await react(post.id, 'love', '3.3.3.3')).toBe('love');
   expect(Object.fromEntries(await reactionsOf(post.id))).toEqual({ love: 2 });
   expect(await react(post.id, 'love', '3.3.3.3')).toBe('');
-  expect(await reactionsHtml(post.id, '/a"', 'love')).toMatch(/value="like" aria-pressed="false"[\s\S]*value="love" aria-pressed="true"[^>]*>[\s\S]* 1<\/button>/);
+  expect(await reactionsHtml(post.id, '/a"', 'love')).toMatch(
+    /value="like" aria-pressed="false"[\s\S]*value="love" aria-pressed="true"[^>]*>[\s\S]* 1<\/button>/,
+  );
   expect(JSON.stringify(await all('SELECT * FROM {reactions}'))).not.toContain('3.3.3');
   await run('UPDATE {reactions} SET created_at = ?', '2020-01-01T00:00:00.000Z');
   expect(await pruneReactions()).toBe(1);
@@ -128,10 +168,23 @@ describe('people who write together', () => {
     expect((await authorsOf((await findPost(post.id))!)).map((person) => person.id)).toEqual([boss.id, ola.id]);
   });
   it('have a profile with safe links', async () => {
-    await saveUser({ login: boss.login, email: boss.email, name: boss.name, role: boss.role, job: ' Redaktorka ', links: 'https://www.linkedin.com/in/ola\njavascript:alert(1)\nhttps://a.example/"x\nhttps://blog.example/' }, boss.id);
+    await saveUser(
+      {
+        login: boss.login,
+        email: boss.email,
+        name: boss.name,
+        role: boss.role,
+        job: ' Redaktorka ',
+        links: 'https://www.linkedin.com/in/ola\njavascript:alert(1)\nhttps://a.example/"x\nhttps://blog.example/',
+      },
+      boss.id,
+    );
     const person = (await findUser(boss.id))!;
     expect(person.job).toBe('Redaktorka');
-    expect(linksOf(person)).toEqual([{ url: 'https://www.linkedin.com/in/ola', name: 'LinkedIn' }, { url: 'https://blog.example/', name: 'blog.example' }]);
+    expect(linksOf(person)).toEqual([
+      { url: 'https://www.linkedin.com/in/ola', name: 'LinkedIn' },
+      { url: 'https://blog.example/', name: 'blog.example' },
+    ]);
     await saveUser({ login: boss.login, email: boss.email, name: 'Inna', role: boss.role }, boss.id);
     expect((await findUser(boss.id))!.job).toBe('Redaktorka');
   });

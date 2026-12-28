@@ -21,13 +21,26 @@ export async function freshSite(): Promise<void> {
   await admin.connect();
   await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
   await admin.end();
-  await configure({ driver: 'postgres', host: url.hostname, port: Number(url.port || 5432), user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), database, prefix: 't_' });
+  await configure({
+    driver: 'postgres',
+    host: url.hostname,
+    port: Number(url.port || 5432),
+    user: decodeURIComponent(url.username),
+    password: decodeURIComponent(url.password),
+    database,
+    prefix: 't_',
+  });
   await loadOptions();
 }
 async function freshMysql(url: URL): Promise<void> {
   await closeDb();
   const database = `pressa_test_${process.env.VITEST_POOL_ID ?? '0'}`;
-  const access = { host: url.hostname, port: Number(url.port || 3306), user: decodeURIComponent(url.username), password: decodeURIComponent(url.password) };
+  const access = {
+    host: url.hostname,
+    port: Number(url.port || 3306),
+    user: decodeURIComponent(url.username),
+    password: decodeURIComponent(url.password),
+  };
   const admin = await mysql.createConnection(access);
   // Data of tests need not survive a loss of power, and waiting for the disk takes most of the time.
   await admin.query('SET GLOBAL innodb_flush_log_at_trx_commit = 0').catch(() => undefined);

@@ -7,16 +7,45 @@ import { pathsOf, pick } from '@/core/sources';
 import { inTurn } from '@/core/users';
 
 /** An address where another program may put its data. Each piece becomes an entry, by a map the owner has set. */
-export interface Inbox { id: string; name: string; /** Digest of the key in the address. */ key: string; /** Key of signatures, encrypted; empty when the sender does not sign. */ sign: string; type: string; status: Status; /** Path of a value that never changes, so a repeated message corrects the entry it has made. */ same: string; map: Record<string, string>; sample: Row | null; last: { at: string; ok: boolean; text: string } | null; /** The key itself, encrypted, until it has been shown once. */ fresh?: string }
+export interface Inbox {
+  id: string;
+  name: string;
+  /** Digest of the key in the address. */ key: string;
+  /** Key of signatures, encrypted; empty when the sender does not sign. */ sign: string;
+  type: string;
+  status: Status;
+  /** Path of a value that never changes, so a repeated message corrects the entry it has made. */ same: string;
+  map: Record<string, string>;
+  sample: Row | null;
+  last: { at: string; ok: boolean; text: string } | null;
+  /** The key itself, encrypted, until it has been shown once. */ fresh?: string;
+}
 export const OPTION = 'webhook_inboxes';
 export const ORIGIN = '_webhook';
 export const inboxes = (): Inbox[] => option<Inbox[]>(OPTION, []);
 export const digest = (key: string): string => createHmac('sha256', 'inbox').update(key).digest('base64url');
-async function keep(inbox: Inbox): Promise<void> { await setOption(OPTION, [...inboxes().filter((item) => item.id !== inbox.id), inbox].sort((a, b) => a.name.localeCompare(b.name))); }
+async function keep(inbox: Inbox): Promise<void> {
+  await setOption(
+    OPTION,
+    [...inboxes().filter((item) => item.id !== inbox.id), inbox].sort((a, b) => a.name.localeCompare(b.name)),
+  );
+}
 export async function makeInbox(name: string, type: string): Promise<Inbox> {
   if (!name.trim()) throw new Error('Podaj nazwę.');
   const key = randomBytes(24).toString('base64url');
-  const inbox: Inbox = { id: randomBytes(4).toString('hex'), name: name.trim().slice(0, 80), key: digest(key), sign: '', type, status: 'draft', same: '', map: {}, sample: null, last: null, fresh: encrypt(key) };
+  const inbox: Inbox = {
+    id: randomBytes(4).toString('hex'),
+    name: name.trim().slice(0, 80),
+    key: digest(key),
+    sign: '',
+    type,
+    status: 'draft',
+    same: '',
+    map: {},
+    sample: null,
+    last: null,
+    fresh: encrypt(key),
+  };
   await keep(inbox);
   return inbox;
 }
@@ -32,8 +61,14 @@ export async function showKey(inbox: Inbox): Promise<string> {
   await keep(rest);
   return secret(fresh);
 }
-export const removeInbox = (id: string): Promise<void> => setOption(OPTION, inboxes().filter((item) => item.id !== id));
-export async function mapOf(inbox: Inbox): Promise<{ targets: Awaited<ReturnType<typeof targetsOf>>; paths: string[]; map: Record<string, string> }> {
+export const removeInbox = (id: string): Promise<void> =>
+  setOption(
+    OPTION,
+    inboxes().filter((item) => item.id !== id),
+  );
+export async function mapOf(
+  inbox: Inbox,
+): Promise<{ targets: Awaited<ReturnType<typeof targetsOf>>; paths: string[]; map: Record<string, string> }> {
   const targets = (await targetsOf(inbox.type)).filter((target) => target.key !== 'id');
   const paths = pathsOf(inbox.sample ? [inbox.sample] : []);
   return { targets, paths, map: Object.keys(inbox.map).length ? inbox.map : guessMap(paths, targets) };
@@ -58,17 +93,30 @@ export async function receive(request: Request, key: string): Promise<Response> 
   if (Number(request.headers.get('content-length')) > LARGEST) return say(413, { error: 'Too large' });
   const body = await request.text();
   if (body.length > LARGEST) return say(413, { error: 'Too large' });
-  if (inbox.sign && !SIGNATURES.some((name) => isSigned(body, request.headers.get(name), secret(inbox.sign)))) return say(401, { error: 'Wrong signature' });
+  if (inbox.sign && !SIGNATURES.some((name) => isSigned(body, request.headers.get(name), secret(inbox.sign))))
+    return say(401, { error: 'Wrong signature' });
   let data: unknown;
-  try { data = (request.headers.get('content-type') ?? '').includes('x-www-form-urlencoded') ? Object.fromEntries(new URLSearchParams(body)) : JSON.parse(body); } catch { return say(400, { error: 'The body is not JSON' }); }
-  const rows = (Array.isArray(data) ? data : [data]).filter((row): row is Row => !!row && typeof row === 'object' && !Array.isArray(row)).slice(0, 200);
+  try {
+    data = (request.headers.get('content-type') ?? '').includes('x-www-form-urlencoded')
+      ? Object.fromEntries(new URLSearchParams(body))
+      : JSON.parse(body);
+  } catch {
+    return say(400, { error: 'The body is not JSON' });
+  }
+  const rows = (Array.isArray(data) ? data : [data])
+    .filter((row): row is Row => !!row && typeof row === 'object' && !Array.isArray(row))
+    .slice(0, 200);
   if (!rows.length) return say(400, { error: 'No object in the body' });
   // Two copies of one message must not make two entries.
   return inTurn(`inbox:${inbox.id}`, async () => {
     const now = inboxes().find((item) => item.id === inbox.id) ?? inbox;
-    const note = (ok: boolean, text: string): Promise<void> => keep({ ...now, sample: rows[0], last: { at: new Date().toISOString(), ok, text: text.slice(0, 300) } });
+    const note = (ok: boolean, text: string): Promise<void> =>
+      keep({ ...now, sample: rows[0], last: { at: new Date().toISOString(), ok, text: text.slice(0, 300) } });
     // The first message only shows what comes, so that the owner can say what goes where.
-    if (!now.map.title) { await note(true, ''); return say(202, { ok: true, waiting: 'Set the map of fields in the panel' }); }
+    if (!now.map.title) {
+      await note(true, '');
+      return say(202, { ok: true, waiting: 'Set the map of fields in the panel' });
+    }
     const plan: Plan = { type: now.type, map: now.map, key: '', mode: 'both', status: now.status, userId: null };
     const mind = memory();
     const ids: number[] = [];
@@ -90,6 +138,10 @@ export async function receive(request: Request, key: string): Promise<Response> 
 }
 async function entryOf(inbox: string, same: string): Promise<number | null> {
   const { get } = await import('@/core/db');
-  const row = await get("SELECT m.post_id FROM {post_meta} m JOIN {posts} p ON p.id = m.post_id WHERE m.name = ? AND m.value = ? AND p.status != 'trash'", ORIGIN, JSON.stringify(`${inbox}:${same}`));
+  const row = await get(
+    "SELECT m.post_id FROM {post_meta} m JOIN {posts} p ON p.id = m.post_id WHERE m.name = ? AND m.value = ? AND p.status != 'trash'",
+    ORIGIN,
+    JSON.stringify(`${inbox}:${same}`),
+  );
   return row?.post_id ?? null;
 }

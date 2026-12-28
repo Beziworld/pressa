@@ -14,7 +14,8 @@ export function seenScript(path: string): string {
 }
 /** Passes a visit on as if the application had served the page itself. */
 export async function noteSeen(data: any, request: Request, address: string): Promise<boolean> {
-  if (!data || typeof data.path !== 'string' || typeof data.check !== 'string' || !signedEquals(`seen:${data.path}`, data.check)) return false;
+  if (!data || typeof data.path !== 'string' || typeof data.check !== 'string' || !signedEquals(`seen:${data.path}`, data.check))
+    return false;
   if (botOf(request.headers)) return false;
   const url = new URL(siteUrl(data.path));
   url.search = String(data.query ?? '').slice(0, 500);

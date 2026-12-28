@@ -15,15 +15,29 @@ import { account, freshSite } from './setup.ts';
 /** What happens on a server whose clock is put back or forward while the site works. */
 const [HOUR, DAY] = [36e5, 864e5];
 const START = Date.parse('2026-05-04T10:20:00.000Z');
-const clock = (time: number): void => { vi.setSystemTime(time); };
-const minutes = async (from: number, count: number, step = 1): Promise<void> => { for (let at = 0; at < count; at += step) { clock(from + at * 6e4); await runDue(new Date()); } };
+const clock = (time: number): void => {
+  vi.setSystemTime(time);
+};
+const minutes = async (from: number, count: number, step = 1): Promise<void> => {
+  for (let at = 0; at < count; at += step) {
+    clock(from + at * 6e4);
+    await runDue(new Date());
+  }
+};
 beforeEach(async () => {
   await freshSite();
   removeTasks('site');
   vi.useFakeTimers({ now: START, toFake: ['Date'] });
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); removeOwner('test'); removeJobs('test'); removeChannels('test'); removeTasks('site'); });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  removeOwner('test');
+  removeJobs('test');
+  removeChannels('test');
+  removeTasks('site');
+});
 
 it('tasks go on after a clock that ran a day ahead is put back', async () => {
   const work = vi.fn();
@@ -57,7 +71,12 @@ it('a task left locked by a clock that ran ahead is taken over', async () => {
 });
 it('a task does not start for the second time in one process when the clock jumps over its lock', async () => {
   let open = (): void => undefined;
-  const work = vi.fn(() => new Promise<void>((resolve) => { open = resolve; }));
+  const work = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        open = resolve;
+      }),
+  );
   addTask('job', 'Job', work).hourly();
   await runDue(new Date());
   clock(START + HOUR);
@@ -71,7 +90,13 @@ it('a task does not start for the second time in one process when the clock jump
 });
 it('jobs added or taken by a clock that ran ahead do not wait for that day', async () => {
   let done = 0;
-  handleJob('count', async () => { done++; }, 'test');
+  handleJob(
+    'count',
+    async () => {
+      done++;
+    },
+    'test',
+  );
   clock(START + DAY);
   const added = await addJob('count', 'Added', {}, { owner: 'test' });
   const taken = await addJob('count', 'Taken', {}, { owner: 'test' });
@@ -83,21 +108,45 @@ it('jobs added or taken by a clock that ran ahead do not wait for that day', asy
 });
 it('a job planned for later waits also when the clock is right', async () => {
   let done = 0;
-  handleJob('count', async () => { done++; }, 'test');
+  handleJob(
+    'count',
+    async () => {
+      done++;
+    },
+    'test',
+  );
   await addJob('count', 'Later', {}, { owner: 'test', at: new Date(START + DAY).toISOString() });
   await runJobs();
   expect(done).toBe(0);
 });
 it('messages and letters from a clock that ran ahead leave once', async () => {
   let [calls, letters] = [0, 0];
-  addChannel('hook', async () => { calls++; }, 'test');
-  addFilter('mail.transport', () => ({ name: 'test', send: async () => { if (++letters === 1) throw Object.assign(new Error('away'), { code: 'ECONNECTION' }); } }), 10, 'test');
+  addChannel(
+    'hook',
+    async () => {
+      calls++;
+    },
+    'test',
+  );
+  addFilter(
+    'mail.transport',
+    () => ({
+      name: 'test',
+      send: async () => {
+        if (++letters === 1) throw Object.assign(new Error('away'), { code: 'ECONNECTION' });
+      },
+    }),
+    10,
+    'test',
+  );
   clock(START + DAY);
   await send('hook', 'Hook', {}, 'test');
   await sendMail({ to: 'ola@example.com', subject: 'Hello', html: '<p>Text</p>' }).catch(() => undefined);
   clock(START);
-  await runOutbox(); await runOutbox();
-  await retryMail(); await retryMail();
+  await runOutbox();
+  await runOutbox();
+  await retryMail();
+  await retryMail();
   expect([calls, letters, (await listMail({})).items[0].status]).toEqual([1, 2, 'sent']);
 });
 it('a limit of attempts does not count those a clock put back has left in the future', async () => {
@@ -110,7 +159,11 @@ it('a limit of attempts does not count those a clock put back has left in the fu
     expect(await refusal()).toContain('Za dużo');
     clock(START);
     expect(await refusal()).toBeNull();
-  } finally { stopPlugin('limit-login'); await setOption('active_plugins', []); syncPlugins(); }
+  } finally {
+    stopPlugin('limit-login');
+    await setOption('active_plugins', []);
+    syncPlugins();
+  }
 });
 it('ready pages from the future are not shown as fresh, and one is still there for an outage', async () => {
   clearPages();
@@ -126,7 +179,11 @@ it('ready pages from the future are not shown as fresh, and one is still there f
 });
 it('a planned entry appears once, and a session made before the change of the clock still works', async () => {
   const boss = await account('boss', 'administrator');
-  const post = await savePost({ title: 'Later', status: 'future', published_at: new Date(START + 2 * HOUR).toISOString() }, undefined, boss.id);
+  const post = await savePost(
+    { title: 'Later', status: 'future', published_at: new Date(START + 2 * HOUR).toISOString() },
+    undefined,
+    boss.id,
+  );
   const token = await startSession(boss.id);
   clock(START - HOUR);
   await publishDue();

@@ -20,16 +20,46 @@ import type { User } from '../src/core/users.ts';
 import { account, freshSite } from './setup.ts';
 
 let admin: User;
-const entry = (data: object, id?: number): Promise<Post> => savePost({ type: 'post', ...(id ? {} : { status: 'publish', content: '', author_id: admin.id }), ...data }, id, admin.id);
-beforeEach(async () => { await freshSite(); startSeo(); admin = await account('admin', 'administrator'); await setOption('site_url', 'https://example.com'); await setOption('site_title', 'Ogród'); });
-const page = async (path: string) => { const url = new URL(path, 'https://example.com'); return headHtml({ url, query: await resolve(url) }); };
+const entry = (data: object, id?: number): Promise<Post> =>
+  savePost({ type: 'post', ...(id ? {} : { status: 'publish', content: '', author_id: admin.id }), ...data }, id, admin.id);
+beforeEach(async () => {
+  await freshSite();
+  startSeo();
+  admin = await account('admin', 'administrator');
+  await setOption('site_url', 'https://example.com');
+  await setOption('site_title', 'Ogród');
+});
+const page = async (path: string) => {
+  const url = new URL(path, 'https://example.com');
+  return headHtml({ url, query: await resolve(url) });
+};
 const graph = (html: string): any[] => JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)![1])['@graph'];
 
 describe('words', () => {
   it('recognizes forms of Polish, English and German words', () => {
-    for (const [a, b] of [['książka', 'książek'], ['książka', 'książce'], ['ogród', 'ogrodu'], ['pielęgnacja', 'pielęgnacji'], ['zimowy', 'zimowego'], ['kobieta', 'kobiet'], ['pisać', 'pisali']]) expect(sameWord(fold(a), fold(b), 'pl'), `${a} ${b}`).toBe(true);
-    for (const [a, b] of [['kot', 'koc'], ['praca', 'pranie'], ['ogród', 'ogon'], ['dom', 'domino']]) expect(sameWord(fold(a), fold(b), 'pl'), `${a} ${b}`).toBe(false);
-    for (const [a, b] of [['garden', 'gardens'], ['running', 'runs'], ['story', 'stories']]) expect(sameWord(a, b, 'en'), `${a} ${b}`).toBe(true);
+    for (const [a, b] of [
+      ['książka', 'książek'],
+      ['książka', 'książce'],
+      ['ogród', 'ogrodu'],
+      ['pielęgnacja', 'pielęgnacji'],
+      ['zimowy', 'zimowego'],
+      ['kobieta', 'kobiet'],
+      ['pisać', 'pisali'],
+    ])
+      expect(sameWord(fold(a), fold(b), 'pl'), `${a} ${b}`).toBe(true);
+    for (const [a, b] of [
+      ['kot', 'koc'],
+      ['praca', 'pranie'],
+      ['ogród', 'ogon'],
+      ['dom', 'domino'],
+    ])
+      expect(sameWord(fold(a), fold(b), 'pl'), `${a} ${b}`).toBe(false);
+    for (const [a, b] of [
+      ['garden', 'gardens'],
+      ['running', 'runs'],
+      ['story', 'stories'],
+    ])
+      expect(sameWord(a, b, 'en'), `${a} ${b}`).toBe(true);
     expect(sameWord('garden', 'garage', 'en')).toBe(false);
     expect(sameWord('garten', 'gartens', 'de')).toBe(true);
   });
@@ -45,19 +75,55 @@ describe('words', () => {
 });
 
 describe('analysis', () => {
-  const subject = (change: Partial<Subject> = {}): Subject => ({ title: '', description: '', slug: '', html: '', language: 'pl', phrase: '', ...change });
+  const subject = (change: Partial<Subject> = {}): Subject => ({
+    title: '',
+    description: '',
+    slug: '',
+    html: '',
+    language: 'pl',
+    phrase: '',
+    ...change,
+  });
   const ids = (checks: { id: string }[]) => checks.map((check) => check.id);
   it('praises a text written for its phrase', () => {
-    const text = (index: number) => `<h2>${index % 2 ? 'Jak dbać o ogród zimą' : 'Narzędzia'}</h2>${'<p>Rośliny potrzebują osłony. Dlatego okryj je przed mrozem. Potem sprawdź korzenie. Ogród w zimie odpoczywa, ale wymaga uwagi. Najpierw usuń liście, a następnie podlej krzewy. Jeśli spadnie śnieg, strząśnij go z gałęzi.</p>'.repeat(3)}`;
-    const result = analyse(subject({ phrase: 'ogród zimą', title: 'Ogród zimą: siedem prac, które warto zrobić', description: 'Sprawdź, jak przygotować ogród na zimę: osłony, podlewanie, narzędzia i kalendarz prac, dzięki którym rośliny przetrwają mróz bez strat.', slug: 'ogrod-zima', html: `<p>Ogród zimą wymaga mało pracy.</p>${[1, 2, 3, 4].map(text).join('')}<p><a href="/narzedzia/">Narzędzia</a> <a href="https://other.example/">źródło</a></p><img src="/a.jpg" alt="Ogród zimą pod śniegiem" />` }));
-    expect(ids(result.seo)).toEqual(expect.arrayContaining(['title-start', 'description-yes', 'intro-yes', 'slug-yes', 'heads-good', 'alt-yes', 'inner-yes', 'outer-yes', 'length-good', 'title-fits', 'description-fits']));
+    const text = (index: number) =>
+      `<h2>${index % 2 ? 'Jak dbać o ogród zimą' : 'Narzędzia'}</h2>${'<p>Rośliny potrzebują osłony. Dlatego okryj je przed mrozem. Potem sprawdź korzenie. Ogród w zimie odpoczywa, ale wymaga uwagi. Najpierw usuń liście, a następnie podlej krzewy. Jeśli spadnie śnieg, strząśnij go z gałęzi.</p>'.repeat(3)}`;
+    const result = analyse(
+      subject({
+        phrase: 'ogród zimą',
+        title: 'Ogród zimą: siedem prac, które warto zrobić',
+        description:
+          'Sprawdź, jak przygotować ogród na zimę: osłony, podlewanie, narzędzia i kalendarz prac, dzięki którym rośliny przetrwają mróz bez strat.',
+        slug: 'ogrod-zima',
+        html: `<p>Ogród zimą wymaga mało pracy.</p>${[1, 2, 3, 4].map(text).join('')}<p><a href="/narzedzia/">Narzędzia</a> <a href="https://other.example/">źródło</a></p><img src="/a.jpg" alt="Ogród zimą pod śniegiem" />`,
+      }),
+    );
+    expect(ids(result.seo)).toEqual(
+      expect.arrayContaining([
+        'title-start',
+        'description-yes',
+        'intro-yes',
+        'slug-yes',
+        'heads-good',
+        'alt-yes',
+        'inner-yes',
+        'outer-yes',
+        'length-good',
+        'title-fits',
+        'description-fits',
+      ]),
+    );
     expect(gradeOf(result.seoScore)).toBe('good');
     expect(gradeOf(result.readingScore)).toBe('good');
   });
   it('points out what is missing', () => {
     const long = `<p>${'To jest zdanie, które ciągnie się bez końca i dokłada kolejne słowa, choć nikt już nie pamięta, o czym było na początku tego wywodu. '.repeat(12)}</p>`;
-    const result = analyse(subject({ phrase: 'rower górski', title: 'x', html: `<h1>Tytuł</h1>${long}<p><a href="/a/">rower górski</a></p>`, usedIn: 2 }));
-    expect(ids(result.seo)).toEqual(expect.arrayContaining(['title-none', 'description-empty', 'intro-no', 'phrase-used', 'link-competes', 'h1-in-text', 'images-no']));
+    const result = analyse(
+      subject({ phrase: 'rower górski', title: 'x', html: `<h1>Tytuł</h1>${long}<p><a href="/a/">rower górski</a></p>`, usedIn: 2 }),
+    );
+    expect(ids(result.seo)).toEqual(
+      expect.arrayContaining(['title-none', 'description-empty', 'intro-no', 'phrase-used', 'link-competes', 'h1-in-text', 'images-no']),
+    );
     expect(ids(result.reading)).toEqual(expect.arrayContaining(['sentences-long', 'paragraphs-long', 'starts-same']));
     expect(gradeOf(result.seoScore)).not.toBe('good');
     expect(ids(analyse(subject()).seo)).toContain('phrase-none');
@@ -83,19 +149,36 @@ describe('head', () => {
   it('describes an entry, its place and its blocks', async () => {
     const outer = await saveTerm({ taxonomy: 'category', name: 'Porady' });
     const inner = await saveTerm({ taxonomy: 'category', name: 'Zima', parent_id: outer });
-    const post = await entry({ title: 'Mróz', excerpt: 'Zajawka', terms: { category: [outer, inner] }, meta: { seo_primary: inner, seo_title: '%title% %sep% %category%', seo_social_title: 'Społeczny' }, content: '<div class="block-faq"><details class="block-details"><summary>Kiedy?</summary><div class="block-details-body"><p>W &lt;grudniu&gt;.</p></div></details></div><section class="block-howto"><h2>Osłoń</h2><ol><li><p><strong>Krok.</strong> Opis</p></li></ol></section>' });
+    const post = await entry({
+      title: 'Mróz',
+      excerpt: 'Zajawka',
+      terms: { category: [outer, inner] },
+      meta: { seo_primary: inner, seo_title: '%title% %sep% %category%', seo_social_title: 'Społeczny' },
+      content:
+        '<div class="block-faq"><details class="block-details"><summary>Kiedy?</summary><div class="block-details-body"><p>W &lt;grudniu&gt;.</p></div></details></div><section class="block-howto"><h2>Osłoń</h2><ol><li><p><strong>Krok.</strong> Opis</p></li></ol></section>',
+    });
     const html = await page(await permalink(post));
     expect(html).toContain('<title>Mróz - Zima</title>');
     expect(html).toContain('<meta name="description" content="Zajawka">');
     expect(html).toContain('<meta property="og:title" content="Społeczny">');
     expect(html).toContain('max-image-preview:large');
     const nodes = graph(html);
-    expect(nodes.map((node) => node['@type'])).toEqual(['Organization', 'WebSite', 'WebPage', 'BreadcrumbList', 'Article', 'FAQPage', 'HowTo']);
+    expect(nodes.map((node) => node['@type'])).toEqual([
+      'Organization',
+      'WebSite',
+      'WebPage',
+      'BreadcrumbList',
+      'Article',
+      'FAQPage',
+      'HowTo',
+    ]);
     expect(nodes[3].itemListElement.map((item: any) => item.name)).toEqual(['Strona główna', 'Porady', 'Zima', 'Mróz']);
     expect(nodes[5].mainEntity[0].acceptedAnswer.text).toBe('W <grudniu>.');
     expect(nodes[6]).toMatchObject({ name: 'Osłoń', step: [{ name: 'Krok.' }] });
     expect(blockSchemas('<p>x</p>', 'y')).toEqual([]);
-    expect(await renderBlocks('<div class="block-dynamic" data-block="breadcrumbs" data-attrs="{}"></div>', post)).toContain('aria-current="page">Mróz');
+    expect(await renderBlocks('<div class="block-dynamic" data-block="breadcrumbs" data-attrs="{}"></div>', post)).toContain(
+      'aria-current="page">Mróz',
+    );
   });
   it('obeys what an owner says about indexing', async () => {
     const post = await entry({ title: 'Kopia', meta: { seo_noindex: true, seo_nofollow: true, seo_canonical: 'https://other.example/a' } });
@@ -126,7 +209,17 @@ describe('redirects', () => {
     expect(await target('/sklep/buty/zima')).toBe('/oferta/buty/zima');
     expect(await target('/sklepik/')).toBeUndefined();
     expect((await findRedirect('/znik%C5%82o/'))?.rule.code).toBe(410);
-    for (const bad of [{ source: '/*', target: '/a/' }, { source: '/', target: '/a/' }, { source: ' ', target: '', code: 410 }, { source: '/admin/x', target: '/a/' }, { source: '/a', target: '/a/' }, { source: '/b', target: 'javascript:x()' }, { source: '/stary', target: '/c/' }, { source: '/d', target: '/e/', code: 200 }]) await expect(saveRedirect(bad), JSON.stringify(bad)).rejects.toThrow();
+    for (const bad of [
+      { source: '/*', target: '/a/' },
+      { source: '/', target: '/a/' },
+      { source: ' ', target: '', code: 410 },
+      { source: '/admin/x', target: '/a/' },
+      { source: '/a', target: '/a/' },
+      { source: '/b', target: 'javascript:x()' },
+      { source: '/stary', target: '/c/' },
+      { source: '/d', target: '/e/', code: 200 },
+    ])
+      await expect(saveRedirect(bad), JSON.stringify(bad)).rejects.toThrow();
   });
   it('come from changed addresses without chains and circles', async () => {
     const parent = await entry({ type: 'page', title: 'Jeden' });
@@ -168,7 +261,10 @@ describe('redirects', () => {
 describe('links', () => {
   it('know who leads where, what is lonely and what is broken', async () => {
     const goal = await entry({ title: 'Cel' });
-    const source = await entry({ title: 'Źródło', content: `<p><a href="/cel/">a</a><a href="/cel/">b</a><a href="/nic/">c</a><a href="/uploads/2020/01/x.jpg">d</a><a href="https://other.example/">e</a><a href="#x">f</a></p>` });
+    const source = await entry({
+      title: 'Źródło',
+      content: `<p><a href="/cel/">a</a><a href="/cel/">b</a><a href="/nic/">c</a><a href="/uploads/2020/01/x.jpg">d</a><a href="https://other.example/">e</a><a href="#x">f</a></p>`,
+    });
     expect(await incoming(goal.id)).toBe(1);
     expect((await brokenLinks()).map((item) => item.url)).toEqual(['/nic/', '/uploads/2020/01/x.jpg']);
     expect((await orphans()).map((post) => post.id)).toEqual([source.id]);
@@ -182,9 +278,14 @@ describe('links', () => {
     await entry({ title: 'Przepis na chleb' });
     await entry({ title: 'Pielęgnacja róż' });
     const key = await entry({ title: 'Wszystko o różach', meta: { seo_focus: 'pielęgnacja róż', seo_cornerstone: true } });
-    const found = await suggestLinks({ id: 0, language: 'pl' }, '<p>Róże lubią słońce. Pielęgnacja róży zaczyna się wiosną, a różom szkodzi mróz.</p>');
+    const found = await suggestLinks(
+      { id: 0, language: 'pl' },
+      '<p>Róże lubią słońce. Pielęgnacja róży zaczyna się wiosną, a różom szkodzi mróz.</p>',
+    );
     expect(found.map((item) => item.title)).toEqual(['Wszystko o różach', 'Pielęgnacja róż']);
-    expect(await suggestLinks({ id: 0, language: 'pl' }, `<p>Róże i pielęgnacja róż <a href="${await permalink(key)}">x</a></p>`)).toHaveLength(1);
+    expect(
+      await suggestLinks({ id: 0, language: 'pl' }, `<p>Róże i pielęgnacja róż <a href="${await permalink(key)}">x</a></p>`),
+    ).toHaveLength(1);
     expect(await phraseUsers('PIELĘGNACJA róż', 0)).toMatchObject([{ id: key.id }]);
   });
   it('store scores with the entry', async () => {
@@ -204,7 +305,12 @@ describe('after the review', () => {
     expect(await phraseUsers('plan', 0, admin)).toHaveLength(2);
   });
   it('hides the excerpt of a protected entry from every template', async () => {
-    const post = await entry({ title: 'T', excerpt: 'Poufne', password: 'x', meta: { seo_title: '%title% %description%', seo_description: '%description%', seo_social_description: '%description% %excerpt%' } });
+    const post = await entry({
+      title: 'T',
+      excerpt: 'Poufne',
+      password: 'x',
+      meta: { seo_title: '%title% %description%', seo_description: '%description%', seo_social_description: '%description% %excerpt%' },
+    });
     expect(await page(await permalink(post))).not.toContain('Poufne');
   });
   it('follows a change of the category in the address', async () => {
@@ -240,14 +346,27 @@ describe('after the review', () => {
     await saveRedirect({ source: '/wpis', target: '/inne/wpis/' });
     expect(await findRedirect('/wpis/')).toBeNull();
     // A set that reached the database another way must not send anybody around.
-    for (const [source, target] of [['/x', '/y/'], ['/y', 'https://example.com/x/'], ['/z', '/x/']]) await insert('redirects', { source, target, code: 301, auto: 0, hits: 0, created_at: '' });
+    for (const [source, target] of [
+      ['/x', '/y/'],
+      ['/y', 'https://example.com/x/'],
+      ['/z', '/x/'],
+    ])
+      await insert('redirects', { source, target, code: 301, auto: 0, hits: 0, created_at: '' });
     await setOption('redirects_version', 'test');
     for (const path of ['/x/', '/y/', '/z/']) expect(await findRedirect(path)).toBeNull();
   });
   it('keeps a rule for the front page that came with settings from files', async () => {
-    await replaceRedirects([{ source: '/', target: '/start/', code: 302 }, { source: '/c', target: '/d/', code: 301 }]);
+    await replaceRedirects([
+      { source: '/', target: '/start/', code: 302 },
+      { source: '/c', target: '/d/', code: 301 },
+    ]);
     expect((await findRedirect('/'))?.location).toBe('/start/');
-    await expect(replaceRedirects([{ source: '/c', target: '/d/', code: 301 }, { source: '/d', target: '/c/', code: 301 }])).rejects.toThrow();
+    await expect(
+      replaceRedirects([
+        { source: '/c', target: '/d/', code: 301 },
+        { source: '/d', target: '/c/', code: 301 },
+      ]),
+    ).rejects.toThrow();
     expect(await listRedirects()).toMatchObject({ total: 2 });
   });
   it('tells links to this site by its full address from links elsewhere', async () => {
@@ -258,13 +377,19 @@ describe('after the review', () => {
   });
   it('gives every deferred save its own former address', async () => {
     const post = await entry({ title: 'Raz' });
-    await holdActions(async () => { await entry({ slug: 'dwa' }, post.id); await entry({ slug: 'trzy' }, post.id); });
+    await holdActions(async () => {
+      await entry({ slug: 'dwa' }, post.id);
+      await entry({ slug: 'trzy' }, post.id);
+    });
     expect((await findRedirect('/raz/'))?.location).toBe('/trzy/');
     expect((await findRedirect('/dwa/'))?.location).toBe('/trzy/');
   });
   it('announces an entry published by the schedule, past the network guard', async () => {
     await setOption('seo', { indexnow: true });
-    const sent = vi.fn(async (_: unknown, init?: RequestInit) => { bodies.push(JSON.parse(String(init?.body)).urlList); return new Response(); });
+    const sent = vi.fn(async (_: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)).urlList);
+      return new Response();
+    });
     const bodies: string[][] = [];
     const store = globalThis as any;
     const before = [globalThis.fetch, store.__pressaFetch];
@@ -284,11 +409,21 @@ describe('after the review', () => {
     }
     expect(await findRedirect('/potem/')).toBeNull();
   });
-  it('reads settings written by an earlier version', async () => { const { settings } = await exportConfig(); expect(await compareConfig({ settings: { ...settings, ai_provider: '', ai_url: '', ai_model: '' } })).toEqual([]); });
+  it('reads settings written by an earlier version', async () => {
+    const { settings } = await exportConfig();
+    expect(await compareConfig({ settings: { ...settings, ai_provider: '', ai_url: '', ai_model: '' } })).toEqual([]);
+  });
   it('takes numbered names from hostings that take forms apart', () => {
     const form = new FormData();
-    for (const [name, value] of [['ids[0]', '4'], ['ids[1]', '5'], ['terms[category][0]', '7'], ['rows[r0][a]', 'x']]) form.append(name, value);
-    form.append('files[0]', new File(['a'], 'a.txt')); form.append('files[1]', new File(['b'], 'b.txt'));
+    for (const [name, value] of [
+      ['ids[0]', '4'],
+      ['ids[1]', '5'],
+      ['terms[category][0]', '7'],
+      ['rows[r0][a]', 'x'],
+    ])
+      form.append(name, value);
+    form.append('files[0]', new File(['a'], 'a.txt'));
+    form.append('files[1]', new File(['b'], 'b.txt'));
     expect(parseForm(form)).toMatchObject({ ids: ['4', '5'], terms: { category: ['7'] }, rows: [{ a: 'x' }] });
     expect(formFiles(form, 'files').map((file) => file.name)).toEqual(['a.txt', 'b.txt']);
   });
@@ -297,7 +432,23 @@ describe('after the review', () => {
 it('asks for ideas within the limit', async () => {
   await setOption('ai_provider', 'anthropic');
   await setOption('ai_key', encrypt('k'));
-  const answer = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ ideas: [{ title: ' A ', description: 'B' }, { title: '', description: 'x' }] }) }], usage: { input_tokens: 1, output_tokens: 2 } }));
+  const answer = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({
+      stop_reason: 'end_turn',
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            ideas: [
+              { title: ' A ', description: 'B' },
+              { title: '', description: 'x' },
+            ],
+          }),
+        },
+      ],
+      usage: { input_tokens: 1, output_tokens: 2 },
+    }),
+  );
   const ask = () => suggestMeta({ title: 'T', html: `<p>${'słowo '.repeat(40)}</p>`, phrase: 'f', language: 'pl' }, admin);
   expect(await ask()).toEqual([{ title: 'A', description: 'B' }]);
   await setOption('ai_limit', 100);

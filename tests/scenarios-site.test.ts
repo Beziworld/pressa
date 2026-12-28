@@ -11,11 +11,30 @@ import { ALL } from '../src/pages/api/v1/[...path].ts';
 import { account, freshSite } from './setup.ts';
 
 let boss: User;
-beforeEach(async () => { await freshSite(); boss = await account('boss', 'administrator'); await setOption('api_rest', true); });
-const call = async (method: string, path: string, key = '', body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; data: any; again: boolean }> => {
+beforeEach(async () => {
+  await freshSite();
+  boss = await account('boss', 'administrator');
+  await setOption('api_rest', true);
+});
+const call = async (
+  method: string,
+  path: string,
+  key = '',
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; data: any; again: boolean }> => {
   const url = new URL(`http://localhost:4321/api/v1${path}`);
-  const request = new Request(url, { method, headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), 'Content-Type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  const response = (await ALL({ url, request, locals: { address: '127.0.0.1', user: null }, params: { path: url.pathname.replace(/^\/api\/v1\/?/, '') } } as any)) as Response;
+  const request = new Request(url, {
+    method,
+    headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), 'Content-Type': 'application/json', ...headers },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const response = (await ALL({
+    url,
+    request,
+    locals: { address: '127.0.0.1', user: null },
+    params: { path: url.pathname.replace(/^\/api\/v1\/?/, '') },
+  } as any)) as Response;
   return { status: response.status, data: await response.json().catch(() => null), again: response.headers.has('idempotency-replayed') };
 };
 const keyFor = async (user: User, writes = true): Promise<string> => createToken(user, 'test', writes, 30);
@@ -27,14 +46,23 @@ describe('a request sent again', () => {
     const name = { 'Idempotency-Key': 'order-2026-0001' };
     const first = await call('POST', '/content/post', key, { title: 'Jeden' }, name);
     const second = await call('POST', '/content/post', key, { title: 'Jeden' }, name);
-    expect([first.status, second.status, second.data.id === first.data.id, first.again, second.again, await posts()]).toEqual([201, 201, true, false, true, 1]);
+    expect([first.status, second.status, second.data.id === first.data.id, first.again, second.again, await posts()]).toEqual([
+      201,
+      201,
+      true,
+      false,
+      true,
+      1,
+    ]);
     expect((await call('POST', '/content/post', key, { title: 'Inny' }, name)).status).toBe(422);
     await call('POST', '/content/post', key, { title: 'Jeden' });
     expect(await posts()).toBe(2);
   });
   it('at the same moment still makes one thing', async () => {
     const key = await keyFor(boss);
-    const results = await Promise.all(Array.from({ length: 6 }, () => call('POST', '/content/post', key, { title: 'Raz' }, { 'Idempotency-Key': 'at-the-same-moment' })));
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () => call('POST', '/content/post', key, { title: 'Raz' }, { 'Idempotency-Key': 'at-the-same-moment' })),
+    );
     expect(await posts()).toBe(1);
     expect(results.every((item) => [201, 409].includes(item.status))).toBe(true);
   });
@@ -72,30 +100,42 @@ describe('a key of the API', () => {
 describe('redirects', () => {
   it('never go round, whatever a thousand random rules say', async () => {
     let seed = 7;
-    const random = (most: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % most; };
+    const random = (most: number): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % most;
+    };
     const place = (): string => `/${'abcdefghij'[random(10)]}${random(3) ? `/${'xyz'[random(3)]}${random(4)}` : ''}`;
     let refused = 0;
-    for (let turn = 0; turn < 1000; turn++) await saveRedirect({ source: `${place()}${random(8) ? '' : '/*'}`, target: `${place()}/`, code: 301 }).catch(() => { refused++; });
+    for (let turn = 0; turn < 1000; turn++)
+      await saveRedirect({ source: `${place()}${random(8) ? '' : '/*'}`, target: `${place()}/`, code: 301 }).catch(() => {
+        refused++;
+      });
     expect((await listRedirects('', 1, 1)).total).toBeGreaterThan(20);
     expect(refused).toBeGreaterThan(0);
-    for (const letter of 'abcdefghij') for (const tail of ['', '/x0', '/y1', '/z3', '/q']) {
-      let path = `/${letter}${tail}`;
-      const seen = new Set<string>();
-      for (let step = 0; ; step++) {
-        const answer = await findRedirect(path);
-        if (!answer) break;
-        expect(seen.has(path), `${letter}${tail} goes round`).toBe(false);
-        expect(step).toBeLessThan(20);
-        seen.add(path);
-        path = cleanPath(answer.location);
+    for (const letter of 'abcdefghij')
+      for (const tail of ['', '/x0', '/y1', '/z3', '/q']) {
+        let path = `/${letter}${tail}`;
+        const seen = new Set<string>();
+        for (let step = 0; ; step++) {
+          const answer = await findRedirect(path);
+          if (!answer) break;
+          expect(seen.has(path), `${letter}${tail} goes round`).toBe(false);
+          expect(step).toBeLessThan(20);
+          seen.add(path);
+          path = cleanPath(answer.location);
+        }
       }
-    }
   }, 60_000);
 });
 
 describe('search', () => {
   it('works while its index is made anew', async () => {
-    for (let index = 0; index < 5; index++) await savePost({ type: 'post', status: 'publish', title: `Zamek numer ${index}`, content: '<p>Historia zamku.</p>' }, undefined, boss.id);
+    for (let index = 0; index < 5; index++)
+      await savePost(
+        { type: 'post', status: 'publish', title: `Zamek numer ${index}`, content: '<p>Historia zamku.</p>' },
+        undefined,
+        boss.id,
+      );
     await updateIndex();
     await run('DELETE FROM {search_words}');
     await run('DELETE FROM {search_state}');
@@ -104,7 +144,8 @@ describe('search', () => {
     expect((await searchPosts('zamek')).total).toBe(5);
   });
   it('survives signs nobody expects', async () => {
-    for (const odd of ['%', '_', "'", '"', '\\', '(((', 'a'.repeat(4000), '👩‍👩‍👧', '日本語', '\u0000', '-- drop']) expect((await searchPosts(odd)).total, JSON.stringify(odd.slice(0, 9))).toBeGreaterThanOrEqual(0);
+    for (const odd of ['%', '_', "'", '"', '\\', '(((', 'a'.repeat(4000), '👩‍👩‍👧', '日本語', '\u0000', '-- drop'])
+      expect((await searchPosts(odd)).total, JSON.stringify(odd.slice(0, 9))).toBeGreaterThanOrEqual(0);
   });
 });
 
@@ -121,7 +162,9 @@ describe('addresses and languages', () => {
     expect(new Set((await all<{ slug: string }>('SELECT slug FROM {posts}')).map((row) => row.slug)).size).toBe(5);
   });
   it('give two entries saved at the same moment two addresses', async () => {
-    const saved = await Promise.all(Array.from({ length: 5 }, () => savePost({ type: 'post', status: 'publish', title: 'Ten sam' }, undefined, boss.id)));
+    const saved = await Promise.all(
+      Array.from({ length: 5 }, () => savePost({ type: 'post', status: 'publish', title: 'Ten sam' }, undefined, boss.id)),
+    );
     expect(new Set(saved.map((post) => post.slug)).size).toBe(5);
     expect(await uniqueSlug('ten-sam', 'post')).not.toBe('ten-sam');
   });
@@ -129,7 +172,7 @@ describe('addresses and languages', () => {
     await setOption('languages', ['pl', 'en']);
     const post = await savePost({ type: 'post', status: 'publish', title: 'English', language: 'en' }, undefined, boss.id);
     await setOption('languages', ['pl']);
-    expect((await findPost(post.id))).toMatchObject({ title: 'English', language: 'en', status: 'publish' });
+    expect(await findPost(post.id)).toMatchObject({ title: 'English', language: 'en', status: 'publish' });
     await setOption('languages', ['pl', 'en']);
     expect(await permalink((await findPost(post.id))!)).toContain('/en/');
   });

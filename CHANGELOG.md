@@ -66,7 +66,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Eine Website mit vielen Einträgen arbeitet schneller. Bei fünfzigtausend antwortet die Suche im Panel in 9 ms statt 313, die Übersicht in 8 statt 98, die Sitemap in 1 statt 111 und eine weit hinten liegende Seite einer Liste in 5 statt 33.
 - Das Panel führt nur Skripte von Pressa aus. Ein eingeschleustes Skript, etwa aus einem Kommentar oder einer Bestellung, hält der Browser an.
 - Ein Konto lässt sich auf Wunsch der Person löschen und verschwindet dann auch nach dem Einspielen einer älteren Sicherung erneut. Neue Websites vergessen E-Mail-Adressen aus Kommentaren nach einem Jahr, auf anderen schlagen die Werkzeuge es vor.
-- Ein Passwort auf der Seite Sicherungen verschlüsselt jede neue Sicherung, auf diesem Server und außerhalb. Ohne das Passwort kann niemand sie öffnen, also notiere es an einem anderen Ort.
+- Ein Passwort auf der Seite Sicherungen verschlüsselt jede neue Sicherung, auf diesem Server und außerhalb. Ohne das Passwort kann niemand sie öffnen, notieren Sie es also an einem anderen Ort.
 - `pressa-setup.php` installiert Pressa auch auf Hosting, das PHP 128 MB Speicher gibt. Vorher endete das mit einer leeren Seite.
 - Pressa startet auf Hosting mit `open_basedir`, in Ordnern mit Buchstaben wie „ż“ und ohne die weniger wichtigen Funktionen von PHP. Ist eine notwendige gesperrt, nennt eine Seite ihren Namen, statt leer zu bleiben.
 - Programme, die Ereignisse der Website über die API verfolgen, erhalten sie sofort, statt ohne Antwort zu warten.

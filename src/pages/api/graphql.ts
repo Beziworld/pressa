@@ -15,7 +15,13 @@ async function respond({ request, url, locals }: APIContext): Promise<Response> 
   const reading = request.method === 'GET';
   let input: GraphqlInput | null = null;
   try {
-    input = reading ? { query: url.searchParams.get('query'), variables: JSON.parse(url.searchParams.get('variables') || '{}'), operationName: url.searchParams.get('operationName') } : await request.json();
+    input = reading
+      ? {
+          query: url.searchParams.get('query'),
+          variables: JSON.parse(url.searchParams.get('variables') || '{}'),
+          operationName: url.searchParams.get('operationName'),
+        }
+      : await request.json();
   } catch {
     // Unreadable input is reported below.
   }
@@ -23,6 +29,20 @@ async function respond({ request, url, locals }: APIContext): Promise<Response> 
   const { status, result } = await runGraphql(input, access, reading);
   return send(result, status);
 }
-export const OPTIONS: APIRoute = () => new Response(null, { status: 204, headers: { ...HEADERS, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '86400' } });
+export const OPTIONS: APIRoute = () =>
+  new Response(null, {
+    status: 204,
+    headers: {
+      ...HEADERS,
+      'Access-Control-Allow-Methods': 'GET, POST',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      'Access-Control-Max-Age': '86400',
+    },
+  });
 export const ALL: APIRoute = (context) =>
-  withLanguage(mainLanguage(), false, () => respond(context).catch((error) => { const { status, message } = explain(error); return send({ errors: [{ message }] }, status); }));
+  withLanguage(mainLanguage(), false, () =>
+    respond(context).catch((error) => {
+      const { status, message } = explain(error);
+      return send({ errors: [{ message }] }, status);
+    }),
+  );

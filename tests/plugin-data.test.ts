@@ -9,7 +9,10 @@ import { pluginData, removePluginData } from '../src/core/plugin-data.ts';
 import { apiFor } from '../src/core/plugins.ts';
 import { freshSite } from './setup.ts';
 
-beforeEach(async () => { await freshSite(); await setOption('active_plugins', ['smtp']); });
+beforeEach(async () => {
+  await freshSite();
+  await setOption('active_plugins', ['smtp']);
+});
 const of = async (slug: string) => (await pluginData()).find((item) => item.slug === slug);
 
 it('removes settings, records and files of one plugin and nothing else', async () => {
@@ -41,7 +44,10 @@ it('refuses a plugin that works, one without data and a made-up name', async () 
   expect(option('plugin_smtp', null)).toEqual({ host: 'mail' });
 });
 it('adds up the time a plugin takes, also when it fails', async () => {
-  const slow = async (value: string) => { await new Promise((done) => setTimeout(done, 30)); throw new Error(value); };
+  const slow = async (value: string) => {
+    await new Promise((done) => setTimeout(done, 30));
+    throw new Error(value);
+  };
   addFilter('robots', slow, 10, 'slow-one');
   countVisit();
   const before = timeOf('slow-one')!;

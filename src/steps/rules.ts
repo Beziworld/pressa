@@ -3,7 +3,16 @@ import { siteUrl } from '@/core/render';
 import { sessionUser } from '@/core/users';
 import type { APIContext } from 'astro';
 
-export const SIGNED = ['/pressa/schedule', '/pressa/config', '/pressa/hub', '/pressa/move', '/pressa/hello', '/pressa/copy', '/pressa/deploy', '/pressa/litespeed'];
+export const SIGNED = [
+  '/pressa/schedule',
+  '/pressa/config',
+  '/pressa/hub',
+  '/pressa/move',
+  '/pressa/hello',
+  '/pressa/copy',
+  '/pressa/deploy',
+  '/pressa/litespeed',
+];
 export const OPEN = ['/admin/guest', '/admin/sw.js', '/admin/login', '/admin/passkey', '/admin/reset', '/admin/register', '/admin/install'];
 /** What the runtime says of a body that is not the form its address waits for: the fault of the sender, so no fault of the site. */
 export const UNREADABLE = /^(Content-Type was not one of|Failed to parse body as FormData)/;
@@ -26,6 +35,15 @@ export function sameOrigin(request: Request, url: URL): boolean {
 }
 
 /** A visitor who has already left has no address any more. That is their right and not a fault of the site. */
-export const addressOf = (context: APIContext): string => { try { return context.clientAddress ?? ''; } catch { return ''; } };
+export const addressOf = (context: APIContext): string => {
+  try {
+    return context.clientAddress ?? '';
+  } catch {
+    return '';
+  }
+};
 /** People who work on the site come in also from a blocked address, for example a shared one of an office. */
-export const isStaff = async (session: string | undefined): Promise<boolean> => { const user = session ? await sessionUser(session) : null; return !!user && isWriter(user); };
+export const isStaff = async (session: string | undefined): Promise<boolean> => {
+  const user = session ? await sessionUser(session) : null;
+  return !!user && isWriter(user);
+};

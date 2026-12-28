@@ -5,8 +5,10 @@ import { duringVisit } from '../src/core/visit.ts';
 import { complete, secure } from '../src/steps/finish.ts';
 import { freshSite } from './setup.ts';
 
-const visit = <T>(work: () => T): T => duringVisit({ request: new Request('http://x/admin'), url: new URL('http://x/admin'), user: null, address: '' }, work);
-const page = (headers: Record<string, string> = {}) => new Response('<p>Hello</p>', { headers: { 'content-type': 'text/html', ...headers } });
+const visit = <T>(work: () => T): T =>
+  duringVisit({ request: new Request('http://x/admin'), url: new URL('http://x/admin'), user: null, address: '' }, work);
+const page = (headers: Record<string, string> = {}) =>
+  new Response('<p>Hello</p>', { headers: { 'content-type': 'text/html', ...headers } });
 const ruleOf = (response: Response): string => response.headers.get('content-security-policy') ?? '';
 
 beforeEach(freshSite);

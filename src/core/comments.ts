@@ -12,17 +12,45 @@ import { can, inTurn, type User } from './users.ts';
 import { escapeHtml, safeUrl } from './util.ts';
 
 export type CommentStatus = 'approved' | 'pending' | 'spam' | 'trash';
-export const COMMENT_STATUS: Record<CommentStatus, string> = labels({ approved: 'Zatwierdzony', pending: 'Oczekuje', spam: 'Spam', trash: 'W koszu' });
-export interface Comment { id: number; post_id: number; parent_id: number | null; user_id: number | null; author: string; email: string; url: string; content: string; status: CommentStatus; created_at: string; /** Whether the person wants to hear about answers. */ notify: number; edited_at: string | null; /** How many readers have complained since the last decision. */ reports: number; replies?: Comment[] }
+export const COMMENT_STATUS: Record<CommentStatus, string> = labels({
+  approved: 'Zatwierdzony',
+  pending: 'Oczekuje',
+  spam: 'Spam',
+  trash: 'W koszu',
+});
+export interface Comment {
+  id: number;
+  post_id: number;
+  parent_id: number | null;
+  user_id: number | null;
+  author: string;
+  email: string;
+  url: string;
+  content: string;
+  status: CommentStatus;
+  created_at: string;
+  /** Whether the person wants to hear about answers. */ notify: number;
+  edited_at: string | null;
+  /** How many readers have complained since the last decision. */ reports: number;
+  replies?: Comment[];
+}
 
 /** Whether this kind of entry has a discussion at all, even a closed one. */
 export const commentsOffered = (post: Post): boolean => !!contentType(post.type)?.supports.includes('comments');
 export function commentsOpen(post: Post): boolean {
   const days = option('comments_close_days');
-  return option('comments_enabled') && !!contentType(post.type)?.supports.includes('comments') && !!post.comments_open && post.status === 'publish' && !(days > 0 && Date.now() - Date.parse(post.published_at ?? post.created_at) > days * 864e5);
+  return (
+    option('comments_enabled') &&
+    !!contentType(post.type)?.supports.includes('comments') &&
+    !!post.comments_open &&
+    post.status === 'publish' &&
+    !(days > 0 && Date.now() - Date.parse(post.published_at ?? post.created_at) > days * 864e5)
+  );
 }
 export async function commentTree(postId: number): Promise<Comment[]> {
-  const list = (await all<Comment>("SELECT * FROM {comments} WHERE post_id = ? AND status = 'approved' ORDER BY id", postId)).map((comment) => ({ ...comment, replies: [] as Comment[] }));
+  const list = (await all<Comment>("SELECT * FROM {comments} WHERE post_id = ? AND status = 'approved' ORDER BY id", postId)).map(
+    (comment) => ({ ...comment, replies: [] as Comment[] }),
+  );
   const byId = new Map(list.map((comment) => [comment.id, comment]));
   return list.filter((comment) => {
     const parent = comment.parent_id ? byId.get(comment.parent_id) : undefined;
@@ -30,9 +58,17 @@ export async function commentTree(postId: number): Promise<Comment[]> {
     return !parent;
   });
 }
-export const commentCount = (postId: number): Promise<number> => count("SELECT COUNT(*) FROM {comments} WHERE post_id = ? AND status = 'approved'", postId);
+export const commentCount = (postId: number): Promise<number> =>
+  count("SELECT COUNT(*) FROM {comments} WHERE post_id = ? AND status = 'approved'", postId);
 
-export interface CommentInput { author: string; email: string; url: string; content: string; parent_id: number | null; notify?: boolean }
+export interface CommentInput {
+  author: string;
+  email: string;
+  url: string;
+  content: string;
+  parent_id: number | null;
+  notify?: boolean;
+}
 export async function addComment(post: Post, input: CommentInput, user: User | null, address = '', held: Reason[] = []): Promise<Comment> {
   if (!commentsOpen(post)) throw new Error('Komentarze są wyłączone.');
   if (!user && option('comments_members')) throw new Error('Zaloguj się, aby skomentować.');
@@ -43,22 +79,60 @@ export async function addComment(post: Post, input: CommentInput, user: User | n
   const moderator = can(user, 'moderate');
   const visitor = address ? visitorKey('comment', address) : '';
   const links = (content.match(/https?:\/\//g) ?? []).length;
-  const reasons = moderator ? [] : [...new Set<Reason>([...held, ...(links > 2 ? ['links' as const] : []), ...(listed({ author, email, url: input.url, text: content, address }) ? ['blocked' as const] : [])])];
+  const reasons = moderator
+    ? []
+    : [
+        ...new Set<Reason>([
+          ...held,
+          ...(links > 2 ? ['links' as const] : []),
+          ...(listed({ author, email, url: input.url, text: content, address }) ? ['blocked' as const] : []),
+        ]),
+      ];
   const initial: CommentStatus = moderator ? 'approved' : reasons.length ? 'spam' : option('comments_moderation') ? 'pending' : 'approved';
   const status = await applyFilters('comment.status', initial, { author, email, content });
-  const parent = input.parent_id && (await get('SELECT id FROM {comments} WHERE id = ? AND post_id = ?', input.parent_id, post.id)) ? input.parent_id : null;
+  const parent =
+    input.parent_id && (await get('SELECT id FROM {comments} WHERE id = ? AND post_id = ?', input.parent_id, post.id))
+      ? input.parent_id
+      : null;
   const limit = moderator || !visitor ? 0 : option('comments_per_hour');
   // Comments of one address are stored one after another, so a burst cannot get ahead of the limit.
   const id = await inTurn(`comment:${visitor || Math.random()}`, async () => {
-    if (limit > 0 && (await count('SELECT COUNT(*) FROM {comments} WHERE visitor = ? AND created_at >= ? AND created_at <= ?', visitor, new Date(Date.now() - 36e5).toISOString(), new Date(Date.now() + 6e4).toISOString())) >= limit) throw new Error('Za dużo komentarzy w krótkim czasie. Spróbuj ponownie za godzinę.');
-    return insert('comments', { post_id: post.id, parent_id: parent, user_id: user?.id ?? null, author, email, url: safeUrl(input.url).slice(0, 400), content, status, visitor, notify: input.notify ? 1 : 0, trashed_at: status === 'trash' ? now() : null, created_at: now() });
+    if (
+      limit > 0 &&
+      (await count(
+        'SELECT COUNT(*) FROM {comments} WHERE visitor = ? AND created_at >= ? AND created_at <= ?',
+        visitor,
+        new Date(Date.now() - 36e5).toISOString(),
+        new Date(Date.now() + 6e4).toISOString(),
+      )) >= limit
+    )
+      throw new Error('Za dużo komentarzy w krótkim czasie. Spróbuj ponownie za godzinę.');
+    return insert('comments', {
+      post_id: post.id,
+      parent_id: parent,
+      user_id: user?.id ?? null,
+      author,
+      email,
+      url: safeUrl(input.url).slice(0, 400),
+      content,
+      status,
+      visitor,
+      notify: input.notify ? 1 : 0,
+      trashed_at: status === 'trash' ? now() : null,
+      created_at: now(),
+    });
   });
   const comment = (await get<Comment>('SELECT * FROM {comments} WHERE id = ?', id))!;
   if (status === 'spam') await noteHeld(`comment:${id}`, reasons);
   await doAction('comment.created', comment);
   if (status === 'approved') await tellAnswer(comment);
   if (option('comments_notify') && status !== 'spam' && option('admin_email')) {
-    sendMail({ topic: 'comments', to: option('admin_email'), subject: t('Nowy komentarz: {title}', { title: post.title }, mainLanguage()), html: `<p>${escapeHtml(t('{author} pisze:', { author }, mainLanguage()))}</p><p>${escapeHtml(content)}</p>` }).catch((error) => console.error('[mail]', error.message));
+    sendMail({
+      topic: 'comments',
+      to: option('admin_email'),
+      subject: t('Nowy komentarz: {title}', { title: post.title }, mainLanguage()),
+      html: `<p>${escapeHtml(t('{author} pisze:', { author }, mainLanguage()))}</p><p>${escapeHtml(content)}</p>`,
+    }).catch((error) => console.error('[mail]', error.message));
   }
   return comment;
 }
@@ -67,14 +141,25 @@ export async function setCommentStatus(id: number, status: CommentStatus): Promi
   const comment = await findComment(id);
   if (!comment || comment.status === status) return;
   // A decision of a person settles the complaints, and later ones do not hide the comment again.
-  await update('comments', id, { status, trashed_at: status === 'trash' ? now() : null, ...(status === 'approved' ? { reports: 0, cleared: 1 } : {}) });
+  await update('comments', id, {
+    status,
+    trashed_at: status === 'trash' ? now() : null,
+    ...(status === 'approved' ? { reports: 0, cleared: 1 } : {}),
+  });
   // Only a decision about spam teaches the filter; the trash may mean anything.
-  if (status === 'spam' || status === 'approved') await learn(`comment:${id}`, { author: comment.author, email: comment.email, url: comment.url, text: comment.content }, status === 'spam');
+  if (status === 'spam' || status === 'approved')
+    await learn(
+      `comment:${id}`,
+      { author: comment.author, email: comment.email, url: comment.url, text: comment.content },
+      status === 'spam',
+    );
   await doAction('comment.status', { ...comment, status }, comment.status);
   if (status === 'approved') await tellAnswer(comment);
 }
 /** Lets a complaint go without a change of the status. */
-export async function clearReports(id: number): Promise<void> { await run('UPDATE {comments} SET reports = 0, cleared = 1 WHERE id = ?', id); }
+export async function clearReports(id: number): Promise<void> {
+  await run('UPDATE {comments} SET reports = 0, cleared = 1 WHERE id = ?', id);
+}
 
 /* Messages about answers */
 const noticeKey = (id: number): string => `${id}.${sign(`comment-notices:${id}`)}`;
@@ -87,7 +172,8 @@ export function readNoticeKey(key: string): number {
 export async function setNotices(id: number, on: boolean): Promise<boolean> {
   const comment = await findComment(id);
   if (!comment?.email) return false;
-  if (on) await run('UPDATE {comments} SET notify = 1 WHERE id = ?', id); else await run('UPDATE {comments} SET notify = 0 WHERE LOWER(email) = ?', comment.email.toLowerCase());
+  if (on) await run('UPDATE {comments} SET notify = 1 WHERE id = ?', id);
+  else await run('UPDATE {comments} SET notify = 0 WHERE LOWER(email) = ?', comment.email.toLowerCase());
   return true;
 }
 /** Writes to the person whose comment got an answer: once for each answer, and only after it is visible. */
@@ -102,7 +188,8 @@ async function tellAnswer(answer: Comment): Promise<void> {
   const say = (text: string, values?: Record<string, string>): string => t(text, values, code);
   const stop = siteUrl(`/pressa/comment?stop=${noticeKey(parent.id)}`);
   sendMail({
-    to: parent.email, subject: say('Ktoś odpowiedział na Twój komentarz: {title}', { title: post.title }),
+    to: parent.email,
+    subject: say('Ktoś odpowiedział na Twój komentarz: {title}', { title: post.title }),
     html: `<p>${escapeHtml(say('{author} pisze:', { author: answer.author }))}</p><p style="white-space:pre-line">${escapeHtml(answer.content)}</p><p><a href="${escapeHtml(siteUrl(await permalink(post)))}#komentarz-${answer.id}">${escapeHtml(say('Zobacz rozmowę'))}</a></p><p><small>${escapeHtml(say('Dostajesz tę wiadomość, bo ktoś poprosił o nią przy komentarzu z tym adresem.'))} <a href="${escapeHtml(stop)}">${escapeHtml(say('Nie pisz więcej'))}</a></small></p>`,
     headers: { 'List-Unsubscribe': `<${stop}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
   }).catch((error) => console.error('[mail]', error.message));
@@ -118,18 +205,46 @@ export async function ownComment(postId: number, cookie: string | undefined, use
   const [id, check = ''] = (cookie ?? '').split('.');
   const mine = /^\d{1,15}$/.test(id) && signedEquals(`comment-own:${id}`, check) ? Number(id) : 0;
   const since = new Date(Date.now() - minutes * 6e4).toISOString();
-  const rows = await all<Comment>("SELECT * FROM {comments} WHERE post_id = ? AND created_at > ? AND status IN ('approved', 'pending') AND (id = ? OR user_id = ?) ORDER BY id DESC", postId, since, mine, user?.id ?? 0);
+  const rows = await all<Comment>(
+    "SELECT * FROM {comments} WHERE post_id = ? AND created_at > ? AND status IN ('approved', 'pending') AND (id = ? OR user_id = ?) ORDER BY id DESC",
+    postId,
+    since,
+    mine,
+    user?.id ?? 0,
+  );
   return wanted ? rows.find((row) => row.id === wanted) : rows[0];
 }
 /** Puts corrected words in place of the first ones. They pass the same checks as a new comment. */
-export async function correctComment(comment: Comment, text: string, user: User | null, address = '', held: Reason[] = []): Promise<Comment> {
+export async function correctComment(
+  comment: Comment,
+  text: string,
+  user: User | null,
+  address = '',
+  held: Reason[] = [],
+): Promise<Comment> {
   const content = text.trim().slice(0, 5000);
   if (content.length < 2) throw new Error('Napisz treść komentarza.');
   if (content === comment.content) return comment;
   const moderator = can(user, 'moderate');
   const links = (content.match(/https?:\/\//g) ?? []).length;
-  const reasons = moderator ? [] : [...new Set<Reason>([...held, ...(links > 2 ? ['links' as const] : []), ...(listed({ author: comment.author, email: comment.email, url: comment.url, text: content, address }) ? ['blocked' as const] : [])])];
-  const status: CommentStatus = moderator ? comment.status : reasons.length ? 'spam' : option('comments_moderation') ? 'pending' : comment.status;
+  const reasons = moderator
+    ? []
+    : [
+        ...new Set<Reason>([
+          ...held,
+          ...(links > 2 ? ['links' as const] : []),
+          ...(listed({ author: comment.author, email: comment.email, url: comment.url, text: content, address })
+            ? ['blocked' as const]
+            : []),
+        ]),
+      ];
+  const status: CommentStatus = moderator
+    ? comment.status
+    : reasons.length
+      ? 'spam'
+      : option('comments_moderation')
+        ? 'pending'
+        : comment.status;
   await update('comments', comment.id, { content, status, edited_at: now() });
   if (reasons.length) await noteHeld(`comment:${comment.id}`, reasons);
   const fresh = (await findComment(comment.id))!;
@@ -152,29 +267,57 @@ export async function reportComment(id: number, address: string): Promise<boolea
     if (hide) await setCommentStatus(id, 'pending');
     if ((total === 1 || hide) && option('comments_notify') && option('admin_email')) {
       const say = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
-      sendMail({ topic: 'comments', to: option('admin_email'), subject: hide ? say('Ukryliśmy zgłoszony komentarz') : say('Ktoś zgłosił komentarz'), html: `<p>${escapeHtml(say('{author} pisze:', { author: comment.author }))}</p><p>${escapeHtml(comment.content)}</p><p><a href="${escapeHtml(siteUrl('/admin/comments?status=reported'))}">${escapeHtml(say('Zdecyduj w panelu'))}</a></p>` }).catch((error) => console.error('[mail]', error.message));
+      sendMail({
+        topic: 'comments',
+        to: option('admin_email'),
+        subject: hide ? say('Ukryliśmy zgłoszony komentarz') : say('Ktoś zgłosił komentarz'),
+        html: `<p>${escapeHtml(say('{author} pisze:', { author: comment.author }))}</p><p>${escapeHtml(comment.content)}</p><p><a href="${escapeHtml(siteUrl('/admin/comments?status=reported'))}">${escapeHtml(say('Zdecyduj w panelu'))}</a></p>`,
+      }).catch((error) => console.error('[mail]', error.message));
     }
   });
   return true;
 }
 /** Marks of who has complained are needed only as long as the matter is fresh. */
-export const pruneReports = async (): Promise<number> => (await run("DELETE FROM {plugin_records} WHERE plugin = 'core' AND kind = 'report' AND created_at < ?", new Date(Date.now() - 30 * 864e5).toISOString())).changes;
+export const pruneReports = async (): Promise<number> =>
+  (
+    await run(
+      "DELETE FROM {plugin_records} WHERE plugin = 'core' AND kind = 'report' AND created_at < ?",
+      new Date(Date.now() - 30 * 864e5).toISOString(),
+    )
+  ).changes;
 /** Answers to a deleted comment move to the one above it. With `trashedBefore` it goes only if it is still in the trash since then. */
 export async function deleteComment(id: number, trashedBefore?: string): Promise<boolean> {
   const comment = await findComment(id);
   if (!comment) return false;
   const deleted = await transaction(async () => {
-    if (trashedBefore && !(await get("SELECT 1 AS found FROM {comments} WHERE id = ? AND status = 'trash' AND trashed_at <= ?", id, trashedBefore))) return false;
+    if (
+      trashedBefore &&
+      !(await get("SELECT 1 AS found FROM {comments} WHERE id = ? AND status = 'trash' AND trashed_at <= ?", id, trashedBefore))
+    )
+      return false;
     await run('UPDATE {comments} SET parent_id = ? WHERE parent_id = ?', comment.parent_id, id);
     return (await run('DELETE FROM {comments} WHERE id = ?', id)).changes > 0;
   });
   if (deleted) await doAction('comment.deleted', comment);
   return deleted;
 }
-export async function listComments(status: string, page = 1, perPage = 30): Promise<{ items: (Comment & { post?: Post })[]; pages: number }> {
-  const filter = Object.hasOwn(COMMENT_STATUS, status) ? 'status = ?' : status === 'reported' ? "reports > 0 AND status IN ('approved', 'pending')" : "status IN ('approved', 'pending')";
+export async function listComments(
+  status: string,
+  page = 1,
+  perPage = 30,
+): Promise<{ items: (Comment & { post?: Post })[]; pages: number }> {
+  const filter = Object.hasOwn(COMMENT_STATUS, status)
+    ? 'status = ?'
+    : status === 'reported'
+      ? "reports > 0 AND status IN ('approved', 'pending')"
+      : "status IN ('approved', 'pending')";
   const params = Object.hasOwn(COMMENT_STATUS, status) ? [status] : [];
-  const items = await all<Comment>(`SELECT * FROM {comments} WHERE ${filter} ORDER BY id DESC LIMIT ? OFFSET ?`, ...params, perPage, (page - 1) * perPage);
+  const items = await all<Comment>(
+    `SELECT * FROM {comments} WHERE ${filter} ORDER BY id DESC LIMIT ? OFFSET ?`,
+    ...params,
+    perPage,
+    (page - 1) * perPage,
+  );
   return {
     items: await Promise.all(items.map(async (comment) => ({ ...comment, post: await findPost(comment.post_id) }))),
     pages: Math.ceil((await count(`SELECT COUNT(*) FROM {comments} WHERE ${filter}`, ...params)) / perPage),

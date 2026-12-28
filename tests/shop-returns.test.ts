@@ -1,6 +1,17 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { itemsOf, priceOf, setStock } from '../plugins/shop/catalog.ts';
-import { answerCase, casesOf, draftCase, findCase, owed, partOf, restock, returnable, sendCase, watchCases } from '../plugins/shop/cases.ts';
+import {
+  answerCase,
+  casesOf,
+  draftCase,
+  findCase,
+  owed,
+  partOf,
+  restock,
+  returnable,
+  sendCase,
+  watchCases,
+} from '../plugins/shop/cases.ts';
 import { discountsFor, promosOf, quoteCart, type Promo, type Thing } from '../plugins/shop/discounts.ts';
 import { findOrder, linesOf, moveOrder, placeOrder, type Order } from '../plugins/shop/orders.ts';
 import { caseLink, caseOfLink, granted, grantFor } from '../plugins/shop/pages.ts';
@@ -21,11 +32,36 @@ beforeEach(async () => {
   await setOption('active_plugins', []);
   await setOption('plugin_shop', { account: 'PL00' });
   await togglePlugin('shop', true);
-  addFilter('mail.transport', () => ({ name: 'test', send: async (message) => { sent.push(message); } }), 10, 'test');
+  addFilter(
+    'mail.transport',
+    () => ({
+      name: 'test',
+      send: async (message) => {
+        sent.push(message);
+      },
+    }),
+    10,
+    'test',
+  );
 });
-afterEach(async () => { removeOwner('test'); await setOption('active_plugins', []); syncPlugins(); });
+afterEach(async () => {
+  removeOwner('test');
+  await setOption('active_plugins', []);
+  syncPlugins();
+});
 
-const promo = (more: Partial<Promo>): Promo => ({ code: '', name: 'P', kind: 'percent', value: 10, min: 0, from: '', to: '', limit: 0, category: 0, ...more });
+const promo = (more: Partial<Promo>): Promo => ({
+  code: '',
+  name: 'P',
+  kind: 'percent',
+  value: 10,
+  min: 0,
+  from: '',
+  to: '',
+  limit: 0,
+  category: 0,
+  ...more,
+});
 const thing = (price: number, quantity = 1, categories: number[] = []): Thing => ({ price, quantity, total: price * quantity, categories });
 const off = (promos: Promo[], things: Thing[], code = '', used = 0) => discountsFor(promos, things, code, '2026-12-22', () => used);
 it('takes promotions off to the last grosz and never below zero', () => {
@@ -38,11 +74,33 @@ it('takes promotions off to the last grosz and never below zero', () => {
   expect(off([promo({ from: '2026-12-23' }), promo({ to: '2026-12-21' })], [thing(1000)]).off).toEqual([0]);
 });
 it('picks the best promotion, puts the code on what is left and says why a code fails', () => {
-  const list = [promo({ name: 'A', value: 10 }), promo({ name: 'B', value: 20 }), promo({ name: 'C', code: 'X', value: 50, limit: 2, min: 500 }), promo({ code: 'OLD', to: '2026-01-01' }), promo({ code: 'CAT', category: 9 }), promo({ code: 'SHIP', kind: 'shipping' })];
+  const list = [
+    promo({ name: 'A', value: 10 }),
+    promo({ name: 'B', value: 20 }),
+    promo({ name: 'C', code: 'X', value: 50, limit: 2, min: 500 }),
+    promo({ code: 'OLD', to: '2026-01-01' }),
+    promo({ code: 'CAT', category: 9 }),
+    promo({ code: 'SHIP', kind: 'shipping' }),
+  ];
   expect(off(list, [thing(1000)], 'X')).toMatchObject({ off: [600], names: ['B', 'C'], code: 'X', problem: '' });
-  for (const [code, used, total] of [['NO', 0, 1000], ['OLD', 0, 1000], ['X', 2, 1000], ['X', 0, 500], ['CAT', 0, 1000]] as const) expect(off(list, [thing(total)], code, used)).toMatchObject({ code: '', off: [total / 5], problem: expect.stringMatching(/./) });
+  for (const [code, used, total] of [
+    ['NO', 0, 1000],
+    ['OLD', 0, 1000],
+    ['X', 2, 1000],
+    ['X', 0, 500],
+    ['CAT', 0, 1000],
+  ] as const)
+    expect(off(list, [thing(total)], code, used)).toMatchObject({ code: '', off: [total / 5], problem: expect.stringMatching(/./) });
   expect(off(list, [thing(1000)], 'SHIP')).toMatchObject({ freeShipping: true, off: [200] });
-  expect(promosOf({ promos: [{ kind: 'percent', value: '120' }, { kind: 'cheapest', value: '1' }, { kind: 'amount', value: '9,99', code: ' zima ' }] })).toMatchObject([{ value: 999, code: 'ZIMA' }]);
+  expect(
+    promosOf({
+      promos: [
+        { kind: 'percent', value: '120' },
+        { kind: 'cheapest', value: '1' },
+        { kind: 'amount', value: '9,99', code: ' zima ' },
+      ],
+    }),
+  ).toMatchObject([{ value: 999, code: 'ZIMA' }]);
 });
 
 let keys = 0;
@@ -51,13 +109,61 @@ async function buy(prices: [price: string, quantity: number, meta?: object][], m
   const key = `r-${++keys}`;
   const lines = [];
   for (const [price, quantity, meta] of prices) {
-    const post = await savePost({ type: 'product', status: 'publish', title: `Thing ${++keys}`, meta: { shop_kind: 'simple', shop_price: price, ...meta } });
+    const post = await savePost({
+      type: 'product',
+      status: 'publish',
+      title: `Thing ${++keys}`,
+      meta: { shop_kind: 'simple', shop_price: price, ...meta },
+    });
     const [item] = await itemsOf(post.id);
     await setStock(item.id, 10, '', null);
     posts.push(post);
-    lines.push({ item: (await itemsOf(post.id))[0], post, fields: {}, price: priceOf(item), quantity, total: priceOf(item).now * quantity, problem: '' as const });
+    lines.push({
+      item: (await itemsOf(post.id))[0],
+      post,
+      fields: {},
+      price: priceOf(item),
+      quantity,
+      total: priceOf(item).now * quantity,
+      problem: '' as const,
+    });
   }
-  const { order } = await placeOrder({ key, email: 'ola@example.com', userId: null, visitor: '', lines, shipping: { id: 's', name: 'Kurier', price: 1500, rate: '23', about: '', cod: true, pickup: false, carrier: '', point: false, places: '', days: { from: 0, to: 0 } }, currency: 'PLN', payment: { id: 'cod', name: '', about: '', text: '', fee: 0, later: true, hold: 0 }, data: { address: { name: 'Ola', street: '', postcode: '', city: '', country: 'PL' }, phone: '', company: '', nip: '', note: '', language: 'pl', shippingName: '', paymentName: '', paymentText: '', extra: [], consents: [] }, ...more });
+  const { order } = await placeOrder({
+    key,
+    email: 'ola@example.com',
+    userId: null,
+    visitor: '',
+    lines,
+    shipping: {
+      id: 's',
+      name: 'Kurier',
+      price: 1500,
+      rate: '23',
+      about: '',
+      cod: true,
+      pickup: false,
+      carrier: '',
+      point: false,
+      places: '',
+      days: { from: 0, to: 0 },
+    },
+    currency: 'PLN',
+    payment: { id: 'cod', name: '', about: '', text: '', fee: 0, later: true, hold: 0 },
+    data: {
+      address: { name: 'Ola', street: '', postcode: '', city: '', country: 'PL' },
+      phone: '',
+      company: '',
+      nip: '',
+      note: '',
+      language: 'pl',
+      shippingName: '',
+      paymentName: '',
+      paymentText: '',
+      extra: [],
+      consents: [],
+    },
+    ...more,
+  });
   return { order, posts };
 }
 it('lets a code be used as many times as it says, also by many people at once', async () => {
@@ -68,17 +174,38 @@ it('lets a code be used as many times as it says, also by many people at once', 
   expect((await all('SELECT SUM(stock) AS s FROM {shop_items}'))[0].s == 58).toBe(true);
   await moveOrder(made[0], 'cancelled', null);
   expect((await get('SELECT used FROM {shop_codes}'))!.used).toBe(1);
-  await setOption('plugin_shop', { ...option<any>('plugin_shop', {}), promos: [{ name: 'L', code: 'LAST', kind: 'percent', value: '50', limit: 1 }] });
-  expect((await quoteCart({ lines: [{ item: Number((await all('SELECT id FROM {shop_items} ORDER BY id'))[0].id), quantity: 1 }], code: 'last' }, option<any>('plugin_shop', {}))).problem).toContain('wykorzystany');
+  await setOption('plugin_shop', {
+    ...option<any>('plugin_shop', {}),
+    promos: [{ name: 'L', code: 'LAST', kind: 'percent', value: '50', limit: 1 }],
+  });
+  expect(
+    (
+      await quoteCart(
+        { lines: [{ item: Number((await all('SELECT id FROM {shop_items} ORDER BY id'))[0].id), quantity: 1 }], code: 'last' },
+        option<any>('plugin_shop', {}),
+      )
+    ).problem,
+  ).toContain('wykorzystany');
 });
 it('shares a line out between returns without losing a grosz', () => {
   const line = { total: 1000, quantity: 3 };
   expect([partOf(line, 0, 1), partOf(line, 1, 1), partOf(line, 2, 1)].reduce((a, b) => a + b, 0)).toBe(1000);
   expect(partOf(line, 0, 3)).toBe(1000);
 });
-const input = (pieces: [number, number][], more = {}) => ({ name: 'Ola Nowak', email: 'ola@example.com', reason: '', wants: '', language: 'pl', pieces: new Map(pieces), ...more });
+const input = (pieces: [number, number][], more = {}) => ({
+  name: 'Ola Nowak',
+  email: 'ola@example.com',
+  reason: '',
+  wants: '',
+  language: 'pl',
+  pieces: new Map(pieces),
+  ...more,
+});
 it('takes a withdrawal only after it is confirmed, and answers at once with its content and time', async () => {
-  const { order, posts } = await buy([['50', 2], ['30', 1]]);
+  const { order, posts } = await buy([
+    ['50', 2],
+    ['30', 1],
+  ]);
   const [a, b] = await linesOf(order.id);
   const first = await draftCase(order, 'withdrawal', input([[Number(a.id), 5]]), 14);
   expect((await findCase(first))!.data.lines).toMatchObject([{ quantity: 2, amount: 10000 }]);
@@ -110,7 +237,9 @@ it('gives no right to withdraw where the law gives none, but always takes compla
   await answerCase(item, 'rejected', 'Used wrongly', null);
   await expect(answerCase(item, 'accepted', '', null)).rejects.toThrow();
   await answerCase((await findCase(id))!, 'accepted', 'We were wrong', null);
-  expect(sent.filter((message) => message.to === 'ola@example.com').map((message) => /Used wrongly|We were wrong/.test(message.html))).toEqual([false, true, true]);
+  expect(
+    sent.filter((message) => message.to === 'ola@example.com').map((message) => /Used wrongly|We were wrong/.test(message.html)),
+  ).toEqual([false, true, true]);
 });
 it('marks a late withdrawal instead of refusing it, and reminds about what is due', async () => {
   const { order } = await buy([['50', 1]]);
@@ -132,7 +261,15 @@ it('opens an order only to somebody who knows its number and email', async () =>
     form.set('number', number);
     form.set('email', email);
     const url = new URL('http://localhost:4321/pressa/shop/find');
-    return (await pluginRoute('shop/find')!({ request: new Request(url, { method: 'POST', body: form }), url, user: null, address: '10.0.0.5', sure: false })).headers.get('location')!;
+    return (
+      await pluginRoute('shop/find')!({
+        request: new Request(url, { method: 'POST', body: form }),
+        url,
+        user: null,
+        address: '10.0.0.5',
+        sure: false,
+      })
+    ).headers.get('location')!;
   };
   expect(await find(order.number, 'jan@example.com')).toContain('problem=order');
   const grant = new URL(await find(order.number, 'OLA@example.com'), 'http://x').searchParams.get('case')!;

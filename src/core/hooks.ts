@@ -14,7 +14,10 @@ import { isMuted, noteUse, timed } from './permissions.ts';
 import { measured } from './profile.ts';
 import { noteGrowth } from './weight-notes.ts';
 
-export interface PageContext { url: URL; query: SiteQuery }
+export interface PageContext {
+  url: URL;
+  query: SiteQuery;
+}
 
 /** Events a plugin or theme can react to. Custom names use the `plugin:event` form. */
 export interface Actions {
@@ -78,7 +81,10 @@ export interface Filters {
   /** Views of pages between two months, for a site without data of a search engine. */
   'seo.visits': [rows: { path: string; views: number }[] | null, span: { from: string; to: string }];
   /** People brought by each assistant, month after month. */
-  'seo.assistants': [rows: { month: string; name: string; people: number; pages: { path: string; people: number }[] }[] | null, span: { from: string; to: string }];
+  'seo.assistants': [
+    rows: { month: string; name: string; people: number; pages: { path: string; people: number }[] }[] | null,
+    span: { from: string; to: string },
+  ];
   /** HTML between the heading of a list and its entries. */
   'list.before': [value: string, query: SiteQuery];
   /** Parts of the address that links to other pages of a list keep. */
@@ -116,20 +122,38 @@ export interface Filters {
 }
 type Rest<T> = T extends [any, ...infer R] ? R : never;
 
-interface Listener { run: (...args: any[]) => any; priority: number; owner: string }
+interface Listener {
+  run: (...args: any[]) => any;
+  priority: number;
+  owner: string;
+}
 const store = globalThis as unknown as { __pressaHooks?: Map<string, Listener[]> };
 const listeners = (): Map<string, Listener[]> => (store.__pressaHooks ??= new Map());
 
 /** Lower priority runs first; equal priorities run in the order of registration. */
 function add(name: string, run: Listener['run'], priority: number, owner: string): void {
   const list = [...(listeners().get(name) ?? []), { run, priority, owner }];
-  listeners().set(name, list.sort((a, b) => a.priority - b.priority));
+  listeners().set(
+    name,
+    list.sort((a, b) => a.priority - b.priority),
+  );
 }
 
-export const addAction = <K extends keyof Actions & string>(name: K, run: (...args: Actions[K]) => unknown, priority = 10, owner = 'core'): void => add(`a:${name}`, run as Listener['run'], priority, owner);
-export const addFilter = <K extends keyof Filters & string>(name: K, run: (...args: Filters[K]) => Filters[K][0] | Promise<Filters[K][0]>, priority = 10, owner = 'core'): void => add(`f:${name}`, run as Listener['run'], priority, owner);
+export const addAction = <K extends keyof Actions & string>(
+  name: K,
+  run: (...args: Actions[K]) => unknown,
+  priority = 10,
+  owner = 'core',
+): void => add(`a:${name}`, run as Listener['run'], priority, owner);
+export const addFilter = <K extends keyof Filters & string>(
+  name: K,
+  run: (...args: Filters[K]) => Filters[K][0] | Promise<Filters[K][0]>,
+  priority = 10,
+  owner = 'core',
+): void => add(`f:${name}`, run as Listener['run'], priority, owner);
 
-const held = ((globalThis as unknown as { __pressaHeld?: AsyncLocalStorage<(() => Promise<void>)[]> }).__pressaHeld ??= new AsyncLocalStorage());
+const held = ((globalThis as unknown as { __pressaHeld?: AsyncLocalStorage<(() => Promise<void>)[]> }).__pressaHeld ??=
+  new AsyncLocalStorage());
 /**
  * Holds events back until the work is done, so nobody hears about changes of a transaction that is
  * taken back in the end. After a failure the events are forgotten.
@@ -147,7 +171,10 @@ const GUARDS = ['login.allowed', 'user.login_failed', 'user.login'];
 /** A failing listener is logged and skipped, so one plugin cannot take the site down. */
 export async function doAction<K extends keyof Actions & string>(name: K, ...args: Actions[K]): Promise<void> {
   const queue = held.getStore();
-  if (queue) { queue.push(() => held.exit(() => doAction(name, ...args))); return; }
+  if (queue) {
+    queue.push(() => held.exit(() => doAction(name, ...args)));
+    return;
+  }
   for (const listener of listeners().get(`a:${name}`) ?? []) {
     if (isMuted(listener.owner) && !GUARDS.includes(name)) continue;
     try {
@@ -161,13 +188,19 @@ export async function doAction<K extends keyof Actions & string>(name: K, ...arg
   }
 }
 
-export async function applyFilters<K extends keyof Filters & string>(name: K, value: Filters[K][0], ...rest: Rest<Filters[K]>): Promise<Filters[K][0]> {
+export async function applyFilters<K extends keyof Filters & string>(
+  name: K,
+  value: Filters[K][0],
+  ...rest: Rest<Filters[K]>
+): Promise<Filters[K][0]> {
   let current = value;
   for (const listener of listeners().get(`f:${name}`) ?? []) {
     if (isMuted(listener.owner) && !GUARDS.includes(name)) continue;
     try {
       const value = current;
-      current = await measured('hook', name, listener.owner, () => timed(listener.owner, () => inTime(listener.owner, listener.run(value, ...(rest as any[])))));
+      current = await measured('hook', name, listener.owner, () =>
+        timed(listener.owner, () => inTime(listener.owner, listener.run(value, ...(rest as any[])))),
+      );
       noteCall(listener.owner, false);
       if (current !== value) noteUse(listener.owner);
       if (typeof current === 'string' && typeof value === 'string') noteGrowth(listener.owner, value, current);
@@ -179,16 +212,23 @@ export async function applyFilters<K extends keyof Filters & string>(name: K, va
   return current;
 }
 
-const remove = (name: string, run?: unknown): void => void listeners().set(name, run ? (listeners().get(name) ?? []).filter((listener) => listener.run !== run) : []);
+const remove = (name: string, run?: unknown): void =>
+  void listeners().set(name, run ? (listeners().get(name) ?? []).filter((listener) => listener.run !== run) : []);
 /** Removes one listener, or all of them when none is given. */
-export const removeAction = <K extends keyof Actions & string>(name: K, run?: (...args: Actions[K]) => unknown): void => remove(`a:${name}`, run);
-export const removeFilter = <K extends keyof Filters & string>(name: K, run?: (...args: Filters[K]) => unknown): void => remove(`f:${name}`, run);
+export const removeAction = <K extends keyof Actions & string>(name: K, run?: (...args: Actions[K]) => unknown): void =>
+  remove(`a:${name}`, run);
+export const removeFilter = <K extends keyof Filters & string>(name: K, run?: (...args: Filters[K]) => unknown): void =>
+  remove(`f:${name}`, run);
 /** Whether anything listens, to skip preparing data for nobody. */
 export const hasAction = (name: keyof Actions & string): boolean => !!listeners().get(`a:${name}`)?.length;
 export const hasFilter = (name: keyof Filters & string): boolean => !!listeners().get(`f:${name}`)?.length;
 
 export function removeOwner(owner: string): void {
-  for (const [name, list] of listeners()) listeners().set(name, list.filter((listener) => listener.owner !== owner));
+  for (const [name, list] of listeners())
+    listeners().set(
+      name,
+      list.filter((listener) => listener.owner !== owner),
+    );
 }
 /** Owners of the listeners of an event, named with `a:` for actions and `f:` for filters. */
 export const hookNames = (name: string): string[] => (listeners().get(name) ?? []).map((listener) => listener.owner);

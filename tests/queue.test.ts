@@ -5,7 +5,20 @@ import { addFilter, removeOwner } from '../src/core/hooks.ts';
 import type { Message } from '../src/core/mail.ts';
 import { encrypt, setOption } from '../src/core/options.ts';
 import { findPost, publishDue, savePost } from '../src/core/posts.ts';
-import { addJob, findJob, handleJob, isBusy, JobStop, listJobs, MORE, pruneJobs, removeJobs, repeatJob, runJobs, stopJob } from '../src/core/queue.ts';
+import {
+  addJob,
+  findJob,
+  handleJob,
+  isBusy,
+  JobStop,
+  listJobs,
+  MORE,
+  pruneJobs,
+  removeJobs,
+  repeatJob,
+  runJobs,
+  stopJob,
+} from '../src/core/queue.ts';
 import { addTask, lateTasks, pauseTask, removeTasks, runDue } from '../src/core/schedule.ts';
 import { account, freshSite } from './setup.ts';
 
@@ -15,13 +28,37 @@ beforeEach(async () => {
   await freshSite();
   sent.length = 0;
   await setOption('admin_email', 'office@example.com');
-  addFilter('mail.transport', () => ({ name: 'test', send: async (message) => { sent.push(message); } }), 10, 'test');
+  addFilter(
+    'mail.transport',
+    () => ({
+      name: 'test',
+      send: async (message) => {
+        sent.push(message);
+      },
+    }),
+    10,
+    'test',
+  );
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
-afterEach(() => { removeOwner('test'); removeJobs('test'); removeTasks('test'); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  removeOwner('test');
+  removeJobs('test');
+  removeTasks('test');
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 it('does a job in parts and remembers how far it has got', async () => {
-  handleJob('count', async ({ data, state, report }) => { state.at = (state.at ?? 0) + 1; await report(state.at, data.to); return state.at < data.to ? MORE : `Counted ${state.at}`; }, 'test');
+  handleJob(
+    'count',
+    async ({ data, state, report }) => {
+      state.at = (state.at ?? 0) + 1;
+      await report(state.at, data.to);
+      return state.at < data.to ? MORE : `Counted ${state.at}`;
+    },
+    'test',
+  );
   const id = await addJob('count', 'Counting', { to: 3 }, { owner: 'test' });
   expect(await isBusy('test/count')).toBe(true);
   expect(await runJobs()).toBe(1);
@@ -30,14 +67,30 @@ it('does a job in parts and remembers how far it has got', async () => {
 });
 it('tries again after a while, gives up in the end, and does not repeat what cannot succeed', async () => {
   let turns = 0;
-  handleJob('bad', async () => { turns++; throw new Error('Server is away'); }, 'test');
-  handleJob('wrong', async () => { throw new JobStop('Wrong file'); }, 'test');
+  handleJob(
+    'bad',
+    async () => {
+      turns++;
+      throw new Error('Server is away');
+    },
+    'test',
+  );
+  handleJob(
+    'wrong',
+    async () => {
+      throw new JobStop('Wrong file');
+    },
+    'test',
+  );
   const id = await addJob('bad', 'Bad', {}, { owner: 'test' });
   await runJobs();
   expect(await findJob(id)).toMatchObject({ status: 'waiting', attempts: 1, note: 'Server is away' });
   expect(await runJobs()).toBe(0);
   expect(turns).toBe(1);
-  for (let round = 0; round < 3; round++) { await run("UPDATE {jobs} SET run_at = '2000-01-01T00:00:00.000Z'"); await runJobs(); }
+  for (let round = 0; round < 3; round++) {
+    await run("UPDATE {jobs} SET run_at = '2000-01-01T00:00:00.000Z'");
+    await runJobs();
+  }
   expect(await findJob(id)).toMatchObject({ status: 'failed' });
   expect(turns).toBe(4);
   await repeatJob(id);
@@ -49,12 +102,18 @@ it('tries again after a while, gives up in the end, and does not repeat what can
 });
 it('takes over from a process that died, but not for ever', async () => {
   let turns = 0;
-  handleJob('lost', async () => { turns++; }, 'test');
+  handleJob(
+    'lost',
+    async () => {
+      turns++;
+    },
+    'test',
+  );
   const id = await addJob('lost', 'Lost', {}, { owner: 'test' });
   await run("UPDATE {jobs} SET status = 'running', locked_until = ?", soon(2));
   await runJobs();
   expect(turns).toBe(0);
-  await run("UPDATE {jobs} SET locked_until = ?", soon(-1));
+  await run('UPDATE {jobs} SET locked_until = ?', soon(-1));
   await runJobs();
   expect([turns, (await findJob(id))!.status]).toEqual([1, 'done']);
   await run("UPDATE {jobs} SET status = 'running', attempts = 3, locked_until = ?", soon(-1));
@@ -62,7 +121,14 @@ it('takes over from a process that died, but not for ever', async () => {
   expect([turns, (await findJob(id))!.status]).toEqual([1, 'failed']);
 });
 it('stops when asked to, waits for a plugin that is off, and forgets old jobs', async () => {
-  handleJob('long', async ({ id, report }) => { await stopJob(id); await report(1, 2); }, 'test');
+  handleJob(
+    'long',
+    async ({ id, report }) => {
+      await stopJob(id);
+      await report(1, 2);
+    },
+    'test',
+  );
   const id = await addJob('long', 'Long', {}, { owner: 'test' });
   await runJobs();
   expect((await findJob(id))!.status).toBe('stopped');

@@ -10,8 +10,11 @@ export const POST: APIRoute = async ({ request, locals }) => {
   if (secret && (part || from)) {
     const piece = await givePart(secret, from !== null && /^\d{1,15}$/.test(from) ? Number(from) : null);
     if (!piece) return new Response(null, { status: 403 });
-    if (from === '0') await record({ id: null, name: t('Przenosiny') }, t('Nowy serwer pobiera całą stronę.'), '/pressa/move', locals.address);
-    return Buffer.isBuffer(piece) ? new Response(new Uint8Array(piece), { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } }) : Response.json(piece, { headers: { 'Cache-Control': 'no-store' } });
+    if (from === '0')
+      await record({ id: null, name: t('Przenosiny') }, t('Nowy serwer pobiera całą stronę.'), '/pressa/move', locals.address);
+    return Buffer.isBuffer(piece)
+      ? new Response(new Uint8Array(piece), { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } })
+      : Response.json(piece, { headers: { 'Cache-Control': 'no-store' } });
   }
   const site = secret ? await giveSite(secret) : null;
   if (!site) return new Response(null, { status: 403 });
