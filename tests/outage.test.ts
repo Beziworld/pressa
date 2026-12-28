@@ -60,6 +60,17 @@ describe.runIf(isServer)('a database server that goes away', () => {
     await wait(1100);
     expect(await get('SELECT 1 AS answer')).toEqual({ answer: 1 });
   });
+  it('leaves the next connection alone when one closed before gives up', async () => {
+    const config = dbConfig() as DbConfig;
+    await get('SELECT 1 AS answer');
+    proxy.stall();
+    const old = caught(withPatience(600, () => get('SELECT 1 AS answer')));
+    await wait(100);
+    const server = new URL((process.env.TEST_MYSQL || process.env.TEST_POSTGRES)!);
+    await configure({ ...config, host: server.hostname, port: Number(server.port) });
+    expect(await old).toBeInstanceOf(Error);
+    expect(await get('SELECT 1 AS answer')).toEqual({ answer: 1 });
+  });
   it('takes back a transaction it was cut out of, and the process lives on', async () => {
     const error = await caught(transaction(async () => { await run("INSERT INTO {options} (name, value) VALUES ('half', '1')"); await proxy.cut(); await run("INSERT INTO {options} (name, value) VALUES ('half2', '1')"); }));
     expect(isOutage(error)).toBe(true);

@@ -24,7 +24,7 @@ interface Driver {
 }
 
 interface Outage { error: unknown; until: number }
-const store = globalThis as unknown as { __pressaDb?: Promise<Driver>; __pressaConfig?: DbConfig | null; __pressaOutage?: Outage };
+const store = globalThis as unknown as { __pressaDb?: Promise<Driver>; __pressaConfig?: DbConfig | null; __pressaOutage?: Outage; __pressaEra?: number };
 
 /* Trouble */
 
@@ -51,15 +51,17 @@ export const withPatience = <T>(ms: number, work: () => T): T => patience.run(ms
 export const forLongWork = <T>(work: () => T): T => patience.run(LONG, work);
 /** A server that accepts a statement and goes silent would hold everybody who waits for it, so after the limit the connection is thrown away. */
 function limited<T>(answer: Promise<T>, drop: () => void, limit = patience.getStore() ?? LONG): Promise<T> {
+  const era = store.__pressaEra;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { reject(noteOutage(Object.assign(new Error('Serwer bazy nie odpowiedział na czas.'), { code: 'ETIMEDOUT' }))); drop(); }, limit);
+    const timer = setTimeout(() => { reject(noteOutage(Object.assign(new Error('Serwer bazy nie odpowiedział na czas.'), { code: 'ETIMEDOUT' }), era)); drop(); }, limit);
     answer.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(told(error)); });
   });
 }
 /** After a failed connection the others are turned away at once for this time, instead of each waiting for its own. */
 const REST = 1000;
 const CONNECT = 8000;
-function noteOutage(error: unknown): unknown { told(error); if (isOutage(error)) store.__pressaOutage = { error, until: performance.now() + REST }; return error; }
+/** A connection closed in the meantime says nothing about the one in its place. */
+function noteOutage(error: unknown, era = store.__pressaEra): unknown { told(error); if (isOutage(error) && era === store.__pressaEra) store.__pressaOutage = { error, until: performance.now() + REST }; return error; }
 /** One caller at a time asks whether the database is back, with a question that takes no time; the others hear that it is not. */
 async function tryDatabase(): Promise<void> {
   const outage = store.__pressaOutage;
@@ -162,6 +164,7 @@ function driver(): Promise<Driver> {
 }
 export async function closeDb(): Promise<void> {
   const current = store.__pressaDb;
+  store.__pressaEra = (store.__pressaEra ?? 0) + 1;
   store.__pressaDb = undefined;
   store.__pressaConfig = undefined;
   store.__pressaOutage = undefined;
@@ -260,8 +263,9 @@ async function openMysql(config: DbConfig, create: boolean): Promise<Driver> {
   const active = new AsyncLocalStorage<PoolConnection>();
   const connection = async (): Promise<PoolConnection> => {
     let late = false;
+    const era = store.__pressaEra;
     const wanted = pool.getConnection().then((found) => { if (late) found.release(); return found; });
-    try { return await limited(wanted, () => { late = true; }, CONNECT); } catch (error) { throw noteOutage(error); }
+    try { return await limited(wanted, () => { late = true; }, CONNECT); } catch (error) { throw noteOutage(error, era); }
   };
   const ask = async (sql: string, params: Param[]): Promise<any> => {
     const own = active.getStore();
@@ -326,7 +330,7 @@ async function openPostgres(config: DbConfig, create: boolean): Promise<Driver> 
   // The pool listens only to clients nobody uses, and an error nobody listens to ends the process.
   pool.on('connect', (client) => client.on('error', () => undefined));
   const active = new AsyncLocalStorage<PoolClient>();
-  const connection = (): Promise<PoolClient> => pool.connect().catch((error) => { throw noteOutage(error); });
+  const connection = (): Promise<PoolClient> => { const era = store.__pressaEra; return pool.connect().catch((error) => { throw noteOutage(error, era); }); };
   const drop = (client: PoolClient) => (): void => { (client as unknown as { connection: { stream: { destroy: () => void } } }).connection.stream.destroy(); };
   const send = async (sql: string, params: Param[]): Promise<{ rows: any[]; rowCount: number | null }> => {
     const own = active.getStore();
