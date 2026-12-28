@@ -97,6 +97,8 @@ export interface PostInput extends Partial<Omit<Post, 'id' | 'uuid' | 'created_a
 export class StaleVersion extends Error {
   constructor() { super(t('Ktoś zapisał tę treść w międzyczasie. Wczytaj ją ponownie i powtórz zmianę.')); }
 }
+/** The largest number that a column takes in every database: a larger one is refused by some, and SQLite stores it but cannot give it back. */
+const LARGEST = 2 ** 31 - 1;
 /**
  * Saves an entry. With `expected` the change goes in only while the entry still has that version.
  * Without it the given values are laid over whatever is stored, also when another save comes first.
@@ -145,6 +147,7 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
     if (user && input.meta && LOCK in input.meta && !mayRearrange(user)) delete input.meta[LOCK];
     if (user && previous && input.content !== undefined) demandLayout(user, type, await meta(previous.id), forVisitors(workingText(previous)), forVisitors(cleanHtml(input.content)));
   }
+  if (input.author_id && input.author_id !== previous?.author_id && !(await findUser(input.author_id))) throw new Error('Nie ma takiego konta.');
   const title = (input.title ?? previous?.title ?? '').trim().slice(0, 500);
   const working = localLinks(cleanHtml(input.content ?? (previous ? workingText(previous) : '')), siteAddress());
   const content = forVisitors(working);
@@ -152,8 +155,8 @@ async function writePost(data: PostInput, id?: number, actor?: number, expected?
     working: working === content ? null : working,
     type, status, title, slug: await uniqueSlug(input.slug !== undefined ? input.slug || title : (previous?.slug ?? title), type, id, parent, code), language: code,
     parent_id: parent, published_at: published, content, excerpt: (input.excerpt ?? previous?.excerpt ?? '').trim(),
-    author_id: input.author_id ?? previous?.author_id ?? actor ?? null, position: input.position ?? previous?.position ?? 0,
-    featured_id: input.featured_id === undefined ? (previous?.featured_id ?? null) : input.featured_id,
+    author_id: input.author_id ?? previous?.author_id ?? actor ?? null, position: Math.max(-LARGEST, Math.min(LARGEST, Math.trunc(input.position ?? previous?.position ?? 0) || 0)),
+    featured_id: input.featured_id === undefined ? (previous?.featured_id ?? null) : input.featured_id && input.featured_id <= LARGEST ? input.featured_id : null,
     comments_open: Number(input.comments_open ?? previous?.comments_open ?? 1), sticky: Number(input.sticky ?? previous?.sticky ?? 0),
     expires_at: input.expires_at === undefined ? (previous?.expires_at ?? null) : input.expires_at || null,
     password: input.password === undefined ? (previous?.password ?? null) : input.password || null, closed: input.closed === undefined ? (previous?.closed ?? '') : cleanRules(input.closed),

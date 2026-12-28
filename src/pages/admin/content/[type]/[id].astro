@@ -123,7 +123,7 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
     type: type!.name, title: String(input.title ?? ''), slug: String(input.slug ?? ''), status: status ?? (input.status as Status),
     published_at: fromLocalDate(String(input.published_at ?? ''), zone), ...(publishes ? { expires_at: fromLocalDate(String(input.expires_at ?? ''), zone) } : {}), meta: readFields(extra, input.fields, previous), terms: {}, language: isNew ? code : String(input.language || code), translates: source?.id,
   };
-  if (!data.status || !(data.status in STATUS) || data.status === 'trash') data.status = 'draft';
+  if (!data.status || !Object.hasOwn(STATUS, data.status) || data.status === 'trash') data.status = 'draft';
   // An entry given back stays marked while its author works on it.
   if (!publishes && !status && post?.status === 'revise') data.status = 'revise';
   else if (!publishes && data.status !== 'draft') data.status = 'pending';

@@ -172,8 +172,8 @@ export async function deleteComment(id: number, trashedBefore?: string): Promise
   return deleted;
 }
 export async function listComments(status: string, page = 1, perPage = 30): Promise<{ items: (Comment & { post?: Post })[]; pages: number }> {
-  const filter = status in COMMENT_STATUS ? 'status = ?' : status === 'reported' ? "reports > 0 AND status IN ('approved', 'pending')" : "status IN ('approved', 'pending')";
-  const params = status in COMMENT_STATUS ? [status] : [];
+  const filter = Object.hasOwn(COMMENT_STATUS, status) ? 'status = ?' : status === 'reported' ? "reports > 0 AND status IN ('approved', 'pending')" : "status IN ('approved', 'pending')";
+  const params = Object.hasOwn(COMMENT_STATUS, status) ? [status] : [];
   const items = await all<Comment>(`SELECT * FROM {comments} WHERE ${filter} ORDER BY id DESC LIMIT ? OFFSET ?`, ...params, perPage, (page - 1) * perPage);
   return {
     items: await Promise.all(items.map(async (comment) => ({ ...comment, post: await findPost(comment.post_id) }))),

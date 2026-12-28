@@ -338,9 +338,15 @@ async function timed<T>(sql: string, work: (connection: Driver) => Promise<T>): 
   const started = performance.now();
   try { return await (measured('query', sql, ownerNow(), () => work(connection)) as Promise<T>); } finally { noteSlow(sql, performance.now() - started, ownerNow()); }
 }
-export const all = async <T = Row>(sql: string, ...params: Param[]): Promise<T[]> => { const rows = await timed(sql, (connection) => connection.query(named(sql), params)); noteQuery(sql, params, rows); return rows as T[]; };
+/**
+ * Numbers from an address can be larger than a database takes, and SQLite stores numbers that
+ * it cannot give back. They stop at the largest safe one, which finds nothing. A list starts at
+ * a whole row, also when somebody asks for page one and a half.
+ */
+const fitting = (sql: string, params: Param[]): Param[] => params.map((value, index) => (typeof value !== 'number' || Number.isNaN(value) ? value : Math.abs(value) > Number.MAX_SAFE_INTEGER ? Math.sign(value) * Number.MAX_SAFE_INTEGER : index === params.length - 1 && sql.endsWith('OFFSET ?') ? Math.trunc(value) : value));
+export const all = async <T = Row>(sql: string, ...params: Param[]): Promise<T[]> => { const rows = await timed(sql, (connection) => connection.query(named(sql), fitting(sql, params))); noteQuery(sql, params, rows); return rows as T[]; };
 export const get = async <T = Row>(sql: string, ...params: Param[]): Promise<T | undefined> => (await all<T>(sql, ...params))[0];
-export const run = (sql: string, ...params: Param[]): Promise<Result> => timed(sql, (connection) => connection.run(named(sql), params));
+export const run = (sql: string, ...params: Param[]): Promise<Result> => timed(sql, (connection) => connection.run(named(sql), fitting(sql, params)));
 export const count = async (sql: string, ...params: Param[]): Promise<number> => Number(Object.values((await get(sql, ...params)) ?? { n: 0 })[0]);
 /** How many steps of its structure the database has been through. */
 export const schemaVersion = (): Promise<number> => count('SELECT COALESCE(MAX(version), 0) AS version FROM {schema_version}');
