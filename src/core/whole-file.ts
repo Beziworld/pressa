@@ -33,11 +33,13 @@ export function secretIn(file: string): string {
   const known = read(file);
   if (known) return known;
   const draft = draftOf(file);
+  // Neither of these replaces a file that another process has put there in the meantime.
+  const place = (): void => { try { linkSync(draft, file); } catch (error) { if ((error as { code?: string }).code !== 'EEXIST') try { copyFileSync(draft, file, constants.COPYFILE_EXCL); } catch (fault) { if ((fault as { code?: string }).code !== 'EEXIST') throw fault; } } };
   try {
     writeDraft(draft, randomBytes(32).toString('hex'), 0o600);
-    rmSync(file, { force: true });
-    // Neither of these replaces a file that another process has put there in the meantime.
-    try { linkSync(draft, file); } catch (error) { if ((error as { code?: string }).code !== 'EEXIST') try { copyFileSync(draft, file, constants.COPYFILE_EXCL); } catch (fault) { if ((fault as { code?: string }).code !== 'EEXIST') throw fault; } }
+    place();
+    // Only a file that is empty gives way: removing any other would leave its maker with a secret nobody else has.
+    if (!read(file)) { rmSync(file, { force: true }); place(); }
   } finally { rmSync(draft, { force: true }); }
   const secret = read(file);
   if (!secret) throw new Error(`The secret in ${file} could not be written.`);
