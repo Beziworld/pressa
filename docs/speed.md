@@ -75,6 +75,8 @@ Much shared hosting runs on LiteSpeed, which can keep finished pages itself and 
 
 The orders to clear go through the public address, so the server has to be able to open its own site. Languages with domains of their own are not kept by LiteSpeed. The block was tried on LiteSpeed Enterprise.
 
+Each process of LiteSpeed goes by the `.htaccess` it has read for five seconds, so turning the cache on takes about eight: Pressa waits until all of them know the new rules, and only then tries them. Changes made within one second go out as one order, so visitors see them after a little more than a second.
+
 **OpenLiteSpeed** has not been tried. It reads only rewrite rules from `.htaccess`, so the block alone is not enough and the administrator of the server has to prepare its cache first:
 
 1. In the WebAdmin Console open the virtual host of the site, then **Modules → Add → cache**, and set **Enable Module** to **Yes**.

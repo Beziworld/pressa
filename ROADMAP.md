@@ -8,19 +8,12 @@ Everything in the [changelog](CHANGELOG.md) under 1.0.0. From that version on, p
 
 ## 1.1.0
 
-In preparation on the branch `dev`. The [changelog](CHANGELOG.md) says what is ready.
+Finished pages handed out by LiteSpeed and Cloudflare, an editor that works on whole blocks, a faster panel, encrypted backups and trials of every role and of outages. The [changelog](CHANGELOG.md) has the whole list.
 
-- Finished pages handed out by LiteSpeed and Cloudflare, with one screen that shows, clears and checks every place that keeps them.
-- An editor that chooses whole blocks and adds new ones between those that are there.
-- A faster panel on sites with tens of thousands of entries.
-- Backups locked with a password, and a stricter rule about scripts in the panel.
-- Trials of every role on every screen, of outages of the database and other services, and of the package on Apache.
-
-## After 1.1.0
+## What comes next
 
 - The panel in Ukrainian, Czech, French, Spanish and Italian.
 - Newer main versions of the libraries that Pressa is built on.
-
 - Tests by people who use screen readers every day, and fixes of what they find.
 - Translations of the panel corrected by people who speak the language.
 - Trials on accounts of popular hosting companies, with instructions for each.

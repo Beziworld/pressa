@@ -77,7 +77,7 @@ const page = (marks: string[], key = 'x.pl/a/'): Promise<Response> =>
 describe('turning it on', () => {
   it('writes the rules before those of the owner, and takes them away again', async () => {
     server();
-    await startLiteSpeed();
+    await startLiteSpeed(0);
     expect(hasLiteSpeed()).toBe(true);
     const text = readFileSync(rules, 'utf8');
     expect(text.startsWith('# BEGIN Pressa LiteSpeed')).toBe(true);
@@ -94,11 +94,24 @@ describe('turning it on', () => {
     'gives the file back when the trial fails: %o',
     async (faults, message) => {
       server(faults);
-      await expect(startLiteSpeed()).rejects.toThrow(message);
+      await expect(startLiteSpeed(0)).rejects.toThrow(message);
       expect([readFileSync(rules, 'utf8'), option('litespeed')]).toEqual([ORIGINAL, false]);
     },
     15_000,
   );
+  it('starts without the copies from the last time', async () => {
+    const kept = server();
+    const old = tagsOf(['post:1']).split(',');
+    kept.set('https://x.pl/old/', { text: 'old', tags: old });
+    await startLiteSpeed(0);
+    expect(kept.has('https://x.pl/old/')).toBe(false);
+  });
+  it('gives the server time to read the new rules', async () => {
+    server();
+    const start = Date.now();
+    await startLiteSpeed(400);
+    expect(Date.now() - start).toBeGreaterThanOrEqual(390);
+  });
   it('lets nothing from the settings break out of the rules', () => {
     const text = rulesText('sklep_*\nzle"]\\\nRewriteRule x\nab$1');
     expect(text.split('\n').filter((line) => line.startsWith('RewriteRule'))).toEqual(['RewriteRule .* - [E=Cache-Control:no-cache]']);
@@ -116,7 +129,7 @@ describe('turning it on', () => {
 describe('pages', () => {
   beforeEach(async () => {
     server();
-    await startLiteSpeed();
+    await startLiteSpeed(0);
     await flushEdge();
     await run('DELETE FROM {jobs}');
   });

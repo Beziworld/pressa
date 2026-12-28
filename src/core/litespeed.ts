@@ -20,6 +20,11 @@ const [BEGIN, END] = ['# BEGIN Pressa LiteSpeed', '# END Pressa LiteSpeed'];
 const LIFE = 3600;
 /** The server answers visitors with an error when the list of labels is a few kilobytes long, so a longer one becomes "depends on everything". */
 const LONGEST = 2000;
+/**
+ * Milliseconds to wait after a change of the rules. Each process of the server goes by the file it
+ * has read for five seconds, so before that some of them keep pages and take orders, and others do not.
+ */
+const SETTLE = 7000;
 /** Beginning of the word in a trial of a network. */
 const NETWORK = 'net';
 /** Seconds for which a signed request is accepted. */
@@ -261,12 +266,15 @@ export const tryLiteSpeed = (): Promise<void> =>
     idle: new Error('Ten serwer nie trzyma kopii stron. Hosting nie używa LiteSpeed albo wyłączył jego pamięć.'),
   });
 /** Writes the rules, tries them, and takes them back when anything is wrong. */
-export async function startLiteSpeed(): Promise<void> {
+export async function startLiteSpeed(settle = SETTLE): Promise<void> {
   if (!mayUseLiteSpeed()) throw new Error('Ta instalacja nie działa z pliku .htaccess, więc nie ma gdzie wpisać reguł.');
   const before = readFileSync(rulesFile(), 'utf8');
   try {
     writeRules((text) => rulesText(option('cache_skip_cookies')) + withoutRules(text));
+    await wait(settle);
     await tryLiteSpeed();
+    // Copies made while the rules were being taken away last time would come back now.
+    await clearLiteSpeed(null);
     await setOption('litespeed', true);
   } catch (error) {
     writeRules(() => before);
