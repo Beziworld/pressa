@@ -8,19 +8,21 @@ Everything in the [changelog](CHANGELOG.md) under 1.0.0. From that version on, p
 
 ## 1.1.0
 
-In preparation on the branch `dev`. The [changelog](CHANGELOG.md) says what is ready.
+Finished pages handed out by LiteSpeed and Cloudflare, an editor that works on whole blocks, a faster panel, encrypted backups and trials of every role and of outages. The [changelog](CHANGELOG.md) has the whole list.
 
-- Finished pages handed out by LiteSpeed and Cloudflare, with one screen that shows, clears and checks every place that keeps them.
-- An editor that chooses whole blocks and adds new ones between those that are there.
-- A faster panel on sites with tens of thousands of entries.
-- Backups locked with a password, and a stricter rule about scripts in the panel.
-- Trials of every role on every screen, of outages of the database and other services, and of the package on Apache.
+## 1.2.0
 
-## After 1.1.0
+- Themes installed in the panel without building Pressa again, and a wider set of functions for plugins installed the same way.
+- Plugins closed off by the operating system where the server allows it, and a plain note of how well each one is contained.
+- Protection against injected scripts that is on by default for new sites and does not need `unsafe-inline`.
+- An editor with styles of hover and focus, shared patterns with their own content, and a view of what was changed where.
+- The current version of MCP with OAuth, tools for the shop and bookings, and more of the content writable through REST and GraphQL.
+- More in the plugins that already exist: the shop, the newsletter, consents, webhooks, the company directory and backups.
+
+## What comes next
 
 - The panel in Ukrainian, Czech, French, Spanish and Italian.
 - Newer main versions of the libraries that Pressa is built on.
-
 - Tests by people who use screen readers every day, and fixes of what they find.
 - Translations of the panel corrected by people who speak the language.
 - Trials on accounts of popular hosting companies, with instructions for each.
