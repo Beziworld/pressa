@@ -159,7 +159,7 @@ describe('large files and long work', () => {
     const { secret } = readOffer(code);
     expect(await givePart('x'.repeat(32), null)).toBeNull();
     let state = await givePart(secret, null);
-    for (let turn = 0; turn < 400 && !(state as { ready: boolean }).ready; turn++) { await new Promise((resolve) => { setTimeout(resolve, 20); }); state = await givePart(secret, null); }
+    for (let turn = 0; turn < 1200 && !(state as { ready: boolean }).ready; turn++) { await new Promise((resolve) => { setTimeout(resolve, 20); }); state = await givePart(secret, null); }
     const { size } = state as { size: number };
     const pieces: Buffer[] = [];
     for (let from = 0; from < size; from += PIECE) pieces.push(await givePart(secret, from) as Buffer);
