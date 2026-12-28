@@ -69,7 +69,8 @@ async function visit(): Promise<void> {
   // What a screen waits for says why it has not opened in time.
   let open = new Set<Request>();
   page.on('request', (request) => open.add(request));
-  for (const end of ['requestfinished', 'requestfailed'] as const) page.on(end, (request: Request) => open.delete(request));
+  page.on('requestfinished', (request) => open.delete(request));
+  page.on('requestfailed', (request) => open.delete(request));
   page.on('pageerror', (error) => wrong.push(`${address}: ${error.message}`));
   for (let idle = 0; idle < 20;) {
     const next = waiting.shift();
