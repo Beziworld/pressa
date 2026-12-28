@@ -12,6 +12,7 @@ import { numberOfFault, watchFaults } from '@/core/faults';
 import { GUEST_COOKIE, guestUser, isGuestPass, isOpenToGuest } from '@/core/guest';
 import { health, watchLeaving } from '@/core/health';
 import { doAction } from '@/core/hooks';
+import { CACHE_TAG } from '@/core/cloudflare';
 import { closed, isShared } from '@/core/litespeed';
 import { isLanguage, languageOfBrowser, mainLanguage, PANEL, SOURCE, splitPath, withLanguage } from '@/core/i18n';
 import { pack } from '@/core/pack';
@@ -130,7 +131,7 @@ const handle: MiddlewareHandler = async (context, next) => {
     const response = profile && page.headers.get('content-type')?.startsWith('text/html') ? await addBar(page, profile) : page;
     if (!locals.user && !SIGNED.includes(path)) void noteRequest(request, path, locals.address, response.status).catch((error) => console.error('[shield]', error.message));
     // The browser itself reports a page that the web server may hand out again.
-    if (!admin && !SIGNED.includes(path) && !(isShared(response) && response.headers.get('content-type')?.startsWith('text/html') && !botOf(request.headers))) void doAction('page.served', { request, url, user: locals.user, address: locals.address, status: response.status, type: response.headers.get('content-type') ?? '' }).catch((error) => console.error('[served]', error));
+    if (!admin && !SIGNED.includes(path) && !((isShared(response) || response.headers.has(CACHE_TAG)) && response.headers.get('content-type')?.startsWith('text/html') && !botOf(request.headers))) void doAction('page.served', { request, url, user: locals.user, address: locals.address, status: response.status, type: response.headers.get('content-type') ?? '' }).catch((error) => console.error('[served]', error));
     return response;
   }))));
 };

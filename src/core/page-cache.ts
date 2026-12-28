@@ -4,6 +4,7 @@ import path from 'node:path';
 import { dataDir, run, upsert } from './db.ts';
 import { purgeEdge } from './edge.ts';
 import { addAction, applyFilters } from './hooks.ts';
+import { cloudflareHeaders, hasCloudflare } from './cloudflare.ts';
 import { hasLiteSpeed, sharedHeaders } from './litespeed.ts';
 import { option, optionMap, rememberOption, setOption } from './options.ts';
 import { touches } from './reads.ts';
@@ -165,7 +166,7 @@ export function keptPage(key: string): Kept | null {
   if (!isCurrent(page)) { pages.delete(key); rmSync(fileOf(key), { force: true }); return null; }
   if (from === 'disk') remember(page);
   const old = page.made + FRESH < Date.now();
-  return { response: new Response(page.body, { status: page.status, headers: [...page.headers, ['X-Pressa-Cache', `hit, ${from}`], ['X-Pressa-Made', new Date(page.made).toISOString()], ['Age', String(Math.round((Date.now() - page.made) / 1000))], ...sharedHeaders(page.key, page.marks, page.made)] }), old };
+  return { response: new Response(page.body, { status: page.status, headers: [...page.headers, ['X-Pressa-Cache', `hit, ${from}`], ['X-Pressa-Made', new Date(page.made).toISOString()], ['Age', String(Math.round((Date.now() - page.made) / 1000))], ...sharedHeaders(page.key, page.marks, page.made), ...cloudflareHeaders(page.marks)] }), old };
 }
 export const cachedPage = (key: string): Response | null => keptPage(key)?.response ?? null;
 /** Takes the right to make a page again; one request does it for all the others. */
@@ -204,12 +205,12 @@ export async function keepPage(key: string, response: Response, personal: boolea
   const text = await response.text();
   const headers = [...response.headers] as [string, string][];
   const place = address || key.replace(/^[^/]*/, '');
-  const end = hasLiteSpeed() && response.headers.get('content-type')!.startsWith('text/html') ? text.lastIndexOf('</body>') : -1;
+  const end = (hasLiteSpeed() || hasCloudflare()) && response.headers.get('content-type')!.startsWith('text/html') ? text.lastIndexOf('</body>') : -1;
   const body = end < 0 ? text : `${text.slice(0, end)}${seenScript(place)}${text.slice(end)}`;
   const page: Page = { key, path: place, body, status: response.status, headers, version: start.version, seen: start.seen, marks: start.marks, made: Date.now() };
   const current = isCurrent(page);
   if (current) { remember(page); writePage(page); }
-  return new Response(body, { status: response.status, headers: [...headers, ['X-Pressa-Made', new Date(page.made).toISOString()], ...(current ? sharedHeaders(key, page.marks, page.made) : [])] });
+  return new Response(body, { status: response.status, headers: [...headers, ['X-Pressa-Made', new Date(page.made).toISOString()], ...(current ? [...sharedHeaders(key, page.marks, page.made), ...cloudflareHeaders(page.marks)] : [])] });
 }
 /** Pages name the styles and scripts of the version that made them, so after an update all of them are made again. */
 export async function renewAfterUpdate(version: string): Promise<void> {

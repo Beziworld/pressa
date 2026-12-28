@@ -1,4 +1,5 @@
 import { type Guard, isWelcome } from '@/core/bots';
+import { CACHE_TAG, hasCloudflare } from '@/core/cloudflare';
 import { EDGE_HEADER, hasEdge } from '@/core/edge';
 import { errorResponse } from '@/core/error-page';
 import { SOURCE, t } from '@/core/i18n';
@@ -52,7 +53,7 @@ export async function guestPage({ context, url, draw, plain, visitor }: GuestPag
   if (!kept && response.headers.get('content-type')?.startsWith('text/html')) response.headers.set('X-Pressa-Cache', key ? 'miss' : `pass, ${reason}`);
   const seen = response.status === 200 && response.headers.get('content-type')?.startsWith('text/html');
   if (key && seen && !own_) { measure(url.pathname, 'server', performance.now() - started); countHit(context.request.headers.get('host') ?? '', context.url.pathname); }
-  if (hasEdge() && !response.headers.has('Cache-Control') && seen) response.headers.set('Cache-Control', key && response.headers.has('X-Pressa-Made') ? EDGE_HEADER : 'private, no-store');
+  if (hasEdge() && !response.headers.has('Cache-Control') && seen) response.headers.set('Cache-Control', key && response.headers.has(hasCloudflare() ? CACHE_TAG : 'X-Pressa-Made') ? EDGE_HEADER : 'private, no-store');
   // Machine-readable reservation of the rights to text and data mining.
   if (!isWelcome('training') && seen) response.headers.set('TDM-Reservation', '1');
   return secure(response, false);
