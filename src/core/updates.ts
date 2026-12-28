@@ -127,8 +127,10 @@ async function fetchFile(url: string, limit: number): Promise<Buffer> {
 }
 
 const read = (data: any): Release => {
-  const asset = (ending: string): string => data.assets?.find((item: any) => String(item.name).endsWith(ending))?.browser_download_url ?? '';
-  return { version: String(data.tag_name).replace(/^v/, ''), notes: String(data.body ?? '').slice(0, 12_000), url: String(data.html_url), published: String(data.published_at), archive: asset('.tar.gz'), signature: asset('.tar.gz.sig') };
+  const assets = new Map<string, string>((data.assets ?? []).map((item: any) => [String(item.name), String(item.browser_download_url ?? '')]));
+  // A release also holds packages with Node.js inside, in no certain order, and a signature belongs to one file only.
+  const name = [...assets.keys()].find((item) => item.endsWith('.tar.gz') && !item.includes('-with-node-')) ?? '';
+  return { version: String(data.tag_name).replace(/^v/, ''), notes: String(data.body ?? '').slice(0, 12_000), url: String(data.html_url), published: String(data.published_at), archive: assets.get(name) ?? '', signature: assets.get(`${name}.sig`) ?? '' };
 };
 const readAdvisory = (data: any): Advisory => ({
   id: String(data.ghsa_id), title: String(data.summary ?? '').slice(0, 300), severity: String(data.severity ?? ''), url: `https://github.com/${REPOSITORY}/security/advisories/${encodeURIComponent(String(data.ghsa_id))}`,
