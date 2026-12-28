@@ -1881,7 +1881,6 @@
  "Do lewej": "Left",
  "Do prawej": "Right",
  "Do środka": "Centre",
- "Dodaj blok": "Add block",
  "Dodaj kolumnę": "Add column",
  "Dodaj obrazy": "Add images",
  "Dodaj odnośnik do innej treści w witrynie.": "Add a link to another entry on the site.",
@@ -9384,5 +9383,15 @@
  "Sprawdź i włącz": "Try and turn on",
  "Ta instalacja nie działa z pliku .htaccess, więc nie ma gdzie wpisać reguł.": "This installation does not run from an .htaccess file, so there is nowhere to write the rules.",
  "Ten serwer nie trzyma kopii stron. Hosting nie używa LiteSpeed albo wyłączył jego pamięć.": "This server does not keep copies of pages. The hosting does not use LiteSpeed or has turned its cache off.",
- "W pliku .htaccess nie ma reguł, więc pamięć nie działa. Włącz ją ponownie.": "The .htaccess file has no rules, so the cache does not work. Turn it on again."
+ "W pliku .htaccess nie ma reguł, więc pamięć nie działa. Włącz ją ponownie.": "The .htaccess file has no rules, so the cache does not work. Turn it on again.",
+ "Dodaj blok przed": "Add a block before",
+ "kolejne bloki do zaznaczonego": "more blocks to the selected one",
+ "Dodaj blok tutaj": "Add a block here",
+ "nowy blok po": "new block after",
+ "Zaznacz cały blok albo przeciągnij": "Select the whole block or drag it",
+ "nowy blok przed": "new block before",
+ "Bloki: {count}": "Blocks: {count}",
+ "zaznaczenie całego bloku, potem tego, w którym stoi": "select the whole block, then the one around it",
+ "Dodaj blok po": "Add a block after",
+ "Zaznacz też następny blok": "Select the next block too"
 }

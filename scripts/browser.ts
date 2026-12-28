@@ -95,6 +95,63 @@ await page.keyboard.type('Dopisane ');
 await save();
 { const now = await kept(lonely); check('a block of a missing plugin stays in the text', now.includes('gone-forever') && now.includes('zażółć') && now.includes('Dopisane'), now); }
 
+// Whole blocks and the places between them.
+const rows = async (): Promise<string> => page.evaluate(() => [...document.querySelectorAll('.ProseMirror > *')].map((node) => (node as HTMLElement).innerText.trim()).filter(Boolean).join('|'));
+const chosen = page.locator('.ProseMirror .is-chosen');
+const lasting = page.locator('.ed-gap:not([hidden], [aria-hidden]) .ed-add');
+await page.goto(await make('Bloki', '<p>Raz</p><p>Dwa</p><p>Trzy</p><p>Cztery</p><section class="block-group bg-band pad-m"><p>W grupie</p><p>Drugi w grupie</p></section>'));
+await ready();
+await text.locator('p').nth(1).click();
+await page.mouse.move(5, 5);
+await page.waitForTimeout(200);
+check('the lines around a block stay without a pointer', (await lasting.count()) === 2, await lasting.count());
+await lasting.last().click();
+await page.keyboard.type('nagłówek');
+await page.keyboard.press('Enter');
+await page.keyboard.type('Nowy');
+check('a block goes right after the current one', (await rows()).startsWith('Raz|Dwa|Nowy|Trzy') && await text.locator(':is(h2, h3)', { hasText: 'Nowy' }).count() === 1, await rows());
+{
+  const [upper, lower] = [await text.locator('p', { hasText: 'Trzy' }).boundingBox(), await text.locator('p', { hasText: 'Cztery' }).boundingBox()];
+  await page.mouse.move(upper!.x + 60, (upper!.y + upper!.height + lower!.y) / 2, { steps: 3 });
+  const hover = page.locator('.ed-gap[aria-hidden]:not([hidden]) .ed-add');
+  await hover.click();
+  await page.keyboard.type('akapit');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Między');
+  check('and into any gap the pointer comes near', /Trzy\|Między\|Cztery/.test(await rows()), await rows());
+}
+// A busy computer draws late, and the shortcut must still work where the cursor is.
+await page.evaluate(() => { const own = window.requestAnimationFrame; window.requestAnimationFrame = (run) => window.setTimeout(() => run(performance.now()), 2000); Object.assign(window, { drawAgain: () => { window.requestAnimationFrame = own; } }); });
+await text.locator('p', { hasText: 'Drugi w grupie' }).click({ position: { x: 600, y: 10 } });
+await page.keyboard.press('Control+Alt+Enter');
+await page.evaluate(() => (window as unknown as { drawAgain(): void }).drawAgain());
+await page.keyboard.type('akapit');
+await page.keyboard.press('Enter');
+await page.keyboard.type('Trzeci');
+check('a shortcut adds inside of a group', await text.locator('.block-group > p').count() === 3, await rows());
+await text.locator('p', { hasText: 'Raz' }).click({ position: { x: 700, y: 10 } });
+await page.keyboard.press('Control+Alt+KeyB');
+await page.keyboard.press('Shift+ArrowDown');
+await page.keyboard.press('Shift+ArrowDown');
+check('Shift with an arrow takes more blocks', await chosen.count() === 3, await chosen.count());
+await page.keyboard.press('Alt+Shift+ArrowDown');
+check('several blocks move together', (await rows()).startsWith('Trzy|Raz|Dwa|Nowy|Między'), await rows());
+// Steps made within half a second are taken back as one.
+await page.waitForTimeout(700);
+await page.keyboard.press('Delete');
+check('and are deleted together', (await rows()).startsWith('Trzy|Między|Cztery'), await rows());
+await page.keyboard.press('Control+KeyZ');
+check('and come back', (await rows()).startsWith('Trzy|Raz|Dwa|Nowy|Między'), await rows());
+await text.locator('p', { hasText: 'Raz' }).click({ position: { x: 700, y: 10 } });
+await page.waitForTimeout(150);
+await page.locator('.ed-bar .grip').first().click();
+await text.locator('p', { hasText: 'Między' }).click({ modifiers: ['Shift'] });
+check('a click with Shift reaches further', await chosen.count() === 4, await chosen.count());
+await page.waitForTimeout(150);
+await page.locator('.ed-bar .grip').first().dragTo(text.locator('p', { hasText: 'Cztery' }), { targetPosition: { x: 40, y: 24 } });
+await page.waitForTimeout(150);
+check('and a grip drags them all', (await rows()).startsWith('Trzy|Cztery|Raz|Dwa|Nowy|Między'), await rows());
+
 // A closed tab and a tunnel.
 await fresh();
 await page.keyboard.type('Tekst, którego nikt nie zapisał.');

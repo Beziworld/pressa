@@ -1881,7 +1881,6 @@
  "Do lewej": "Links",
  "Do prawej": "Rechts",
  "Do środka": "Zentriert",
- "Dodaj blok": "Block hinzufügen",
  "Dodaj kolumnę": "Spalte hinzufügen",
  "Dodaj obrazy": "Bilder hinzufügen",
  "Dodaj odnośnik do innej treści w witrynie.": "Fügen Sie einen Link zu einem anderen Inhalt der Website hinzu.",
@@ -9384,5 +9383,15 @@
  "Sprawdź i włącz": "Prüfen und einschalten",
  "Ta instalacja nie działa z pliku .htaccess, więc nie ma gdzie wpisać reguł.": "Diese Installation läuft nicht über eine .htaccess-Datei, daher gibt es keinen Ort für die Regeln.",
  "Ten serwer nie trzyma kopii stron. Hosting nie używa LiteSpeed albo wyłączył jego pamięć.": "Dieser Server bewahrt keine Kopien von Seiten auf. Das Hosting verwendet kein LiteSpeed oder hat dessen Cache ausgeschaltet.",
- "W pliku .htaccess nie ma reguł, więc pamięć nie działa. Włącz ją ponownie.": "In der Datei .htaccess fehlen die Regeln, daher funktioniert der Cache nicht. Schalten Sie ihn erneut ein."
+ "W pliku .htaccess nie ma reguł, więc pamięć nie działa. Włącz ją ponownie.": "In der Datei .htaccess fehlen die Regeln, daher funktioniert der Cache nicht. Schalten Sie ihn erneut ein.",
+ "Dodaj blok przed": "Block davor hinzufügen",
+ "kolejne bloki do zaznaczonego": "weitere Blöcke zum ausgewählten",
+ "Dodaj blok tutaj": "Block hier hinzufügen",
+ "nowy blok po": "neuer Block danach",
+ "Zaznacz cały blok albo przeciągnij": "Ganzen Block auswählen oder ziehen",
+ "nowy blok przed": "neuer Block davor",
+ "Bloki: {count}": "Blöcke: {count}",
+ "zaznaczenie całego bloku, potem tego, w którym stoi": "ganzen Block auswählen, dann den umgebenden",
+ "Dodaj blok po": "Block danach hinzufügen",
+ "Zaznacz też następny blok": "Nächsten Block mit auswählen"
 }

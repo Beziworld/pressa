@@ -7,7 +7,7 @@ import { CollaborationCaret } from '@tiptap/extension-collaboration-caret';
 import { TableKit } from '@tiptap/extension-table';
 import { CharacterCount, Placeholder } from '@tiptap/extensions';
 import { DOMParser, Fragment, Slice, type Node as Block } from '@tiptap/pm/model';
-import { NodeSelection, Plugin, TextSelection, type EditorState } from '@tiptap/pm/state';
+import { NodeSelection, Plugin, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 import type { Field } from '@/core/fields';
@@ -25,6 +25,8 @@ import { startSuggesting } from './suggest-panel';
 import { startWriting } from './writing';
 import { DIRECT, suggestions } from './suggest';
 import { carry } from './carry';
+import { startGaps } from './gaps';
+import { Blocks, manyBlocks, repeat, shift, stretch } from './many';
 import { Flow } from './flow';
 import { announce, startMentions } from './mention';
 import { signs } from './signs';
@@ -106,7 +108,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   let writing: Mode = 'visual';
   const highlight = Extension.create({
     name: 'currentBlock',
-    addProseMirrorPlugins: () => [new Plugin({ props: { decorations: (state) => { const unit = current(state); return unit ? DecorationSet.create(state.doc, [Decoration.node(unit.pos, unit.pos + unit.node.nodeSize, { class: 'is-current' })]) : null; } } })],
+    addProseMirrorPlugins: () => [manyBlocks(), new Plugin({ props: { decorations: (state) => { const unit = state.selection instanceof Blocks ? undefined : current(state); return unit ? DecorationSet.create(state.doc, [Decoration.node(unit.pos, unit.pos + unit.node.nodeSize, { class: 'is-current' })]) : null; } } })],
   });
   /** Text as it was last handed over, to tell real changes from the housekeeping of the editor. */
   let written = '';
@@ -298,13 +300,15 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     editor.view.dispatch(editor.state.tr.setSelection(selection).scrollIntoView());
     editor.view.focus();
   };
-  /** Places HTML after the current block, or instead of it when it is an empty paragraph. */
-  function insert(html: string): void {
+  /** Places HTML at the given spot, or after the current block, or instead of it when it is an empty paragraph. */
+  function insert(html: string, spot?: number): void {
     const unit = current(editor.state);
     const { doc } = editor.state;
     let from = doc.content.size;
     let to = from;
-    if (unit) {
+    if (spot !== undefined) from = to = spot;
+    else if (editor.state.selection instanceof Blocks) from = to = editor.state.selection.to;
+    else if (unit) {
       const path = units(editor.state).filter(({ node }) => !(node.type.name in PARTS));
       const host = unit.node.type.name === 'column' ? { pos: unit.pos + 1, node: null } : (path.at(-1) ?? unit);
       if (!host.node) from = to = unit.pos + unit.node.nodeSize - 1;
@@ -318,7 +322,10 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     editor.view.dispatch(tr.scrollIntoView());
     editor.view.focus();
   }
+  /** Carries out what concerns several chosen blocks; tells whether there were any. */
+  const together = (change: Transaction | null): boolean => { if (change) { editor.view.dispatch(change); editor.view.focus(); } return !!change; };
   function move(step: -1 | 1): void {
+    if (editor.state.selection instanceof Blocks) return void together(shift(editor.state, step));
     const unit = current(editor.state);
     if (!unit) return;
     const { state } = editor;
@@ -334,13 +341,14 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     editor.view.focus();
   }
   const remove = (): void => {
+    if (editor.state.selection instanceof Blocks) return void together(editor.state.tr.deleteSelection());
     const unit = current(editor.state);
     if (!unit) return;
     let { pos, node } = unit;
     for (let $pos = editor.state.doc.resolve(pos); $pos.parent.childCount === 1 && $pos.depth && ['columns', 'column', 'buttons'].includes($pos.parent.type.name); $pos = editor.state.doc.resolve(pos)) { node = $pos.parent; pos = $pos.before(); }
     editor.chain().deleteRange({ from: pos, to: pos + node.nodeSize }).focus().run();
   };
-  const duplicate = (): void => { const unit = current(editor.state); if (unit) { const at = unit.pos + unit.node.nodeSize; editor.view.dispatch(editor.state.tr.insert(at, unit.node)); select(at); } };
+  const duplicate = (): void => { if (together(repeat(editor.state))) return; const unit = current(editor.state); if (unit) { const at = unit.pos + unit.node.nodeSize; editor.view.dispatch(editor.state.tr.insert(at, unit.node)); select(at); } };
   const addNear = (before: boolean): void => {
     const unit = current(editor.state);
     if (!unit) return;
@@ -351,7 +359,17 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     editor.view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(at + 1))));
     editor.view.focus();
   };
-  const group = (): void => { const unit = current(editor.state); if (unit) { const { group: type } = editor.schema.nodes; editor.view.dispatch(editor.state.tr.replaceWith(unit.pos, unit.pos + unit.node.nodeSize, type.create({ bg: 'band', pad: 'm' }, unit.node))); select(unit.pos); } };
+  /** Chooses the current block as a whole, and with another turn the one it stands in. */
+  const whole = (): void => {
+    const { selection, doc } = editor.state;
+    const unit = units(editor.state).at(selection instanceof NodeSelection && !selection.node.isInline ? -2 : -1);
+    if (unit) together(editor.state.tr.setSelection(NodeSelection.create(doc, unit.pos)));
+  };
+  const more_ = (): void => { const { selection } = editor.state; if (!(selection instanceof Blocks || (selection instanceof NodeSelection && !selection.node.isInline))) whole(); together(stretch(editor.state, 1)); };
+  const group = (): void => {
+    const { selection } = editor.state;
+    if (selection instanceof Blocks) { const { from, to } = selection; editor.view.dispatch(editor.state.tr.replaceWith(from, to, editor.schema.nodes.group.create({ bg: 'band', pad: 'm' }, selection.content().content))); return select(from); }
+    const unit = current(editor.state); if (unit) { const { group: type } = editor.schema.nodes; editor.view.dispatch(editor.state.tr.replaceWith(unit.pos, unit.pos + unit.node.nodeSize, type.create({ bg: 'band', pad: 'm' }, unit.node))); select(unit.pos); } };
   const ungroup = (): void => { const unit = current(editor.state); if (unit) editor.view.dispatch(editor.state.tr.replaceWith(unit.pos, unit.pos + unit.node.nodeSize, unit.node.content)); editor.view.focus(); };
   const set = (attributes: Record<string, any>): void => {
     const unit = current(editor.state);
@@ -412,8 +430,23 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
 
   /* Floating toolbar */
   const bar = h('div', { className: 'ed-bar', role: 'toolbar', 'aria-label': t('Narzędzia bloku'), hidden: true });
-  const adder = h('button', { type: 'button', className: 'ed-add', icon: 'plus', 'aria-label': t('Dodaj blok'), 'data-tip': t('Dodaj blok'), hidden: true, onclick: () => { const unit = current(editor.state); if (unit && !(unit.node.type.name === 'paragraph' && !unit.node.content.size)) addNear(false); openLeft('add'); } });
-  $('.ed-stage').append(bar, adder);
+  /** The place between blocks a list was opened for. Others may write above it in the meantime. */
+  let spot = 0;
+  editor.on('transaction', ({ transaction }) => { spot = transaction.mapping.map(spot); });
+  function chooseBlock(button: Element, at: number): void {
+    spot = at;
+    const search = h('input', { type: 'search', placeholder: t('Szukaj bloku'), 'aria-label': t('Szukaj bloku') });
+    const list = h('div', { className: 'ed-found' });
+    const put = (info: BlockInfo): void => { closeMenu(); insert(info.html, spot); };
+    const found = (): BlockInfo[] => infos.filter((info) => matches(info, search.value));
+    const draw = (): void => { const items = found(); list.replaceChildren(...(items.length ? items.map((info) => h('button', { type: 'button', icon: info.icon, onclick: () => put(info) }, info.label)) : [h('p', { className: 'muted' }, t('Nie ma takiego bloku.'))])); };
+    search.oninput = draw;
+    search.onkeydown = (event) => { if (event.key === 'Enter') { event.preventDefault(); const [info] = found(); if (info) put(info); } };
+    draw();
+    openMenu(button, [h('div', { className: 'ed-seek' }, search), list]);
+  }
+  const gaps = startGaps(editor, { stage: $('.ed-stage'), closed: (node) => CLOSED.has(node.type.name), busy: () => !popup.hidden && !!anchor?.closest('.ed-gap'), choose: chooseBlock });
+  $('.ed-stage').append(bar);
   bar.addEventListener('mousedown', (event) => { if (!(event.target as Element).closest('.grip, input')) event.preventDefault(); });
   const divider = (): HTMLElement => h('i', { className: 'ed-divider' });
   const mark = (name: string, label: string, type: string): HTMLButtonElement => tool(name, label, () => editor.chain().focus().toggleMark(type).run(), editor.isActive(type));
@@ -438,6 +471,24 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     const button: HTMLButtonElement = tool('sign', t('Znaki specjalne i emoji'), () => openMenu(button, signs((text) => { closeMenu(); editor.chain().focus().insertContent({ type: 'text', text }).run(); })));
     return button;
   }
+  /** Tools for several blocks at once. */
+  function drawMany(selection: Blocks): void {
+    const count = selection.$to.index() - selection.$from.index();
+    const { parent } = selection.$from;
+    const grip = h('button', { type: 'button', className: 'tool grip', icon: 'grip', 'aria-label': t('Przeciągnij'), 'data-tip': t('Przeciągnij'), draggable: true });
+    grip.addEventListener('dragstart', (event) => {
+      event.dataTransfer!.setData('text/html', '<p></p>');
+      event.dataTransfer!.effectAllowed = 'move';
+      event.dataTransfer!.setDragImage(editor.view.nodeDOM(selection.from) as HTMLElement, 0, 0);
+      editor.view.dragging = { slice: selection.content(), move: true };
+    });
+    grip.addEventListener('dragend', () => { editor.view.dragging = null; });
+    const groups = parent.canReplaceWith(selection.$from.index(), selection.$to.index(), editor.schema.nodes.group);
+    const more = h('button', { type: 'button', className: 'tool', icon: 'more', 'aria-label': t('Więcej'), 'data-tip': t('Więcej'), onclick: () => openMenu(more, [
+      entry('copy', t('Kopiuj'), () => { editor.view.focus(); document.execCommand('copy'); }), entry('copy', t('Powiel'), duplicate), ...(groups ? [entry('group', t('Zgrupuj'), group)] : []), entry('trash', t('Usuń'), remove, true),
+    ]) });
+    bar.replaceChildren(h('span', { className: 'ed-count', role: 'status' }, t('Bloki: {count}', { count })), grip, tool('up', t('Przesuń w górę'), () => move(-1)), tool('down', t('Przesuń w dół'), () => move(1)), divider(), tool('plus', t('Zaznacz też następny blok'), more_), more);
+  }
   function drawBar(unit: Unit): void {
     const { node, pos } = unit;
     const name = node.type.name;
@@ -447,7 +498,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     if (path.length > 1) parts.push(tool('up', t('Zaznacz: {label}', { label: about(path.at(-2)!.node).label }), () => select(path.at(-2)!.pos)), divider());
     const convertible = ['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'codeBlock'].includes(name);
     const kind = h('button', { type: 'button', className: 'tool kind', icon: name === 'heading' ? `h${node.attrs.level}` : info.icon, 'aria-label': `${info.label}${convertible ? t(', zmień rodzaj') : ''}`, 'data-tip': info.label, disabled: !convertible, onclick: () => openMenu(kind, turnInto.map((item) => entry(item.icon, item.label, item.run))) });
-    const grip = h('button', { type: 'button', className: 'tool grip', icon: 'grip', 'aria-label': t('Przeciągnij'), 'data-tip': t('Przeciągnij'), draggable: true });
+    const grip = h('button', { type: 'button', className: 'tool grip', icon: 'grip', 'aria-label': t('Zaznacz cały blok albo przeciągnij'), 'data-tip': t('Zaznacz cały blok albo przeciągnij'), draggable: true });
     grip.addEventListener('dragstart', (event) => {
       const selection = NodeSelection.create(editor.state.doc, pos);
       editor.view.dispatch(editor.state.tr.setSelection(selection));
@@ -459,6 +510,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     });
     carry(editor, grip, pos, { scroller, stage: $('.ed-stage') });
     grip.addEventListener('dragend', () => { editor.view.dragging = null; });
+    grip.addEventListener('click', () => together(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos))));
     parts.push(kind, grip, tool('up', t('Przesuń w górę'), () => move(-1)), tool('down', t('Przesuń w dół'), () => move(1)));
     if (['paragraph', 'heading', 'image', 'cover', 'buttons', 'group'].includes(name)) {
       const align = h('button', { type: 'button', className: 'tool', icon: `align-${node.attrs.align ?? 'left'}`, 'aria-label': t('Wyrównanie'), 'data-tip': t('Wyrównanie'), onclick: () => openMenu(align, [entry('align-left', t('Do lewej'), () => set({ align: null })), entry('align-center', t('Do środka'), () => set({ align: 'center' })), entry('align-right', t('Do prawej'), () => set({ align: 'right' }))]) });
@@ -485,7 +537,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
       parts.push(cells);
     }
     const more = h('button', { type: 'button', className: 'tool', icon: 'more', 'aria-label': t('Więcej'), 'data-tip': t('Więcej'), onclick: () => openMenu(more, [
-      entry('copy', t('Powiel'), duplicate), entry('up', t('Dodaj przed'), () => addNear(true)), entry('down', t('Dodaj po'), () => addNear(false)), ...(name in PARTS ? [] : unit.node.attrs.block === 'pattern' ? [entry('blocks', t('Zamień na zwykłe bloki'), () => void detachPattern(unit))] : [entry('blocks', t('Zapisz jako wzór'), () => savePattern(more))]),
+      entry('copy', t('Powiel'), duplicate), entry('up', t('Dodaj przed'), () => addNear(true)), entry('down', t('Dodaj po'), () => addNear(false)), entry('plus', t('Zaznacz też następny blok'), more_), ...(name in PARTS ? [] : unit.node.attrs.block === 'pattern' ? [entry('blocks', t('Zamień na zwykłe bloki'), () => void detachPattern(unit))] : [entry('blocks', t('Zapisz jako wzór'), () => savePattern(more))]),
       ...(['group', 'callout', 'cover', 'howto', 'timeline'].includes(name) ? [entry('group', t('Rozgrupuj'), ungroup)] : name in PARTS ? [] : [entry('group', t('Zgrupuj'), group)]), entry('trash', t('Usuń'), remove, true),
     ]) });
     parts.push(divider(), more);
@@ -504,19 +556,27 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   const suggest = panel && startSuggesting(editor, panel, { stage: $('.ed-stage'), mount, toast: tools.toast, author: tools.live?.user.name ?? '', notes: tools.notes, decides: level === 'edit', only: level === 'suggest' && !!live });
   let used = false;
   function place(): void {
-    const unit = current(editor.state);
+    const { selection } = editor.state;
+    const unit = selection instanceof Blocks ? { pos: selection.from, last: selection.to - selection.$to.nodeBefore!.nodeSize, size: selection.to - selection.from } : ((one) => one && { pos: one.pos, last: one.pos, size: one.node.nodeSize })(current(editor.state));
     const dom = unit && (editor.view.nodeDOM(unit.pos) as HTMLElement | null);
-    bar.hidden = adder.hidden = !used || !dom?.getBoundingClientRect || mount.hidden;
-    if (bar.hidden) return;
+    bar.hidden = !used || !dom?.getBoundingClientRect || mount.hidden;
+    if (bar.hidden) return void gaps.around(null);
     const base = $('.ed-stage').getBoundingClientRect();
     const box = dom!.getBoundingClientRect();
+    const bottom = (editor.view.nodeDOM(unit!.last) as HTMLElement).getBoundingClientRect().bottom;
     const view = scroller.getBoundingClientRect();
     // A block that has been scrolled away takes its tools along.
-    if (box.bottom < view.top - 8 || box.top > view.bottom) { bar.hidden = adder.hidden = true; return; }
-    bar.style.top = `${Math.min(Math.max(box.top - bar.offsetHeight - 10, view.top + 8), Math.max(box.bottom, view.top) + 8) - base.top}px`;
+    if (bottom < view.top - 8 || box.top > view.bottom) { bar.hidden = true; return void gaps.around(null); }
+    // The line above the block stays free, so the tools stand a little higher over it.
+    const room = editor.isEditable && gaps.around(unit!.pos, unit!.size) ? 30 : 10;
+    bar.style.top = `${Math.min(Math.max(box.top - bar.offsetHeight - room, view.top + 8), Math.max(bottom, view.top) + 8) - base.top}px`;
     bar.style.left = `${Math.max(8, Math.min(box.left - base.left, base.width - bar.offsetWidth - 8))}px`;
-    adder.style.top = `${box.bottom - base.top + 6}px`;
-    adder.style.left = `${box.left - base.left + box.width / 2 - 14}px`;
+  }
+
+  /** Opens the list of blocks at the first or the last line around the block. The lines are drawn a frame after the cursor moves, so they are put in place first. */
+  function addBeside(end: 0 | -1): void {
+    place();
+    [...document.querySelectorAll<HTMLElement>('.ed-gap:not([hidden], [aria-hidden]) .ed-add')].at(end)?.click();
   }
 
   /* Formatting of a selected text, right under it */
@@ -860,13 +920,14 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
 
   /* Keeping the interface in step with the document */
   let frame = 0;
-  editor.on('focus', () => { used = true; });
+  editor.on('focus', () => { used = true; $('.ed-stage').classList.add('is-used'); });
   const refresh = (): void => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       const path = units(editor.state);
-      const unit = path.at(-1);
-      if (unit) drawBar(unit);
+      const { selection } = editor.state;
+      const unit = selection instanceof Blocks ? undefined : path.at(-1);
+      if (selection instanceof Blocks) drawMany(selection); else if (unit) drawBar(unit);
       place();
       drawBubble();
       drawSide(unit);
@@ -939,7 +1000,7 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
   }
   const KEYS: [string, string][] = [
     ['/', t('lista bloków')], [`@${t('tytuł')}`, t('odnośnik do treści witryny')], ['## ', t('nagłówek, tyle znaków #, jaki poziom')], ['- ', t('lista punktowana')], ['1. ', t('lista numerowana')], ['> ', t('cytat')], ['``` ', t('blok kodu')], ['--- ', t('linia')], ['**x**', t('pogrubienie')], ['*x*', t('kursywa')], ['~~x~~', t('przekreślenie')], ['`x`', t('kod w tekście')],
-['Ctrl+Shift+V', t('wklejenie bez formatowania')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
+['Shift+↑ / ↓', t('kolejne bloki do zaznaczonego')], ['Ctrl+Shift+V', t('wklejenie bez formatowania')], ['Ctrl+Alt+1…4', t('nagłówek')], ['Ctrl+Shift+8', t('lista punktowana')], ['Ctrl+Shift+7', t('lista numerowana')], ['Ctrl+Z', t('cofnięcie')], ['Ctrl+S', t('zapis')],
   ];
   const align = (value: string | null) => (): void => { if (['paragraph', 'heading'].includes(current(editor.state)?.node.type.name ?? '')) set({ align: value }); };
   const level_ = (deeper: boolean) => (): void => { if (!editor.isActive('listItem')) return; const chain = editor.chain().focus(); if (deeper) chain.sinkListItem('listItem').run(); else chain.liftListItem('listItem').run(); };
@@ -958,6 +1019,9 @@ export async function start(area: HTMLTextAreaElement, tools: Tools): Promise<Wr
     { id: 'shallower', label: t('płycej na liście'), keys: 'Ctrl+BracketLeft', run: level_(false) },
     { id: 'up', label: t('blok w górę'), keys: 'Alt+Shift+ArrowUp', run: () => move(-1) },
     { id: 'down', label: t('blok w dół'), keys: 'Alt+Shift+ArrowDown', run: () => move(1) },
+    { id: 'block', label: t('zaznaczenie całego bloku, potem tego, w którym stoi'), keys: 'Ctrl+Alt+KeyB', run: whole },
+    { id: 'before', label: t('nowy blok przed'), keys: 'Ctrl+Alt+Shift+Enter', run: () => addBeside(0) },
+    { id: 'after', label: t('nowy blok po'), keys: 'Ctrl+Alt+Enter', run: () => addBeside(-1) },
     ...(remarks ? [{ id: 'remark', label: t('uwaga do zaznaczonego fragmentu'), keys: 'Ctrl+Alt+KeyM', run: () => remarks.ask() }] : []),
     { id: 'note', label: t('przypis'), keys: 'Ctrl+Alt+KeyF', run: () => editNote(bar) },
     { id: 'find', label: t('znajdź i zamień'), keys: 'Ctrl+KeyF', run: () => finding.open() },
