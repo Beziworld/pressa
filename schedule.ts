@@ -59,7 +59,8 @@ import { pruneRepeats } from '@/core/once';
 import { prunePulse } from '@/core/pulse';
 import { dailyUpdate, guardUpdate } from '@/core/updates';
 import { findUser, pruneAccess } from '@/core/users';
-import { pruneContacts, pruneRevisions } from '@/core/privacy';
+import { listBackups } from '@/core/archive';
+import { pruneContacts, pruneErased, pruneRevisions } from '@/core/privacy';
 import { pruneVitals } from '@/core/vitals';
 
 /**
@@ -120,7 +121,7 @@ schedule.call('media-free', 'Zwalnianie miejsca po plikach z magazynu', () => fr
 schedule.call('trash', 'Opróżnianie kosza', pruneTrash).nightly(35);
 schedule.call('drafts', 'Usuwanie porzuconych kopii roboczych', pruneEditing).nightly(50);
 schedule.call('revisions', 'Usuwanie starych wersji treści', pruneRevisions).nightly(70);
-schedule.call('contacts', 'Usuwanie adresów z dawnych komentarzy', pruneContacts).nightly(75);
+schedule.call('contacts', 'Usuwanie adresów z dawnych komentarzy', async () => { await pruneErased(listBackups().at(-1)?.created); return pruneContacts(); }).nightly(75);
 schedule.call('ai-usage', 'Porządkowanie dziennika tłumaczeń', pruneUsage).monthlyOn(1, '03:45');
 schedule.call('vitals', 'Usuwanie starych pomiarów szybkości', pruneVitals).nightly(15);
 schedule.call('missing', 'Usuwanie starych wpisów o brakujących stronach', pruneMissing).nightly(40);

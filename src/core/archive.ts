@@ -7,7 +7,8 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import { dialect, all, bind, dataDir, insert, moveOldData, now, run, syncIds, transaction } from './db.ts';
 import { t } from './i18n.ts';
-import { isActive, pluginSettings } from './plugins.ts';
+import { isActive, plugins, pluginSettings, syncPlugins } from './plugins.ts';
+import { erased, keepErased, repeatErasures } from './privacy.ts';
 import { isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
 import { isFromTest, isKept, withLive, type Tables } from './keep.ts';
 import { dumpTables, fillTables, makeTables, tablesIn } from './own-tables.ts';
@@ -273,16 +274,21 @@ export async function restoreBackup(archive: Source, copy?: { url: string }): Pr
   }
   for (const name of ['cache', 'pages']) rmSync(dataDir(name), { recursive: true, force: true });
   await loadOptions();
+  // A command has no plugins, so the server erases the data when it starts.
+  if (!plugins().length) return;
+  syncPlugins();
+  await repeatErasures();
 }
 async function restoreData(data: Stored, copy?: { url: string }): Promise<void> {
   const place = copy ?? (isTest() ? { url: option('site_url') } : null);
   // Made before the exchange, because MariaDB ends a transaction whenever a table is made.
   const own = tablesIn(data.tables.options);
   await makeTables(own);
+  // Orders, accounts and other things that came in on the live site are never replaced by those of a test copy.
+  const merged = !place && isFromTest(data.tables as Tables);
+  const known = erased();
   const restore = (): Promise<void> => transaction(async () => {
     let tables = data.tables as Tables;
-    // Orders, accounts and other things that came in on the live site are never replaced by those of a test copy.
-    const merged = !place && isFromTest(tables);
     if (merged) {
       const live: Tables = {};
       for (const table of TABLES) if (!PRIVATE.includes(table) || isKept(table)) live[table] = await all(`SELECT * FROM {${table}}`);
@@ -307,6 +313,7 @@ async function restoreData(data: Stored, copy?: { url: string }): Promise<void> 
     await loadOptions();
     if (place) await markAsTest(place.url, data.created);
     else if (isTest()) await setOption('environment', 'production');
+    await keepErased(known, data.created, !merged);
     // Pages kept in memory show the content from before.
     // Copies made by older versions may hold published entries without a date.
     await run("UPDATE {posts} SET published_at = created_at WHERE published_at IS NULL AND status IN ('publish', 'future')");
