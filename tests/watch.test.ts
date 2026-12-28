@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { all, closeDb, configure, get, insert, now, run } from '../src/core/db.ts';
 import { checkDatabase, repairDatabase } from '../src/core/db-check.ts';
 import { databaseVersion, programWorries, supportOf } from '../src/core/environment.ts';
@@ -26,9 +26,9 @@ describe('a plugin that fails', () => {
     for (let turn = 0; turn < ENOUGH - 1; turn++) expect(await applyFilters('title', 'x', {} as never)).toBe('x!');
     expect(option('active_plugins')).toContain('broken');
     await applyFilters('title', 'x', {} as never);
-    await settled();
+    // A database behind a network needs longer than one in a file.
+    await vi.waitFor(() => { expect(option<any>('packages_told', {}).broken).toContain('wyłączona'); }, 5000);
     expect(option('active_plugins')).toEqual(['backup']);
-    expect(option<any>('packages_told', {}).broken).toContain('wyłączona');
     removeOwner('broken'); removeOwner('good');
   });
   it('is switched off also when the letter about it cannot go out', async () => {

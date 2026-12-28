@@ -204,7 +204,7 @@ interface Registry { screens: { plugin: string; slug: string; capability?: strin
 async function readRegistry(): Promise<Registry> {
   process.env.DATA_DIR = path.resolve('.bench/roles-registry');
   registerHooks({
-    resolve: (name, context, next) => (name.startsWith('@/') ? next(pathToFileURL(path.resolve('src', /\.(ts|json|css)$/.test(name) ? name.slice(2) : `${name.slice(2)}.ts`)).href, context) : /^\.{1,2}\//.test(name) && !/\.\w+$/.test(name) ? next(`${name}.ts`, context) : next(name, context)),
+    resolve: (name, context, next) => (name.startsWith('@/') ? next(pathToFileURL(path.resolve('src', /\.(ts|json|css)$/.test(name) ? name.slice(2) : `${name.slice(2)}.ts`)).href, context) : /^\.{1,2}\//.test(name) && !/\.\w+$/.test(name) && !context.parentURL?.includes('/node_modules/') ? next(`${name}.ts`, context) : next(name, context)),
     load: (url, context, next) => (/\.css|\?raw/.test(url) ? { format: 'module', source: 'export default ""', shortCircuit: true } : next(url, context)),
   });
   const load = (file: string): Promise<any> => import(pathToFileURL(path.resolve(file)).href);

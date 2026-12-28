@@ -18,7 +18,8 @@ const launch = async () => {
   return chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch({ channel: 'msedge' }));
 };
 const browser = await launch();
-const context = await browser.newContext({ locale: 'pl-PL', viewport: { width: 1350, height: 900 } });
+// A screen opened in the moment when the worker of the panel is being installed sometimes never comes in a steered browser.
+const context = await browser.newContext({ locale: 'pl-PL', serviceWorkers: 'block', viewport: { width: 1350, height: 900 } });
 // Written down before any script of the page runs, so nothing is missed.
 await context.addInitScript(() => {
   const found: string[] = [];
