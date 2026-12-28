@@ -40,7 +40,7 @@ for (const [name, wanted] of Object.entries(natives)) {
 
 // Node.js for hostings without it: the newest release of the line, with its official digests.
 const line = `https://nodejs.org/dist/latest-v24.x/`;
-const sums = (await (await fetch(`${line}SHASUMS256.txt`)).text()).split('\n').map((row) => row.trim().split(/\s+/));
+const sums = (await (await fetch(`${line}SHASUMS256.txt`, { signal: AbortSignal.timeout(60_000) })).text()).split('\n').map((row) => row.trim().split(/\s+/));
 const nodeVersion = sums.map(([, name]) => name?.match(/^node-(v[\d.]+)-/)?.[1]).find(Boolean);
 const build = (platform: string, ending: string): [string, string] => { const row = sums.find(([, name]) => name === `node-${nodeVersion}-${platform}.${ending}`); if (!row) throw new Error(`No Node.js build for ${platform}`); return [row[1], row[0]]; };
 writeFileSync(`${stage}/pressa-app/node.json`, JSON.stringify({ url: `https://nodejs.org/dist/${nodeVersion}/`, files: { 'linux-x64': build('linux-x64', 'tar.gz'), 'linux-arm64': build('linux-arm64', 'tar.gz'), 'win-x64': build('win-x64', 'zip') } }, null, 2));
@@ -108,7 +108,7 @@ for (const platform of offline) {
   const { url, files: builds } = JSON.parse(readFileSync(`${stage}/pressa-app/node.json`, 'utf8')) as { url: string; files: Record<string, [string, string]> };
   if (!builds[platform]) throw new Error(`Offline packages can be made for ${Object.keys(builds).join(', ')}`);
   const [name, digest] = builds[platform];
-  const bytes = Buffer.from(await (await fetch(url + name)).arrayBuffer());
+  const bytes = Buffer.from(await (await fetch(url + name, { signal: AbortSignal.timeout(600_000) })).arrayBuffer());
   if (createHash('sha256').update(bytes).digest('hex') !== digest) throw new Error(`The digest of ${name} does not match`);
   writeFileSync(`release/${name}`, bytes);
   const inner = `${name.replace(/\.(tar\.gz|zip)$/, '')}/${platform.startsWith('win') ? 'node.exe' : 'bin/node'}`;

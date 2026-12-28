@@ -135,7 +135,10 @@ export async function visitCopy(request: Request, url: URL): Promise<Response> {
   headers.set('x-pressa-copy', state.secret);
   const target = `http://127.0.0.1:${port}${url.pathname.slice(COPY_PATH.length) || '/'}${url.search}`;
   const body = ['GET', 'HEAD'].includes(request.method) ? undefined : request.body;
-  const answer = await fetch(target, { method: request.method, headers, body, redirect: 'manual', ...(body ? { duplex: 'half' } : {}) } as RequestInit);
+  // A copy that hangs must not hold those who look at it; what it has begun to say may take as long as it needs.
+  const patience = new AbortController();
+  const timer = setTimeout(() => patience.abort(new Error('Kopia nie odpowiedziała na czas.')), 120_000);
+  const answer = await fetch(target, { method: request.method, headers, body, redirect: 'manual', signal: patience.signal, ...(body ? { duplex: 'half' } : {}) } as RequestInit).finally(() => clearTimeout(timer));
   const out = new Headers();
   answer.headers.forEach((value, name) => { if (!['set-cookie', 'content-encoding', 'content-length', 'transfer-encoding', 'connection', 'strict-transport-security'].includes(name)) out.append(name, name === 'location' ? withBase(COPY_PATH, value) : value); });
   for (const line of answer.headers.getSetCookie()) out.append('set-cookie', `${PREFIX}${line.replace(/;\s*path=(\/[^;]*)/i, (_, place: string) => `; Path=${place === '/' ? COPY_PATH : withBase(COPY_PATH, place)}`)}`);

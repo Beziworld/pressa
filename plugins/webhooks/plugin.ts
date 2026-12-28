@@ -1,3 +1,4 @@
+import { surely } from '@/core/db';
 import { secret } from '@/core/fields';
 import { EVENTS, signBody } from '@/core/happenings';
 import { t } from '@/core/i18n';
@@ -33,7 +34,8 @@ export default {
       // A receiver removed in the meantime wants nothing any more.
       if (!hook) return;
       const key = secret(hook.secret);
-      const note = (status: number, error = ''): Promise<number> => api.records.add('delivery', { event, url, status, error } satisfies Delivery);
+      // Without this note a message the receiver already has would look like one that failed, and would go again.
+      const note = (status: number, error = ''): Promise<number> => surely(() => api.records.add('delivery', { event, url, status, error } satisfies Delivery));
       try {
         await call(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'User-Agent': 'Pressa', 'X-Pressa-Event': event, ...(key ? { 'X-Pressa-Signature': signBody(body, key) } : {}) } }, 8000);
       } catch (error) { await note(Number(/HTTP (\d{3})/.exec((error as Error).message)?.[1]) || 0, (error as Error).message.slice(0, 300)); throw error; }

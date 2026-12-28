@@ -1,4 +1,4 @@
-import { all, get, insert, json, now, run } from './db.ts';
+import { all, forLongWork, get, insert, isOutage, json, now, run } from './db.ts';
 import { addAction } from './hooks.ts';
 import { mainLanguage } from './i18n.ts';
 import { option } from './options.ts';
@@ -49,16 +49,18 @@ type Listener = (events: SiteEvent[]) => void;
 const store = globalThis as unknown as { __pressaStreams?: { listeners: Set<Listener>; timer: NodeJS.Timeout | null; last: number } };
 const streams = () => (store.__pressaStreams ??= { listeners: new Set(), timer: null, last: 0 });
 const MOST = 200;
+/** Set while the database is away, because this question is asked every second. */
+let lost = false;
 async function look(): Promise<void> {
   const state = streams();
-  try { const fresh = await eventsAfter(state.last); if (fresh.length) { state.last = fresh.at(-1)!.id; for (const listener of state.listeners) listener(fresh); } } catch (error) { console.error('[events]', error); }
+  try { const fresh = await eventsAfter(state.last); if (fresh.length) { state.last = fresh.at(-1)!.id; for (const listener of state.listeners) listener(fresh); } lost = false; } catch (error) { if (!isOutage(error)) console.error('[events]', error); else if (!lost) { lost = true; console.error(`[events] The database does not answer (${(error as Error).message})`); } }
   state.timer = state.listeners.size ? setTimeout(look, 1000).unref() : null;
 }
 async function follow(listener: Listener): Promise<() => void> {
   const state = streams();
   if (!state.listeners.size && !state.timer) state.last = await lastEvent();
   state.listeners.add(listener);
-  state.timer ??= setTimeout(look, 1000).unref();
+  state.timer ??= forLongWork(() => setTimeout(look, 1000).unref());
   return () => void state.listeners.delete(listener);
 }
 

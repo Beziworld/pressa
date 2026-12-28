@@ -1,19 +1,57 @@
+import { existsSync } from 'node:fs';
 import nodemailer from 'nodemailer';
-import { all, count, get, insert, json, now, run, update } from './db.ts';
+import { all, count, get, insert, isOutage, json, now, run, surely, update } from './db.ts';
+import { sayOnce } from './faults.ts';
 import { applyFilters } from './hooks.ts';
 import { labels, t } from './i18n.ts';
 import { dress } from './mail-look.ts';
 import { isTest, option } from './options.ts';
 import { demand } from './permissions.ts';
+import { currentVisit } from './visit.ts';
 
 /** `private` marks a message that opens an account, such as a password link: its text is never stored. */
 export interface Message { to: string; subject: string; html: string; text?: string; from?: string; replyTo?: string; private?: boolean; /** What it is about, when it is written to people who work on the site: `content`, `comments`, `system` or a plugin. Known by itself from a link to the panel. */ topic?: string; /** Goes by e-mail whatever the person has chosen, such as a test of the mail itself. */ direct?: boolean; /** Additional headers, such as the address for leaving a list. */ headers?: Record<string, string> }
 export interface Transport { name: string; send: (message: Message) => Promise<void> }
 
+const PROGRAM = '/usr/sbin/sendmail';
+const NO_PROGRAM = 'Serwer nie ma programu do wysyłania poczty (sendmail). Włącz wtyczkę SMTP i podaj w niej dane skrzynki.';
 const sendmail: Transport = {
   name: 'sendmail',
-  send: async (message) => { await nodemailer.createTransport({ sendmail: true, newline: 'unix', path: '/usr/sbin/sendmail' }).sendMail(message); },
+  send: async (message) => {
+    // Without the program every letter would fail in the same way, so the log hears about it once.
+    if (!existsSync(PROGRAM)) { sayOnce(NO_PROGRAM); throw new Error(NO_PROGRAM); }
+    await nodemailer.createTransport({ sendmail: true, newline: 'unix', path: PROGRAM }).sendMail(message);
+  },
 };
+/** What the owner has to do before any letter can leave, or an empty string. */
+export const missingMailer = async (): Promise<string> => (existsSync(PROGRAM) || (await applyFilters('mail.transport', null)) ? '' : t(NO_PROGRAM));
+
+/** Longest time for one letter. A server that takes it by drops must not hold a task for ever. */
+const LIMIT = 120_000;
+async function pass(message: Message): Promise<void> {
+  const transport = (await applyFilters('mail.transport', null)) ?? sendmail;
+  // The log keeps the bare text, so a repeated message gets the look the site has then.
+  const work = transport.send({ ...message, html: await dress(message.html) });
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('Serwer poczty nie odpowiedział na czas.'), { code: 'ETIMEDOUT' })), LIMIT); })]);
+  } finally { clearTimeout(timer); }
+}
+/** Milliseconds a page waits for a letter. A silent server gets the rest of its time behind the page, and the log of mail tells how it ended. */
+const TOGETHER = 3000;
+/** After a letter that took longer the next ones do not hold a page at all for a while. */
+const SLOW = 60_000;
+let slowAt = -SLOW;
+async function besides(work: Promise<'sent' | 'held'>): Promise<'sent' | 'held'> {
+  let timer: NodeJS.Timeout | undefined;
+  const wait = performance.now() - slowAt < SLOW ? 0 : TOGETHER;
+  const late = Symbol('late');
+  const first = await Promise.race([work, new Promise<typeof late>((resolve) => { timer = setTimeout(resolve, wait, late); })]).finally(() => clearTimeout(timer));
+  if (first !== late) return first as 'sent' | 'held';
+  if (wait) slowAt = performance.now();
+  void work.catch((error) => console.error('[mail]', error.message));
+  return 'sent';
+}
 
 export type MailStatus = 'sent' | 'retry' | 'failed' | 'held' | 'sending';
 export const MAIL_STATUS: Record<MailStatus, string> = labels({ sent: 'Wysłana', retry: 'Czeka na ponowienie', failed: 'Błąd', held: 'Zatrzymana', sending: 'W trakcie' });
@@ -58,21 +96,25 @@ export async function sendMail(message: Message): Promise<'sent' | 'held'> {
   const id = await insert('mail_log', { recipient: prepared.to.slice(0, 190), subject: prepared.subject.slice(0, 480), status: 'sending', error: '', body: secret ? '' : JSON.stringify(prepared), attempts: 0, created_at: now(), updated_at: now() });
   // Links that open an account are never mentioned on a screen that can be locked.
   if (!secret) void import('./push.ts').then(({ pushForMail }) => pushForMail(prepared)).catch((error) => console.error('[push]', error.message));
-  return attempt(id, prepared, 1, !secret);
+  const work = attempt(id, prepared, 1, !secret);
+  return direct || !currentVisit() ? work : besides(work);
+}
+/** Writes down how a letter has ended. A database that is away is waited for behind the scenes, or a letter that has left would look like one that has not. */
+async function note(id: number, values: Record<string, string | number | null>): Promise<void> {
+  const write = (): Promise<void> => update('mail_log', id, { ...values, updated_at: now() });
+  await write().catch((error) => { if (!isOutage(error)) throw error; void surely(write).catch((last) => console.error('[mail]', last.message)); });
 }
 async function attempt(id: number, message: Message, attempts: number, again: boolean): Promise<'sent' | 'held'> {
-  if (await isHeld(message.to)) { await update('mail_log', id, { status: 'held', next_at: null, updated_at: now() }); return 'held'; }
+  if (await isHeld(message.to)) { await note(id, { status: 'held', next_at: null }); return 'held'; }
   try {
-    const transport = (await applyFilters('mail.transport', null)) ?? sendmail;
-    // The log keeps the bare text, so a repeated message gets the look the site has then.
-    await transport.send({ ...message, html: await dress(message.html) });
+    await pass(message);
   } catch (error) {
     const next = again && isPassing(error) ? nextAttempt(attempts) : null;
-    await update('mail_log', id, { status: next ? 'retry' : 'failed', error: String((error as Error)?.message ?? error).slice(0, 1000), attempts, next_at: next, updated_at: now() });
+    await note(id, { status: next ? 'retry' : 'failed', error: t(String((error as Error)?.message ?? error)).slice(0, 1000), attempts, next_at: next });
     throw error;
   }
   // The message is out. A failure to write that down must not send it for the second time.
-  await update('mail_log', id, { status: 'sent', error: '', attempts, next_at: null, updated_at: now() }).catch((error) => console.error('[mail]', error));
+  await note(id, { status: 'sent', error: '', attempts, next_at: null }).catch((error) => console.error('[mail]', error));
   return 'sent';
 }
 
@@ -84,8 +126,7 @@ export async function sendLetter(message: Message): Promise<'sent' | 'held'> {
   demand('mail');
   const prepared = await prepare(message);
   if (await isHeld(prepared.to)) return 'held';
-  const transport = (await applyFilters('mail.transport', null)) ?? sendmail;
-  await transport.send({ ...prepared, html: await dress(prepared.html) });
+  await pass(prepared);
   return 'sent';
 }
 
@@ -114,8 +155,9 @@ export async function resendMail(id: number): Promise<'sent' | 'held'> {
 }
 /** Task: repeats messages that waited for the server, and gives up those left behind by a stopped process. */
 export async function retryMail(): Promise<string> {
-  await run("UPDATE {mail_log} SET status = 'failed', error = ? WHERE status = 'sending' AND updated_at < ?", t('Wysyłanie zostało przerwane.'), new Date(Date.now() - 36e5).toISOString());
-  const due = await all<MailEntry>("SELECT * FROM {mail_log} WHERE status = 'retry' AND next_at <= ? ORDER BY id LIMIT 50", now());
+  await run("UPDATE {mail_log} SET status = 'failed', error = ? WHERE status = 'sending' AND (updated_at < ? OR updated_at > ?)", t('Wysyłanie zostało przerwane.'), new Date(Date.now() - 36e5).toISOString(), new Date(Date.now() + 2 * 36e5).toISOString());
+  // A row from the future means that the clock was put back, and the moment of its next attempt means nothing any more.
+  const due = await all<MailEntry>("SELECT * FROM {mail_log} WHERE status = 'retry' AND (next_at <= ? OR updated_at > ?) ORDER BY id LIMIT 50", now(), new Date(Date.now() + 6e4).toISOString());
   let sent = 0;
   for (const entry of due) {
     const message = mailContent(entry);

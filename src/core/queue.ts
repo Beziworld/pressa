@@ -1,5 +1,5 @@
 import { rest } from './calm.ts';
-import { all, count, get, insert, json, now, run, update } from './db.ts';
+import { all, count, forLongWork, get, insert, json, now, run, surely } from './db.ts';
 import { labels, t } from './i18n.ts';
 import { asOwner, noteUse } from './permissions.ts';
 
@@ -31,6 +31,8 @@ const DELAYS = [1, 5, 30];
 /** A process that died gives its job back after this time; a living one keeps moving the moment. */
 const LOCK = 3 * 6e4;
 const PART = 45_000;
+/** A lock further away than this was set by a clock that has been put back since. */
+export const SLACK = 2 * 36e5;
 
 const store = globalThis as unknown as { __pressaJobs?: Map<string, { owner: string; run: JobRun }>; __pressaWorking?: boolean };
 const kinds = (): Map<string, { owner: string; run: JobRun }> => (store.__pressaJobs ??= new Map());
@@ -48,20 +50,23 @@ export async function addJob(kind: string, label: string, data: unknown = {}, { 
 async function claim(): Promise<any> {
   const known = [...kinds().keys()];
   if (!known.length) return null;
-  const rows = await all(`SELECT * FROM {jobs} WHERE kind IN (${known.map(() => '?').join(', ')}) AND ((status = 'waiting' AND run_at <= ?) OR (status = 'running' AND locked_until < ?)) ORDER BY id LIMIT 5`, ...known, now(), now());
+  // A row from the future means that the clock was put back: work that was due then is due now, and only what somebody has planned for later waits.
+  const far = new Date(Date.now() + LOCK + SLACK).toISOString();
+  const rows = await all(`SELECT * FROM {jobs} WHERE kind IN (${known.map(() => '?').join(', ')}) AND ((status = 'waiting' AND (run_at <= ? OR (updated_at > ? AND (run_at <= updated_at OR attempts > 0)))) OR (status = 'running' AND (locked_until < ? OR locked_until > ?))) ORDER BY id LIMIT 5`, ...known, now(), now(), now(), far);
   for (const row of rows) {
     // A job left behind by a process that stopped counts as a failed attempt, so one that kills the process does not come back for ever.
     const lost = row.status === 'running';
-    if (lost && row.attempts >= DELAYS.length) { await run("UPDATE {jobs} SET status = 'failed', note = ?, locked_until = NULL, updated_at = ? WHERE id = ? AND status = 'running' AND locked_until < ?", t('Praca została przerwana.'), now(), row.id, now()); continue; }
+    if (lost && row.attempts >= DELAYS.length) { await run("UPDATE {jobs} SET status = 'failed', note = ?, locked_until = NULL, updated_at = ? WHERE id = ? AND status = 'running' AND locked_until = ?", t('Praca została przerwana.'), now(), row.id, row.locked_until); continue; }
     const lock = new Date(Date.now() + LOCK).toISOString();
-    const { changes } = await run(`UPDATE {jobs} SET status = 'running', locked_until = ?, attempts = attempts + ?, updated_at = ? WHERE id = ? AND status = ? AND ${lost ? 'locked_until < ?' : '1 = 1'}`, lock, Number(lost), now(), row.id, row.status, ...(lost ? [now()] : []));
+    const { changes } = await run(`UPDATE {jobs} SET status = 'running', locked_until = ?, attempts = attempts + ?, updated_at = ? WHERE id = ? AND status = ? AND ${lost ? 'locked_until = ?' : '1 = 1'}`, lock, Number(lost), now(), row.id, row.status, ...(lost ? [row.locked_until] : []));
     if (changes) return { ...row, attempts: row.attempts + Number(lost) };
   }
   return null;
 }
 
 /** Runs waiting jobs one after another until none is left or the time is over. */
-export async function runJobs(limit = 50_000): Promise<number> {
+export const runJobs = (limit = 50_000): Promise<number> => forLongWork(() => runWaiting(limit));
+async function runWaiting(limit: number): Promise<number> {
   if (store.__pressaWorking) return 0;
   store.__pressaWorking = true;
   const end = Date.now() + limit;
@@ -79,7 +84,7 @@ async function work(row: any): Promise<boolean> {
   const keep = (): Promise<unknown> => run("UPDATE {jobs} SET locked_until = ? WHERE id = ? AND status = 'running'", new Date(Date.now() + LOCK).toISOString(), row.id);
   const pulse = setInterval(() => void keep().catch(() => undefined), LOCK / 3);
   // Whoever stopped the job in the meantime has the last word, so every change asks for the state it expects.
-  const close = async (values: Record<string, string | number | null>): Promise<boolean> => (await run(`UPDATE {jobs} SET ${Object.keys(values).map((name) => `${name} = ?`).join(', ')}, state = ?, locked_until = NULL, updated_at = ? WHERE id = ? AND status = 'running'`, ...Object.values(values), JSON.stringify(state), now(), row.id)).changes > 0;
+  const close = async (values: Record<string, string | number | null>): Promise<boolean> => (await surely(() => run(`UPDATE {jobs} SET ${Object.keys(values).map((name) => `${name} = ?`).join(', ')}, state = ?, locked_until = NULL, updated_at = ? WHERE id = ? AND status = 'running'`, ...Object.values(values), JSON.stringify(state), now(), row.id))).changes > 0;
   try {
     noteUse(owner);
     let step = performance.now();

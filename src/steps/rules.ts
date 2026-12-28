@@ -5,7 +5,6 @@ import type { APIContext } from 'astro';
 
 export const SIGNED = ['/pressa/schedule', '/pressa/config', '/pressa/hub', '/pressa/move', '/pressa/hello', '/pressa/copy', '/pressa/deploy', '/pressa/litespeed'];
 export const OPEN = ['/admin/guest', '/admin/sw.js', '/admin/login', '/admin/passkey', '/admin/reset', '/admin/register', '/admin/install'];
-export const OUTAGE = /^(ECONN|ETIMEDOUT|ENOTFOUND|PROTOCOL_|ER_(ACCESS_DENIED|DBACCESS|BAD_DB|CON_COUNT|SERVER_SHUTDOWN)|ERR_SQLITE)/;
 
 /** Accepts state-changing requests only from pages of this site. */
 export function sameOrigin(request: Request, url: URL): boolean {
