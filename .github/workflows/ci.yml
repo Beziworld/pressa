@@ -115,6 +115,8 @@ jobs:
       - run: npm run build
       - name: The editor in Chrome
         run: node --no-warnings scripts/browser.ts
+      - name: Every screen of the panel
+        run: node --no-warnings scripts/panel-tour.ts
   platforms:
     # The package promises to run on servers with ARM processors and on Windows Server as well.
     strategy:

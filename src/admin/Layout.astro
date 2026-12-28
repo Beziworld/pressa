@@ -22,6 +22,7 @@ import { listPasskeys } from '@/core/passkeys';
 import { mutedPlugins } from '@/core/permissions';
 import { lateTasks } from '@/core/schedule';
 import { noticesFor } from '@/core/notices';
+import { scriptKey } from '@/core/panel-scripts';
 import { findPlugin } from '@/core/plugins';
 import { roleLabel } from '@/core/roles';
 import { can } from '@/core/users';
@@ -105,7 +106,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
           : <div class="nav-group">{list}</div>;
       })}
     </nav>
-    <script is:inline>
+    <script is:inline nonce={scriptKey()}>
       /* Every screen is a new page, so the menu goes back to where it was before anything is drawn. */
       {
         const menu = document.getElementById('nav');
@@ -134,7 +135,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
       {guides.map((guide) => <details class="panel guide"><summary>{guide.title || t('Jak to zrobić')}</summary>{guide.text && <div set:html={cleanHtml(guide.text)} />}{guide.video && (frameSource(guide.video) ? <iframe src={frameSource(guide.video)} title={guide.title || t('Film')} loading="lazy" allowfullscreen></iframe> : <video src={guide.video} controls preload="none"></video>)}</details>)}
       <slot />
     </main>
-    <script is:inline>
+    <script is:inline nonce={scriptKey()}>
       /* On a phone every cell carries the name of its column, also in tables printed by plugins. */
       for (const table of document.querySelectorAll('main table.list')) {
         const names = [...table.querySelectorAll('thead th')].map((cell) => cell.textContent.trim());

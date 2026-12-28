@@ -9,16 +9,37 @@ import { dialect, all, bind, dataDir, insert, moveOldData, now, run, syncIds, tr
 import { t } from './i18n.ts';
 import { isActive, plugins, pluginSettings, syncPlugins } from './plugins.ts';
 import { erased, keepErased, repeatErasures } from './privacy.ts';
-import { isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
+import { decrypt, isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
 import { isFromTest, isKept, withLive, type Tables } from './keep.ts';
 import { dumpTables, fillTables, makeTables, tablesIn } from './own-tables.ts';
 import { PORTABLE, schema, TABLES } from './schema.ts';
-import { isSealed, once, Reader, unsealStream } from './vault.ts';
+import { isSealed, once, Reader, seal, unsealStream } from './vault.ts';
 
 const FORMAT = 1;
 /** Sessions and unfinished sign-ins never leave the site, and the index of the search is made anew. */
 const PRIVATE = ['pulse', 'api_repeats', 'sessions', 'sso_marks', 'faults', 'outbox', 'outer_links', 'blocks', 'password_resets', 'login_challenges', 'presence', 'live_people', 'share_links', 'search_words', 'search_state', 'api_events', 'field_facts', 'fact_state', 'push_devices'];
-export const NAME = /^pressa-[\w-]+\.tar\.gz$/;
+export const NAME = /^pressa-[\w-]+\.tar\.gz(?:\.enc)?$/;
+/** Ending of an encrypted copy. */
+export const SEALED = '.enc';
+/** Name of a copy whether it is encrypted or not. Copies refer to each other by it. */
+export const plainName = (name: string): string => (name.endsWith(SEALED) ? name.slice(0, -SEALED.length) : name);
+
+/**
+ * Whether copies on this server are encrypted. The password lies in the settings, locked with the
+ * key of this installation, because copies are made at night and before updates, when nobody is
+ * there to give it. So it protects a file that got out, and not a server that was taken over.
+ */
+export const sealsHere = (): boolean => option<boolean>('backup_sealed', false);
+/** The present password of copies, or an empty string when there is none or it was locked with another key. */
+export const backupPassword = (): string => decrypt(String(option<Record<string, unknown>>('plugin_backup', {}).password ?? '')) || process.env.BACKUP_PASSWORD || '';
+export const LOST = 'Nie da się odczytać zapisanego hasła do kopii. Ustaw je ponownie na ekranie Kopie zapasowe.';
+/** Password for a new copy; empty when copies stay readable. Never falls back to a readable copy when the owner wants encrypted ones. */
+function sealingPassword(): string {
+  if (!sealsHere()) return '';
+  const password = backupPassword();
+  if (!password) throw new Error(LOST);
+  return password;
+}
 
 function header(name: string, size: number): Buffer {
   const block = Buffer.alloc(512);
@@ -88,11 +109,16 @@ const gather = async (entry: Entry): Promise<Buffer> => { const parts: Buffer[] 
 /** What an archive of changes needs: the earlier copy and the files that have to be taken from it. */
 interface Base { base: string; absent: string[] }
 export type OpenBase = <T>(name: string, use: (archive: Source) => Promise<T>) => Promise<T>;
-const openHere: OpenBase = (name, use) => { let file = ''; try { file = backupFile(name); } catch { throw new Error(t('Ta kopia zawiera tylko zmiany. Potrzebna jest do niej kopia {name}.', { name })); } return use(createReadStream(file) as AsyncIterable<Buffer>); };
+/** Finds the copy among those on this server, encrypted or not. */
+export const openHere = (password = backupPassword()): OpenBase => async (name, use) => {
+  const file = localName(name);
+  if (!file) throw new Error(t('Ta kopia zawiera tylko zmiany. Potrzebna jest do niej kopia {name}.', { name }));
+  return use(await openArchive(backupStream(file), password));
+};
 /** Name of the whole copy an archive of changes is based on, or an empty string. The name says it, so nothing has to be opened. */
 export const baseOf = (name: string): string => { const [, moment] = /-since-([\d-]+)\.tar\.gz(?:\.enc)?$/.exec(name) ?? []; return moment ? `pressa-${moment}.tar.gz` : ''; };
 /** An archive of changes put together with the files of the copy it is based on. Any other archive passes unchanged. */
-export async function* completed(source: Source, openBase: OpenBase = openHere): AsyncGenerator<Buffer> {
+export async function* completed(source: Source, openBase: OpenBase = openHere()): AsyncGenerator<Buffer> {
   const pack = createGzip({ level: 0 });
   const flow = pipeline(Readable.from(plain()), pack).catch((error) => { pack.destroy(error); });
   try { yield* pack as AsyncIterable<Buffer>; await flow; } finally { pack.destroy(); }
@@ -105,7 +131,7 @@ export async function* completed(source: Source, openBase: OpenBase = openHere):
   async function* packed(entry: Entry): AsyncGenerator<Buffer> { yield header(entry.name, entry.size); yield* entry.read(); yield padding(entry.size); }
   async function* fromBase({ base, absent }: Base): AsyncGenerator<Buffer> {
     if (!absent.length) return;
-    if (!NAME.test(base) || baseOf(base)) throw new Error('Archiwum jest uszkodzone.');
+    if (!NAME.test(base) || base !== plainName(base) || baseOf(base)) throw new Error('Archiwum jest uszkodzone.');
     const left = new Set(absent);
     // The place that holds the copy lends it only for the time of a call, so the call lasts until the last file is read.
     const [lent, over] = [Promise.withResolvers<Source>(), Promise.withResolvers<void>()];
@@ -117,7 +143,7 @@ export async function* completed(source: Source, openBase: OpenBase = openHere):
 }
 /** Files of a copy with their sizes and times, written at its beginning, or null for a copy that does not say. */
 async function filesOfCopy(name: string): Promise<Map<string, string> | null> {
-  for await (const entry of entriesOf(backupStream(name))) return entry.name === 'files.json' ? new Map(Object.entries(JSON.parse((await gather(entry)).toString()) as Record<string, string>)) : null;
+  for await (const entry of entriesOf(await openArchive(backupStream(name), backupPassword()))) return entry.name === 'files.json' ? new Map(Object.entries(JSON.parse((await gather(entry)).toString()) as Record<string, string>)) : null;
   return null;
 }
 export async function readArchive(source: Source, file: (entry: Entry, data: Stored | null) => Promise<void> | void): Promise<Stored> {
@@ -159,6 +185,14 @@ const files = (dir: string, base = ''): string[] =>
 /** Copies made just before a big change hold the database and only those files that the change replaces or deletes. */
 export const isGuard = (name: string): boolean => /-before\.tar\.gz(\.enc)?$/.test(name);
 const KEEP_GUARDS = 5;
+/** Archives made only to carry the site somewhere else, removed as soon as it is there. */
+const isPassing = (name: string): boolean => /-passing\.tar\.gz$/.test(name);
+/**
+ * An archive for a test copy, a trial or another server. Whoever takes it has no password to ask
+ * for, so it is never encrypted; the caller removes it, and one left by a killed process goes with
+ * the next copy made a day later.
+ */
+export const createPassing = (before?: string[]): Promise<string> => createBackup(before, '', true);
 /** Deleting this many things for good counts as a big change. */
 export const MANY = 5;
 /**
@@ -177,9 +211,13 @@ export async function guard(lost: string[] = []): Promise<void> {
 /**
  * Writes the whole database and the uploads into one archive and returns its file name. `since`
  * names an earlier whole copy: files that have not changed from that time are then left out, and
- * the archive needs that copy to be restored.
+ * the archive needs that copy to be restored. With a password in the settings the archive is
+ * encrypted on its way to the disk, so its readable form never lies there.
  */
-export async function createBackup(before?: string[], since = ''): Promise<string> {
+export async function createBackup(before?: string[], since = '', passing = false): Promise<string> {
+  // Settled first, so nothing is read for a copy that could not be written.
+  const password = passing ? '' : sealingPassword();
+  for (const name of readdirSync(dataDir('backups')).filter(isPassing)) { const file = path.join(dataDir('backups'), name); if (Date.now() - (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 864e5) rmSync(file, { force: true }); }
   // Taken before the data, because a copy compares later changes with this moment.
   const created = now();
   const tables = await transaction(async () => {
@@ -192,12 +230,13 @@ export async function createBackup(before?: string[], since = ''): Promise<strin
   const list = before?.filter((file) => existsSync(path.join(uploads, file))) ?? files(uploads);
   const marks = new Map<string, string>();
   if (!before) for (const file of list) { const info = await stat(path.join(uploads, file)).catch(() => null); if (info) marks.set(`uploads/${file}`, `${info.size}.${Math.round(info.mtimeMs)}`); }
-  const known = since && !before ? await filesOfCopy(since) : null;
+  // An earlier copy that does not open, for example after a change of the password, is no base: a whole copy is made instead.
+  const known = since && !before ? await filesOfCopy(since).catch((error) => { console.error('[backup]', error); return null; }) : null;
   const absent = known ? [...marks].filter(([file, mark]) => known.get(file) === mark).map(([file]) => file) : [];
   const left = new Set(absent);
   function* small(name: string, value: unknown): Generator<Buffer> { const data = Buffer.from(JSON.stringify(value)); yield header(name, data.length); yield data; yield padding(data.length); }
   async function* parts(): AsyncGenerator<Buffer> {
-    if (known) yield* small('base.json', { base: since, absent } satisfies Base);
+    if (known) yield* small('base.json', { base: plainName(since), absent } satisfies Base);
     else if (!before) yield* small('files.json', Object.fromEntries(marks));
     yield header('database.json', content.length);
     yield content;
@@ -216,12 +255,14 @@ export async function createBackup(before?: string[], since = ''): Promise<strin
   let name = '';
   const turns = readdirSync(dataDir('backups')).filter((file) => file.startsWith(`pressa-${moment}`)).map((file) => Number(/^-(\d+)/.exec(file.slice(7 + moment.length))?.[1] ?? 1));
   for (let turn = Math.max(0, ...turns) + 1; !name; turn++) {
-    const free = `pressa-${moment}${turn > 1 ? `-${turn}` : ''}${before ? '-before' : known ? `-since-${since.slice(7, -7)}` : ''}.tar.gz`;
+    const free = `pressa-${moment}${turn > 1 ? `-${turn}` : ''}${passing ? '-passing' : before ? '-before' : known ? `-since-${plainName(since).slice(7, -7)}` : ''}.tar.gz${password ? SEALED : ''}`;
     try { closeSync(openSync(path.join(dataDir('backups'), `${free}.part`), 'wx', 0o600)); name = free; } catch (error) { if ((error as { code?: string }).code !== 'EEXIST' || turn > 999) throw error; }
   }
   const target = path.join(dataDir('backups'), name);
   try {
-    await pipeline(Readable.from(parts()), createGzip(), createWriteStream(`${target}.part`, { mode: 0o600 }));
+    const packed = createGzip();
+    const file = createWriteStream(`${target}.part`, { mode: 0o600 });
+    await (password ? pipeline(Readable.from(parts()), packed, (source) => seal(source as AsyncIterable<Buffer>, password), file) : pipeline(Readable.from(parts()), packed, file));
     await rename(`${target}.part`, target);
   } catch (error) {
     rmSync(`${target}.part`, { force: true });
@@ -287,6 +328,8 @@ async function restoreData(data: Stored, copy?: { url: string }): Promise<void> 
   // Orders, accounts and other things that came in on the live site are never replaced by those of a test copy.
   const merged = !place && isFromTest(data.tables as Tables);
   const known = erased();
+  // A copy from before the encryption, or from the days of an earlier password, must not switch it off or bring that password back.
+  const lock = !copy && sealsHere() ? option<Record<string, unknown>>('plugin_backup', {}).password : undefined;
   const restore = (): Promise<void> => transaction(async () => {
     let tables = data.tables as Tables;
     if (merged) {
@@ -314,6 +357,7 @@ async function restoreData(data: Stored, copy?: { url: string }): Promise<void> 
     if (place) await markAsTest(place.url, data.created);
     else if (isTest()) await setOption('environment', 'production');
     await keepErased(known, data.created, !merged);
+    if (lock !== undefined) { await setOption('plugin_backup', { ...option('plugin_backup', {}), password: lock }); await setOption('backup_sealed', true); }
     // Pages kept in memory show the content from before.
     // Copies made by older versions may hold published entries without a date.
     await run("UPDATE {posts} SET published_at = created_at WHERE published_at IS NULL AND status IN ('publish', 'future')");
@@ -326,6 +370,7 @@ async function restoreData(data: Stored, copy?: { url: string }): Promise<void> 
 export async function openArchive(source: Source, password: string): Promise<AsyncIterable<Buffer>> {
   const reader = new Reader(Buffer.isBuffer(source) ? once(source) : source);
   const start = await reader.take(8);
+  if (isSealed(start) && !password) { await reader.stop(); throw new Error('Ta kopia jest zaszyfrowana. Podaj do niej hasło.'); }
   const whole = reader.rest(start);
   return isSealed(start) ? unsealStream(whole, password) : whole;
 }
@@ -367,7 +412,7 @@ export async function checkBackup(archive: Source): Promise<Checked> {
 }
 
 export const listBackups = (): { name: string; size: number; created: string }[] =>
-  readdirSync(dataDir('backups')).filter((name) => NAME.test(name)).map((name) => {
+  readdirSync(dataDir('backups')).filter((name) => NAME.test(name) && !isPassing(name)).map((name) => {
     const info = statSync(path.join(dataDir('backups'), name));
     return { name, size: info.size, created: info.mtime.toISOString() };
   }).sort((a, b) => b.created.localeCompare(a.created));
@@ -376,7 +421,14 @@ export function backupFile(name: string): string {
   if (!NAME.test(name) || !existsSync(file)) throw new Error('Nie ma takiej kopii.');
   return file;
 }
-/** A copy read from the disk as it is needed. */
+/** Name of the file that holds this copy here, encrypted or not; empty when there is none. */
+export const localName = (name: string): string => [plainName(name), plainName(name) + SEALED].find((file) => NAME.test(file) && existsSync(path.join(dataDir('backups'), file))) ?? '';
+/** A copy that lies on this server, opened and put together with the one it is based on. */
+export async function* openBackup(name: string, password = backupPassword()): AsyncGenerator<Buffer> {
+  const own = await openArchive(backupStream(name), password);
+  yield* baseOf(name) ? completed(own, openHere(password)) : own;
+}
+/** A copy read from the disk as it is needed, still encrypted when it is so there. */
 export const backupStream = (name: string): AsyncIterable<Buffer> => createReadStream(backupFile(name)) as AsyncIterable<Buffer>;
 /** Content of an archive by its full path. */
 export const backupSource = (file: string): AsyncIterable<Buffer> => createReadStream(file) as AsyncIterable<Buffer>;

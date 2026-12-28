@@ -2,12 +2,13 @@ import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:cryp
 import { promisify } from 'node:util';
 
 /**
- * Encryption of files that leave the server, with a password only the owner knows.
+ * Encryption of copies with a password of the owner, both of those that leave the server and of those that stay.
  *
  * Layout: the mark (8 bytes), salt (16), start of the nonce (7), then pieces of up to 1 MiB, each
  * followed by its 16-byte seal. The nonce of a piece holds its number and tells whether it is the
  * last one, so pieces cannot be swapped, left out or cut off without notice. The key comes from
- * scrypt with N = 2^15, r = 8, p = 1 and the cipher is AES-256-GCM.
+ * scrypt with N = 2^15, r = 8, p = 1 and the cipher is AES-256-GCM. The number in the mark stands
+ * for these parameters: other ones need another mark, so older versions never misread a file.
  */
 const MARK = Buffer.from('PRESSA1\n');
 const PIECE = 1024 * 1024;
@@ -57,10 +58,11 @@ export async function* seal(source: AsyncIterable<Buffer>, password: string, beg
 }
 
 const WRONG = 'Nie udało się otworzyć kopii. Hasło jest inne albo plik jest uszkodzony.';
+const BROKEN = 'Nie udało się otworzyć kopii do końca. Hasło pasuje, ale plik jest uszkodzony albo niepełny.';
 /**
  * Opens a sealed file piece by piece, so its size does not matter. Each piece is proved before it is
  * given out, and only the end tells whether the file is whole: nothing may be acted on before that.
- * A wrong password and a damaged file cannot be told apart.
+ * A wrong password and a damaged beginning cannot be told apart; once a piece has opened, the password is right.
  */
 export async function* unsealStream(source: AsyncIterable<Buffer>, password: string): AsyncGenerator<Buffer> {
   const reader = new Reader(source);
@@ -79,7 +81,7 @@ export async function* unsealStream(source: AsyncIterable<Buffer>, password: str
         const decipher = createDecipheriv('aes-256-gcm', key, nonce(start, number, last), { authTagLength: SEAL });
         decipher.setAuthTag(piece.subarray(piece.length - SEAL));
         open = Buffer.concat([decipher.update(piece.subarray(0, piece.length - SEAL)), decipher.final()]);
-      } catch { throw new Error(WRONG); }
+      } catch { throw new Error(number ? BROKEN : WRONG); }
       if (open.length) yield open;
       if (last) return;
       piece = next;

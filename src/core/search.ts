@@ -6,7 +6,7 @@ import { fieldGroups } from './fields.ts';
 import { addAction } from './hooks.ts';
 import { mainLanguage, own, siteLanguage, t } from './i18n.ts';
 import { option } from './options.ts';
-import { inLanguage, meta, queryPosts, type Post, type QueryResult, type Status } from './posts.ts';
+import { inLanguage, meta, queryPosts, type Post, type QueryArgs, type QueryResult, type Status } from './posts.ts';
 import { forgetText, linkedTexts } from './pdf.ts';
 import { ending, fold, meaning, sameWord, words } from './seo/words.ts';
 import { allTypes, contentTypes, taxonomies } from './types.ts';
@@ -90,7 +90,8 @@ export function watchSearch(): void {
   addAction('term.saved', (term) => run("UPDATE {search_state} SET rules = '' WHERE post_id IN (SELECT post_id FROM {term_links} WHERE term_id = ?)", term.id), 100, 'core');
 }
 
-interface Vocabulary { until: number; list: string[]; starts: Map<string, string[]> }
+/** `complete` says whether every entry is in the index, so that a list may rely on it. */
+interface Vocabulary { until: number; list: string[]; starts: Map<string, string[]>; complete: boolean }
 const store = globalThis as unknown as { __pressaWords?: Vocabulary; __pressaSearching?: boolean };
 /** All words of the site by their first three letters. Another process may add words, so the list lives for a minute. */
 async function vocabulary(): Promise<Vocabulary> {
@@ -98,7 +99,9 @@ async function vocabulary(): Promise<Vocabulary> {
   const list = (await all<{ word: string }>('SELECT DISTINCT word FROM {search_words}')).map((row) => row.word);
   const starts = new Map<string, string[]>();
   for (const word of list) { const start = word.slice(0, 3); const group = starts.get(start); if (group) group.push(word); else starts.set(start, [word]); }
-  return (store.__pressaWords = { until: Date.now() + 6e4, list, starts });
+  const types = allTypes().map((type) => type.name);
+  const missing = await all(`SELECT p.id FROM {posts} p LEFT JOIN {search_state} s ON s.post_id = p.id WHERE s.post_id IS NULL AND p.status != 'trash' AND p.type IN (${types.map(() => '?').join(', ')}) LIMIT 1`, ...types);
+  return (store.__pressaWords = { until: Date.now() + 6e4, list, starts, complete: !missing.length });
 }
 /** Whether two words differ by one slip: a letter changed, missing, added or swapped with its neighbour. */
 export function isSlip(a: string, b: string): boolean {
@@ -256,6 +259,36 @@ export async function searchOwn(question: string, user: User, limit = 8): Promis
   const types = allTypes().map((type) => type.name);
   if (ranked) return (await queryPosts({ total: false, type: types, status: statuses, ids: ranked.slice(0, limit).map((item) => item.id), perPage: limit, language: null })).posts;
   return (await queryPosts({ total: false, type: types, status: statuses, search: question, perPage: 50, order: 'updated', language: null })).posts.filter((post) => canEdit(user, post)).slice(0, limit);
+}
+
+/** Writing without spaces between words; a part of such a text is found only by reading the text. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+/** More forms of one word than this are not worth sending to the database. */
+const FORMS = 2000;
+/** A word that so many entries have is checked entry by entry instead of being listed. */
+const COMMON = 3000;
+/**
+ * Turns the text a list is searched for into conditions on the index of words, so the list keeps its
+ * order and its filters without reading the texts of all entries. The question comes back unchanged
+ * when the index cannot answer it: it is not complete yet, or the text is a part from the middle of a word.
+ */
+export async function byWords(args: QueryArgs): Promise<QueryArgs> {
+  const question = args.search?.trim() ?? '';
+  const asked = [...new Set(split(question))].slice(0, 8);
+  if (!asked.length || UNSPACED.test(question)) return args;
+  const { list, starts, complete } = await vocabulary();
+  if (!complete) return args;
+  const code = mainLanguage();
+  const only = [...(args.only ?? [])];
+  for (const word of asked) {
+    const forms = word.length < 3 ? list.filter((other) => other.startsWith(word)) : (starts.get(word.slice(0, 3)) ?? []).filter((other) => other.startsWith(word) || sameWord(word, other, code));
+    if (!forms.length || forms.length > FORMS) return args;
+    const among = `word IN (${forms.map(() => '?').join(', ')})`;
+    const common = (await count(`SELECT COUNT(*) FROM (SELECT 1 AS found FROM {search_words} WHERE ${among} LIMIT ${COMMON}) f`, ...forms)) === COMMON;
+    only.push({ sql: common ? `EXISTS (SELECT 1 FROM {search_words} w WHERE w.post_id = p.id AND w.${among})` : `p.id IN (SELECT post_id FROM {search_words} WHERE ${among})`, params: forms });
+  }
+  const quick = { ...args, search: '', only };
+  return (await queryPosts({ ...quick, page: 1, perPage: 1, total: false })).posts.length ? quick : args;
 }
 
 export interface Asked { query: string; hits: number; found: number; last_at: string }

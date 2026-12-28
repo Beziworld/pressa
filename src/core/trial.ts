@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
-import { backupFile, createBackup, removeBackup } from './archive.ts';
+import { backupFile, createPassing, removeBackup } from './archive.ts';
 import { t } from './i18n.ts';
 import { siteAddress } from './options.ts';
 import { permalink, queryPosts } from './posts.ts';
@@ -63,7 +63,7 @@ export async function mainPages(limit = PAGES): Promise<string[]> {
 export async function tryVersion(start: string, folder: string, version: string, report: (done: number, total: number) => Promise<void> = async () => undefined, address = siteAddress()): Promise<Trial> {
   const trial: Trial = { version, at: new Date().toISOString(), pages: [], error: '' };
   const pages = await mainPages();
-  const archive = await createBackup([]);
+  const archive = await createPassing([]);
   let child: ChildProcess | undefined;
   let said = '';
   try {

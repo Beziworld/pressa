@@ -1,9 +1,9 @@
 import { beforeEach, expect, it } from 'vitest';
-import { count } from '../src/core/db.ts';
+import { count, run } from '../src/core/db.ts';
 import { withLanguage } from '../src/core/i18n.ts';
 import { setOption } from '../src/core/options.ts';
-import { savePost, saveTerm, type PostInput } from '../src/core/posts.ts';
-import { filterParams, isSlip, listSearches, readFilters, recordSearch, searchOwn, searchPosts, updateIndex } from '../src/core/search.ts';
+import { queryPosts, savePost, saveTerm, type PostInput } from '../src/core/posts.ts';
+import { byWords, filterParams, isSlip, listSearches, readFilters, recordSearch, searchOwn, searchPosts, updateIndex } from '../src/core/search.ts';
 import { findAnything } from '../src/admin/find.ts';
 import { account, freshSite } from './setup.ts';
 
@@ -139,4 +139,34 @@ it('searches the panel within what an account may open', async () => {
   expect((await findAnything('strefa czasowa', boss, '')).map((item) => item.url)).toContain('/admin/settings/general#f-timezone');
   expect((await findAnything('writer', boss, '')).map((item) => item.url)).toContain(`/admin/users/${writer.id}`);
   expect((await findAnything('strefa czasowa', writer, '')).concat(await findAnything('chief', writer, ''))).toEqual([]);
+});
+
+it('answers lists of the panel from the index and falls back to the texts', async () => {
+  await write('Ogród zimą', 'Jak okryć róże.');
+  await write('Naprawa rowerów', 'Wymiana łańcucha.');
+  await write('Szkic o ogrodzie', '', { status: 'draft' });
+  const search = async (question: string, more = {}): Promise<{ quick: boolean; titles: string[]; total: number }> => {
+    const args = await byWords({ type: 'post', status: ['publish', 'draft'], search: question, language: null, order: 'title', ...more });
+    const { posts, total } = await queryPosts(args);
+    return { quick: !args.search, titles: posts.map((post) => post.title), total };
+  };
+  await updateIndex();
+  expect(await search('ogród')).toEqual({ quick: true, titles: ['Ogród zimą', 'Szkic o ogrodzie'], total: 2 });
+  expect(await search('og')).toMatchObject({ quick: true, total: 2 });
+  expect(await search('ogród róż')).toMatchObject({ quick: true, titles: ['Ogród zimą'] });
+  expect(await search('ogród', { status: 'draft' })).toMatchObject({ quick: true, titles: ['Szkic o ogrodzie'] });
+  // A part from the middle of a word is not in the index, and neither is nonsense.
+  expect(await search('ańcuch')).toEqual({ quick: false, titles: ['Naprawa rowerów'], total: 1 });
+  expect(await search('samolot')).toMatchObject({ quick: false, total: 0 });
+  expect(await byWords({ type: 'post' })).toEqual({ type: 'post' });
+});
+it('does not rely on an index that misses an entry', async () => {
+  await write('Ogród zimą');
+  const late = await write('Ogród latem');
+  await run('DELETE FROM {search_words} WHERE post_id = ?', late.id);
+  await run('DELETE FROM {search_state} WHERE post_id = ?', late.id);
+  (globalThis as { __pressaWords?: unknown }).__pressaWords = undefined;
+  const args = await byWords({ type: 'post', search: 'ogród' });
+  expect(args.search).toBe('ogród');
+  expect((await queryPosts(args)).total).toBe(2);
 });

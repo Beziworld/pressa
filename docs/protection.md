@@ -26,6 +26,10 @@ Failed sign-ins are guarded by the plugin **Limit login attempts**: it counts th
 
 For a lost phone with codes there is `npm run pressa user:2fa-off <login>`, and for a lost password `npm run pressa user:password <login>`.
 
+## Scripts in the panel
+
+The browser runs only files of Pressa on screens of the panel, and scripts with a key that is new for every page. Text that somebody managed to smuggle into a screen as a script does nothing. The rule rests while a plugin that does not come with Pressa and was not installed from a package is on, because it may have scripts of its own. Scripts of the site itself have a rule in the settings.
+
 ## Checking files
 
 **System → Updates** compares the files of the application with checksums of the release and lists what has been changed, added or removed. The comparison also runs by itself.

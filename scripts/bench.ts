@@ -34,8 +34,13 @@ function fill(file: string): void {
   const insert = db.prepare(`INSERT INTO pr_posts (${used.join(', ')}) VALUES (${used.map(() => '?').join(', ')})`);
   const terms = db.prepare("SELECT id FROM pr_terms WHERE taxonomy = 'category'").all() as { id: number }[];
   const link = db.prepare('INSERT INTO pr_term_links (post_id, term_id) VALUES (?, ?)');
+  // The task that fills the index of words does the same within minutes on a real site.
+  const word = db.prepare('INSERT INTO pr_search_words (post_id, word, weight) VALUES (?, ?, ?)');
+  const state = db.prepare("INSERT INTO pr_search_state (post_id, version, rules) VALUES (?, 1, '')");
+  const common = [...new Set(`wpis numer ${LETTERS}`.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z]{2,}/g))];
+  db.exec("INSERT INTO pr_search_state (post_id, version, rules) SELECT id, version, '' FROM pr_posts WHERE id NOT IN (SELECT post_id FROM pr_search_state)");
   db.exec('BEGIN');
-  for (let index = 1; index <= POSTS; index++) { const data = row(index); const { lastInsertRowid } = insert.run(...used.map((name) => data[name])); if (terms.length) link.run(lastInsertRowid, terms[index % terms.length].id); }
+  for (let index = 1; index <= POSTS; index++) { const data = row(index); const { lastInsertRowid } = insert.run(...used.map((name) => data[name])); if (terms.length) link.run(lastInsertRowid, terms[index % terms.length].id); for (const text of common) word.run(lastInsertRowid, text, 1); word.run(lastInsertRowid, String(index), 12); state.run(lastInsertRowid); }
   db.exec('COMMIT');
   db.exec('ANALYZE');
   db.close();

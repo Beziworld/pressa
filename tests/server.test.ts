@@ -5,6 +5,7 @@ import { checkExpiry, domainOfSite, worries, type Expiry } from '../src/core/exp
 import { clean, dropFault, flushFaults, freshFaults, listFaults, noteFault, pruneFaults } from '../src/core/faults.ts';
 import { decrypt, encrypt, option, setOption } from '../src/core/options.ts';
 import { findPost, savePost } from '../src/core/posts.ts';
+import { backupPassword, sealsHere } from '../src/core/archive.ts';
 import { giveSite, makeOffer, offerNow, readOffer, takeSite } from '../src/core/relocate.ts';
 import { account, freshSite } from './setup.ts';
 
@@ -104,6 +105,9 @@ it('gives the whole site to whoever has the code, once it is asked for the right
   await setOption('site_url', 'http://stara.pl');
   await savePost({ type: 'post', title: 'Wpis', content: '<p>http://stara.pl/x</p>', status: 'publish', author_id: boss.id });
   await setOption('ai_key', encrypt('klucz'));
+  // A password for copies does not get in the way of the move and works on the new server.
+  await setOption('plugin_backup', { password: encrypt('haslo do kopii') });
+  await setOption('backup_sealed', true);
   expect(await giveSite('x'.repeat(32))).toBeNull();
   const code = await makeOffer();
   const { address, secret } = readOffer(code);
@@ -120,4 +124,5 @@ it('gives the whole site to whoever has the code, once it is asked for the right
   expect((await all('SELECT id FROM {users}')).length).toBe(0);
   expect(await takeSite(code, 'https://nowa.pl', server(sealed))).toBe('http://stara.pl');
   expect([(await get('SELECT content FROM {posts} WHERE title = ?', 'Wpis'))!.content, option('site_url'), decrypt(option('ai_key')), offerNow()]).toEqual(['<p>https://nowa.pl/x</p>', 'https://nowa.pl', 'klucz', null]);
+  expect([sealsHere(), backupPassword()]).toEqual([true, 'haslo do kopii']);
 });

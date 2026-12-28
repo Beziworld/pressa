@@ -7,6 +7,7 @@ import { applyFilters } from './hooks.ts';
 import { labels, t } from './i18n.ts';
 import { imageTag } from './media.ts';
 import { excerpt, findPost, findTerm, formatDate, meta, permalink, postTerms, queryPosts, terms, type Post, type QueryArgs } from './posts.ts';
+import { byWords } from './search.ts';
 import { fieldHtml } from './show-field.ts';
 import { flatFields, typeFields, valueAt } from './type-fields.ts';
 import { contentTypes, taxonomies } from './types.ts';
@@ -118,7 +119,7 @@ async function render(attributes: Record<string, any>, post: Post | null): Promi
       : { order: (['date', 'title', 'updated', 'position'].includes(bare) ? bare : 'date') as QueryArgs['order'], direction: bare === 'date' ? (down ? 'asc' : 'desc') : bare === 'updated' ? 'desc' : down ? 'desc' : 'asc' };
   const page = Math.max(1, Math.floor(number(query.get(`${P}page`)) ?? 1));
   const only = filters.flatMap((filter) => (filter.test ? [filter.test] : []));
-  const args: QueryArgs = { type: type.name, perPage: attributes.count, page, search: words, term: attributes.term || undefined, exclude: post ? [post.id] : [], only, ...order };
+  const args = await byWords({ type: type.name, perPage: attributes.count, page, search: words, term: attributes.term || undefined, exclude: post ? [post.id] : [], only, ...order });
   const result = await queryPosts(args);
   const shown = list('shown');
   const table = attributes.layout === 'table';

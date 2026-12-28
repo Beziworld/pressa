@@ -37,6 +37,7 @@ export async function install(input: InstallInput): Promise<number> {
   await setOption('site_title', input.site_title.trim() || DEFAULTS.site_title);
   if (input.url) await setOption('site_url', input.url);
   await setOption('tagline', '');
+  await setOption('contact_days', 365);
   await setOption('admin_email', input.email.trim());
   await setOption('discourage_search', !!input.hidden);
   await setOption('theme', DEFAULTS.theme);

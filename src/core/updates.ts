@@ -1,3 +1,4 @@
+import { isDemo } from './demo.ts';
 import { PUBLIC_KEY } from './release-key.ts';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -350,6 +351,8 @@ export const installsItself = (version: string, date = new Date()): boolean => v
 
 /** Daily task: checks for releases, installs fixes when the owner agreed to it, and announces everything else once. */
 export async function dailyUpdate(): Promise<string> {
+  // A demonstration is updated from outside and begins anew every hour.
+  if (isDemo()) return VERSION;
   const state = await checkUpdates();
   // A mail server out of order must not stop the fix itself.
   await tellOfFlaws().catch((error) => console.error('[mail]', (error as Error).message));

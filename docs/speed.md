@@ -73,7 +73,15 @@ Much shared hosting runs on LiteSpeed, which can keep finished pages itself and 
 | Campaign links | `utm_…`, `gclid` and similar parameters lead to the same copy |
 | Statistics | The browser reports the visit, because the page may not have reached Pressa. Nothing is stored in the browser. Programs that take a ready copy are not counted |
 
-The orders to clear go through the public address, so the server has to be able to open its own site. Languages with domains of their own are not kept by LiteSpeed. The block works on LiteSpeed Enterprise; OpenLiteSpeed reads only the rewrite rules from `.htaccess`, so the trial will say that it keeps nothing.
+The orders to clear go through the public address, so the server has to be able to open its own site. Languages with domains of their own are not kept by LiteSpeed. The block was tried on LiteSpeed Enterprise.
+
+**OpenLiteSpeed** has not been tried. It reads only rewrite rules from `.htaccess`, so the block alone is not enough and the administrator of the server has to prepare its cache first:
+
+1. In the WebAdmin Console open the virtual host of the site, then **Modules → Add → cache**, and set **Enable Module** to **Yes**.
+2. Among the parameters set `checkPublicCache 1`, `ls_enabled 1` and `storagePath $VH_ROOT/lscache`. Leave `enableCache 0`: it turns on keeping of everything, while Pressa chooses pages itself.
+3. Restart the server and turn the cache on in Pressa. The trial decides: when the server does not keep pages, or does not forget them when told, Pressa takes its block back and serves pages from its own memory as before.
+
+The parameters are described in the [documentation of OpenLiteSpeed](https://docs.openlitespeed.org/config/lscache/).
 
 ## All places at once
 
@@ -111,8 +119,27 @@ A copy for tests that nobody has opened for two days stops its periodic tasks un
 
 ## Large sites
 
-`node scripts/bench.ts --posts 100000` fills a new site with entries and measures the work of the server. On a computer of a developer (Node 25, SQLite, December 2026) a front page made anew took about 30 ms, an entry 5 ms and a search in the panel 620 ms. Every change of the code is compared with the previous state in the same way, and one that makes a page slower by more than a quarter does not get through.
+`node scripts/bench.ts --posts 100000` fills a new site with entries and measures the work of the server. On a computer of a developer (SQLite, 50,000 entries, December 2026) a search in the panel took 9 ms, the dashboard 8 ms, the site map 1 ms and a far page of a list 5 ms. Every change of the code is compared with the previous state in the same way, and one that makes a page slower by more than a quarter does not get through.
 
 Queries longer than 100 ms are listed on the screen, without the data given to them. The variable `SLOW_QUERY_MS` changes the limit.
 
 A site with more than 10,000 entries gets a list of site maps under `/sitemap.xml` instead of one file.
+
+## Many people at once
+
+`node --no-warnings scripts/crowd.ts` opens the built site with up to a thousand people, each on their own connection and with a new page every second. Result of the same computer, a desktop with Windows and a mechanical disk, with everything on one machine and no server in front (December 2026):
+
+| | People | Pages a second | Half of them within | 95% within |
+| --- | --- | --- | --- | --- |
+| Front page, kept | 100 | 100 | 3 ms | 10 ms |
+| Front page, kept | 500 | 499 | 14 ms | 33 ms |
+| Front page, kept | 1000 | 956 | 0.7 s | 1.4 s |
+| Search, made anew each time | 20 | 20 | 9 ms | 16 ms |
+| Search, made anew each time | 100 | 100 | 31 ms | 134 ms |
+| Search, made anew each time | 500 | 192 | 2.1 s | 8.1 s |
+
+A thousand people who come in the same moment to a page that nobody has opened yet all get it within 2.3 s, because it is made once. About 190 searches a second is the limit of this computer: in the last row it also refused 376 connections while it was busy, and answered again when the crowd was gone. Pages handed out by LiteSpeed or Cloudflare do not reach Pressa and are not a part of this.
+
+## Why there is no Redis
+
+Kept pages lie in the memory of the process, which is closer than any other program, and the queue of tasks lies in the database, so a restart does not lose it. On the computer above the queue takes in about 2,100 tasks a second and finishes about 1,200, far more than a site sends mails. Redis would add one more program to look after and make nothing faster.
