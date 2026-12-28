@@ -16,6 +16,7 @@ import { formatDate, labelLanguage } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { listFolders } from '@/core/folders';
 import { purgeEdge } from '@/core/edge';
+import { refreshRules } from '@/core/litespeed';
 import { checkSettings } from '@/core/settings';
 import { isSensitive, outranks, roles as allRoles } from '@/core/roles';
 import { jobList } from '@/admin/jobs';
@@ -57,7 +58,7 @@ const { response, notice, values } = await handle(Astro, {
     for (const [name, value] of Object.entries(data)) await setOption(name, value);
     // Browsers keep pictures for a year, so another watermark needs new addresses.
     if (key === 'pictures' && marks() !== marked) await setOption('image_look', Date.now().toString(36));
-    if (key === 'speed') purgeEdge(null);
+    if (key === 'speed') { refreshRules(); purgeEdge(null); }
     if (key === 'media' && isStoring() && !(await isBusy('media-store'))) await addJob('media-store', 'Wysyłanie plików do magazynu', {}, { user: Astro.locals.user!.id });
     return { text: t('Ustawienia zapisane.'), undo: await offerUndo(Astro.locals.user!.id, `${t('Ustawienia')}: ${section.title}`, optionSteps(before)) };
   },

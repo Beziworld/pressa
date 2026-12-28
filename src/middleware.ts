@@ -3,7 +3,7 @@ import { waitPage } from '@/admin/patient';
 import { isWriter } from '@/core/access';
 import { movedTo } from '@/core/address';
 import { isInstalled, prepare } from '@/core/boot';
-import { guard, noteCost } from '@/core/bots';
+import { botOf, guard, noteCost } from '@/core/bots';
 import { isDemo } from '@/core/demo';
 import { domainOf, inward, languageOfHost } from '@/core/domains';
 import { mayEnter } from '@/core/door';
@@ -12,6 +12,7 @@ import { numberOfFault, watchFaults } from '@/core/faults';
 import { GUEST_COOKIE, guestUser, isGuestPass, isOpenToGuest } from '@/core/guest';
 import { health, watchLeaving } from '@/core/health';
 import { doAction } from '@/core/hooks';
+import { closed, isShared } from '@/core/litespeed';
 import { isLanguage, languageOfBrowser, mainLanguage, PANEL, SOURCE, splitPath, withLanguage } from '@/core/i18n';
 import { pack } from '@/core/pack';
 import { withoutPlugins } from '@/core/permissions';
@@ -33,7 +34,7 @@ import { demoStop, guestStop, turnedAway, unblock } from '@/steps/stops';
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const begun = performance.now();
-  const response = await pack(context.request, await rebase(context.request, await answer(context, next)));
+  const response = closed(await pack(context.request, await rebase(context.request, await answer(context, next))));
   if (!context.url.pathname.startsWith('/_')) noteAnswer(response.status, performance.now() - begun);
   return response;
 });
@@ -128,7 +129,8 @@ const handle: MiddlewareHandler = async (context, next) => {
     if (visitor) noteCost(visitor, performance.now() - started, page.status === 429 || !!visitor.refuse);
     const response = profile && page.headers.get('content-type')?.startsWith('text/html') ? await addBar(page, profile) : page;
     if (!locals.user && !SIGNED.includes(path)) void noteRequest(request, path, locals.address, response.status).catch((error) => console.error('[shield]', error.message));
-    if (!admin && !SIGNED.includes(path)) void doAction('page.served', { request, url, user: locals.user, address: locals.address, status: response.status, type: response.headers.get('content-type') ?? '' }).catch((error) => console.error('[served]', error));
+    // The browser itself reports a page that the web server may hand out again.
+    if (!admin && !SIGNED.includes(path) && !(isShared(response) && response.headers.get('content-type')?.startsWith('text/html') && !botOf(request.headers))) void doAction('page.served', { request, url, user: locals.user, address: locals.address, status: response.status, type: response.headers.get('content-type') ?? '' }).catch((error) => console.error('[served]', error));
     return response;
   }))));
 };

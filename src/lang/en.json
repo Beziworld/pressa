@@ -9372,5 +9372,17 @@
  "tekst": "text",
  "zapisano": "saved",
  "Język witryny i panelu": "Language of the site and the panel",
- "Kolejne języki dodasz w ustawieniach.": "You can add more languages in the settings."
+ "Kolejne języki dodasz w ustawieniach.": "You can add more languages in the settings.",
+ "Dopiszemy kilka reguł do pliku .htaccess i od razu sprawdzimy je na żywo. Jeśli coś się nie zgodzi, plik wróci do poprzedniej postaci.": "We will add a few rules to the .htaccess file and try them on the living site right away. If anything is wrong, the file goes back to what it was.",
+ "Gotowe strony oddaje sam serwer hostingu, bez uruchamiania Pressy. Po zmianie usuwamy tylko kopie stron, których dotyczy.": "The hosting server hands out finished pages itself, without starting Pressa. After a change we remove only the copies of the pages it concerns.",
+ "Pamięć LiteSpeed działa. Próba na żywo się udała.": "The LiteSpeed cache works. The live trial succeeded.",
+ "Pamięć LiteSpeed wyłączona, a jej reguły usunięte z pliku .htaccess.": "The LiteSpeed cache is off, and its rules are gone from the .htaccess file.",
+ "Pamięć serwera LiteSpeed": "LiteSpeed server cache",
+ "Po dopisaniu reguł strona główna przestała odpowiadać.": "The home page stopped answering after the rules were added.",
+ "Serwer nie usuwa kopii na prośbę, więc zmiany nie byłyby widoczne od razu.": "The server does not remove copies when asked, so changes would not show at once.",
+ "Serwer oddaje kopię także osobom zalogowanym, więc nie można jej bezpiecznie używać.": "The server gives the copy to people who are signed in as well, so it cannot be used safely.",
+ "Sprawdź i włącz": "Try and turn on",
+ "Ta instalacja nie działa z pliku .htaccess, więc nie ma gdzie wpisać reguł.": "This installation does not run from an .htaccess file, so there is nowhere to write the rules.",
+ "Ten serwer nie trzyma kopii stron. Hosting nie używa LiteSpeed albo wyłączył jego pamięć.": "This server does not keep copies of pages. The hosting does not use LiteSpeed or has turned its cache off.",
+ "W pliku .htaccess nie ma reguł, więc pamięć nie działa. Włącz ją ponownie.": "The .htaccess file has no rules, so the cache does not work. Turn it on again."
 }

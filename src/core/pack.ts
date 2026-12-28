@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
+import { isShared } from './litespeed.ts';
 
 const [brotli, zip] = [promisify(brotliCompress), promisify(gzip)];
 const TEXT = /^(text\/(html|css|plain|xml)|application\/((rss|atom|ld)\+)?(xml|json|javascript))\b/;
@@ -18,6 +19,8 @@ export async function pack(request: Request, response: Response): Promise<Respon
   headers.set('ETag', tag);
   headers.append('Vary', 'Accept-Encoding');
   if (!headers.has('Cache-Control')) headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
+  // The web server keeps the page whole and does the rest itself, for each browser as it needs.
+  if (isShared(response)) return new Response(new Uint8Array(body), { status: response.status, statusText: response.statusText, headers });
   if ((request.headers.get('if-none-match') ?? '').split(',').some((item) => item.trim() === tag)) { headers.delete('content-length'); return new Response(null, { status: 304, headers }); }
   const takes = (request.headers.get('accept-encoding') ?? '').toLowerCase();
   const kind = body.length < 1024 ? '' : /\bbr\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/.test(takes) ? 'br' : /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/.test(takes) ? 'gzip' : '';

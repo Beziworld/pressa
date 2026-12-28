@@ -1,7 +1,7 @@
 import { originalsWeight, prepareAll, slimAll, sweepPictures } from '@/core/pictures';
 import { scanAccess } from '@/core/access-report';
 import { sweepPages } from '@/core/page-cache';
-import { clearEdge } from '@/core/edge';
+import { clearCopies } from '@/core/edge';
 import { prunePasses } from '@/core/guest';
 import { pruneVoters } from '@/core/polls';
 import { pruneAssistant, pruneUndo } from '@/core/undo';
@@ -152,5 +152,5 @@ handleJob('translate', async ({ data, state, until, report }) => {
   return `${t('Przetłumaczone treści: {count}.', { count: data.ids.length - state.wrong })}${state.wrong ? ` ${t('Nieudane: {count}. Ostatni powód: {reason}', { count: state.wrong, reason: t(state.last) })}` : ''}`;
 });
 handleJob('access', async ({ state, until, report }) => ((await scanAccess(state, until, report)) ? t('Sprawdzone strony: {count}.', { count: state.pages }) : MORE));
-handleJob('edge', async ({ data }) => { const count = await clearEdge(Array.isArray(data.paths) ? data.paths : null); return t('Wysłane prośby: {count}.', { count }); });
+handleJob('edge', async ({ data }) => { const count = await clearCopies(Array.isArray(data.paths) ? data.paths : null, Array.isArray(data.marks) ? data.marks : null); return t('Wysłane prośby: {count}.', { count }); });
 handleJob('update-trial', async ({ data, report }) => { const { error } = await tryUpdate(data.version, report); return error || t('Wynik jest na ekranie Aktualizacje.'); });

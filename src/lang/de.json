@@ -9372,5 +9372,17 @@
  "tekst": "text",
  "zapisano": "gespeichert",
  "Język witryny i panelu": "Sprache der Website und des Panels",
- "Kolejne języki dodasz w ustawieniach.": "Weitere Sprachen fügen Sie in den Einstellungen hinzu."
+ "Kolejne języki dodasz w ustawieniach.": "Weitere Sprachen fügen Sie in den Einstellungen hinzu.",
+ "Dopiszemy kilka reguł do pliku .htaccess i od razu sprawdzimy je na żywo. Jeśli coś się nie zgodzi, plik wróci do poprzedniej postaci.": "Wir ergänzen einige Regeln in der Datei .htaccess und prüfen sie sofort an der laufenden Website. Stimmt etwas nicht, erhält die Datei ihren früheren Inhalt zurück.",
+ "Gotowe strony oddaje sam serwer hostingu, bez uruchamiania Pressy. Po zmianie usuwamy tylko kopie stron, których dotyczy.": "Der Server des Hostings liefert fertige Seiten selbst aus, ohne Pressa zu starten. Nach einer Änderung entfernen wir nur die Kopien der betroffenen Seiten.",
+ "Pamięć LiteSpeed działa. Próba na żywo się udała.": "Der LiteSpeed-Cache funktioniert. Die Probe an der laufenden Website war erfolgreich.",
+ "Pamięć LiteSpeed wyłączona, a jej reguły usunięte z pliku .htaccess.": "Der LiteSpeed-Cache ist ausgeschaltet, und seine Regeln sind aus der Datei .htaccess entfernt.",
+ "Pamięć serwera LiteSpeed": "Cache des LiteSpeed-Servers",
+ "Po dopisaniu reguł strona główna przestała odpowiadać.": "Nach dem Ergänzen der Regeln antwortete die Startseite nicht mehr.",
+ "Serwer nie usuwa kopii na prośbę, więc zmiany nie byłyby widoczne od razu.": "Der Server entfernt Kopien nicht auf Anfrage, daher wären Änderungen nicht sofort sichtbar.",
+ "Serwer oddaje kopię także osobom zalogowanym, więc nie można jej bezpiecznie używać.": "Der Server liefert die Kopie auch an angemeldete Personen aus, daher lässt sie sich nicht sicher verwenden.",
+ "Sprawdź i włącz": "Prüfen und einschalten",
+ "Ta instalacja nie działa z pliku .htaccess, więc nie ma gdzie wpisać reguł.": "Diese Installation läuft nicht über eine .htaccess-Datei, daher gibt es keinen Ort für die Regeln.",
+ "Ten serwer nie trzyma kopii stron. Hosting nie używa LiteSpeed albo wyłączył jego pamięć.": "Dieser Server bewahrt keine Kopien von Seiten auf. Das Hosting verwendet kein LiteSpeed oder hat dessen Cache ausgeschaltet.",
+ "W pliku .htaccess nie ma reguł, więc pamięć nie działa. Włącz ją ponownie.": "In der Datei .htaccess fehlen die Regeln, daher funktioniert der Cache nicht. Schalten Sie ihn erneut ein."
 }
