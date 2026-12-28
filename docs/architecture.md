@@ -19,7 +19,7 @@ A map for people who want to change something, with the decisions behind it.
 
 ## The way of a request
 
-1. `src/middleware.ts` checks where the request comes from, loads the options and starts plugins and the theme that are not running yet.
+1. `src/middleware.ts`, with its steps in `src/steps`, checks where the request comes from, loads the options and starts plugins and the theme that are not running yet.
 2. A page for a visitor comes from the store of ready pages when it can (`page-cache.ts`).
 3. Otherwise `query.ts` turns the address into an entry, a list or a search, and `themes.ts` picks the most exact template.
 4. `render.ts` prepares the text: patterns, blocks made on the server, shortcodes, filters of plugins, pictures.
