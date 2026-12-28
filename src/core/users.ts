@@ -13,17 +13,42 @@ export type { Capability } from './roles.ts';
 
 export const can = (user: User | null | undefined, capability: Capability): boolean => !!user && holds(user.role, capability);
 
-const derive = promisify(scrypt) as (password: string, salt: Buffer, length: number) => Promise<Buffer>;
+const derive = promisify<string, Buffer, number, object, Buffer>(scrypt);
+/**
+ * Cost of scrypt. Five passes over 16 MB are about as hard to guess as one pass over 128 MB, and
+ * they fit on hosting that gives the whole site 256 MB.
+ */
+const COST = { N: 16384, r: 8, p: 5 };
+/** The numbers come from the database, so they may not ask for more than a sign-in can bear, nor for what scrypt does not know. */
+const isCost = (N: number, r: number, p: number): boolean => Number.isInteger(Math.log2(N)) && N > 1 && N <= 2 ** 17 && [r, p].every((size) => Number.isInteger(size) && size > 0 && size <= 16);
+const FORMAT = `scrypt$${COST.N}$${COST.r}$${COST.p}$`;
+/**
+ * Whether the site may still go back by itself to a version that cannot read a hash with its cost.
+ * For the two days when an update is watched, passwords keep the form which that version knows.
+ */
+function mayGoBack(): boolean {
+  const watch = option<{ from: string; at: string } | null>('update_watch', null);
+  return !!watch && /^(0\.|1\.0\.[0-2](?!\d))/.test(watch.from) && Date.now() - Date.parse(watch.at) < 2 * 864e5;
+}
+/** The cost stands in front of the salt, so it can be raised later without locking anybody out. */
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
-  return `scrypt$${salt.toString('hex')}$${(await derive(password, salt, 64)).toString('hex')}`;
+  if (mayGoBack()) return `scrypt$${salt.toString('hex')}$${(await derive(password, salt, 64, { ...COST, p: 1 })).toString('hex')}`;
+  return `${FORMAT}${salt.toString('hex')}$${(await derive(password, salt, 64, COST)).toString('hex')}`;
 }
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   if (stored.startsWith('old$')) { const [, setting, ...rest] = stored.split('$'); return verifyPassword(await oldHash(password, Buffer.from(setting, 'base64url').toString()), rest.join('$')); }
-  const [, salt = '00', hash = ''] = stored.split('$');
-  const actual = await derive(password, Buffer.from(salt, 'hex'), 64);
+  const parts = stored.split('$').slice(1);
+  // Hashes that do not name their cost were made with a single pass.
+  const [N, r, p] = parts.length === 5 ? parts.splice(0, 3).map(Number) : [COST.N, COST.r, 1];
+  if (!isCost(N, r, p)) return false;
+  const [salt = '00', hash = ''] = parts;
+  const actual = await derive(password, Buffer.from(salt, 'hex'), 64, { N, r, p, maxmem: 256 * N * r });
   const expected = Buffer.from(hash, 'hex');
-  return expected.length === actual.length && timingSafeEqual(actual, expected);
+  const same = expected.length === actual.length && timingSafeEqual(actual, expected);
+  // The rest of the work, so that the time of a refusal does not tell which accounts exist.
+  if (!same && p < COST.p) await derive(password, Buffer.from(salt, 'hex'), 64, { ...COST, p: COST.p - p });
+  return same;
 }
 
 /** Takes over a password known only by its hash from another system. False when the kind of the hash is not known. */
@@ -106,13 +131,13 @@ export async function deleteUser(id: number, inheritor: number): Promise<void> {
 
 export const digest = (token: string): string => createHash('sha256').update(token).digest('hex');
 /** Checked for unknown logins as well, so the response time does not reveal which accounts exist. */
-const DUMMY = `scrypt$${'00'.repeat(16)}$${'00'.repeat(64)}`;
+const DUMMY = `${FORMAT}${'00'.repeat(16)}$${'00'.repeat(64)}`;
 
 export async function authenticate(login: string, password: string): Promise<User | null> {
   const row = await get('SELECT id, password FROM {users} WHERE login = ? OR email = ?', login, login);
   const valid = await verifyPassword(password, row?.password ?? DUMMY);
-  // A password brought from another system gets an ordinary hash as soon as it is known.
-  if (row && valid && row.password.startsWith('old$')) await run('UPDATE {users} SET password = ? WHERE id = ? AND password = ?', await hashPassword(password), row.id, row.password);
+  // A password brought from another system, or kept at a lower cost, gets a present hash as soon as it is known.
+  if (row && valid && !row.password.startsWith(FORMAT) && (row.password.startsWith('old$') || !mayGoBack())) await run('UPDATE {users} SET password = ? WHERE id = ? AND password = ?', await hashPassword(password), row.id, row.password);
   const user = row && valid ? (await findUser(row.id))! : null;
   return user?.disabled ? null : user;
 }
@@ -180,7 +205,7 @@ export async function endAccess(userId: number): Promise<void> {
 }
 
 const turns = new Map<string, Promise<unknown>>();
-/** Runs sign-in attempts from one address one after another, so that a burst cannot get ahead of the limit. */
+/** Runs sign-in attempts from one address or to one account one after another, so that a burst cannot get ahead of the limit. */
 export async function inTurn<T>(address: string, work: () => Promise<T>): Promise<T> {
   const mine = (turns.get(address) ?? Promise.resolve()).then(work, work);
   turns.set(address, mine);

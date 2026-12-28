@@ -187,7 +187,7 @@ const commands: Record<string, Command> = {
       const password = newPassword(flags);
       const problem = await passwordFault(password, knownOf(user));
       if (problem) throw new Problem(problem);
-      await db.run('UPDATE {users} SET password = ? WHERE id = ?', await hashPassword(password), user.id);
+      await db.run('UPDATE {users} SET password = ?, password_at = ? WHERE id = ?', await hashPassword(password), db.now(), user.id);
       await db.run('DELETE FROM {sessions} WHERE user_id = ?', user.id);
       console.log(`Hasło konta ${user.login} zmienione.${flags.password ? '' : ` Nowe hasło: ${password}`}`);
     },

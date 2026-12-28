@@ -33,7 +33,7 @@ A map for people who want to change something, with the decisions behind it.
 
 **Steps of the database are only added.** `schema.ts` is a list. A published step is never edited, so every version can be brought to the newest one, and a test does that with each of them.
 
-**Plugins of two kinds.** Those in `plugins/` are built together with the application and may do everything. Those installed in the panel run in a separate process without access to files, the network or the database, and get only what the owner has agreed to. That is slower, and it is the only way to install a stranger's code with a clear head.
+**Plugins of two kinds.** Those in `plugins/` are built together with the application and may do everything. Those installed in the panel run in a separate process without access to files or the database, reach only the addresses they have named, and get only what the owner has agreed to. That is slower, and it limits what a mistake or a greedy plugin can do. It is not a wall against malicious code: the permissions of Node are meant for code one trusts, and its network is closed only from inside JavaScript. Signatures and the choice of authors stay the first line of defence.
 
 **Events hold a transaction.** A plugin never hears about a change that has been taken back.
 

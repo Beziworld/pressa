@@ -209,6 +209,7 @@ A copy on the same disk is lost together with the server. In the settings of the
 - **Between full backups, save only changed files** saves space with a large library: the database is whole in every copy, and unchanged files are taken from the last whole one. On a site with 2 GB of pictures such a copy took 5 seconds instead of a minute and held only the database. Its name says which whole copy it needs, and that one is never removed while it is needed.
 - While a new copy is much smaller than usual, no older one is removed, and the last copy that passed the trial always stays.
 - Copies are read piece by piece, so their size is limited by the disk, not by memory. A restore needs free space for the files of the copy, because nothing on the site changes until the whole copy has been read and proved. Two things are still held in memory: the data of the database, and a file sent through the form in the panel. Restore a large file from your disk with the command line, or, when it is not encrypted, put it into `data/backups` under its original name and choose it from the list.
+- When a restored copy is older than the erasure of somebody's data on the screen **Personal data**, that data is erased again. The addresses are kept encrypted for this, for a year or as long as an older copy lies on the server. An installation begun from nothing has no such list, so erase the data there by hand.
 
 ### After a failure
 

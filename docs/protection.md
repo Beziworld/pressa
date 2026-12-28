@@ -16,7 +16,7 @@ A block lasts an hour. For too many pages it lasts 15 minutes at most. One netwo
 
 People who are signed in and work on the site always get in, also from a blocked address. Nobody is blocked when the site stands behind a proxy that the server has not been told about: every visitor would have the same address then. Set `TRUST_PROXY=1` behind your own proxy.
 
-Failed sign-ins are guarded by the plugin **Limit login attempts**, and robots by the rules in **SEO → Robots**.
+Failed sign-ins are guarded by the plugin **Limit login attempts**: it counts them for each address and, with a limit four times higher, for each login and each email address, wherever they come from. A device used before, a passkey and a new password get past the limit of the account. Robots are guarded by the rules in **SEO → Robots**.
 
 ## When you have blocked yourself
 
