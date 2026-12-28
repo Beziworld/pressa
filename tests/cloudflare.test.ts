@@ -20,7 +20,8 @@ afterEach(() => vi.unstubAllGlobals());
 /** Goes through the trial without waiting between its requests. */
 async function start(): Promise<void> {
   const real = globalThis.setTimeout;
-  globalThis.setTimeout = ((work: () => void) => { queueMicrotask(work); return { unref: () => ({}) }; }) as any;
+  // Only the pause of the trial is cut short; a database that opens a connection keeps its time.
+  globalThis.setTimeout = ((work: () => void, time?: number) => real(work, time === 1000 ? 0 : time)) as any;
   try { await startCloudflare(); } finally { globalThis.setTimeout = real; }
 }
 
