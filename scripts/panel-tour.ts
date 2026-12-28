@@ -69,7 +69,8 @@ async function visit(): Promise<void> {
   // What a screen waits for says why it has not opened in time.
   let open = new Set<Request>();
   page.on('request', (request) => open.add(request));
-  for (const end of ['requestfinished', 'requestfailed'] as const) page.on(end, (request: Request) => open.delete(request));
+  page.on('requestfinished', (request) => open.delete(request));
+  page.on('requestfailed', (request) => open.delete(request));
   page.on('pageerror', (error) => wrong.push(`${address}: ${error.message}`));
   for (let idle = 0; idle < 20;) {
     const next = waiting.shift();
@@ -95,8 +96,11 @@ async function visit(): Promise<void> {
       const links = await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>('a[href]')].filter((link) => link.origin === location.origin && link.pathname.startsWith('/admin') && !link.download).map((link) => link.pathname + link.search));
       for (const link of links) if (!LEAVE.test(link) && !known.has(kindOf(link))) { known.add(kindOf(link)); waiting.push(link); }
     } catch (error) {
+      // Asked from outside of the browser, the server shows on which side the fault is.
+      const asked = performance.now();
+      const outside = await fetch(site.base + next, { headers: { cookie: cookies }, signal: AbortSignal.timeout(20_000) }).then(async (answer) => `${answer.status}, ${(await answer.text()).length} characters`, String);
       // An address that starts a download is not a screen.
-      if (!/Download is starting|ERR_ABORTED/.test(String(error))) wrong.push(`${next}: ${String(error).split('\n')[0]} ${[...open].map((request) => `${request.method()} ${request.url().replace(site.base, '')}`).join(', ')} ${site.said().slice(-300)}`);
+      if (!/Download is starting|ERR_ABORTED/.test(String(error))) wrong.push(`${next}: ${String(error).split('\n')[0]} ${[...open].map((request) => `${request.method()} ${request.url().replace(site.base, '')}`).join(', ')} Outside: ${outside} in ${Math.round(performance.now() - asked)} ms. Tabs: ${context.pages().map((tab) => tab.url().replace(site.base, '')).join(' ')} ${site.said().slice(-300)}`);
     }
   }
   await page.close();

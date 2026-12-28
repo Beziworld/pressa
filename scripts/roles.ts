@@ -91,7 +91,7 @@ const SCREENS: Record<string, Screen> = {
   sure: [['sure'], SIGNED_IN, { [SIGNED_IN]: 'confirm passkey' }],
   'terms/[taxonomy]': [['terms/category', 'terms/tag'], 'AEP', { AE: 'save delete' }],
   themes: [['themes'], 'AP', { A: 'activate' }],
-  tools: [['tools'], 'A', { A: 'export erase images revisions safe policy files trash' }],
+  tools: [['tools'], 'A', { A: 'export erase images revisions safe policy files trash contacts' }],
   transfer: [['transfer'], 'A', { A: 'config-export config-compare config-import content-export content-plan content-import test live' }],
   translations: [['translations'], 'A', { A: 'propose save import' }],
   types: [['types'], 'A', { A: 'save' }],
