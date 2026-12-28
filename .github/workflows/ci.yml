@@ -25,6 +25,9 @@ jobs:
       - run: npm run build
       - name: Nothing hidden leaks out of a built site
         run: node --no-warnings scripts/scenarios.ts
+      - name: Every role gets what it may have, and nothing more
+        if: matrix.node == 24
+        run: node --no-warnings scripts/roles.ts
       - name: Kill, starve and damage a running site
         run: node --no-warnings scripts/breaking.ts --turns 60
       - name: Make, test and pack a plugin with the kit alone
