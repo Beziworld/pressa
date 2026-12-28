@@ -8,7 +8,7 @@ import { all, count, get, run } from '../src/core/db.ts';
 import { addFilter, removeOwner } from '../src/core/hooks.ts';
 import type { Message } from '../src/core/mail.ts';
 import { option, setOption } from '../src/core/options.ts';
-import { pluginRoute, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
+import { pluginRoute, screens, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
 import { findPost, permalink, savePost, type Post } from '../src/core/posts.ts';
 import { contentHtml } from '../src/core/render.ts';
 import type { User } from '../src/core/users.ts';
@@ -220,4 +220,15 @@ it('shows the box on the page of a product only, with the price the law asks for
   expect(await contentHtml(post)).toBe('<p>About</p>');
   await savePost({ meta: { shop_members: true } }, post.id, boss.id);
   expect(await duringVisit({ request: new Request(url), url, user: null, address: '' }, () => contentHtml(post))).not.toMatch(/80,00|"price"/);
+});
+
+it('opens an order that lacks a part of its data', async () => {
+  const post = await product('Mug', { shop_price: '49,99', shop_stock: 5 });
+  const { order } = await placeOrder(placing(post, await only(post), 1));
+  const screen = screens().find((item) => item.plugin === 'shop' && item.slug === 'orders')!;
+  const url = new URL(`http://localhost:4321/admin/x/shop/orders?id=${order.id}`);
+  for (const data of [{ address: { name: 'Ola', street: 'Main 1', postcode: '00-001', city: 'Warszawa', country: 'PL' }, language: 'pl' }, {}]) {
+    await run('UPDATE {shop_orders} SET data = ? WHERE id = ?', JSON.stringify(data), order.id);
+    expect(await screen.render({ url, user: boss, params: url.searchParams })).toContain('ola@example.com');
+  }
 });

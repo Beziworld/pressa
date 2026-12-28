@@ -11,6 +11,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - When you restore a copy older than the erasure of somebody's data, the data is erased again.
 - On hosting without `proc_open`, keys and passwords from the settings no longer show in the list of processes.
 - The screen for installing plugins says plainly what the separate process protects against and what it does not.
+- An order that lacks a part of its data, for example one added by a script, opens in the panel instead of ending with an error.
 
 ### Polski
 
@@ -19,6 +20,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Gdy przywrócisz kopię starszą niż usunięcie czyichś danych, zostaną one usunięte ponownie.
 - Na hostingu bez `proc_open` klucze i hasła z ustawień nie są już widoczne na liście procesów.
 - Ekran instalowania wtyczek mówi wprost, przed czym chroni osobny proces, a przed czym nie.
+- Zamówienie bez części danych, na przykład dodane skryptem, otwiera się w panelu, zamiast kończyć się błędem.
 
 ### Deutsch
 
@@ -27,6 +29,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Wird eine Kopie wiederhergestellt, die älter ist als die Löschung von Daten einer Person, werden die Daten erneut gelöscht.
 - Auf Hosting ohne `proc_open` erscheinen Schlüssel und Passwörter aus den Einstellungen nicht mehr in der Prozessliste.
 - Die Seite zum Installieren von Plugins sagt klar, wovor der getrennte Prozess schützt und wovor nicht.
+- Eine Bestellung, der ein Teil der Daten fehlt, etwa weil ein Skript sie angelegt hat, öffnet sich in der Verwaltung, statt mit einem Fehler zu enden.
 
 ## 1.0.2 (2026-12-25)
 
