@@ -55,6 +55,18 @@ Everything a plugin adds disappears when it is switched off. Its settings, recor
 
 A file `client.ts` next to `plugin.ts` is a script for the site. A page downloads it only when it holds an element with `data-plugin="slug"`, so other pages stay light. Keep the page working without it.
 
+## Scripts on screens of the panel
+
+The browser runs only files of Pressa and scripts that carry the key of the page being shown. A script inside a screen gets the key from `panelScript`:
+
+```ts
+import { panelScript } from '@/core/panel-scripts';
+
+render: () => `<button data-count="3">Count</button>${panelScript(`document.querySelector('[data-count]').addEventListener('click', count);`)}`,
+```
+
+Never put values into the code; pass them in `data-` attributes and escape them. Attributes such as `onclick` do not work. As long as a plugin that does not come with Pressa runs inside of its process, the rule rests, so older plugins keep working. Screens of plugins installed from packages cannot hold scripts at all.
+
 ## Needs
 
 A plugin declares what it uses beyond the content of the site. The **Plugins** screen shows the list before anybody switches it on.

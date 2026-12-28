@@ -4,6 +4,7 @@ import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { readFields } from '@/core/fields';
+import { scriptKey } from '@/core/panel-scripts';
 import { option, setOption } from '@/core/options';
 import { formatDate } from '@/core/posts';
 import { activeTheme, findTheme, lookVersions, optionFields, restoreLook, saveLook, switchTheme, themeOptions } from '@/core/themes';
@@ -30,7 +31,7 @@ await setOption(`customize_${user!.id}`, values);
 const versions = lookVersions(theme.slug);
 ---
 <Layout title={t('Dostosuj: {name}', { name: theme.name })} notice={notice} back={{ label: t('Motywy'), url: '/admin/themes' }}>
-  {embedded && <script is:inline slot="head">document.documentElement.classList.add('embedded');</script>}
+  {embedded && <script is:inline slot="head" nonce={scriptKey()}>document.documentElement.classList.add('embedded');</script>}
   <button slot="actions" type="button" data-phone>{t('Zobacz na telefonie')}</button>
   <a slot="actions" class="button" href="/admin/figma">{t('Kolory z Figmy')}</a>
   <div slot="actions" class="segments" role="group" aria-label={t('Szerokość podglądu')}><button type="button" data-width="100%" data-at="desktop" aria-pressed="true">{t('Komputer')}</button><button type="button" data-width="820px" data-at="tablet" aria-pressed="false">{t('Tablet')}</button><button type="button" data-width="390px" data-at="phone" aria-pressed="false">{t('Telefon')}</button></div>

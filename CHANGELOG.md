@@ -14,6 +14,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - The chosen block keeps its frame when the pointer goes away. The grip, Ctrl+Alt+B or Shift choose whole blocks, and several can be moved, copied, grouped and deleted together.
 - On a phone the bar of the editor shows all its buttons again.
 - A site with many entries works faster. With fifty thousand of them the search in the panel answers in 9 ms instead of 313, the dashboard in 8 instead of 98, the site map in 1 instead of 111 and a far page of a list in 5 instead of 33.
+- The panel runs only scripts of Pressa. A script smuggled into a screen, for example through a comment or an order, is stopped by the browser.
 
 ### Polski
 
@@ -25,6 +26,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Wybrany blok zachowuje ramkę po odjechaniu kursorem. Uchwyt, Ctrl+Alt+B albo Shift zaznaczają całe bloki, a kilka naraz można przenosić, kopiować, grupować i usuwać.
 - Na telefonie pasek edytora znów pokazuje wszystkie przyciski.
 - Witryna z wieloma wpisami działa szybciej. Przy pięćdziesięciu tysiącach wpisów szukanie w panelu odpowiada w 9 ms zamiast 313, kokpit w 8 zamiast 98, mapa witryny w 1 zamiast 111, a daleka strona listy w 5 zamiast 33.
+- Panel uruchamia tylko skrypty Pressy. Skrypt przemycony na ekran, na przykład w komentarzu albo zamówieniu, zatrzyma przeglądarka.
 
 ### Deutsch
 
@@ -36,6 +38,7 @@ Every version is described in English, Polish and German. The panel shows the pa
 - Der gewählte Block behält seinen Rahmen, wenn der Zeiger weggeht. Der Griff, Strg+Alt+B oder Umschalt wählen ganze Blöcke, und mehrere lassen sich zusammen verschieben, kopieren, gruppieren und löschen.
 - Auf dem Telefon zeigt die Leiste des Editors wieder alle Knöpfe.
 - Eine Website mit vielen Einträgen arbeitet schneller. Bei fünfzigtausend antwortet die Suche im Panel in 9 ms statt 313, die Übersicht in 8 statt 98, die Sitemap in 1 statt 111 und eine weit hinten liegende Seite einer Liste in 5 statt 33.
+- Das Panel führt nur Skripte von Pressa aus. Ein eingeschleustes Skript, etwa aus einem Kommentar oder einer Bestellung, hält der Browser an.
 
 ## 1.0.3 (2026-12-28)
 

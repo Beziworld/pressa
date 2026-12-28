@@ -19,6 +19,8 @@ export default defineConfig({
   security: { checkOrigin: false },
   devToolbar: { enabled: false },
   vite: {
+    // Browsers run scripts of the panel only from files, and on the site two small ones save a request each.
+    build: { assetsInlineLimit: (file) => (file.endsWith('.js') && !/(Foot|Windows)\.astro/.test(file) ? false : undefined) },
     plugins: tailwind,
     // Compressed data that plugins carry inside of their code.
     assetsInclude: ['**/*.gz'],
