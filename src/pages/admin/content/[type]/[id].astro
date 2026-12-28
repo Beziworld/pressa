@@ -301,7 +301,7 @@ const photo = portrait ? mediaUrl(portrait, 'thumbnail') : '';
         <p class="ed-people" data-people role="status"></p>
         <div class="ed-faces" data-faces></div>
         <div class="ed-actions">
-          {post && !limited && <button type="button" class="share-open" data-open-share><Fragment set:html={icon('users', 16)} />{t('Udostępnij')}{members!.members.some((item) => item.asked) && <b class="badge">{members!.members.filter((item) => item.asked).length}</b>}</button>}
+          {post && !limited && <button type="button" class="share-open" data-open-share><Fragment set:html={icon('users', 16)} /><span>{t('Udostępnij')}</span>{members!.members.some((item) => item.asked) && <b class="badge">{members!.members.filter((item) => item.asked).length}</b>}</button>}
           {front && !limited && <a class="button plain hide-small" href={front} target="_blank" data-front><Fragment set:html={icon('external', 16)} />{t('Podgląd na żywo')}</a>}
           {post && !limited && !own_ && <a class="button plain hide-small" href={post.status === 'publish' && isPublicType(type.name) ? url : `/?preview=${post.id}`} target="_blank"><Fragment set:html={icon('external', 16)} />{post.status === 'publish' && isPublicType(type.name) ? t('Zobacz') : t('Podgląd')}</a>}
           {!limited && <button class:list={{ primary: live || own_ }} name="_action" value="save">{live ? (guarded ? t('Oddaj do zatwierdzenia') : t('Zapisz zmiany')) : own_ ? t('Zapisz') : t('Zapisz szkic')}</button>}

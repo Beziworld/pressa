@@ -2,6 +2,18 @@
 
 Type `/` in the editor or press **+** to choose a block. All of them are tested with a keyboard, without scripts, on a phone and with an accessibility checker.
 
+## Adding and choosing blocks
+
+A line with **+** stands above and below the block you work on, and between any two blocks under the pointer. It adds the new block right there, also inside groups and columns.
+
+| Keys | What they do |
+|---|---|
+| Ctrl+Alt+Enter, Ctrl+Alt+Shift+Enter | Choose a new block after or before this one |
+| Ctrl+Alt+B | Choose the whole block; press again to choose what it stands in |
+| Shift+↑, Shift+↓ on a chosen block | Choose its neighbours too |
+
+A click on the grip chooses the whole block, and Shift+click adds the blocks up to that place. Several chosen blocks can be moved, copied, repeated, grouped and deleted together. On a phone use **Select the next block too** in the menu of the block.
+
 ## Writing
 
 | Block | How to use it |
