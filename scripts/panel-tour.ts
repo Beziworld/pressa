@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { gzipSync } from 'node:zlib';
-import { chromium } from 'playwright-core';
+import { chromium, type Request } from 'playwright-core';
 import { startSite } from './site.ts';
 
 /**
@@ -66,6 +66,10 @@ async function visit(): Promise<void> {
   page.setDefaultTimeout(45_000);
   page.on('dialog', (dialog) => void dialog.dismiss());
   let address = '';
+  // What a screen waits for says why it has not opened in time.
+  let open = new Set<Request>();
+  page.on('request', (request) => open.add(request));
+  for (const end of ['requestfinished', 'requestfailed'] as const) page.on(end, (request: Request) => open.delete(request));
   page.on('pageerror', (error) => wrong.push(`${address}: ${error.message}`));
   for (let idle = 0; idle < 20;) {
     const next = waiting.shift();
@@ -73,6 +77,7 @@ async function visit(): Promise<void> {
     idle = 0;
     done++;
     address = next;
+    open = new Set();
     try {
       const answer = await page.goto(site.base + next, { waitUntil: 'load' });
       const policy = answer?.headers()['content-security-policy'] ?? '';
@@ -91,7 +96,7 @@ async function visit(): Promise<void> {
       for (const link of links) if (!LEAVE.test(link) && !known.has(kindOf(link))) { known.add(kindOf(link)); waiting.push(link); }
     } catch (error) {
       // An address that starts a download is not a screen.
-      if (!/Download is starting|ERR_ABORTED/.test(String(error))) wrong.push(`${next}: ${String(error).split('\n')[0]}`);
+      if (!/Download is starting|ERR_ABORTED/.test(String(error))) wrong.push(`${next}: ${String(error).split('\n')[0]} ${[...open].map((request) => `${request.method()} ${request.url().replace(site.base, '')}`).join(', ')} ${site.said().slice(-300)}`);
     }
   }
   await page.close();
