@@ -57,6 +57,8 @@ function limited<T>(answer: Promise<T>, drop: () => void, limit = patience.getSt
     answer.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(told(error)); });
   });
 }
+/** A server that has gone silent never says goodbye, and nobody has to wait for that. */
+const ended = (goodbye: Promise<void>): Promise<void> => new Promise((resolve, reject) => { const timer = setTimeout(resolve, 5000); goodbye.then(resolve, reject).finally(() => clearTimeout(timer)); });
 /** After a failed connection the others are turned away at once for this time, instead of each waiting for its own. */
 const REST = 1000;
 const CONNECT = 8000;
@@ -292,7 +294,7 @@ async function openMysql(config: DbConfig, create: boolean): Promise<Driver> {
         throw error;
       }
     },
-    close: () => pool.end(),
+    close: () => ended(pool.end()),
   };
 }
 
@@ -363,7 +365,7 @@ async function openPostgres(config: DbConfig, create: boolean): Promise<Driver> 
         throw error;
       }
     },
-    close: () => pool.end(),
+    close: () => ended(pool.end()),
   };
 }
 
