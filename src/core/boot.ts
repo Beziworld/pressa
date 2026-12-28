@@ -12,16 +12,17 @@ import { watchPublications } from './confirm.ts';
 import { configure, dbConfig } from './db.ts';
 import { doAction } from './hooks.ts';
 import { isSafe, loadOptions, option } from './options.ts';
-import { watchContent } from './page-cache.ts';
+import { renewAfterUpdate, watchContent } from './page-cache.ts';
 import { countVisit } from './permissions.ts';
 import { hasForeignPlugins, syncPlugins } from './plugins.ts';
 import { runDue } from './schedule.ts';
 import { watchSearch } from './search.ts';
 import { startSeo } from './seo/index.ts';
 import { startTheme } from './themes.ts';
+import { VERSION } from './updates.ts';
 import { userCount } from './users.ts';
 
-const store = globalThis as unknown as { __pressaInstalled?: boolean; __pressaTheme?: string; __pressaTimer?: NodeJS.Timeout; __pressaCopying?: Promise<void> };
+const store = globalThis as unknown as { __pressaInstalled?: boolean; __pressaTheme?: string; __pressaRenewed?: boolean; __pressaTimer?: NodeJS.Timeout; __pressaCopying?: Promise<void> };
 
 /** The site counts as installed once the database answers and has at least one account. */
 export async function isInstalled(): Promise<boolean> {
@@ -69,6 +70,7 @@ export async function prepare(): Promise<void> {
     store.__pressaTheme = theme;
     await doAction('site.ready');
   }
+  if (!store.__pressaRenewed) { store.__pressaRenewed = true; await renewAfterUpdate(VERSION); }
   // With SCHEDULER=cron the system calls `npm run pressa schedule:run` every minute instead.
   // The first look makes tasks known, so those due in the very next minute are not missed. Later ones come right after each minute begins.
   if (process.env.SCHEDULER !== 'cron' && !store.__pressaTimer) {

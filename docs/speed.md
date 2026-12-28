@@ -46,6 +46,21 @@ gzip on;
 gzip_types text/css application/javascript application/json image/svg+xml;
 ```
 
+## The cache of a LiteSpeed server
+
+Much shared hosting runs on LiteSpeed, which can keep finished pages itself and hand them out without starting PHP or Pressa. Turn it on in **System → Speed → Ready pages**. Pressa writes a block between `# BEGIN Pressa LiteSpeed` and `# END Pressa LiteSpeed` in `.htaccess`, tries it on the living site and takes it back when the server does not keep pages, would give them to people who are signed in, or does not forget them when told. Turning it off removes the block.
+
+| What | How it works |
+| --- | --- |
+| Which pages | The same ones that have `X-Pressa-Cache`; every other answer leaves with `X-LiteSpeed-Cache-Control: no-cache` |
+| How long | Up to an hour, or until a change |
+| After a change | Pages carry `X-LiteSpeed-Tag` with what they were made of, and only those that the change concerns are removed |
+| Who skips it | Requests with cookies that begin with `pressa_`, and with those from the settings |
+| Campaign links | `utm_…`, `gclid` and similar parameters lead to the same copy |
+| Statistics | The browser reports the visit, because the page may not have reached Pressa. Nothing is stored in the browser. Programs that take a ready copy are not counted |
+
+The orders to clear go through the public address, so the server has to be able to open its own site. Languages with domains of their own are not kept by LiteSpeed. The block works on LiteSpeed Enterprise; OpenLiteSpeed reads only the rewrite rules from `.htaccess`, so the trial will say that it keeps nothing.
+
 ## Pictures
 
 - Smaller versions are made in the background after an upload, in AVIF and WebP. A browser that takes AVIF gets WebP until the AVIF is ready.
