@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { schema } from '../src/core/schema.ts';
 import { startSite } from './site.ts';
 
 /**
@@ -113,9 +114,13 @@ check(`${part} restores cut short: the site is the one from before or the one fr
 { const last = await finished(cli('restore', base, '--yes')); check('and a restore that is left alone brings everything back', last.code === 0 && state().title === before.title && readdirSync(uploaded).length === 30, `${last.text.slice(-300)} ${JSON.stringify(state())}`); }
 {
   // A process that ends in the middle of an update of the tables leaves a step for the next one.
+  // Everything from the log of settings on is taken away, and the update has to bring it back.
+  const steps = schema('sqlite');
+  const first = steps.findIndex((step) => step.some((item) => typeof item === 'string' && item.includes('{option_log}')));
+  const made = steps.slice(first).flat().map((item) => (typeof item === 'string' ? /^CREATE (?:UNIQUE )?(TABLE|INDEX) (?:IF NOT EXISTS )?\{(\w+)\}/.exec(item) : null));
+  if (made.includes(null)) throw new Error('This check can take back only new tables and indexes.');
   const older = new DatabaseSync(file);
-  const { version } = older.prepare(`SELECT MAX(version) AS version FROM ${prefix}schema_version`).get() as { version: number };
-  older.exec(`DELETE FROM ${prefix}schema_version WHERE version > ${version - 3}; ${['api_repeats', 'pulse', 'news', 'option_log'].map((name) => `DROP TABLE ${prefix}${name};`).join(' ')}`);
+  older.exec(`DELETE FROM ${prefix}schema_version WHERE version > ${first}; ${made.reverse().map((item) => `DROP ${item![1]} IF EXISTS ${prefix}${item![2]};`).join(' ')}`);
   older.close();
   let broken = '';
   for (let turn = 0; turn < 4; turn++) { const task = cli('db:check'); const end = finished(task); await wait(usual * (0.2 + Math.random() * 0.4)); task.kill('SIGKILL'); await end; if (state().sound !== 'ok') broken = 'damaged'; }

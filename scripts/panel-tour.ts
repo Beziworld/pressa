@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
 import { startSite } from './site.ts';
@@ -62,7 +63,7 @@ const REACH = 700;
 let done = 0;
 async function visit(): Promise<void> {
   const page = await context.newPage();
-  page.setDefaultTimeout(20_000);
+  page.setDefaultTimeout(45_000);
   page.on('dialog', (dialog) => void dialog.dismiss());
   let address = '';
   page.on('pageerror', (error) => wrong.push(`${address}: ${error.message}`));
@@ -95,7 +96,8 @@ async function visit(): Promise<void> {
   }
   await page.close();
 }
-await Promise.all(Array.from({ length: 6 }, visit));
+// The browser and the server share this computer, so a small one opens fewer screens at once.
+await Promise.all(Array.from({ length: Math.min(6, availableParallelism()) }, visit));
 await browser.close();
 site.stop();
 for (const line of new Set(wrong)) console.error(line);
