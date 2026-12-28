@@ -2,6 +2,35 @@
 
 Every version is described in English, Polish and German. The panel shows the part in the language of the account before an update.
 
+## 1.0.3 (2026-12-28)
+
+### English
+
+- Passwords are five times harder to guess from a stolen database. Each one is saved in the new way at the first sign-in later than two days after the update, and nobody has to change it. To go back to a version before 1.0.3 afterwards, restore the copy made before the update.
+- Limit login attempts also counts attempts to one account from many addresses. Devices you have used before, passkeys and a password set anew are not held up.
+- When you restore a copy older than the erasure of somebody's data, the data is erased again.
+- On hosting without `proc_open`, keys and passwords from the settings no longer show in the list of processes.
+- The screen for installing plugins says plainly what the separate process protects against and what it does not.
+- An order that lacks a part of its data, for example one added by a script, opens in the panel instead of ending with an error.
+
+### Polski
+
+- Hasła są pięć razy trudniejsze do odgadnięcia z wykradzionej bazy. Każde zapisze się po nowemu przy pierwszym logowaniu po dwóch dniach od aktualizacji i nikt nie musi go zmieniać. Żeby wrócić potem do wersji starszej niż 1.0.3, przywróć kopię sprzed aktualizacji.
+- Ochrona logowania liczy też próby na jedno konto z wielu adresów. Nie zatrzymuje znanych urządzeń, kluczy dostępu ani świeżo ustawionego hasła.
+- Gdy przywrócisz kopię starszą niż usunięcie czyichś danych, zostaną one usunięte ponownie.
+- Na hostingu bez `proc_open` klucze i hasła z ustawień nie są już widoczne na liście procesów.
+- Ekran instalowania wtyczek mówi wprost, przed czym chroni osobny proces, a przed czym nie.
+- Zamówienie bez części danych, na przykład dodane skryptem, otwiera się w panelu, zamiast kończyć się błędem.
+
+### Deutsch
+
+- Passwörter sind aus einer gestohlenen Datenbank fünfmal schwerer zu erraten. Jedes wird bei der ersten Anmeldung nach zwei Tagen ab dem Update neu gespeichert, niemand muss es ändern. Um danach zu einer Version vor 1.0.3 zurückzukehren, stelle die Kopie von vor dem Update wieder her.
+- Der Anmeldeschutz zählt auch Versuche für ein Konto von vielen Adressen. Bekannte Geräte, Passkeys und ein neu gesetztes Passwort werden nicht aufgehalten.
+- Wird eine Kopie wiederhergestellt, die älter ist als die Löschung von Daten einer Person, werden die Daten erneut gelöscht.
+- Auf Hosting ohne `proc_open` erscheinen Schlüssel und Passwörter aus den Einstellungen nicht mehr in der Prozessliste.
+- Die Seite zum Installieren von Plugins sagt klar, wovor der getrennte Prozess schützt und wovor nicht.
+- Eine Bestellung, der ein Teil der Daten fehlt, etwa weil ein Skript sie angelegt hat, öffnet sich in der Verwaltung, statt mit einem Fehler zu enden.
+
 ## 1.0.2 (2026-12-25)
 
 ### English

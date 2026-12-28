@@ -62,7 +62,9 @@ export interface Order {
   payment: string; shipping: string; data: OrderData; paid_at: string | null; expires_at: string | null; created_at: string; updated_at: string;
 }
 export interface OrderLine { id: number; order_id: number; item_id: number | null; post_id: number | null; name: string; sku: string; quantity: number; price: number; total: number; discount: number; rate: string; counted: number; parts: string | null; custom: string | null }
-const hydrate = (row: any): Order => ({ ...row, data: json(row.data, {}) });
+/** An order written by something else than the cart may lack a part of its data, and it still has to open. */
+const emptyData = (): OrderData => ({ address: { name: '', street: '', postcode: '', city: '', country: '' }, phone: '', company: '', nip: '', note: '', language: '', shippingName: '', paymentName: '', paymentText: '', extra: [], consents: [] });
+const hydrate = (row: any): Order => ({ ...row, data: { ...emptyData(), ...json<Partial<OrderData>>(row.data, {}) } });
 export const findOrder = async (id: number): Promise<Order | null> => { const row = await get('SELECT * FROM {shop_orders} WHERE id = ?', id); return row ? hydrate(row) : null; };
 /** An order opened by its customer; the link holds a secret, of which only the hash is kept. */
 export const orderByToken = async (token: string): Promise<Order | null> => { const row = /^[\w-]{30,60}$/.test(token) ? await get('SELECT * FROM {shop_orders} WHERE token = ?', digest(token)) : undefined; return row ? hydrate(row) : null; };

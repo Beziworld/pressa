@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
 import packed from '../../package.json' with { type: 'json' };
 import { createBackup, tarEntries } from './archive.ts';
-import { dataDir, schemaVersion } from './db.ts';
+import { count, dataDir, schemaVersion } from './db.ts';
 import { tryVersion, type Trial } from './trial.ts';
 import { doAction } from './hooks.ts';
 import { afterUpdate, watchUpdate } from './pulse.ts';
@@ -315,6 +315,8 @@ export async function previousVersion(): Promise<{ version: string; problem: str
     const kept = JSON.parse(readFileSync(path.join(home(), 'previous', 'launcher', 'kept.json'), 'utf8')) as Kept;
     if (!isPackage() || !parseVersion(kept.version)) return null;
     // An older version would not understand a database that has moved on.
+    // Versions before 1.0.3 cannot read passwords kept with their cost, so nobody could sign in there.
+    if (compareVersions(kept.version, '1.0.3') < 0 && (await count("SELECT COUNT(*) FROM {users} WHERE password LIKE 'scrypt$%$%$%$%$%' OR password LIKE 'old$%$scrypt$%$%$%$%$%'"))) return { version: kept.version, problem: t('Od tamtej wersji zmienił się zapis haseł i starsza ich nie odczyta. Jeśli musisz wrócić, wgraj starszą paczkę ręcznie i ustawcie nowe hasła odnośnikiem z maila.') };
     return { version: kept.version, problem: kept.schema !== (await schemaVersion()) ? t('Od tamtej wersji zmieniła się budowa bazy. Wróć przez przywrócenie kopii sprzed aktualizacji.') : canInstall() ? '' : t('Na Windows zatrzymaj Pressę i rozpakuj starszą paczkę na obecne pliki.') };
   } catch { return null; }
 }

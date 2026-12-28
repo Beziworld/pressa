@@ -34,7 +34,7 @@ const here = installed();
 const list = (catalog?.plugins ?? []).filter((item) => !query || `${item.name} ${item.description} ${item.author}`.toLowerCase().includes(query));
 const question = ask as { proposal: Proposal; token: string } | null;
 ---
-<Layout title={t('Dodaj wtyczkę')} notice={question ? null : notice} back={{ label: t('Wtyczki'), url: '/admin/plugins' }} intro={t('Taka wtyczka działa w osobnym procesie. Nie widzi dysku, sieci ani bazy, a o resztę musi prosić.')}>
+<Layout title={t('Dodaj wtyczkę')} notice={question ? null : notice} back={{ label: t('Wtyczki'), url: '/admin/plugins' }} intro={t('Taka wtyczka działa w osobnym procesie, bez dostępu do dysku i bazy, a o resztę musi prosić. Chroni to przed błędami i nadmiarem uprawnień, ale nie przed celowo złośliwym kodem, więc instaluj wtyczki autorów, którym ufasz.')}>
   {question ? (
     <form method="post" class="panel fields">
       <h2>{question.proposal.manifest.name} <small>{question.proposal.manifest.version}</small></h2>

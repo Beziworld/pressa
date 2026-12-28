@@ -16,6 +16,7 @@ import { checkCode, endChallenge, findChallenge, startChallenge } from '@/core/t
 import { checkPasskey } from '@/core/passkeys';
 import { activeProviders, isCompanyOnly } from '@/core/company';
 import { authenticate, can, createReset, isPasswordOld, endSession, inTurn, type User } from '@/core/users';
+import { currentVisit } from '@/core/visit';
 
 const next = Astro.url.searchParams.get('next') ?? '';
 const target = /^\/(?![/\\])[^\s\\]*$/.test(next) ? next : '/admin';
@@ -28,7 +29,7 @@ const { response, notice, values } = await handle(Astro, {
     Astro.cookies.delete('pressa_session', { path: '/' });
     return { to: '/admin/login', text: t('Wylogowano.') };
   },
-  login: (input) => inTurn(Astro.locals.address, async () => {
+  login: (input) => inTurn(Astro.locals.address, () => inTurn(`account:${String(input.login ?? '').trim().toLowerCase()}`, async () => {
     const login = String(input.login ?? '').trim();
     const blocked = await applyFilters('login.allowed', null, login, Astro.locals.address);
     if (blocked) throw new Error(blocked);
@@ -49,12 +50,14 @@ const { response, notice, values } = await handle(Astro, {
       return { to: Astro.url.pathname + Astro.url.search };
     }
     return enter(user, !!input.remember);
-  }),
+  })),
   // The device has checked the person itself, so no code is asked for.
   passkey: (input) => inTurn(Astro.locals.address, async () => {
     const early = await applyFilters('login.allowed', null, '', Astro.locals.address);
     if (early) throw new Error(early);
     const user = await checkPasskey(input);
+    const visit = currentVisit();
+    if (visit && user) visit.proven = user.id;
     const blocked = user ? await applyFilters('login.allowed', null, user.login, Astro.locals.address) : null;
     if (blocked) throw new Error(blocked);
     if (user && (user.disabled || isCompanyOnly(user))) throw new Error('To konto loguje się przez firmę. Użyj przycisku pod formularzem.');
