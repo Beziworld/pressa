@@ -108,7 +108,9 @@ describe('pages', () => {
     expect((await page(['post:1'])).headers.has('cache-tag')).toBe(false);
     await start();
     const response = await page(['post:1']);
-    expect(response.headers.get('cache-tag')).toBe(tagsOf(['post:1']));
+    const labels = response.headers.get('cache-tag')!.split(',');
+    expect(labels).toEqual(expect.arrayContaining(tagsOf(['post:1']).split(',')));
+    expect(labels.filter((label) => label.includes('_page_'))).toHaveLength(1);
     expect(await response.text()).toContain('/pressa/seen');
   });
   it('are cleared by labels after a change, and all at once after a bigger one', async () => {

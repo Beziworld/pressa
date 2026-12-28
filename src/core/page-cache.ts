@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { dataDir, run, upsert } from './db.ts';
-import { purgeEdge } from './edge.ts';
+import { clearCopies, hasCopies, purgeEdge } from './edge.ts';
 import { addAction, applyFilters } from './hooks.ts';
 import { cloudflareHeaders, hasCloudflare } from './cloudflare.ts';
 import { hasLiteSpeed, sharedHeaders } from './litespeed.ts';
@@ -51,8 +51,8 @@ function changes(): Map<string, string[]> {
   return list;
 }
 const mark = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-/** Leaves every kept page behind. */
-export async function touchContent(): Promise<void> {
+/** Leaves every kept page behind. `tell` is false when the places outside are cleared by the caller. */
+export async function touchContent(tell = true): Promise<void> {
   const value = mark();
   await upsert('options', ['name'], { name: 'content_version', value: JSON.stringify(value) });
   // Only the changes this process knows of, which are older than the new version; one written a moment ago by another process stays.
@@ -64,7 +64,7 @@ export async function touchContent(): Promise<void> {
   }
   rememberOption('content_version', value);
   state().pages.clear();
-  purgeEdge(null);
+  if (tell) purgeEdge(null);
   warmSoon();
 }
 /** Leaves behind only the pages that carry one of the marks. */
@@ -155,6 +155,9 @@ const isCurrent = (page: Page): boolean => {
   for (const [name, marks] of changes()) if (!page.seen.includes(name) && touches(marks, page.marks)) return false;
   return true;
 };
+/** Mark of the page itself, by which it can be removed alone from the places outside. */
+const pageMark = (address: string): string => `page:${createHash('sha256').update(address).digest('hex').slice(0, 12)}`;
+const labels = (page: Page): string[] => [pageMark(page.path), ...page.marks];
 export interface Kept { response: Response; /** The copy is old enough to be made again. */ old: boolean }
 export function keptPage(key: string): Kept | null {
   if (!key) return null;
@@ -166,7 +169,7 @@ export function keptPage(key: string): Kept | null {
   if (!isCurrent(page)) { pages.delete(key); rmSync(fileOf(key), { force: true }); return null; }
   if (from === 'disk') remember(page);
   const old = page.made + FRESH < Date.now();
-  return { response: new Response(page.body, { status: page.status, headers: [...page.headers, ['X-Pressa-Cache', `hit, ${from}`], ['X-Pressa-Made', new Date(page.made).toISOString()], ['Age', String(Math.round((Date.now() - page.made) / 1000))], ...sharedHeaders(page.key, page.marks, page.made), ...cloudflareHeaders(page.marks)] }), old };
+  return { response: new Response(page.body, { status: page.status, headers: [...page.headers, ['X-Pressa-Cache', `hit, ${from}`], ['X-Pressa-Made', new Date(page.made).toISOString()], ['Age', String(Math.round((Date.now() - page.made) / 1000))], ...sharedHeaders(page.key, labels(page), page.made), ...cloudflareHeaders(labels(page))] }), old };
 }
 export const cachedPage = (key: string): Response | null => keptPage(key)?.response ?? null;
 /** Takes the right to make a page again; one request does it for all the others. */
@@ -210,7 +213,7 @@ export async function keepPage(key: string, response: Response, personal: boolea
   const page: Page = { key, path: place, body, status: response.status, headers, version: start.version, seen: start.seen, marks: start.marks, made: Date.now() };
   const current = isCurrent(page);
   if (current) { remember(page); writePage(page); }
-  return new Response(body, { status: response.status, headers: [...headers, ['X-Pressa-Made', new Date(page.made).toISOString()], ...(current ? [...sharedHeaders(key, page.marks, page.made), ...cloudflareHeaders(page.marks)] : [])] });
+  return new Response(body, { status: response.status, headers: [...headers, ['X-Pressa-Made', new Date(page.made).toISOString()], ...(current ? [...sharedHeaders(key, labels(page), page.made), ...cloudflareHeaders(labels(page))] : [])] });
 }
 /** Pages name the styles and scripts of the version that made them, so after an update all of them are made again. */
 export async function renewAfterUpdate(version: string): Promise<void> {
@@ -232,7 +235,13 @@ export function listPages(limit = 200): KeptPage[] {
   for (const name of readdirSync(folder())) { if (found.size >= limit) break; if (!name.endsWith('.page')) continue; const page = readPage(path.join(folder(), name)); if (page && !found.has(page.key)) add(page, 'disk'); }
   return [...found.values()].filter((page) => page.current).sort((a, b) => b.hits - a.hits || a.path.localeCompare(b.path)).slice(0, limit);
 }
-export function dropPage(key: string): void { state().pages.delete(key); rmSync(fileOf(key), { force: true }); }
+/** Removes one page, also from the places outside. */
+export async function dropPage(key: string): Promise<void> {
+  const address = state().pages.get(key)?.path ?? readPage(fileOf(key))?.path;
+  state().pages.delete(key);
+  rmSync(fileOf(key), { force: true });
+  if (address && hasCopies()) await clearCopies([address], [pageMark(address)]);
+}
 export function clearPages(): void { state().pages.clear(); for (const name of readdirSync(folder())) rmSync(path.join(folder(), name), { force: true }); }
 /** Removes copies nobody will see again, and the oldest ones when there are too many. */
 export function sweepPages(): number {

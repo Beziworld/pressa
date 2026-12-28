@@ -84,8 +84,9 @@ describe('pages', () => {
   it('leave with what they were made of, for the main address only', async () => {
     const response = await page(['post:1', 'meta:*']);
     expect(isShared(response)).toBe(true);
-    expect(response.headers.get('x-litespeed-tag')).toBe(tagsOf(['post:1', 'meta:*']));
-    expect(keptPage('x.pl/a/')!.response.headers.get('x-litespeed-tag')).toBe(tagsOf(['post:1', 'meta:*']));
+    const labels = response.headers.get('x-litespeed-tag')!;
+    expect(labels.split(',')).toEqual(expect.arrayContaining(tagsOf(['post:1', 'meta:*']).split(',')));
+    expect(keptPage('x.pl/a/')!.response.headers.get('x-litespeed-tag')).toBe(labels);
     expect(isShared(await page(['post:1'], 'x.de/a/'))).toBe(false);
   });
   it('that something has changed in the meantime are not for keeping', async () => {
