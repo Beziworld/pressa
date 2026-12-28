@@ -2,7 +2,7 @@
 .ed-top { grid-area: top; display: flex; align-items: center; gap: 2px; padding: 0 12px 0 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .ed-home { display: grid; flex: none; place-items: center; width: 38px; height: 38px; margin-right: 10px; border-radius: var(--radius); color: var(--muted); }
 .ed-home:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
-.ed-top .insert { flex: none; width: 34px; min-height: 34px; padding: 0; margin-right: 6px; }
+.ed-top .insert { flex: none; width: var(--tall); min-height: var(--tall); padding: 0; margin-right: 6px; }
 .ed-name { min-width: 0; margin-inline: auto; padding: 0 12px; overflow: hidden; color: var(--muted); font-size: 13px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .ed-people { margin: 0; overflow: hidden; color: var(--warn); font-size: 0.86rem; text-overflow: ellipsis; white-space: nowrap; }
 .ed-actions { display: flex; align-items: center; gap: 6px; }
@@ -80,6 +80,7 @@ div.ed-pattern .canvas-sample { width: 560px; padding: 20px; transform: scale(0.
 
 .ed-bar { position: absolute; z-index: 12; display: flex; align-items: center; max-width: calc(100% - 16px); padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--raised); box-shadow: var(--lift); }
 .tool { flex: none; width: 33px; min-height: 33px; padding: 0; border-color: transparent; background: none; box-shadow: none; font-size: 13.5px; }
+.ed-top :is(.tool, .suggest-switch) { min-height: var(--tall); }
 .tool.text { width: auto; padding: 0 9px; }
 .tool:disabled { opacity: 1; }
 .tool:hover:not(:disabled) { border-color: transparent; background: color-mix(in srgb, var(--text) 7%, transparent); }
