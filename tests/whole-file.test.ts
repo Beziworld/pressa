@@ -7,7 +7,9 @@ import { codeOf, faultOf } from '../src/admin/advice.ts';
 import { secretIn, writeWhole, writeWholeSync } from '../src/core/whole-file.ts';
 
 let folder = '';
-beforeEach(() => { folder = mkdtempSync(path.join(tmpdir(), 'pressa-files-')); });
+beforeEach(() => {
+  folder = mkdtempSync(path.join(tmpdir(), 'pressa-files-'));
+});
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
 it('puts a file in its place whole, and leaves nothing behind when it cannot', async () => {
@@ -33,11 +35,24 @@ it('makes one secret for everybody and never takes an empty file for one', () =>
 });
 it('gives processes that start together one secret', async () => {
   const code = `import { secretIn } from ${JSON.stringify(new URL('../src/core/whole-file.ts', import.meta.url).href)}; process.stdin.once('data', (data) => { const out = []; for (let index = 0; index < 150; index++) { const start = Number(String(data)) + index * 4; while (Date.now() < start); try { out.push(secretIn(process.argv[1] + index)); } catch (error) { out.push(error.message); } } console.log(out.join()); process.exit(0); }); console.log('ready');`;
-  const crowd = Array.from({ length: 4 }, () => spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', '--input-type=module', '-e', code, path.join(folder, 'key-')], { stdio: ['pipe', 'pipe', 'inherit'] }));
+  const crowd = Array.from({ length: 4 }, () =>
+    spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', '--input-type=module', '-e', code, path.join(folder, 'key-')], {
+      stdio: ['pipe', 'pipe', 'inherit'],
+    }),
+  );
   const said = crowd.map(() => '');
-  crowd.forEach((child, index) => child.stdout.on('data', (data) => { said[index] += data; }));
+  crowd.forEach((child, index) =>
+    child.stdout.on('data', (data) => {
+      said[index] += data;
+    }),
+  );
   await expect.poll(() => said.every((text) => text.includes('ready')), { timeout: 20_000 }).toBe(true);
-  const ends = crowd.map((child) => new Promise((resolve) => { child.once('close', resolve); }));
+  const ends = crowd.map(
+    (child) =>
+      new Promise((resolve) => {
+        child.once('close', resolve);
+      }),
+  );
   for (const child of crowd) child.stdin.write(String(Date.now() + 300));
   await Promise.all(ends);
   expect(new Set(said.map((text) => text.replace('ready', '').trim())).size).toBe(1);

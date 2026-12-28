@@ -3,11 +3,33 @@ import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
 import { canEdit } from '../src/core/access.ts';
 import { all, get } from '../src/core/db.ts';
-import { askAccess, askedOf, giveAccess, hasShared, levelOf, listDocs, membersOf, noteVisit, star, takeAccess } from '../src/core/doc-access.ts';
+import {
+  askAccess,
+  askedOf,
+  giveAccess,
+  hasShared,
+  levelOf,
+  listDocs,
+  membersOf,
+  noteVisit,
+  star,
+  takeAccess,
+} from '../src/core/doc-access.ts';
 import { copyPoint, keepMoment, namePoint, paintedAt, piecesOf, pointsOf, restoreMoment, restorePiece } from '../src/core/history.ts';
 import { exchange, joinedOutside, joinOutside, savedLive, wordsTogether } from '../src/core/live.ts';
 import { pairWords } from '../src/core/merge.ts';
-import { addNote, answerByMail, assignNote, listNotes, markNote, marksOf, noteBehind, notesMark, resolveNote, waitingFor } from '../src/core/notes.ts';
+import {
+  addNote,
+  answerByMail,
+  assignNote,
+  listNotes,
+  markNote,
+  marksOf,
+  noteBehind,
+  notesMark,
+  resolveNote,
+  waitingFor,
+} from '../src/core/notes.ts';
 import { setOption } from '../src/core/options.ts';
 import { findPost, savePost, type Post } from '../src/core/posts.ts';
 import { sign } from '../src/core/render.ts';
@@ -16,41 +38,93 @@ import type { User } from '../src/core/users.ts';
 import { writersOf } from '../src/core/writers.ts';
 import { account, freshSite } from './setup.ts';
 
-let anna: User; let jan: User; let guest: User; let post: Post;
-const letters = async (to: User) => (await all('SELECT subject, body FROM {mail_log} WHERE recipient = ? ORDER BY id', to.email)).map((row) => ({ subject: row.subject as string, body: String(row.body) }));
+let anna: User;
+let jan: User;
+let guest: User;
+let post: Post;
+const letters = async (to: User) =>
+  (await all('SELECT subject, body FROM {mail_log} WHERE recipient = ? ORDER BY id', to.email)).map((row) => ({
+    subject: row.subject as string,
+    body: String(row.body),
+  }));
 beforeEach(async () => {
   await freshSite();
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   [anna, jan, guest] = [await account('anna', 'editor'), await account('jan', 'author'), await account('gosc', 'subscriber')];
-  post = await savePost({ type: 'post', title: 'Umowa', content: '<p>Pierwsze zdanie umowy.</p><p>Drugie zdanie.</p>', author_id: anna.id }, undefined, anna.id);
+  post = await savePost(
+    { type: 'post', title: 'Umowa', content: '<p>Pierwsze zdanie umowy.</p><p>Drugie zdanie.</p>', author_id: anna.id },
+    undefined,
+    anna.id,
+  );
 });
 
 /** One browser window writing in the document, without an editor. */
 class Window {
-  doc = new Y.Doc(); epoch = 0; after = 0;
-  readonly user: User; readonly role: 'read' | 'comment' | 'suggest' | 'edit';
-  constructor(user: User, role: Window['role'] = 'edit') { this.user = user; this.role = role; }
-  paragraphs(): Y.XmlText[] { return this.doc.getXmlFragment('text').toArray().map((node) => (node as Y.XmlElement).get(0) as Y.XmlText); }
+  doc = new Y.Doc();
+  epoch = 0;
+  after = 0;
+  readonly user: User;
+  readonly role: 'read' | 'comment' | 'suggest' | 'edit';
+  constructor(user: User, role: Window['role'] = 'edit') {
+    this.user = user;
+    this.role = role;
+  }
+  paragraphs(): Y.XmlText[] {
+    return this.doc
+      .getXmlFragment('text')
+      .toArray()
+      .map((node) => (node as Y.XmlElement).get(0) as Y.XmlText);
+  }
   async open(texts: string[] = ['Pierwsze zdanie umowy.', 'Drugie zdanie.']): Promise<this> {
     let answer = await exchange(this.user, post.id, { client: String(this.doc.clientID) }, this.role);
     this.epoch = answer.epoch;
     if (!answer.seq) {
       const seed = new Y.Doc();
       seed.getText('title').insert(0, answer.stored!.title);
-      seed.getXmlFragment('text').insert(0, texts.map((text) => { const node = new Y.XmlElement('paragraph'); node.insert(0, [new Y.XmlText(text)]); return node; }));
+      seed.getXmlFragment('text').insert(
+        0,
+        texts.map((text) => {
+          const node = new Y.XmlElement('paragraph');
+          node.insert(0, [new Y.XmlText(text)]);
+          return node;
+        }),
+      );
       answer = await this.say({ update: Y.encodeStateAsUpdate(seed), seed: true, from: answer.version });
     }
     for (const update of answer.updates) Y.applyUpdate(this.doc, Buffer.from(update, 'base64'));
     this.after = answer.seq;
     return this;
   }
-  say({ update, ...rest }: { update?: Uint8Array; seed?: boolean; from?: number }) { return exchange(this.user, post.id, { epoch: this.epoch, after: this.after, client: String(this.doc.clientID), ...(update ? { update: Buffer.from(update).toString('base64') } : {}), ...rest }, this.role); }
+  say({ update, ...rest }: { update?: Uint8Array; seed?: boolean; from?: number }) {
+    return exchange(
+      this.user,
+      post.id,
+      {
+        epoch: this.epoch,
+        after: this.after,
+        client: String(this.doc.clientID),
+        ...(update ? { update: Buffer.from(update).toString('base64') } : {}),
+        ...rest,
+      },
+      this.role,
+    );
+  }
   /** Makes a change and sends it; a refused one is taken back here. */
   async write(change: (doc: Y.Doc, texts: Y.XmlText[]) => void): Promise<void> {
     const kept = Y.encodeStateAsUpdate(this.doc);
     const before = Y.encodeStateVector(this.doc);
     change(this.doc, this.paragraphs());
-    try { const answer = await this.say({ update: Y.encodeStateAsUpdate(this.doc, before) }); for (const update of answer.updates) Y.applyUpdate(this.doc, Buffer.from(update, 'base64')); this.after = answer.seq; } catch (error) { const id = this.doc.clientID; this.doc = new Y.Doc(); this.doc.clientID = id; Y.applyUpdate(this.doc, kept); throw error; }
+    try {
+      const answer = await this.say({ update: Y.encodeStateAsUpdate(this.doc, before) });
+      for (const update of answer.updates) Y.applyUpdate(this.doc, Buffer.from(update, 'base64'));
+      this.after = answer.seq;
+    } catch (error) {
+      const id = this.doc.clientID;
+      this.doc = new Y.Doc();
+      this.doc.clientID = id;
+      Y.applyUpdate(this.doc, kept);
+      throw error;
+    }
   }
 }
 const added = (by: string) => ({ suggestAdded: { id: 'abcd1234', by, at: '2026-12-23' } });
@@ -59,10 +133,20 @@ const removed = (by: string) => ({ suggestRemoved: { id: 'abcd1234', by, at: '20
 describe('access to one document', () => {
   it('opens that one and nothing more, as far as the role goes', async () => {
     const other = await savePost({ type: 'post', title: 'Inny', content: '<p>x</p>', author_id: anna.id }, undefined, anna.id);
-    expect([await levelOf(guest, post), await levelOf(jan, post), await levelOf(anna, post), await hasShared(guest)]).toEqual([null, null, 'edit', false]);
+    expect([await levelOf(guest, post), await levelOf(jan, post), await levelOf(anna, post), await hasShared(guest)]).toEqual([
+      null,
+      null,
+      'edit',
+      false,
+    ]);
     await expect(giveAccess(jan, post, guest, 'edit')).rejects.toThrow('uprawnień');
     await giveAccess(anna, post, guest, 'comment', 'Zerknij proszę');
-    expect([await levelOf(guest, post), await levelOf(guest, other), canEdit(guest, post), await hasShared(guest)]).toEqual(['comment', null, false, true]);
+    expect([await levelOf(guest, post), await levelOf(guest, other), canEdit(guest, post), await hasShared(guest)]).toEqual([
+      'comment',
+      null,
+      false,
+      true,
+    ]);
     expect((await letters(guest)).map((mail) => mail.subject)).toEqual(['Masz dostęp do dokumentu: Umowa']);
     expect((await letters(guest))[0].body).toContain('Zerknij proszę');
     await giveAccess(anna, post, guest, 'edit');
@@ -78,7 +162,9 @@ describe('access to one document', () => {
     await askAccess(guest, post, 'comment', 'Jestem z kancelarii');
     await askAccess(guest, post, 'suggest', 'Jednak chcę poprawiać');
     expect((await letters(anna)).length).toBe(1);
-    expect((await askedOf(anna)).map(({ name, role, note }) => [name, role, note])).toEqual([[guest.name, 'suggest', 'Jednak chcę poprawiać']]);
+    expect((await askedOf(anna)).map(({ name, role, note }) => [name, role, note])).toEqual([
+      [guest.name, 'suggest', 'Jednak chcę poprawiać'],
+    ]);
     expect([await levelOf(guest, post), await askedOf(jan)]).toEqual([null, []]);
     await giveAccess(anna, post, guest, 'suggest');
     expect([await levelOf(guest, post), (await letters(guest)).length, await askedOf(anna)]).toEqual(['suggest', 1, []]);
@@ -87,14 +173,33 @@ describe('access to one document', () => {
     expect((await membersOf(post))[0].seen_at).toBeTruthy();
   });
   it('puts documents on shelves and searches in their text', async () => {
-    const other = await savePost({ type: 'post', title: 'Oferta 100%', content: '<p>Zażółć gęślą jaźń</p>', author_id: jan.id }, undefined, jan.id);
+    const other = await savePost(
+      { type: 'post', title: 'Oferta 100%', content: '<p>Zażółć gęślą jaźń</p>', author_id: jan.id },
+      undefined,
+      jan.id,
+    );
     await giveAccess(anna, post, guest, 'read');
     await noteVisit(anna, other.id);
     await star(anna, post.id, true);
-    const names = async (user: User, options: Parameters<typeof listDocs>[1]) => (await listDocs(user, options)).map((doc) => doc.title).sort();
-    expect([await names(anna, {}), await names(anna, { shelf: 'mine' }), await names(anna, { shelf: 'starred' }), await names(anna, { shelf: 'all' })]).toEqual([['Oferta 100%', 'Umowa'], ['Umowa'], ['Umowa'], ['Oferta 100%', 'Umowa']]);
-    expect([await names(guest, { shelf: 'all' }), await names(guest, { shelf: 'shared' }), await names(jan, { shelf: 'all' })]).toEqual([['Umowa'], ['Umowa'], ['Oferta 100%']]);
-    expect([await names(anna, { search: 'gęślą zażółć' }), await names(anna, { search: '100%' }), await names(anna, { search: '1_0' }), await names(guest, { search: 'gęślą' })]).toEqual([['Oferta 100%'], ['Oferta 100%'], [], []]);
+    const names = async (user: User, options: Parameters<typeof listDocs>[1]) =>
+      (await listDocs(user, options)).map((doc) => doc.title).sort();
+    expect([
+      await names(anna, {}),
+      await names(anna, { shelf: 'mine' }),
+      await names(anna, { shelf: 'starred' }),
+      await names(anna, { shelf: 'all' }),
+    ]).toEqual([['Oferta 100%', 'Umowa'], ['Umowa'], ['Umowa'], ['Oferta 100%', 'Umowa']]);
+    expect([await names(guest, { shelf: 'all' }), await names(guest, { shelf: 'shared' }), await names(jan, { shelf: 'all' })]).toEqual([
+      ['Umowa'],
+      ['Umowa'],
+      ['Oferta 100%'],
+    ]);
+    expect([
+      await names(anna, { search: 'gęślą zażółć' }),
+      await names(anna, { search: '100%' }),
+      await names(anna, { search: '1_0' }),
+      await names(guest, { search: 'gęślą' }),
+    ]).toEqual([['Oferta 100%'], ['Oferta 100%'], [], []]);
   });
 });
 
@@ -102,8 +207,13 @@ describe('the server judges every change', () => {
   it('lets a person who suggests only suggest, and only as themselves', async () => {
     const editor = await new Window(anna).open();
     const helper = await new Window(guest, 'suggest').open();
-    await helper.write((_, [text]) => { text.insert(9, 'nowe ', added(guest.name)); text.format(0, 8, removed(guest.name)); });
-    await helper.write((_, [text]) => { text.format(0, 5, { remark: { note: 1 } }); });
+    await helper.write((_, [text]) => {
+      text.insert(9, 'nowe ', added(guest.name));
+      text.format(0, 8, removed(guest.name));
+    });
+    await helper.write((_, [text]) => {
+      text.format(0, 5, { remark: { note: 1 } });
+    });
     for (const change of [
       (_: Y.Doc, [text]: Y.XmlText[]) => text.insert(0, 'Podrzucone ', {}),
       (_: Y.Doc, [text]: Y.XmlText[]) => text.delete(15, 3),
@@ -112,7 +222,8 @@ describe('the server judges every change', () => {
       (doc: Y.Doc) => doc.getMap('form').set('excerpt', { on: [], values: ['x'] }),
       (doc: Y.Doc) => doc.getXmlFragment('text').delete(1, 1),
       (_: Y.Doc, [, text]: Y.XmlText[]) => text.format(0, 6, { bold: {} }),
-    ]) await expect(helper.write(change)).rejects.toThrow('rola');
+    ])
+      await expect(helper.write(change)).rejects.toThrow('rola');
     // A suggestion of somebody else stays, their own may go.
     await editor.write((_, [, text]) => text.insert(0, 'Oraz ', added(anna.name)));
     await helper.write(() => undefined);
@@ -156,13 +267,36 @@ describe('the history', () => {
     await b.write((_, [, text]) => text.insert(0, 'Janowe słowa oraz '));
     const answer = await a.say({});
     const source = { epoch: a.epoch, seq: answer.seq, version: answer.version };
-    const saved = await savePost({ content: '<p>Pierwsze bardzo zdanie umowy.</p><p>Janowe słowa oraz Drugie zdanie.</p>' }, post.id, anna.id, undefined, await wordsTogether(post, source));
+    const saved = await savePost(
+      { content: '<p>Pierwsze bardzo zdanie umowy.</p><p>Janowe słowa oraz Drugie zdanie.</p>' },
+      post.id,
+      anna.id,
+      undefined,
+      await wordsTogether(post, source),
+    );
     await savedLive(saved, source, false);
-    expect(await writersOf(saved)).toEqual([[anna.id, 4], [jan.id, 3], [anna.id, 2]]);
-    const next = await savePost({ content: '<p>Pierwsze bardzo zdanie umowy.</p><p>Janowe słowa oraz całkiem nowe zdanie.</p>' }, post.id, guest.id);
-    expect(await writersOf(next)).toEqual([[anna.id, 4], [jan.id, 3], [guest.id, 2], [anna.id, 1]]);
+    expect(await writersOf(saved)).toEqual([
+      [anna.id, 4],
+      [jan.id, 3],
+      [anna.id, 2],
+    ]);
+    const next = await savePost(
+      { content: '<p>Pierwsze bardzo zdanie umowy.</p><p>Janowe słowa oraz całkiem nowe zdanie.</p>' },
+      post.id,
+      guest.id,
+    );
+    expect(await writersOf(next)).toEqual([
+      [anna.id, 4],
+      [jan.id, 3],
+      [guest.id, 2],
+      [anna.id, 1],
+    ]);
     const painted = (await paintedAt(next, 0))!;
-    expect(painted.people.map(({ name, words }) => [name, words])).toEqual([[anna.name, 5], [jan.name, 3], [guest.name, 2]]);
+    expect(painted.people.map(({ name, words }) => [name, words])).toEqual([
+      [anna.name, 5],
+      [jan.name, 3],
+      [guest.name, 2],
+    ]);
     expect(painted.html).toMatch(new RegExp(`title="${jan.name}">Janowe słowa oraz</span>`));
     // The state before the last save remembers its own writers, and a change of the title takes them along.
     expect((await paintedAt(next, (await pointsOf(next))[1].id))!.people).toHaveLength(2);
@@ -176,7 +310,10 @@ describe('the history', () => {
     const named = (await pointsOf(now_)).find((item) => item.name)!;
     expect([named.name, named.author, named.id < 0]).toEqual(['przed prawnikiem', anna.name, true]);
     const pieces = await piecesOf(now_, named.id);
-    expect(pieces.map(({ was, now }) => [was, now])).toEqual([['<p>Jeden.</p>', '<p>Jeden zmieniony.</p>'], ['<p>Trzy.</p>', '<p>Trzy zmienione.</p><p>Cztery.</p>']]);
+    expect(pieces.map(({ was, now }) => [was, now])).toEqual([
+      ['<p>Jeden.</p>', '<p>Jeden zmieniony.</p>'],
+      ['<p>Trzy.</p>', '<p>Trzy zmienione.</p><p>Cztery.</p>'],
+    ]);
     await expect(restorePiece(now_, named.id, pieces[0].index, 'coś innego', anna)).rejects.toThrow('fragmentu');
     now_ = await restorePiece(now_, named.id, pieces[0].index, pieces[0].was, anna);
     expect(now_.content).toBe('<p>Jeden.</p><p>Dwa.</p><p>Trzy zmienione.</p><p>Cztery.</p>');
@@ -187,8 +324,16 @@ describe('the history', () => {
   });
   it('notes a state by itself only now and then, cleaned like any text', async () => {
     const keep = (content: string, name = '') => keepMoment(post, anna, { title: 'Umowa', content, name });
-    expect([await keep(post.content), await keep('<p>Nowe<script>x()</script></p>'), await keep('<p>Jeszcze nowsze</p>'), await keep('<p>Jeszcze nowsze</p>', 'wersja A')]).toEqual([false, true, false, true]);
-    expect((await all('SELECT content, name FROM {moments} ORDER BY id'))).toEqual([{ content: '<p>Nowe</p>', name: '' }, { content: '<p>Jeszcze nowsze</p>', name: 'wersja A' }]);
+    expect([
+      await keep(post.content),
+      await keep('<p>Nowe<script>x()</script></p>'),
+      await keep('<p>Jeszcze nowsze</p>'),
+      await keep('<p>Jeszcze nowsze</p>', 'wersja A'),
+    ]).toEqual([false, true, false, true]);
+    expect(await all('SELECT content, name FROM {moments} ORDER BY id')).toEqual([
+      { content: '<p>Nowe</p>', name: '' },
+      { content: '<p>Jeszcze nowsze</p>', name: 'wersja A' },
+    ]);
   });
   it('pairs words of long texts by what is unique in them', () => {
     const long = Array.from({ length: 6000 }, (_, index) => `slowo${index}`);
@@ -203,7 +348,12 @@ describe('the history', () => {
     const saved = await savePost({ content: '<p>Pierwsze zdanie umowy.</p><p>Drugie z API.</p>', title: 'Umowa 2' }, post.id, jan.id);
     expect((await window.say({})).outside).toBe(true);
     const joined = (await joinOutside(saved, window.epoch, '<p>Moje Pierwsze zdanie umowy.</p><p>Drugie zdanie.</p>'))!;
-    expect(joined).toEqual({ html: '<p>Moje Pierwsze zdanie umowy.</p><p>Drugie z API.</p>', title: 'Umowa 2', baseTitle: 'Umowa', version: saved.version });
+    expect(joined).toEqual({
+      html: '<p>Moje Pierwsze zdanie umowy.</p><p>Drugie z API.</p>',
+      title: 'Umowa 2',
+      baseTitle: 'Umowa',
+      version: saved.version,
+    });
     await joinedOutside(saved, window.epoch, saved.version);
     expect((await window.say({})).outside).toBe(false);
     expect(await joinOutside(saved, window.epoch, 'x')).toBeNull();
@@ -241,7 +391,10 @@ describe('remarks', () => {
     const references = `<note-${key}-aabbccddeeff@example.com>`;
     expect(await answerByMail({ from: jan.email, references, text: 'Podszywam się' })).toBe(false);
     expect(await answerByMail({ from: guest.email.toUpperCase(), references, text: 'Zgoda.' })).toBe(true);
-    expect((await listNotes(post.id)).map((note) => [note.author, note.content, note.parent_id])).toEqual([[anna.name, 'Co myślisz?', null], [guest.name, 'Zgoda.', id]]);
+    expect((await listNotes(post.id)).map((note) => [note.author, note.content, note.parent_id])).toEqual([
+      [anna.name, 'Co myślisz?', null],
+      [guest.name, 'Zgoda.', id],
+    ]);
     await takeAccess(anna, post, guest.id);
     expect([await noteBehind(key), await answerByMail({ from: guest.email, references, text: 'Jeszcze raz' })]).toEqual([undefined, false]);
   });
@@ -251,7 +404,12 @@ describe('links for people without an account', () => {
   it('open with a password, which the key alone does not replace', async () => {
     await expect(shareEntry(anna, post, 7, { password: '123' })).rejects.toThrow('6 znaków');
     const token = (await shareEntry(anna, post, 7, { password: 'tajne-haslo', role: 'comment' })).url.split('/').pop()!;
-    expect([await needsPassword(token), await sharedEntry(token), await sharedEntry(`${token}.x`), await opensLink(token, 'zle')]).toEqual([true, undefined, undefined, false]);
+    expect([await needsPassword(token), await sharedEntry(token), await sharedEntry(`${token}.x`), await opensLink(token, 'zle')]).toEqual([
+      true,
+      undefined,
+      undefined,
+      false,
+    ]);
     expect(await opensLink(token, 'tajne-haslo')).toBe(true);
     expect(await sharedEntry(await keepsake(token))).toMatchObject({ id: post.id, shareRole: 'comment' });
     for (let turn = 0; turn < 10; turn++) await opensLink(token, 'zle');
@@ -270,7 +428,14 @@ it('an assistant proposes changes, which wait for a person', async () => {
   await savePost({ content: '<p>Cena <strong>100 & 200</strong> zł, zł.</p>' }, post.id, anna.id);
   const { suggestion } = await suggestChange(access, 'post', post.id, { find: '100 & 200', replace: '<300>', why: 'Nowy cennik' });
   const saved = (await findPost(post.id))!;
-  expect([saved.content, saved.working]).toEqual(['<p>Cena <strong>100 &amp; 200</strong> zł, zł.</p>', expect.stringMatching(new RegExp(`<strong><del data-suggest="removed:${suggestion}" data-by="Asystent AI \\(${guest.name}\\)" data-at="[^"]+">100 &amp; 200</del><ins data-suggest="added:${suggestion}"[^>]*>&lt;300&gt;</ins></strong>`))]);
+  expect([saved.content, saved.working]).toEqual([
+    '<p>Cena <strong>100 &amp; 200</strong> zł, zł.</p>',
+    expect.stringMatching(
+      new RegExp(
+        `<strong><del data-suggest="removed:${suggestion}" data-by="Asystent AI \\(${guest.name}\\)" data-at="[^"]+">100 &amp; 200</del><ins data-suggest="added:${suggestion}"[^>]*>&lt;300&gt;</ins></strong>`,
+      ),
+    ),
+  ]);
   expect((await listNotes(post.id))[0]).toMatchObject({ suggestion, content: 'Nowy cennik' });
   for (const find of ['zł', 'nie ma', '100 & 200', ' ']) await expect(suggestChange(access, 'post', post.id, { find })).rejects.toThrow();
 });

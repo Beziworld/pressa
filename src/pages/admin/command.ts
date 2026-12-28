@@ -17,7 +17,11 @@ export const POST: APIRoute = async (context) => {
     const before = option(name as 'maintenance');
     await setOption(name, value);
     await record(user, command.label, '/admin/command', context.locals.address);
-    leaveNotice(context, { ok: true, text: t('Zrobione: {label}.', { label: command.label }), undo: await offerUndo(user.id, command.label, [{ what: 'option', name, value: before, after: value }]) });
+    leaveNotice(context, {
+      ok: true,
+      text: t('Zrobione: {label}.', { label: command.label }),
+      undo: await offerUndo(user.id, command.label, [{ what: 'option', name, value: before, after: value }]),
+    });
   } else leaveNotice(context, { ok: false, text: t('Tego polecenia już nie ma.') });
   return context.redirect(/^\/admin(\/[\w./-]*)?(\?[^\s]*)?$/.test(back) ? back : '/admin', 303);
 };

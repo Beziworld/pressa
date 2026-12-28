@@ -18,7 +18,7 @@ You do not have to write code. Corrections of translations, trials on a hosting 
 2. Branch from `dev`: `task-short-name`, `refactor-short-name` or `docs-short-name`. A fix of a published version starts from the branch of its line. See [Releases and branches](docs/releasing.md).
 3. Keep a pull request to one subject. Around 400 changed lines is a good limit.
 4. A fix comes with a test that fails without it.
-5. Run `npm run check`, `npm test` and `npm run build`.
+5. Run `npm run format`, `npm run check`, `npm test` and `npm run build`.
 
 You need Node.js 24 or newer:
 

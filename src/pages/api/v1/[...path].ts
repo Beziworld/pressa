@@ -7,7 +7,24 @@ import { EVENTS, eventsAfter, eventStream, isFull, lastEvent } from '@/core/even
 import { previewEntry, previewStream } from '@/core/headless';
 import { once } from '@/core/once';
 import { option } from '@/core/options';
-import { about, authenticate, createEntry, deleteEntry, entryJson, explain, findEntry, listAuthors, listEntries, listTerms, mediaFolders, Refusal, searchMedia, updateEntry, uploadMedia, writer } from '@/core/service';
+import {
+  about,
+  authenticate,
+  createEntry,
+  deleteEntry,
+  entryJson,
+  explain,
+  findEntry,
+  listAuthors,
+  listEntries,
+  listTerms,
+  mediaFolders,
+  Refusal,
+  searchMedia,
+  updateEntry,
+  uploadMedia,
+  writer,
+} from '@/core/service';
 
 const HEADERS = { 'Access-Control-Allow-Origin': '*' };
 const send = (data: unknown, status = 200): Response => Response.json(data, { status, headers: HEADERS });
@@ -50,16 +67,38 @@ async function respond({ params, url, request, locals }: APIContext): Promise<Re
 
   if (!resource && method === 'GET') return send(about());
   if (resource === 'content') {
-    if (method === 'POST' && !key) return once(request, whose(), async () => send(await entryJson(access, await createEntry(access, name, await body(request)), true), 201));
+    if (method === 'POST' && !key)
+      return once(request, whose(), async () =>
+        send(await entryJson(access, await createEntry(access, name, await body(request)), true), 201),
+      );
     if (method === 'GET' && key) return send(await entryJson(access, await findEntry(access, name, key), true));
-    if (method === 'PATCH' && key) return once(request, whose(), async () => send(await entryJson(access, await updateEntry(access, name, key, await body(request)), true)));
+    if (method === 'PATCH' && key)
+      return once(request, whose(), async () =>
+        send(await entryJson(access, await updateEntry(access, name, key, await body(request)), true)),
+      );
     if (method === 'DELETE' && key) {
       await deleteEntry(access, name, key);
       return new Response(null, { status: 204, headers: HEADERS });
     }
     if (method === 'GET') {
-      const result = await listEntries(access, { type: name, search: text('search'), term: number('term'), author: number('author'), page: number('page'), per_page: number('per_page'), sort: text('sort'), order: text('order'), status: text('status'), language: text('language') });
-      return send({ items: await Promise.all(result.posts.map((post) => entryJson(access, post, false))), page: result.page, pages: result.pages, total: result.total });
+      const result = await listEntries(access, {
+        type: name,
+        search: text('search'),
+        term: number('term'),
+        author: number('author'),
+        page: number('page'),
+        per_page: number('per_page'),
+        sort: text('sort'),
+        order: text('order'),
+        status: text('status'),
+        language: text('language'),
+      });
+      return send({
+        items: await Promise.all(result.posts.map((post) => entryJson(access, post, false))),
+        page: result.page,
+        pages: result.pages,
+        total: result.total,
+      });
     }
   }
   if (resource === 'events' && !name && method === 'GET') {
@@ -68,24 +107,53 @@ async function respond({ params, url, request, locals }: APIContext): Promise<Re
     const names = (text('names') ?? '').split(',').filter(Boolean);
     if (names.some((item) => !(EVENTS as readonly string[]).includes(item))) throw new Refusal(422, 'Nieznana nazwa zdarzenia.');
     // Hostings that cut long connections off can ask from time to time instead.
-    if (!request.headers.get('accept')?.includes('text/event-stream')) { const items = after === null ? [] : await eventsAfter(after); return send({ items: items.filter((item) => !names.length || names.includes(item.name)), last: items.at(-1)?.id ?? after ?? await lastEvent() }); }
+    if (!request.headers.get('accept')?.includes('text/event-stream')) {
+      const items = after === null ? [] : await eventsAfter(after);
+      return send({
+        items: items.filter((item) => !names.length || names.includes(item.name)),
+        last: items.at(-1)?.id ?? after ?? (await lastEvent()),
+      });
+    }
     if (isFull()) throw new Refusal(503, 'Za dużo otwartych połączeń. Spróbuj za chwilę.');
     return eventStream(request.signal, after, names);
   }
-  if (resource === 'media' && !name && method === 'GET') return send(await searchMedia(access, { search: text('search'), folder: text('folder') === undefined ? undefined : Math.floor(Number(text('folder'))) || 0, page: number('page'), per_page: number('per_page') }));
-  if (resource === 'media' && !name && method === 'POST') return once(request, whose(), async () => {
-    const form = await request.formData().catch(() => null);
-    const file = form?.get('file');
-    if (!form || !(file instanceof File)) throw new Refusal(400, 'Wyślij plik w polu „file” formularza.');
-    return send(await uploadMedia(access, file.name, Buffer.from(await file.arrayBuffer()), { alt: String(form.get('alt') ?? ''), title: String(form.get('title') ?? ''), folder: Math.floor(Number(form.get('folder'))) || undefined }), 201);
-  });
+  if (resource === 'media' && !name && method === 'GET')
+    return send(
+      await searchMedia(access, {
+        search: text('search'),
+        folder: text('folder') === undefined ? undefined : Math.floor(Number(text('folder'))) || 0,
+        page: number('page'),
+        per_page: number('per_page'),
+      }),
+    );
+  if (resource === 'media' && !name && method === 'POST')
+    return once(request, whose(), async () => {
+      const form = await request.formData().catch(() => null);
+      const file = form?.get('file');
+      if (!form || !(file instanceof File)) throw new Refusal(400, 'Wyślij plik w polu „file” formularza.');
+      return send(
+        await uploadMedia(access, file.name, Buffer.from(await file.arrayBuffer()), {
+          alt: String(form.get('alt') ?? ''),
+          title: String(form.get('title') ?? ''),
+          folder: Math.floor(Number(form.get('folder'))) || undefined,
+        }),
+        201,
+      );
+    });
   if (resource === 'hooks') {
     const user = method === 'GET' ? access.user : writer(access);
     // What comes this way holds data of people who wrote to the site or bought something.
     if (!can(user, 'manage_options')) throw new Refusal(user ? 403 : 401, 'Nie masz uprawnień do tej operacji.');
-    if (method === 'GET' && !name) return send({ items: subscriptions().map(({ id, url: address, event, created_at }) => ({ id, url: address, event, created_at })) });
-    if (method === 'POST' && !name) { const { url: address = '', event = '' } = await body(request); return send(await subscribe(String(address), String(event), user!.id), 201); }
-    if (method === 'DELETE' && name) { if (!(await unsubscribe(name))) throw new Refusal(404, 'Nie znaleziono zasobu.'); return new Response(null, { status: 204, headers: HEADERS }); }
+    if (method === 'GET' && !name)
+      return send({ items: subscriptions().map(({ id, url: address, event, created_at }) => ({ id, url: address, event, created_at })) });
+    if (method === 'POST' && !name) {
+      const { url: address = '', event = '' } = await body(request);
+      return send(await subscribe(String(address), String(event), user!.id), 201);
+    }
+    if (method === 'DELETE' && name) {
+      if (!(await unsubscribe(name))) throw new Refusal(404, 'Nie znaleziono zasobu.');
+      return new Response(null, { status: 204, headers: HEADERS });
+    }
   }
   if (method === 'GET' && resource === 'folders') return send({ items: await mediaFolders(access) });
   if (method === 'GET' && resource === 'terms') return send({ items: await listTerms(name) });
@@ -98,7 +166,21 @@ async function body(request: Request): Promise<Record<string, unknown>> {
   return data as Record<string, unknown>;
 }
 
-export const OPTIONS: APIRoute = () => new Response(null, { status: 204, headers: { ...HEADERS, 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, Idempotency-Key', 'Access-Control-Max-Age': '86400' } });
+export const OPTIONS: APIRoute = () =>
+  new Response(null, {
+    status: 204,
+    headers: {
+      ...HEADERS,
+      'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type, Idempotency-Key',
+      'Access-Control-Max-Age': '86400',
+    },
+  });
 /** Messages come in the main language, outside of the limits that the public site puts on lists. */
 export const ALL: APIRoute = (context) =>
-  withLanguage(mainLanguage(), false, () => respond(context).catch((error) => { const { status, message } = explain(error); return send({ error: message }, status); }));
+  withLanguage(mainLanguage(), false, () =>
+    respond(context).catch((error) => {
+      const { status, message } = explain(error);
+      return send({ error: message }, status);
+    }),
+  );

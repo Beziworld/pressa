@@ -8,16 +8,30 @@ import { leaveMark, twins, twinWarnings } from '../src/core/twins.ts';
 import { freshSite } from './setup.ts';
 
 // Whether the machine that runs the tests can send mail must not matter here.
-vi.mock('node:fs', async (original) => { const fs = await original<typeof import('node:fs')>(); return { ...fs, existsSync: (place: string) => (place === '/usr/sbin/sendmail' ? false : fs.existsSync(place)) }; });
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  return { ...fs, existsSync: (place: string) => (place === '/usr/sbin/sendmail' ? false : fs.existsSync(place)) };
+});
 const store = globalThis as unknown as { __pressaTwin?: { from: number; told: number } };
-beforeEach(async () => { await freshSite(); store.__pressaTwin = undefined; });
-afterEach(() => { removeOwner('test'); vi.useRealTimers(); vi.unstubAllEnvs(); store.__pressaTwin = undefined; });
+beforeEach(async () => {
+  await freshSite();
+  store.__pressaTwin = undefined;
+});
+afterEach(() => {
+  removeOwner('test');
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  store.__pressaTwin = undefined;
+});
 
 it('says once and in plain words that the server has no program for mail', async () => {
   const letter = { to: 'ola@example.com', subject: 'Hello', html: '<p>Text</p>' };
   const lines: unknown[][] = [];
   for (let turn = 0; turn < 3; turn++) {
-    const error = await sendMail(letter).then(() => null, (reason: Error) => reason);
+    const error = await sendMail(letter).then(
+      () => null,
+      (reason: Error) => reason,
+    );
     expect(error!.message).toMatch(/nie ma programu do wysyłania poczty/);
     const line = saying(['[mail]', error]);
     if (line) lines.push(line);
@@ -36,9 +50,15 @@ it('lets every other report through', () => {
 });
 it('notices a second installation on the same database, and not a second server of the same one', async () => {
   vi.useFakeTimers({ now: Date.parse('2026-05-04T10:00:00.000Z'), toFake: ['Date'] });
-  const later = (time: number): void => { vi.setSystemTime(Date.now() + time); };
+  const later = (time: number): void => {
+    vi.setSystemTime(Date.now() + time);
+  };
   /** Another process beginning its work on this database. */
-  const begin = async (): Promise<void> => { store.__pressaTwin = undefined; await leaveMark(); await loadOptions(); };
+  const begin = async (): Promise<void> => {
+    store.__pressaTwin = undefined;
+    await leaveMark();
+    await loadOptions();
+  };
   await begin();
   later(6e4);
   await begin();

@@ -5,7 +5,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { all, run } from '../src/core/db.ts';
 import { clearCopies, flushEdge } from '../src/core/edge.ts';
 import { addAction, removeOwner } from '../src/core/hooks.ts';
-import { answerLiteSpeed, closed, CONTROL, forgetRules, hasLiteSpeed, isShared, LITESPEED_PATH, purgeOf, rulesText, startLiteSpeed, stopLiteSpeed, tagsOf, withoutRules } from '../src/core/litespeed.ts';
+import {
+  answerLiteSpeed,
+  closed,
+  CONTROL,
+  forgetRules,
+  hasLiteSpeed,
+  isShared,
+  LITESPEED_PATH,
+  purgeOf,
+  rulesText,
+  startLiteSpeed,
+  stopLiteSpeed,
+  tagsOf,
+  withoutRules,
+} from '../src/core/litespeed.ts';
 import { option, setOption } from '../src/core/options.ts';
 import { pack } from '../src/core/pack.ts';
 import { clearPages, keepPage, keptPage, renewAfterUpdate, startPage, touchContent, touchPages, version } from '../src/core/page-cache.ts';
@@ -25,7 +39,11 @@ beforeEach(async () => {
   forgetRules();
   clearPages();
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); forgetRules(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  forgetRules();
+});
 
 /** A server that behaves like LiteSpeed: keeps answers by address, skips the cache for the cookies in the rules and obeys orders. */
 function server({ keeps = true, minds = true, clears = true, breaks = false } = {}): Map<string, { text: string; tags: string[] }> {
@@ -47,7 +65,14 @@ function server({ keeps = true, minds = true, clears = true, breaks = false } = 
   });
   return kept;
 }
-const page = (marks: string[], key = 'x.pl/a/'): Promise<Response> => keepPage(key, new Response('<html><body>A</body></html>', { headers: { 'Content-Type': 'text/html' } }), false, { ...startPage(), marks: new Set(marks) }, key.slice(key.indexOf('/')));
+const page = (marks: string[], key = 'x.pl/a/'): Promise<Response> =>
+  keepPage(
+    key,
+    new Response('<html><body>A</body></html>', { headers: { 'Content-Type': 'text/html' } }),
+    false,
+    { ...startPage(), marks: new Set(marks) },
+    key.slice(key.indexOf('/')),
+  );
 
 describe('turning it on', () => {
   it('writes the rules before those of the owner, and takes them away again', async () => {
@@ -60,11 +85,20 @@ describe('turning it on', () => {
     await stopLiteSpeed();
     expect([readFileSync(rules, 'utf8'), option('litespeed'), hasLiteSpeed()]).toEqual([ORIGINAL, false, false]);
   });
-  it.each([[{ keeps: false }, 'nie trzyma kopii'], [{ minds: false }, 'zalogowanym'], [{ clears: false }, 'nie usuwa kopii'], [{ breaks: true }, 'strona główna']])('gives the file back when the trial fails: %o', async (faults, message) => {
-    server(faults);
-    await expect(startLiteSpeed()).rejects.toThrow(message);
-    expect([readFileSync(rules, 'utf8'), option('litespeed')]).toEqual([ORIGINAL, false]);
-  }, 15_000);
+  it.each([
+    [{ keeps: false }, 'nie trzyma kopii'],
+    [{ minds: false }, 'zalogowanym'],
+    [{ clears: false }, 'nie usuwa kopii'],
+    [{ breaks: true }, 'strona główna'],
+  ])(
+    'gives the file back when the trial fails: %o',
+    async (faults, message) => {
+      server(faults);
+      await expect(startLiteSpeed()).rejects.toThrow(message);
+      expect([readFileSync(rules, 'utf8'), option('litespeed')]).toEqual([ORIGINAL, false]);
+    },
+    15_000,
+  );
   it('lets nothing from the settings break out of the rules', () => {
     const text = rulesText('sklep_*\nzle"]\\\nRewriteRule x\nab$1');
     expect(text.split('\n').filter((line) => line.startsWith('RewriteRule'))).toEqual(['RewriteRule .* - [E=Cache-Control:no-cache]']);
@@ -80,7 +114,12 @@ describe('turning it on', () => {
 });
 
 describe('pages', () => {
-  beforeEach(async () => { server(); await startLiteSpeed(); await flushEdge(); await run('DELETE FROM {jobs}'); });
+  beforeEach(async () => {
+    server();
+    await startLiteSpeed();
+    await flushEdge();
+    await run('DELETE FROM {jobs}');
+  });
   it('leave with what they were made of, for the main address only', async () => {
     const response = await page(['post:1', 'meta:*']);
     expect(isShared(response)).toBe(true);
@@ -104,7 +143,10 @@ describe('pages', () => {
     expect(sent.headers.get('etag')).toBeTruthy();
   });
   it('share tags with the change that concerns them', () => {
-    const goes = (page: string[], change: string[] | null): boolean => purgeOf(change).split(',').some((item) => tagsOf(page).split(',').includes(item.replace('tag=', '')));
+    const goes = (page: string[], change: string[] | null): boolean =>
+      purgeOf(change)
+        .split(',')
+        .some((item) => tagsOf(page).split(',').includes(item.replace('tag=', '')));
     expect(goes(['post:1'], ['post:1'])).toBe(true);
     expect(goes(['post:12'], ['post:1'])).toBe(false);
     expect(goes(['post:*'], ['post:1'])).toBe(true);
@@ -140,7 +182,10 @@ describe('pages', () => {
 it('takes orders only with the seal of this site', async () => {
   const url = new URL(`https://x.pl${LITESPEED_PATH}?word=a&seal=b`);
   expect((await answerLiteSpeed(new Request(url), url)).status).toBe(404);
-  const forged = await answerLiteSpeed(new Request(url, { method: 'POST', body: '{"purge":"*","at":0}', headers: { 'X-Pressa-Seal': 'x' } }), url);
+  const forged = await answerLiteSpeed(
+    new Request(url, { method: 'POST', body: '{"purge":"*","at":0}', headers: { 'X-Pressa-Seal': 'x' } }),
+    url,
+  );
   expect([forged.status, forged.headers.has('x-litespeed-purge')]).toEqual([404, false]);
 });
 
@@ -148,10 +193,17 @@ it('counts a page the server has handed out, when a browser reports it', async (
   const seen: any[] = [];
   addAction('page.served', (visit) => void seen.push(visit), 10, 'test-seen');
   const data = JSON.parse(/const d=(\{.*?\});/.exec(seenScript('/a/'))![1]);
-  const report = (agent: string): Request => new Request('https://x.pl/pressa/seen', { method: 'POST', body: '{}', headers: { 'user-agent': agent, 'accept-language': 'pl' } });
+  const report = (agent: string): Request =>
+    new Request('https://x.pl/pressa/seen', { method: 'POST', body: '{}', headers: { 'user-agent': agent, 'accept-language': 'pl' } });
   const browser = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
   expect(await noteSeen({ ...data, query: '?utm_source=list', from: 'https://www.google.com/' }, report(browser), '1.2.3.4')).toBe(true);
-  expect([seen[0].url.pathname, seen[0].url.search, seen[0].request.method, seen[0].request.headers.get('referer'), seen[0].address]).toEqual(['/a/', '?utm_source=list', 'GET', 'https://www.google.com/', '1.2.3.4']);
+  expect([
+    seen[0].url.pathname,
+    seen[0].url.search,
+    seen[0].request.method,
+    seen[0].request.headers.get('referer'),
+    seen[0].address,
+  ]).toEqual(['/a/', '?utm_source=list', 'GET', 'https://www.google.com/', '1.2.3.4']);
   expect(await noteSeen({ ...data, path: '/b/' }, report(browser), '1.2.3.4')).toBe(false);
   expect(await noteSeen(data, report('Mozilla/5.0 (compatible; GPTBot/1.2)'), '1.2.3.4')).toBe(false);
   expect(seen).toHaveLength(1);

@@ -10,12 +10,26 @@ import { encrypt } from '../src/core/options.ts';
 const root = path.join(import.meta.dirname, '..');
 const pressa = async (dir: string, ...args: string[]): Promise<string> => {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('DB_') && !name.startsWith('PRESSA_')));
-  return (await promisify(execFile)(process.execPath, ['--no-warnings', 'scripts/cli.ts', ...args], { cwd: root, env: { ...env, DATA_DIR: dir } })).stdout;
+  return (
+    await promisify(execFile)(process.execPath, ['--no-warnings', 'scripts/cli.ts', ...args], { cwd: root, env: { ...env, DATA_DIR: dir } })
+  ).stdout;
 };
 it('makes, checks and restores a backup and changes a password', async () => {
   mkdirSync(path.join(root, 'data', '.test'), { recursive: true });
   const dir = mkdtempSync(path.join(root, 'data', '.test', 'cli-'));
-  await pressa(dir, 'install', '--driver', 'sqlite', '--login', 'boss', '--email', 'boss@example.com', '--password', 'zielony-traktor-7', '--empty');
+  await pressa(
+    dir,
+    'install',
+    '--driver',
+    'sqlite',
+    '--login',
+    'boss',
+    '--email',
+    'boss@example.com',
+    '--password',
+    'zielony-traktor-7',
+    '--empty',
+  );
   await pressa(dir, 'backup');
   const [name] = readdirSync(path.join(dir, 'backups'));
   const file = path.join(dir, 'backups', name);
@@ -29,8 +43,27 @@ it('makes, checks and restores a backup and changes a password', async () => {
 it('encrypts copies with the password from the panel and opens them with it or with the one it is given', async () => {
   mkdirSync(path.join(root, 'data', '.test'), { recursive: true });
   const dir = mkdtempSync(path.join(root, 'data', '.test', 'cli-'));
-  await pressa(dir, 'install', '--driver', 'sqlite', '--login', 'boss', '--email', 'boss@example.com', '--password', 'zielony-traktor-7', '--empty');
-  const set = (name: string, value: unknown): void => { const db = new DatabaseSync(path.join(dir, 'pressa.db')); db.prepare('INSERT INTO pr_options (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value').run(name, JSON.stringify(value)); db.close(); };
+  await pressa(
+    dir,
+    'install',
+    '--driver',
+    'sqlite',
+    '--login',
+    'boss',
+    '--email',
+    'boss@example.com',
+    '--password',
+    'zielony-traktor-7',
+    '--empty',
+  );
+  const set = (name: string, value: unknown): void => {
+    const db = new DatabaseSync(path.join(dir, 'pressa.db'));
+    db.prepare('INSERT INTO pr_options (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value').run(
+      name,
+      JSON.stringify(value),
+    );
+    db.close();
+  };
   set('plugin_backup', { password: encrypt('correct horse battery') });
   set('backup_sealed', true);
   const file = (await pressa(dir, 'backup')).trim();
@@ -38,7 +71,14 @@ it('encrypts copies with the password from the panel and opens them with it or w
   expect(await pressa(dir, 'backup:check', file)).toContain('konta: 1');
   set('plugin_backup', { password: encrypt('a quite different one') });
   await expect(pressa(dir, 'restore', file, '--yes')).rejects.toThrow('Hasło jest inne');
-  const given = async (password: string, ...args: string[]): Promise<string> => { process.env.BACKUP_PASSWORD = password; try { return await pressa(dir, ...args); } finally { delete process.env.BACKUP_PASSWORD; } };
+  const given = async (password: string, ...args: string[]): Promise<string> => {
+    process.env.BACKUP_PASSWORD = password;
+    try {
+      return await pressa(dir, ...args);
+    } finally {
+      delete process.env.BACKUP_PASSWORD;
+    }
+  };
   await expect(given('not that one at all', 'restore', file, '--yes')).rejects.toThrow('Hasło jest inne');
   expect(await given('correct horse battery', 'restore', file, '--yes')).toContain('przywrócona');
   // Another place knows no password and says how to give it.

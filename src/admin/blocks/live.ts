@@ -6,10 +6,27 @@ import * as Y from 'yjs';
 import { at } from '../base';
 import { t } from '../t';
 
-interface Answer { epoch: number; seq: number; version: number; saved: number; outside: boolean; unsaved: { by: string; at: string } | null; updates: string[]; people: { client: string; id: number; name: string; state: string }[]; stored: { title: string; html: string } | null; error?: string }
-export interface Left { base: string; html: string; forget(): void }
+interface Answer {
+  epoch: number;
+  seq: number;
+  version: number;
+  saved: number;
+  outside: boolean;
+  unsaved: { by: string; at: string } | null;
+  updates: string[];
+  people: { client: string; id: number; name: string; state: string }[];
+  stored: { title: string; html: string } | null;
+  error?: string;
+}
+export interface Left {
+  base: string;
+  html: string;
+  forget(): void;
+}
 export interface Live {
-  doc: Y.Doc; awareness: Awareness; me: { name: string; color: string };
+  doc: Y.Doc;
+  awareness: Awareness;
+  me: { name: string; color: string };
   /** Whether somebody else has the document open now. */
   others(): string[];
   /** Everybody here, under the numbers of their windows. */
@@ -30,12 +47,23 @@ export interface Live {
   drop(): Promise<void>;
 }
 export const FIELD = 'text';
-const encode = (data: Uint8Array): string => { let text = ''; for (let index = 0; index < data.length; index += 0x8000) text += String.fromCharCode(...data.subarray(index, index + 0x8000)); return btoa(text); };
+const encode = (data: Uint8Array): string => {
+  let text = '';
+  for (let index = 0; index < data.length; index += 0x8000) text += String.fromCharCode(...data.subarray(index, index + 0x8000));
+  return btoa(text);
+};
 const decode = (text: string): Uint8Array => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
 const COLORS = ['#b3261e', '#0b6644', '#7a4b00', '#6b3fa0', '#0b6b7a', '#a12b6b', '#2145d6', '#4d6100'];
 
 /** Joins the document of an entry. Returns null when that is not possible, and the editor then works alone as before. */
-export async function openLive(post: string, build: string, me: { id: number; name: string; photo?: string }, schema: Schema, html: string, { edits = true, refused = () => undefined }: { edits?: boolean; refused?: (reason: string) => void } = {}): Promise<Live | null> {
+export async function openLive(
+  post: string,
+  build: string,
+  me: { id: number; name: string; photo?: string },
+  schema: Schema,
+  html: string,
+  { edits = true, refused = () => undefined }: { edits?: boolean; refused?: (reason: string) => void } = {},
+): Promise<Live | null> {
   const doc = new Y.Doc();
   const awareness = new Awareness(doc);
   const client = String(doc.clientID);
@@ -59,7 +87,8 @@ export async function openLive(post: string, build: string, me: { id: number; na
   let joining = false;
   const listeners: Parameters<Live['onChange']>[0][] = [];
   let reset: (own: boolean) => void = () => undefined;
-  const tell = (remote = false): void => listeners.forEach((run) => run({ remote, saved: after <= saved && !waiting.length, waiting: waiting.length > 0, offline }));
+  const tell = (remote = false): void =>
+    listeners.forEach((run) => run({ remote, saved: after <= saved && !waiting.length, waiting: waiting.length > 0, offline }));
 
   async function talk(message: object): Promise<Answer> {
     const body = new FormData();
@@ -78,11 +107,30 @@ export async function openLive(post: string, build: string, me: { id: number; na
     const present = new Set(answer.people.map((item) => Number(item.client)));
     const gone = [...awareness.getStates().keys()].filter((id) => id !== doc.clientID && !present.has(id));
     if (gone.length) removeAwarenessStates(awareness, gone, 'remote');
-    for (const { state } of answer.people) if (state) try { applyAwarenessUpdate(awareness, decode(state), 'remote'); } catch { /* the mark of a person is not worth an error */ }
+    for (const { state } of answer.people)
+      if (state)
+        try {
+          applyAwarenessUpdate(awareness, decode(state), 'remote');
+        } catch {
+          /* the mark of a person is not worth an error */
+        }
     met();
     // One window is enough to bring in what came from outside: the one with the lowest number.
     const first = Math.min(doc.clientID, ...here.map((item) => Number(item.client))) === doc.clientID;
-    if (answer.outside && edits && first && !joining) { joining = true; setTimeout(() => void joinOutside().catch(() => undefined).finally(() => { setTimeout(() => { joining = false; }, 5000); }), 0); }
+    if (answer.outside && edits && first && !joining) {
+      joining = true;
+      setTimeout(
+        () =>
+          void joinOutside()
+            .catch(() => undefined)
+            .finally(() => {
+              setTimeout(() => {
+                joining = false;
+              }, 5000);
+            }),
+        0,
+      );
+    }
   };
 
   let first: Answer;
@@ -115,16 +163,26 @@ export async function openLive(post: string, build: string, me: { id: number; na
   try {
     for (const name of Object.keys(localStorage).filter((item) => item.startsWith(places))) {
       const kept = JSON.parse(localStorage.getItem(name) ?? 'null') as { epoch: number; change: string; base: string; html: string } | null;
-      if (kept?.epoch === epoch) { const change = decode(kept.change); waiting.push(change); Y.applyUpdate(doc, change, 'remote'); adopted.push(name); }
-      else if (kept?.html && kept.html !== kept.base) left.push({ base: kept.base, html: kept.html, forget: () => localStorage.removeItem(name) });
+      if (kept?.epoch === epoch) {
+        const change = decode(kept.change);
+        waiting.push(change);
+        Y.applyUpdate(doc, change, 'remote');
+        adopted.push(name);
+      } else if (kept?.html && kept.html !== kept.base)
+        left.push({ base: kept.base, html: kept.html, forget: () => localStorage.removeItem(name) });
       else localStorage.removeItem(name);
     }
-  } catch { /* storage is disabled */ }
+  } catch {
+    /* storage is disabled */
+  }
   const keep = (): void => {
     try {
-      if (waiting.length) return localStorage.setItem(place, JSON.stringify({ epoch, change: encode(Y.mergeUpdates(waiting)), base, html: read() }));
+      if (waiting.length)
+        return localStorage.setItem(place, JSON.stringify({ epoch, change: encode(Y.mergeUpdates(waiting)), base, html: read() }));
       for (const name of [place, ...adopted.splice(0)]) localStorage.removeItem(name);
-    } catch { /* storage is full or disabled */ }
+    } catch {
+      /* storage is full or disabled */
+    }
   };
 
   async function send(): Promise<void> {
@@ -132,10 +190,18 @@ export async function openLive(post: string, build: string, me: { id: number; na
     const state = moved ? encode(encodeAwarenessUpdate(awareness, [doc.clientID])) : undefined;
     moved = false;
     try {
-      const answer = await talk({ ...(sending.length ? { update: encode(Y.mergeUpdates(sending)) } : {}), ...(state ? { state } : {}), ...(back ? { back } : {}) });
+      const answer = await talk({
+        ...(sending.length ? { update: encode(Y.mergeUpdates(sending)) } : {}),
+        ...(state ? { state } : {}),
+        ...(back ? { back } : {}),
+      });
       back = false;
       offline = false;
-      if (answer.epoch !== epoch) { stopped = true; reset(waiting.length > 0 || after > saved); return; }
+      if (answer.epoch !== epoch) {
+        stopped = true;
+        reset(waiting.length > 0 || after > saved);
+        return;
+      }
       waiting = waiting.slice(sending.length);
       const news = answer.updates.length > (sending.length ? 1 : 0);
       take(answer);
@@ -143,17 +209,46 @@ export async function openLive(post: string, build: string, me: { id: number; na
       tell(news);
     } catch (error) {
       moved = true;
-      if ((error as { refused?: boolean }).refused) { stopped = true; offline = true; keep(); tell(); refused((error as Error).message); throw error; }
+      if ((error as { refused?: boolean }).refused) {
+        stopped = true;
+        offline = true;
+        keep();
+        tell();
+        refused((error as Error).message);
+        throw error;
+      }
       offline = true;
       keep();
       tell();
     }
   }
-  const beat = (): Promise<void> => (going ??= send().catch(() => undefined).finally(() => { going = null; }));
+  const beat = (): Promise<void> =>
+    (going ??= send()
+      .catch(() => undefined)
+      .finally(() => {
+        going = null;
+      }));
   const rest = (): number => (offline ? 3000 : waiting.length ? 300 : document.hidden ? 15_000 : here.length ? 1000 : 4000);
-  const plan = (wait: number): void => { clearTimeout(timer); if (!stopped) timer = window.setTimeout(async () => { await beat(); plan(rest()); }, wait); };
-  doc.on('update', (change: Uint8Array, origin: unknown) => { if (origin === 'remote') return; waiting.push(change); tell(); if (!going && !offline) plan(300); });
-  awareness.on('update', ({ added, updated }: { added: number[]; updated: number[] }, origin: unknown) => { if (origin !== 'remote' && [...added, ...updated].includes(doc.clientID)) { moved = true; if (here.length && !going && !offline) plan(300); } });
+  const plan = (wait: number): void => {
+    clearTimeout(timer);
+    if (!stopped)
+      timer = window.setTimeout(async () => {
+        await beat();
+        plan(rest());
+      }, wait);
+  };
+  doc.on('update', (change: Uint8Array, origin: unknown) => {
+    if (origin === 'remote') return;
+    waiting.push(change);
+    tell();
+    if (!going && !offline) plan(300);
+  });
+  awareness.on('update', ({ added, updated }: { added: number[]; updated: number[] }, origin: unknown) => {
+    if (origin !== 'remote' && [...added, ...updated].includes(doc.clientID)) {
+      moved = true;
+      if (here.length && !going && !offline) plan(300);
+    }
+  });
   document.addEventListener('visibilitychange', () => plan(0));
   addEventListener('online', () => plan(0));
   addEventListener('pagehide', () => {
@@ -161,26 +256,48 @@ export async function openLive(post: string, build: string, me: { id: number; na
     keep();
     const data = new FormData();
     data.set('post', post);
-    data.set('message', JSON.stringify({ epoch, after, client, build, leave: true, ...(waiting.length ? { update: encode(Y.mergeUpdates(waiting)) } : {}) }));
+    data.set(
+      'message',
+      JSON.stringify({ epoch, after, client, build, leave: true, ...(waiting.length ? { update: encode(Y.mergeUpdates(waiting)) } : {}) }),
+    );
     navigator.sendBeacon(at('/admin/api/live'), data);
   });
-  addEventListener('pageshow', (event) => { if (event.persisted) { back = moved = true; plan(0); } });
+  addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+      back = moved = true;
+      plan(0);
+    }
+  });
   plan(0);
   return {
-    doc, awareness, me: person, unsaved: first.unsaved, left,
-    onRead(run) { read = run; },
+    doc,
+    awareness,
+    me: person,
+    unsaved: first.unsaved,
+    left,
+    onRead(run) {
+      read = run;
+    },
     others: () => here.map((item) => item.name),
     here: () => here,
-    onPeople(run) { met = run; },
-    onOutside(run) { joinOutside = run; },
+    onPeople(run) {
+      met = run;
+    },
+    onOutside(run) {
+      joinOutside = run;
+    },
     async flush() {
       await going;
       if (!stopped) await beat();
       // The state is named also without a connection to the document, so the save knows where the text began.
       return waiting.length && !stopped ? '' : `${epoch}:${after}:${version}`;
     },
-    onChange(run) { listeners.push(run); },
-    onReset(run) { reset = run; },
+    onChange(run) {
+      listeners.push(run);
+    },
+    onReset(run) {
+      reset = run;
+    },
     async drop() {
       const body = new FormData();
       body.set('post', post);
@@ -203,10 +320,17 @@ export function caret(user: Record<string, any>): HTMLElement {
   mark.append(Object.assign(document.createElement('span'), { className: 'live-name', textContent: String(user.name ?? '').slice(0, 60) }));
   return mark;
 }
-export const marked = (user: Record<string, any>): Record<string, string> => ({ class: 'live-selection', style: `--person: ${/^#[0-9a-f]{6}$/i.test(String(user.color)) ? user.color : '#2145d6'}` });
+export const marked = (user: Record<string, any>): Record<string, string> => ({
+  class: 'live-selection',
+  style: `--person: ${/^#[0-9a-f]{6}$/i.test(String(user.color)) ? user.color : '#2145d6'}`,
+});
 
 /** The text of this window joined with an entry that was saved in another way, for example by an assistant or an import. */
-export async function ownText(post: string, epoch: string, mine: string): Promise<{ html: string; title: string; baseTitle: string; version: number } | null> {
+export async function ownText(
+  post: string,
+  epoch: string,
+  mine: string,
+): Promise<{ html: string; title: string; baseTitle: string; version: number } | null> {
   const body = new FormData();
   for (const [name, value] of Object.entries({ post, action: 'outside', epoch, mine })) body.set(name, value);
   const response = await fetch(at('/admin/api/live'), { method: 'POST', body });
@@ -246,7 +370,10 @@ export function shareText(doc: Y.Doc, name: string, field: HTMLTextAreaElement |
     while (from < before.length && from < now.length && before[from] === now[from]) from++;
     let end = 0;
     while (end < before.length - from && end < now.length - from && before[before.length - 1 - end] === now[now.length - 1 - end]) end++;
-    doc.transact(() => { shared.delete(from, before.length - from - end); shared.insert(from, now.slice(from, now.length - end)); });
+    doc.transact(() => {
+      shared.delete(from, before.length - from - end);
+      shared.insert(from, now.slice(from, now.length - end));
+    });
     changed();
   });
   shared.observe((event, transaction) => {
@@ -255,8 +382,15 @@ export function shareText(doc: Y.Doc, name: string, field: HTMLTextAreaElement |
     for (const part of event.delta) {
       if (part.retain) index += part.retain;
       const added = typeof part.insert === 'string' ? part.insert.length : 0;
-      if (added) { if (index < start || (index === start && document.activeElement !== field)) start += added; if (index < stop) stop += added; index += added; }
-      if (part.delete) { start -= Math.min(part.delete, Math.max(0, start - index)); stop -= Math.min(part.delete, Math.max(0, stop - index)); }
+      if (added) {
+        if (index < start || (index === start && document.activeElement !== field)) start += added;
+        if (index < stop) stop += added;
+        index += added;
+      }
+      if (part.delete) {
+        start -= Math.min(part.delete, Math.max(0, start - index));
+        stop -= Math.min(part.delete, Math.max(0, stop - index));
+      }
     }
     field.value = shared.toString();
     if (document.activeElement === field) field.setSelectionRange(start, Math.max(start, stop));

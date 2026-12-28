@@ -1,9 +1,19 @@
 import type { Editor } from '@tiptap/core';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 
-interface Place { at: number; top: number; left: number; width: number }
+interface Place {
+  at: number;
+  top: number;
+  left: number;
+  width: number;
+}
 /** Moves a block with a finger or a pen; a mouse has dragging of its own. The block goes where the line shows. */
-export function carry(editor: Editor, grip: HTMLElement, pos: number, { scroller, stage }: { scroller: HTMLElement; stage: HTMLElement }): void {
+export function carry(
+  editor: Editor,
+  grip: HTMLElement,
+  pos: number,
+  { scroller, stage }: { scroller: HTMLElement; stage: HTMLElement },
+): void {
   grip.addEventListener('pointerdown', (down) => {
     if (down.pointerType === 'mouse' || !down.isPrimary) return;
     down.preventDefault();
@@ -22,7 +32,10 @@ export function carry(editor: Editor, grip: HTMLElement, pos: number, { scroller
     /** The nearest gap under the finger in which this block may stand. */
     const find = (): Place | null => {
       const box = editor.view.dom.getBoundingClientRect();
-      const hit = editor.view.posAtCoords({ left: Math.min(Math.max(x, box.left + 24), box.right - 24), top: Math.min(Math.max(y, box.top + 2), box.bottom - 2) });
+      const hit = editor.view.posAtCoords({
+        left: Math.min(Math.max(x, box.left + 24), box.right - 24),
+        top: Math.min(Math.max(y, box.top + 2), box.bottom - 2),
+      });
       if (!hit) return null;
       const $hit = doc.resolve(hit.inside >= 0 && doc.nodeAt(hit.inside)?.isAtom ? hit.inside : hit.pos);
       for (let depth = $hit.depth; depth >= 0; depth--) {
@@ -56,7 +69,10 @@ export function carry(editor: Editor, grip: HTMLElement, pos: number, { scroller
       const top = Math.max(0, box.top);
       const bottom = Math.min(innerHeight, box.bottom);
       const speed = y < top + 70 ? -(top + 70 - y) / 5 : y > bottom - 70 ? (y - bottom + 70) / 5 : 0;
-      if (moved && speed) { scroller.scrollBy(0, Math.max(-16, Math.min(16, speed))); draw(); }
+      if (moved && speed) {
+        scroller.scrollBy(0, Math.max(-16, Math.min(16, speed)));
+        draw();
+      }
       frame = requestAnimationFrame(roll);
     };
     const drag = (event: PointerEvent): void => {
@@ -88,7 +104,9 @@ export function carry(editor: Editor, grip: HTMLElement, pos: number, { scroller
       const $at = tr.doc.resolve(at);
       if (!$at.parent.canReplaceWith($at.index(), $at.index(), node.type)) return;
       tr.insert(at, node);
-      editor.view.dispatch(tr.setSelection(node.isTextblock ? TextSelection.near(tr.doc.resolve(at + 1)) : NodeSelection.create(tr.doc, at)).scrollIntoView());
+      editor.view.dispatch(
+        tr.setSelection(node.isTextblock ? TextSelection.near(tr.doc.resolve(at + 1)) : NodeSelection.create(tr.doc, at)).scrollIntoView(),
+      );
     };
     // The toolbar is drawn anew all the time, so the button may be gone before the finger is lifted.
     addEventListener('pointermove', drag);

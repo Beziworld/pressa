@@ -12,9 +12,32 @@ export function isHoliday(day: string): boolean {
 export const isWorking = (day: string): boolean => ![0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay()) && !isHoliday(day);
 const next = (day: string): string => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
 /** The day that comes after this many working days. */
-export function addWorking(day: string, days: number): string { let at = day; for (let left = days; left > 0;) { at = next(at); if (isWorking(at)) left--; } return at; }
+export function addWorking(day: string, days: number): string {
+  let at = day;
+  for (let left = days; left > 0;) {
+    at = next(at);
+    if (isWorking(at)) left--;
+  }
+  return at;
+}
 /** When a parcel ordered now should come: packed the same day before the hour, otherwise on the next working one. */
-export function expected({ today, hour, cutoff, packing, from, to, release = '' }: { today: string; hour: number; cutoff: number; packing: number; from: number; to: number; /** Pieces sold before their premiere leave on this day at the earliest. */ release?: string }): { from: string; to: string } | null {
+export function expected({
+  today,
+  hour,
+  cutoff,
+  packing,
+  from,
+  to,
+  release = '',
+}: {
+  today: string;
+  hour: number;
+  cutoff: number;
+  packing: number;
+  from: number;
+  to: number;
+  /** Pieces sold before their premiere leave on this day at the earliest. */ release?: string;
+}): { from: string; to: string } | null {
   if (!to) return null;
   let start = release > today ? release : today;
   while (!isWorking(start) || (start === today && hour >= cutoff)) start = next(start);

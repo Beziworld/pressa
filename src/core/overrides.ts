@@ -1,5 +1,9 @@
 /** Names two plugins wanted for themselves. The later one has them, and the panel tells the owner. */
-export interface Override { kind: 'shortcode' | 'block' | 'widget'; name: string; owners: string[] }
+export interface Override {
+  kind: 'shortcode' | 'block' | 'widget';
+  name: string;
+  owners: string[];
+}
 const store = globalThis as unknown as { __pressaOverrides?: Map<string, Override> };
 const list = (): Map<string, Override> => (store.__pressaOverrides ??= new Map());
 export function noteOverride(kind: Override['kind'], name: string, before: string | undefined, after: string | undefined): void {
@@ -9,4 +13,6 @@ export function noteOverride(kind: Override['kind'], name: string, before: strin
   list().set(key, { kind, name, owners: [...new Set([...(list().get(key)?.owners ?? []), before, after])] });
 }
 export const overridden = (): Override[] => [...list().values()];
-export const forgetOverrides = (owner: string): void => { for (const [key, item] of list()) if (item.owners.includes(owner)) list().delete(key); };
+export const forgetOverrides = (owner: string): void => {
+  for (const [key, item] of list()) if (item.owners.includes(owner)) list().delete(key);
+};

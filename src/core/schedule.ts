@@ -9,7 +9,13 @@ import { escapeHtml } from './util.ts';
 
 type Work = () => unknown;
 type Fields = [Set<number>, Set<number>, Set<number>, Set<number>, Set<number>];
-const RANGES: [number, number][] = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
+const RANGES: [number, number][] = [
+  [0, 59],
+  [0, 23],
+  [1, 31],
+  [1, 12],
+  [0, 7],
+];
 
 /** Parses a five-field expression: minute, hour, day of month, month, day of week (0 or 7 is Sunday). */
 export function parseCron(expression: string): Fields {
@@ -49,7 +55,9 @@ export function nearest(expression: string, from: Date, direction: -1 | 1): stri
     const byDate = days.has(day.getUTCDate());
     const byWeek = weekdays.has(day.getUTCDay());
     if (!(dayPart !== '*' && weekPart !== '*' ? byDate || byWeek : byDate && byWeek)) continue;
-    const times = [...hours].flatMap((hour) => [...minutes].map((minute) => hour * 60 + minute)).filter((time) => offset > 0 || (direction < 0 ? time <= start : time > start));
+    const times = [...hours]
+      .flatMap((hour) => [...minutes].map((minute) => hour * 60 + minute))
+      .filter((time) => offset > 0 || (direction < 0 ? time <= start : time > start));
     if (times.length) return stamp(new Date(day.getTime() + (direction < 0 ? Math.max(...times) : Math.min(...times)) * 6e4));
   }
   return null;
@@ -58,7 +66,9 @@ export function nearest(expression: string, from: Date, direction: -1 | 1): stri
 /** One entry of the schedule. Without a frequency it runs every minute. */
 export class Task {
   private read: () => string = () => '* * * * *';
-  get expression(): string { return this.read(); }
+  get expression(): string {
+    return this.read();
+  }
   /** After this many minutes a run counts as dead and the next one may start. */
   limit = 60;
   condition: () => boolean | Promise<boolean> = () => true;
@@ -74,23 +84,54 @@ export class Task {
     this.owner = owner;
   }
 
-  cron(expression: string): this { parseCron(expression); this.read = () => expression; return this; }
+  cron(expression: string): this {
+    parseCron(expression);
+    this.read = () => expression;
+    return this;
+  }
   /** The rhythm comes from settings that may change while the site runs. */
-  follow(read: () => string): this { this.read = read; return this; }
-  everyMinute(): this { return this.cron('* * * * *'); }
-  everyMinutes(count: number): this { return this.cron(`*/${count} * * * *`); }
-  hourly(): this { return this.cron('0 * * * *'); }
-  hourlyAt(minute: number): this { return this.cron(`${minute} * * * *`); }
-  daily(): this { return this.cron('0 0 * * *'); }
-  dailyAt(time: string): this { return this.cron(`${clock(time)} * * *`); }
+  follow(read: () => string): this {
+    this.read = read;
+    return this;
+  }
+  everyMinute(): this {
+    return this.cron('* * * * *');
+  }
+  everyMinutes(count: number): this {
+    return this.cron(`*/${count} * * * *`);
+  }
+  hourly(): this {
+    return this.cron('0 * * * *');
+  }
+  hourlyAt(minute: number): this {
+    return this.cron(`${minute} * * * *`);
+  }
+  daily(): this {
+    return this.cron('0 0 * * *');
+  }
+  dailyAt(time: string): this {
+    return this.cron(`${clock(time)} * * *`);
+  }
   /** So many minutes after the quiet time of the site begins, when the fewest people visit it. */
-  nightly(minutes: number): this { return this.follow(() => `${minutes % 60} ${(quietHour() + Math.floor(minutes / 60)) % 24} * * *`); }
+  nightly(minutes: number): this {
+    return this.follow(() => `${minutes % 60} ${(quietHour() + Math.floor(minutes / 60)) % 24} * * *`);
+  }
   /** Day of the week: 1 is Monday, 0 is Sunday. */
-  weeklyOn(day: number, time = '00:00'): this { return this.cron(`${clock(time)} * * ${day}`); }
-  monthlyOn(day: number, time = '00:00'): this { return this.cron(`${clock(time)} ${day} * *`); }
+  weeklyOn(day: number, time = '00:00'): this {
+    return this.cron(`${clock(time)} * * ${day}`);
+  }
+  monthlyOn(day: number, time = '00:00'): this {
+    return this.cron(`${clock(time)} ${day} * *`);
+  }
   /** Skips the run unless the condition holds at that moment. */
-  when(condition: () => boolean | Promise<boolean>): this { this.condition = condition; return this; }
-  timeout(minutes: number): this { this.limit = minutes; return this; }
+  when(condition: () => boolean | Promise<boolean>): this {
+    this.condition = condition;
+    return this;
+  }
+  timeout(minutes: number): this {
+    this.limit = minutes;
+    return this;
+  }
 
   /**
    * Clock against which the expression is read. Tasks tied to an hour follow the time zone of the
@@ -111,21 +152,37 @@ function clock(time: string): string {
   return `${Number(match[2])} ${Number(match[1])}`;
 }
 
-const store = globalThis as unknown as { __pressaTasks?: Map<string, Task>; /** Tasks this process is doing, with their beginnings by a clock nobody can set. */ __pressaDoing?: Map<string, number> };
+const store = globalThis as unknown as {
+  __pressaTasks?: Map<string, Task>;
+  /** Tasks this process is doing, with their beginnings by a clock nobody can set. */ __pressaDoing?: Map<string, number>;
+};
 const registry = (): Map<string, Task> => (store.__pressaTasks ??= new Map());
 export function addTask(name: string, label: string, work: Work, owner = 'site'): Task {
   const task = new Task(owner === 'site' ? name : `${owner}/${name}`, label, work, owner);
   registry().set(task.name, task);
   return task;
 }
-export const removeTasks = (owner: string): void => { for (const [name, task] of registry()) if (task.owner === owner) registry().delete(name); };
+export const removeTasks = (owner: string): void => {
+  for (const [name, task] of registry()) if (task.owner === owner) registry().delete(name);
+};
 /** Entry point for `schedule.ts` in the root of the project. */
 export const schedule = { call: (name: string, label: string, work: Work): Task => addTask(name, label, work) };
 
-export interface TaskState { name: string; slot: string; locked_until: string | null; started_at: string | null; duration: number; status: '' | 'running' | 'ok' | 'failed'; output: string; runs: number; failures: number }
+export interface TaskState {
+  name: string;
+  slot: string;
+  locked_until: string | null;
+  started_at: string | null;
+  duration: number;
+  status: '' | 'running' | 'ok' | 'failed';
+  output: string;
+  runs: number;
+  failures: number;
+}
 export const tasks = (): Task[] => [...registry().values()].sort((a, b) => a.label.localeCompare(b.label));
 export const isPaused = (name: string): boolean => option('schedule_off').includes(name);
-export const taskStates = async (): Promise<Map<string, TaskState>> => new Map((await all<TaskState>('SELECT * FROM {schedule}')).map((row) => [row.name, row]));
+export const taskStates = async (): Promise<Map<string, TaskState>> =>
+  new Map((await all<TaskState>('SELECT * FROM {schedule}')).map((row) => [row.name, row]));
 export async function pauseTask(name: string, paused: boolean): Promise<void> {
   const task = registry().get(name);
   if (!task) throw new Error('Nie ma takiego zadania.');
@@ -144,23 +201,29 @@ export async function runDue(date = new Date()): Promise<string[]> {
   const states = await taskStates();
   const missed: string[] = [];
   let since = '';
-  const done = await Promise.all(tasks().map(async (task) => {
-    const slot = task.previous(date);
-    const state = states.get(task.name);
-    if (!state) {
-      await insert('schedule', { name: task.name, slot, output: '' }).catch(() => undefined);
-      return '';
-    }
-    if (isPaused(task.name)) return '';
-    // A clock that ran ahead and was put back would silence the task until that time comes. Clock time of a zone goes back by an hour every autumn, which is nothing unusual.
-    const ahead = (Date.parse(`${state.slot}Z`) - Date.parse(`${slot}Z`)) / 6e4;
-    if (ahead > gapOf(task, slot) + (task.expression.split(/\s+/)[1] === '*' ? 0 : 60)) await run('UPDATE {schedule} SET slot = ? WHERE name = ? AND slot = ?', slot, task.name, state.slot);
-    if (ahead >= 0) return '';
-    const gone = (task.time(date).getTime() - Date.parse(`${state.slot}Z`)) / 6e4 - gapOf(task, state.slot);
-    if (!(await execute(task, slot))) return '';
-    if (gone >= MISSED) { missed.push(t(task.label, {}, mainLanguage())); if (state.started_at && state.started_at > since) since = state.started_at; }
-    return task.name;
-  }));
+  const done = await Promise.all(
+    tasks().map(async (task) => {
+      const slot = task.previous(date);
+      const state = states.get(task.name);
+      if (!state) {
+        await insert('schedule', { name: task.name, slot, output: '' }).catch(() => undefined);
+        return '';
+      }
+      if (isPaused(task.name)) return '';
+      // A clock that ran ahead and was put back would silence the task until that time comes. Clock time of a zone goes back by an hour every autumn, which is nothing unusual.
+      const ahead = (Date.parse(`${state.slot}Z`) - Date.parse(`${slot}Z`)) / 6e4;
+      if (ahead > gapOf(task, slot) + (task.expression.split(/\s+/)[1] === '*' ? 0 : 60))
+        await run('UPDATE {schedule} SET slot = ? WHERE name = ? AND slot = ?', slot, task.name, state.slot);
+      if (ahead >= 0) return '';
+      const gone = (task.time(date).getTime() - Date.parse(`${state.slot}Z`)) / 6e4 - gapOf(task, state.slot);
+      if (!(await execute(task, slot))) return '';
+      if (gone >= MISSED) {
+        missed.push(t(task.label, {}, mainLanguage()));
+        if (state.started_at && state.started_at > since) since = state.started_at;
+      }
+      return task.name;
+    }),
+  );
   // The newest run before the break says when the clock stopped.
   if (missed.length && since) await tellLate(missed, since);
   return done.filter(Boolean);
@@ -176,24 +239,38 @@ export async function lateTasks(date = new Date()): Promise<Task[]> {
   const states = await taskStates();
   return tasks().filter((task) => {
     const state = states.get(task.name);
-    if (!state || isPaused(task.name) || task.previous(date) <= state.slot || (state.locked_until && state.locked_until > date.toISOString())) return false;
+    if (
+      !state ||
+      isPaused(task.name) ||
+      task.previous(date) <= state.slot ||
+      (state.locked_until && state.locked_until > date.toISOString())
+    )
+      return false;
     // Tasks of every minute are late as soon as the clock has stood still, whatever minute it is now.
     return Math.max(lateBy(task, date), (task.time(date).getTime() - Date.parse(`${state.slot}Z`)) / 6e4 - gapOf(task, state.slot)) >= LATE;
   });
 }
 /** Minutes between a run and the one after it. */
-const gapOf = (task: Task, slot: string): number => (Date.parse(`${nearest(task.expression, new Date(`${slot}Z`), 1) ?? slot}Z`) - Date.parse(`${slot}Z`)) / 6e4;
+const gapOf = (task: Task, slot: string): number =>
+  (Date.parse(`${nearest(task.expression, new Date(`${slot}Z`), 1) ?? slot}Z`) - Date.parse(`${slot}Z`)) / 6e4;
 async function tellLate(names: string[], since: string): Promise<void> {
   if (!option('admin_email')) return;
   const say = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
-  const at = (value: string): string => new Date(value).toLocaleString(mainLanguage(), { timeZone: option('timezone'), dateStyle: 'medium', timeStyle: 'short' });
-  await sendMail({ topic: 'system', to: option('admin_email'), subject: say('Zadania witryny ruszyły z opóźnieniem'), html: `<p>${escapeHtml(say('Od {from} do {to} serwer nie wykonywał zadań. Zaległe wykonaliśmy teraz:', { from: at(since), to: at(new Date().toISOString()) }))}</p><ul>${names.map((name) => `<li>${escapeHtml(name)}</li>`).join('')}</ul><p>${escapeHtml(say('Zaplanowane treści mogły wyjść później, niż chcesz. Jeśli to się powtarza, sprawdź, czy serwer nie usypia aplikacji.'))}</p>` }).catch((error) => console.error('[mail]', error.message));
+  const at = (value: string): string =>
+    new Date(value).toLocaleString(mainLanguage(), { timeZone: option('timezone'), dateStyle: 'medium', timeStyle: 'short' });
+  await sendMail({
+    topic: 'system',
+    to: option('admin_email'),
+    subject: say('Zadania witryny ruszyły z opóźnieniem'),
+    html: `<p>${escapeHtml(say('Od {from} do {to} serwer nie wykonywał zadań. Zaległe wykonaliśmy teraz:', { from: at(since), to: at(new Date().toISOString()) }))}</p><ul>${names.map((name) => `<li>${escapeHtml(name)}</li>`).join('')}</ul><p>${escapeHtml(say('Zaplanowane treści mogły wyjść później, niż chcesz. Jeśli to się powtarza, sprawdź, czy serwer nie usypia aplikacji.'))}</p>`,
+  }).catch((error) => console.error('[mail]', error.message));
 }
 /** Runs a task at once, outside its schedule. */
 export async function runNow(name: string): Promise<TaskState> {
   const task = registry().get(name);
   if (!task) throw new Error('Nie ma takiego zadania.');
-  if (!(await get('SELECT 1 AS found FROM {schedule} WHERE name = ?', name))) await insert('schedule', { name, slot: task.previous(), output: '' });
+  if (!(await get('SELECT 1 AS found FROM {schedule} WHERE name = ?', name)))
+    await insert('schedule', { name, slot: task.previous(), output: '' });
   if (!(await execute(task))) throw new Error('To zadanie właśnie trwa albo jego warunek nie jest spełniony.');
   return (await get<TaskState>('SELECT * FROM {schedule} WHERE name = ?', name))!;
 }
@@ -207,7 +284,11 @@ async function execute(task: Task, slot?: string): Promise<boolean> {
   if (begun !== undefined && performance.now() - begun < task.limit * 6e4) return false;
   const mine = performance.now();
   doing.set(task.name, mine);
-  try { return await perform(task, slot); } finally { if (doing.get(task.name) === mine) doing.delete(task.name); }
+  try {
+    return await perform(task, slot);
+  } finally {
+    if (doing.get(task.name) === mine) doing.delete(task.name);
+  }
 }
 async function perform(task: Task, slot?: string): Promise<boolean> {
   const [started, clocked] = [Date.now(), performance.now()];
@@ -215,7 +296,12 @@ async function perform(task: Task, slot?: string): Promise<boolean> {
   // Only the clock starts a task over a lock it could not have set; a person who presses the button hears that the task is running.
   const claim = await run(
     `UPDATE {schedule} SET locked_until = ?, started_at = ?, status = 'running'${slot ? ', slot = ?' : ''} WHERE name = ? AND (locked_until IS NULL OR locked_until < ?${slot ? ' OR locked_until > ?' : ''})${slot ? ' AND slot < ?' : ''}`,
-    lock, now(), ...(slot ? [slot] : []), task.name, now(), ...(slot ? [new Date(started + task.limit * 6e4 + SLACK).toISOString(), slot] : []),
+    lock,
+    now(),
+    ...(slot ? [slot] : []),
+    task.name,
+    now(),
+    ...(slot ? [new Date(started + task.limit * 6e4 + SLACK).toISOString(), slot] : []),
   );
   if (!claim.changes) return false;
   const before = await surely(() => get<TaskState>('SELECT * FROM {schedule} WHERE name = ?', task.name));
@@ -223,7 +309,9 @@ async function perform(task: Task, slot?: string): Promise<boolean> {
   let output = '';
   try {
     if (!(await asOwner(task.owner, task.condition))) {
-      await surely(() => run("UPDATE {schedule} SET locked_until = NULL, status = 'ok', output = '' WHERE name = ? AND locked_until = ?", task.name, lock));
+      await surely(() =>
+        run("UPDATE {schedule} SET locked_until = NULL, status = 'ok', output = '' WHERE name = ? AND locked_until = ?", task.name, lock),
+      );
       return false;
     }
     const result = await asOwner(task.owner, task.work);
@@ -232,16 +320,32 @@ async function perform(task: Task, slot?: string): Promise<boolean> {
   } catch (error) {
     status = 'failed';
     output = String((error as Error)?.message ?? error).slice(0, 2000);
-    if (isOutage(error)) console.error(`[schedule] ${task.name}: the database does not answer (${output})`); else console.error(`[schedule] ${task.name}`, error);
+    if (isOutage(error)) console.error(`[schedule] ${task.name}: the database does not answer (${output})`);
+    else console.error(`[schedule] ${task.name}`, error);
   }
   const failed = status === 'failed';
   // The lock is part of the condition, so a run that outlived its limit does not overwrite a newer one.
   const duration = Math.round(performance.now() - clocked);
-  await surely(() => run('UPDATE {schedule} SET locked_until = NULL, status = ?, output = ?, duration = ?, runs = runs + 1, failures = ? WHERE name = ? AND locked_until = ?', status, output, duration, failed ? (before?.failures ?? 0) + 1 : 0, task.name, lock));
+  await surely(() =>
+    run(
+      'UPDATE {schedule} SET locked_until = NULL, status = ?, output = ?, duration = ?, runs = runs + 1, failures = ? WHERE name = ? AND locked_until = ?',
+      status,
+      output,
+      duration,
+      failed ? (before?.failures ?? 0) + 1 : 0,
+      task.name,
+      lock,
+    ),
+  );
   if (failed && !before?.failures && option('admin_email')) {
     const say = (text: string, values?: Record<string, string>): string => t(text, values, mainLanguage());
     const label = say(task.label);
-    await sendMail({ topic: 'system', to: option('admin_email'), subject: say('Zadanie nie powiodło się: {label}', { label }), html: `<p>${escapeHtml(say('Zadanie „{label}” zakończyło się błędem:', { label }))}</p><p>${escapeHtml(output)}</p><p>${escapeHtml(say('O kolejnych błędach z rzędu nie napiszemy. Szczegóły są w panelu, na ekranie Zadania.'))}</p>` }).catch((error) => console.error('[mail]', error.message));
+    await sendMail({
+      topic: 'system',
+      to: option('admin_email'),
+      subject: say('Zadanie nie powiodło się: {label}', { label }),
+      html: `<p>${escapeHtml(say('Zadanie „{label}” zakończyło się błędem:', { label }))}</p><p>${escapeHtml(output)}</p><p>${escapeHtml(say('O kolejnych błędach z rzędu nie napiszemy. Szczegóły są w panelu, na ekranie Zadania.'))}</p>`,
+    }).catch((error) => console.error('[mail]', error.message));
   }
   return true;
 }

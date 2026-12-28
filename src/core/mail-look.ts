@@ -4,14 +4,24 @@ import { option, siteAddress } from './options.ts';
 import { escapeHtml } from './util.ts';
 
 /** What makes a message look like the site. Plugins and the theme change it with the `mail.look` filter. */
-export interface MailLook { /** Address of a picture; without it the name of the site is shown. */ logo: string; color: string; footer: string }
+export interface MailLook {
+  /** Address of a picture; without it the name of the site is shown. */ logo: string;
+  color: string;
+  footer: string;
+}
 
 const FONT = "font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const channels = (color: string): number[] => {
   const hex = color.replace('#', '');
-  return (hex.length < 6 ? [...hex.slice(0, 3)].map((digit) => digit + digit) : hex.match(/../g)!.slice(0, 3)).map((part) => parseInt(part, 16));
+  return (hex.length < 6 ? [...hex.slice(0, 3)].map((digit) => digit + digit) : hex.match(/../g)!.slice(0, 3)).map((part) =>
+    parseInt(part, 16),
+  );
 };
-const light = (rgb: number[]): number => rgb.map((value) => value / 255).map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+const light = (rgb: number[]): number =>
+  rgb
+    .map((value) => value / 255)
+    .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
 /** The colour itself, or its nearest darker shade that can be read on white. */
 export function readable(color: string): string {
   let rgb = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color) ? channels(color) : [33, 69, 214];
@@ -27,7 +37,11 @@ export async function dress(html: string): Promise<string> {
   if (/^\s*(<!doctype|<html)/i.test(html)) return html;
   const picture = await findMedia(option('mail_logo'));
   const absolute = (address: string): string => (address.startsWith('/') ? siteAddress() + address : address);
-  const look = await applyFilters('mail.look', { logo: picture ? absolute(mediaUrl(picture)) : '', color: '', footer: option('mail_footer') });
+  const look = await applyFilters('mail.look', {
+    logo: picture ? absolute(mediaUrl(picture)) : '',
+    color: '',
+    footer: option('mail_footer'),
+  });
   const color = readable(look.color);
   const name = escapeHtml(option('site_title'));
   const body = html.replace(/<a (?![^>]*\bstyle=)/gi, `<a style="color:${color}" `);

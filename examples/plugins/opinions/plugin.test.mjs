@@ -3,9 +3,16 @@ import { after, before, test } from 'node:test';
 import { startPlugin } from 'pressa-kit/testing';
 
 let plugin;
-before(async () => { plugin = await startPlugin(import.meta.dirname, { settings: { notify: 'firma@example.com' } }); });
+before(async () => {
+  plugin = await startPlugin(import.meta.dirname, { settings: { notify: 'firma@example.com' } });
+});
 after(() => plugin.stop());
-const send = (values) => plugin.route('send', { method: 'POST', body: String(new URLSearchParams(values)), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+const send = (values) =>
+  plugin.route('send', {
+    method: 'POST',
+    body: String(new URLSearchParams(values)),
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  });
 
 test('shows an opinion only after somebody accepts it', async () => {
   assert.equal((await send({ name: 'Ola <b>', stars: '5', words: 'Polecam!' })).status, 200);

@@ -1,0 +1,16 @@
+# Spaces in templates reach the page, and texts are written by hand.
+*.astro
+*.md
+*.json
+*.yml
+*.html
+# These styles are sent inside pages the way they are written, so every space would be sent as well.
+plugins/**/*.css
+# Written by programs.
+dist
+data
+release
+.bench
+.claude
+.astro
+**/*.d.ts

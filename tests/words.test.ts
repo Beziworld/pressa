@@ -2,10 +2,26 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { lookAfter } from '../src/admin/blocks/words.ts';
 
-const paragraph = (text: string): Y.XmlElement => { const block = new Y.XmlElement('paragraph'); block.insert(0, [new Y.XmlText(text)]); return block; };
-const columns = (...texts: string[]): Y.XmlElement => { const block = new Y.XmlElement('columns'); block.insert(0, texts.map(paragraph)); return block; };
-const read = (doc: Y.Doc): string[] => (doc.getXmlFragment('text').toArray() as Y.XmlElement[]).map((block) => block.toString().replace(/<\/?paragraph>/g, '|').replace(/\|+/g, '|').replace(/<\/?columns>/g, '#'));
-const inner = (doc: Y.Doc, index: number, ...path: number[]): Y.XmlText => [index, ...path, 0].reduce<any>((item, step) => item.get(step), doc.getXmlFragment('text'));
+const paragraph = (text: string): Y.XmlElement => {
+  const block = new Y.XmlElement('paragraph');
+  block.insert(0, [new Y.XmlText(text)]);
+  return block;
+};
+const columns = (...texts: string[]): Y.XmlElement => {
+  const block = new Y.XmlElement('columns');
+  block.insert(0, texts.map(paragraph));
+  return block;
+};
+const read = (doc: Y.Doc): string[] =>
+  (doc.getXmlFragment('text').toArray() as Y.XmlElement[]).map((block) =>
+    block
+      .toString()
+      .replace(/<\/?paragraph>/g, '|')
+      .replace(/\|+/g, '|')
+      .replace(/<\/?columns>/g, '#'),
+  );
+const inner = (doc: Y.Doc, index: number, ...path: number[]): Y.XmlText =>
+  [index, ...path, 0].reduce<any>((item, step) => item.get(step), doc.getXmlFragment('text'));
 /** Two windows with a slow connection between them: nothing passes until `meet`. */
 function pair(...blocks: Y.XmlElement[]) {
   const [a, b] = [new Y.Doc(), new Y.Doc()];
@@ -13,8 +29,22 @@ function pair(...blocks: Y.XmlElement[]) {
   Y.applyUpdate(b, Y.encodeStateAsUpdate(a), 'remote');
   const lost: { words: string; bringBack: () => void }[] = [];
   for (const doc of [a, b]) lookAfter(doc, doc.getXmlFragment('text'), (words, bringBack) => lost.push({ words, bringBack }));
-  const meet = async (): Promise<void> => { for (let round = 0; round < 3; round++) { const [fromA, fromB] = [Y.encodeStateAsUpdate(a, Y.encodeStateVector(b)), Y.encodeStateAsUpdate(b, Y.encodeStateVector(a))]; Y.applyUpdate(b, fromA, 'remote'); Y.applyUpdate(a, fromB, 'remote'); await Promise.resolve(); await Promise.resolve(); } };
-  const move = (doc: Y.Doc, from: number, to: number): void => doc.transact(() => { const list = doc.getXmlFragment('text'); const copy = (list.get(from) as Y.XmlElement).clone(); list.delete(from, 1); list.insert(to, [copy]); });
+  const meet = async (): Promise<void> => {
+    for (let round = 0; round < 3; round++) {
+      const [fromA, fromB] = [Y.encodeStateAsUpdate(a, Y.encodeStateVector(b)), Y.encodeStateAsUpdate(b, Y.encodeStateVector(a))];
+      Y.applyUpdate(b, fromA, 'remote');
+      Y.applyUpdate(a, fromB, 'remote');
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+  };
+  const move = (doc: Y.Doc, from: number, to: number): void =>
+    doc.transact(() => {
+      const list = doc.getXmlFragment('text');
+      const copy = (list.get(from) as Y.XmlElement).clone();
+      list.delete(from, 1);
+      list.insert(to, [copy]);
+    });
   return { a, b, lost, meet, move };
 }
 

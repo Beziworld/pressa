@@ -25,38 +25,81 @@ vi.unstubAllGlobals();
 
 const asked: { address: string; headers: Record<string, string> }[] = [];
 const answers: Partial<Record<string, () => Buffer>> = {};
-vi.mock('../src/core/outside.ts', async (original) => ({ ...(await original<object>()), requestOutside: async (address: string, { headers = {} }: { headers?: Record<string, string> }) => { asked.push({ address, headers }); const answer = answers[address]; return { status: answer ? 200 : 404, statusText: '', headers: {}, body: answer ? answer() : Buffer.from('') }; } }));
+vi.mock('../src/core/outside.ts', async (original) => ({
+  ...(await original<object>()),
+  requestOutside: async (address: string, { headers = {} }: { headers?: Record<string, string> }) => {
+    asked.push({ address, headers });
+    const answer = answers[address];
+    return { status: answer ? 200 : 404, statusText: '', headers: {}, body: answer ? answer() : Buffer.from('') };
+  },
+}));
 
 describe('writing', () => {
-  const words = (text: string, code = 'pl'): string[] => hintsIn(text, code).map((hint) => `${hint.kind}:${text.slice(hint.from, hint.to)}>${hint.fixes[0] ?? ''}`);
+  const words = (text: string, code = 'pl'): string[] =>
+    hintsIn(text, code).map((hint) => `${hint.kind}:${text.slice(hint.from, hint.to)}>${hint.fixes[0] ?? ''}`);
   it('finds mistakes people make and keeps quiet about good text', () => {
     expect(words('Napewno przyjdę, bo chcę to wziąść.')).toEqual(['spelling:Napewno>Na pewno', 'spelling:wziąść>wziąć']);
-    expect(words('Wiem że  to to jest "dobre" , prawda.')).toEqual(['comma: że>, że', 'spaces:  > ', 'twice:to to>to', 'quotes:"dobre">„dobre”', 'space-before: >']);
+    expect(words('Wiem że  to to jest "dobre" , prawda.')).toEqual([
+      'comma: że>, że',
+      'spaces:  > ',
+      'twice:to to>to',
+      'quotes:"dobre">„dobre”',
+      'space-before: >',
+    ]);
     expect(words('Dzisiaj piszemy krótko, dlatego że czas ucieka. Mimo że pada, idziemy na spacer – do parku.')).toEqual([]);
     expect(words(`${'słowo inne '.repeat(16)}koniec. Krótkie zdanie.`).filter((item) => item.startsWith('long'))).toHaveLength(1);
-    expect(words('We utilize alot of tools in order to help.', 'en')).toEqual(['wordy:utilize>use', 'spelling:alot>a lot', 'wordy:in order to>to']);
-    expect(words('Ich weiß, daß er garnicht kommt. Die, die kommen, sind nett.', 'de')).toEqual(['spelling:daß>dass', 'spelling:garnicht>gar nicht']);
+    expect(words('We utilize alot of tools in order to help.', 'en')).toEqual([
+      'wordy:utilize>use',
+      'spelling:alot>a lot',
+      'wordy:in order to>to',
+    ]);
+    expect(words('Ich weiß, daß er garnicht kommt. Die, die kommen, sind nett.', 'de')).toEqual([
+      'spelling:daß>dass',
+      'spelling:garnicht>gar nicht',
+    ]);
   });
   it('turns spoken signs into signs', () => {
-    expect(spokenText('dzień dobry przecinek panie Janie kropka jak się masz znak zapytania', 'pl', '')).toBe('Dzień dobry, panie Janie. Jak się masz?');
+    expect(spokenText('dzień dobry przecinek panie Janie kropka jak się masz znak zapytania', 'pl', '')).toBe(
+      'Dzień dobry, panie Janie. Jak się masz?',
+    );
     expect(spokenText('i dalej', 'pl', 'Zaczęte')).toBe(' i dalej');
     expect(spokenText('koniec nowy akapit nowa myśl', 'pl', 'x ')).toBe('koniec\nNowa myśl');
   });
   it('names shortcuts by places of keys and refuses those the browser needs', () => {
     expect(comboOf({ ctrlKey: false, metaKey: true, altKey: true, shiftKey: false, code: 'KeyM' })).toBe('Ctrl+Alt+KeyM');
-    expect(['Ctrl+KeyT', 'Ctrl+KeyC', 'KeyA', 'Shift+KeyA', 'Alt+KeyA', 'Ctrl+Shift+KeyQ', 'Alt+Shift+Digit5'].map(isFree)).toEqual([false, false, false, false, false, true, true]);
+    expect(['Ctrl+KeyT', 'Ctrl+KeyC', 'KeyA', 'Shift+KeyA', 'Alt+KeyA', 'Ctrl+Shift+KeyQ', 'Alt+Shift+Digit5'].map(isFree)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+    ]);
     expect(shownCombo('Ctrl+Alt+Backslash')).toBe('Ctrl+Alt+\\');
   });
   it('asks a LanguageTool server about many paragraphs at once', async () => {
     await setOption('spelling_url', 'http://127.0.0.1:8081/v2/check');
-    const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async (address, init) => { expect(String(address)).toBe('http://127.0.0.1:8081/v2/check'); const text = (init!.body as URLSearchParams).get('text')!; return Response.json({ matches: [{ offset: text.indexOf('kotk'), length: 4, message: 'Literówka', replacements: [{ value: 'kotek' }] }] }); });
-    expect(await checkTexts(['Ala ma psa.', 'I kotk.'], 'pl')).toEqual([[], [{ from: 2, to: 6, kind: 'server', fixes: ['kotek'], text: 'Literówka' }]]);
+    const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async (address, init) => {
+      expect(String(address)).toBe('http://127.0.0.1:8081/v2/check');
+      const text = (init!.body as URLSearchParams).get('text')!;
+      return Response.json({
+        matches: [{ offset: text.indexOf('kotk'), length: 4, message: 'Literówka', replacements: [{ value: 'kotek' }] }],
+      });
+    });
+    expect(await checkTexts(['Ala ma psa.', 'I kotk.'], 'pl')).toEqual([
+      [],
+      [{ from: 2, to: 6, kind: 'server', fixes: ['kotek'], text: 'Literówka' }],
+    ]);
     expect(fetched).toHaveBeenCalledTimes(1);
     fetched.mockRestore();
   });
 });
 
-beforeEach(async () => { await freshSite(); await account('boss', 'administrator'); });
+beforeEach(async () => {
+  await freshSite();
+  await account('boss', 'administrator');
+});
 
 describe('the history of settings', () => {
   beforeEach(() => watchOptions());
@@ -67,7 +110,10 @@ describe('the history of settings', () => {
     await setOption('content_version', 'x');
     const list = await optionChanges();
     expect(list.map((item) => item.name)).toEqual(['plugin_shop', 'plugin_shop', 'plugin_shop']);
-    expect(list[1].parts).toEqual([{ path: 'name', before: 'A', after: 'B' }, { path: 'key', before: '••••••', after: '••••••' }]);
+    expect(list[1].parts).toEqual([
+      { path: 'name', before: 'A', after: 'B' },
+      { path: 'key', before: '••••••', after: '••••••' },
+    ]);
     await undoOption(list[1].id);
     expect(option<any>('plugin_shop', {})).toMatchObject({ name: 'A', colour: 'blue' });
     await setOption('posts_per_page', 5);
@@ -83,10 +129,24 @@ describe('the history of settings', () => {
 
 describe('messages to the team', () => {
   const sent: string[] = [];
-  beforeEach(() => { sent.length = 0; addFilter('mail.transport', () => ({ name: 'test', send: async (message: { to: string; subject: string }) => { sent.push(`${message.to}: ${message.subject}`); } })); });
+  beforeEach(() => {
+    sent.length = 0;
+    addFilter('mail.transport', () => ({
+      name: 'test',
+      send: async (message: { to: string; subject: string }) => {
+        sent.push(`${message.to}: ${message.subject}`);
+      },
+    }));
+  });
   const admin = (path: string): string => `<p>Treść &amp; więcej</p><p><a href="${siteUrl(path)}">x</a></p>`;
   it('stay in the panel and go by e-mail as each person wants', async () => {
-    const anna = await saveUser({ login: 'anna', email: 'anna@firma.pl', name: 'Anna', role: 'editor', password: 'long-enough-word' } as any);
+    const anna = await saveUser({
+      login: 'anna',
+      email: 'anna@firma.pl',
+      name: 'Anna',
+      role: 'editor',
+      password: 'long-enough-word',
+    } as any);
     await saveUser({ login: 'jan', email: 'jan@dom.pl', name: 'Jan', role: 'subscriber', password: 'long-enough-word' } as any);
     await sendMail({ to: 'anna@firma.pl', subject: 'Zamówienie', html: admin('/admin/x/shop/orders?id=1') });
     await saveWays(anna, { other: 'panel', content: 'daily', bad: 'x' });
@@ -97,7 +157,11 @@ describe('messages to the team', () => {
     await sendMail({ to: 'jan@dom.pl', subject: 'Dla klienta', html: admin('/admin') });
     expect(sent).toEqual(['anna@firma.pl: Zamówienie', 'anna@firma.pl: Hasło', 'anna@firma.pl: Twój zakup', 'jan@dom.pl: Dla klienta']);
     const { items } = await listNews(anna);
-    expect(items.map((item) => [item.title, item.topic, item.url])).toEqual([['Uwaga', 'content', ''], ['Drugie', 'shop', '/admin/x/shop/orders?id=2'], ['Zamówienie', 'shop', '/admin/x/shop/orders?id=1']]);
+    expect(items.map((item) => [item.title, item.topic, item.url])).toEqual([
+      ['Uwaga', 'content', ''],
+      ['Drugie', 'shop', '/admin/x/shop/orders?id=2'],
+      ['Zamówienie', 'shop', '/admin/x/shop/orders?id=1'],
+    ]);
     expect(items[1].body).toBe('Treść & więcej\nx');
     expect(await sendDaily(sendMail)).toBe(1);
     expect(sent.at(-1)).toMatch(/^anna@firma.pl: /);
@@ -118,14 +182,42 @@ describe('people on a copy for tests', () => {
     const hide = masker(new Set(['boss@example.com']));
     expect(hide('shop_orders', 'email', 'anna@firma.pl')).toBe(hide('comments', 'email', 'Anna@firma.pl'));
     expect(hide('shop_orders', 'email', 'boss@example.com')).toBe('boss@example.com');
-    const data = JSON.parse(String(hide('shop_orders', 'data', JSON.stringify({ billing: { name: 'Anna Kos', phone: '600 700 800', city: 'Kraków' }, note: 'Proszę dzwonić', total: '12.50' }))));
+    const data = JSON.parse(
+      String(
+        hide(
+          'shop_orders',
+          'data',
+          JSON.stringify({ billing: { name: 'Anna Kos', phone: '600 700 800', city: 'Kraków' }, note: 'Proszę dzwonić', total: '12.50' }),
+        ),
+      ),
+    );
     expect(JSON.stringify(data)).not.toMatch(/Anna|600|Kraków|dzwoni/);
     expect(data.total).toBe('12.50');
   });
   it('do not come back to the site under invented names', async () => {
-    const id = await saveUser({ login: 'anna', email: 'anna@firma.pl', name: 'Anna Kos', role: 'subscriber', password: 'long-enough-word' } as any);
-    await insert('comments', { post_id: null, parent_id: null, user_id: id, author: 'Anna Kos', email: 'anna@firma.pl', url: '', content: 'Dobre', status: 'approved', created_at: now() }).catch(() => undefined);
-    const live = { users: [(await get('SELECT * FROM {users} WHERE id = 1'))!, (await get('SELECT * FROM {users} WHERE id = ?', id))!].map((row) => ({ ...row })) };
+    const id = await saveUser({
+      login: 'anna',
+      email: 'anna@firma.pl',
+      name: 'Anna Kos',
+      role: 'subscriber',
+      password: 'long-enough-word',
+    } as any);
+    await insert('comments', {
+      post_id: null,
+      parent_id: null,
+      user_id: id,
+      author: 'Anna Kos',
+      email: 'anna@firma.pl',
+      url: '',
+      content: 'Dobre',
+      status: 'approved',
+      created_at: now(),
+    }).catch(() => undefined);
+    const live = {
+      users: [(await get('SELECT * FROM {users} WHERE id = 1'))!, (await get('SELECT * FROM {users} WHERE id = ?', id))!].map((row) => ({
+        ...row,
+      })),
+    };
     await maskPeople();
     const hidden = (await get('SELECT * FROM {users} WHERE id = ?', id))!;
     expect([hidden.email, hidden.name, hidden.login].join()).not.toMatch(/anna/i);
@@ -137,10 +229,29 @@ describe('people on a copy for tests', () => {
 
 describe('changes from a repository', () => {
   const sha = 'a'.repeat(40);
-  const deploy = (part: Partial<Deploy> = {}): Deploy => ({ host: 'github', url: 'https://github.com/firma/strona.git', branch: 'main', token: encrypt('tok'), secret: encrypt('hush'), on: true, ...part });
+  const deploy = (part: Partial<Deploy> = {}): Deploy => ({
+    host: 'github',
+    url: 'https://github.com/firma/strona.git',
+    branch: 'main',
+    token: encrypt('tok'),
+    secret: encrypt('hush'),
+    on: true,
+    ...part,
+  });
   it('are read as one commit, with settings and packages only', async () => {
-    answers['https://api.github.com/repos/firma/strona/commits/main'] = () => Buffer.from(JSON.stringify({ sha, commit: { message: 'Nowe menu\n\nwięcej' } }));
-    answers[`https://api.github.com/repos/firma/strona/tarball/${sha}`] = () => gzipSync(tarFile([['strona-a/config/settings.json', '{"tagline":"X"}'], ['strona-a/packages/mapa.pressa', 'zip'], ['strona-a/config/../../evil.json', '{}'], ['strona-a/readme.md', 'x']].map(([name, text]) => ({ name, data: Buffer.from(text) }))));
+    answers['https://api.github.com/repos/firma/strona/commits/main'] = () =>
+      Buffer.from(JSON.stringify({ sha, commit: { message: 'Nowe menu\n\nwięcej' } }));
+    answers[`https://api.github.com/repos/firma/strona/tarball/${sha}`] = () =>
+      gzipSync(
+        tarFile(
+          [
+            ['strona-a/config/settings.json', '{"tagline":"X"}'],
+            ['strona-a/packages/mapa.pressa', 'zip'],
+            ['strona-a/config/../../evil.json', '{}'],
+            ['strona-a/readme.md', 'x'],
+          ].map(([name, text]) => ({ name, data: Buffer.from(text) })),
+        ),
+      );
     expect(await newest(deploy())).toEqual({ sha, message: 'Nowe menu' });
     expect(asked.at(-1)!.headers.Authorization).toBe('Bearer tok');
     const files = await filesOf(deploy(), sha);

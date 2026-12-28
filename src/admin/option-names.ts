@@ -7,7 +7,9 @@ import { settingsSections } from './settings-sections';
 
 /** Names of settings as their screens call them, for lists of changes. */
 export function optionLabels(user: User): { name(option: string): string; part(option: string, path: string): string } {
-  const labels = new Map(Object.values(settingsSections(user, '', [])).flatMap((section) => section.fields.map((field) => [field.name, field.label] as const)));
+  const labels = new Map(
+    Object.values(settingsSections(user, '', [])).flatMap((section) => section.fields.map((field) => [field.name, field.label] as const)),
+  );
   labels.set('site_title', labels.get('site_title') ?? t('Nazwa witryny'));
   return {
     name: (option) => {

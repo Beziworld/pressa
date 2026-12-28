@@ -1,19 +1,31 @@
 import { all, get, insert, now, run, transaction, update } from './db.ts';
 
 /** Folders only group files in the panel. The files stay where they are on the disk, so their addresses never change. */
-export interface Folder { id: number; name: string; parent_id: number | null; files: number }
-export interface FolderNode extends Folder { depth: number }
+export interface Folder {
+  id: number;
+  name: string;
+  parent_id: number | null;
+  files: number;
+}
+export interface FolderNode extends Folder {
+  depth: number;
+}
 
-export const listFolders = (): Promise<Folder[]> => all<Folder>('SELECT f.id, f.name, f.parent_id, (SELECT COUNT(*) FROM {media} m WHERE m.folder_id = f.id AND m.trashed_at IS NULL) AS files FROM {media_folders} f ORDER BY f.name');
+export const listFolders = (): Promise<Folder[]> =>
+  all<Folder>(
+    'SELECT f.id, f.name, f.parent_id, (SELECT COUNT(*) FROM {media} m WHERE m.folder_id = f.id AND m.trashed_at IS NULL) AS files FROM {media_folders} f ORDER BY f.name',
+  );
 /** Folders in the order of the tree, each with its depth. */
 export async function folderTree(): Promise<FolderNode[]> {
   const list = await listFolders();
-  const branch = (parent: number | null, depth: number): FolderNode[] => list.filter((folder) => folder.parent_id === parent).flatMap((folder) => [{ ...folder, depth }, ...branch(folder.id, depth + 1)]);
+  const branch = (parent: number | null, depth: number): FolderNode[] =>
+    list.filter((folder) => folder.parent_id === parent).flatMap((folder) => [{ ...folder, depth }, ...branch(folder.id, depth + 1)]);
   const tree = branch(null, 0);
   // Two moves made at the same moment on a database server could close a circle; such folders stay visible at the top.
   return [...tree, ...list.filter((folder) => !tree.some((item) => item.id === folder.id)).map((folder) => ({ ...folder, depth: 0 }))];
 }
-export const folderExists = async (id: number | null): Promise<boolean> => id === null || !!(await get('SELECT 1 AS found FROM {media_folders} WHERE id = ?', id));
+export const folderExists = async (id: number | null): Promise<boolean> =>
+  id === null || !!(await get('SELECT 1 AS found FROM {media_folders} WHERE id = ?', id));
 
 async function checkParent(id: number | null, parent: number | null): Promise<void> {
   if (!(await folderExists(parent))) throw new Error('Nie ma takiego folderu.');
@@ -37,7 +49,10 @@ export async function changeFolder(id: number, change: { name?: string; parent_i
   if (!(await folderExists(id))) throw new Error('Nie ma takiego folderu.');
   await transaction(async () => {
     if (change.parent_id !== undefined) await checkParent(id, change.parent_id);
-    await update('media_folders', id, { ...(change.name === undefined ? {} : { name: cleanName(change.name) }), ...(change.parent_id === undefined ? {} : { parent_id: change.parent_id }) });
+    await update('media_folders', id, {
+      ...(change.name === undefined ? {} : { name: cleanName(change.name) }),
+      ...(change.parent_id === undefined ? {} : { parent_id: change.parent_id }),
+    });
   });
 }
 /** Removes a folder; what it held moves one level up. */

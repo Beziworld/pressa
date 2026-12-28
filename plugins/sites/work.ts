@@ -3,7 +3,10 @@ import { t } from '@/core/i18n';
 import { JobStop, MORE, type JobRun } from '@/core/queue';
 import { ask, findSite, isUp, refresh, tell, type Site } from './model';
 
-export interface Round { sites: number[]; version?: string }
+export interface Round {
+  sites: number[];
+  version?: string;
+}
 const WAIT = 8 * 6e4;
 const pause = (time: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, time));
 /** Times between looks at a site that starts again; tests make them short. */
@@ -23,12 +26,18 @@ export const updateRound: JobRun = async ({ data, state, until, report }) => {
     await report(at, ids.length);
     if (Date.now() > until - 10_000) return MORE;
     const site = await findSite(ids[at]);
-    if (!site) { state.skipped.push(ids[at]); continue; }
+    if (!site) {
+      state.skipped.push(ids[at]);
+      continue;
+    }
     try {
       if (!state.waiting) {
         const status = await refresh(site, 'check');
         const wanted = version || status.fix;
-        if (!wanted || status.version === wanted) { state.skipped.push(site.id); continue; }
+        if (!wanted || status.version === wanted) {
+          state.skipped.push(site.id);
+          continue;
+        }
         if (!status.installs) throw new JobStop(t('{name}: ta witryna nie aktualizuje się sama.', { name: site.name }));
         // Written down before the call, so that after a restart nobody asks for the same update twice.
         state.waiting = { version: wanted, until: Date.now() + WAIT };
@@ -46,7 +55,11 @@ export const updateRound: JobRun = async ({ data, state, until, report }) => {
       state.waiting = undefined;
     } catch (error) {
       const text = error instanceof JobStop ? error.message : `${site.name}: ${(error as Error).message}`;
-      await tell(t('Aktualizacja witryn zatrzymana'), `${text} ${t('Zaktualizowane wcześniej: {done}. Pozostałe są bez zmian.', { done: state.done.length })}`, site.url);
+      await tell(
+        t('Aktualizacja witryn zatrzymana'),
+        `${text} ${t('Zaktualizowane wcześniej: {done}. Pozostałe są bez zmian.', { done: state.done.length })}`,
+        site.url,
+      );
       throw new JobStop(text);
     }
   }
@@ -63,14 +76,33 @@ async function settled(site: Site, version: string, until: number): Promise<Site
   return null;
 }
 
-export interface Share { sites: number[]; from: number; parts: string[] }
+export interface Share {
+  sites: number[];
+  from: number;
+  parts: string[];
+}
 /** Parts that a group of sites may have in common. Texts, menus and addresses belong to each site alone. */
 export const PARTS = ['theme', 'plugins', 'roles', 'content', 'seo', 'settings'] as const;
 /** Settings that name a site, so they never go along with the others. */
-const OWN = ['site_title', 'tagline', 'site_icon', 'front_page', 'posts_page', 'language', 'languages', 'timezone', 'mail_footer', 'mail_logo', 'panel_logo'];
+const OWN = [
+  'site_title',
+  'tagline',
+  'site_icon',
+  'front_page',
+  'posts_page',
+  'language',
+  'languages',
+  'timezone',
+  'mail_footer',
+  'mail_logo',
+  'panel_logo',
+];
 export function shareable(files: Record<string, any>): Record<string, any> {
   const { settings, ...rest } = files;
-  return { ...rest, ...(settings ? { settings: Object.fromEntries(Object.entries(settings).filter(([name]) => !OWN.includes(name))) } : {}) };
+  return {
+    ...rest,
+    ...(settings ? { settings: Object.fromEntries(Object.entries(settings).filter(([name]) => !OWN.includes(name))) } : {}),
+  };
 }
 /** Gives the chosen settings of one site to others. A site that refuses them is named, and the rest get theirs. */
 export const shareRound: JobRun = async ({ data, state, until, report }) => {
@@ -79,7 +111,11 @@ export const shareRound: JobRun = async ({ data, state, until, report }) => {
     const wanted = parts.filter((part) => (PARTS as readonly string[]).includes(part));
     const source = from ? await findSite(from) : null;
     if (from && !source) throw new JobStop(t('Nie ma już witryny, z której brać ustawienia.'));
-    state.files = shareable(source ? await ask(source, 'config-get', { parts: wanted }) : await (await import('@/core/hub')).answerHub('config-get', { parts: wanted }) as Record<string, any>);
+    state.files = shareable(
+      source
+        ? await ask(source, 'config-get', { parts: wanted })
+        : ((await (await import('@/core/hub')).answerHub('config-get', { parts: wanted })) as Record<string, any>),
+    );
     state.at = 0;
     state.bad = [];
   }
@@ -88,10 +124,16 @@ export const shareRound: JobRun = async ({ data, state, until, report }) => {
     if (Date.now() > until - 10_000) return MORE;
     const site = await findSite(ids[state.at]);
     if (!site || site.id === from) continue;
-    try { await ask(site, 'config-set', { files: state.files }, 2 * 6e4); } catch (error) { state.bad.push(`${site.name}: ${(error as Error).message}`); }
+    try {
+      await ask(site, 'config-set', { files: state.files }, 2 * 6e4);
+    } catch (error) {
+      state.bad.push(`${site.name}: ${(error as Error).message}`);
+    }
   }
   await report(ids.length, ids.length);
-  return state.bad.length ? `${t('Nie udało się:')} ${state.bad.join('; ')}`.slice(0, 900) : t('Ustawienia są na wszystkich wybranych witrynach.');
+  return state.bad.length
+    ? `${t('Nie udało się:')} ${state.bad.join('; ')}`.slice(0, 900)
+    : t('Ustawienia są na wszystkich wybranych witrynach.');
 };
 export const backupRound: JobRun = async ({ data, state, until, report }) => {
   const ids: number[] = data.sites;
@@ -101,7 +143,13 @@ export const backupRound: JobRun = async ({ data, state, until, report }) => {
     await report(state.at, ids.length);
     if (Date.now() > until - 10_000) return MORE;
     const site = await findSite(ids[state.at]);
-    if (site) try { await ask(site, 'backup', undefined, 5 * 6e4); await refresh(site); } catch (error) { state.bad.push(`${site.name}: ${(error as Error).message}`); }
+    if (site)
+      try {
+        await ask(site, 'backup', undefined, 5 * 6e4);
+        await refresh(site);
+      } catch (error) {
+        state.bad.push(`${site.name}: ${(error as Error).message}`);
+      }
   }
   return state.bad.length ? `${t('Nie udało się:')} ${state.bad.join('; ')}`.slice(0, 900) : t('Kopie są gotowe.');
 };

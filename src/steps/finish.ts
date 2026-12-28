@@ -41,10 +41,20 @@ export async function settle(response: Response, admin: boolean, here: string, p
   const location = response.headers.get('location');
   if (location) response.headers.set('Location', location.startsWith('/') ? outward(location, here) : wholeAddresses(location));
   const type = response.headers.get('content-type') ?? '';
-  if (!response.body || !/^(text\/(html|plain|markdown)|application\/([\w.+-]*xml))/.test(type) || path.startsWith('/uploads/')) return response;
+  if (!response.body || !/^(text\/(html|plain|markdown)|application\/([\w.+-]*xml))/.test(type) || path.startsWith('/uploads/'))
+    return response;
   const body = await response.text();
   const own = here ? domainOf(here) : '';
-  return new Response(/^\/sitemap(-(\d+|news))?\.xml$/.test(path) ? ownMap(body, here) : type.startsWith('text/html') ? outwardHtml(body, here) : path === '/robots.txt' && own ? body.replaceAll(siteUrl(), own) : wholeAddresses(body), response);
+  return new Response(
+    /^\/sitemap(-(\d+|news))?\.xml$/.test(path)
+      ? ownMap(body, here)
+      : type.startsWith('text/html')
+        ? outwardHtml(body, here)
+        : path === '/robots.txt' && own
+          ? body.replaceAll(siteUrl(), own)
+          : wholeAddresses(body),
+    response,
+  );
 }
 
 /** Scripts stay open, because the owner may add analytics and chat; the rest closes the usual ways of abusing injected markup. */
@@ -56,7 +66,8 @@ export function secure(response: Response, personal: boolean, site = !personal):
   if (!headers.has('Referrer-Policy')) headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set('X-Frame-Options', 'SAMEORIGIN');
   headers.set('Permissions-Policy', `camera=(${personal ? 'self' : ''}), microphone=(${personal ? 'self' : ''}), geolocation=()`);
-  if (!headers.has('Content-Security-Policy')) headers.set('Content-Security-Policy', `${POLICY}${personal ? "; form-action 'self'" : ''}${site ? scriptPolicy() : ''}`);
+  if (!headers.has('Content-Security-Policy'))
+    headers.set('Content-Security-Policy', `${POLICY}${personal ? "; form-action 'self'" : ''}${site ? scriptPolicy() : ''}`);
   if (siteUrl().startsWith('https:')) headers.set('Strict-Transport-Security', 'max-age=31536000');
   if (personal && !headers.has('Cache-Control')) headers.set('Cache-Control', 'private, no-store');
   return response;

@@ -18,19 +18,50 @@ export function start(box: HTMLElement): void {
       box.replaceChildren(...next.childNodes);
       if (how) history[how === 'push' ? 'pushState' : 'replaceState']({ listing: true }, '', address);
       const same = focus && box.querySelector<HTMLInputElement>(`[name="${CSS.escape(focus)}"]`);
-      if (same) { same.focus(); if (same.type === 'search' || same.type === 'text') { same.value = typed; same.setSelectionRange(typed.length, typed.length); } }
+      if (same) {
+        same.focus();
+        if (same.type === 'search' || same.type === 'text') {
+          same.value = typed;
+          same.setSelectionRange(typed.length, typed.length);
+        }
+      }
       startBlocks(box);
-    } catch (error) { if ((error as Error).name !== 'AbortError') location.assign(address); } finally { box.removeAttribute('aria-busy'); }
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError') location.assign(address);
+    } finally {
+      box.removeAttribute('aria-busy');
+    }
   }
-  const addressOf = (form: HTMLFormElement): string => { const values = new URLSearchParams(); for (const [name, value] of new FormData(form)) if (typeof value === 'string' && value.trim()) values.append(name, value.trim()); return `${location.pathname}?${values}`; };
-  box.addEventListener('submit', (event) => { const form = (event.target as HTMLElement).closest<HTMLFormElement>('.listing-form'); if (!form) return; event.preventDefault(); void show(addressOf(form), 'push'); });
-  box.addEventListener('change', (event) => { const input = event.target as HTMLInputElement; const form = input.closest<HTMLFormElement>('.listing-form'); if (form && (input.matches('select, [type=checkbox], [type=date], [type=number]'))) void show(addressOf(form), 'push'); });
-  box.addEventListener('input', (event) => { const input = event.target as HTMLInputElement; const form = input.closest<HTMLFormElement>('.listing-form'); if (!form || input.type !== 'search') return; clearTimeout(timer); timer = window.setTimeout(() => void show(addressOf(form), 'replace'), 350); });
+  const addressOf = (form: HTMLFormElement): string => {
+    const values = new URLSearchParams();
+    for (const [name, value] of new FormData(form)) if (typeof value === 'string' && value.trim()) values.append(name, value.trim());
+    return `${location.pathname}?${values}`;
+  };
+  box.addEventListener('submit', (event) => {
+    const form = (event.target as HTMLElement).closest<HTMLFormElement>('.listing-form');
+    if (!form) return;
+    event.preventDefault();
+    void show(addressOf(form), 'push');
+  });
+  box.addEventListener('change', (event) => {
+    const input = event.target as HTMLInputElement;
+    const form = input.closest<HTMLFormElement>('.listing-form');
+    if (form && input.matches('select, [type=checkbox], [type=date], [type=number]')) void show(addressOf(form), 'push');
+  });
+  box.addEventListener('input', (event) => {
+    const input = event.target as HTMLInputElement;
+    const form = input.closest<HTMLFormElement>('.listing-form');
+    if (!form || input.type !== 'search') return;
+    clearTimeout(timer);
+    timer = window.setTimeout(() => void show(addressOf(form), 'replace'), 350);
+  });
   box.addEventListener('click', (event) => {
     const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('.pager a, .listing-go a');
     if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
-    void show(link.href, 'push').then(() => { if (link.closest('.pager')) box.scrollIntoView({ block: 'start' }); });
+    void show(link.href, 'push').then(() => {
+      if (link.closest('.pager')) box.scrollIntoView({ block: 'start' });
+    });
   });
   addEventListener('popstate', () => void show(location.href, null));
 }

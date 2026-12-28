@@ -37,23 +37,39 @@ const steps: Record<string, (context: APIContext, provider: Provider) => Promise
     context.cookies.set(COOKIE, state, { ...cookieOptions(context), path: '/pressa/sso', maxAge: 600 });
     return new Response(null, { status: 302, headers: { Location: url, 'Cache-Control': 'no-store' } });
   },
-  'GET callback': async (context, provider) => enter(context, provider, await finishOidc(provider, context.url.searchParams, context.cookies.get(COOKIE)?.value)),
+  'GET callback': async (context, provider) =>
+    enter(context, provider, await finishOidc(provider, context.url.searchParams, context.cookies.get(COOKIE)?.value)),
   'POST acs': async (context, provider) => {
     const form = await context.request.formData();
-    const ticket = await receiveSaml(provider, { SAMLResponse: String(form.get('SAMLResponse') ?? ''), RelayState: String(form.get('RelayState') ?? '') });
+    const ticket = await receiveSaml(provider, {
+      SAMLResponse: String(form.get('SAMLResponse') ?? ''),
+      RelayState: String(form.get('RelayState') ?? ''),
+    });
     return context.redirect(`/pressa/sso/${provider.id}/finish?ticket=${ticket}`, 303);
   },
-  'GET finish': async (context, provider) => enter(context, provider, await finishSaml(provider, context.url.searchParams.get('ticket') ?? '', context.cookies.get(COOKIE)?.value)),
-  'GET metadata': async (_, provider) => new Response(await samlMetadata(provider), { headers: { 'Content-Type': 'application/samlmetadata+xml; charset=utf-8' } }),
+  'GET finish': async (context, provider) =>
+    enter(context, provider, await finishSaml(provider, context.url.searchParams.get('ticket') ?? '', context.cookies.get(COOKIE)?.value)),
+  'GET metadata': async (_, provider) =>
+    new Response(await samlMetadata(provider), { headers: { 'Content-Type': 'application/samlmetadata+xml; charset=utf-8' } }),
   'POST logout': async (context, provider) => {
-    const done = provider.kind !== 'saml' && (await backLogout(provider, String((await context.request.formData()).get('logout_token') ?? '')).catch(() => false));
+    const done =
+      provider.kind !== 'saml' &&
+      (await backLogout(provider, String((await context.request.formData()).get('logout_token') ?? '')).catch(() => false));
     return new Response(null, { status: done ? 200 : 400, headers: { 'Cache-Control': 'no-store' } });
   },
 };
 export const ALL: APIRoute = async (context) => {
   const provider = findProvider(context.params.id ?? '');
   const step = steps[`${context.request.method} ${context.params.step}`];
-  const fits = provider && (['acs', 'finish', 'metadata'].includes(context.params.step!) ? provider.kind === 'saml' : !['callback', 'logout'].includes(context.params.step!) || provider.kind !== 'saml');
+  const fits =
+    provider &&
+    (['acs', 'finish', 'metadata'].includes(context.params.step!)
+      ? provider.kind === 'saml'
+      : !['callback', 'logout'].includes(context.params.step!) || provider.kind !== 'saml');
   if (!provider || !step || !fits) return errorResponse(404, { request: context.request });
-  try { return await step(context, provider); } catch (error) { return failed(context, provider, error); }
+  try {
+    return await step(context, provider);
+  } catch (error) {
+    return failed(context, provider, error);
+  }
 };

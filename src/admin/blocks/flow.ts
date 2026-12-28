@@ -19,7 +19,11 @@ export function flowing(doc: Block): { from: number; to: number; first: boolean 
         room = next?.type.name === 'paragraph' ? BESIDE : -1;
         first = true;
         if (room >= 0) found.push({ from, to, first: false });
-      } else if (node.type.name === 'paragraph' && room >= 0) { found.push({ from, to, first }); first = false; room -= node.textContent.length; } else room = -1;
+      } else if (node.type.name === 'paragraph' && room >= 0) {
+        found.push({ from, to, first });
+        first = false;
+        room -= node.textContent.length;
+      } else room = -1;
       if (!node.isTextblock && !node.isAtom) look(node, from + 1);
     });
   };
@@ -28,12 +32,22 @@ export function flowing(doc: Block): { from: number; to: number; first: boolean 
 }
 export const Flow = Extension.create({
   name: 'flow',
-  addProseMirrorPlugins: () => [new Plugin<DecorationSet>({
-    state: {
-      init: (_, { doc }) => draw(doc),
-      apply: (tr, set) => (tr.docChanged ? draw(tr.doc) : set),
-    },
-    props: { decorations(state) { return this.getState(state); } },
-  })],
+  addProseMirrorPlugins: () => [
+    new Plugin<DecorationSet>({
+      state: {
+        init: (_, { doc }) => draw(doc),
+        apply: (tr, set) => (tr.docChanged ? draw(tr.doc) : set),
+      },
+      props: {
+        decorations(state) {
+          return this.getState(state);
+        },
+      },
+    }),
+  ],
 });
-const draw = (doc: Block): DecorationSet => DecorationSet.create(doc, flowing(doc).map(({ from, to, first }) => Decoration.node(from, to, { class: first ? 'in-flow is-first' : 'in-flow' })));
+const draw = (doc: Block): DecorationSet =>
+  DecorationSet.create(
+    doc,
+    flowing(doc).map(({ from, to, first }) => Decoration.node(from, to, { class: first ? 'in-flow is-first' : 'in-flow' })),
+  );

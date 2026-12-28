@@ -6,7 +6,19 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import webhooks from '../plugins/webhooks/plugin.ts';
 import { openProxy, type Proxy } from '../scripts/proxy.ts';
-import { closeDb, configure, count, dbConfig, get, isOutage, run, surely, transaction, withPatience, type DbConfig } from '../src/core/db.ts';
+import {
+  closeDb,
+  configure,
+  count,
+  dbConfig,
+  get,
+  isOutage,
+  run,
+  surely,
+  transaction,
+  withPatience,
+  type DbConfig,
+} from '../src/core/db.ts';
 import { tell, watchHappenings } from '../src/core/happenings.ts';
 import { addFilter, removeOwner } from '../src/core/hooks.ts';
 import { listMail, sendMail } from '../src/core/mail.ts';
@@ -19,14 +31,33 @@ import { addJob, findJob, handleJob, removeJobs, runJobs } from '../src/core/que
 import { duringVisit, type Visit } from '../src/core/visit.ts';
 import { freshSite } from './setup.ts';
 
-const visit = (): Visit => ({ request: new Request('http://localhost/'), url: new URL('http://localhost/'), user: null } as unknown as Visit);
-const wait = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
-const caught = (work: Promise<unknown>): Promise<any> => work.then(() => null, (error) => error);
+const visit = (): Visit =>
+  ({ request: new Request('http://localhost/'), url: new URL('http://localhost/'), user: null }) as unknown as Visit;
+const wait = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+const caught = (work: Promise<unknown>): Promise<any> =>
+  work.then(
+    () => null,
+    (error) => error,
+  );
 /** Milliseconds the work has taken. */
-const timed = async (work: Promise<unknown>): Promise<number> => { const begun = performance.now(); await work; return performance.now() - begun; };
+const timed = async (work: Promise<unknown>): Promise<number> => {
+  const begun = performance.now();
+  await work;
+  return performance.now() - begun;
+};
 const isServer = !!process.env.TEST_POSTGRES || !!process.env.TEST_MYSQL;
-beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined); });
-afterEach(() => { removeOwner('test'); removeJobs('test'); removeChannels('test'); vi.restoreAllMocks(); });
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+afterEach(() => {
+  removeOwner('test');
+  removeJobs('test');
+  removeChannels('test');
+  vi.restoreAllMocks();
+});
 
 describe.runIf(isServer)('a database server that goes away', () => {
   let proxy: Proxy;
@@ -37,7 +68,11 @@ describe.runIf(isServer)('a database server that goes away', () => {
     await configure({ ...config, host: '127.0.0.1', port: proxy.port });
     await loadOptions();
   });
-  afterEach(async () => { await proxy.mend(); await closeDb(); await proxy.close(); });
+  afterEach(async () => {
+    await proxy.mend();
+    await closeDb();
+    await proxy.close();
+  });
 
   it('is told apart, turns everybody away at once and is found again without a restart', async () => {
     expect(await count('SELECT COUNT(*) FROM {options}')).toBeGreaterThanOrEqual(0);
@@ -72,7 +107,13 @@ describe.runIf(isServer)('a database server that goes away', () => {
     expect(await get('SELECT 1 AS answer')).toEqual({ answer: 1 });
   });
   it('takes back a transaction it was cut out of, and the process lives on', async () => {
-    const error = await caught(transaction(async () => { await run("INSERT INTO {options} (name, value) VALUES ('half', '1')"); await proxy.cut(); await run("INSERT INTO {options} (name, value) VALUES ('half2', '1')"); }));
+    const error = await caught(
+      transaction(async () => {
+        await run("INSERT INTO {options} (name, value) VALUES ('half', '1')");
+        await proxy.cut();
+        await run("INSERT INTO {options} (name, value) VALUES ('half2', '1')");
+      }),
+    );
     expect(isOutage(error)).toBe(true);
     await proxy.mend();
     await wait(1100);
@@ -86,26 +127,60 @@ describe.runIf(isServer)('a database server that goes away', () => {
   });
   it('gets the note about a finished job, a letter and a message once it is back, and none of them goes twice', async () => {
     let [jobs, letters, calls] = [0, 0, 0];
-    handleJob('once', async () => { jobs++; await proxy.cut(); setTimeout(() => void proxy.mend(), 700); return 'Done'; }, 'test');
+    handleJob(
+      'once',
+      async () => {
+        jobs++;
+        await proxy.cut();
+        setTimeout(() => void proxy.mend(), 700);
+        return 'Done';
+      },
+      'test',
+    );
     const id = await addJob('once', 'Once', {}, { owner: 'test' });
     expect(await runJobs()).toBe(1);
     await runJobs();
     expect([jobs, (await findJob(id))?.status]).toEqual([1, 'done']);
 
-    addChannel('once', async () => { calls++; await proxy.cut(); setTimeout(() => void proxy.mend(), 700); }, 'test');
+    addChannel(
+      'once',
+      async () => {
+        calls++;
+        await proxy.cut();
+        setTimeout(() => void proxy.mend(), 700);
+      },
+      'test',
+    );
     await send('once', 'Once', {}, 'test');
     await runOutbox();
     await runOutbox();
     expect([calls, await count('SELECT COUNT(*) FROM {outbox}')]).toEqual([1, 0]);
 
-    addFilter('mail.transport', () => ({ name: 'test', send: async () => { letters++; await proxy.cut(); setTimeout(() => void proxy.mend(), 700); } }), 10, 'test');
+    addFilter(
+      'mail.transport',
+      () => ({
+        name: 'test',
+        send: async () => {
+          letters++;
+          await proxy.cut();
+          setTimeout(() => void proxy.mend(), 700);
+        },
+      }),
+      10,
+      'test',
+    );
     await sendMail({ to: 'ola@example.com', subject: 'Hello', html: '<p>Text</p>' });
     await expect.poll(async () => (await listMail({}).catch(() => null))?.items[0].status, { timeout: 10_000 }).toBe('sent');
     expect(letters).toBe(1);
   }, 40_000);
   it('does not send a message of a webhook twice when the break comes right after the receiver took it', async () => {
     let calls = 0;
-    vi.stubGlobal('fetch', async () => { calls++; await proxy.cut(); setTimeout(() => void proxy.mend(), 700); return new Response('ok'); });
+    vi.stubGlobal('fetch', async () => {
+      calls++;
+      await proxy.cut();
+      setTimeout(() => void proxy.mend(), 700);
+      return new Response('ok');
+    });
     try {
       await setOption('active_plugins', ['webhooks']);
       await setOption('plugin_webhooks', { hooks: [{ url: 'https://a.example/x', events: ['post.published'], secret: '' }] });
@@ -116,12 +191,55 @@ describe.runIf(isServer)('a database server that goes away', () => {
       await runOutbox(Date.now() + 1000);
       await runOutbox(Date.now() + 36e5);
       expect([calls, await count('SELECT COUNT(*) FROM {outbox}')]).toEqual([1, 0]);
-    } finally { vi.unstubAllGlobals(); stopPlugin('webhooks'); }
+    } finally {
+      vi.unstubAllGlobals();
+      stopPlugin('webhooks');
+    }
   }, 40_000);
   it('lets the installer of a terminal end by itself', async () => {
     const [config, folder] = [dbConfig() as DbConfig, mkdtempSync(path.join(tmpdir(), 'pressa-install-'))];
-    const task = spawn(process.execPath, ['--no-warnings', 'scripts/cli.ts', 'install', '--driver', config.driver, '--db-host', '127.0.0.1', '--db-port', String(proxy.port), '--db-name', config.database!, '--db-user', config.user!, '--db-password', config.password!, '--db-prefix', 'i_', '--title', 'A', '--login', 'boss', '--email', 'boss@example.com', '--password', 'long-enough-password'], { env: { ...process.env, DATA_DIR: folder, VITEST: '' }, stdio: 'ignore' });
-    try { expect(await new Promise((resolve) => { task.once('exit', resolve); setTimeout(resolve, 80_000, 'still there').unref(); })).toBe(0); } finally { task.kill('SIGKILL'); rmSync(folder, { recursive: true, force: true, maxRetries: 5 }); }
+    const task = spawn(
+      process.execPath,
+      [
+        '--no-warnings',
+        'scripts/cli.ts',
+        'install',
+        '--driver',
+        config.driver,
+        '--db-host',
+        '127.0.0.1',
+        '--db-port',
+        String(proxy.port),
+        '--db-name',
+        config.database!,
+        '--db-user',
+        config.user!,
+        '--db-password',
+        config.password!,
+        '--db-prefix',
+        'i_',
+        '--title',
+        'A',
+        '--login',
+        'boss',
+        '--email',
+        'boss@example.com',
+        '--password',
+        'long-enough-password',
+      ],
+      { env: { ...process.env, DATA_DIR: folder, VITEST: '' }, stdio: 'ignore' },
+    );
+    try {
+      expect(
+        await new Promise((resolve) => {
+          task.once('exit', resolve);
+          setTimeout(resolve, 80_000, 'still there').unref();
+        }),
+      ).toBe(0);
+    } finally {
+      task.kill('SIGKILL');
+      rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    }
   }, 100_000);
 });
 
@@ -134,14 +252,19 @@ describe.skipIf(isServer)('a SQLite file somebody else holds', () => {
     await loadOptions();
     other = new DatabaseSync(file);
   });
-  afterEach(async () => { other.close(); await closeDb(); });
+  afterEach(async () => {
+    other.close();
+    await closeDb();
+  });
   afterAll(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
 
   it('is waited for without stopping the process, and reading goes on', async () => {
     other.exec('BEGIN IMMEDIATE');
     let beats = 0;
     const pulse = setInterval(() => beats++, 20);
-    const writing = transaction(async () => { await run("INSERT INTO {options} (name, value) VALUES ('held', '1')"); });
+    const writing = transaction(async () => {
+      await run("INSERT INTO {options} (name, value) VALUES ('held', '1')");
+    });
     const alone = run("INSERT INTO {options} (name, value) VALUES ('alone', '1')");
     await wait(700);
     expect(await timed(get('SELECT 1 AS answer'))).toBeLessThan(300);
@@ -163,7 +286,12 @@ describe.skipIf(isServer)('a SQLite file somebody else holds', () => {
     const pages = Number(Object.values((await get('PRAGMA page_count'))!)[0]);
     await get(`PRAGMA max_page_count = ${pages + 4}`);
     const big = 'x'.repeat(400_000);
-    const error = await caught(transaction(async () => { await run("INSERT INTO {options} (name, value) VALUES ('small', '1')"); await run("INSERT INTO {options} (name, value) VALUES ('big', ?)", big); }));
+    const error = await caught(
+      transaction(async () => {
+        await run("INSERT INTO {options} (name, value) VALUES ('small', '1')");
+        await run("INSERT INTO {options} (name, value) VALUES ('big', ?)", big);
+      }),
+    );
     expect(error.message).toMatch(/full/);
     expect(isOutage(error)).toBe(true);
     expect(await count("SELECT COUNT(*) FROM {options} WHERE name IN ('small', 'big')")).toBe(0);
@@ -181,7 +309,18 @@ it('does not take trouble with a mail server or a mistake in a statement for an 
 it('lets a page go on when the mail server is silent, and the log tells how the letter ended', async () => {
   await freshSite();
   let finish = (): void => undefined;
-  addFilter('mail.transport', () => ({ name: 'test', send: () => new Promise<void>((resolve) => { finish = resolve; }) }), 10, 'test');
+  addFilter(
+    'mail.transport',
+    () => ({
+      name: 'test',
+      send: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    }),
+    10,
+    'test',
+  );
   const letter = { to: 'ola@example.com', subject: 'Hello', html: '<p>Text</p>' };
   expect(await timed(duringVisit(visit(), () => sendMail(letter)))).toBeLessThan(6000);
   expect((await listMail({})).items[0].status).toBe('sending');
@@ -193,5 +332,7 @@ it('lets a page go on when the mail server is silent, and the log tells how the 
   await expect.poll(async () => (await listMail({ status: 'sent' })).items.length).toBe(2);
 }, 20_000);
 it('gives up looking for an address together with the request', async () => {
-  expect((await caught(publicAddress(new URL('http://pressa-nowhere.invalid/'), AbortSignal.abort(new Error('late'))))).message).toBe('late');
+  expect((await caught(publicAddress(new URL('http://pressa-nowhere.invalid/'), AbortSignal.abort(new Error('late'))))).message).toBe(
+    'late',
+  );
 });

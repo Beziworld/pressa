@@ -10,8 +10,13 @@ const LETTERS = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxy
 function portable(password: string, setting: string): string {
   const rounds = LETTERS.indexOf(setting[3]);
   if (rounds < 7 || rounds > 24) return '';
-  let hash = createHash('md5').update(setting.slice(4, 12) + password).digest();
-  for (let turn = 2 ** rounds; turn > 0; turn--) hash = createHash('md5').update(Buffer.concat([hash, Buffer.from(password)])).digest();
+  let hash = createHash('md5')
+    .update(setting.slice(4, 12) + password)
+    .digest();
+  for (let turn = 2 ** rounds; turn > 0; turn--)
+    hash = createHash('md5')
+      .update(Buffer.concat([hash, Buffer.from(password)]))
+      .digest();
   let out = '';
   for (let at = 0; at < 16;) {
     let value = hash[at++];

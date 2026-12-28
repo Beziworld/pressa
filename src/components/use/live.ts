@@ -9,7 +9,9 @@ async function ask(): Promise<void> {
   const answer = await fetch(`${base}/pressa/live?${query}`, { headers: { Accept: 'application/json' } }).catch(() => null);
   if (!answer?.ok) return;
   const { parts } = (await answer.json()) as { parts: (string | null)[] };
-  places.forEach((place, index) => { if (typeof parts[index] === 'string') place.innerHTML = parts[index]; });
+  places.forEach((place, index) => {
+    if (typeof parts[index] === 'string') place.innerHTML = parts[index];
+  });
 }
 export function start(element: HTMLElement): void {
   if (!waiting.length) queueMicrotask(() => void ask());

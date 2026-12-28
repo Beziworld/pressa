@@ -8,7 +8,16 @@ import { can } from '@/core/users';
 /** Gives the published site as plain HTML pages in one archive. */
 export const POST: APIRoute = ({ locals, request }) => {
   if (!can(locals.user, '*')) return errorResponse(403, { request });
-  const stream = Readable.from(plainArchive()).on('error', (error) => { console.error('[plain]', error); packed.destroy(error); });
+  const stream = Readable.from(plainArchive()).on('error', (error) => {
+    console.error('[plain]', error);
+    packed.destroy(error);
+  });
   const packed = stream.pipe(createGzip());
-  return new Response(Readable.toWeb(packed) as ReadableStream, { headers: { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="site-html-${new Date().toISOString().slice(0, 10)}.tar.gz"`, 'Cache-Control': 'private, no-store' } });
+  return new Response(Readable.toWeb(packed) as ReadableStream, {
+    headers: {
+      'Content-Type': 'application/gzip',
+      'Content-Disposition': `attachment; filename="site-html-${new Date().toISOString().slice(0, 10)}.tar.gz"`,
+      'Cache-Control': 'private, no-store',
+    },
+  });
 };

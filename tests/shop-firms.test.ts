@@ -1,7 +1,20 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { consent, findCodes, readCodes, sendOffer } from '../plugins/shop/firm-pages.ts';
 import { askVies } from '../plugins/shop/lookup.ts';
-import { clientOf, creditLeft, debtOf, findFirm, findQuotation, meetClient, needsConsent, overdue, priceNow, remindDebts, saveFirm, saveMember } from '../plugins/shop/firms.ts';
+import {
+  clientOf,
+  creditLeft,
+  debtOf,
+  findFirm,
+  findQuotation,
+  meetClient,
+  needsConsent,
+  overdue,
+  priceNow,
+  remindDebts,
+  saveFirm,
+  saveMember,
+} from '../plugins/shop/firms.ts';
 import { firmOf, splitAddress, townsOf } from '../plugins/shop/lookup.ts';
 import { changeCart, fullLines, putInto, type CartData } from '../plugins/shop/cart.ts';
 import { itemsOf } from '../plugins/shop/catalog.ts';
@@ -26,17 +39,76 @@ beforeEach(async () => {
   await setOption('active_plugins', []);
   await setOption('plugin_shop', { groups: [{ key: 'hurt', name: 'H', percent: '10', net: true }], quotes: true, account: '11' });
   await togglePlugin('shop', true);
-  addFilter('mail.transport', () => ({ name: 'test', send: async (message) => { sent.push(message); } }), 10, 'test');
+  addFilter(
+    'mail.transport',
+    () => ({
+      name: 'test',
+      send: async (message) => {
+        sent.push(message);
+      },
+    }),
+    10,
+    'test',
+  );
 });
-afterEach(async () => { vi.unstubAllGlobals(); removeOwner('test'); await setOption('active_plugins', []); syncPlugins(); });
-const product = async (title: string, more: Record<string, unknown> = {}): Promise<{ post: Post; item: number }> => { const post = await savePost({ type: 'product', status: 'publish', title, meta: { shop_kind: 'simple', shop_price: '100', ...more } }); return { post, item: (await itemsOf(post.id))[0].id }; };
-const person = async (login: string): Promise<User> => (await findUser(await saveUser({ login, email: `${login}@example.com`, name: login, password: 'zielony-traktor-7', role: 'editor' })))!;
-const as = <T>(user: User | null, work: () => Promise<T>): Promise<T> => { const url = new URL('http://localhost:4321/'); return duringVisit({ request: new Request(url), url, user, address: '10.0.0.9' } as Parameters<typeof duringVisit>[0], async () => { await meetClient(); return work(); }) as Promise<T>; };
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  removeOwner('test');
+  await setOption('active_plugins', []);
+  syncPlugins();
+});
+const product = async (title: string, more: Record<string, unknown> = {}): Promise<{ post: Post; item: number }> => {
+  const post = await savePost({ type: 'product', status: 'publish', title, meta: { shop_kind: 'simple', shop_price: '100', ...more } });
+  return { post, item: (await itemsOf(post.id))[0].id };
+};
+const person = async (login: string): Promise<User> =>
+  (await findUser(await saveUser({ login, email: `${login}@example.com`, name: login, password: 'zielony-traktor-7', role: 'editor' })))!;
+const as = <T>(user: User | null, work: () => Promise<T>): Promise<T> => {
+  const url = new URL('http://localhost:4321/');
+  return duringVisit({ request: new Request(url), url, user, address: '10.0.0.9' } as Parameters<typeof duringVisit>[0], async () => {
+    await meetClient();
+    return work();
+  }) as Promise<T>;
+};
 const lines = (...list: [number, number][]): CartData => ({ lines: list.map(([item, quantity]) => ({ item, quantity })) });
 let keys = 0;
-async function buy(user: User, data: CartData, firmId: number, payment = 'credit', held = false, known?: Awaited<ReturnType<typeof quoteCart>>): Promise<Order> {
-  const quote = known ?? await as(user, () => quoteCart(data, option<any>('plugin_shop', {}), user.id));
-  return (await placeOrder({ key: `f-${++keys}`, email: user.email, userId: user.id, visitor: '', lines: quote.lines, shipping: null, currency: 'PLN', firmId, held, offerId: quote.offer || undefined, payment: { id: payment, name: '', about: '', text: '', fee: 0, later: payment !== 'transfer', hold: payment === 'transfer' ? 60 : 0 }, data: { address: { name: 'O', street: '', postcode: '', city: '', country: 'PL' }, phone: '', company: '', nip: '', note: '', language: 'pl', shippingName: '', paymentName: '', paymentText: '', extra: [], consents: [] } })).order;
+async function buy(
+  user: User,
+  data: CartData,
+  firmId: number,
+  payment = 'credit',
+  held = false,
+  known?: Awaited<ReturnType<typeof quoteCart>>,
+): Promise<Order> {
+  const quote = known ?? (await as(user, () => quoteCart(data, option<any>('plugin_shop', {}), user.id)));
+  return (
+    await placeOrder({
+      key: `f-${++keys}`,
+      email: user.email,
+      userId: user.id,
+      visitor: '',
+      lines: quote.lines,
+      shipping: null,
+      currency: 'PLN',
+      firmId,
+      held,
+      offerId: quote.offer || undefined,
+      payment: { id: payment, name: '', about: '', text: '', fee: 0, later: payment !== 'transfer', hold: payment === 'transfer' ? 60 : 0 },
+      data: {
+        address: { name: 'O', street: '', postcode: '', city: '', country: 'PL' },
+        phone: '',
+        company: '',
+        nip: '',
+        note: '',
+        language: 'pl',
+        shippingName: '',
+        paymentName: '',
+        paymentText: '',
+        extra: [],
+        consents: [],
+      },
+    })
+  ).order;
 }
 
 it('knows towns of postcodes and takes addresses from registers apart', async () => {
@@ -47,8 +119,18 @@ it('knows towns of postcodes and takes addresses from registers apart', async ()
 });
 it('asks registers for a company, one after another, and only once a day', async () => {
   const asked: string[] = [];
-  vi.stubGlobal('fetch', async (address: string) => { const { host } = new URL(address); asked.push(host); if (host.startsWith('wl-api')) throw new TypeError('down'); return Response.json({ isValid: true, userError: 'VALID', name: 'ZAŻÓŁĆ SP. Z O.O.', address: 'DŁUGA 5/7\n00-001 WARSZAWA' }); });
-  expect(await firmOf('526-025-02-74')).toMatchObject({ name: 'Zażółć sp. z o.o.', street: 'Długa 5/7', postcode: '00-001', city: 'Warszawa' });
+  vi.stubGlobal('fetch', async (address: string) => {
+    const { host } = new URL(address);
+    asked.push(host);
+    if (host.startsWith('wl-api')) throw new TypeError('down');
+    return Response.json({ isValid: true, userError: 'VALID', name: 'ZAŻÓŁĆ SP. Z O.O.', address: 'DŁUGA 5/7\n00-001 WARSZAWA' });
+  });
+  expect(await firmOf('526-025-02-74')).toMatchObject({
+    name: 'Zażółć sp. z o.o.',
+    street: 'Długa 5/7',
+    postcode: '00-001',
+    city: 'Warszawa',
+  });
   await firmOf('5260250274');
   expect([asked, await firmOf('1234567890')]).toEqual([['wl-api.mf.gov.pl', 'ec.europa.eu'], null]);
   vi.stubGlobal('fetch', async () => Response.json({ isValid: false, userError: 'MS_UNAVAILABLE' }));
@@ -62,7 +144,8 @@ it('shows a firm its own prices, and nobody else', async () => {
   const firm = await saveFirm({ name: 'F', nip: '', street: '', city: '', group_key: 'hurt', credit: 0, days: 14, note: '' });
   await saveMember(firm, anna.id, false, null);
   await insert('shop_group_prices', { group_key: 'hurt', item_id: b, price: 7000 });
-  const price = async (user: User | null, item: number): Promise<number> => as(user, async () => (await fullLines(lines([item, 1]))).lines[0].price.now);
+  const price = async (user: User | null, item: number): Promise<number> =>
+    as(user, async () => (await fullLines(lines([item, 1]))).lines[0].price.now);
   expect([await price(anna, a), await price(anna, b), await price(anna, c), await price(null, b)]).toEqual([9000, 7000, 5000, 10000]);
   await run('DELETE FROM {shop_members}');
   expect(await price(anna, b)).toBe(10000);
@@ -90,10 +173,22 @@ it('waits for the consent of somebody else in the firm above a limit', async () 
   await saveMember(firm, anna.id, false, 15000);
   expect(await needsConsent(await clientOf(anna.id), 20000)).toBe(false);
   await saveMember(firm, boss.id, true, null);
-  expect([await needsConsent(await clientOf(anna.id), 20000), await needsConsent(await clientOf(anna.id), 15000), await needsConsent(await clientOf(boss.id), 99999)]).toEqual([true, false, false]);
+  expect([
+    await needsConsent(await clientOf(anna.id), 20000),
+    await needsConsent(await clientOf(anna.id), 15000),
+    await needsConsent(await clientOf(boss.id), 99999),
+  ]).toEqual([true, false, false]);
   const order = await buy(anna, lines([item, 2]), firm, 'transfer', true);
   expect([order.status, sent.filter((message) => message.to === 'boss@example.com').length]).toEqual(['held', 1]);
-  const decide = async (user: User): Promise<number> => { const form = new FormData(); form.set('order', String(order.id)); form.set('yes', '1'); const url = new URL('http://localhost:4321/pressa/shop/consent'); return (await pluginRoute('shop/consent')!({ request: new Request(url, { method: 'POST', body: form }), url, user, address: '', sure: false })).status; };
+  const decide = async (user: User): Promise<number> => {
+    const form = new FormData();
+    form.set('order', String(order.id));
+    form.set('yes', '1');
+    const url = new URL('http://localhost:4321/pressa/shop/consent');
+    return (
+      await pluginRoute('shop/consent')!({ request: new Request(url, { method: 'POST', body: form }), url, user, address: '', sure: false })
+    ).status;
+  };
   expect([await decide(stranger), await decide(anna), (await findOrder(order.id))!.status]).toEqual([403, 403, 'held']);
   expect(await decide(boss)).toBe(303);
   const agreed = (await findOrder(order.id))!;
@@ -103,7 +198,21 @@ it('waits for the consent of somebody else in the firm above a limit', async () 
 });
 it('makes an offer whose prices hold only for exactly what it was made for, and only once', async () => {
   const [{ item: a }, { item: b }, anna] = [await product('A'), await product('B'), await person('anna')];
-  const id = await insert('shop_offers', { email: 'x@example.com', user_id: null, status: 'asked', data: JSON.stringify({ name: 'X', company: '', phone: '', message: '', language: 'pl', lines: [{ item: a, name: 'A', quantity: 10, usual: 10000, price: 10000 }] }), valid_to: '', created_at: new Date().toISOString() });
+  const id = await insert('shop_offers', {
+    email: 'x@example.com',
+    user_id: null,
+    status: 'asked',
+    data: JSON.stringify({
+      name: 'X',
+      company: '',
+      phone: '',
+      message: '',
+      language: 'pl',
+      lines: [{ item: a, name: 'A', quantity: 10, usual: 10000, price: 10000 }],
+    }),
+    valid_to: '',
+    created_at: new Date().toISOString(),
+  });
   const day = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
   await expect(sendOffer(id, [0], day, '')).rejects.toThrow('cenę');
   await expect(sendOffer(id, [6000], '2020-01-01', '')).rejects.toThrow('dzień');
@@ -122,9 +231,18 @@ it('makes an offer whose prices hold only for exactly what it was made for, and 
 it('takes codes from a sheet and minds the smallest number of pieces', async () => {
   const { item } = await product('A', { shop_sku: 'ABC 1', shop_ean: '5901234123457', shop_min: 6, shop_step: 6 });
   await product('Secret', { shop_sku: 'S', shop_members: true });
-  expect(readCodes('ABC 1; 12\n5901234123457\t3\n\nS')).toEqual([{ code: 'ABC 1', quantity: 12 }, { code: '5901234123457', quantity: 3 }, { code: 'S', quantity: 1 }]);
+  expect(readCodes('ABC 1; 12\n5901234123457\t3\n\nS')).toEqual([
+    { code: 'ABC 1', quantity: 12 },
+    { code: '5901234123457', quantity: 3 },
+    { code: 'S', quantity: 1 },
+  ]);
   expect(await findCodes(readCodes('abc 1 12\nS\nnope 2'), false)).toEqual({ found: [{ item, quantity: 12 }], missing: ['S', 'nope'] });
-  expect(await Promise.all([3, 6, 8, 12].map(async (quantity) => (await fullLines(lines([item, quantity]))).lines[0].problem))).toEqual(['few', '', 'few', '']);
+  expect(await Promise.all([3, 6, 8, 12].map(async (quantity) => (await fullLines(lines([item, quantity]))).lines[0].problem))).toEqual([
+    'few',
+    '',
+    'few',
+    '',
+  ]);
   await changeCart(new Request('http://localhost:4321/'), null, (data) => putInto(data, item, 6));
   expect(Number((await get('SELECT COUNT(*) AS n FROM {shop_carts}'))!.n)).toBe(1);
 });

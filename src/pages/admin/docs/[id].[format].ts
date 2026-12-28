@@ -10,5 +10,11 @@ export const GET: APIRoute = async ({ params, locals, request }) => {
   const format = params.format === 'docx' || params.format === 'pdf' ? params.format : null;
   if (!post || !format || post.status === 'trash' || !(await levelOf(locals.user, post))) return errorResponse(404, { request });
   const { name, type, bytes } = await exportDocument(post, format);
-  return new Response(new Uint8Array(bytes), { headers: { 'Content-Type': type, 'Content-Disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`, 'Cache-Control': 'private, no-store' } });
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      'Content-Type': type,
+      'Content-Disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      'Cache-Control': 'private, no-store',
+    },
+  });
 };

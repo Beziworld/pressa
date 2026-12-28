@@ -14,7 +14,9 @@ const told = { at: -EVERY, kept: 0 };
 function tell(context: APIContext, error: Error): void {
   told.kept++;
   if (performance.now() - told.at < EVERY) return;
-  console.error(`[503] ${context.request.method} ${context.url.pathname}: the database does not answer (${error.message})${told.kept > 1 ? `, ${told.kept} requests` : ''}`);
+  console.error(
+    `[503] ${context.request.method} ${context.url.pathname}: the database does not answer (${error.message})${told.kept > 1 ? `, ${told.kept} requests` : ''}`,
+  );
   Object.assign(told, { at: performance.now(), kept: 0 });
 }
 /**
@@ -25,18 +27,27 @@ function tell(context: APIContext, error: Error): void {
 export async function outagePage(context: APIContext, error: Error): Promise<Response> {
   const { request } = context;
   tell(context, error);
-  if (request.method === 'GET' && optionMap().size && !option('maintenance') && !/^\/(admin|pressa|api|_)(\/|$)/.test(context.url.pathname)) {
+  if (
+    request.method === 'GET' &&
+    optionMap().size &&
+    !option('maintenance') &&
+    !/^\/(admin|pressa|api|_)(\/|$)/.test(context.url.pathname)
+  ) {
     try {
       const url = new URL(context.url);
       const here = languageOfHost(request.headers.get('host'));
       if (here) url.pathname = inward(url.pathname, here);
-      const response = keptInTrouble(await withLanguage(splitPath(url.pathname).language, true, async () => (await pagePlace(request, url)).key));
+      const response = keptInTrouble(
+        await withLanguage(splitPath(url.pathname).language, true, async () => (await pagePlace(request, url)).key),
+      );
       if (response) {
         for (const name of [CACHE_TAG, CONTROL, 'X-LiteSpeed-Tag']) response.headers.delete(name);
         response.headers.set('Cache-Control', 'no-store');
         return secure(response, false);
       }
-    } catch (other) { console.error('[503]', (other as Error).message); }
+    } catch (other) {
+      console.error('[503]', (other as Error).message);
+    }
   }
   return errorResponse(503, { request });
 }

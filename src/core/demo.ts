@@ -11,11 +11,16 @@ import { t } from './i18n.ts';
  */
 export const isDemo = (): boolean => process.env.PRESSA_DEMO === '1';
 /** The account shown to everybody. The owner sets both; without them the screen shows none. */
-export const demoAccount = (): { login: string; password: string } | null => { const { PRESSA_DEMO_LOGIN: login, PRESSA_DEMO_PASSWORD: password } = process.env; return isDemo() && login && password ? { login, password } : null; };
+export const demoAccount = (): { login: string; password: string } | null => {
+  const { PRESSA_DEMO_LOGIN: login, PRESSA_DEMO_PASSWORD: password } = process.env;
+  return isDemo() && login && password ? { login, password } : null;
+};
 /** Screens on which visitors of the demo may change things. Anything new stays closed until it is added here. */
-const WRITES = /^\/admin(?:\/(?:content|docs|calendar|media|menus|widgets|customize|parts|terms|comments|approvals|news|versions|ask)(?:\/.*)?|\/api\/(?:media|part|notes|editing|share|pattern|keys|seo|notice|block|customize|live|locate)|\/themes|\/start|\/undo|\/login|\/wait)?$/;
+const WRITES =
+  /^\/admin(?:\/(?:content|docs|calendar|media|menus|widgets|customize|parts|terms|comments|approvals|news|versions|ask)(?:\/.*)?|\/api\/(?:media|part|notes|editing|share|pattern|keys|seo|notice|block|customize|live|locate)|\/themes|\/start|\/undo|\/login|\/wait)?$/;
 /** These show or give away more than a visitor of a demo needs. */
-const HIDDEN = /^\/(?:admin\/(?:security|guest|hub|server|copy|company|scripts|passkey|register|reset|install)(?:\/.*)?|api\/.*|pressa\/(?:hub|move|copy|deploy|config|backup|sso)(?:\/.*)?)$/;
+const HIDDEN =
+  /^\/(?:admin\/(?:security|guest|hub|server|copy|company|scripts|passkey|register|reset|install)(?:\/.*)?|api\/.*|pressa\/(?:hub|move|copy|deploy|config|backup|sso)(?:\/.*)?)$/;
 export function demoRefuses(where: string, method: string): boolean {
   if (HIDDEN.test(where)) return true;
   return where.startsWith('/admin') && !['GET', 'HEAD', 'OPTIONS'].includes(method) && !WRITES.test(where);
@@ -31,7 +36,10 @@ const first = (): string => path.join(dataDir(), 'demo', 'first.tar.gz');
 export async function keepDemo(now = Date.now()): Promise<void> {
   if (!isDemo()) return;
   const state = (store.__pressaDemo ??= { since: 0 });
-  if (!state.closed) { state.closed = true; closeNetwork(); }
+  if (!state.closed) {
+    state.closed = true;
+    closeNetwork();
+  }
   if (state.busy) return state.busy;
   if (now - state.since < HOUR) return;
   state.busy = (async () => {
@@ -43,10 +51,14 @@ export async function keepDemo(now = Date.now()): Promise<void> {
       renameSync(backupFile(await createPassing()), first());
     }
     state.since = now;
-  })().finally(() => { state.busy = undefined; });
+  })().finally(() => {
+    state.busy = undefined;
+  });
   return state.busy;
 }
 /** Requests of the application itself end here, so a visitor cannot use the server to reach others. */
 function closeNetwork(): void {
-  globalThis.fetch = async () => { throw new Error(demoReason()); };
+  globalThis.fetch = async () => {
+    throw new Error(demoReason());
+  };
 }

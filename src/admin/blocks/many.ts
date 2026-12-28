@@ -3,7 +3,8 @@ import { NodeSelection, Plugin, Selection, type EditorState, type Transaction } 
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { Mappable } from '@tiptap/pm/transform';
 
-const fits = ($anchor: ResolvedPos, $head: ResolvedPos): boolean => $anchor.pos !== $head.pos && $anchor.sameParent($head) && !$anchor.parent.inlineContent;
+const fits = ($anchor: ResolvedPos, $head: ResolvedPos): boolean =>
+  $anchor.pos !== $head.pos && $anchor.sameParent($head) && !$anchor.parent.inlineContent;
 
 /** A choice of whole blocks that stand one after another in the same place. The head is the end that moves. */
 export class Blocks extends Selection {
@@ -12,9 +13,15 @@ export class Blocks extends Selection {
     const [$anchor, $head] = [doc.resolve(mapping.map(this.anchor)), doc.resolve(mapping.map(this.head))];
     return fits($anchor, $head) ? new Blocks($anchor, $head) : Selection.near($head);
   }
-  override content(): Slice { return this.$from.doc.slice(this.from, this.to); }
-  eq(other: Selection): boolean { return other instanceof Blocks && other.anchor === this.anchor && other.head === this.head; }
-  toJSON(): { type: string; anchor: number; head: number } { return { type: 'blocks', anchor: this.anchor, head: this.head }; }
+  override content(): Slice {
+    return this.$from.doc.slice(this.from, this.to);
+  }
+  eq(other: Selection): boolean {
+    return other instanceof Blocks && other.anchor === this.anchor && other.head === this.head;
+  }
+  toJSON(): { type: string; anchor: number; head: number } {
+    return { type: 'blocks', anchor: this.anchor, head: this.head };
+  }
   static override fromJSON(doc: Block, json: { anchor: number; head: number }): Selection {
     const [$anchor, $head] = [doc.resolve(json.anchor), doc.resolve(json.head)];
     return fits($anchor, $head) ? new Blocks($anchor, $head) : Selection.near($head);
@@ -41,7 +48,9 @@ export function stretch(state: EditorState, step: -1 | 1): Transaction | null {
   const now = span(state.selection);
   if (!now) return null;
   const end = now.end + step;
-  return end < 0 || end >= now.$at.parent.childCount ? state.tr : state.tr.setSelection(choice(state.doc, now.$at, now.start, end)).scrollIntoView();
+  return end < 0 || end >= now.$at.parent.childCount
+    ? state.tr
+    : state.tr.setSelection(choice(state.doc, now.$at, now.start, end)).scrollIntoView();
 }
 export function shift(state: EditorState, step: -1 | 1): Transaction | null {
   const { selection } = state;
@@ -57,38 +66,47 @@ export function repeat(state: EditorState): Transaction | null {
   const { selection } = state;
   if (!(selection instanceof Blocks)) return null;
   const tr = state.tr.insert(selection.to, selection.content().content);
-  return tr.setSelection(new Blocks(tr.doc.resolve(selection.to), tr.doc.resolve(selection.to + selection.to - selection.from))).scrollIntoView();
+  return tr
+    .setSelection(new Blocks(tr.doc.resolve(selection.to), tr.doc.resolve(selection.to + selection.to - selection.from)))
+    .scrollIntoView();
 }
 
 /** Shows the chosen blocks and lets Shift reach further, with the arrows as well as with a click. */
-export const manyBlocks = (): Plugin => new Plugin({
-  props: {
-    decorations: ({ doc, selection }) => {
-      if (!(selection instanceof Blocks)) return null;
-      const marks: Decoration[] = [];
-      for (let index = selection.$from.index(); index < selection.$to.index(); index++) { const start = selection.$from.posAtIndex(index); marks.push(Decoration.node(start, start + selection.$from.parent.child(index).nodeSize, { class: 'is-chosen' })); }
-      return DecorationSet.create(doc, marks);
-    },
-    handleKeyDown: (view, event) => {
-      if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return false;
-      const tr = stretch(view.state, event.key === 'ArrowUp' ? -1 : 1);
-      if (tr) view.dispatch(tr);
-      return !!tr;
-    },
-    handleDOMEvents: {
-      mousedown: (view, event) => {
-        const now = event.shiftKey && event.button === 0 ? span(view.state.selection) : null;
-        const hit = now && view.posAtCoords({ left: event.clientX, top: event.clientY });
-        if (!now || !hit) return false;
-        const { doc } = view.state;
-        const $hit = doc.resolve(hit.inside >= 0 && doc.nodeAt(hit.inside)?.isAtom ? hit.inside : hit.pos);
-        const depth = now.$at.depth;
-        if ($hit.depth < depth || $hit.start(depth) !== now.$at.start(depth)) return false;
-        event.preventDefault();
-        view.dispatch(view.state.tr.setSelection(choice(doc, now.$at, now.start, Math.min($hit.index(depth), now.$at.parent.childCount - 1))));
-        view.focus();
-        return true;
+export const manyBlocks = (): Plugin =>
+  new Plugin({
+    props: {
+      decorations: ({ doc, selection }) => {
+        if (!(selection instanceof Blocks)) return null;
+        const marks: Decoration[] = [];
+        for (let index = selection.$from.index(); index < selection.$to.index(); index++) {
+          const start = selection.$from.posAtIndex(index);
+          marks.push(Decoration.node(start, start + selection.$from.parent.child(index).nodeSize, { class: 'is-chosen' }));
+        }
+        return DecorationSet.create(doc, marks);
+      },
+      handleKeyDown: (view, event) => {
+        if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key))
+          return false;
+        const tr = stretch(view.state, event.key === 'ArrowUp' ? -1 : 1);
+        if (tr) view.dispatch(tr);
+        return !!tr;
+      },
+      handleDOMEvents: {
+        mousedown: (view, event) => {
+          const now = event.shiftKey && event.button === 0 ? span(view.state.selection) : null;
+          const hit = now && view.posAtCoords({ left: event.clientX, top: event.clientY });
+          if (!now || !hit) return false;
+          const { doc } = view.state;
+          const $hit = doc.resolve(hit.inside >= 0 && doc.nodeAt(hit.inside)?.isAtom ? hit.inside : hit.pos);
+          const depth = now.$at.depth;
+          if ($hit.depth < depth || $hit.start(depth) !== now.$at.start(depth)) return false;
+          event.preventDefault();
+          view.dispatch(
+            view.state.tr.setSelection(choice(doc, now.$at, now.start, Math.min($hit.index(depth), now.$at.parent.childCount - 1))),
+          );
+          view.focus();
+          return true;
+        },
       },
     },
-  },
-});
+  });

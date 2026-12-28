@@ -9,8 +9,18 @@ import { doShortcodes } from '../src/core/shortcodes.ts';
 import { freshSite } from './setup.ts';
 
 const DAY = 864e5;
-beforeEach(async () => { await freshSite(); for (const slug of ['forms', 'smtp', 'backup', 'limit-login', 'fields']) stopPlugin(slug); takeUses(); await setOption('active_plugins', ['forms', 'smtp']); syncPlugins(); });
-afterEach(async () => { removeOwner('forms-test'); await setOption('active_plugins', []); syncPlugins(); });
+beforeEach(async () => {
+  await freshSite();
+  for (const slug of ['forms', 'smtp', 'backup', 'limit-login', 'fields']) stopPlugin(slug);
+  takeUses();
+  await setOption('active_plugins', ['forms', 'smtp']);
+  syncPlugins();
+});
+afterEach(async () => {
+  removeOwner('forms-test');
+  await setOption('active_plugins', []);
+  syncPlugins();
+});
 
 it('switches a plugin off for one request and leaves the others alone', async () => {
   expect(await doShortcodes('[formularz id="kontakt"]')).toContain('<form');
@@ -54,7 +64,10 @@ it('names plugins that take the same place', () => {
   expect(pluginClashes()).toEqual([]);
   apiFor('backup').addShortcode('formularz', () => 'mine');
   apiFor('backup').addFilter('mail.transport', (value) => value);
-  expect(pluginClashes().map((clash) => clash.slugs.sort())).toEqual([['backup', 'smtp'], ['backup', 'forms']]);
+  expect(pluginClashes().map((clash) => clash.slugs.sort())).toEqual([
+    ['backup', 'smtp'],
+    ['backup', 'forms'],
+  ]);
   stopPlugin('backup');
   expect(pluginClashes()).toEqual([]);
 });

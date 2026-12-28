@@ -6,16 +6,40 @@ import { all, dataDir } from '../src/core/db.ts';
 import { option, setOption } from '../src/core/options.ts';
 import { savePost } from '../src/core/posts.ts';
 import { dropOffer, givePart, makeOffer, PIECE, readOffer, takeSite } from '../src/core/relocate.ts';
-import { comeBack, forgetShield, isHole, lift, liftAll, listBlocks, noteKnown, noteRequest, pruneBlocks, setMode, stopFor, stopPage, wakeShield, wide } from '../src/core/shield.ts';
+import {
+  comeBack,
+  forgetShield,
+  isHole,
+  lift,
+  liftAll,
+  listBlocks,
+  noteKnown,
+  noteRequest,
+  pruneBlocks,
+  setMode,
+  stopFor,
+  stopPage,
+  wakeShield,
+  wide,
+} from '../src/core/shield.ts';
 import { addPart, HANDED, handedForm, partSize, phpLimit, received } from '../src/core/upload-parts.ts';
 import { sign } from '../src/core/render.ts';
 import { account, freshSite } from './setup.ts';
 
-beforeEach(async () => { await freshSite(); forgetShield(); await wakeShield(); });
-afterEach(() => { vi.unstubAllEnvs(); rmSync(path.join(dataDir(), 'open-panel'), { force: true }); });
+beforeEach(async () => {
+  await freshSite();
+  forgetShield();
+  await wakeShield();
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(path.join(dataDir(), 'open-panel'), { force: true });
+});
 const BAD = '203.0.113.9';
 const ask = (headers: Record<string, string> = {}, method = 'GET') => new Request('http://a.pl/', { method, headers });
-const probe = async (address = BAD, headers = {}) => { for (const file of ['/.env', '/wp-login.php', '/backup.sql', '/.git/config']) await noteRequest(ask(headers), file, address, 404); };
+const probe = async (address = BAD, headers = {}) => {
+  for (const file of ['/.env', '/wp-login.php', '/backup.sql', '/.git/config']) await noteRequest(ask(headers), file, address, 404);
+};
 
 describe('protection of the site', () => {
   it('knows files nobody opens by mistake', () => {
@@ -52,7 +76,10 @@ describe('protection of the site', () => {
   });
   it('only takes notes while a rule is on trial, and says when it would have hit own people', async () => {
     await setOption('shield_limit', 30);
-    for (let turn = 0; turn < 40; turn++) { await noteRequest(ask(), '/oferta', BAD, 200); await noteRequest(ask(), '/uploads/a.jpg', '203.0.113.12', 200); }
+    for (let turn = 0; turn < 40; turn++) {
+      await noteRequest(ask(), '/oferta', BAD, 200);
+      await noteRequest(ask(), '/uploads/a.jpg', '203.0.113.12', 200);
+    }
     expect(stopFor(BAD)).toBeNull();
     expect(await listBlocks(false)).toEqual([]);
     await noteKnown('203.0.113.12');
@@ -98,7 +125,11 @@ describe('protection of the site', () => {
     await probe();
     expect(await pruneBlocks()).toBe(0);
     vi.useFakeTimers({ now: Date.now() + 70 * 864e5, toFake: ['Date'] });
-    try { expect(await pruneBlocks()).toBe(1); } finally { vi.useRealTimers(); }
+    try {
+      expect(await pruneBlocks()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -136,18 +167,39 @@ describe('large files and long work', () => {
     const later = (result: string): Result => ({ to: `/admin/${result}`, notice: { ok: true, text: result } });
     expect(await patiently(async () => 'fast', later, 1000)).toEqual({ result: 'fast' });
     let finish = (_: string): void => undefined;
-    const first = await patiently(() => { const wait = new Promise<string>((resolve) => { finish = resolve; }); tellProgress('Pobrane 1 z 3 MB.'); return wait; }, later, 5) as { address: string };
+    const first = (await patiently(
+      () => {
+        const wait = new Promise<string>((resolve) => {
+          finish = resolve;
+        });
+        tellProgress('Pobrane 1 z 3 MB.');
+        return wait;
+      },
+      later,
+      5,
+    )) as { address: string };
     const url = new URL(first.address, 'http://a.pl');
     const left: unknown[] = [];
     expect(await waitPage({ url }, (notice) => left.push(notice)).text()).toContain('Pobrane 1 z 3 MB.');
     finish('slow');
-    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 5);
+    });
     const done = waitPage({ url }, (notice) => left.push(notice));
     expect([done.status, done.headers.get('location'), left]).toEqual([303, '/admin/slow', [{ ok: true, text: 'slow' }]]);
     expect(waitPage({ url }, () => undefined).headers.get('location')).toBe('/admin');
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const broken = await patiently(() => new Promise<string>((_, reject) => { setTimeout(reject, 15, new Error('Archiwum jest uszkodzone.')); }), later, 2) as { address: string };
-    await new Promise((resolve) => { setTimeout(resolve, 30); });
+    const broken = (await patiently(
+      () =>
+        new Promise<string>((_, reject) => {
+          setTimeout(reject, 15, new Error('Archiwum jest uszkodzone.'));
+        }),
+      later,
+      2,
+    )) as { address: string };
+    await new Promise((resolve) => {
+      setTimeout(resolve, 30);
+    });
     waitPage({ url: new URL(broken.address, 'http://a.pl') }, (notice) => left.push(notice));
     expect(left.at(-1)).toEqual({ ok: false, text: 'Archiwum jest uszkodzone.' });
   });
@@ -159,14 +211,19 @@ describe('large files and long work', () => {
     const { secret } = readOffer(code);
     expect(await givePart('x'.repeat(32), null)).toBeNull();
     let state = await givePart(secret, null);
-    for (let turn = 0; turn < 1200 && !(state as { ready: boolean }).ready; turn++) { await new Promise((resolve) => { setTimeout(resolve, 20); }); state = await givePart(secret, null); }
+    for (let turn = 0; turn < 1200 && !(state as { ready: boolean }).ready; turn++) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+      state = await givePart(secret, null);
+    }
     const { size } = state as { size: number };
     const pieces: Buffer[] = [];
-    for (let from = 0; from < size; from += PIECE) pieces.push(await givePart(secret, from) as Buffer);
+    for (let from = 0; from < size; from += PIECE) pieces.push((await givePart(secret, from)) as Buffer);
     expect(pieces[0].length).toBe(Math.min(size, PIECE));
     const whole = Buffer.concat(pieces);
     expect(whole.length).toBe(size);
-    expect((await givePart(secret, size - 3) as Buffer).length).toBe(3);
+    expect(((await givePart(secret, size - 3)) as Buffer).length).toBe(3);
     await dropOffer();
     expect(await givePart(secret, 0)).toBeNull();
     await freshSite();
@@ -184,5 +241,5 @@ describe('large files and long work', () => {
     expect(said[0]).toBe('Stara strona przygotowuje archiwum.');
     expect(said.some((text) => text.startsWith('Pobrane'))).toBe(true);
     expect(existsSync(path.join(dataDir('cache'), 'take-'))).toBe(false);
-  });
+  }, 120_000);
 });

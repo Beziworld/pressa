@@ -13,9 +13,17 @@ let other: User;
 let last = 0;
 /** Every attempt comes from an address nobody has used yet. */
 const strange = (): string => `10.0.${Math.floor(++last / 250)}.${(last % 250) + 1}`;
-const guess = async (login: string, times: number): Promise<void> => { for (let turn = 0; turn < times; turn++) await doAction('user.login_failed', login, strange()); };
+const guess = async (login: string, times: number): Promise<void> => {
+  for (let turn = 0; turn < times; turn++) await doAction('user.login_failed', login, strange());
+};
 const refusal = (login: string, address = strange()): Promise<string | null> => applyFilters('login.allowed', null, login, address);
-const visit = (cookie: string, more: Partial<Visit> = {}): Visit => ({ request: new Request('http://localhost/admin/login', { headers: { cookie } }), url: new URL('http://localhost/admin/login'), user: null, address: '', ...more });
+const visit = (cookie: string, more: Partial<Visit> = {}): Visit => ({
+  request: new Request('http://localhost/admin/login', { headers: { cookie } }),
+  url: new URL('http://localhost/admin/login'),
+  user: null,
+  address: '',
+  ...more,
+});
 
 beforeEach(async () => {
   await freshSite();
@@ -25,7 +33,10 @@ beforeEach(async () => {
   user = await account('ola', 'administrator');
   other = await account('jan', 'editor');
 });
-afterEach(async () => { await setOption('active_plugins', []); syncPlugins(); });
+afterEach(async () => {
+  await setOption('active_plugins', []);
+  syncPlugins();
+});
 
 it('stops guessing from one address after five attempts', async () => {
   for (let turn = 0; turn < 5; turn++) await doAction('user.login_failed', `name${turn}`, '192.0.2.1');
@@ -45,7 +56,12 @@ it('treats an unknown name like an account', async () => {
   await guess('nobody', 19);
   expect(await refusal('nobody')).toBeNull();
   await guess('Nobody', 1);
-  expect(await refusal('nobody')).toBe(await (async () => { await guess('ola', 20); return refusal('ola'); })());
+  expect(await refusal('nobody')).toBe(
+    await (async () => {
+      await guess('ola', 20);
+      return refusal('ola');
+    })(),
+  );
 });
 it('does not tell that a login and an email belong together', async () => {
   await guess('ola', 20);

@@ -1,6 +1,19 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { all, configure, run } from '../src/core/db.ts';
-import { base32, beginSetup, checkCode, codesLeft, confirmSetup, endChallenge, findChallenge, fromBase32, isRequired, matchStep, startChallenge, totp } from '../src/core/two-factor.ts';
+import {
+  base32,
+  beginSetup,
+  checkCode,
+  codesLeft,
+  confirmSetup,
+  endChallenge,
+  findChallenge,
+  fromBase32,
+  isRequired,
+  matchStep,
+  startChallenge,
+  totp,
+} from '../src/core/two-factor.ts';
 import { loadOptions, setOption } from '../src/core/options.ts';
 import { consumeReset, createReset, findUser, saveUser, sessionUser, startSession } from '../src/core/users.ts';
 
@@ -17,7 +30,13 @@ describe('codes', () => {
   it('matches the RFC 6238 vectors', () => {
     const secret = base32(Buffer.from('12345678901234567890'));
     expect(fromBase32(secret).toString()).toBe('12345678901234567890');
-    for (const [time, code] of [[59, '287082'], [1111111109, '081804'], [1234567890, '005924'], [20000000000, '353130']] as const) expect(totp(secret, Math.floor(time / 30))).toBe(code);
+    for (const [time, code] of [
+      [59, '287082'],
+      [1111111109, '081804'],
+      [1234567890, '005924'],
+      [20000000000, '353130'],
+    ] as const)
+      expect(totp(secret, Math.floor(time / 30))).toBe(code);
   });
   it('allows one step of clock drift', () => {
     const secret = base32(Buffer.from('12345678901234567890'));

@@ -18,7 +18,9 @@ export function statementText(kind: StatementKind, problems: string[], today = n
   if (kind === 'public') {
     // The words of the act are given by the ministry, so they stay in Polish whatever the language of the site.
     const act = 'z dnia 4 kwietnia 2019 r. o dostępności cyfrowej stron internetowych i aplikacji mobilnych podmiotów publicznych';
-    const status = problems.length ? `Strona internetowa jest częściowo zgodna z ustawą ${act} z powodu niezgodności lub wyłączeń wymienionych poniżej.` : `Strona internetowa jest zgodna z ustawą ${act}.`;
+    const status = problems.length
+      ? `Strona internetowa jest częściowo zgodna z ustawą ${act} z powodu niezgodności lub wyłączeń wymienionych poniżej.`
+      : `Strona internetowa jest zgodna z ustawą ${act}.`;
     return `<p id="a11y-wstep"><span id="a11y-podmiot">${site}</span> zobowiązuje się zapewnić dostępność swojej strony internetowej zgodnie z przepisami ustawy ${act}. Oświadczenie w sprawie dostępności ma zastosowanie do strony internetowej <span id="a11y-url"><a href="${address}">${address}</a></span>.</p>
 <p>Data publikacji strony internetowej: <span id="a11y-data-publikacja">[rrrr-mm-dd]</span>. Data ostatniej istotnej aktualizacji: <span id="a11y-data-aktualizacja">${today}</span>.</p>
 <h2>Status pod względem zgodności z ustawą</h2><p id="a11y-status">${status}</p>${list}
@@ -35,4 +37,14 @@ export function statementText(kind: StatementKind, problems: string[], today = n
 <h2>${say('Napisz do nas')}</h2><p>${say('Jeśli coś utrudnia Ci korzystanie ze strony, napisz na adres {email}. Odpowiemy w ciągu [liczba] dni i podamy potrzebną informację w innej formie.', { email: `<a href="mailto:${email}">${email}</a>` })}</p>
 <h2>${say('Jak oceniliśmy stronę')}</h2><p>${say('Oświadczenie przygotowaliśmy {date} na podstawie [samooceny albo badania firmy zewnętrznej].', { date: today })}</p>`;
 }
-export const draftStatement = (kind: StatementKind, problems: string[], author: number): Promise<Post> => savePost({ type: 'page', status: 'draft', title: kind === 'public' ? 'Deklaracja dostępności' : t('Oświadczenie o dostępności', {}, mainLanguage()), content: statementText(kind, problems) }, undefined, author);
+export const draftStatement = (kind: StatementKind, problems: string[], author: number): Promise<Post> =>
+  savePost(
+    {
+      type: 'page',
+      status: 'draft',
+      title: kind === 'public' ? 'Deklaracja dostępności' : t('Oświadczenie o dostępności', {}, mainLanguage()),
+      content: statementText(kind, problems),
+    },
+    undefined,
+    author,
+  );

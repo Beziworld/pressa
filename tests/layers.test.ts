@@ -22,7 +22,12 @@ beforeEach(async () => {
   clearPages();
   calls = [];
 });
-afterEach(async () => { await flushEdge(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); forgetRules(); });
+afterEach(async () => {
+  await flushEdge();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  forgetRules();
+});
 
 async function connect(): Promise<void> {
   await setOption('litespeed', true);
@@ -35,7 +40,10 @@ function world({ server = true, network = true, home = {} as Record<string, stri
   const kept = new Map<string, { text: string; tag: string }>();
   vi.stubGlobal('fetch', async (address: string | URL, init: RequestInit = {}) => {
     const url = new URL(address);
-    if (url.host === 'api.bunny.net') { calls.push(`network ${url.pathname}`); return network ? new Response('') : new Response('down', { status: 500 }); }
+    if (url.host === 'api.bunny.net') {
+      calls.push(`network ${url.pathname}`);
+      return network ? new Response('') : new Response('down', { status: 500 });
+    }
     if (url.pathname === '/') return new Response('<html></html>', { headers: { 'x-pressa-cache': 'hit, memory', ...home } });
     const request = new Request(url, init);
     if (request.method === 'POST') calls.push('server');
@@ -51,16 +59,47 @@ function world({ server = true, network = true, home = {} as Record<string, stri
     return new Response(text);
   });
 }
-const keep = (key: string): Promise<Response> => keepPage(key, new Response('<html><body>A</body></html>', { headers: { 'Content-Type': 'text/html' } }), false, { ...startPage(), marks: new Set(['post:1']) }, key.slice(key.indexOf('/')));
+const keep = (key: string): Promise<Response> =>
+  keepPage(
+    key,
+    new Response('<html><body>A</body></html>', { headers: { 'Content-Type': 'text/html' } }),
+    false,
+    { ...startPage(), marks: new Set(['post:1']) },
+    key.slice(key.indexOf('/')),
+  );
 const orders = (): Promise<any[]> => all("SELECT status, data FROM {jobs} WHERE kind = 'edge'");
-const failed = (): Promise<number> => insert('jobs', { kind: 'edge', owner: 'site', label: 'x', data: '{"paths":["/a/"],"marks":[]}', state: '{}', status: 'failed', done: 0, total: 0, attempts: 3, note: 'Down.', user_id: null, run_at: now(), locked_until: null, created_at: now(), updated_at: now() });
+const failed = (): Promise<number> =>
+  insert('jobs', {
+    kind: 'edge',
+    owner: 'site',
+    label: 'x',
+    data: '{"paths":["/a/"],"marks":[]}',
+    state: '{}',
+    status: 'failed',
+    done: 0,
+    total: 0,
+    attempts: 3,
+    note: 'Down.',
+    user_id: null,
+    run_at: now(),
+    locked_until: null,
+    created_at: now(),
+    updated_at: now(),
+  });
 
 describe('the way of a page', () => {
   it('goes from the visitor to the application, through what is connected', async () => {
     await setOption('litespeed', false);
-    expect(steps().map((step) => [step.kind, step.on])).toEqual([['server', false], ['own', option('cache_pages')]]);
+    expect(steps().map((step) => [step.kind, step.on])).toEqual([
+      ['server', false],
+      ['own', option('cache_pages')],
+    ]);
     await connect();
-    expect(steps().map((step) => [step.name, step.on])).toEqual([['Bunny', true], ['LiteSpeed', true], ['Pressa', option('cache_pages')]]);
+    expect(steps().map((step) => [step.name, step.on])).toEqual([
+      ['Bunny', true],
+      ['LiteSpeed', true],
+      ['Pressa', option('cache_pages')],
+    ]);
     await setOption('edge', 'cloudflare');
     expect(steps()[0]).toEqual({ kind: 'network', name: 'Cloudflare', on: false });
   });
@@ -79,7 +118,11 @@ describe('clearing everything', () => {
     await failed();
     await keep('x.pl/a/');
     expect(await lateOrder()).toEqual({ note: 'Down.', failed: true });
-    expect((await clearEverything()).map((result) => [result.kind, result.fault])).toEqual([['network', undefined], ['server', undefined], ['own', undefined]]);
+    expect((await clearEverything()).map((result) => [result.kind, result.fault])).toEqual([
+      ['network', undefined],
+      ['server', undefined],
+      ['own', undefined],
+    ]);
     expect(calls).toEqual(['server', 'network /pullzone/7/purgeCache']);
     expect(listPages(10)).toEqual([]);
     await flushEdge();
@@ -108,7 +151,11 @@ describe('looking around', () => {
   it('tries each place and names the one that has answered', async () => {
     world({ home: { 'cdn-cache': 'HIT', 'x-varnish': '1 2' } });
     const look = await lookAround();
-    expect(look.results.map((result) => [result.kind, result.fault])).toEqual([['network', undefined], ['server', undefined], ...(option('cache_pages') ? [['own', undefined]] : [])]);
+    expect(look.results.map((result) => [result.kind, result.fault])).toEqual([
+      ['network', undefined],
+      ['server', undefined],
+      ...(option('cache_pages') ? [['own', undefined]] : []),
+    ]);
     expect([look.by, look.others.map((layer) => layer.name)]).toEqual(['Bunny', ['Varnish']]);
   });
   it('says what is wrong with one place and still tries the others', async () => {

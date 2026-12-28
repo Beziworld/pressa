@@ -5,7 +5,10 @@ import { takeUses } from './permissions.ts';
 import { findPlugin, isActive, overridden, plugins } from './plugins.ts';
 
 /** When a plugin was last useful, and since when that is watched. */
-interface Use { since: string; last?: string }
+interface Use {
+  since: string;
+  last?: string;
+}
 const NAME = 'plugin_use';
 const DAY = 864e5;
 /** A plugin that did nothing for so long is worth a question. */
@@ -33,17 +36,42 @@ export function idleDays(slug: string, now = Date.now()): number {
 }
 
 /** Events with room for one answer only: the last plugin wins and the others work for nothing. */
-const SINGLE: Record<string, () => string> = { 'f:mail.transport': () => t('obie wysyłają pocztę'), 'f:template': () => t('obie wybierają szablon strony') };
+const SINGLE: Record<string, () => string> = {
+  'f:mail.transport': () => t('obie wysyłają pocztę'),
+  'f:template': () => t('obie wybierają szablon strony'),
+};
 /** Jobs most sites need once, by the names plugins give in `provides`. */
-const JOBS: Record<string, string> = labels({ backup: 'kopie zapasowe', consent: 'zgody odwiedzających', mail: 'wysyłanie poczty', login: 'ochrona logowania', seo: 'widoczność w wyszukiwarkach', cache: 'pamięć stron', analytics: 'statystyki' });
-export interface Clash { slugs: string[]; reason: string }
+const JOBS: Record<string, string> = labels({
+  backup: 'kopie zapasowe',
+  consent: 'zgody odwiedzających',
+  mail: 'wysyłanie poczty',
+  login: 'ochrona logowania',
+  seo: 'widoczność w wyszukiwarkach',
+  cache: 'pamięć stron',
+  analytics: 'statystyki',
+});
+export interface Clash {
+  slugs: string[];
+  reason: string;
+}
 /** Active plugins that do the same or take the same place. */
 export function pluginClashes(): Clash[] {
   const found: Clash[] = [];
   const active = plugins().filter((plugin) => isActive(plugin.slug));
-  const add = (slugs: string[], reason: string): void => { const list = [...new Set(slugs)].filter((slug) => findPlugin(slug)); if (list.length > 1) found.push({ slugs: list, reason }); };
+  const add = (slugs: string[], reason: string): void => {
+    const list = [...new Set(slugs)].filter((slug) => findPlugin(slug));
+    if (list.length > 1) found.push({ slugs: list, reason });
+  };
   for (const [name, reason] of Object.entries(SINGLE)) add(hookNames(name), reason());
-  for (const { kind, name, owners } of overridden()) add(owners, kind === 'shortcode' ? t('obie mają skrót [{name}]', { name }) : kind === 'block' ? t('obie mają blok „{name}”', { name }) : t('obie mają widget „{name}”', { name }));
+  for (const { kind, name, owners } of overridden())
+    add(
+      owners,
+      kind === 'shortcode'
+        ? t('obie mają skrót [{name}]', { name })
+        : kind === 'block'
+          ? t('obie mają blok „{name}”', { name })
+          : t('obie mają widget „{name}”', { name }),
+    );
   const jobs = new Map<string, string[]>();
   for (const plugin of active) for (const job of plugin.provides ?? []) jobs.set(job, [...(jobs.get(job) ?? []), plugin.slug]);
   for (const [job, slugs] of jobs) add(slugs, t('obie robią to samo: {job}', { job: JOBS[job] ?? job }));

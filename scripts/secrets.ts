@@ -24,7 +24,10 @@ const KINDS: [name: string, pattern: RegExp][] = [
   ['key of a language model', /\bsk-(?:ant-|proj-|or-)[\w-]{20,}/g],
   ['key of a mail service', /\bSG\.[\w-]{22}\.[\w-]{43}\b|\bxkeysib-[0-9a-f]{64}-\w{16}\b|\bkey-[0-9a-f]{32}\b/g],
   ['token of Cloudflare or Telegram', /\bcf(?:ut|at)_[\w-]{40,}|\b\d{8,10}:AA[\w-]{33}\b/g],
-  ['password in an address', /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|smtps?|sftp|https?):\/\/[^\s:/@'"`<>${}]+:[^\s/@'"`<>${}]{6,}@(?!(?:127\.0\.0\.1|localhost|db|host|[\w.-]*example\.(?:com|org|net|test))\b)[\w.-]+/g],
+  [
+    'password in an address',
+    /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|smtps?|sftp|https?):\/\/[^\s:/@'"`<>${}]+:[^\s/@'"`<>${}]{6,}@(?!(?:127\.0\.0\.1|localhost|db|host|[\w.-]*example\.(?:com|org|net|test))\b)[\w.-]+/g,
+  ],
 ];
 /** Strings that look like a secret and are not one. Each is named whole, together with the reason, so nothing else slips through beside it. */
 const HARMLESS: Record<string, string> = {
@@ -33,10 +36,16 @@ const HARMLESS: Record<string, string> = {
 /** Files whose contents are digests of other people's packages. */
 const SKIPPED = /(^|\/)package-lock\.json$/;
 
-export interface Found { kind: string; value: string; line: number }
+export interface Found {
+  kind: string;
+  value: string;
+  line: number;
+}
 export function findSecrets(text: string): Found[] {
   const found: Found[] = [];
-  for (const [kind, pattern] of KINDS) for (const match of text.matchAll(pattern)) if (!Object.hasOwn(HARMLESS, match[0])) found.push({ kind, value: match[0], line: text.slice(0, match.index).split('\n').length });
+  for (const [kind, pattern] of KINDS)
+    for (const match of text.matchAll(pattern))
+      if (!Object.hasOwn(HARMLESS, match[0])) found.push({ kind, value: match[0], line: text.slice(0, match.index).split('\n').length });
   return found;
 }
 /** Enough to find the place, too little to use it: the output of a public build is read by everybody. */
@@ -45,8 +54,14 @@ export const hint = (value: string): string => `${value.replace(/\s+/g, ' ').sli
 /** Every version of every file that any branch has ever held. */
 async function* contents(): AsyncGenerator<{ name: string; id: string; text: string }> {
   const git = (args: string[]): string => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 256 * 1048576 });
-  if (git(['rev-parse', '--is-shallow-repository']).trim() === 'true') throw new Error('Only a part of the history is here. Fetch the whole of it.');
-  const names = new Map(git(['rev-list', '--objects', 'HEAD', '--branches', '--remotes', '--tags']).split('\n').filter((row) => row.length > 41).map((row): [string, string] => [row.slice(0, 40), row.slice(41)]));
+  if (git(['rev-parse', '--is-shallow-repository']).trim() === 'true')
+    throw new Error('Only a part of the history is here. Fetch the whole of it.');
+  const names = new Map(
+    git(['rev-list', '--objects', 'HEAD', '--branches', '--remotes', '--tags'])
+      .split('\n')
+      .filter((row) => row.length > 41)
+      .map((row): [string, string] => [row.slice(0, 40), row.slice(41)]),
+  );
   const reader = spawn('git', ['cat-file', '--batch'], { stdio: ['pipe', 'pipe', 'inherit'] });
   reader.stdin.end([...names.keys()].join('\n') + '\n');
   const parts: Buffer[] = [];
@@ -67,7 +82,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   let [files, failed] = [0, 0];
   for await (const { name, id, text } of contents()) {
     files++;
-    for (const { kind, value, line } of findSecrets(text)) { failed++; console.log(`FAIL ${name}:${line} (${id.slice(0, 10)}) ${kind}: ${hint(value)}`); }
+    for (const { kind, value, line } of findSecrets(text)) {
+      failed++;
+      console.log(`FAIL ${name}:${line} (${id.slice(0, 10)}) ${kind}: ${hint(value)}`);
+    }
   }
   console.log(failed ? `FAILED ${failed}` : `No secrets in ${files} versions of files.`);
   process.exit(failed ? 1 : 0);

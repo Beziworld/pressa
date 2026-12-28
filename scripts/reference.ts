@@ -18,18 +18,39 @@ const jsType = (kind: string): string => {
   if (kind.endsWith('[]')) return `${jsType(kind.slice(0, -2))}[]`;
   const map = /^map<(.+)>$/.exec(kind)?.[1];
   if (map) return `Record<string, ${jsType(map)}>`;
-  return SHAPES[kind] ? kind : ({ integer: 'number', boolean: 'boolean', map: 'Record<string, any>', any: 'unknown', file: 'Blob' } as Record<string, string>)[kind] ?? 'string';
+  return SHAPES[kind]
+    ? kind
+    : (({ integer: 'number', boolean: 'boolean', map: 'Record<string, any>', any: 'unknown', file: 'Blob' } as Record<string, string>)[
+        kind
+      ] ?? 'string');
 };
-const jsFields = (properties: Record<string, Property>, optional = false): string => Object.entries(properties).map(([name, { kind, about, rare }]) => `  /** ${about} */\n  ${name}${rare || optional ? '?' : ''}: ${jsType(kind)};`).join('\n');
-const query = (name: string): string => `export interface ${name[0].toUpperCase()}${name.slice(1)}Query {\n${jsFields(ROUTES.find((route) => route.name === name)!.query!, true)}\n}`;
+const jsFields = (properties: Record<string, Property>, optional = false): string =>
+  Object.entries(properties)
+    .map(([name, { kind, about, rare }]) => `  /** ${about} */\n  ${name}${rare || optional ? '?' : ''}: ${jsType(kind)};`)
+    .join('\n');
+const query = (name: string): string =>
+  `export interface ${name[0].toUpperCase()}${name.slice(1)}Query {\n${jsFields(ROUTES.find((route) => route.name === name)!.query!, true)}\n}`;
 function jsTypes(): string {
   return `// Written by scripts/reference.ts from src/core/api-description.ts.
-${Object.entries(SHAPES).map(([name, { about, properties }]) => `/** ${about} */\nexport interface ${name === 'Event' ? 'SiteEvent' : name} {\n${jsFields(properties)}\n}`).join('\n').replace(/\bEvent\[\]/g, 'SiteEvent[]')}
+${Object.entries(SHAPES)
+  .map(
+    ([name, { about, properties }]) =>
+      `/** ${about} */\nexport interface ${name === 'Event' ? 'SiteEvent' : name} {\n${jsFields(properties)}\n}`,
+  )
+  .join('\n')
+  .replace(/\bEvent\[\]/g, 'SiteEvent[]')}
 ${query('list')}
 ${query('media')}
 export interface ClientOptions { /** Address of the site. */ url: string; /** Key from the Security screen of an account. Never put it in a page: it acts as that account. */ key?: string; /** Milliseconds to wait for an answer. */ timeout?: number; fetch?: typeof fetch }
 export interface Client {
-${ROUTES.filter((route) => !['list', 'entry', 'create', 'update', 'remove', 'terms', 'authors', 'media', 'upload', 'folders', 'events', 'preview'].includes(route.name)).map((route) => `  /** ${route.about} */\n  ${route.name}(): Promise<${route.answer}>;`).join('\n')}
+${ROUTES.filter(
+  (route) =>
+    !['list', 'entry', 'create', 'update', 'remove', 'terms', 'authors', 'media', 'upload', 'folders', 'events', 'preview'].includes(
+      route.name,
+    ),
+)
+  .map((route) => `  /** ${route.about} */\n  ${route.name}(): Promise<${route.answer}>;`)
+  .join('\n')}
   list(type: string, query?: ListQuery): Promise<EntryList>;
   /** Every entry of a list, read page by page. */
   all(type: string, query?: ListQuery): AsyncGenerator<Entry, void, void>;
@@ -62,7 +83,9 @@ export declare function createClient(options: ClientOptions): Client;
 const phpType = (kind: string): string => {
   if (kind.endsWith('?')) return `?${phpType(kind.slice(0, -1))}`;
   if (kind.endsWith('[]') || kind.startsWith('map')) return 'array';
-  return SHAPES[kind] ? kind : ({ integer: 'int', boolean: 'bool', any: 'mixed', date: '\\DateTimeImmutable' } as Record<string, string>)[kind] ?? 'string';
+  return SHAPES[kind]
+    ? kind
+    : (({ integer: 'int', boolean: 'bool', any: 'mixed', date: '\\DateTimeImmutable' } as Record<string, string>)[kind] ?? 'string');
 };
 const phpDoc = (kind: string): string => {
   if (kind.endsWith('?')) return `${phpDoc(kind.slice(0, -1))}|null`;
@@ -72,7 +95,8 @@ const phpDoc = (kind: string): string => {
 };
 const phpValue = (kind: string, value: string): string => {
   const plain = kind.replace(/\?$/, '');
-  const make = (one: string, from: string): string => (SHAPES[one] ? `${one}::from(${from})` : one === 'date' ? `new \\DateTimeImmutable(${from})` : from);
+  const make = (one: string, from: string): string =>
+    SHAPES[one] ? `${one}::from(${from})` : one === 'date' ? `new \\DateTimeImmutable(${from})` : from;
   const deep = /^map<(\w+)\[\]>$/.exec(plain)?.[1];
   if (deep && SHAPES[deep]) return `array_map(static fn (array $list): array => array_map(${deep}::from(...), $list), ${value} ?? [])`;
   const list = /^(\w+)\[\]$/.exec(plain)?.[1];
@@ -82,8 +106,15 @@ const phpValue = (kind: string, value: string): string => {
 function phpClass(name: string): string {
   const { about, properties } = SHAPES[name];
   const all = Object.entries(properties);
-  const lines = all.map(([key, { kind, about: text, rare }]) => { const type = phpType(kind); const nullable = rare && !type.startsWith('?') && type !== 'mixed'; return `        /** @var ${phpDoc(kind)}${nullable ? '|null' : ''} ${text} */\n        public ${nullable ? '?' : ''}${type} $${key},`; });
-  const values = all.map(([key, { kind, rare }]) => `            ${key}: ${rare && !kind.endsWith('?') ? (phpValue(kind, `$data['${key}']`) === `$data['${key}']` ? `$data['${key}'] ?? null` : `isset($data['${key}']) ? ${phpValue(kind, `$data['${key}']`)} : null`) : kind.endsWith('?') && phpValue(kind, `$data['${key}']`) === `$data['${key}']` ? `$data['${key}'] ?? null` : phpValue(kind, `$data['${key}']`)},`);
+  const lines = all.map(([key, { kind, about: text, rare }]) => {
+    const type = phpType(kind);
+    const nullable = rare && !type.startsWith('?') && type !== 'mixed';
+    return `        /** @var ${phpDoc(kind)}${nullable ? '|null' : ''} ${text} */\n        public ${nullable ? '?' : ''}${type} $${key},`;
+  });
+  const values = all.map(
+    ([key, { kind, rare }]) =>
+      `            ${key}: ${rare && !kind.endsWith('?') ? (phpValue(kind, `$data['${key}']`) === `$data['${key}']` ? `$data['${key}'] ?? null` : `isset($data['${key}']) ? ${phpValue(kind, `$data['${key}']`)} : null`) : kind.endsWith('?') && phpValue(kind, `$data['${key}']`) === `$data['${key}']` ? `$data['${key}'] ?? null` : phpValue(kind, `$data['${key}']`)},`,
+  );
   return `<?php
 
 declare(strict_types=1);
@@ -110,7 +141,10 @@ ${values.join('\n')}
 }
 
 const cell = (text: string): string => text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
-const table = (properties: Record<string, Property>): string => `| Name | Kind | About |\n| --- | --- | --- |\n${Object.entries(properties).map(([name, { kind, about }]) => `| \`${name}\` | \`${cell(kind)}\` | ${cell(about)} |`).join('\n')}`;
+const table = (properties: Record<string, Property>): string =>
+  `| Name | Kind | About |\n| --- | --- | --- |\n${Object.entries(properties)
+    .map(([name, { kind, about }]) => `| \`${name}\` | \`${cell(kind)}\` | ${cell(about)} |`)
+    .join('\n')}`;
 const KEYS = { none: 'not needed', read: 'needed', write: 'needed, with the right to write', preview: 'the pass of a preview' };
 function restReference(): string {
   return `<!-- Written by \`npm run reference\`. Change src/core/api-description.ts instead. -->
@@ -126,7 +160,9 @@ ${ROUTES.map((route) => `### \`${route.method} ${route.path}\`\n\n${route.about}
 
 ## Shapes
 
-${Object.entries(SHAPES).map(([name, { about, properties }]) => `### ${name}\n\n${about}\n\n${table(properties)}`).join('\n\n')}
+${Object.entries(SHAPES)
+  .map(([name, { about, properties }]) => `### ${name}\n\n${about}\n\n${table(properties)}`)
+  .join('\n\n')}
 `;
 }
 
@@ -139,11 +175,28 @@ function members(file: string, name: string): { name: string; type: string; abou
   if (!found) throw new Error(`${file} no longer has ${name}.`);
   return found.members.map((member) => ({
     name: member.name ? member.name.getText(tree).replace(/^'|'$/g, '') : '',
-    type: printer.printNode(ts.EmitHint.Unspecified, member, tree).replace(/;$/, '').replace(/^\s*(?:'[^']+'|[\w$]+)\??(?::\s*)?/, ''),
-    about: (ts.getLeadingCommentRanges(source, member.getFullStart()) ?? []).filter((range) => range.kind === ts.SyntaxKind.MultiLineCommentTrivia).map((range) => source.slice(range.pos, range.end).replace(/^\/\*\*?|\*\/$/g, '').replace(/^\s*\* ?/gm, '').trim()).join(' ').replace(/\s+/g, ' '),
+    type: printer
+      .printNode(ts.EmitHint.Unspecified, member, tree)
+      .replace(/;$/, '')
+      .replace(/^\s*(?:'[^']+'|[\w$]+)\??(?::\s*)?/, ''),
+    about: (ts.getLeadingCommentRanges(source, member.getFullStart()) ?? [])
+      .filter((range) => range.kind === ts.SyntaxKind.MultiLineCommentTrivia)
+      .map((range) =>
+        source
+          .slice(range.pos, range.end)
+          .replace(/^\/\*\*?|\*\/$/g, '')
+          .replace(/^\s*\* ?/gm, '')
+          .trim(),
+      )
+      .join(' ')
+      .replace(/\s+/g, ' '),
   }));
 }
-const list = (file: string, name: string, second: string): string => `| Name | ${second} | About |\n| --- | --- | --- |\n${members(file, name).filter((member) => member.name && !member.name.startsWith('[')).map((member) => `| \`${member.name}\` | \`${cell(member.type)}\` | ${cell(member.about)} |`).join('\n')}`;
+const list = (file: string, name: string, second: string): string =>
+  `| Name | ${second} | About |\n| --- | --- | --- |\n${members(file, name)
+    .filter((member) => member.name && !member.name.startsWith('['))
+    .map((member) => `| \`${member.name}\` | \`${cell(member.type)}\` | ${cell(member.about)} |`)
+    .join('\n')}`;
 function pluginReference(): string {
   return `<!-- Written by \`npm run reference\` from the types in the code. -->
 # Reference for plugins and themes
@@ -160,9 +213,13 @@ ${list('src/box/api.ts', 'BoxPlugin', 'Kind')}
 
 ${list('src/box/api.ts', 'BoxApi', 'Kind')}
 
-Actions it can hear: ${Object.keys(ACTIONS).map((name) => `\`${name}\``).join(', ')}, and those of other plugins named \`plugin:event\`.
+Actions it can hear: ${Object.keys(ACTIONS)
+    .map((name) => `\`${name}\``)
+    .join(', ')}, and those of other plugins named \`plugin:event\`.
 
-Filters it can take part in: ${Object.entries(FILTERS).map(([name, { scripts }]) => `\`${name}\`${scripts ? ' (with \`scripts\`)' : ''}`).join(', ')}.
+Filters it can take part in: ${Object.entries(FILTERS)
+    .map(([name, { scripts }]) => `\`${name}\`${scripts ? ' (with \`scripts\`)' : ''}`)
+    .join(', ')}.
 
 What such a plugin may ask for in \`needs\`:
 
@@ -178,7 +235,9 @@ ${list('src/core/plugins.ts', 'PluginApi', 'Kind')}
 
 ## Fields
 
-Kinds: ${Object.keys(FIELD_LABELS).map((name) => `\`${name}\``).join(', ')}.
+Kinds: ${Object.keys(FIELD_LABELS)
+    .map((name) => `\`${name}\``)
+    .join(', ')}.
 
 ${list('src/core/fields.ts', 'Field', 'Kind')}
 
@@ -203,11 +262,20 @@ ${list('src/core/themes.ts', 'Theme', 'Kind')}
 /** Every file with the text it should have. */
 export function written(): Record<string, string> {
   return {
-    'docs/reference-api.md': restReference(), 'docs/reference-plugins.md': pluginReference(), 'clients/js/index.d.ts': jsTypes(),
-    ...Object.fromEntries(Object.keys(SHAPES).filter((name) => name !== 'EntryInput').map((name) => [`clients/php/src/${name}.php`, phpClass(name)])),
+    'docs/reference-api.md': restReference(),
+    'docs/reference-plugins.md': pluginReference(),
+    'clients/js/index.d.ts': jsTypes(),
+    ...Object.fromEntries(
+      Object.keys(SHAPES)
+        .filter((name) => name !== 'EntryInput')
+        .map((name) => [`clients/php/src/${name}.php`, phpClass(name)]),
+    ),
   };
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
-  for (const [file, text] of Object.entries(written())) { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), text); }
+  for (const [file, text] of Object.entries(written())) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  }
   console.log(Object.keys(written()).join('\n'));
 }

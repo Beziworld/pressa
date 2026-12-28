@@ -13,7 +13,10 @@ import { putAside } from './plugin-guard.ts';
  */
 const SILENCE = Number(process.env.PRESSA_WATCHDOG ?? 120) * 1000;
 const NAME = 64;
-interface Dog { beat: Int32Array; name: Uint8Array }
+interface Dog {
+  beat: Int32Array;
+  name: Uint8Array;
+}
 const store = globalThis as unknown as { __pressaDog?: Dog | null; __pressaStuck?: boolean };
 const encoder = new TextEncoder();
 const file = (): string => path.join(dataDir(), 'stuck.json');
@@ -47,12 +50,23 @@ export function startWatchdog(needed: () => boolean = () => true): void {
   if (!(SILENCE > 0) || process.env.VITEST || import.meta.env?.DEV || !import.meta.env) return;
   const [beat, name] = [new SharedArrayBuffer(4), new SharedArrayBuffer(NAME)];
   try {
-    const worker = new Worker(WATCH, { eval: true, workerData: { beat, name, silence: SILENCE, file: file() }, resourceLimits: { maxOldGenerationSizeMb: 16, maxYoungGenerationSizeMb: 1, stackSizeMb: 1 } });
+    const worker = new Worker(WATCH, {
+      eval: true,
+      workerData: { beat, name, silence: SILENCE, file: file() },
+      resourceLimits: { maxOldGenerationSizeMb: 16, maxYoungGenerationSizeMb: 1, stackSizeMb: 1 },
+    });
     worker.unref();
-    worker.on('error', (error) => { store.__pressaDog = null; console.error('[watchdog]', (error as Error).message); });
+    worker.on('error', (error) => {
+      store.__pressaDog = null;
+      console.error('[watchdog]', (error as Error).message);
+    });
     store.__pressaDog = { beat: new Int32Array(beat), name: new Uint8Array(name) };
-    setInterval(() => { if (store.__pressaDog) Atomics.add(store.__pressaDog.beat, 0, 1); }, 1000).unref();
-  } catch (error) { console.error('[watchdog]', (error as Error).message); }
+    setInterval(() => {
+      if (store.__pressaDog) Atomics.add(store.__pressaDog.beat, 0, 1);
+    }, 1000).unref();
+  } catch (error) {
+    console.error('[watchdog]', (error as Error).message);
+  }
 }
 /** Marks whose code runs now. Called around every piece of work of a plugin, so it does as little as it can. */
 export function mark(owner: string): string {
@@ -70,7 +84,11 @@ export async function afterStuck(): Promise<void> {
   store.__pressaStuck = true;
   if (!existsSync(file())) return;
   let owner = '';
-  try { owner = String(JSON.parse(readFileSync(file(), 'utf8')).owner ?? ''); } catch { /* cut in the middle */ }
+  try {
+    owner = String(JSON.parse(readFileSync(file(), 'utf8')).owner ?? '');
+  } catch {
+    /* cut in the middle */
+  }
   rmSync(file(), { force: true });
   console.error(`[watchdog] ${owner || 'The application'} stopped answering, so the process was started anew`);
   // The page somebody waits for matters more than the news about the plugin.

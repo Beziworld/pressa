@@ -23,18 +23,66 @@ beforeEach(async () => {
   sent.length = 0;
   stopPlugin('shop');
   await setOption('active_plugins', []);
-  await setOption('plugin_shop', { vouchers: true, loyalty: true, loyalty_earn: '1', loyalty_value: '0,05', seller_name: 'S', seller_nip: '1111111111', seller_street: 'A 1', seller_city: '00-001 B' });
+  await setOption('plugin_shop', {
+    vouchers: true,
+    loyalty: true,
+    loyalty_earn: '1',
+    loyalty_value: '0,05',
+    seller_name: 'S',
+    seller_nip: '1111111111',
+    seller_street: 'A 1',
+    seller_city: '00-001 B',
+  });
   await togglePlugin('shop', true);
-  addFilter('mail.transport', () => ({ name: 'test', send: async (message) => { sent.push(message); } }), 10, 'test');
+  addFilter(
+    'mail.transport',
+    () => ({
+      name: 'test',
+      send: async (message) => {
+        sent.push(message);
+      },
+    }),
+    10,
+    'test',
+  );
 });
-afterEach(async () => { removeOwner('test'); await setOption('active_plugins', []); syncPlugins(); });
-const product = (title: string, more: Record<string, unknown>): Promise<Post> => savePost({ type: 'product', status: 'publish', title, meta: { shop_kind: 'simple', shop_price: '50', ...more } });
+afterEach(async () => {
+  removeOwner('test');
+  await setOption('active_plugins', []);
+  syncPlugins();
+});
+const product = (title: string, more: Record<string, unknown>): Promise<Post> =>
+  savePost({ type: 'product', status: 'publish', title, meta: { shop_kind: 'simple', shop_price: '50', ...more } });
 const idOf = async (post: Post): Promise<number> => (await itemsOf(post.id))[0].id;
 const stockOf = async (post: Post): Promise<number | null> => (await itemsOf(post.id))[0].stock;
 let keys = 0;
 async function buy(data: CartData, userId: number | null = null, later = true): Promise<Order> {
   const quote = await quoteCart(data, option<any>('plugin_shop', {}), userId);
-  const { order } = await placeOrder({ key: `x-${++keys}`, email: 'ola@example.com', userId, visitor: '', lines: quote.lines, voucher: quote.voucher, points: quote.pointsUsed, shipping: null, currency: 'PLN', payment: { id: later ? 'cod' : 'transfer', name: '', about: '', text: '', fee: 0, later, hold: later ? 0 : 60 }, data: { address: { name: 'Ola', street: 'A 1', postcode: '00-001', city: 'B', country: 'PL' }, phone: '', company: '', nip: '', note: '', language: 'pl', shippingName: '', paymentName: '', paymentText: '', extra: [], consents: [] } });
+  const { order } = await placeOrder({
+    key: `x-${++keys}`,
+    email: 'ola@example.com',
+    userId,
+    visitor: '',
+    lines: quote.lines,
+    voucher: quote.voucher,
+    points: quote.pointsUsed,
+    shipping: null,
+    currency: 'PLN',
+    payment: { id: later ? 'cod' : 'transfer', name: '', about: '', text: '', fee: 0, later, hold: later ? 0 : 60 },
+    data: {
+      address: { name: 'Ola', street: 'A 1', postcode: '00-001', city: 'B', country: 'PL' },
+      phone: '',
+      company: '',
+      nip: '',
+      note: '',
+      language: 'pl',
+      shippingName: '',
+      paymentName: '',
+      paymentText: '',
+      extra: [],
+      consents: [],
+    },
+  });
   return order;
 }
 const lines = (...list: [number, number][]): CartData => ({ lines: list.map(([item, quantity]) => ({ item, quantity })) });
@@ -43,7 +91,14 @@ it('sells a set only as long as its things last, and takes each of them off the 
   const [cup, plate] = [await product('Cup', {}), await product('Plate', {})];
   await setStock(await idOf(cup), 5, '', null);
   await setStock(await idOf(plate), 9, '', null);
-  const set = await product('Set', { shop_kind: 'bundle', shop_price: '80', shop_bundle: [{ product: cup.id, quantity: 2 }, { product: plate.id, quantity: 1 }] });
+  const set = await product('Set', {
+    shop_kind: 'bundle',
+    shop_price: '80',
+    shop_bundle: [
+      { product: cup.id, quantity: 2 },
+      { product: plate.id, quantity: 1 },
+    ],
+  });
   const left = async (): Promise<number | null | undefined> => (await shownItems(set.id, await meta(set.id)))[0]?.stock;
   expect(await left()).toBe(2);
   const order = await buy(lines([await idOf(set), 2]));
@@ -57,9 +112,19 @@ it('sells a set only as long as its things last, and takes each of them off the 
   expect([await left(), (await fullLines(lines([await idOf(set), 1]))).lost]).toEqual([undefined, 1]);
 });
 it('keeps what the customer asked for as a line of its own, with its price', async () => {
-  const post = await product('Ring', { shop_custom: [{ label: 'Tekst', type: 'text', required: true, most: 5, price: '10' }, { label: 'Kolor', type: 'select', options: 'red\nblue' }, { label: 'Wzór', type: 'file' }] });
+  const post = await product('Ring', {
+    shop_custom: [
+      { label: 'Tekst', type: 'text', required: true, most: 5, price: '10' },
+      { label: 'Kolor', type: 'select', options: 'red\nblue' },
+      { label: 'Wzór', type: 'file' },
+    ],
+  });
   const questions = questionsOf(await meta(post.id));
-  const form = (values: Record<string, string | File>): FormData => { const data = new FormData(); for (const [name, value] of Object.entries(values)) data.set(`custom_${name}`, value); return data; };
+  const form = (values: Record<string, string | File>): FormData => {
+    const data = new FormData();
+    for (const [name, value] of Object.entries(values)) data.set(`custom_${name}`, value);
+    return data;
+  };
   await expect(readAnswers(questions, form({}))).rejects.toThrow('wymagane');
   await expect(readAnswers(questions, form({ c0: '123456' }))).rejects.toThrow('Popraw');
   await expect(readAnswers(questions, form({ c0: 'ab', c1: 'green' }))).rejects.toThrow('Popraw');
@@ -72,7 +137,10 @@ it('keeps what the customer asked for as a line of its own, with its price', asy
   expect(data.lines.map((line) => line.quantity)).toEqual([3, 1]);
   await setStock(item, 3, '', null);
   // Both lines take from one shelf.
-  expect((await fullLines(data)).lines.map((line) => [line.total, line.problem])).toEqual([[18000, ''], [5000, 'gone']]);
+  expect((await fullLines(data)).lines.map((line) => [line.total, line.problem])).toEqual([
+    [18000, ''],
+    [5000, 'gone'],
+  ]);
   data = { lines: [data.lines[0]] };
   const order = await buy(data);
   expect(orderTable(order, await linesOf(order.id), 'pl')).toContain('Tekst: &lt;b&gt;');
@@ -81,7 +149,11 @@ it('keeps what the customer asked for as a line of its own, with its price', asy
 it('sells gift cards and lets them pay, never more than they hold', async () => {
   const card = await product('Card', { shop_kind: 'voucher', shop_price: '100' });
   const thing = await product('Thing', { shop_price: '70' });
-  const bought = await buy({ lines: [{ item: await idOf(card), quantity: 2, custom: [{ label: 'x', key: 'to', value: 'jan@example.com', price: 0 }] }] }, null, false);
+  const bought = await buy(
+    { lines: [{ item: await idOf(card), quantity: 2, custom: [{ label: 'x', key: 'to', value: 'jan@example.com', price: 0 }] }] },
+    null,
+    false,
+  );
   expect(sent.filter((message) => message.to === 'jan@example.com')).toHaveLength(0);
   await expect(issue(bought, 'invoice', null)).rejects.toThrow('karty');
   await moveOrder(bought, 'paid', null);

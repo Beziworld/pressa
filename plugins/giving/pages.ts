@@ -9,20 +9,67 @@ import { EVERY, type Every } from '../shop/custom';
 import { gatewayOf } from '../shop/gateways';
 import { toCents } from '../shop/money';
 import { findOrder } from '../shop/orders';
-import { accountOf, CAMPAIGN, findGift, findMember, findPlan, GIFT_STATUS, giftOf, hoursText, minutesOf, owes, PLAN_STATUS, readMark, settingsOf, shiftsFrom, SIGN_STATUS, sumsOf, type Helper, type Shift, type Signup } from './model';
+import {
+  accountOf,
+  CAMPAIGN,
+  findGift,
+  findMember,
+  findPlan,
+  GIFT_STATUS,
+  giftOf,
+  hoursText,
+  minutesOf,
+  owes,
+  PLAN_STATUS,
+  readMark,
+  settingsOf,
+  shiftsFrom,
+  SIGN_STATUS,
+  sumsOf,
+  type Helper,
+  type Shift,
+  type Signup,
+} from './model';
 import { amountText, everyText, leastOf, paperUrl, waysFor } from './money';
 import { get } from '@/core/db';
 
 const say = (text: string, values?: Record<string, string | number>): string => escapeHtml(t(text, values));
 const asked = (name: string): string => currentVisit()?.url.searchParams.get(name) ?? '';
 const day = (value: string): string => escapeHtml(formatDate(`${value.slice(0, 10)}T12:00:00.000Z`, { dateStyle: 'long' }));
-const span = (shift: Shift): string => { const [from, to] = [new Date(shift.start_at), new Date(shift.end_at)]; const same = formatDate(shift.start_at, { dateStyle: 'short' }) === formatDate(shift.end_at, { dateStyle: 'short' }); return escapeHtml(`${formatDate(from.toISOString(), { weekday: 'long', day: 'numeric', month: 'long' })}, ${formatDate(from.toISOString(), { timeStyle: 'short' })} - ${same ? formatDate(to.toISOString(), { timeStyle: 'short' }) : formatDate(to.toISOString(), { dateStyle: 'medium', timeStyle: 'short' })}`); };
+const span = (shift: Shift): string => {
+  const [from, to] = [new Date(shift.start_at), new Date(shift.end_at)];
+  const same = formatDate(shift.start_at, { dateStyle: 'short' }) === formatDate(shift.end_at, { dateStyle: 'short' });
+  return escapeHtml(
+    `${formatDate(from.toISOString(), { weekday: 'long', day: 'numeric', month: 'long' })}, ${formatDate(from.toISOString(), { timeStyle: 'short' })} - ${same ? formatDate(to.toISOString(), { timeStyle: 'short' }) : formatDate(to.toISOString(), { dateStyle: 'medium', timeStyle: 'short' })}`,
+  );
+};
 /** Words come from a list, so an address cannot put its own on the page. */
-const PROBLEMS = (): Record<string, string> => ({ data: t('Uzupełnij imię i nazwisko oraz poprawny e-mail.'), amount: t('Ta kwota jest za mała albo za duża.'), pay: t('Wybierz sposób płatności.'), slow: t('Formularz był otwarty bardzo krótko albo bardzo długo. Wyślij go jeszcze raz.'), many: t('Za dużo prób naraz. Spróbuj ponownie za kilka minut.'), over: t('Ta zbiórka już się skończyła.'), honour: t('Napisz, w czyim imieniu jest darowizna.'), shift: t('Zaznacz co najmniej jeden dyżur.'), other: t('Coś poszło nie tak. Spróbuj jeszcze raz.') });
-const SAID = (): Record<string, string> => ({ letter: t('Sprawdź pocztę. Wysłaliśmy link, którym potwierdzisz.'), saved: t('Zapisane.'), joined: t('Dziękujemy za deklarację. Odezwiemy się po jej rozpatrzeniu.') });
-const told = (form: string): string => { const [where, code = ''] = (asked('said') || asked('problem')).split('-'); const bad = !!asked('problem'); const text = where === form ? (bad ? PROBLEMS() : SAID())[code] : ''; return text ? `<p class="gv-message${bad ? '' : ' is-ok'}" role="${bad ? 'alert' : 'status'}">${escapeHtml(text)}</p>` : ''; };
-const input = (name: string, label: string, rest = '', value = ''): string => `<label>${say(label)}<input name="${name}" maxlength="200" value="${escapeHtml(value)}" ${rest}></label>`;
-const hidden = (page: number, purpose: string): string => `${trapHtml(purpose)}<input type="hidden" name="page" value="${page}"><input type="hidden" name="language" value="${language()}">`;
+const PROBLEMS = (): Record<string, string> => ({
+  data: t('Uzupełnij imię i nazwisko oraz poprawny e-mail.'),
+  amount: t('Ta kwota jest za mała albo za duża.'),
+  pay: t('Wybierz sposób płatności.'),
+  slow: t('Formularz był otwarty bardzo krótko albo bardzo długo. Wyślij go jeszcze raz.'),
+  many: t('Za dużo prób naraz. Spróbuj ponownie za kilka minut.'),
+  over: t('Ta zbiórka już się skończyła.'),
+  honour: t('Napisz, w czyim imieniu jest darowizna.'),
+  shift: t('Zaznacz co najmniej jeden dyżur.'),
+  other: t('Coś poszło nie tak. Spróbuj jeszcze raz.'),
+});
+const SAID = (): Record<string, string> => ({
+  letter: t('Sprawdź pocztę. Wysłaliśmy link, którym potwierdzisz.'),
+  saved: t('Zapisane.'),
+  joined: t('Dziękujemy za deklarację. Odezwiemy się po jej rozpatrzeniu.'),
+});
+const told = (form: string): string => {
+  const [where, code = ''] = (asked('said') || asked('problem')).split('-');
+  const bad = !!asked('problem');
+  const text = where === form ? (bad ? PROBLEMS() : SAID())[code] : '';
+  return text ? `<p class="gv-message${bad ? '' : ' is-ok'}" role="${bad ? 'alert' : 'status'}">${escapeHtml(text)}</p>` : '';
+};
+const input = (name: string, label: string, rest = '', value = ''): string =>
+  `<label>${say(label)}<input name="${name}" maxlength="200" value="${escapeHtml(value)}" ${rest}></label>`;
+const hidden = (page: number, purpose: string): string =>
+  `${trapHtml(purpose)}<input type="hidden" name="page" value="${page}"><input type="hidden" name="language" value="${language()}">`;
 
 export async function progressHtml(post: Post, fields: Record<string, any>): Promise<string> {
   const sums = await sumsOf(post.id, fields);
@@ -32,15 +79,26 @@ export async function progressHtml(post: Post, fields: Record<string, any>): Pro
 export async function formHtml(post: Post | null, page: Post | null): Promise<string> {
   const fields = post ? await meta(post.id) : {};
   const settings = settingsOf();
-  if (post && (await sumsOf(post.id, fields)).ended) return `<p class="gv-message is-ok">${say('Zbiórka zakończona. Dziękujemy wszystkim!')}</p>`;
-  const amounts = String(fields.gv_amounts || settings.amounts || '20, 50, 100, 200').split(/[,;\s]+/).map((item) => toCents(item)).filter((item): item is number => !!item).slice(0, 8);
+  if (post && (await sumsOf(post.id, fields)).ended)
+    return `<p class="gv-message is-ok">${say('Zbiórka zakończona. Dziękujemy wszystkim!')}</p>`;
+  const amounts = String(fields.gv_amounts || settings.amounts || '20, 50, 100, 200')
+    .split(/[,;\s]+/)
+    .map((item) => toCents(item))
+    .filter((item): item is number => !!item)
+    .slice(0, 8);
   const least = leastOf(fields);
   // Ways are asked about for the middle amount; each has its own limits, checked again with the real one.
   const ways = await waysFor(amounts[Math.floor(amounts.length / 2)] ?? least);
-  if (!ways.length) return currentVisit()?.user ? `<p class="gv-message">${say('Włącz wtyczkę Sklep i ustaw w niej płatności, żeby przyjmować wpłaty.')}</p>` : '';
-  const rhythms = (Array.isArray(settings.every) && settings.every.length ? settings.every : ['m1', 'y1']).filter((code: string) => code in EVERY) as Every[];
+  if (!ways.length)
+    return currentVisit()?.user
+      ? `<p class="gv-message">${say('Włącz wtyczkę Sklep i ustaw w niej płatności, żeby przyjmować wpłaty.')}</p>`
+      : '';
+  const rhythms = (Array.isArray(settings.every) && settings.every.length ? settings.every : ['m1', 'y1']).filter(
+    (code: string) => code in EVERY,
+  ) as Every[];
   const user = currentVisit()?.user;
-  const choice = (name: string, value: string, label: string, checked: boolean, more = ''): string => `<label class="gv-pill"><input type="radio" name="${name}" value="${escapeHtml(value)}"${checked ? ' checked' : ''}${more}><span>${label}</span></label>`;
+  const choice = (name: string, value: string, label: string, checked: boolean, more = ''): string =>
+    `<label class="gv-pill"><input type="radio" name="${name}" value="${escapeHtml(value)}"${checked ? ' checked' : ''}${more}><span>${label}</span></label>`;
   const middle = amounts[Math.min(1, amounts.length - 1)];
   return `<form class="gv-form" method="post" action="/pressa/giving/give" data-plugin="giving">${told('give')}
     <fieldset><legend>${say('Kwota')}</legend><div class="gv-pills">${amounts.map((amount) => choice('amount', String(amount / 100), escapeHtml(amountText(amount).replace(/[.,]00(?=\D*$)/, '')), amount === middle)).join('')}${choice('amount', 'own', say('Inna'), !amounts.length)}</div><label>${say('Inna kwota (zł)')}<input name="own" inputmode="decimal" maxlength="12" placeholder="${escapeHtml(String(least / 100))}"></label></fieldset>
@@ -76,8 +134,16 @@ export async function answerHtml(): Promise<string> {
   return gift ? giftHtml(gift) : plan ? planHtml(plan) : '';
 }
 export async function donorsHtml(post: number | null, count = 12): Promise<string> {
-  const rows = (await all(`SELECT * FROM {gv_gifts} WHERE status = 'paid' AND kind = 'gift' ${post ? 'AND post_id = ?' : ''} AND (shown <> '' OR message <> '') ORDER BY paid_on DESC, id DESC LIMIT ?`, ...(post ? [post] : []), count)).map(giftOf);
-  return rows.length ? `<ul class="gv-donors">${rows.map((gift) => `<li><strong>${gift.shown ? escapeHtml(gift.shown) : say('Osoba, która chce zostać anonimowa')}</strong> ${escapeHtml(amountText(gift.amount))}${gift.message ? `<br><span>${escapeHtml(gift.message)}</span>` : ''}</li>`).join('')}</ul>` : '';
+  const rows = (
+    await all(
+      `SELECT * FROM {gv_gifts} WHERE status = 'paid' AND kind = 'gift' ${post ? 'AND post_id = ?' : ''} AND (shown <> '' OR message <> '') ORDER BY paid_on DESC, id DESC LIMIT ?`,
+      ...(post ? [post] : []),
+      count,
+    )
+  ).map(giftOf);
+  return rows.length
+    ? `<ul class="gv-donors">${rows.map((gift) => `<li><strong>${gift.shown ? escapeHtml(gift.shown) : say('Osoba, która chce zostać anonimowa')}</strong> ${escapeHtml(amountText(gift.amount))}${gift.message ? `<br><span>${escapeHtml(gift.message)}</span>` : ''}</li>`).join('')}</ul>`
+    : '';
 }
 /** Everything under the text of a collection. */
 export async function campaignHtml(post: Post): Promise<string> {
@@ -89,8 +155,18 @@ export async function campaignHtml(post: Post): Promise<string> {
   return `<section class="gv" id="giving" aria-label="${say('Zbiórka')}">${await progressHtml(post, fields)}${fields.gv_number ? `<p class="gv-note">${say('Numer zbiórki publicznej: {number}', { number: String(fields.gv_number) })}</p>` : ''}${answer}${answer ? '' : await formHtml(post, post)}${donors ? `<h2>${say('Pomogli')}</h2>${donors}` : ''}${report}${shifts}</section>`;
 }
 export async function listHtml(count: number): Promise<string> {
-  const posts = await all<Post>("SELECT * FROM {posts} WHERE type = ? AND status = 'publish' AND language IN (?, '') ORDER BY published_at DESC LIMIT ?", CAMPAIGN, language(), count);
-  const cards = await Promise.all(posts.map(async (post) => `<li>${post.featured_id ? await imageTag(post.featured_id, { size: 'medium', alt: '' }) : ''}<h3><a href="${escapeHtml(await permalink(post))}">${escapeHtml(post.title)}</a></h3>${await progressHtml(post, await meta(post.id))}</li>`));
+  const posts = await all<Post>(
+    "SELECT * FROM {posts} WHERE type = ? AND status = 'publish' AND language IN (?, '') ORDER BY published_at DESC LIMIT ?",
+    CAMPAIGN,
+    language(),
+    count,
+  );
+  const cards = await Promise.all(
+    posts.map(
+      async (post) =>
+        `<li>${post.featured_id ? await imageTag(post.featured_id, { size: 'medium', alt: '' }) : ''}<h3><a href="${escapeHtml(await permalink(post))}">${escapeHtml(post.title)}</a></h3>${await progressHtml(post, await meta(post.id))}</li>`,
+    ),
+  );
   return cards.length ? `<ul class="gv-list">${cards.join('')}</ul>` : '';
 }
 /** Public account: what came in and where it went. */
@@ -114,11 +190,19 @@ export async function shiftsHtml(page: Post | null, campaign: number | null = nu
   const shifts = await shiftsFrom(undefined, campaign);
   const open = shifts.filter((shift) => !shift.need || shift.taken! < shift.need);
   if (!shifts.length) return `<p>${say('Nie ma teraz dyżurów do obsadzenia. Zajrzyj później.')}</p>`;
-  return `<section class="gv" aria-label="${say('Wolontariat')}">${campaign ? `<h2>${say('Pomóż na miejscu')}</h2>` : ''}<form class="gv-form" method="post" action="/pressa/giving/help" data-plugin="giving">${told('help')}<fieldset><legend>${say('Kiedy możesz pomóc?')}</legend>${shifts.map((shift) => { const full = !open.includes(shift); return `<label class="gv-check"><input type="checkbox" name="shift" value="${shift.id}"${full ? ' disabled' : ''}><span><strong>${escapeHtml(t(shift.title))}</strong><br>${span(shift)}${shift.place ? `, ${escapeHtml(t(shift.place))}` : ''}${shift.about ? `<br>${escapeHtml(t(shift.about))}` : ''}<br><small>${full ? say('Mamy już komplet') : shift.need ? say('Brakuje osób: {count}', { count: shift.need - shift.taken! }) : ''}</small></span></label>`; }).join('')}</fieldset>
+  return `<section class="gv" aria-label="${say('Wolontariat')}">${campaign ? `<h2>${say('Pomóż na miejscu')}</h2>` : ''}<form class="gv-form" method="post" action="/pressa/giving/help" data-plugin="giving">${told('help')}<fieldset><legend>${say('Kiedy możesz pomóc?')}</legend>${shifts
+    .map((shift) => {
+      const full = !open.includes(shift);
+      return `<label class="gv-check"><input type="checkbox" name="shift" value="${shift.id}"${full ? ' disabled' : ''}><span><strong>${escapeHtml(t(shift.title))}</strong><br>${span(shift)}${shift.place ? `, ${escapeHtml(t(shift.place))}` : ''}${shift.about ? `<br>${escapeHtml(t(shift.about))}` : ''}<br><small>${full ? say('Mamy już komplet') : shift.need ? say('Brakuje osób: {count}', { count: shift.need - shift.taken! }) : ''}</small></span></label>`;
+    })
+    .join('')}</fieldset>
     ${open.length ? `<fieldset><legend>${say('Twoje dane')}</legend><div class="gv-two">${input('name', 'Imię i nazwisko', 'required autocomplete="name"')}${input('email', 'E-mail', 'type="email" required autocomplete="email"')}${input('phone', 'Telefon', 'type="tel" autocomplete="tel"')}</div><p class="gv-note">${say('Osoba niepełnoletnia potrzebuje zgody opiekuna. Poprosimy o nią przed pierwszym dyżurem.')}</p></fieldset>${hidden(page?.id ?? 0, 'giving-help')}<button>${say('Zgłaszam się')}</button>` : ''}</form></section>`;
 }
 async function helperHtml(helper: Helper, mark: string): Promise<string> {
-  const rows = await all<Signup & Shift & { signup: number; state: Signup['status'] }>('SELECT s.*, g.id AS signup, g.status AS state, g.minutes FROM {gv_signups} g JOIN {gv_shifts} s ON s.id = g.shift_id WHERE g.helper_id = ? ORDER BY s.start_at DESC LIMIT 100', helper.id);
+  const rows = await all<Signup & Shift & { signup: number; state: Signup['status'] }>(
+    'SELECT s.*, g.id AS signup, g.status AS state, g.minutes FROM {gv_signups} g JOIN {gv_shifts} s ON s.id = g.shift_id WHERE g.helper_id = ? ORDER BY s.start_at DESC LIMIT 100',
+    helper.id,
+  );
   const minutes = await minutesOf(helper.id);
   return `<section class="gv-box">${told('help')}<h2>${escapeHtml(helper.name)}</h2>${minutes ? `<p>${say('Przepracowane godziny: {hours}', { hours: hoursText(minutes) })}. <a href="/pressa/giving/hours?helper=${escapeHtml(encodeURIComponent(mark))}">${say('Pobierz zaświadczenie (PDF)')}</a></p>` : ''}<ul class="gv-donors">${rows.map((row) => `<li><strong>${escapeHtml(t(row.title))}</strong><br>${span(row)}${row.place ? `, ${escapeHtml(t(row.place))}` : ''}<br>${escapeHtml(SIGN_STATUS[row.state])}${row.state === 'yes' && Date.parse(row.start_at) > Date.now() ? `<form method="post" action="/pressa/giving/leave"><input type="hidden" name="helper" value="${escapeHtml(mark)}"><button class="ghost" name="signup" value="${row.signup}">${say('Rezygnuję')}</button></form>` : ''}</li>`).join('')}</ul></section>`;
 }
@@ -137,4 +221,7 @@ export async function memberHtml(page: Post | null): Promise<string> {
   return `<section class="gv" id="giving">${told('member')}<form class="gv-form" method="post" action="/pressa/giving/member" data-plugin="giving"><fieldset><legend>${say('Jestem członkiem')}</legend><p class="gv-note">${say('Podaj swój e-mail, a wyślemy link do składek.')}</p>${input('email', 'E-mail', 'type="email" required autocomplete="email"')}</fieldset>${hidden(page?.id ?? 0, 'giving-member')}<button name="wish" value="link">${say('Wyślij link')}</button></form>
     ${settingsOf().join ? `<form class="gv-form" method="post" action="/pressa/giving/member" data-plugin="giving"><fieldset><legend>${say('Chcę dołączyć')}</legend><div class="gv-two">${input('name', 'Imię i nazwisko', 'required autocomplete="name"')}${input('email', 'E-mail', 'type="email" required autocomplete="email"')}</div><label>${say('Kilka słów o sobie')}<textarea name="note" rows="3" maxlength="1000"></textarea></label></fieldset>${hidden(page?.id ?? 0, 'giving-member')}<button name="wish" value="join">${say('Składam deklarację')}</button></form>` : ''}</section>`;
 }
-export const postOf = async (id: unknown): Promise<Post | null> => { const post = await findPost(Number(id) || 0); return post?.status === 'publish' && !post.password ? post : null; };
+export const postOf = async (id: unknown): Promise<Post | null> => {
+  const post = await findPost(Number(id) || 0);
+  return post?.status === 'publish' && !post.password ? post : null;
+};

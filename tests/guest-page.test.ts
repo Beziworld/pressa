@@ -15,7 +15,12 @@ const open = async (response: Response): Promise<Response> => {
 
 it('passes a stream of events on as it comes', async () => {
   const body = new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(new TextEncoder().encode('retry: 3000\n\n')) });
-  const answer = await Promise.race([open(new Response(body, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } })), new Promise<null>((resolve) => { setTimeout(resolve, 5000, null); })]);
+  const answer = await Promise.race([
+    open(new Response(body, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } })),
+    new Promise<null>((resolve) => {
+      setTimeout(resolve, 5000, null);
+    }),
+  ]);
   expect(answer, 'the answer waits for the end of the stream').not.toBeNull();
   const reader = answer!.body!.getReader();
   expect(new TextDecoder().decode((await reader.read()).value)).toBe('retry: 3000\n\n');
