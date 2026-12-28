@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { backupFile, backupSource, createBackup, restoreBackup } from './archive.ts';
+import { backupFile, backupSource, createPassing, restoreBackup } from './archive.ts';
 import { dataDir } from './db.ts';
 import { t } from './i18n.ts';
 
@@ -40,7 +40,7 @@ export async function keepDemo(now = Date.now()): Promise<void> {
       await restoreBackup(backupSource(first()));
     } else {
       mkdirSync(path.dirname(first()), { recursive: true });
-      renameSync(backupFile(await createBackup()), first());
+      renameSync(backupFile(await createPassing()), first());
     }
     state.since = now;
   })().finally(() => { state.busy = undefined; });

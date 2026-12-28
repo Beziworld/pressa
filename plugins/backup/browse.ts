@@ -1,3 +1,4 @@
+import { openBackup } from '@/core/archive';
 import { t } from '@/core/i18n';
 import { optionsIn, piecesOf, restoreOption, restorePiece, toldOf, type State } from '@/core/pieces';
 import { optionLabels } from '@/admin/option-names';
@@ -5,18 +6,20 @@ import { formatDate } from '@/core/posts';
 import { contentType } from '@/core/types';
 import type { User } from '@/core/users';
 import { escapeHtml } from '@/core/util';
-import { openHere, useCopy, type Settings } from './offsite.ts';
+import { awayIn, useCopy, type Settings } from './offsite.ts';
 
 const PER_PAGE = 50;
 const states = (): Record<State, [string, string]> => ({ gone: ['pending', t('Nie ma na stronie')], trashed: ['pending', t('W koszu')], damaged: ['pending', t('Uszkodzony')], differs: ['future', t('Inna niż teraz')], same: ['publish', t('Bez zmian')] });
-const opened = <T>(settings: Settings, name: string, use: Parameters<typeof useCopy<T>>[2]): Promise<T> => (name.endsWith('.enc') ? useCopy(settings, name, use) : use(openHere(name)));
+const opened = <T>(settings: Settings, name: string, use: Parameters<typeof useCopy<T>>[2]): Promise<T> => (awayIn(name) ? useCopy(settings, awayIn(name), use) : use(openBackup(name)));
+/** Single things are taken with the present password alone, because every page and button here opens the copy anew. */
+const fault = (error: unknown): string => `<p class="notice error" role="alert">${escapeHtml(t((error as Error).message))}</p><p class="muted">${t('Pojedyncze rzeczy przywrócisz tylko z kopii, którą otwiera obecne hasło. Kopię z dawnym hasłem przywróć w całości albo ustaw na chwilę tamto hasło.')}</p>`;
 
 /** The content of one copy, from which single entries and files can be brought back. */
 export async function browse(settings: Settings, name: string, params: URLSearchParams, user: User): Promise<string> {
   const back = `<p><a href="/admin/x/backup/list">${t('Wszystkie kopie')}</a></p>`;
   if (params.get('kind') === 'option') return settingsOf(settings, name, back, user);
   let found: Awaited<ReturnType<typeof piecesOf>>;
-  try { found = await opened(settings, name, piecesOf); } catch (error) { return `${back}<p class="notice error" role="alert">${escapeHtml(t((error as Error).message))}</p>`; }
+  try { found = await opened(settings, name, piecesOf); } catch (error) { return back + fault(error); }
   const kind = params.get('kind') === 'media' ? 'media' : 'post';
   const search = (params.get('q') ?? '').trim();
   const all = found.pieces.filter((piece) => piece.kind === kind && piece.title.toLowerCase().includes(search.toLowerCase()));
@@ -41,7 +44,7 @@ export async function browse(settings: Settings, name: string, params: URLSearch
 async function settingsOf(settings: Settings, name: string, back: string, user: User): Promise<string> {
   const labels = optionLabels(user);
   let found: Awaited<ReturnType<typeof optionsIn>>;
-  try { found = await opened(settings, name, optionsIn); } catch (error) { return `${back}<p class="notice error" role="alert">${escapeHtml(t((error as Error).message))}</p>`; }
+  try { found = await opened(settings, name, optionsIn); } catch (error) { return back + fault(error); }
   const link = (kind: string): string => escapeHtml(`?${new URLSearchParams({ file: name, kind })}`);
   const rows = found.options.map((item) => `<tr><td>${escapeHtml(labels.name(item.name))}</td><td>${item.parts.slice(0, 8).map((part) => `<small>${escapeHtml(labels.part(item.name, part.path))}</small> <del>${escapeHtml(part.before)}</del>`).join('<br>')}</td><td>${item.parts.slice(0, 8).map((part) => `<ins>${escapeHtml(part.after)}</ins>`).join('<br>')}</td>
     <td><form method="post" class="actions"><input type="hidden" name="file" value="${escapeHtml(name)}"><input type="hidden" name="kind" value="option"><input type="hidden" name="id" value="${escapeHtml(item.name)}"><input type="hidden" name="mark" value="${item.mark}"><button name="_action" value="piece" data-confirm-text="${escapeHtml(t('Przywrócić to ustawienie z kopii? Tę zmianę cofniesz w Historii ustawień.'))}">${t('Przywróć')}</button></form></td></tr>`).join('');

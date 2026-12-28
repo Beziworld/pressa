@@ -1,21 +1,25 @@
 import { schema, TABLES } from '../src/core/schema.ts';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import ssh2 from 'ssh2';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { acceptServer, alarm, finish, openHere, unfinished, folderOf, knownPrint, make, metPrint, useCopy, regionOf, remoteCopies, RHYTHMS, spare, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
-import { baseOf, checkBackup, completed, createBackup, guard, isGuard, listBackups, openArchive, readBackup, removeBackup, restoreBackup, tarEntries, tarFile } from '../src/core/archive.ts';
+import { acceptServer, alarm, awayIn, finish, lock, unfinished, unlock, folderOf, knownPrint, make, metPrint, useCopy, regionOf, remoteCopies, RHYTHMS, spare, send, state, tryConnection, tryOut, type Settings } from '../plugins/backup/offsite.ts';
+import { baseOf, checkBackup, completed, createBackup, createPassing, guard, isGuard, listBackups, openArchive, openBackup, readBackup, removeBackup, restoreBackup, tarEntries, tarFile } from '../src/core/archive.ts';
 import { closeDb, run } from '../src/core/db.ts';
 import { encrypt, option, setOption } from '../src/core/options.ts';
 import { emptyTrashNow } from '../src/core/trash.ts';
 import { findPost, savePost, trashPost } from '../src/core/posts.ts';
-import { addTask, removeTasks } from '../src/core/schedule.ts';
+import { plugins, screens, stopPlugin, syncPlugins } from '../src/core/plugins.ts';
+import { runJobs } from '../src/core/queue.ts';
+import { giveSite, makeOffer, readOffer } from '../src/core/relocate.ts';
+import { addTask, removeTasks, runNow } from '../src/core/schedule.ts';
+import { riskyActions } from '../src/core/sure.ts';
 import { deleteFile, getFile, listFiles, putFile, sign, type Bucket, type Transfer } from '../src/core/s3.ts';
 import { isSealed, seal, unseal, unsealStream } from '../src/core/vault.ts';
-import { account, freshSite } from './setup.ts';
+import { account, freshSite, PASSWORD as ACCOUNT } from './setup.ts';
 
 // Other test files make copies at the same time, and these tests clear their folder.
 const home = process.env.DATA_DIR!;
@@ -90,6 +94,191 @@ describe('restoring', () => {
     await expect(restoreBackup(silent())).rejects.toThrow('uszkodzone');
     expect(closed).toBe(false);
   });
+});
+describe('a password for copies on this server', () => {
+  const OTHER = 'a quite different one';
+  const uploads = (): string => `${process.env.DATA_DIR}/uploads/2026`;
+  const clean = (): void => { for (const { name } of listBackups()) removeBackup(name); };
+  const raw = (name: string): Promise<Buffer> => readBackup(name);
+  const pause = (): Promise<void> => new Promise((next) => { setTimeout(next, 1100); });
+  const usual: Settings = { keep: 9, daily: true };
+  let post = 0;
+  beforeEach(async () => {
+    await freshSite(); clean(); rmSync(uploads(), { recursive: true, force: true }); mkdirSync(uploads(), { recursive: true });
+    const boss = await account('boss', 'administrator');
+    post = (await savePost({ type: 'post', title: 'First' }, undefined, boss.id)).id;
+  });
+  afterAll(clean);
+  const title = async (): Promise<string> => (await findPost(post))!.title;
+
+  it('is off until somebody sets one, and refuses a weak or a mistyped one', async () => {
+    expect(await createBackup()).toMatch(/\d\.tar\.gz$/);
+    await expect(lock('short', 'short')).rejects.toThrow('12');
+    await expect(lock(PASSWORD, OTHER)).rejects.toThrow('takie same');
+    expect(option('backup_sealed', false)).toBe(false);
+    await lock(PASSWORD, PASSWORD);
+    const name = await createBackup();
+    expect(name).toMatch(/\d\.tar\.gz\.enc$/);
+    expect(isSealed(await raw(name))).toBe(true);
+    expect(JSON.stringify(option('plugin_backup', {}))).not.toContain(PASSWORD);
+    await setOption('active_plugins', ['backup']);
+    await guard();
+    expect(listBackups()[0].name).toMatch(/-before\.tar\.gz\.enc$/);
+    // Nothing readable was left on the way.
+    expect(readdirSync(`${process.env.DATA_DIR}/backups`).filter((file) => file.endsWith('.part'))).toEqual([]);
+    await unlock();
+    expect([option<{ password: string }>('plugin_backup', { password: '?' }).password, (await createBackup()).endsWith('.gz')]).toEqual(['', true]);
+  });
+  it('leaves the site alone when the password is wrong or the file was cut, changed or put in another order', async () => {
+    writeFileSync(`${uploads()}/large.bin`, randomBytes(2.5 * 1024 * 1024));
+    await lock(PASSWORD, PASSWORD);
+    const name = await createBackup();
+    await savePost({ title: 'Later' }, post);
+    const file = `${process.env.DATA_DIR}/backups/${name}`;
+    const good = readFileSync(file);
+    const [head, piece] = [31, 1024 * 1024 + 16];
+    const changed = Buffer.from(good); changed[good.length - 100] ^= 1;
+    const swapped = Buffer.concat([good.subarray(0, head), good.subarray(head + piece, head + 2 * piece), good.subarray(head, head + piece), good.subarray(head + 2 * piece)]);
+    await expect(restoreBackup(openBackup(name, OTHER))).rejects.toThrow('Hasło jest inne');
+    for (const [wrong, said] of [[changed, 'Hasło pasuje, ale'], [good.subarray(0, -1), 'Hasło pasuje, ale'], [good.subarray(0, head + 2 * piece), 'Hasło pasuje, ale'], [swapped, 'Nie udało się otworzyć'], [good.subarray(0, 20), 'Nie udało się otworzyć']] as const) {
+      writeFileSync(file, wrong);
+      await expect(restoreBackup(openBackup(name))).rejects.toThrow(said);
+    }
+    expect([await title(), listBackups().length]).toEqual(['Later', 1]);
+    writeFileSync(file, good);
+    await restoreBackup(openBackup(name));
+    expect(await title()).toBe('First');
+  });
+  it('keeps older copies usable: readable ones as they are, others with the password they were made with', async () => {
+    const plain = await createBackup();
+    await lock(OTHER, OTHER);
+    await savePost({ title: 'Second' }, post);
+    const older = await createBackup();
+    await lock(PASSWORD, PASSWORD);
+    await savePost({ title: 'Third' }, post);
+    await expect(restoreBackup(openBackup(older))).rejects.toThrow('Hasło jest inne');
+    expect(await title()).toBe('Third');
+    await restoreBackup(openBackup(older, OTHER));
+    expect(await title()).toBe('Second');
+    await restoreBackup(openBackup(plain));
+    expect(await title()).toBe('First');
+    // Neither the earlier password nor the time without one comes back with the content.
+    const next = await createBackup();
+    expect(isSealed(await raw(next))).toBe(true);
+    expect((await checkBackup(openBackup(next, PASSWORD))).users).toBe(1);
+  });
+  it('asks for the password where the saved one cannot be read, and never makes a readable copy instead', async () => {
+    await lock(PASSWORD, PASSWORD);
+    const name = await createBackup();
+    const key = process.env.APP_KEY;
+    try {
+      process.env.APP_KEY = 'another server';
+      await expect(checkBackup(openBackup(name))).rejects.toThrow('jest zaszyfrowana');
+      await expect(createBackup()).rejects.toThrow('Ustaw je ponownie');
+      expect(alarm(usual)).toContain('Ustaw je ponownie');
+      await setOption('active_plugins', ['backup']);
+      await expect(guard()).rejects.toThrow('nic nie zmieniono');
+      expect(listBackups()).toHaveLength(1);
+      expect((await checkBackup(openBackup(name, PASSWORD))).users).toBe(1);
+    } finally { process.env.APP_KEY = key; }
+  });
+  it('covers the nightly copy and its trial', async () => {
+    await setOption('active_plugins', ['backup']);
+    stopPlugin('backup');
+    syncPlugins();
+    try {
+      await lock(PASSWORD, PASSWORD);
+      expect((await runNow('backup/daily')).status).toBe('ok');
+      expect(listBackups().map(({ name }) => name.endsWith('.enc'))).toEqual([true]);
+      expect((await runNow('backup/check')).status).toBe('ok');
+      expect(state().checked).toMatchObject({ found: { users: 1, posts: 1 } });
+      expect(state().good).toBe(listBackups()[0].name.slice(0, -4));
+      await lock(OTHER, OTHER);
+      expect((await runNow('backup/check')).status).toBe('failed');
+      expect(state().checked!.error).toContain('Od zmiany hasła');
+      await pause();
+      await runNow('backup/daily');
+      expect((await runNow('backup/check')).status).toBe('ok');
+    } finally { stopPlugin('backup'); await setOption('active_plugins', []); syncPlugins(); }
+  }, 30_000);
+  it('begins with a whole copy after each change, so a copy of changes and its base open together', async () => {
+    const changing: Settings = { ...usual, changes: true };
+    const settings = (): Settings => ({ ...changing, ...option<Partial<Settings>>('plugin_backup', {}) });
+    writeFileSync(`${uploads()}/same.bin`, randomBytes(200_000));
+    const next = async (): Promise<string> => { await pause(); return make(settings()); };
+    expect(baseOf(await make(settings()))).toBe('');
+    expect(baseOf(await next())).not.toBe('');
+    await lock(PASSWORD, PASSWORD);
+    const whole = await next();
+    expect([baseOf(whole), whole.endsWith('.enc')]).toEqual(['', true]);
+    const part = await next();
+    expect([`${baseOf(part)}.enc`, part.endsWith('.enc')]).toEqual([whole, true]);
+    const { size } = listBackups().find(({ name }) => name === part)!;
+    expect(size).toBeLessThan(150_000);
+    const same = readFileSync(`${uploads()}/same.bin`);
+    rmSync(`${uploads()}/same.bin`);
+    await restoreBackup(openBackup(part));
+    expect(readFileSync(`${uploads()}/same.bin`).equals(same)).toBe(true);
+    await expect(restoreBackup(openBackup(part, OTHER))).rejects.toThrow('Hasło jest inne');
+    await lock(OTHER, OTHER);
+    expect(baseOf(await next())).toBe('');
+    // A base that does not open is not used either.
+    expect(baseOf(await createBackup(undefined, whole))).toBe('');
+  }, 30_000);
+  it('does not stand in the way of test copies and of moving, whose archives never stay', async () => {
+    await lock(PASSWORD, PASSWORD);
+    const name = await createPassing();
+    expect([isSealed(await raw(name)), listBackups()]).toEqual([false, []]);
+    const file = `${process.env.DATA_DIR}/backups/${name}`;
+    utimesSync(file, 1e9, 1e9);
+    await createBackup();
+    expect(readdirSync(`${process.env.DATA_DIR}/backups`)).not.toContain(name);
+    const { secret } = readOffer(await makeOffer());
+    const given = await collect((await giveSite(secret))! as unknown as AsyncIterable<Buffer>);
+    expect((await unseal(given, secret)).subarray(1024, 1026).toString('hex')).toBe('1f8b');
+    expect(readdirSync(`${process.env.DATA_DIR}/backups`)).toHaveLength(1);
+  });
+  it('is set, used and removed on the screen, each time with the password of the account', async () => {
+    await setOption('active_plugins', ['backup']);
+    expect(plugins().find(({ slug }) => slug === 'backup')!.options).toContain('backup_sealed');
+    stopPlugin('backup');
+    syncPlugins();
+    try {
+      expect(riskyActions('/admin/x/backup/list')).toEqual(expect.arrayContaining(['lock', 'unlock']));
+      const screen = screens().find((item) => item.plugin === 'backup')!;
+      const user = (await import('../src/core/users.ts').then(({ findUser }) => findUser(1)))!;
+      const context = { url: new URL('http://localhost/admin/x/backup/list'), user, params: new URLSearchParams() };
+      const press = async (action: string, values: Record<string, string>): Promise<unknown> => { const form = new FormData(); for (const [key, value] of Object.entries(values)) form.set(key, value); return screen.actions![action](form, context); };
+      expect(await screen.render(context)).not.toContain('value="unlock"');
+      await press('lock', { new_password: ` ${PASSWORD} `, again: PASSWORD });
+      await runJobs();
+      const [{ name }] = listBackups();
+      expect(name).toMatch(/\.enc$/);
+      const page = await screen.render(context);
+      expect(page).toContain('value="unlock"');
+      expect(page).toContain(`<option value="${name}">`);
+      expect(page).not.toContain(PASSWORD);
+      expect(await screen.render({ ...context, params: new URLSearchParams({ file: name }) })).toContain('First');
+      await press('lock', { new_password: OTHER, again: OTHER });
+      await savePost({ title: 'Later' }, post);
+      expect(await screen.render({ ...context, params: new URLSearchParams({ file: name }) })).toContain('Hasło jest inne');
+      const restore = (values: Record<string, string>): Promise<unknown> => press('restore', { file: name, password: ACCOUNT, ...values });
+      await expect(restore({})).rejects.toThrow('Hasło jest inne');
+      await expect(restore({ archive_password: 'not that one at all' })).rejects.toThrow('Hasło jest inne');
+      await expect(restore({ archive_password: PASSWORD, password: 'x' })).rejects.toThrow('nieprawidłowe');
+      expect(await title()).toBe('Later');
+      await restore({ archive_password: PASSWORD });
+      expect(await title()).toBe('First');
+      // The same file sent from a disk.
+      await savePost({ title: 'Later' }, post);
+      const form = new FormData();
+      form.set('password', ACCOUNT); form.set('archive_password', PASSWORD); form.set('archive', new File([new Uint8Array(await raw(name))], name));
+      await screen.actions!.restore(form, context);
+      expect(await title()).toBe('First');
+      await press('unlock', {});
+      expect(option('backup_sealed', true)).toBe(false);
+    } finally { stopPlugin('backup'); await setOption('active_plugins', []); syncPlugins(); }
+  }, 30_000);
 });
 describe('which copies stay', () => {
   const copies = (...moments: string[]) => moments.map((moment) => ({ name: `pressa-${moment}.tar.gz` }));
@@ -319,12 +508,12 @@ describe('storage', () => {
       expect(listBackups().map((copy) => copy.name).sort()).toEqual([first, second].sort());
       expect((await remoteCopies(only)).map((file) => file.name).sort()).toEqual([`${first}.enc`, `${second}.enc`].sort());
       await expect(checkBackup(await readBackup(second))).rejects.toThrow('tylko zmiany');
-      expect((await checkBackup(openHere(second))).users).toBe(1);
+      expect((await checkBackup(openBackup(second))).users).toBe(1);
       const names = async (source: AsyncIterable<Buffer>): Promise<string[]> => [...tarEntries(gunzipSync(await collect(source)))].map((entry) => entry.name).filter((name) => /^uploads\/2026\/\w+\.bin$/.test(name)).sort();
-      expect(await names(openHere(second))).toEqual(['uploads/2026/edited.bin', 'uploads/2026/same.bin']);
+      expect(await names(openBackup(second))).toEqual(['uploads/2026/edited.bin', 'uploads/2026/same.bin']);
       const aside = await readBackup(first);
       removeBackup(first);
-      await expect(checkBackup(openHere(second))).rejects.toThrow(first);
+      await expect(checkBackup(openBackup(second))).rejects.toThrow(first);
       expect(await useCopy(only, `${second}.enc`, names)).toEqual(['uploads/2026/edited.bin', 'uploads/2026/same.bin']);
       writeFileSync(`${uploads}/same.bin`, 'lost');
       await useCopy(only, `${second}.enc`, restoreBackup);
@@ -333,6 +522,28 @@ describe('storage', () => {
       expect(aside.length).toBeGreaterThan(300_000);
       expect((await collect(completed(aside))).length).toBeGreaterThan(300_000);
       rmSync(uploads, { recursive: true, force: true });
+    }, 30_000);
+    it('that are encrypted here go out as they are and come back with the same password', async () => {
+      await setOption('plugin_backup', settings());
+      const before = await make(settings());
+      await lock(PASSWORD, PASSWORD);
+      await new Promise((next) => setTimeout(next, 1100));
+      const keeping: Settings = { ...settings(), keep: 5, keep_offsite: 5, changes: true };
+      const whole = await make(keeping);
+      await new Promise((next) => setTimeout(next, 1100));
+      const part = await make(keeping);
+      expect((await remoteCopies(keeping)).map(({ name }) => name).sort()).toEqual([`${before}.enc`, whole, part].sort());
+      expect((await getFile(place, `${await folderOf(keeping)}/${whole}`)).equals(await readBackup(whole))).toBe(true);
+      expect((await tryOut(keeping))!.users).toBe(1);
+      expect((await useCopy(keeping, part, checkBackup)).users).toBe(1);
+      clean();
+      expect((await useCopy(keeping, part, checkBackup)).users).toBe(1);
+      await expect(useCopy(keeping, part, restoreBackup, 'another password')).rejects.toThrow('Hasło jest inne');
+      await unlock();
+      // The storage still needs the password, so it stays.
+      expect((await useCopy({ ...keeping, ...option<Partial<Settings>>('plugin_backup', {}) }, whole, checkBackup)).users).toBe(1);
+      expect([awayIn(`away/${whole}`), awayIn(whole)]).toEqual([whole, '']);
+      for (const { name } of await remoteCopies(keeping)) await deleteFile(place, `${await folderOf(keeping)}/${name}`);
     }, 30_000);
     it('are never written by a test copy', async () => {
       const name = await make({ ...settings(), offsite: '' });

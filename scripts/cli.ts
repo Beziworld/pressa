@@ -104,12 +104,28 @@ async function bringVersion(kind: 'fix' | 'next', onlyShow: boolean, agreed: boo
   console.log(`Gotowe. Uruchom Pressę ponownie, żeby działała wersja ${release.version}.`);
 }
 
-/** Finds the whole copy a copy of changes is based on in the same folder, sealed or not. */
-const beside = (folder: string, open: typeof import('../src/core/archive.ts').openArchive): import('../src/core/archive.ts').OpenBase => async (name, use) => {
-  const file = [name, `${name}.enc`].map((item) => path.join(folder, item)).find((item) => existsSync(item));
-  if (!file) throw new Problem(`Ta kopia zawiera tylko zmiany. Połóż obok niej kopię ${name}.`);
-  return use(await open(createReadStream(file) as AsyncIterable<Buffer>, process.env.BACKUP_PASSWORD ?? ''));
-};
+/**
+ * Opens a copy from a file, together with the whole copy it is based on from the same folder. An
+ * encrypted one takes the password from BACKUP_PASSWORD, and without it the one saved on this site.
+ */
+async function openCopy(file: string): Promise<AsyncIterable<Buffer>> {
+  const { backupPassword, completed, openArchive } = await import('../src/core/archive.ts');
+  const { isSealed } = await import('../src/core/vault.ts');
+  const start: Buffer[] = [];
+  for await (const part of createReadStream(file, { end: 7 })) start.push(part as Buffer);
+  let password = process.env.BACKUP_PASSWORD ?? '';
+  if (!password && isSealed(Buffer.concat(start))) {
+    // A copy can be opened also where there is no site, or where its database does not answer.
+    if ((await import('../src/core/db.ts')).dbConfig()) await (await import('../src/core/options.ts')).loadOptions().then(() => { password = backupPassword(); }, () => undefined);
+    if (!password) throw new Problem('Ta kopia jest zaszyfrowana. Podaj hasło w zmiennej BACKUP_PASSWORD.');
+  }
+  const open = (name: string): Promise<AsyncIterable<Buffer>> => openArchive(createReadStream(name) as AsyncIterable<Buffer>, password);
+  return completed(await open(file), async (name, use) => {
+    const base = [name, `${name}.enc`].map((item) => path.join(path.dirname(file), item)).find((item) => existsSync(item));
+    if (!base) throw new Problem(`Ta kopia zawiera tylko zmiany. Połóż obok niej kopię ${name}.`);
+    return use(await open(base));
+  });
+}
 
 const commands: Record<string, Command> = {
   serve: {
@@ -209,17 +225,17 @@ const commands: Record<string, Command> = {
     },
   },
   backup: {
-    usage: 'backup', about: 'Tworzy archiwum bazy i plików w katalogu danych.',
+    usage: 'backup', about: 'Tworzy archiwum bazy i plików w katalogu danych. Gdy w panelu jest hasło do kopii, archiwum jest zaszyfrowane.',
     run: async () => { const { dataDir } = await connected(); const { createBackup } = await import('../src/core/archive.ts'); console.log(path.join(dataDir('backups'), await createBackup())); },
   },
   restore: {
-    usage: 'restore <plik.tar.gz|plik.tar.gz.enc> --yes', about: 'Zastępuje całą witrynę danymi z archiwum. Potem uruchom serwer ponownie. Hasło do zaszyfrowanej kopii podaj w zmiennej BACKUP_PASSWORD.',
+    usage: 'restore <plik.tar.gz|plik.tar.gz.enc> --yes', about: 'Zastępuje całą witrynę danymi z archiwum. Potem uruchom serwer ponownie. Hasło do zaszyfrowanej kopii podaj w zmiennej BACKUP_PASSWORD, chyba że to obecne hasło tej witryny.',
     run: async ([file], flags) => {
       if (!file || !existsSync(file)) throw new Problem('Podaj ścieżkę do archiwum.');
       if (!flags.yes) throw new Problem('Obecne treści i ustawienia znikną. Dodaj --yes, aby potwierdzić.');
       await connected();
-      const { completed, openArchive, restoreBackup } = await import('../src/core/archive.ts');
-      await restoreBackup(completed(await openArchive(createReadStream(file) as AsyncIterable<Buffer>, process.env.BACKUP_PASSWORD ?? ''), beside(path.dirname(file), openArchive)));
+      const { restoreBackup } = await import('../src/core/archive.ts');
+      await restoreBackup(await openCopy(file));
       console.log('Kopia przywrócona.');
     },
   },
@@ -227,8 +243,8 @@ const commands: Record<string, Command> = {
     usage: 'backup:check <plik>', about: 'Sprawdza, czy kopię da się przywrócić, bez zmian w witrynie. Hasło do zaszyfrowanej kopii podaj w zmiennej BACKUP_PASSWORD.',
     run: async ([file]) => {
       if (!file || !existsSync(file)) throw new Problem('Podaj ścieżkę do archiwum.');
-      const { checkBackup, completed, openArchive } = await import('../src/core/archive.ts');
-      const found = await checkBackup(completed(await openArchive(createReadStream(file) as AsyncIterable<Buffer>, process.env.BACKUP_PASSWORD ?? ''), beside(path.dirname(file), openArchive)));
+      const { checkBackup } = await import('../src/core/archive.ts');
+      const found = await checkBackup(await openCopy(file));
       if (found.missing) throw new Problem(`Bazę da się przywrócić, ale w kopii brakuje plików z biblioteki: ${found.missing} z ${found.files}.`);
       console.log(`Kopia jest dobra. Treści: ${found.posts}, konta: ${found.users}, pliki: ${found.files}.`);
     },
@@ -260,8 +276,7 @@ const commands: Record<string, Command> = {
     run: async ([file], flags) => {
       if (!file || !existsSync(file)) throw new Problem('Podaj ścieżkę do archiwum.');
       const { drill } = await import('./drill.ts');
-      const { completed, openArchive } = await import('../src/core/archive.ts');
-      const report = await drill(completed(await openArchive(createReadStream(file) as AsyncIterable<Buffer>, process.env.BACKUP_PASSWORD ?? ''), beside(path.dirname(file), openArchive)), { keep: flags.keep === true, say: (text) => console.log(text) });
+      const report = await drill(await openCopy(file), { keep: flags.keep === true, say: (text) => console.log(text) });
       console.log(`\nStrona wróciła po ${report.total} s: kopia odczytana po ${report.read} s, baza i pliki przywrócone po ${report.restored} s, sprawdzonych stron: ${report.pages}.`);
       if (report.folder) console.log(`Odtworzona witryna została w katalogu ${report.folder}.`);
     },
