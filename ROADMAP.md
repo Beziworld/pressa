@@ -10,6 +10,15 @@ Everything in the [changelog](CHANGELOG.md) under 1.0.0. From that version on, p
 
 Finished pages handed out by LiteSpeed and Cloudflare, an editor that works on whole blocks, a faster panel, encrypted backups and trials of every role and of outages. The [changelog](CHANGELOG.md) has the whole list.
 
+## 1.2.0
+
+- Themes installed in the panel without building Pressa again, and a wider set of functions for plugins installed the same way.
+- Plugins closed off by the operating system where the server allows it, and a plain note of how well each one is contained.
+- Protection against injected scripts that is on by default for new sites and does not need `unsafe-inline`.
+- An editor with styles of hover and focus, shared patterns with their own content, and a view of what was changed where.
+- The current version of MCP with OAuth, tools for the shop and bookings, and more of the content writable through REST and GraphQL.
+- More in the plugins that already exist: the shop, the newsletter, consents, webhooks, the company directory and backups.
+
 ## What comes next
 
 - The panel in Ukrainian, Czech, French, Spanish and Italian.
