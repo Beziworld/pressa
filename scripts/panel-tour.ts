@@ -1,10 +1,11 @@
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
 import { startSite } from './site.ts';
 
 /**
  * Opens every screen of the panel in a real browser and fails when one of them breaks its rule about
- * scripts, throws an error in the browser or does not answer:
+ * scripts, throws an error in the browser, does not answer, sends too many queries or brings too heavy scripts:
  *
  *   npm run build && node scripts/panel-tour.ts
  *
@@ -39,6 +40,19 @@ const stopped = await first.evaluate(() => {
 if (!stopped) wrong.push('/admin: a script without the key of the page has run');
 for (const slug of readdirSync('plugins').filter((name) => name !== 'shared')) await context.request.post(`${site.base}/admin/plugins`, { form: { _action: 'on', slug }, headers: { Origin: site.base }, maxRedirects: 0 });
 
+/** Most queries that one screen may send and most kilobytes of scripts it may bring, compressed. Only the editor needs more scripts. */
+const QUERIES = 90;
+const [WEIGHT, EDITOR_WEIGHT] = [40, 360];
+const heaviest = { queries: ['', 0], scripts: ['', 0], editor: ['', 0] } as Record<string, [string, number]>;
+const note = (kind: string, address: string, value: number, limit: number): void => {
+  if (value > heaviest[kind][1]) heaviest[kind] = [address, value];
+  if (value > limit) wrong.push(`${address}: ${value} ${kind === 'queries' ? 'queries' : 'KB of scripts'}, and the limit is ${limit}`);
+};
+const sizes = new Map<string, number>();
+/** Size on the way to the browser: servers in front of Pressa compress its files. */
+const packedSize = (name: string): number => sizes.get(name) ?? sizes.set(name, gzipSync(readFileSync(`dist/client${name}`)).length).get(name)!;
+const cookies = `${(await context.cookies()).map(({ name, value }) => `${name}=${value}`).join('; ')}; pressa_dev=1`;
+
 /** Addresses of the menu and those that screens link to, one of each kind. */
 const kindOf = (address: string): string => address.replace(/\/\d+(?=\/|$)/g, '/1').replace(/=[^&]*/g, '=');
 const waiting = ['/admin', '/admin/content/post/new', '/admin/customize'];
@@ -64,6 +78,14 @@ async function visit(): Promise<void> {
       if (!answer || answer.status() >= 500) wrong.push(`${next}: status ${answer?.status()}`);
       if (answer?.headers()['content-type']?.startsWith('text/html') && !/script-src/.test(policy)) wrong.push(`${next}: no rule about scripts`);
       for (const line of await page.evaluate(() => (window as unknown as { broken: string[] }).broken)) wrong.push(`${next}: ${line}`);
+      const editor = /^\/admin\/content\/[^/?]+\/(new|\d+)(\?|$)/.test(next);
+      // The editor comes after the page itself.
+      if (editor) await page.waitForSelector('.ProseMirror', { timeout: 5000 }).catch(() => undefined);
+      const files = await page.evaluate(() => [...new Set(performance.getEntriesByType('resource').map(({ name }) => new URL(name).pathname))].filter((name) => /^\/_astro\/.*\.js$/.test(name)));
+      const kilobytes = Math.round(files.reduce((sum, name) => sum + packedSize(name), 0) / 1024);
+      note(editor ? 'editor' : 'scripts', next, kilobytes, editor ? EDITOR_WEIGHT : WEIGHT);
+      const counted = (await (await context.request.get(site.base + next, { headers: { cookie: cookies } })).text()).match(/<details name="pressa-dev"><summary>[^<:]+: (\d+),/);
+      if (counted) note('queries', next, Number(counted[1]), QUERIES);
       const links = await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>('a[href]')].filter((link) => link.origin === location.origin && link.pathname.startsWith('/admin') && !link.download).map((link) => link.pathname + link.search));
       for (const link of links) if (!LEAVE.test(link) && !known.has(kindOf(link))) { known.add(kindOf(link)); waiting.push(link); }
     } catch (error) {
@@ -78,5 +100,6 @@ await browser.close();
 site.stop();
 for (const line of new Set(wrong)) console.error(line);
 if (process.argv.includes('--list')) console.log([...known].sort().join('\n'));
+for (const [kind, [address, value]] of Object.entries(heaviest)) console.log(`Most, ${kind}: ${value} on ${address}`);
 console.log(wrong.length ? `Faults: ${new Set(wrong).size}.` : `All ${done} screens keep the rules.`);
 process.exit(wrong.length ? 1 : 0);
