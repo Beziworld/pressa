@@ -11,7 +11,7 @@ import { forgetText, linkedTexts } from './pdf.ts';
 import { ending, fold, meaning, sameWord, words } from './seo/words.ts';
 import { allTypes, contentTypes, taxonomies } from './types.ts';
 import type { User } from './users.ts';
-import { plain } from './util.ts';
+import { isWithin, plain } from './util.ts';
 
 /**
  * Search of the site and of the panel. Every entry leaves its words in an index, with a weight that says
@@ -90,15 +90,15 @@ export function watchSearch(): void {
   addAction('term.saved', (term) => run("UPDATE {search_state} SET rules = '' WHERE post_id IN (SELECT post_id FROM {term_links} WHERE term_id = ?)", term.id), 100, 'core');
 }
 
-interface Vocabulary { until: number; list: string[]; starts: Map<string, string[]> }
+interface Vocabulary { at: number; list: string[]; starts: Map<string, string[]> }
 const store = globalThis as unknown as { __pressaWords?: Vocabulary; __pressaSearching?: boolean };
 /** All words of the site by their first three letters. Another process may add words, so the list lives for a minute. */
 async function vocabulary(): Promise<Vocabulary> {
-  if (store.__pressaWords && store.__pressaWords.until > Date.now()) return store.__pressaWords;
+  if (store.__pressaWords && isWithin(store.__pressaWords.at, 6e4)) return store.__pressaWords;
   const list = (await all<{ word: string }>('SELECT DISTINCT word FROM {search_words}')).map((row) => row.word);
   const starts = new Map<string, string[]>();
   for (const word of list) { const start = word.slice(0, 3); const group = starts.get(start); if (group) group.push(word); else starts.set(start, [word]); }
-  return (store.__pressaWords = { until: Date.now() + 6e4, list, starts });
+  return (store.__pressaWords = { at: Date.now(), list, starts });
 }
 /** Whether two words differ by one slip: a letter changed, missing, added or swapped with its neighbour. */
 export function isSlip(a: string, b: string): boolean {

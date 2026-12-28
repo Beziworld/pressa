@@ -3,7 +3,7 @@ import { t } from './i18n.ts';
 import { bringFragment, compareText, fragmentsOf, type Fragment } from './merge.ts';
 import { revision, revisions, savePost, workingText, type Post } from './posts.ts';
 import { findUser, type User } from './users.ts';
-import { cleanHtml, forVisitors } from './util.ts';
+import { cleanHtml, forVisitors, isWithin } from './util.ts';
 import { wordsIn } from './words-in.ts';
 import { giveWords, paintWriters, writersOf, type Run } from './writers.ts';
 
@@ -32,7 +32,7 @@ export async function keepMoment(post: Post, user: User, { name = '', title, con
   const content = cleanHtml(html);
   const label = name.replace(/\s+/g, ' ').trim().slice(0, 120);
   const last = await get('SELECT title, content, created_at FROM {moments} WHERE post_id = ? ORDER BY created_at DESC, id DESC LIMIT 1', post.id);
-  if (!label && ((last && (Date.parse(last.created_at) > Date.now() - EVERY || (last.content === content && last.title === title))) || content === workingText(post))) return false;
+  if (!label && ((last && (isWithin(Date.parse(last.created_at), EVERY) || (last.content === content && last.title === title))) || content === workingText(post))) return false;
   const present = await stateAt(post, 0);
   const people = present!.runs.flatMap(([by, length]) => Array<number | null>(length).fill(by));
   const words = giveWords(content, wordsIn(present!.content).map((text, index) => ({ text, by: people[index] ?? null })), user.id);

@@ -203,7 +203,12 @@ export function apiFor(slug: string): PluginApi {
         const perPage = options.perPage ?? 50;
         return (await all(`SELECT id, kind, ref, data, created_at FROM {plugin_records} WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, ...params, perPage, ((options.page ?? 1) - 1) * perPage)).map((row) => ({ ...row, data: json(row.data, null) })) as any;
       },
-      count: (kind, options) => { const [where, params] = filter(kind, options); return count(`SELECT COUNT(*) FROM {plugin_records} WHERE ${where}`, ...params); },
+      count: (kind, options) => {
+        const [where, params] = filter(kind, options);
+        // Records from the future were made before the clock was put back, and would count towards every limit until then.
+        if (options?.since) return count(`SELECT COUNT(*) FROM {plugin_records} WHERE ${where} AND created_at <= ?`, ...params, new Date(Date.now() + 6e4).toISOString());
+        return count(`SELECT COUNT(*) FROM {plugin_records} WHERE ${where}`, ...params);
+      },
       remove: async (id) => { await run('DELETE FROM {plugin_records} WHERE id = ? AND plugin = ?', id, slug); },
       prune: async (kind, before) => { await run('DELETE FROM {plugin_records} WHERE plugin = ? AND kind = ? AND created_at < ?', slug, kind, before); },
     },

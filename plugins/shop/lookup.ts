@@ -25,7 +25,7 @@ export function splitAddress(text: string): { street: string; postcode: string; 
 /** Registers write in capitals, which looks like shouting on an invoice. */
 const calm = (text: string): string => (text === text.toUpperCase() ? text.toLowerCase().replace(/(^|[\s"„(./-])(\p{L})/gu, (_, before: string, letter: string) => before + letter.toUpperCase()).replace(/\b(Sp\. ?Z ?O\. ?O\.|Spółka Z Ograniczoną Odpowiedzialnością|S\. ?A\.)/giu, (one) => (/^s\. ?a\.$/i.test(one) ? 'S.A.' : /^sp\./i.test(one) ? 'sp. z o.o.' : 'sp. z o.o.')) : text);
 const ask = async (url: string, limit: number): Promise<any> => { const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(limit), headers: { accept: 'application/json' } }); if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.json(); };
-const known = new Map<string, { until: number; firm: Promise<Firm | null> }>();
+const known = new Map<string, { /** By a clock nobody can set. */ until: number; firm: Promise<Firm | null> }>();
 
 /** Whether a tax number is registered for trade within the Union, and to whom. Null when the register says no; throws when it does not answer. */
 export async function askVies(country: string, number: string): Promise<Firm | null> {
@@ -47,10 +47,10 @@ export async function firmOf(value: string): Promise<Firm | null> {
   const nip = value.replace(/^PL/i, '').replace(/\D/g, '');
   if (!isNip(nip)) return null;
   const before = known.get(nip);
-  if (before && before.until > Date.now()) return before.firm;
+  if (before && before.until > performance.now()) return before.firm;
   if (known.size > 2000) known.clear();
   const firm = find(nip);
-  known.set(nip, { until: Date.now() + 864e5, firm });
+  known.set(nip, { until: performance.now() + 864e5, firm });
   firm.catch(() => known.delete(nip));
   return firm;
 }
