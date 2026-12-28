@@ -122,6 +122,7 @@ it('reads from a query what a page depends on', () => {
   expect(marksOf('SELECT p.id FROM {posts} p WHERE p.status = ?', [], rows)).toEqual([]);
   expect(marksOf('SELECT COUNT(*) FROM {comments} WHERE post_id = ? AND status = 1', [7], [])).toEqual(['comment:7']);
   expect(marksOf('SELECT 1 FROM {unknown}', [], [])).toEqual(['*']);
+  expect(marksOf('SELECT id, name, (SELECT COUNT(*) FROM {identities} WHERE user_id = {users}.id) AS external, (SELECT COUNT(*) FROM {two_factor} WHERE user_id = {users}.id) AS two_factor FROM {users} WHERE id = ?', [1], [{ id: 1 }])).toEqual([]);
 });
 it('sends pages compressed and spares those a browser has', async () => {
   const answer = (): Response => new Response('<p>żółw</p>'.repeat(300), { headers: { 'Content-Type': 'text/html', 'X-Pressa-Cache': 'hit, memory' } });
