@@ -4,7 +4,8 @@ import { count, get, insert, now } from '../src/core/db.ts';
 import { addAction, removeOwner } from '../src/core/hooks.ts';
 import { encrypt, option, setOption } from '../src/core/options.ts';
 import { savePost } from '../src/core/posts.ts';
-import { erased, erasePerson, pruneErased, repeatErasures } from '../src/core/privacy.ts';
+import { deleteForGood, erased, erasePerson, pruneErased, repeatErasures } from '../src/core/privacy.ts';
+import { deleteUser, findUser } from '../src/core/users.ts';
 import { account, freshSite } from './setup.ts';
 
 const EMAIL = 'jan@example.com';
@@ -100,4 +101,22 @@ it('keeps one entry for a person and forgets it after a year without older copie
   expect(await pruneErased()).toBe(1);
   expect(erased()).toHaveLength(1);
   expect(await get("SELECT value FROM {options} WHERE name = 'erased_marks'")).toBeTruthy();
+});
+
+it('deletes an account again when its owner asked for it, and brings back one deleted by mistake', async () => {
+  const [jan, ola, heir] = [await account('jan', 'author'), await account('ola', 'author'), await account('ewa', 'editor')];
+  const text = await savePost({ type: 'post', status: 'publish', title: 'By Jan', author_id: jan.id }, undefined, jan.id);
+  const older = await copy();
+  await deleteForGood(jan.id, heir.id);
+  await deleteUser(ola.id, heir.id);
+  await restoreBackup(older);
+  expect([(await findUser(jan.id))?.login, (await findUser(ola.id))?.login]).toEqual([undefined, 'ola']);
+  expect(await get('SELECT author_id FROM {posts} WHERE id = ?', text.id)).toMatchObject({ author_id: heir.id });
+  expect(erased()).toHaveLength(1);
+  expect(erased()[0].again).toBeUndefined();
+});
+it('leaves no wish behind when the account has to stay', async () => {
+  const boss = await get("SELECT id FROM {users} WHERE login = 'boss'");
+  await expect(deleteForGood(boss!.id, boss!.id)).rejects.toThrow();
+  expect(erased()).toEqual([]);
 });

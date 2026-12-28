@@ -1,5 +1,5 @@
 ---
-import { isSafe, setOption } from '@/core/options';
+import { isSafe, option, setOption } from '@/core/options';
 import { t } from '@/core/i18n';
 import { pictureWeight } from '@/core/pictures';
 import { readdirSync, rmSync } from 'node:fs';
@@ -22,6 +22,7 @@ let person: Record<string, unknown> | null = null;
 const { response, notice, values } = await handle(Astro, {
   export: async (input) => { person = await exportPerson(checkEmail(input.email)); },
   erase: async (input) => { const email = checkEmail(input.email); return { text: t('Usunięte lub zanonimizowane dane: {count}.', { count: await erasePerson(email) }) }; },
+  contacts: async () => { await setOption('contact_days', 365); return { text: t('Adresy znikną najbliższej nocy. Czas zmienisz w ustawieniach prywatności.') }; },
   images: () => {
     for (const item of readdirSync(dataDir('cache'), { withFileTypes: true })) if (item.isFile()) rmSync(path.join(dataDir('cache'), item.name), { force: true });
     return { text: t('Mniejsze wersje obrazów utworzą się na nowo.') };
@@ -50,6 +51,7 @@ const checks = [
   { label: t('Ochrona logowania'), value: isActive('limit-login') ? t('Włączona') : t('Wyłączona'), good: isActive('limit-login'), hint: t('Włącz wtyczkę.') },
   { label: t('Kopie zapasowe'), value: isActive('backup') ? t('Włączone') : t('Wyłączone'), good: isActive('backup'), hint: t('Włącz wtyczkę.') },
 ];
+const oldContacts = option('contact_days') > 0 ? 0 : await count("SELECT COUNT(*) FROM {comments} WHERE user_id IS NULL AND email != '' AND created_at < ?", new Date(Date.now() - 365 * 864e5).toISOString());
 const files = fileReport();
 const facts = await siteFacts();
 const jobs = [
@@ -74,6 +76,7 @@ const jobs = [
   </section>
   <section class="panel"><h2>{t('Dane osobowe')}</h2><p class="muted">{t('Odpowiedz na prośbę o wgląd albo usunięcie danych. Szukamy w kontach, komentarzach i zgłoszeniach z formularzy. Konto z panelu usuniesz na ekranie Użytkownicy.')}</p>
     <form method="post" class="inline"><label for="person">{t('E-mail')}</label><input id="person" type="email" name="email" value={values?.email} required /><button name="_action" value="export">{t('Pobierz dane')}</button><button class="plain danger" name="_action" value="erase" data-confirm-text={t('Usunąć dane tej osoby? Komentarze zostaną bez podpisu, a zgłoszenia znikną.')}>{t('Usuń dane')}</button></form>
+    {oldContacts > 0 && <><h3>{t('Stare adresy z komentarzy')}</h3><p class="muted">{t('Komentarze starsze niż rok z adresem e-mail: {count}. Taki adres rzadko jest jeszcze potrzebny. Komentarz i podpis zostaną.', { count: oldContacts })}</p><form method="post"><button name="_action" value="contacts" data-confirm-text={t('Usuwać adresy z komentarzy starszych niż rok? Tych już usuniętych nie da się odzyskać.')}>{t('Usuwaj po roku')}</button></form></>}
     <h3>{t('Polityka prywatności')}</h3><p class="muted">{t('Przygotujemy szkic strony na podstawie tego, co ta witryna naprawdę robi: włączonych funkcji i czasu przechowywania danych.')}</p>
     <form method="post"><button name="_action" value="policy">{t('Przygotuj szkic polityki')}</button></form>
   </section>
