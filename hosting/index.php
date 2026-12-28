@@ -7,12 +7,14 @@
  * Settings are kept in pressa-app/config.php, which is created on the first visit.
  */
 
+// A function blocked by the hosting ends PHP 8 with an error, and the visitor would see an empty page.
+set_exception_handler('stop_with_error');
 error_reporting(E_ALL);
-ini_set('display_errors', '0');
-ini_set('zlib.output_compression', '0');
-ini_set('default_mimetype', '');
-header_remove('X-Powered-By');
-set_time_limit(300);
+foreach (array('display_errors' => '0', 'zlib.output_compression' => '0', 'default_mimetype' => '') as $name => $value) {
+    optional('ini_set', $name, $value);
+}
+optional('header_remove', 'X-Powered-By');
+optional('set_time_limit', 300);
 
 const HOME = __DIR__ . '/pressa-app';
 const NODE_MIN = 24;
@@ -32,6 +34,23 @@ function stop_with($title, $text, $detail = '', $status = 503)
         . '<main><h1>' . $safe($title) . '</h1><p>' . $safe($text) . '</p>' . ($detail === '' ? '' : '<pre>' . $safe($detail) . '</pre>') . '</main></html>';
     exit;
 }
+/** Says what is missing when something ended this file half way. */
+function stop_with_error($error)
+{
+    optional('error_log', 'Pressa: ' . $error);
+    if (headers_sent()) {
+        exit;
+    }
+    // Other messages may hold paths of the server, which are not for visitors.
+    $missing = preg_match('/undefined function (\w+)/', $error->getMessage(), $match) ? $match[1] : '';
+    $missing === ''
+        ? stop_with(say('Pressa nie może się uruchomić', 'Pressa cannot start'), say('Szczegóły są w dzienniku błędów PHP w panelu hostingu.', 'The details are in the error log of PHP in the panel of the hosting.'), get_class($error))
+        : stop_blocked($missing);
+}
+function stop_blocked($name)
+{
+    stop_with(say('Hosting blokuje potrzebną funkcję', 'The hosting blocks a required function'), strpos($name, 'curl') === 0 ? say('Włącz rozszerzenie PHP curl i jego funkcje albo poproś o to dostawcę hostingu.', 'Enable the curl extension of PHP with its functions, or ask the provider of the hosting to do it.') : say('Poproś dostawcę hostingu o odblokowanie tej funkcji PHP albo usuń ją z ustawienia disable_functions.', 'Ask the provider of the hosting to allow this function of PHP, or remove it from the setting disable_functions.'), $name);
+}
 function polish()
 {
     return stripos(isset($_SERVER['HTTP_ACCEPT_LANGUAGE']) ? $_SERVER['HTTP_ACCEPT_LANGUAGE'] : '', 'pl') !== false;
@@ -43,6 +62,17 @@ function say($polish, $english)
 function available($name)
 {
     return function_exists($name) && !in_array($name, array_map('trim', explode(',', (string) ini_get('disable_functions'))), true);
+}
+/** Calls a function that hostings block now and then and that this file can do without. */
+function optional($name, ...$values)
+{
+    return available($name) ? @$name(...$values) : null;
+}
+/** One word of a command. The function of PHP for it is often blocked, and it drops letters such as "ż" from paths. */
+function quoted($text)
+{
+    global $windows;
+    return $windows ? escapeshellarg($text) : "'" . str_replace("'", "'\\''", $text) . "'";
 }
 
 /** Uploads and the database stay out of reach of the web server whenever the account allows it. */
@@ -72,17 +102,15 @@ function data_dir()
 function save_config($config)
 {
     $file = HOME . '/config.php';
-    $draft = $file . '.' . getmypid();
-    $mask = umask(0077);
+    $draft = $file . '.' . bin2hex(random_bytes(4));
+    $mask = optional('umask', 0077);
     $written = @file_put_contents($draft, "<?php\n\nreturn " . var_export($config, true) . ";\n");
-    umask($mask);
+    optional('umask', $mask);
     if ($written === false || !@rename($draft, $file)) {
         stop_with(say('Brak prawa zapisu', 'No permission to write'), say('Pressa nie może zapisać pliku konfiguracji.', 'Pressa cannot save its configuration file.'), $file);
     }
-    @chmod($file, 0600);
-    if (function_exists('opcache_invalidate')) {
-        @opcache_invalidate($file, true);
-    }
+    optional('chmod', $file, 0600);
+    optional('opcache_invalidate', $file, true);
 }
 
 /**
@@ -139,7 +167,7 @@ function execute($command)
 }
 function node_works($file)
 {
-    list($code, $output) = execute(escapeshellarg($file) . ' -v');
+    list($code, $output) = execute(quoted($file) . ' -v');
     return $code === 0 && preg_match('/^v(\d+)\./', $output, $match) && (int) $match[1] >= NODE_MIN;
 }
 
@@ -150,12 +178,12 @@ function find_node($data)
     // A package for servers without the internet carries its own copy.
     $packed = HOME . ($windows ? '/node/node.exe' : '/node/bin/node');
     if (is_file($packed)) {
-        @chmod($packed, 0755);
+        optional('chmod', $packed, 0755);
         if (node_works($packed)) {
             return $packed;
         }
     }
-    $places = array_merge(array($own), array_reverse((array) @glob('/opt/alt/alt-nodejs*/root/usr/bin/node')), array_reverse((array) @glob('/opt/cpanel/ea-nodejs*/bin/node')), array('/usr/local/bin/node', '/usr/bin/node', 'node'));
+    $places = array_merge(array($own), array_reverse((array) optional('glob', '/opt/alt/alt-nodejs*/root/usr/bin/node')), array_reverse((array) optional('glob', '/opt/cpanel/ea-nodejs*/bin/node')), array('/usr/local/bin/node', '/usr/bin/node', 'node'));
     foreach (array_filter($places) as $place) {
         if (node_works($place)) {
             return $place;
@@ -165,7 +193,7 @@ function find_node($data)
     if (node_works($own)) {
         return $own;
     }
-    list(, $output) = execute(escapeshellarg($own) . ' -v');
+    list(, $output) = execute(quoted($own) . ' -v');
     stop_with(say('Node.js nie działa na tym serwerze', 'Node.js does not run on this server'), say('System hostingu jest za stary albo blokuje uruchamianie programów. Poproś dostawcę o włączenie Node.js 24 lub nowszego.', 'The system of the hosting is too old or does not allow programs to run. Ask the provider to enable Node.js 24 or newer.'), $output);
 }
 
@@ -181,7 +209,7 @@ function fetch_node($data, &$problem = '')
 {
     global $windows;
     $builds = json_decode((string) file_get_contents(HOME . '/node.json'), true);
-    $key = ($windows ? 'win' : strtolower(PHP_OS_FAMILY === 'Darwin' ? 'darwin' : 'linux')) . '-' . (preg_match('/aarch64|arm64/i', php_uname('m')) ? 'arm64' : 'x64');
+    $key = ($windows ? 'win' : strtolower(PHP_OS_FAMILY === 'Darwin' ? 'darwin' : 'linux')) . '-' . (preg_match('/aarch64|arm64/i', optional('php_uname', 'm') ?: execute('uname -m')[1]) ? 'arm64' : 'x64');
     if (!isset($builds['files'][$key])) {
         $problem = $key;
         return false;
@@ -200,7 +228,7 @@ function fetch_node($data, &$problem = '')
     }
     $folder = preg_replace('/\.(tar\.gz|zip)$/', '', $name);
     $file = $folder . ($windows ? '/node.exe' : '/bin/node');
-    list($code, $output) = execute(($windows ? 'tar -xf ' : 'tar -xzf ') . escapeshellarg($archive) . ' -C ' . escapeshellarg($data) . ' ' . escapeshellarg($file));
+    list($code, $output) = execute(($windows ? 'tar -xf ' : 'tar -xzf ') . quoted($archive) . ' -C ' . quoted($data) . ' ' . quoted($file));
     if ($code !== 0) {
         try {
             (new PharData($archive))->extractTo($data, $file, true);
@@ -211,7 +239,7 @@ function fetch_node($data, &$problem = '')
     }
     @unlink($archive);
     @rename($data . '/' . $folder, $data . '/node');
-    @chmod($data . '/node/bin/node', 0755);
+    optional('chmod', $data . '/node/bin/node', 0755);
     return true;
 }
 
@@ -224,7 +252,7 @@ function node_outdated($config)
         return false;
     }
     $builds = json_decode((string) file_get_contents(HOME . '/node.json'), true);
-    list(, $output) = execute(escapeshellarg($own) . ' -v');
+    list(, $output) = execute(quoted($own) . ' -v');
     return isset($builds['url']) && preg_match('#/v([\d.]+)/#', $builds['url'], $wanted) && preg_match('/^v([\d.]+)/', $output, $present) && version_compare($present[1], $wanted[1], '<');
 }
 /** Puts the newer Node.js in place of the older one, which comes back when the new one does not run. */
@@ -275,8 +303,10 @@ function configuration()
 function start(&$config)
 {
     global $windows;
-    if (!available('curl_init')) {
-        stop_with(say('Hosting blokuje potrzebną funkcję', 'The hosting blocks a required function'), say('Włącz rozszerzenie PHP curl albo poproś o to dostawcę hostingu.', 'Enable the curl extension of PHP or ask the provider of the hosting to do it.'), 'curl_init');
+    foreach (array('curl_init', 'curl_exec', 'curl_setopt_array', 'curl_getinfo', 'fopen', 'flock', 'usleep') as $name) {
+        if (!available($name)) {
+            stop_blocked($name);
+        }
     }
     if (runner() === '' || ($windows && runner() !== 'proc_open')) {
         keep_alive_page();
@@ -289,9 +319,7 @@ function start(&$config)
     if (!flock($lock, LOCK_EX | (PHP_SAPI === 'cli' ? 0 : LOCK_NB))) {
         starting_page();
     }
-    if (function_exists('opcache_invalidate')) {
-        @opcache_invalidate(HOME . '/config.php', true);
-    }
+    optional('opcache_invalidate', HOME . '/config.php', true);
     $config = include HOME . '/config.php';
     if (!answers($config)) {
         if ($config['node'] === '' || !node_works($config['node'])) {
@@ -363,7 +391,7 @@ function launch($config)
     $env = array_merge(array(
         'PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin', 'HOME' => $config['data'], 'NODE_ENV' => 'production', 'DATA_DIR' => $config['data'], 'TRUST_PROXY' => '1',
         'PRESSA_HOME' => HOME, 'PRESSA_SECRET' => $config['secret'], 'PRESSA_PHP' => PHP_VERSION, 'PRESSA_PHP_POST' => (string) ini_get('post_max_size'), 'PRESSA_PHP_FILE' => (string) ini_get('upload_max_filesize'), 'PRESSA_LISTEN' => $windows ? (string) $config['port'] : socket_file($config),
-    ), $windows ? array('SystemRoot' => getenv('SystemRoot'), 'TEMP' => sys_get_temp_dir()) : array(), $config['env']);
+    ), $windows ? array('SystemRoot' => getenv('SystemRoot'), 'TEMP' => temporary()) : array(), $config['env']);
     // Little memory: fewer threads, and what they have used goes back to the system at once.
     $small = (int) $config['memory'] <= 160;
     if ($small) {
@@ -371,7 +399,7 @@ function launch($config)
     }
     $ended = $config['data'] . '/ended';
     @unlink($ended);
-    $node = escapeshellarg($config['node']) . ' --max-old-space-size=' . (int) $config['memory'] . ($small ? ' --max-semi-space-size=2 --optimize-for-size' : '') . ' ' . escapeshellarg(HOME . '/server.mjs');
+    $node = quoted($config['node']) . ' --max-old-space-size=' . (int) $config['memory'] . ($small ? ' --max-semi-space-size=2 --optimize-for-size' : '') . ' ' . quoted(HOME . '/server.mjs');
     if (runner() !== 'proc_open') {
         // Every account of the server can read commands of others, so the variables wait in a private file, which the shell reads and removes.
         $variables = '';
@@ -381,25 +409,26 @@ function launch($config)
             }
         }
         // One is left behind only when a start was killed half way.
-        foreach ((array) glob($config['data'] . '/start-' . str_repeat('[0-9a-f]', 16) . '.env') as $left) {
+        foreach ((array) optional('glob', $config['data'] . '/start-' . str_repeat('[0-9a-f]', 16) . '.env') as $left) {
             @unlink($left);
         }
         $private = $config['data'] . '/start-' . bin2hex(random_bytes(8)) . '.env';
-        $mask = umask(0077);
+        $mask = optional('umask', 0077);
         $written = @file_put_contents($private, $variables);
-        umask($mask);
+        optional('umask', $mask);
         if ($written !== strlen($variables)) {
             @unlink($private);
             stop_with(say('Brak prawa zapisu', 'No permission to write'), $config['data']);
         }
         $setsid = execute('command -v setsid');
-        execute('cd ' . escapeshellarg(HOME) . ' && (. ' . escapeshellarg($private) . '; rm -f ' . escapeshellarg($private) . '; ' . ($setsid[0] === 0 ? 'setsid ' : 'nohup ') . $node . ' >> ' . escapeshellarg($log) . ' 2>&1; touch ' . escapeshellarg($ended) . ') < /dev/null > /dev/null 2>&1 &');
+        execute('cd ' . quoted(HOME) . ' && (. ' . quoted($private) . '; rm -f ' . quoted($private) . '; ' . ($setsid[0] === 0 ? 'setsid ' : 'nohup ') . $node . ' >> ' . quoted($log) . ' 2>&1; touch ' . quoted($ended) . ') < /dev/null > /dev/null 2>&1 &');
         $process = null;
     } elseif ($windows) {
-        $process = proc_open('start "" /B ' . $node . ' >> ' . escapeshellarg($log) . ' 2>&1', array(array('file', 'NUL', 'r'), array('file', 'NUL', 'w'), array('file', 'NUL', 'w')), $pipes, HOME, $env);
+        $process = proc_open('start "" /B ' . $node . ' >> ' . quoted($log) . ' 2>&1', array(array('file', 'NUL', 'r'), array('file', 'NUL', 'w'), array('file', 'NUL', 'w')), $pipes, HOME, $env);
     } else {
         $setsid = execute('command -v setsid');
-        $process = proc_open('(' . ($setsid[0] === 0 ? 'setsid ' : 'nohup ') . $node . ' >> ' . escapeshellarg($log) . ' 2>&1; touch ' . escapeshellarg($ended) . ') &', array(array('file', '/dev/null', 'r'), array('file', '/dev/null', 'w'), array('file', '/dev/null', 'w')), $pipes, HOME, $env);
+        // The shell opens /dev/null, because PHP may not do it when open_basedir keeps it in the folder of the site.
+        $process = proc_open('(' . ($setsid[0] === 0 ? 'setsid ' : 'nohup ') . $node . ' >> ' . quoted($log) . ' 2>&1; touch ' . quoted($ended) . ') < /dev/null > /dev/null 2>&1 &', array(), $pipes, HOME, $env);
     }
     if (is_resource($process)) {
         proc_close($process);
@@ -433,6 +462,10 @@ function keep_alive_page()
     );
 }
 
+function temporary()
+{
+    return optional('sys_get_temp_dir') ?: '/tmp';
+}
 /** The path of a socket has a limit of about a hundred characters. */
 function socket_file($config)
 {
@@ -441,7 +474,7 @@ function socket_file($config)
         return $file;
     }
     // Other accounts share the temporary folder, so the socket needs a private one inside of it.
-    $folder = sys_get_temp_dir() . '/pressa-' . substr(hash('sha256', $config['secret']), 0, 24);
+    $folder = temporary() . '/pressa-' . substr(hash('sha256', $config['secret']), 0, 24);
     @mkdir($folder, 0700);
     clearstatcache();
     if (is_link($folder) || !is_dir($folder) || fileowner($folder) !== fileowner($config['data']) || (fileperms($folder) & 077) !== 0) {
@@ -593,7 +626,7 @@ while (ob_get_level()) {
     ob_end_clean();
 }
 $config = configuration();
-if (!available('curl_init') || !forward($config)) {
+if (!available('curl_init') || !available('curl_exec') || !forward($config)) {
     start($config);
     if (!forward($config)) {
         starting_page();
