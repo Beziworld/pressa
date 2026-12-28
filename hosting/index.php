@@ -73,7 +73,10 @@ function save_config($config)
 {
     $file = HOME . '/config.php';
     $draft = $file . '.' . getmypid();
-    if (@file_put_contents($draft, "<?php\n\nreturn " . var_export($config, true) . ";\n") === false || !@rename($draft, $file)) {
+    $mask = umask(0077);
+    $written = @file_put_contents($draft, "<?php\n\nreturn " . var_export($config, true) . ";\n");
+    umask($mask);
+    if ($written === false || !@rename($draft, $file)) {
         stop_with(say('Brak prawa zapisu', 'No permission to write'), say('Pressa nie może zapisać pliku konfiguracji.', 'Pressa cannot save its configuration file.'), $file);
     }
     @chmod($file, 0600);
@@ -370,13 +373,27 @@ function launch($config)
     @unlink($ended);
     $node = escapeshellarg($config['node']) . ' --max-old-space-size=' . (int) $config['memory'] . ($small ? ' --max-semi-space-size=2 --optimize-for-size' : '') . ' ' . escapeshellarg(HOME . '/server.mjs');
     if (runner() !== 'proc_open') {
-        // Without proc_open the variables travel in the command itself.
+        // Every account of the server can read commands of others, so the variables wait in a private file, which the shell reads and removes.
         $variables = '';
         foreach ($env as $name => $value) {
-            $variables .= ' ' . $name . '=' . escapeshellarg((string) $value);
+            if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $name)) {
+                $variables .= 'export ' . $name . "='" . str_replace("'", "'\\''", (string) $value) . "'\n";
+            }
+        }
+        // One is left behind only when a start was killed half way.
+        foreach ((array) glob($config['data'] . '/start-' . str_repeat('[0-9a-f]', 16) . '.env') as $left) {
+            @unlink($left);
+        }
+        $private = $config['data'] . '/start-' . bin2hex(random_bytes(8)) . '.env';
+        $mask = umask(0077);
+        $written = @file_put_contents($private, $variables);
+        umask($mask);
+        if ($written !== strlen($variables)) {
+            @unlink($private);
+            stop_with(say('Brak prawa zapisu', 'No permission to write'), $config['data']);
         }
         $setsid = execute('command -v setsid');
-        execute('cd ' . escapeshellarg(HOME) . ' && (env' . $variables . ' ' . ($setsid[0] === 0 ? 'setsid ' : 'nohup ') . $node . ' >> ' . escapeshellarg($log) . ' 2>&1; touch ' . escapeshellarg($ended) . ') < /dev/null > /dev/null 2>&1 &');
+        execute('cd ' . escapeshellarg(HOME) . ' && (. ' . escapeshellarg($private) . '; rm -f ' . escapeshellarg($private) . '; ' . ($setsid[0] === 0 ? 'setsid ' : 'nohup ') . $node . ' >> ' . escapeshellarg($log) . ' 2>&1; touch ' . escapeshellarg($ended) . ') < /dev/null > /dev/null 2>&1 &');
         $process = null;
     } elseif ($windows) {
         $process = proc_open('start "" /B ' . $node . ' >> ' . escapeshellarg($log) . ' 2>&1', array(array('file', 'NUL', 'r'), array('file', 'NUL', 'w'), array('file', 'NUL', 'w')), $pipes, HOME, $env);
