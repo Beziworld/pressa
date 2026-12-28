@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, expect, it } from 'vitest';
-import { schemaVersion } from '../src/core/db.ts';
+import { run, schemaVersion } from '../src/core/db.ts';
 import { isSafe, setOption } from '../src/core/options.ts';
 import { exchange, goBack, installsItself, isUpdateDay, previousVersion } from '../src/core/updates.ts';
-import { freshSite } from './setup.ts';
+import { account, freshSite } from './setup.ts';
 
 let root = '';
 const at = (...name: string[]): string => path.join(root, 'pressa-app', ...name);
@@ -56,6 +56,23 @@ it('offers the previous version only while it understands the database', async (
     update({ schema: (await schemaVersion()) - 1 });
     expect((await previousVersion())!.problem).toContain('budowa bazy');
     await expect(goBack()).rejects.toThrow('budowa bazy');
+  } finally { if (home === undefined) delete process.env.PRESSA_HOME; else process.env.PRESSA_HOME = home; }
+});
+it('does not go back to a version that cannot read the passwords', async () => {
+  const home = process.env.PRESSA_HOME;
+  process.env.PRESSA_HOME = at();
+  try {
+    await account('ola', 'editor');
+    const schema = await schemaVersion();
+    update({ schema });
+    expect((await previousVersion())!.problem).toContain('zapis haseł');
+    await expect(goBack()).rejects.toThrow('zapis haseł');
+    update({ version: '1.0.3', schema });
+    expect((await previousVersion())!.problem).not.toContain('zapis haseł');
+    // Nobody has signed in since the update, so the older version still knows every password.
+    await run("UPDATE {users} SET password = 'scrypt$00$00'");
+    update({ schema });
+    expect((await previousVersion())!.problem).not.toContain('zapis haseł');
   } finally { if (home === undefined) delete process.env.PRESSA_HOME; else process.env.PRESSA_HOME = home; }
 });
 it('installs fixes on chosen days of the site, not of the server', async () => {

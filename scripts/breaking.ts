@@ -142,11 +142,13 @@ await stop();
 await start();
 { const [front, panel] = [await guest('/'), await fetch(`${B}/admin`, { headers: { ...HEAD, cookie } }).then(async (answer) => ({ status: answer.status, text: await answer.text() }))]; check('with damaged settings the site and the panel open', front.status === 200 && panel.status === 200 && plain(front), `${front.status} ${panel.status} ${front.text.slice(0, 300)} ${said.slice(-400)}`); }
 
-// No room to write: the folder and the file are only for reading.
+// No room to write: the folder and the file are only for reading. The administrator of a system writes anyway, so there is nothing to try.
+const mayAll = process.getuid?.() === 0;
+if (mayAll) console.log('skipped: a disk only for reading, because root writes everywhere');
 await stop();
-chmodSync(file, 0o444);
+if (!mayAll) chmodSync(file, 0o444);
 await start().catch(() => undefined);
-{
+if (!mayAll) {
   const page = await guest('/licznik/').catch((error: Error) => ({ status: 0, text: error.message }));
   const refused = await save(id, { title: 'Nie zapisze się', slug: 'licznik', content: '<p>x</p>' }).then(async (answer) => ({ status: answer.status, text: await answer.text() }), (error: Error) => ({ status: 0, text: error.message }));
   check('a disk only for reading: people hear about it in plain words', page.status > 0 && plain(page) && plain(refused), `${page.status} ${refused.status} ${refused.text.slice(0, 300)}`);
