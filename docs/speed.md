@@ -73,7 +73,15 @@ Much shared hosting runs on LiteSpeed, which can keep finished pages itself and 
 | Campaign links | `utm_…`, `gclid` and similar parameters lead to the same copy |
 | Statistics | The browser reports the visit, because the page may not have reached Pressa. Nothing is stored in the browser. Programs that take a ready copy are not counted |
 
-The orders to clear go through the public address, so the server has to be able to open its own site. Languages with domains of their own are not kept by LiteSpeed. The block works on LiteSpeed Enterprise; OpenLiteSpeed reads only the rewrite rules from `.htaccess`, so the trial will say that it keeps nothing.
+The orders to clear go through the public address, so the server has to be able to open its own site. Languages with domains of their own are not kept by LiteSpeed. The block was tried on LiteSpeed Enterprise.
+
+**OpenLiteSpeed** has not been tried. It reads only rewrite rules from `.htaccess`, so the block alone is not enough and the administrator of the server has to prepare its cache first:
+
+1. In the WebAdmin Console open the virtual host of the site, then **Modules → Add → cache**, and set **Enable Module** to **Yes**.
+2. Among the parameters set `checkPublicCache 1`, `ls_enabled 1` and `storagePath $VH_ROOT/lscache`. Leave `enableCache 0`: it turns on keeping of everything, while Pressa chooses pages itself.
+3. Restart the server and turn the cache on in Pressa. The trial decides: when the server does not keep pages, or does not forget them when told, Pressa takes its block back and serves pages from its own memory as before.
+
+The parameters are described in the [documentation of OpenLiteSpeed](https://docs.openlitespeed.org/config/lscache/).
 
 ## All places at once
 

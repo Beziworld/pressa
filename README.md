@@ -112,6 +112,7 @@ The panel has a light and a dark mode, works on a phone, and speaks English, Pol
 ### Speed
 
 - Pages for visitors are made once and served from memory. A change renews only the pages that show it.
+- LiteSpeed servers and Cloudflare can hand out finished pages themselves, set up with one button.
 - Images in modern formats, made on your own server in the sizes a screen needs.
 - Core Web Vitals of real visitors, measured without cookies. See [Speed](docs/speed.md).
 
@@ -129,25 +130,36 @@ All 41 plugins come with Pressa and are tested with every change. Those you do n
 
 ## Compared with WordPress
 
-WordPress has existed since 2003 and has tens of thousands of plugins and themes. Pressa has a shorter list of things, but they come in one package. The table compares both right after installation, as of December 2026 (WordPress 7.2).
+WordPress has existed since 2003 and has tens of thousands of plugins and themes. Pressa has a shorter list of things, but they come in one package. The table compares both right after installation and WordPress with plugins people usually add, as of December 2026 (WordPress 7.2).
 
-| | Pressa | WordPress without plugins |
-| --- | --- | --- |
-| Several people writing in one entry, live | Yes | No, but it has notes with reactions |
-| Forms | Included | Plugin |
-| SEO | Analysis, structured data, redirects | Site map; the rest needs a plugin |
-| Content in many languages | In the core | Plugin |
-| Shop | Included | WooCommerce, a separate plugin |
-| Custom fields in the panel | Included | In code or with a plugin |
-| Backups with a trial restore | Included | Plugin or hosting |
-| Two-factor sign-in and passkeys | In the core | Plugin |
-| API | REST, GraphQL and MCP | REST; the rest needs a plugin |
-| Database | SQLite, MariaDB, MySQL, PostgreSQL | MariaDB, MySQL |
-| Plugins and themes by other authors | Only starting | Tens of thousands |
-| Record on real sites | Since December 2026 | Since 2003 |
-| Licence | MIT | GPL |
+| | Pressa | WordPress without plugins | WordPress with popular plugins |
+| --- | --- | --- | --- |
+| Several people writing in one entry, live | Yes | No, but it has notes with reactions | Depends on the plugin |
+| Forms | Included | Plugin | Yes, for example Contact Form 7 or WPForms |
+| SEO | Analysis, structured data, redirects | Site map; the rest needs a plugin | Yes, for example Yoast SEO or Rank Math |
+| Content in many languages | In the core | Plugin | Yes, for example Polylang or WPML (paid) |
+| Shop | Included | WooCommerce, a separate plugin | Yes, WooCommerce, with a far larger choice of payments and couriers |
+| Custom fields in the panel | Included | In code or with a plugin | Yes, for example ACF |
+| Updates of all these parts | One, tested together | One | One for each plugin, by its own author |
+| Backups with a trial restore | Included | Plugin or hosting | Backups yes, for example UpdraftPlus; a trial restore is rare |
+| Two-factor sign-in and passkeys | In the core | Plugin | Yes |
+| API | REST, GraphQL and MCP | REST; the rest needs a plugin | REST, GraphQL and MCP |
+| Database | SQLite, MariaDB, MySQL, PostgreSQL | MariaDB, MySQL | MariaDB, MySQL |
+| Plugins and themes by other authors | Only starting | Tens of thousands | Tens of thousands |
+| Record on real sites | Since December 2026 | Since 2003 | Since 2003 |
+| Licence | MIT | GPL | GPL; some plugins need a yearly fee |
 
 Stay with WordPress when you depend on a particular plugin, or when you need a system proven for years. Themes and plugins of WordPress do not run in Pressa.
+
+### What Pressa does not do
+
+- It does not run plugins or themes made for WordPress, and its own catalogue is small.
+- It does not start on hosting without PHP `curl`, on 32-bit systems, or where the company forbids long running programs.
+- The shop takes payments through PayU, Przelewy24 and Stripe, and has no PayPal. It is not a marketplace with many sellers and does not drive a till with a fiscal printer.
+- The panel speaks English, Polish and German only.
+- There is no application for phones. The panel works in the browser of a phone.
+- Nobody has checked it with a screen reader used every day, and nobody from outside has audited its security.
+- Most outside services were tried on stand-ins only. [How each of them was checked](docs/services.md) says which.
 
 ## Moving from another system
 
@@ -284,6 +296,7 @@ The [changelog](CHANGELOG.md) says what each version brought, in English, Polish
 - [Languages and translations](docs/languages.md)
 - [SEO](docs/seo.md)
 - [Speed, ready pages and pictures](docs/speed.md)
+- [Outside services and how each was checked](docs/services.md)
 - [Accessibility and what is missing](docs/accessibility.md)
 - [Who decides about the project](GOVERNANCE.md) and [the roadmap](ROADMAP.md)
 - [How the code is built](docs/architecture.md)
