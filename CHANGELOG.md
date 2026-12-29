@@ -2,6 +2,20 @@
 
 Every version is described in English, Polish and German. The panel shows the part in the language of the account before an update.
 
+## 1.3.0 (in preparation)
+
+### English
+
+- Work on this version has started. The plan is in the roadmap.
+
+### Polski
+
+- Prace nad tą wersją trwają. Plan jest w roadmapie.
+
+### Deutsch
+
+- Die Arbeit an dieser Version hat begonnen. Der Plan steht in der Roadmap.
+
 ## 1.2.0 (2026-12-29)
 
 ### English
