@@ -53,12 +53,17 @@ export interface BoxOptions {
 const LARGEST = 12 * 1048576;
 /** Seconds a plugin may keep one processor busy without a break. */
 const BUSY = 300;
+/** Milliseconds a process has to show that it still listens. */
+const GRACE = 2000;
 /** A plugin in a process of its own. It starts with the first call and is started again after a fall. */
 export class Box {
   private child: Line | null = null;
   private starting: Promise<Announced> | null = null;
   private turn = 0;
   private readonly calls = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
+  /** What the process has asked for and has not been answered yet. */
+  private asked = new Set<number>();
+  private readonly pings = new Map<number, (alive: boolean) => void>();
   /** Moments at which the process fell or had to be stopped. */
   falls: number[] = [];
   private closed = false;
@@ -85,6 +90,7 @@ export class Box {
     const [place, program] = [realpathSync(folder), realpathSync(runner)];
     const child = launch(cage, { place, program, memory, entry: pathToFileURL(path.join(place, entry)).href });
     this.child = child;
+    const asked = (this.asked = new Set());
     const say = (text: string): void => this.options.log?.(text.slice(0, 4000));
     child.stdout?.on('data', (data) => say(String(data).trimEnd()));
     child.stderr?.on('data', (data) => say(String(data).trimEnd()));
@@ -116,7 +122,9 @@ export class Box {
           reject(new Error(String(message.failed)));
         } else if (message.log) say(String(message.log));
         else if (message.done) this.finish(Number(message.done), message);
-        else if (message.ask)
+        else if (message.pong) this.pings.get(Number(message.pong))?.(true);
+        else if (message.ask) {
+          asked.add(message.ask);
           void this.options
             .answer(String(message.method), Array.isArray(message.args) ? message.args : [])
             .then(
@@ -124,8 +132,10 @@ export class Box {
               (error) => ({ answer: message.ask, error: String(error?.message ?? error).slice(0, 500) }),
             )
             .then((reply) => {
+              asked.delete(message.ask);
               if (child.connected) child.send(reply);
             });
+        }
       });
     });
   }
@@ -165,9 +175,31 @@ export class Box {
       call.reject(new Error('Wtyczka przerwała pracę.'));
     }
     this.calls.clear();
+    for (const answer of [...this.pings.values()]) answer(false);
     if (child.exitCode === null) child.kill('SIGKILL');
   }
-  /** Runs a function of the plugin. One that takes too long is stopped together with its process, because nothing else can interrupt it. */
+  /** Whether the process still listens. One caught in a loop does not, whatever it has asked for before. */
+  private listens(child: Line): Promise<boolean> {
+    return new Promise((resolve) => {
+      const id = ++this.turn;
+      const answer = (alive: boolean): void => {
+        clearTimeout(timer);
+        this.pings.delete(id);
+        resolve(alive);
+      };
+      const timer = setTimeout(answer, GRACE, false);
+      timer.unref();
+      this.pings.set(id, answer);
+      child.send({ ping: id }, (error) => {
+        if (error) answer(false);
+      });
+    });
+  }
+  /**
+   * Runs a function of the plugin. One that takes too long is stopped together with its process,
+   * because nothing else can interrupt it. A process that listens and waits for an answer of the
+   * site or of another server is not at fault: only this call is given up and the process stays.
+   */
   async call<T = any>(key: string, args: unknown[], context: CallContext, wait = 5000): Promise<T> {
     await this.start();
     const child = this.child;
@@ -176,10 +208,12 @@ export class Box {
     const message = { call: id, key, args, context };
     if (JSON.stringify(args).length > LARGEST) throw new Error('Za dużo danych dla wtyczki.');
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.calls.delete(id);
+      const timer = setTimeout(async () => {
+        const waits = this.asked.size > 0 && (await this.listens(child));
+        // The answer has come at the last moment, or the process has ended meanwhile.
+        if (!this.calls.delete(id)) return;
         reject(new Error('Wtyczka nie odpowiedziała na czas.'));
-        this.end(child, true);
+        if (!waits) this.end(child, true);
       }, wait);
       timer.unref();
       this.calls.set(id, { resolve, reject, timer });

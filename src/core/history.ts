@@ -165,6 +165,9 @@ export async function copyPoint(post: Post, id: number, user: User): Promise<Pos
       content: forVisitors(state.content),
       language: post.language,
       author_id: user.id,
+      // The text may be meant for some people only, so its copy is as closed as the entry.
+      password: post.password,
+      closed: post.closed,
     },
     undefined,
     user.id,

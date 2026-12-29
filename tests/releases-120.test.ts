@@ -133,6 +133,16 @@ it('goes out at its time, once, with the rights of the person who planned it', a
   expect((await Promise.all([applyReleases(), applyReleases()])).reduce((sum, one) => sum + one, 0)).toBe(1);
   expect(await site()).toMatchObject(AFTER);
 });
+it('waits when the account of the person who planned it is off', async () => {
+  await planRelease(boss, release, new Date(Date.now() + 100).toISOString());
+  await run('UPDATE {users} SET disabled = 1 WHERE id = ?', boss.id);
+  await new Promise((resolve) => {
+    setTimeout(resolve, 150);
+  });
+  expect(await applyReleases()).toBe(0);
+  expect((await findRelease(release))!.error).toContain('nie ma już');
+  expect(await site()).toMatchObject(BEFORE);
+});
 it('waits and writes to the person when it cannot go out', async () => {
   await planRelease(boss, release, new Date(Date.now() + 200).toISOString());
   await saveMenu('Main', [link('Somebody else')], menu);

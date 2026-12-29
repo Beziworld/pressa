@@ -20,7 +20,8 @@ export interface NewVariant {
   sku: string;
   ean: string;
   price: string;
-  sale: string;
+  /** Left out when the other shop does not tell about promotions, so those set here stay. */
+  sale?: string;
   stock: number | null;
   weight: number;
   image: string;
@@ -40,9 +41,12 @@ export interface NewProduct {
   brand: string;
   rate: string;
   price: string;
-  sale: string;
-  saleFrom: string;
-  saleTo: string;
+  /** Left out, with its days, when the other shop does not tell about promotions. */
+  sale?: string;
+  saleFrom?: string;
+  saleTo?: string;
+  /** Promotions of the variants last until different days, which one product cannot hold. */
+  uneven?: boolean;
   stock: number | null;
   weight: number;
   features: { name: string; value: string }[];
@@ -186,7 +190,7 @@ const cents = (value: string): number =>
         .replace(',', '.'),
     ) || 0) * 100,
   );
-const typed = (value: string): string => {
+const typed = (value = ''): string => {
   const amount = cents(value);
   return amount > 0 ? (amount / 100).toFixed(2).replace('.', ',') : '';
 };
@@ -298,7 +302,9 @@ async function renewProduct(id: number, product: NewProduct, userId: number, tal
     const rows = fields.shop_variants as Record<string, any>[];
     const next = rows.map((row) => {
       const found = variantOf(product, { code: slugify(String(row.name ?? '')).slice(0, 180), sku: String(row.sku ?? '') });
-      return found && typed(found.price) ? { ...row, price: typed(found.price), sale_price: typed(found.sale) } : row;
+      return found && typed(found.price)
+        ? { ...row, price: typed(found.price), ...(found.sale === undefined ? {} : { sale_price: typed(found.sale) }) }
+        : row;
     });
     if (JSON.stringify(next) !== JSON.stringify(rows)) wanted.shop_variants = next;
     const known = new Set(rows.flatMap((row) => [String(row.sku ?? ''), slugify(String(row.name ?? '')).slice(0, 180)]).filter(Boolean));
@@ -307,9 +313,9 @@ async function renewProduct(id: number, product: NewProduct, userId: number, tal
         say(tally, t('{title}: nowy wariant „{name}” dodaj ręcznie.', { title: post.title, name: row.name }));
   } else if (product.kind !== 'variants' && typed(product.price)) {
     set('shop_price', typed(product.price));
-    set('shop_sale_price', typed(product.sale));
+    if (product.sale !== undefined) set('shop_sale_price', typed(product.sale));
   }
-  if (typed(product.price) || product.kind === 'variants') {
+  if (product.saleFrom !== undefined && (typed(product.price) || product.kind === 'variants')) {
     set('shop_sale_from', product.saleFrom);
     set('shop_sale_to', product.saleTo);
   }
@@ -328,6 +334,9 @@ async function renewProduct(id: number, product: NewProduct, userId: number, tal
     if (!trial) await touchContent();
   } else tally.skipped++;
 }
+const tellUneven = (product: NewProduct, tally: Tally): void => {
+  if (product.uneven) say(tally, t('{title}: promocje wariantów mają różne terminy, więc ustaw je ręcznie.', { title: product.title }));
+};
 /** Says what somebody should look at before the products are really brought. */
 function lookOver(product: NewProduct, tally: Tally): void {
   const priced = product.kind === 'variants' ? product.variants.every((row) => typed(row.price)) : typed(product.price);
@@ -353,6 +362,7 @@ function lookOver(product: NewProduct, tally: Tally): void {
 }
 export async function bringProduct(product: NewProduct, userId: number, tally: Tally, way: Way = {}): Promise<void> {
   const present = await importedPost(product.key);
+  if (!present || way.update) tellUneven(product, tally);
   if (present && way.update) return renewProduct(present, product, userId, tally, !!way.trial);
   if (present) {
     tally.skipped++;
@@ -397,8 +407,8 @@ export async function bringProduct(product: NewProduct, userId: number, tally: T
       shop_kind: product.kind,
       shop_price: typed(product.price),
       shop_sale_price: typed(product.sale),
-      shop_sale_from: product.saleFrom,
-      shop_sale_to: product.saleTo,
+      shop_sale_from: product.saleFrom ?? '',
+      shop_sale_to: product.saleTo ?? '',
       shop_rate: product.rate,
       shop_sku: product.sku,
       shop_ean: product.ean,

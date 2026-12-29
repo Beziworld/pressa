@@ -167,7 +167,7 @@ export async function applyPlans(): Promise<number> {
             return false;
           const post = await findPost(plan.post_id);
           if (post?.status !== 'publish') throw new Error('Ta treść nie jest już opublikowana.');
-          if (!user || !canEdit(user, post) || !allows(user, 'publish', post.type))
+          if (!user || user.disabled || !canEdit(user, post) || !allows(user, 'publish', post.type))
             throw new Error('Osoba, która zaplanowała zmiany, nie ma już do nich prawa.');
           const joined = await planJoined(post, plan.data, plan.version);
           await duringApproval(() => savePost(joined, post.id, user.id, post.version));

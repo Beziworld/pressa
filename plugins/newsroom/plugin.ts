@@ -331,7 +331,8 @@ export default {
           const link = escapeHtml(siteUrl(await permalink(post)));
           const image = await findMedia(post.featured_id);
           const section = await mainTerm(post);
-          const whole = (await contentHtml(post))
+          // Programs between the site and readers keep this answer, so it is made as for a guest.
+          const whole = (await contentHtml(post, null))
             .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '')
             .replace(/(\s(?:src|href)=")(\/(?!\/))/g, (_, start: string, slash: string) => `${start}${siteUrl('')}${slash}`);
           return `<item><title>${escapeHtml(post.title)}</title><link>${link}</link><guid isPermaLink="true">${link}</guid><pubDate>${new Date(post.published_at!).toUTCString()}</pubDate><atom:updated>${post.updated_at}</atom:updated>${(await authorsOf(post)).map((author) => `<dc:creator>${cdata(author.name)}</dc:creator>`).join('')}${section ? `<category>${escapeHtml(section.name)}</category>` : ''}<description>${cdata(escapeHtml(post.excerpt))}</description><content:encoded>${cdata(whole)}</content:encoded>${image ? `<media:content url="${escapeHtml(siteUrl(mediaUrl(image, 'large')))}" medium="image">${image.caption ? `<media:description>${escapeHtml(image.caption)}</media:description>` : ''}${image.credit ? `<media:credit>${escapeHtml(image.credit)}</media:credit>` : ''}</media:content>` : ''}</item>`;

@@ -228,6 +228,17 @@ async function note(id: number, values: Record<string, string | number | null>):
     void surely(write).catch((last) => console.error('[mail]', last.message));
   });
 }
+const waiting = new WeakSet<object>();
+/** Whether the letter behind this error waits for its next attempt, so nobody else should send it again. */
+export const isWaiting = (error: unknown): boolean => typeof error === 'object' && error !== null && waiting.has(error);
+/** Sends a letter for somebody who repeats what has failed. One that waits in the log counts as taken over. */
+export const handOver = (message: Message): Promise<void> =>
+  sendMail(message).then(
+    () => undefined,
+    (error) => {
+      if (!isWaiting(error)) throw error;
+    },
+  );
 async function attempt(id: number, message: Message, attempts: number, again: boolean): Promise<'sent' | 'held'> {
   if (await isHeld(message.to)) {
     await note(id, { status: 'held', next_at: null });
@@ -243,6 +254,7 @@ async function attempt(id: number, message: Message, attempts: number, again: bo
       attempts,
       next_at: next,
     });
+    if (next && typeof error === 'object' && error !== null) waiting.add(error);
     throw error;
   }
   // The message is out. A failure to write that down must not send it for the second time.

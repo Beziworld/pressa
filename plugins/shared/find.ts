@@ -1,4 +1,5 @@
 import type { Param } from '@/core/db';
+import { fold, words as wordsIn } from '@/core/seo/words';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import { say } from './entry';
@@ -21,7 +22,11 @@ const formsOf = (word: string): string[] => {
   // eslint-disable-next-line no-control-regex -- The question is whether the word has only basic letters.
   return /^[\x00-\x7f]*$/.test(word) ? [word] : [...new Set([word, low, low.toUpperCase(), low[0].toUpperCase() + low.slice(1)])];
 };
-/** Entries that have every word in the title, the excerpt, the text or one of the fields. Use it with `open`, because it reads the text. */
+/**
+ * Entries that have every word in the title, the excerpt, the text or one of the fields. Use it with
+ * `open`, because it reads the text. A text with blocks meant for some people only is looked for
+ * in the index, which holds what everybody may read; a match in the text itself would reveal the rest.
+ */
 export function withWords(words: string, fields: string[] = []): Condition[] {
   return words
     .split(/\s+/)
@@ -30,9 +35,11 @@ export function withWords(words: string, fields: string[] = []): Condition[] {
     .map((word) => {
       const likes = formsOf(word).map((form) => `%${form.replace(/[%_!]/g, '!$&')}%`);
       const any = (column: string): string => likes.map(() => `${column} LIKE ? ESCAPE '!'`).join(' OR ');
+      const plain = fold(word);
+      const indexed = wordsIn(plain).join() === plain;
       return {
-        sql: `${['p.title', 'p.excerpt', 'p.content'].map(any).join(' OR ')}${fields.length ? ` OR p.id IN (SELECT post_id FROM {field_facts} WHERE name IN (${fields.map(() => '?').join(', ')}) AND (${any('word')}))` : ''}`,
-        params: [...likes, ...likes, ...likes, ...(fields.length ? [...fields, ...likes] : [])],
+        sql: `${any('p.title')} OR ${any('p.excerpt')} OR (p.content NOT LIKE '%data-when=%' AND (${any('p.content')}))${indexed ? ' OR p.id IN (SELECT post_id FROM {search_words} WHERE word LIKE ?)' : ''}${fields.length ? ` OR p.id IN (SELECT post_id FROM {field_facts} WHERE name IN (${fields.map(() => '?').join(', ')}) AND (${any('word')}))` : ''}`,
+        params: [...likes, ...likes, ...likes, ...(indexed ? [`${plain}%`] : []), ...(fields.length ? [...fields, ...likes] : [])],
       };
     });
 }

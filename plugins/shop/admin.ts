@@ -22,7 +22,6 @@ import {
 } from './cases';
 import { correctScreen, differencePanel, handActions, newScreen, orderList } from './admin-orders';
 import { parcelActions, parcelPanel } from './admin-parcels';
-import { settleDifference } from './hand';
 import { gatewayOf } from './gateways';
 import { changeLot, hasLots, looseOf, lotsOf, placesOf, type Lot } from './lots';
 import { deleteReview, findReview, readPhoto, setReview, type Review, type ReviewStatus } from './reviews';
@@ -87,9 +86,6 @@ export function addScreens(api: PluginApi): void {
         if (!amount) throw new Error('Podaj kwotę zwrotu.');
         const how = await refundPayment(Number(form.get('payment')), amount, user.id);
         if (how === 'failed') throw new Error('Operator odrzucił zwrot, więc pieniądze nie wróciły do klienta.');
-        const [paid] = await all<{ order_id: number }>('SELECT order_id FROM {shop_payments} WHERE id = ?', Number(form.get('payment')));
-        const order = paid && (await findOrder(paid.order_id));
-        if (order) await settleDifference(order, amount);
         return how === 'done' ? t('Pieniądze zwrócone.') : t('Zwrot zlecony. Operator wyśle pieniądze w ciągu kilku dni.');
       },
       ...parcelActions,
