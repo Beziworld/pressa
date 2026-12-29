@@ -186,7 +186,7 @@ schedule
   .call('deploy', 'Zmiany z repozytorium', () => deployToTest())
   .hourlyAt(25)
   .when(() => !!deploySettings()?.on);
-schedule.call('moments', 'Porządki w historii treści', pruneMoments).nightly(87);
+schedule.call('moments-old', 'Porządki w historii treści', pruneMoments).nightly(87);
 schedule.call('shield', 'Porządki w blokadach', pruneBlocks).nightly(86);
 schedule.call('plugin-use', 'Notowanie, które wtyczki pracują', () => keepUses()).hourlyAt(45);
 schedule

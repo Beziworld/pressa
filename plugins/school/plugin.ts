@@ -3,6 +3,7 @@ import type { Field } from '@/core/fields';
 import type { Plugin } from '@/core/plugins';
 import { option } from '@/core/options';
 import { allows, canEdit } from '@/core/access';
+import { mayRead } from '@/core/closed';
 import { csvLine, decodeText } from '@/core/csv';
 import { meta, permalink, findPost, queryPosts, savePost, type Post } from '@/core/posts';
 import type { User } from '@/core/users';
@@ -242,7 +243,10 @@ export default {
       fields: [{ name: 'class', label: 'Klasa', type: 'post', postType: CLASS, help: 'Pusta: lista wszystkich klas.' }],
       render: async (attributes) => {
         const one = Number(attributes.class) ? await findPost(Number(attributes.class)) : undefined;
-        if (one) return one.status === 'publish' ? `<h3>${escapeHtml(one.title)}</h3>${planHtml(await meta(one.id), day())}` : '';
+        if (one)
+          return one.status === 'publish' && !one.password && (await mayRead(one, currentVisit()?.user))
+            ? `<h3>${escapeHtml(one.title)}</h3>${planHtml(await meta(one.id), day())}`
+            : '';
         const list = await entries(CLASS);
         return list.length
           ? `<ul class="kit-files">${(await Promise.all(list.map(async ({ post }) => `<li><a href="${escapeHtml(await permalink(post))}">${escapeHtml(post.title)}</a></li>`))).join('')}</ul>`

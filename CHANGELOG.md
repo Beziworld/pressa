@@ -16,6 +16,74 @@ Every version is described in English, Polish and German. The panel shows the pa
 
 - Die Arbeit an dieser Version hat begonnen. Der Plan steht in der Roadmap.
 
+## 1.2.1 (2026-12-29)
+
+### English
+
+- Security: a person who may manage accounts could get a link that opens the account of an administrator. An invitation now always belongs to the invited account. Install this version if you use 1.2.0.
+- A login can no longer be the same as the e-mail address of another person, which kept that person from signing in.
+- When the mail server is away for a while, a letter to a group of members or donors, news of an outage and news of a new address reach each person once.
+- After a copy of the site is restored, letters that may have gone out since then wait for your decision instead of being sent again.
+- Public podcast and newsroom feeds, searches for companies, jobs and people, class timetables, league tables, packaged plugins and the import of translations respect access rules everywhere.
+- Duplicating an earlier version keeps the password and the access rules of the page.
+- Changes and releases planned by somebody whose account has been switched off wait instead of going live.
+- Blocks with a date appear and disappear on time, also on pages kept in memory.
+- “Undo” after moving to the trash brings a published page back as published.
+- A slow external service no longer switches off the plugin that uses it.
+- An update that was broken off no longer blocks the next ones.
+- Data sent by other programs stays out of the history of settings, and what was written there is removed.
+- A refund of the part paid online no longer gives back a whole gift card by itself. When only a part of the order comes back, the order says what is left to do.
+- After a repeated refund and after a corrected order the panel no longer asks for money that has already been given back.
+- Offers you have ended by hand on Allegro stay ended. Only those that ran out of stock are renewed.
+- BaseLinker gets cash on delivery reduced by the gift card.
+- A payment for a renewal counts also when another plan has been chosen in the meantime, and it extends the plan it was made for.
+- Updating prices from PrestaShop keeps promotions, and future promotions of WooCommerce variants wait for their day.
+- The panel reminds you of KSeF, which is obligatory in Poland from 1 January 2027 also for the smallest companies, and of the end of the KSeF token. If another program sends your invoices, tick that in the settings of the shop.
+
+### Polski
+
+- Bezpieczeństwo: osoba, która może zarządzać kontami, mogła zdobyć odnośnik otwierający konto administratora. Zaproszenie należy teraz zawsze do zaproszonego konta. Zainstaluj tę wersję, jeśli używasz 1.2.0.
+- Login nie może już być taki sam jak adres e-mail innej osoby, bo blokowało to jej logowanie.
+- Gdy serwer poczty przez chwilę nie działa, list do grupy członków lub darczyńców, wiadomość o awarii i o nowym adresie strony docierają do każdego raz.
+- Po przywróceniu kopii witryny listy, które mogły już wyjść, czekają na Twoją decyzję, zamiast wysłać się ponownie.
+- Publiczne kanały podcastów i redakcji, wyszukiwarki firm, ofert pracy i osób, plany lekcji, tabele rozgrywek, wtyczki z paczek i import tłumaczeń wszędzie przestrzegają ograniczeń dostępu.
+- Kopia z wcześniejszej wersji zachowuje hasło i ograniczenie dostępu strony.
+- Zmiany i wydania zaplanowane przez osobę z wyłączonym kontem czekają, zamiast się opublikować.
+- Bloki z datą pojawiają się i znikają o czasie, także na stronach trzymanych w pamięci.
+- „Cofnij” po wyrzuceniu do kosza przywraca opublikowaną stronę jako opublikowaną.
+- Wolna usługa zewnętrzna nie wyłącza już wtyczki, która z niej korzysta.
+- Przerwana aktualizacja nie blokuje już następnych.
+- Dane przysłane przez inne programy nie trafiają do historii ustawień, a już zapisane są z niej usuwane.
+- Zwrot części zapłaconej online nie oddaje już sam całej karty podarunkowej. Gdy wraca tylko część zamówienia, zamówienie mówi, co zostało do zrobienia.
+- Po ponowionym zwrocie i po poprawieniu zamówienia panel nie prosi już o oddanie pieniędzy, które zostały oddane.
+- Oferty zakończone przez Ciebie ręcznie na Allegro pozostają zakończone. Wznawiane są tylko te, w których skończył się towar.
+- BaseLinker dostaje kwotę pobrania pomniejszoną o kartę podarunkową.
+- Wpłata za odnowienie liczy się także wtedy, gdy w międzyczasie wybrano inny plan, i przedłuża ten plan, za który ją zrobiono.
+- Aktualizacja cen z PrestaShop zachowuje promocje, a przyszłe promocje wariantów z WooCommerce czekają na swój dzień.
+- Panel przypomina o KSeF, obowiązkowym od 1 stycznia 2027 także dla najmniejszych firm, oraz o końcu ważności tokena KSeF. Jeśli faktury wysyła inny program, zaznacz to w ustawieniach sklepu.
+
+### Deutsch
+
+- Sicherheit: Wer Konten verwalten darf, konnte einen Link erhalten, der das Konto eines Administrators öffnet. Eine Einladung gehört jetzt immer zum eingeladenen Konto. Installiere diese Version, wenn du 1.2.0 verwendest.
+- Ein Benutzername kann nicht mehr der E-Mail-Adresse einer anderen Person gleichen. Das hinderte diese Person an der Anmeldung.
+- Ist der Mailserver kurz nicht erreichbar, kommen Briefe an Gruppen von Mitgliedern oder Spendern sowie Nachrichten über Störungen und eine neue Adresse bei jeder Person nur einmal an.
+- Nach dem Wiederherstellen einer Kopie warten Briefe, die inzwischen schon verschickt sein könnten, auf deine Entscheidung, statt noch einmal hinauszugehen.
+- Öffentliche Podcast- und Redaktions-Feeds, die Suche nach Firmen, Stellen und Personen, Stundenpläne, Ligatabellen, Paket-Plugins und der Import von Übersetzungen beachten überall die Zugriffsregeln.
+- Die Kopie einer früheren Version behält Passwort und Zugriffsregeln der Seite.
+- Änderungen und Veröffentlichungen, die jemand mit inzwischen abgeschaltetem Konto geplant hat, warten, statt online zu gehen.
+- Blöcke mit Datum erscheinen und verschwinden pünktlich, auch auf Seiten aus dem Zwischenspeicher.
+- „Rückgängig“ nach dem Verschieben in den Papierkorb bringt eine veröffentlichte Seite wieder als veröffentlicht zurück.
+- Ein langsamer externer Dienst schaltet das Plugin, das ihn nutzt, nicht mehr ab.
+- Eine abgebrochene Aktualisierung blockiert die nächsten nicht mehr.
+- Daten von anderen Programmen landen nicht mehr im Verlauf der Einstellungen, und bereits gespeicherte werden entfernt.
+- Die Erstattung des online bezahlten Teils gibt nicht mehr von selbst eine ganze Geschenkkarte zurück. Kommt nur ein Teil der Bestellung zurück, sagt die Bestellung, was noch zu tun ist.
+- Nach einer wiederholten Erstattung und nach einer korrigierten Bestellung verlangt die Verwaltung kein Geld mehr, das schon zurückgezahlt wurde.
+- Von Hand beendete Angebote auf Allegro bleiben beendet. Nur ausverkaufte Angebote werden erneuert.
+- BaseLinker erhält den Nachnahmebetrag abzüglich der Geschenkkarte.
+- Eine Zahlung für eine Verlängerung zählt auch dann, wenn inzwischen ein anderer Tarif gewählt wurde, und verlängert den Tarif, für den sie geleistet wurde.
+- Die Aktualisierung der Preise aus PrestaShop behält Aktionen bei, und künftige Aktionen von WooCommerce-Varianten warten auf ihren Tag.
+- Die Verwaltung erinnert an KSeF, das in Polen ab dem 1. Januar 2027 auch für die kleinsten Firmen Pflicht ist, und an das Ende des KSeF-Tokens. Versendet ein anderes Programm deine Rechnungen, kreuze das in den Einstellungen des Shops an.
+
 ## 1.2.0 (2026-12-29)
 
 ### English

@@ -97,7 +97,7 @@ export const FROM_TEST = [
 export const isKept = (table: string): boolean => BORN_LIVE.includes(table) || (LIVE_FAMILIES.test(table) && !GOODS.includes(table));
 /** Settings with keys, numbering and states of the live shop, and the address of the site. */
 const keepsOption = (name: string): boolean =>
-  /^(plugin_shop|shop_|backup_|plugin_backup$|api_hooks$|webhook_inboxes$|pc_salt$|nr_rates$|deploy$|test_copy$|push_keys$|erased_marks$|shield_)/.test(
+  /^(plugin_shop|shop_|backup_|plugin_backup$|api_hooks$|webhook_inboxes$|pc_salt$|nr_rates$|deploy$|test_copy$|push_keys$|erased_marks$|shield_|restored_at$|newsletter_restored_state$)/.test(
     name,
   ) || ['site_url', 'environment', 'cloned_at'].includes(name);
 

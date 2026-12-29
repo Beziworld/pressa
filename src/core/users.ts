@@ -170,14 +170,29 @@ export interface UserInput {
   avatar_id?: number | null;
   language?: string;
 }
+/**
+ * Whether a login or an address already opens the account of somebody else. Both can be typed when
+ * signing in, so a login must not equal the address of another person, nor the other way round.
+ */
+async function isTaken(login: string, email: string, id: number): Promise<boolean> {
+  if (await get('SELECT 1 AS found FROM {users} WHERE (login = ? OR email = ?) AND id != ?', login, email, id)) return true;
+  const present = id ? await findUser(id) : undefined;
+  // Details that stay as they were are accepted, so a clash from the past does not keep anybody from changing the rest.
+  const [asEmail, asLogin] = [present?.login === login ? '' : login.toLowerCase(), present?.email === email ? '' : email.toLowerCase()];
+  return !!(await get(
+    "SELECT 1 AS found FROM {users} WHERE ((email <> '' AND LOWER(email) = ?) OR (login <> '' AND LOWER(login) = ?)) AND id != ?",
+    asEmail,
+    asLogin,
+    id,
+  ));
+}
 export async function saveUser(data: UserInput, id?: number): Promise<number> {
   const login = data.login.trim();
   const email = data.email.trim();
   if (!/^[\w.@-]{3,60}$/.test(login)) throw new Error('Login: od 3 do 60 znaków, litery bez polskich znaków, cyfry, kropka, myślnik.');
   if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error('Podaj poprawny adres e-mail.');
   if (!roles()[data.role]) throw new Error('Nieznana rola.');
-  if (await get('SELECT 1 AS found FROM {users} WHERE (login = ? OR email = ?) AND id != ?', login, email, id ?? 0))
-    throw new Error('Taki login albo e-mail już istnieje.');
+  if (await isTaken(login, email, id ?? 0)) throw new Error('Taki login albo e-mail już istnieje.');
   const problem =
     !id || data.password ? await passwordFault(data.password ?? '', knownOf({ login, email, name: data.name }), data.role) : null;
   if (problem) throw new Error(problem);
@@ -254,8 +269,15 @@ export const digest = (token: string): string => createHash('sha256').update(tok
 const DUMMY = `${FORMAT}${'00'.repeat(16)}$${'00'.repeat(64)}`;
 
 export async function authenticate(login: string, password: string): Promise<User | null> {
-  const row = await get('SELECT id, password FROM {users} WHERE login = ? OR email = ?', login, login);
-  const valid = await verifyPassword(password, row?.password ?? DUMMY);
+  // The login of one person may equal the address of another, and the password tells whose account is meant.
+  const rows = await all('SELECT id, password FROM {users} WHERE login = ? OR email = ? ORDER BY id', login, login);
+  let row = rows[0];
+  let valid = await verifyPassword(password, row?.password ?? DUMMY);
+  for (const other of rows.slice(1))
+    if (!valid) {
+      row = other;
+      valid = await verifyPassword(password, row.password);
+    }
   // A password brought from another system, or kept at a lower cost, gets a present hash as soon as it is known.
   if (row && valid && !row.password.startsWith(FORMAT) && (row.password.startsWith('old$') || !mayGoBack()))
     await run('UPDATE {users} SET password = ? WHERE id = ? AND password = ?', await hashPassword(password), row.id, row.password);
@@ -397,8 +419,16 @@ export async function checkPassword(userId: number, password: string): Promise<b
   return verifyPassword(password, row?.password ?? DUMMY);
 }
 
-export async function createReset(login: string, hours = 1): Promise<{ user: User; token: string } | null> {
-  const row = await get('SELECT id FROM {users} WHERE (email = ? OR login = ?) AND disabled = 0', login, login);
+/**
+ * Makes a link for a new password. An account that is already known has to be named by its number:
+ * a text comes from a person, and an address then counts before a login that looks the same.
+ */
+export async function createReset(who: string | number, hours = 1): Promise<{ user: User; token: string } | null> {
+  const row =
+    typeof who === 'number'
+      ? await get('SELECT id FROM {users} WHERE id = ? AND disabled = 0', who)
+      : ((await get('SELECT id FROM {users} WHERE email = ? AND disabled = 0', who)) ??
+        (await get('SELECT id FROM {users} WHERE login = ? AND disabled = 0', who)));
   if (!row) return null;
   const token = randomBytes(32).toString('base64url');
   await run('DELETE FROM {password_resets} WHERE user_id = ? OR expires_at < ?', row.id, now());

@@ -76,6 +76,8 @@ export interface OrderData {
   booking?: { id: number; url: string };
   /** What the order opens for the customer: the number of an access of the members plugin. */
   access?: number;
+  /** The plan of the members plugin this order pays for. */
+  plan?: number;
   /** The gift this order was made for. It is no sale: there are no invoices, points or messages of the shop. */
   giving?: number;
   /** The order of meals this one pays for. */
@@ -92,9 +94,13 @@ export interface OrderData {
   expected?: { from: string; to: string };
   /** What the customer has paid, kept once the order was corrected, so that the difference can be seen. */
   settled?: number;
+  /** What was left of the payments online when the difference was last settled, so that later refunds can be told from it. */
+  squared?: number;
 }
 export interface Order {
   id: number;
+  /** Digest of the name the order was made under, so that it is made once. */
+  place_key?: string;
   number: string;
   status: OrderStatus;
   email: string;

@@ -92,7 +92,7 @@ export async function goBack(step: Step, userId: number): Promise<boolean> {
   if (step.what === 'trash') {
     const post = await findPost(step.id);
     if (post?.status !== 'trash') return false;
-    await restorePost(step.id);
+    await restorePost(step.id, true);
     return true;
   }
   if (step.what === 'media') {

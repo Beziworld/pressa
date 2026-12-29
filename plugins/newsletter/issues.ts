@@ -3,7 +3,7 @@ import { labels, language, mainLanguage, t, withLanguage } from '@/core/i18n';
 import { isPassing, sendLetter, sendMail } from '@/core/mail';
 import { readable } from '@/core/mail-look';
 import { findMedia, mediaUrl } from '@/core/media';
-import { option } from '@/core/options';
+import { option, setOption } from '@/core/options';
 import { applyFilters } from '@/core/hooks';
 import { excerpt, permalink, queryPosts, type Post } from '@/core/posts';
 import { contentHtml, sign, siteUrl } from '@/core/render';
@@ -336,8 +336,29 @@ export const resume = async (id: number): Promise<void> => {
   );
 };
 
+/**
+ * Holds letters that a restored copy brings back as not sent, because they may have gone out after
+ * the copy was made. A person decides about whole issues, and single letters of series are given up.
+ */
+async function holdRestored(): Promise<void> {
+  const restored = option<string>('restored_at', '');
+  if (!restored || restored === option<string>('newsletter_restored_state', '')) return;
+  for (const issue of await issues(
+    "kind NOT IN ('welcome', 'auto') AND (status IN ('sending', 'testing') OR (status = 'waiting' AND starts_at <= ?))",
+    restored,
+  ))
+    await pause(issue, t('Przywrócono kopię witryny. Sprawdź, czy ten list już nie wyszedł, zanim wznowisz.', {}, mainLanguage()));
+  await run(
+    "UPDATE {nl_sends} SET status = 'failed', error = ? WHERE status IN ('wait', 'busy') AND due_at <= ? AND issue_id IN (SELECT id FROM {nl_issues} WHERE kind IN ('welcome', 'auto'))",
+    t('Wysyłanie zostało przerwane.', {}, mainLanguage()),
+    restored,
+  );
+  await setOption('newsletter_restored_state', restored);
+}
+
 /** Moves every letter one step on: starts it, picks a subject, ends it. */
 export async function steer(): Promise<void> {
+  await holdRestored();
   for (const issue of await issues("status = 'waiting' AND kind NOT IN ('welcome', 'auto') AND starts_at <= ?", now())) {
     const added = await address(issue);
     await run("UPDATE {nl_issues} SET status = ? WHERE id = ? AND status = 'waiting'", added < 0 ? 'testing' : 'sending', issue.id);
