@@ -25,6 +25,18 @@ describe('notices of plugins', () => {
     expect(noticesFor(admin)).toMatchObject([{ plugin: 'demo', type: 'warning', text: 'Key expires', url: '/admin/plugins/demo' }]);
     expect(noticesFor(await account('eddie', 'editor'))).toEqual([]);
   });
+  it('speak the language of the reader and take values from outside safely', async () => {
+    const admin = await account('admin', 'administrator');
+    const text = 'Poczta idzie przez usługę zapasową, bo pierwsza nie działa: {reason}';
+    api.notice({ type: 'warning', text, values: { reason: `<b>535</b> see https://mail.example/help ${'x'.repeat(400)}` } });
+    const [notice] = noticesFor(admin);
+    expect(notice.text).toContain('b 535 /b see xxx');
+    expect(notice.text).not.toMatch(/[<>]|https/);
+    expect(notice.text.length).toBeLessThan(300);
+    await dismissNotice(admin, 'demo');
+    api.notice({ type: 'warning', text, values: { reason: 'other' } });
+    expect(noticesFor(admin)[0].text).toContain('other');
+  });
   it('stay closed for the person who closed them until the text changes', async () => {
     const [one, two] = [await account('one', 'administrator'), await account('two', 'administrator')];
     api.notice({ type: 'info', text: 'News' });

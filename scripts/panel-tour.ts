@@ -101,7 +101,7 @@ async function visit(): Promise<void> {
       if (answer?.headers()['content-type']?.startsWith('text/html') && !/script-src/.test(policy))
         wrong.push(`${next}: no rule about scripts`);
       for (const line of await page.evaluate(() => (window as unknown as { broken: string[] }).broken)) wrong.push(`${next}: ${line}`);
-      const editor = /^\/admin\/content\/[^/?]+\/(new|\d+)(\?|$)/.test(next);
+      const editor = /^\/admin\/(content\/[^/?]+\/(new|\d+)|open\/\d+)(\?|$)/.test(next);
       // The editor comes after the page itself.
       if (editor) await page.waitForSelector('.ProseMirror', { timeout: 5000 }).catch(() => undefined);
       const files = await page.evaluate(() =>

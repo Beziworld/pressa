@@ -3,19 +3,23 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { check, coverJpeg, feedGuid, feedXml, personKey, personOf, showsOf } from '../plugins/podcast/feed.ts';
+import { check, coverJpeg, episodesOf, feedGuid, feedXml, personKey, personOf, showsOf } from '../plugins/podcast/feed.ts';
 import { copiesOf, dropCopies, makeCopies, posterFile, sizeOf } from '../plugins/podcast/film.ts';
 import { notePlay, playSums } from '../plugins/podcast/plays.ts';
 import { tidy, transcribe } from '../plugins/podcast/speech.ts';
+import { readFeed } from '../plugins/podcast/move.ts';
 import { cut, readCues, secondsFrom, secondsOf, toVtt } from '../plugins/podcast/sound.ts';
 import { all } from '../src/core/db.ts';
 import { findMedia, storeFile, type Media } from '../src/core/media.ts';
+import * as outside from '../src/core/outside.ts';
+import { runJobs } from '../src/core/queue.ts';
 import { encrypt, option, setOption } from '../src/core/options.ts';
-import { pluginRoute, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
-import { meta, savePost, type Post } from '../src/core/posts.ts';
+import { pluginRoute, screens, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
+import { meta, permalink, savePost, type Post } from '../src/core/posts.ts';
 import { contentHtml } from '../src/core/render.ts';
 import type { User } from '../src/core/users.ts';
-import { account, freshSite } from './setup.ts';
+import { duringVisit } from '../src/core/visit.ts';
+import { account, freshSite, settle } from './setup.ts';
 
 let boss: User;
 let cover: Media;
@@ -70,10 +74,6 @@ afterEach(async () => {
   await setOption('active_plugins', []);
   syncPlugins();
 });
-const settled = (): Promise<void> =>
-  new Promise((done) => {
-    setTimeout(done, 120);
-  });
 async function episode(title: string, more: { meta?: object; closed?: string; seconds?: number } = {}): Promise<Post> {
   const file = await storeFile(`${title}.mp3`, sound(more.seconds ?? 20), boss.id);
   const post = await savePost({
@@ -85,7 +85,7 @@ async function episode(title: string, more: { meta?: object; closed?: string; se
     ...(more.closed ? { closed: more.closed } : {}),
     meta: { pc_file: file.id, ...more.meta },
   });
-  await settled();
+  await settle();
   return post;
 }
 const call = async (
@@ -247,17 +247,17 @@ describe('feed', () => {
       await play({}),
       await play({ user: jan }),
       await play({ user: ola }),
-      await play({ query: `?key=${personKey(ola)}` }),
-      await play({ query: `?key=${personKey(jan)}` }),
+      await play({ query: `?key=${await personKey(ola)}` }),
+      await play({ query: `?key=${await personKey(jan)}` }),
       await play({ query: `?key=${ola.id}.zly` }),
     ]).toEqual([403, 403, 302, 302, 403, 403]);
     expect((await call(`play/${post.id}.mp3`, { user: ola })).headers.get('location')).toContain('key=');
     expect([
-      personOf(personKey(ola)),
-      personOf(personKey(ola).replace(/^\d+/, '1')),
+      await personOf(await personKey(ola)),
+      await personOf((await personKey(ola)).replace(/^\d+/, '1')),
       (await call('feed/rozmowy.xml', { query: '?key=1.x' })).status,
     ]).toEqual([ola.id, ola.id === 1 ? 1 : 0, 404]);
-    expect((await call('feed/rozmowy.xml', { query: `?key=${personKey(ola)}` })).headers.get('cache-control')).toContain('no-store');
+    expect((await call('feed/rozmowy.xml', { query: `?key=${await personKey(ola)}` })).headers.get('cache-control')).toContain('no-store');
   });
 });
 
@@ -366,3 +366,193 @@ it.runIf(tool)(
   },
   60_000,
 );
+
+describe('a podcast next to a larger one', () => {
+  it('has its own episodes, however many the other one has published since', async () => {
+    const old = await episode('Stary odcinek', { meta: { pc_show: 'drugi' } });
+    await savePost({ published_at: '2020-01-01T10:00:00.000Z' }, old.id);
+    for (let at = 0; at < 4; at++) await episode(`Nowy ${at}`);
+    const [first, second] = showsOf();
+    expect((await episodesOf(second, 2)).map((one) => one.post.title)).toEqual(['Stary odcinek']);
+    expect((await episodesOf(first, 2)).length).toBe(2);
+    expect(await feedXml(second)).toContain('Stary odcinek');
+  });
+});
+
+it('puts the player on the page of an episode also when the site stands in a folder', async () => {
+  await setOption('site_url', 'https://example.com/blog');
+  const post = await episode('W folderze');
+  const url = new URL(`https://example.com${new URL(await permalink(post), 'https://example.com').pathname}`);
+  const html = await duringVisit({ request: new Request(url), url, user: null, address: '' }, () => contentHtml(post));
+  expect(html).toContain('data-pc=');
+});
+
+it('counts a play on the day clocks of the site show', async () => {
+  await setOption('timezone', 'Pacific/Auckland');
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-10T20:00:00Z') });
+  try {
+    const post = await episode('Nocny');
+    await notePlay(post.id, new Request('https://x/', { headers: { 'user-agent': 'Overcast/3' } }), '5.5.5.5');
+    expect((await all('SELECT day FROM {pc_plays}')).map((row) => row.day)).toEqual(['2026-06-11']);
+    const sums = await playSums(7);
+    expect([sums.total, sums.days.length, sums.days.at(-1)]).toEqual([1, 7, { day: '2026-06-11', plays: 1 }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+/** Another server, made of a list of addresses. */
+const elsewhere = (files: Record<string, Buffer | string>): ReturnType<typeof vi.spyOn> =>
+  vi.spyOn(outside, 'requestOutside').mockImplementation(async (address: string) => {
+    const file = files[address];
+    return { status: file === undefined ? 404 : 200, statusText: '', headers: {}, body: Buffer.from(file ?? '') };
+  });
+const oldFeed = (more = '', items = ''): string =>
+  `<?xml version="1.0"?><rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:podcast="https://podcastindex.org/namespace/1.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Stare &amp; dobre</title><description>O dawnych czasach.</description><language>pl</language><itunes:author>Ewa</itunes:author><itunes:owner><itunes:email>ewa@example.com</itunes:email></itunes:owner><itunes:image href="https://old.example/okladka.png"/><itunes:category text="History"/><itunes:explicit>false</itunes:explicit><itunes:type>serial</itunes:type>${more}<item><title>Pierwszy</title><guid isPermaLink="false">stary-1</guid><pubDate>Mon, 05 Jan 2015 08:00:00 GMT</pubDate><content:encoded><![CDATA[<p onclick="x()">Opis <b>pierwszego</b></p><script>zle()</script>]]></content:encoded><enclosure url="https://old.example/a/1.mp3?x=1" length="9000" type="audio/mpeg"/><itunes:duration>0:20</itunes:duration><itunes:season>1</itunes:season><itunes:episode>1</itunes:episode><itunes:episodeType>trailer</itunes:episodeType><podcast:chapters url="https://old.example/1.json" type="application/json+chapters"/><podcast:transcript url="https://old.example/1.srt" type="application/x-subrip"/><podcast:person role="guest">Jan</podcast:person></item>${items}</channel></rss>`;
+const second =
+  '<item><title>Drugi</title><guid>stary-2</guid><description>Tekst</description><enclosure url="https://old.example/2.mp3" length="0" type="audio/mpeg"/></item>';
+const screenAction = (name: string, values: Record<string, string>): Promise<string> => {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(values)) form.set(key, value);
+  const screen = screens().find((one) => one.plugin === 'podcast' && one.slug === 'shows')!;
+  const url = new URL('https://example.com/admin/podcast/shows');
+  return Promise.resolve(screen.actions![name](form, { user: boss, url, params: url.searchParams })) as Promise<string>;
+};
+const screenHtml = async (): Promise<string> => {
+  const url = new URL('https://example.com/admin/podcast/shows');
+  return screens()
+    .find((one) => one.plugin === 'podcast' && one.slug === 'shows')!
+    .render({ user: boss, url, params: url.searchParams });
+};
+const ADDRESS = 'https://old.example/feed.xml';
+
+describe('a podcast that moves', () => {
+  it('comes with its episodes, their marks and dates, and once only', async () => {
+    const files = {
+      [ADDRESS]: oldFeed('', second),
+      'https://old.example/okladka.png': await sharp({ create: { width: 1500, height: 1500, channels: 3, background: '#333' } })
+        .png()
+        .toBuffer(),
+      'https://old.example/a/1.mp3?x=1': sound(20),
+      'https://old.example/1.json': JSON.stringify({ version: '1.2.0', chapters: [{ startTime: 5, title: 'Wstęp' }] }),
+      'https://old.example/1.srt': '1\n00:00:01,000 --> 00:00:02,000\nDzień dobry\n',
+    };
+    elsewhere(files);
+    expect(await screenAction('move', { address: ADDRESS, slug: '', status: 'publish' })).toContain('2');
+    await runJobs();
+    const show = showsOf().find((one) => one.slug === 'stare-dobre')!;
+    expect(show).toMatchObject({ name: 'Stare & dobre', author: 'Ewa', email: 'ewa@example.com', category: 'History', serial: true });
+    expect(show.cover).toBeGreaterThan(0);
+    const [one, ...rest] = await episodesOf(show);
+    // The second recording is not there, and the screen says so.
+    expect(rest).toEqual([]);
+    expect(await screenHtml()).toContain('Drugi: serwer odpowiedział 404');
+    expect(one.post).toMatchObject({ title: 'Pierwszy', status: 'publish', published_at: '2015-01-05T08:00:00.000Z' });
+    expect(one.post.content).toBe('<p>Opis <b>pierwszego</b></p>');
+    expect(one.fields).toMatchObject({ pc_season: 1, pc_number: 1, pc_kind: 'trailer', social_to: [] });
+    expect([one.chapters[0].title, one.guests[0].name, String(one.fields.pc_transcript)]).toEqual([
+      'Wstęp',
+      'Jan',
+      expect.stringContaining('Dzień dobry'),
+    ]);
+    const feed = await feedXml(show);
+    expect(feed).toContain('<guid isPermaLink="false">stary-1</guid>');
+    expect(feed).toContain(`<podcast:guid>${feedGuid(ADDRESS)}</podcast:guid>`);
+    expect(feed).toContain('<itunes:new-feed-url>https://example.com/pressa/podcast/feed/stare-dobre.xml</itunes:new-feed-url>');
+    // The same address again brings only what was missing.
+    vi.restoreAllMocks();
+    elsewhere({ ...files, 'https://old.example/2.mp3': sound(5) });
+    await screenAction('move', { address: ADDRESS, slug: 'inna' });
+    await runJobs();
+    expect((await episodesOf(show)).map((each) => each.post.title).sort()).toEqual(['Drugi', 'Pierwszy']);
+    expect(showsOf().length).toBe(3);
+  });
+  it('is refused when it is locked, too large or no podcast', async () => {
+    elsewhere({
+      [ADDRESS]: oldFeed('<podcast:locked>yes</podcast:locked>'),
+      'https://old.example/big.xml': oldFeed('', second.replace('length="0"', `length="${900 * 1048576}"`)),
+      'https://old.example/blog.xml': '<rss><channel><title>x</title><item><title>a</title></item></channel></rss>',
+      'https://old.example/evil.xml': '<!DOCTYPE x [<!ENTITY a "b">]><rss/>',
+    });
+    await expect(screenAction('move', { address: ADDRESS })).rejects.toThrow('zablokowany');
+    await expect(screenAction('move', { address: 'https://old.example/big.xml' })).rejects.toThrow('900 MB');
+    await expect(screenAction('move', { address: 'https://old.example/blog.xml' })).rejects.toThrow('nie ma kanału podcastu');
+    await expect(screenAction('move', { address: 'https://old.example/evil.xml' })).rejects.toThrow('niedozwolone');
+    await expect(screenAction('move', { address: 'https://old.example/none.xml' })).rejects.toThrow('404');
+    await expect(screenAction('move', { address: 'ftp://old.example/' })).rejects.toThrow('pełny adres');
+    expect(showsOf().length).toBe(2);
+  });
+  it('reads marks of a podcast that already has them', () => {
+    const guid = '9b024349-ccf0-5f69-a609-6b82873eab3c';
+    expect(readFeed(oldFeed(`<podcast:guid>${guid}</podcast:guid>`), ADDRESS).guid).toBe(guid);
+  });
+  it('goes away only to a feed that has its episodes, and may come back', async () => {
+    const post = await episode('Nasz');
+    const NEW = 'https://new.example/feed.xml';
+    elsewhere({ [NEW]: oldFeed(), 'https://new.example/ours.xml': oldFeed().replace('stary-1', post.uuid) });
+    expect(await feedXml(showsOf()[0])).toContain('>yes</podcast:locked>');
+    await screenAction('lock', { show: 'rozmowy', open: '1' });
+    expect(await feedXml(showsOf()[0])).toContain('>no</podcast:locked>');
+    await expect(screenAction('leave', { show: 'rozmowy', to: NEW })).rejects.toThrow('guid');
+    await expect(screenAction('leave', { show: 'nie-ma', to: NEW })).rejects.toThrow('Nie ma takiego podcastu');
+    await expect(screenAction('leave', { show: 'rozmowy', to: 'https://example.com/pressa/podcast/feed/rozmowy.xml' })).rejects.toThrow(
+      'obecny adres',
+    );
+    expect((await call('feed/rozmowy.xml')).status).toBe(200);
+    await screenAction('leave', { show: 'rozmowy', to: 'https://new.example/ours.xml' });
+    const gone = await call('feed/rozmowy.xml');
+    expect([gone.status, gone.headers.get('location')]).toEqual([301, 'https://new.example/ours.xml']);
+    // People with an address of their own have their episodes only here.
+    expect((await call('feed/rozmowy.xml', { query: `?key=${await personKey(boss)}` })).status).toBe(200);
+    await screenAction('stay', { show: 'rozmowy' });
+    expect((await call('feed/rozmowy.xml')).status).toBe(200);
+  });
+});
+
+it('changes the private address of a person, and the old one opens nothing more', async () => {
+  const post = await episode('Zamknięty', { closed: 'role:editor' });
+  const ola = await account('ola', 'editor');
+  const before = await personKey(ola);
+  const play = async (key: string): Promise<number> => (await call(`play/${post.id}.mp3`, { query: `?key=${key}` })).status;
+  expect(await play(before)).toBe(302);
+  const url = new URL('https://example.com/pressa/podcast/key');
+  const ask = (user: User | null, method = 'POST'): Promise<Response> =>
+    Promise.resolve(
+      pluginRoute('podcast/key')!({
+        request: new Request(url, { method, headers: { referer: 'https://example.com/moj-kanal/' } }),
+        url,
+        user,
+        address: '',
+        sure: false,
+      }),
+    );
+  await ask(null);
+  await ask(ola, 'GET');
+  expect(await personKey(ola)).toBe(before);
+  expect((await ask(ola)).headers.get('location')).toBe('/moj-kanal/');
+  const after = await personKey(ola);
+  expect([after === before, await play(before), await play(after)]).toEqual([false, 403, 302]);
+  expect((await call('feed/rozmowy.xml', { query: `?key=${before}` })).status).toBe(404);
+  await screenAction('revoke', { person: 'OLA' });
+  expect([await play(after), await play(await personKey(ola))]).toEqual([403, 302]);
+  await expect(screenAction('revoke', { person: 'nikt' })).rejects.toThrow('Nie ma konta');
+});
+
+it('writes a feed once until something changes, and never gives the key of one person to another', async () => {
+  const closed = await episode('Tajny', { closed: 'role:editor' });
+  const ola = await account('ola', 'editor');
+  const ewa = await account('ewa', 'editor');
+  const [one, two] = [await feedXml(showsOf()[0], ola, await personKey(ola)), await feedXml(showsOf()[0], ewa, await personKey(ewa))];
+  expect([one.includes(await personKey(ola)), one.includes(await personKey(ewa)), two.includes(await personKey(ola))]).toEqual([
+    true,
+    false,
+    false,
+  ]);
+  const first = await call('feed/rozmowy.xml');
+  const etag = first.headers.get('etag')!;
+  const again = await call('feed/rozmowy.xml', { headers: { 'if-none-match': `W/${etag}` } });
+  expect([again.status, await again.text(), (await first.text()).includes('Tajny')]).toEqual([304, '', false]);
+  await savePost({ closed: '', title: 'Jawny' }, closed.id);
+  const changed = await call('feed/rozmowy.xml', { headers: { 'if-none-match': etag } });
+  expect([changed.status, (await changed.text()).includes('Jawny')]).toEqual([200, true]);
+});

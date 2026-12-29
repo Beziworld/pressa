@@ -17,6 +17,7 @@ import { EVERY, type Every } from '../shop/custom';
 import { isNip, toCents } from '../shop/money';
 import type { Order } from '../shop/orders';
 import { addScreens } from './admin';
+import { underTypes } from '../shared/entry';
 import css from './giving.css?raw';
 import {
   askShifts,
@@ -65,6 +66,9 @@ import {
   shiftsHtml,
   taxHtml,
 } from './pages';
+import { dropStatements } from './bank';
+import { addQuietRoute, LETTER_TABLES } from '../shared/letters';
+import { letters, quiet } from './mailing';
 import { giftPaper, helperPaper, yearPaper } from './paper';
 
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
@@ -87,6 +91,7 @@ export default {
   description:
     'Zbiórki, wpłaty jednorazowe i cykliczne bez prowizji, potwierdzenia, wolontariat, składki i rozliczenie. Płatności przyjmuje wtyczka Sklep.',
   needs: { mail: true, schedule: true },
+  tables: LETTER_TABLES,
   settings: [
     {
       title: 'Organizacja',
@@ -210,7 +215,7 @@ export default {
       return value;
     };
     api.addFilter('cache.page', async (keep, url) => {
-      if (!keep || shown.has(url.pathname) || /\/zbiorki(\/|$)/.test(url.pathname)) return false;
+      if (!keep || shown.has(url.pathname) || underTypes(url, ['zbiorki'])) return false;
       const slug = decodeURIComponent(url.pathname.split('/').filter(Boolean).at(-1) ?? '');
       const front = option<number>('front_page', 0);
       return !(await get(
@@ -442,17 +447,31 @@ export default {
         ),
       );
     });
+    addQuietRoute(api, (mark) => readMark('quiet', mark), quiet, {
+      text: 'Cofniesz zgodę na wiadomości o tym, co robimy. Potwierdzenia wpłat nadal będą przychodzić.',
+      notice: 'Zgoda na wiadomości jest cofnięta. Potwierdzenia wpłat nadal będą przychodzić.',
+      button: 'Cofnij zgodę',
+    });
     api.addRoute('csv', async ({ request, url, user }) => {
       if (!can(user, 'giving')) return errorResponse(404, { request });
-      const year = /^\d{4}$/.test(url.searchParams.get('year') ?? '') ? url.searchParams.get('year')! : today().slice(0, 4);
-      const gifts = (await all('SELECT * FROM {gv_gifts} WHERE year = ? ORDER BY number', Number(year))).map(giftOf);
+      const asked = url.searchParams.get('year') ?? '';
+      const year = asked === 'all' || /^\d{4}$/.test(asked) ? asked : today().slice(0, 4);
+      const gifts = (
+        year === 'all'
+          ? await all('SELECT * FROM {gv_gifts} WHERE year IS NOT NULL ORDER BY year, number')
+          : await all('SELECT * FROM {gv_gifts} WHERE year = ? ORDER BY number', Number(year))
+      ).map(giftOf);
+      const titles = new Map<number, string>();
+      for (const gift of gifts)
+        if (!titles.has(gift.post_id ?? 0) || gift.kind === 'fee')
+          titles.set(gift.kind === 'fee' ? -1 : (gift.post_id ?? 0), await titleOf(gift));
       const line = async (gift: Gift): Promise<string> =>
         csvLine([
           gift.receipt ?? '',
           gift.paid_on ?? '',
           gift.status,
           (gift.amount / 100).toFixed(2).replace('.', ','),
-          await titleOf(gift),
+          titles.get(gift.kind === 'fee' ? -1 : (gift.post_id ?? 0)) ?? '',
           gift.name,
           gift.email,
           gift.data.street,
@@ -681,7 +700,7 @@ export default {
     const blank = async (where: string, ...values: string[]): Promise<number> =>
       (
         await run(
-          `UPDATE {gv_gifts} SET name = '', email = '', shown = '', message = '', data = '{"language":"","street":"","postcode":"","city":"","nip":"","contact":false,"page":0}' WHERE email <> '' AND ${where}`,
+          `UPDATE {gv_gifts} SET name = '', email = '', shown = '', message = '', data = '{"language":"","street":"","postcode":"","city":"","nip":"","contact":false,"page":0}' WHERE (email <> '' OR name <> '') AND ${where}`,
           ...values,
         )
       ).changes;
@@ -691,8 +710,14 @@ export default {
         return blank('created_at < ?', `${Number(today().slice(0, 4)) - years}-01-01`);
       })
       .monthlyOn(3, '04:50');
+    api.schedule('letters', 'Wiadomości do darczyńców', () => letters.send()).cron('*/5 * * * *');
     api
-      .schedule('tries', 'Porządki w próbach wpłat', () => api.records.prune('try', new Date(Date.now() - 864e5).toISOString()))
+      .schedule('tries', 'Porządki w próbach wpłat', async () => {
+        const before = new Date(Date.now() - 864e5).toISOString();
+        await api.records.prune('try', before);
+        await dropStatements(before);
+        await letters.forget();
+      })
       .dailyAt('04:55');
     api.addFilter('personal.export', async (data, email) => ({
       ...data,
@@ -708,6 +733,8 @@ export default {
       await run("UPDATE {gv_plans} SET status = 'ended', email = '' WHERE email = ?", email);
       // Papers of the last years have to stay, so a gift with a number loses only what the books do not need.
       const kept = `${Number(today().slice(0, 4)) - 6}-01-01`;
+      await quiet(email);
+      await letters.forget(email);
       let total = await blank("(status <> 'paid' OR created_at < ?) AND email = ?", kept, email);
       total += (await run("UPDATE {gv_gifts} SET shown = '', message = '' WHERE email = ? AND (shown <> '' OR message <> '')", email))
         .changes;

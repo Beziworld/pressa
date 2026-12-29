@@ -20,11 +20,15 @@ Found something else? [Tell us](https://github.com/Beziworld/pressa/issues/new?t
 
 ## For editors
 
-The panel under the editor has a list **Dostępność** that changes as you type: headings that skip a level, pictures without a description, links that say only "here", tables without a heading, films without subtitles. The screen **Widoczność → Dostępność** does the same for the whole site.
+The panel under the editor has a list **Dostępność** that changes as you type: headings that skip a level, pictures without a description, links that say only "here", tables without a heading, films without subtitles. The same remarks stand beside the blocks they are about. The screen **Widoczność → Dostępność** does the same for the whole site.
 
-Subtitles are files in VTT or SRT. Upload one to the library and choose it in the settings of a film. The same place takes a transcript.
+Subtitles are files in VTT or SRT. Upload one for each language to the library and choose them in the settings of a film. The same place takes a transcript.
 
 The screen also makes a draft of a statement. The version for public bodies in Poland follows the technical conditions of the Ministry of Digital Affairs, with the identifiers they ask for. Check the current text of those conditions before you publish it.
+
+## What a visitor's system asks for
+
+The panel and the themes follow the wish for less movement, for a dark look and for high contrast set in the system. Escape closes the menu on a phone and submenus, and the place where one was comes back.
 
 ## For authors of themes and plugins
 

@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { checkWork, grade, lessonsOf, paperFor, quizOf, stepsOf, type Work } from '../plugins/members/course.ts';
 import { accessBy, addSeat, endAccess, findAccess, grant, openFor, useCode, type Access } from '../plugins/members/model.ts';
+import { copyCourse, letters, peopleIn, quiet, studentsOf, writeTo } from '../plugins/members/groups.ts';
 import { after, leftOf, renewAccess } from '../plugins/members/money.ts';
+import { numbers } from '../plugins/members/numbers.ts';
 import { paperPdf } from '../plugins/members/paper.ts';
 import { accountHtml } from '../plugins/members/pages.ts';
 import { today } from '../plugins/shop/catalog.ts';
@@ -12,7 +14,7 @@ import { addFilter, removeOwner } from '../src/core/hooks.ts';
 import type { Message } from '../src/core/mail.ts';
 import { encrypt, setOption } from '../src/core/options.ts';
 import { pluginRoute, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
-import { savePost, type Post } from '../src/core/posts.ts';
+import { meta, postTerms, saveTerm, savePost, type Post } from '../src/core/posts.ts';
 import { contentHtml, sign } from '../src/core/render.ts';
 import { entryJson } from '../src/core/service.ts';
 import { findUser, saveUser, type User } from '../src/core/users.ts';
@@ -432,4 +434,198 @@ it('counts tests in halves of no question', () => {
     { score: 50, passed: true, wrong: [{ text: 'B', why: '' }] },
     0,
   ]);
+});
+it('keeps the name of the plan somebody has until the new one is paid for', async () => {
+  const [silver, gold] = [await plan({}, 'Srebrny'), await plan({ mb_price: '90' }, 'Złoty')];
+  const ola = await person();
+  await send('buy', { kind: 'plan', id: String(silver.id), payment: 'transfer' }, ola);
+  await pay((await findAccess(1))!);
+  const change = (): Promise<unknown> => send('change', { access: '1', do: 'plan', plan: String(gold.id), payment: 'transfer' }, ola);
+  await change();
+  expect((await findAccess(1))!.source).toBe('Srebrny');
+  await moveOrder((await findOrder((await findAccess(1))!.last_order_id!))!, 'cancelled', null);
+  expect(await findAccess(1)).toMatchObject({ source: 'Srebrny', next_ref: null, status: 'active' });
+  await change();
+  await pay((await findAccess(1))!);
+  expect(await findAccess(1)).toMatchObject({ source: 'Złoty', ref: gold.id });
+  // A cheaper one waits for the end of the period, and then takes its name as well.
+  await send('change', { access: '1', do: 'plan', plan: String(silver.id), payment: 'transfer' }, ola);
+  expect((await findAccess(1))!.source).toBe('Złoty');
+  await run('UPDATE {mb_access} SET until = ?', new Date(Date.now() + DAY / 2).toISOString());
+  await renewAccess();
+  await pay((await findAccess(1))!);
+  expect(await findAccess(1)).toMatchObject({ source: 'Srebrny', ref: silver.id });
+});
+it('takes away places a smaller plan does not have, from the newest, and tells about it', async () => {
+  const [big, small] = [await plan({ mb_price: '90', mb_seats: 4 }, 'Duży'), await plan({ mb_seats: 2 }, 'Mały')];
+  const [boss, ...team] = [await person(), await person(), await person(), await person()];
+  await send('buy', { kind: 'plan', id: String(big.id), payment: 'transfer' }, boss);
+  const access = await pay((await findAccess(1))!);
+  for (const one of team) await addSeat(access, one.email);
+  await send('change', { access: '1', do: 'plan', plan: String(small.id), payment: 'transfer' }, boss);
+  expect(await count('SELECT COUNT(*) FROM {mb_seats}')).toBe(3);
+  await run('UPDATE {mb_access} SET until = ?', new Date(Date.now() + DAY / 2).toISOString());
+  await renewAccess();
+  sent.length = 0;
+  await pay((await findAccess(1))!);
+  expect(await all('SELECT email FROM {mb_seats}')).toEqual([{ email: team[0].email }]);
+  expect([(await openFor(team[0].id)).length, (await openFor(team[2].id)).length]).toEqual([1, 0]);
+  expect(
+    sent
+      .filter((one) => /Mniej miejsc|Koniec/.test(one.subject))
+      .map((one) => one.to)
+      .sort(),
+  ).toEqual([boss.email, team[1].email, team[2].email].sort());
+});
+it('moves to a plan that costs nothing instead of closing', async () => {
+  const [gold, free] = [await plan(), await plan({ mb_price: '', mb_every: '' }, 'Darmowy')];
+  const ola = await person();
+  await send('buy', { kind: 'plan', id: String(gold.id), payment: 'transfer' }, ola);
+  await pay((await findAccess(1))!);
+  await send('change', { access: '1', do: 'plan', plan: String(free.id), payment: 'transfer' }, ola);
+  await run('UPDATE {mb_access} SET until = ?', new Date(Date.now() + DAY / 2).toISOString());
+  await renewAccess();
+  expect(await findAccess(1)).toMatchObject({ ref: free.id, source: 'Darmowy', status: 'active', until: null, renew: 0, next_ref: null });
+});
+
+const course = async (lessons = 3, fields: Record<string, unknown> = {}): Promise<{ post: Post; lessons: Post[] }> => {
+  const post = await savePost({ type: 'course', status: 'publish', title: 'Ogród', meta: { cs_price: '100', ...fields } });
+  const made: Post[] = [];
+  for (let index = 1; index <= lessons; index++)
+    made.push(
+      await savePost({
+        type: 'lesson',
+        status: 'publish',
+        title: `L${index}`,
+        meta: { ls_course: post.id, ls_order: index, ls_part: 'A' },
+      }),
+    );
+  return { post, lessons: made };
+};
+const progress = (user: User, of: number, lesson: number, days: number, done = true): Promise<number> => {
+  const at = new Date(Date.now() - days * DAY).toISOString();
+  return insert('mb_progress', {
+    make_key: `${user.id}:${lesson}`,
+    tries: 0,
+    place: 0,
+    user_id: user.id,
+    course_id: of,
+    lesson_id: lesson,
+    done_at: done ? at : null,
+    score: done ? 80 : null,
+    updated_at: at,
+  });
+};
+it('counts money, new people and leavers month by month', async () => {
+  expect(await numbers()).toMatchObject({ paying: 0, monthly: 0, byThing: [] });
+  const [gold, year] = [await plan({ mb_price: '30' }), await plan({ mb_price: '365.25', mb_every: 'y1' }, 'Roczny')];
+  const people = await Promise.all([1, 2, 3].map(async () => person()));
+  for (const [index, of] of [gold, gold, year].entries()) {
+    await send('buy', { kind: 'plan', id: String(of.id), payment: 'transfer' }, people[index]);
+    await pay((await findAccess(index + 1))!);
+  }
+  // Somebody who has never paid and somebody let in for nothing are not customers.
+  await send('buy', { kind: 'plan', id: String(gold.id), payment: 'transfer' }, await person());
+  await grant('gift', (await person()).id, 'plan', gold.id);
+  const at = (back: number): string => {
+    const date = new Date(`${today().slice(0, 7)}-10T12:00:00Z`);
+    date.setUTCMonth(date.getUTCMonth() - back);
+    return date.toISOString();
+  };
+  await run('UPDATE {mb_access} SET created_at = ?', at(2));
+  await run("UPDATE {mb_access} SET status = 'ended', until = ?, updated_at = ? WHERE id = 2", at(1), at(1));
+  await run('UPDATE {shop_orders} SET paid_at = ? WHERE paid_at IS NOT NULL', at(2));
+  const { months, paying, monthly, byThing } = await numbers();
+  const by = Object.fromEntries(months.map((one) => [one.month, one]));
+  expect(months).toHaveLength(12);
+  expect(by[at(2).slice(0, 7)]).toMatchObject({ income: 3000 + 3000 + 36525, joined: 3, left: 0, start: 0, churn: null });
+  expect(by[at(1).slice(0, 7)]).toMatchObject({ income: 0, joined: 0, left: 1, start: 3, churn: 33.3 });
+  expect(by[at(0).slice(0, 7)]).toMatchObject({ left: 0, start: 2, churn: 0 });
+  expect(paying).toBe(2);
+  expect(monthly).toBeGreaterThan(5800);
+  expect(monthly).toBeLessThan(6200);
+  expect(byThing.map((one) => one.people)).toEqual([1, 1]);
+});
+it('shows how far people have come and writes only to those who should hear', async () => {
+  const { post, lessons } = await course();
+  const [done, stuck, fresh, silent] = [await person(), await person(), await person(), await person()];
+  for (const one of [done, stuck, fresh, silent]) await grant(`c${one.id}`, one.id, 'course', post.id);
+  for (const lesson of lessons) await progress(done, post.id, lesson.id, 1);
+  await progress(stuck, post.id, lessons[0].id, 30);
+  await progress(stuck, post.id, lessons[1].id, 30, false);
+  const table = await studentsOf(post.id);
+  expect(table.people.map((one) => [one.id, one.done, one.state]).sort()).toEqual(
+    [
+      [done.id, 3, 'done'],
+      [stuck.id, 1, 'stuck'],
+      [fresh.id, 0, 'new'],
+      [silent.id, 0, 'new'],
+    ].sort(),
+  );
+  expect(table.lessons.map((one) => one.done)).toEqual([2, 1, 1]);
+  await quiet(silent.email);
+  const what = `course:${post.id}`;
+  expect(await peopleIn({ what, state: 'new' })).toEqual([fresh.email]);
+  expect((await peopleIn({ what, state: 'all' })).length).toBe(3);
+  await expect(writeTo({ what, state: 'going' }, 'Hej', 'Treść')).rejects.toThrow('Nie ma do kogo');
+  sent.length = 0;
+  await writeTo({ what, state: 'all' }, 'Nowa lekcja', 'Dzień dobry.\n\n<b>Zobacz</b>');
+  // Whoever gives up between the plan and the sending does not get the letter.
+  await quiet(fresh.email);
+  expect(await letters.send()).toBe(2);
+  expect(sent.map((one) => one.to).sort()).toEqual([done.email, stuck.email].sort());
+  expect(sent[0].html).toContain('&lt;b&gt;');
+  expect(sent[0].headers!['List-Unsubscribe']).toContain('/pressa/members/quiet?of=');
+  // The link works from a letter without an account, only for the address it was made for, and only after a press.
+  const link = new URL(/href="([^"]+quiet[^"]+)"/.exec(sent[0].html!)![1].replace(/&amp;/g, '&'));
+  const call = async (method: string, of = link.searchParams.get('of')!): Promise<number> => {
+    const url = new URL(link);
+    url.searchParams.set('of', of);
+    const response = await pluginRoute('members/quiet')!({
+      request: new Request(url, { method }),
+      url,
+      user: null,
+      address: '1.1.1.1',
+    } as never);
+    return response.status;
+  };
+  expect(await call('GET')).toBe(200);
+  expect((await peopleIn({ what, state: 'all' })).length).toBe(2);
+  expect(await call('POST', `x${link.searchParams.get('of')}`)).toBe(404);
+  expect(await call('POST')).toBe(200);
+  expect((await peopleIn({ what, state: 'all' })).length).toBe(1);
+});
+it('gives the list of a course only to the person who teaches it', async () => {
+  const boss = await person('administrator');
+  const { post } = await course(1);
+  const ola = await person('subscriber', 'ola@example.com');
+  await grant('c', ola.id, 'course', post.id);
+  const ask = async (user: User | null): Promise<Response> => {
+    const url = new URL(`http://localhost:4321/pressa/members/students?course=${post.id}`);
+    return await pluginRoute('members/students')!({ request: new Request(url), url, user, address: '1.1.1.1' } as never);
+  };
+  expect([(await ask(null)).status, (await ask(ola)).status]).toEqual([404, 404]);
+  expect(await (await ask(boss)).text()).toContain('ola@example.com');
+});
+it('copies a course with its lessons as drafts and keeps categories', async () => {
+  const boss = await person('administrator');
+  const { post } = await course(2, { cs_level: 'x' });
+  const term = await saveTerm({ taxonomy: 'course_category', name: 'Dom' });
+  const id = typeof term === 'number' ? term : (term as { id: number }).id;
+  const { setTerms } = await import('../src/core/posts.ts');
+  await setTerms(post.id, 'course_category', [id]);
+  const copy = await copyCourse(post, boss.id);
+  expect(copy.lessons).toBe(2);
+  const { findPost } = await import('../src/core/posts.ts');
+  expect(await findPost(copy.id)).toMatchObject({ status: 'draft', title: 'Ogród (kopia)', author_id: boss.id });
+  expect((await postTerms(copy.id, 'course_category')).map((one) => one.name)).toEqual(['Dom']);
+  expect((await meta(copy.id)).cs_price).toBe('100');
+  expect((await all("SELECT status FROM {posts} WHERE type = 'lesson'")).map((row) => row.status).sort()).toEqual([
+    'draft',
+    'draft',
+    'publish',
+    'publish',
+  ]);
+  await run("UPDATE {posts} SET status = 'publish' WHERE id = ? OR type = 'lesson'", copy.id);
+  expect([(await lessonsOf(post.id)).length, (await lessonsOf(copy.id)).length]).toEqual([2, 2]);
 });

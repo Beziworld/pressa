@@ -17,6 +17,37 @@ export const CONTENT_ACTIONS = labels({
   suggest: 'Tylko sugerowanie w cudzych treściach',
 });
 export type ContentAction = keyof typeof CONTENT_ACTIONS;
+/** Permissions that plugins add; a plugin names its own here by merging declarations. */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface AddedCapabilities {}
+/** A permission known while the code is written. Stored roles may hold others, such as those of plugins that are gone. */
+export type KnownCapability =
+  | '*'
+  | `${ContentAction}.${string}`
+  | 'skip_approval'
+  | 'manage_terms'
+  | 'read_private'
+  | 'upload'
+  | 'edit_media'
+  | 'manage_folders'
+  | 'moderate'
+  | 'translate'
+  | 'manage_seo'
+  | 'use_ai'
+  | 'edit_layout'
+  | 'edit_menus'
+  | 'manage_themes'
+  | 'use_api'
+  | 'use_mcp'
+  | 'use_mcp_write'
+  | 'manage_users'
+  | 'manage_roles'
+  | 'view_activity'
+  | 'manage_types'
+  | 'manage_options'
+  | 'manage_plugins'
+  | `${string}-${string}`
+  | keyof AddedCapabilities;
 /** `hidden` are addresses of screens left out of the menu, which makes the panel simpler; permissions decide about access. */
 export interface Role {
   label: string;

@@ -11,6 +11,8 @@ import type { Pool as PgPool, PoolClient } from 'pg';
 import { PORTABLE, schema } from './schema.ts';
 
 export type Row = Record<string, any>;
+/** Above every id a table can hold, for lists read from the newest. */
+export const BIGGEST_ID = 2 ** 31 - 1;
 export type Param = string | number | bigint | null;
 export type Dialect = 'sqlite' | 'mysql' | 'postgres';
 export interface DbConfig {
@@ -490,6 +492,22 @@ export function postgresSql(sql: string): string {
   return sql.replace(/'(?:[^']|'')*'|\?|\bLIKE\b/g, (part) => (part === '?' ? `$${++index}` : part === 'LIKE' ? 'ILIKE' : part));
 }
 
+/**
+ * PostgreSQL gives a number the type of the column it stands next to, and refuses one that does not fit,
+ * such as an id from an address with too many digits. With a type of its own the number is compared and
+ * finds nothing, as on the other databases.
+ */
+const withOwnTypes = (sql: string, params: Param[]): string =>
+  sql.replace(/\$(\d+)/g, (mark, index) => {
+    const value = params[Number(index) - 1];
+    if (typeof value !== 'number') return mark;
+    return !Number.isInteger(value) ? `${mark}::numeric` : Math.abs(value) > 2 ** 31 - 1 ? `${mark}::bigint` : mark;
+  });
+const isTooLarge = (error: unknown): boolean => {
+  const { code, message = '' } = error as { code?: string; message?: string };
+  return (code === '22003' || code === '22P02') && message.includes('type integer');
+};
+
 async function openPostgres(config: DbConfig, create: boolean): Promise<Driver> {
   const pg = (await import('pg')).default;
   // Counts and sums come back as numbers, as on the other databases.
@@ -531,13 +549,14 @@ async function openPostgres(config: DbConfig, create: boolean): Promise<Driver> 
   const drop = (client: PoolClient) => (): void => {
     (client as unknown as { connection: { stream: { destroy: () => void } } }).connection.stream.destroy();
   };
-  const send = async (sql: string, params: Param[]): Promise<{ rows: any[]; rowCount: number | null }> => {
+  const send = async (written: string, params: Param[], typed = false): Promise<{ rows: any[]; rowCount: number | null }> => {
+    const sql = typed ? withOwnTypes(postgresSql(written), params) : postgresSql(written);
     const own = active.getStore();
     const client = own ?? (await connection());
     try {
       const answer = await limited(
         client.query(
-          postgresSql(sql),
+          sql,
           params.map((value) => (typeof value === 'bigint' ? value.toString() : value)),
         ),
         drop(client),
@@ -546,6 +565,7 @@ async function openPostgres(config: DbConfig, create: boolean): Promise<Driver> 
       return answer;
     } catch (error) {
       if (!own) client.release(isOutage(error));
+      if (!own && !typed && isTooLarge(error)) return send(written, params, true);
       throw error;
     }
   };
@@ -750,14 +770,40 @@ const fitting = (sql: string, params: Param[]): Param[] =>
           ? Math.trunc(value)
           : value,
   );
-export const all = async <T = Row>(sql: string, ...params: Param[]): Promise<T[]> => {
+/**
+ * Tables as they would look after a change nobody has made yet. Each one is a query that stands in
+ * for the table in everything read by `asIf`; writing always goes to the real tables.
+ */
+export type Shades = Record<string, { sql: string; params: Param[] }>;
+const shades = new AsyncLocalStorage<Shades>();
+export const asIf = <T>(tables: Shades, work: () => T): T => shades.run(tables, work);
+export const isAsIf = (): boolean => !!shades.getStore();
+function shaded(sql: string, params: Param[]): [string, Param[]] {
+  const tables = shades.getStore();
+  const used = tables && /^\s*(SELECT|WITH)\b/i.test(sql) ? Object.keys(tables).filter((name) => sql.includes(`{${name}}`)) : [];
+  if (!used.length) return [sql, params];
+  let rest = sql.trimStart();
+  for (const name of used) rest = rest.replaceAll(`{${name}}`, `as_if_${name}`);
+  const own = /^WITH\s+(RECURSIVE\s+)?/i.exec(rest);
+  return [
+    `WITH ${own?.[1] ? 'RECURSIVE ' : ''}${used.map((name) => `as_if_${name} AS (${tables![name].sql})`).join(', ')}${own ? `, ${rest.slice(own[0].length)}` : ` ${rest}`}`,
+    [...used.flatMap((name) => tables![name].params), ...params],
+  ];
+}
+export const all = async <T = Row>(statement: string, ...values: Param[]): Promise<T[]> => {
+  const [sql, params] = shaded(statement, values);
   const rows = await timed(sql, (connection) => connection.query(named(sql), fitting(sql, params)));
   noteQuery(sql, params, rows);
   return rows as T[];
 };
 export const get = async <T = Row>(sql: string, ...params: Param[]): Promise<T | undefined> => (await all<T>(sql, ...params))[0];
-export const run = (sql: string, ...params: Param[]): Promise<Result> =>
-  timed(sql, (connection) => connection.run(named(sql), fitting(sql, params)));
+let refusing: ((sql: string) => void) | undefined;
+/** Registers what may refuse a statement that writes, by throwing before it reaches the database. */
+export const onWrite = (check: (sql: string) => void): void => void (refusing = check);
+export const run = async (sql: string, ...params: Param[]): Promise<Result> => {
+  refusing?.(sql);
+  return timed(sql, (connection) => connection.run(named(sql), fitting(sql, params)));
+};
 export const count = async (sql: string, ...params: Param[]): Promise<number> =>
   Number(Object.values((await get(sql, ...params)) ?? { n: 0 })[0]);
 /** How many steps of its structure the database has been through. */

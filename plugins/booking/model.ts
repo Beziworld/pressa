@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { all, get, insert, json, now, run, transaction } from '@/core/db';
 import { doAction } from '@/core/hooks';
-import { labels, t } from '@/core/i18n';
+import { labels, mainLanguage, t } from '@/core/i18n';
 import { option } from '@/core/options';
 import { isActive } from '@/core/plugins';
 import { findPost, meta, type Post } from '@/core/posts';
@@ -9,6 +9,8 @@ import { sign, signedEquals } from '@/core/render';
 import { originOf } from '../shop/catalog';
 import { toCents } from '../shop/money';
 import { patiently } from '../shop/orders';
+import { blocksIn, nightOf } from './blocks';
+import { codeFor, giveCodeBack, useCode, withCode, type Used } from './codes';
 import { givePlaces, hold, letGo, PIECE, piecesOf, prepareCount, takenIn, takePlaces, Taken, usedOf } from './holds';
 import { addDays, DAY, isZone, iso, local, MINUTE, moment, readDays, spansOf, weekday, type Hours, type Rule, type Span } from './time';
 
@@ -51,6 +53,11 @@ export interface BookingData {
   address?: { street: string; postcode: string; city: string; company: string; nip: string };
   offered?: boolean;
   refund?: string;
+  /** Answers to the questions of the service. */ answers?: { label: string; value: string }[];
+  /** Address of the online meeting. */ meet?: string;
+  /** How many times a calendar was asked for that address. */ asked?: number;
+  used?: Used;
+  /** What the shop wants to say with a cancellation. */ word?: string;
 }
 export interface Booking {
   id: number;
@@ -103,6 +110,13 @@ const number = (value: unknown, least: number, most: number, fallback: number): 
     : Math.min(most, Math.max(least, Math.trunc(found)));
 };
 /** Fields are kept with the entry in the main language, so every translation sells the same places. */
+/** Entries of a type that can be booked, one for each content whatever the number of its languages. */
+export const things = (type: string): Promise<Post[]> =>
+  all<Post>(
+    "SELECT * FROM {posts} WHERE type = ? AND status IN ('publish', 'draft') AND (language = '' OR language = ?) ORDER BY title",
+    type,
+    mainLanguage(),
+  );
 export async function about(post: Post): Promise<{ post: Post; fields: Record<string, any> }> {
   const origin = await originOf(post);
   return { post: origin, fields: await meta(origin.id) };
@@ -121,6 +135,39 @@ export interface Service {
   free: number;
   repeats: number;
   move: boolean;
+  /** Where an online visit takes place: a calendar that makes the address, or one address for all. */ meet:
+    '' | 'google' | 'outlook' | 'link';
+  online: string;
+}
+export interface Question {
+  label: string;
+  type: 'text' | 'textarea' | 'select' | 'checkbox';
+  options: string[];
+  required: boolean;
+}
+/** Questions asked with a booking, such as the number of a car. */
+export const questionsOf = (fields: Record<string, any>): Question[] =>
+  (Array.isArray(fields.bk_questions) ? fields.bk_questions : [])
+    .filter((row: any) => String(row?.label ?? '').trim())
+    .slice(0, 20)
+    .map((row: any): Question => ({
+      label: String(row.label).trim().slice(0, 200),
+      type: ['textarea', 'select', 'checkbox'].includes(row.type) ? row.type : 'text',
+      options: String(row.options ?? '')
+        .split('\n')
+        .map((one) => one.trim())
+        .filter(Boolean),
+      required: !!row.required,
+    }));
+/** Reads the answers, or gives null when a needed one is missing or was not among those to choose from. */
+export function answersOf(questions: Question[], read: (name: string, most: number) => string): BookingData['answers'] | null {
+  const answers: { label: string; value: string }[] = [];
+  for (const [index, one] of questions.entries()) {
+    const said = read(`q${index}`, one.type === 'textarea' ? 2000 : 300);
+    if ((!said && one.required) || (said && one.type === 'select' && !one.options.includes(said))) return null;
+    if (said) answers.push({ label: one.label, value: one.type === 'checkbox' ? t('tak') : said });
+  }
+  return answers;
 }
 /** How a way of paying asks for money: nothing now, a part or everything. */
 const depositOf = (fields: Record<string, any>): number =>
@@ -140,6 +187,8 @@ export function serviceOf(fields: Record<string, any>): Service {
     free: number(fields.bk_free, 0, 2160, 24),
     repeats: number(fields.bk_repeats, 1, 52, 1),
     move: fields.bk_move !== false,
+    meet: ['google', 'outlook', 'link'].includes(fields.bk_meet) ? fields.bk_meet : '',
+    online: String(fields.bk_online ?? ''),
   };
 }
 export interface Ticket {
@@ -180,7 +229,8 @@ export function eventOf(fields: Record<string, any>): EventAbout | null {
     repeat: ['day', 'week', 'month', 'year'].includes(fields.bk_repeat) ? fields.bk_repeat : '',
     every: number(fields.bk_every, 1, 99, 1),
     days: (Array.isArray(fields.bk_days) ? fields.bk_days : []).map(Number).filter((day: number) => day >= 1 && day <= 7),
-    by: fields.bk_by === 'weekday' ? 'weekday' : 'date',
+    by: fields.bk_repeat === 'month' && ['weekday', 'last'].includes(fields.bk_by) ? 'weekday' : 'date',
+    ...(fields.bk_repeat === 'month' && fields.bk_by === 'last' ? { back: 1 } : {}),
     until: String(fields.bk_until ?? ''),
     count: number(fields.bk_count, 0, 1500, 0),
     skip: safely(() => readDays(String(fields.bk_skip ?? ''))),
@@ -327,7 +377,13 @@ export async function freeTimes(
   if (options.without)
     for (const { slot } of await all<{ slot: string }>('SELECT slot FROM {bk_holds} WHERE booking_id = ?', options.without))
       taken.delete(slot);
+  const blocks = await blocksIn(first - DAY, last + DAY);
   const free = (name: string, start: number, end: number): string[] | null => {
+    const source = Number(/^s(\d+)/.exec(name)?.[1] ?? 0);
+    if (
+      blocks.some((one) => (!one.source_id || one.source_id === source) && Date.parse(one.start_at) < end && Date.parse(one.end_at) > start)
+    )
+      return null;
     const list = piecesOf(name, start, end);
     return list.some((slot) => taken.has(slot)) ? null : list;
   };
@@ -411,15 +467,14 @@ export function stayPrice(found: StayAbout, from: string, to: string): Stay {
     least: Math.max(found.least, season(from)?.least ?? 1),
   };
 }
-export const nightSlot = (post: number, unit: number, day: string): string => `n${post}#${unit}|${day}`;
 /** Nights on which every room of a kind is taken. */
 export async function fullNights(post: number, units: number, from: string, to: string): Promise<Set<string>> {
   const used = new Map<string, number>();
   for (let unit = 1; unit <= units; unit++)
     for (const { slot } of await all<{ slot: string }>(
       'SELECT slot FROM {bk_holds} WHERE slot >= ? AND slot < ?',
-      nightSlot(post, unit, from),
-      nightSlot(post, unit, to),
+      nightOf(post, unit, from),
+      nightOf(post, unit, to),
     )) {
       const day = slot.split('|')[1];
       used.set(day, (used.get(day) ?? 0) + 1);
@@ -439,7 +494,8 @@ export interface Wish {
   name: string;
   email: string;
   phone: string;
-  data: Pick<BookingData, 'note' | 'language' | 'address'>;
+  data: Pick<BookingData, 'note' | 'language' | 'address' | 'answers'>;
+  /** A pass or a code that lowers the price. */ code?: string;
   by?: 'customer' | 'shop';
   /** Joins the list of those who wait when there is no room. */ queue?: boolean;
 }
@@ -455,6 +511,7 @@ interface Plan {
   counts: { name: string; limit: number }[];
   ticket: string;
   session?: string;
+  used?: Used;
   retry?: () => Promise<Plan | null>;
 }
 
@@ -558,7 +615,7 @@ async function planStay(wish: Wish, post: Post, fields: Record<string, any>): Pr
   if (!nights.length || nights.length > 365) throw new Error('Wybierz dzień przyjazdu i wyjazdu.');
   const look = async (): Promise<Plan | null> => {
     for (let unit = 1; unit <= found.units; unit++) {
-      const slots = nights.map((day) => nightSlot(post.id, unit, day));
+      const slots = nights.map((day) => nightOf(post.id, unit, day));
       if (!(await get(`SELECT 1 AS found FROM {bk_holds} WHERE slot >= ? AND slot <= ? LIMIT 1`, slots[0], slots.at(-1)!)))
         return {
           kind: 'stay',
@@ -592,6 +649,30 @@ export const openHours = (): Promise<Hours> =>
 /** What has to be paid at once for bookings made together. */
 export const dueNow = (plans: { price: number; deposit: number }[]): number =>
   plans.reduce((sum, plan) => sum + Math.round((plan.price * plan.deposit) / 100), 0);
+/** The price of a wish and what is paid at once, before anybody looks whether the time is free. */
+export async function quote(
+  shown: Post,
+  { start = '', until = '', ticket = '', people = 1, weeks = 1, code = '' }: Partial<Wish>,
+): Promise<{ price: number; due: number }> {
+  const { post, fields } = await about(shown);
+  const count = Math.min(1000, Math.max(1, Math.trunc(people) || 1));
+  let [prices, deposit]: [number[], number] = [[], 0];
+  if (post.type === EVENT) {
+    const found = eventOf(fields);
+    prices = [(found?.tickets.find((one) => one.name === ticket)?.price ?? 0) * count];
+    deposit = found?.deposit ?? 0;
+  } else if (post.type === STAY) {
+    const found = stayOf(fields);
+    prices = [/^\d{4}-\d\d-\d\d$/.test(start) && /^\d{4}-\d\d-\d\d$/.test(until) ? stayPrice(found, start, until).price : 0];
+    deposit = found.deposit;
+  } else {
+    const service = serviceOf(fields);
+    prices = Array.from({ length: Math.min(service.repeats, Math.max(1, Math.trunc(weeks) || 1)) }, () => service.price * count);
+    deposit = service.deposit;
+  }
+  if (code) prices = withCode(await codeFor(code, post.id), prices, count).map((one) => one.price);
+  return { price: prices.reduce((sum, one) => sum + one, 0), due: dueNow(prices.map((price) => ({ price, deposit }))) };
+}
 /**
  * Makes a booking, or several in the following weeks, all of them or none. The same form sent twice
  * gives the same booking.
@@ -603,12 +684,22 @@ export async function book(wish: Wish): Promise<{ bookings: Booking[]; fresh: bo
   if (!Number.isInteger(wish.people) || wish.people < 1 || wish.people > 1000) throw new Error('Podaj liczbę osób.');
   const { post, fields } = await about(wish.post);
   const hours = await openHours();
-  const make = async (): Promise<Plan[]> =>
-    post.type === EVENT
+  const service = serviceOf(fields);
+  const make = async (): Promise<Plan[]> => {
+    const plans = await (post.type === EVENT
       ? planEvent(wish, post, fields)
       : post.type === STAY
         ? planStay(wish, post, fields)
-        : planVisit(wish, post, fields, hours);
+        : planVisit(wish, post, fields, hours));
+    const code = wish.code ? await codeFor(wish.code, post.id) : null;
+    if (!code) return plans;
+    const lower = withCode(
+      code,
+      plans.map((plan) => plan.price),
+      wish.people,
+    );
+    return plans.map((plan, index) => ({ ...plan, ...lower[index] }));
+  };
   let plans: Plan[];
   try {
     plans = await make();
@@ -646,10 +737,18 @@ export async function book(wish: Wish): Promise<{ bookings: Booking[]; fresh: bo
               came: 0,
               reminded: 0,
               expires_at: due ? new Date(Date.now() + 30 * MINUTE).toISOString() : null,
-              data: JSON.stringify({ ...wish.data, free: plan.free, title: post.title, ...(plan.session ? { count: plan.session } : {}) }),
+              data: JSON.stringify({
+                ...wish.data,
+                free: plan.free,
+                title: post.title,
+                ...(plan.session ? { count: plan.session } : {}),
+                ...(plan.used ? { used: plan.used } : {}),
+                ...(service.meet === 'link' && service.online && plan.kind === 'visit' ? { meet: service.online } : {}),
+              }),
               created_at: now(),
               updated_at: now(),
             });
+            if (plan.used) await useCode(plan.used);
             // The first of a group brings the person and the room along; those who come later only take a place.
             for (const one of [...plan.counts].sort((a, b) => a.name.localeCompare(b.name)))
               await takePlaces(one.name, wish.people, one.limit);
@@ -675,35 +774,46 @@ export async function book(wish: Wish): Promise<{ bookings: Booking[]; fresh: bo
       if (twin.length) return { bookings: twin, fresh: false, due: 0 };
       if (!(error instanceof Taken)) throw error;
       // Another person, room or place in the group may still be free at the same time.
-      const next = turn < 6 ? await Promise.all(plans.map((plan) => plan.retry?.() ?? null)) : [];
+      const next =
+        turn < 6
+          ? await Promise.all(
+              plans.map(async (plan) => {
+                const other = await plan.retry?.();
+                return other ? { ...other, price: plan.price, used: plan.used } : null;
+              }),
+            )
+          : [];
       if (next.length && next.every(Boolean)) {
         plans = next as Plan[];
         continue;
       }
       if (wish.queue && post.type === EVENT && eventOf(fields)?.queue) {
         const [plan] = plans;
-        const id = await insert('bk_bookings', {
-          make_key: `${wish.key}:0`,
-          kind: 'event',
-          post_id: post.id,
-          source_id: null,
-          start_at: plan.start,
-          end_at: plan.end,
-          status: 'queued',
-          people: wish.people,
-          ticket: plan.ticket,
-          name: wish.name,
-          email: wish.email,
-          phone: wish.phone,
-          price: plan.price,
-          order_id: null,
-          series: '',
-          came: 0,
-          reminded: 0,
-          expires_at: null,
-          data: JSON.stringify({ ...wish.data, free: plan.free, title: post.title }),
-          created_at: now(),
-          updated_at: now(),
+        const id = await transaction(async () => {
+          if (plan.used) await useCode(plan.used);
+          return insert('bk_bookings', {
+            make_key: `${wish.key}:0`,
+            kind: 'event',
+            post_id: post.id,
+            source_id: null,
+            start_at: plan.start,
+            end_at: plan.end,
+            status: 'queued',
+            people: wish.people,
+            ticket: plan.ticket,
+            name: wish.name,
+            email: wish.email,
+            phone: wish.phone,
+            price: plan.price,
+            order_id: null,
+            series: '',
+            came: 0,
+            reminded: 0,
+            expires_at: null,
+            data: JSON.stringify({ ...wish.data, free: plan.free, title: post.title, ...(plan.used ? { used: plan.used } : {}) }),
+            created_at: now(),
+            updated_at: now(),
+          });
         });
         const one = (await findBooking(id))!;
         await doAction('booking:made', one);
@@ -743,7 +853,7 @@ async function release(one: Booking): Promise<void> {
 export async function setStatus(
   one: Booking,
   status: Status,
-  reason: 'customer' | 'shop' | 'unpaid' | 'paid' | 'offer' = 'shop',
+  reason: 'customer' | 'shop' | 'unpaid' | 'paid' | 'offer' | 'refunded' = 'shop',
 ): Promise<boolean> {
   if (one.status === status || one.status === 'cancelled') return false;
   const moved = await patiently(() =>
@@ -761,11 +871,25 @@ export async function setStatus(
       )
         return false;
       if (status === 'cancelled' && one.status !== 'queued') await release(one);
+      // Whoever gives up too late has used the visit up, the same as with money.
+      if (status === 'cancelled' && one.data.used && !(reason === 'customer' && one.status === 'confirmed' && Date.now() > freeUntil(one)))
+        await giveCodeBack(one.data.used);
       return true;
     }),
   );
   if (moved) await doAction('booking:status', (await findBooking(one.id))!, one.status, reason);
   return moved;
+}
+/** Calls a booking off for the shop, with a word to the customer and a decision about the money. */
+export async function callOff(one: Booking, word: string, refund: boolean): Promise<boolean> {
+  if (one.status === 'cancelled') return false;
+  // Noted before the state changes, so the message to the customer can say it.
+  await run(
+    'UPDATE {bk_bookings} SET data = ? WHERE id = ?',
+    JSON.stringify({ ...one.data, word, refund: refund ? 'refund' : 'keep' }),
+    one.id,
+  );
+  return setStatus(one, 'cancelled', 'shop');
 }
 /** Until when a customer may change a booking for nothing. */
 export const freeUntil = (one: Booking): number => Date.parse(one.start_at) - (one.data.free ?? 24) * 36e5;
@@ -800,6 +924,11 @@ export async function moveVisit(one: Booking, start: string, by: 'customer' | 's
       await patiently(() =>
         transaction(async () => {
           const { count: _old, ...rest } = one.data;
+          // Another person has another calendar, and that one gives an address of its own.
+          if (service.meet !== 'link' && (free.source || null) !== one.source_id) {
+            delete rest.meet;
+            delete rest.asked;
+          }
           // Another change made at this moment wins, and this one starts from what it finds.
           if (
             !(
@@ -850,7 +979,13 @@ export async function offerPlaces(postId?: number): Promise<number> {
     const post = await findPost(one.post_id);
     const found = post && eventOf((await about(post)).fields);
     const line = `${one.post_id}|${one.start_at}|${one.ticket}`;
-    if (!found || full.has(line)) continue;
+    // A date taken off the calendar has no places to offer.
+    if (
+      !found ||
+      full.has(line) ||
+      !spansOf(found.rule, local(Date.parse(one.start_at), found.rule.zone).slice(0, 10)).some((span) => iso(span.start) === one.start_at)
+    )
+      continue;
     const ticket = found.tickets.find((item) => item.name === one.ticket);
     try {
       await patiently(() =>

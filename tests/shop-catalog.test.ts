@@ -271,3 +271,13 @@ it('keeps a product for signed-in people away from everybody else', async () => 
   };
   expect([((await look(null)) as Response).status, await look({ id: 1 })]).toEqual([303, null]);
 });
+it('leaves the codes of a product and its variants out of a copy', async () => {
+  const [plain, many] = [
+    { shop_kind: 'simple', shop_price: '10', shop_sku: 'A1', shop_ean: '5901234123457' },
+    { shop_kind: 'variants', shop_price: '10', shop_variants: [{ name: 'M', sku: 'A1-M', ean: '5901234123457', price: '12' }] },
+  ].map((meta) => ({ meta }));
+  const post = { type: 'product' } as Post;
+  expect(await applyFilters('post.copy', plain.meta, post)).toEqual({ shop_kind: 'simple', shop_price: '10' });
+  expect(await applyFilters('post.copy', many.meta, post)).toMatchObject({ shop_variants: [{ name: 'M', sku: '', ean: '', price: '12' }] });
+  expect(await applyFilters('post.copy', { shop_sku: 'x' }, { type: 'post' } as Post)).toEqual({ shop_sku: 'x' });
+});

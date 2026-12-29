@@ -6,7 +6,7 @@ import { currentVisit } from './visit.ts';
 
 /** The history of settings: who changed what, with a way back for each change. */
 const STATE =
-  /_(state|seen|last|at|count|sums|hash|version|told|wanted|mark|marks|cache|hits|run|runs|done|offer|tie|met|server|place)$|^(content_version|update_|updates|vitals|bots_|move_|packages|plugin_trials|samples|site_started|cloned_at|customize_|prefs_|test_copy|deploy|push_keys|pc_salt|facts_|search_index|schedule|setup_|expiry|integrity|shield_since|backup_|hub_|environment|weight|slow|memory)/;
+  /_(state|seen|last|at|count|sums|hash|version|told|wanted|mark|marks|cache|hits|run|runs|done|offer|tie|met|server|place)$|^(content_version|update_|updates|vitals|bots_|move_|packages|packaged_themes|before_theme|own_theme_key|plugin_trials|samples|site_started|cloned_at|customize_|prefs_|test_copy|deploy|push_keys|pc_salt|facts_|search_index|schedule|setup_|expiry|integrity|shield_since|when_|backup_|hub_|environment|weight|slow|memory)/;
 /** Settings people choose, and not what the site notes for itself while it works. */
 export const isSetting = (name: string): boolean => !STATE.test(name);
 const LONGEST = 400_000;

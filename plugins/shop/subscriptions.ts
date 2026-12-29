@@ -3,12 +3,13 @@ import { labels, language, mainLanguage, t, withLanguage } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
 import { option } from '@/core/options';
 import type { PluginApi } from '@/core/plugins';
-import { formatDate } from '@/core/posts';
+import { formatDate, meta } from '@/core/posts';
 import { sign, signedEquals, siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
 import { offerOf, today } from './catalog';
 import type { FullLine } from './cart';
-import { EVERY, type Answer, type Every } from './custom';
+import { EVERY, rhythmsOf, type Answer, type Every } from './custom';
+import { gatewayOf, type Card } from './gateways';
 import { money, toCents } from './money';
 import {
   addNote,
@@ -26,6 +27,7 @@ import {
   type Shipping,
 } from './orders';
 import { chargeAgain } from './payments';
+import { findPoint } from './points';
 import { amountUnder, linesUnder, rateUnder, taxingOf } from './taxes';
 
 export type SubStatus = 'waiting' | 'active' | 'paused' | 'ended';
@@ -46,6 +48,8 @@ export interface SubData {
   lines: SubLine[];
   shipping: Shipping | null;
   payment: string;
+  /** Card given for the next deliveries, and the page of the operator where a new one is being given. */ card?: Card;
+  asking?: { outside: string; since: string };
   order: Pick<
     OrderData,
     'address' | 'delivery' | 'phone' | 'company' | 'nip' | 'language' | 'point' | 'shippingName' | 'paymentName' | 'paymentText'
@@ -241,7 +245,8 @@ export async function renewSubscriptions(day = today()): Promise<number> {
   }
   return made;
 }
-async function renewOne(one: Subscription, day: string): Promise<boolean> {
+async function renewOne(found: Subscription, day: string): Promise<boolean> {
+  const one = await takeCard(found);
   const { data } = one;
   const settings = settingsOf();
   const lines: FullLine[] = [];
@@ -325,7 +330,7 @@ async function renewOne(one: Subscription, day: string): Promise<boolean> {
     return false;
   await followOrder(order);
   if (order.status !== 'new') return true;
-  if (await chargeAgain(order, one.order_id)) return true;
+  if (await chargeAgain(order, one.order_id, order.payment === CARD ? data.card : undefined)) return true;
   const link = orderUrl(await pathOf(order.data.language || mainLanguage()), token);
   await tell(
     one,
@@ -342,6 +347,112 @@ const anchorOf = (one: Subscription): number => Number(today(new Date(one.create
 const longer = (payment: Payment): Payment =>
   payment.later || !payment.hold ? payment : { ...payment, hold: Math.max(payment.hold, 7 * 1440) };
 
+/** The operator that can keep a card. */
+const CARD = 'stripe';
+const canCard = (settings: Settings): boolean => !!gatewayOf(CARD)?.card && gatewayOf(CARD)!.ready(settings);
+const saveData = async (one: Subscription, data: SubData): Promise<Subscription> => {
+  await run('UPDATE {shop_subscriptions} SET data = ?, updated_at = ? WHERE id = ?', JSON.stringify(data), now(), one.id);
+  return { ...one, data };
+};
+/** Asks the operator whether the customer has given the new card. Never fails, because deliveries go on without it. */
+export async function takeCard(one: Subscription): Promise<Subscription> {
+  const { asking, ...data } = one.data;
+  if (!asking || !canCard(settingsOf())) return one;
+  try {
+    const said = await gatewayOf(CARD)!.card!.check(settingsOf(), asking.outside);
+    if (said === 'waiting') return Date.parse(asking.since) < Date.now() - 2 * DAY ? await saveData(one, data) : one;
+    if (said === 'failed') return await saveData(one, data);
+    await addNote(
+      one.order_id,
+      t('Subskrypcja: {what}', { what: t('Klient podał nową kartę.', {}, mainLanguage()) }, mainLanguage()),
+      null,
+    );
+    return await saveData(one, { ...data, card: said, payment: CARD });
+  } catch (error) {
+    console.error('[shop]', (error as Error).message);
+    return one;
+  }
+}
+/** Address of the page of the operator where the customer gives a card for the next deliveries. */
+export async function askCard(one: Subscription): Promise<string> {
+  if (one.status === 'ended' || !canCard(settingsOf())) throw new Error('Karty nie można teraz zmienić.');
+  const { url, outside } = await gatewayOf(CARD)!.card!.start(settingsOf(), {
+    reference: `card-${one.id}-${Date.now()}`,
+    email: one.email,
+    language: one.data.order.language || mainLanguage(),
+    back: `${await placeOf(one)}&said=card`,
+  });
+  await saveData(one, { ...one.data, asking: { outside, since: now() } });
+  return url;
+}
+/** Rhythms that every product of the subscription may have. */
+async function rhythmsFor(one: Subscription): Promise<Every[]> {
+  const sets: Every[][] = [];
+  for (const { item } of one.data.lines) {
+    const offer = await offerOf(item);
+    if (offer) sets.push(rhythmsOf(await meta(offer.post.id)));
+  }
+  return (Object.keys(EVERY) as Every[]).filter(
+    (code) => code === one.every || (sets.length > 0 && sets.every((set) => set.includes(code))),
+  );
+}
+export async function changeRhythm(one: Subscription, every: string): Promise<string> {
+  if (one.status === 'ended') throw new Error('Te dostawy są już zakończone.');
+  if (one.status === 'waiting') throw new Error('Najpierw opłać pierwsze zamówienie.');
+  if (!(await rhythmsFor(one)).includes(every as Every)) throw new Error('Tych produktów nie wysyłamy w takim rytmie.');
+  if (every === one.every) return 'Bez zmian.';
+  const last = await findOrder(one.last_order_id);
+  // Counted from the last delivery, but never so soon that the customer would not hear about it before.
+  const counted = nextDay(today(new Date(last?.created_at ?? one.created_at)), every as Every, anchorOf(one));
+  const soonest = today(new Date(Date.now() + (NOTICE + 1) * DAY));
+  const lines = one.data.lines.map((line) => ({
+    ...line,
+    ...(line.custom
+      ? {
+          custom: line.custom.map((answer) =>
+            answer.key === 'every' ? { ...answer, value: t(EVERY[every as Every], {}, one.data.order.language), code: every } : answer,
+          ),
+        }
+      : {}),
+  }));
+  await run(
+    "UPDATE {shop_subscriptions} SET every = ?, next_on = ?, told_on = '', data = ?, updated_at = ? WHERE id = ?",
+    every,
+    counted > soonest ? counted : soonest,
+    JSON.stringify({ ...one.data, lines }),
+    now(),
+    one.id,
+  );
+  return 'Częstotliwość zmieniona.';
+}
+export interface Move {
+  name: string;
+  street: string;
+  postcode: string;
+  city: string;
+  phone: string;
+  point?: string;
+}
+/** Sends the next deliveries elsewhere. The country stays, because the price of the delivery and the taxes hang on it. */
+export async function changeAddress(one: Subscription, input: Move): Promise<string> {
+  if (one.status === 'ended') throw new Error('Te dostawy są już zakończone.');
+  const { order, shipping } = one.data;
+  const read = (value: string, most = 200): string => value.replace(/\s+/g, ' ').trim().slice(0, most);
+  const old = order.delivery ?? order.address;
+  const place = { ...old, name: read(input.name), street: read(input.street), postcode: read(input.postcode, 20), city: read(input.city) };
+  const phone = read(input.phone, 40);
+  if (!place.name || !place.street || !place.postcode || !place.city || (shipping && phone.replace(/\D/g, '').length < 7))
+    throw new Error('Uzupełnij imię i nazwisko, adres i telefon.');
+  if (place.country === 'PL' && !/^\d{2}-?\d{3}$/.test(place.postcode)) throw new Error('Kod pocztowy ma mieć postać 00-000.');
+  let { point } = order;
+  if (shipping?.point && input.point && input.point.trim().toUpperCase() !== point?.code) {
+    const found = await findPoint(shipping.carrier, input.point, shipping.places).catch(() => null);
+    if (!found) throw new Error('Podaj poprawny kod punktu odbioru.');
+    point = { carrier: found.carrier, code: found.code, name: found.name, address: found.address };
+  }
+  await saveData(one, { ...one.data, order: { ...order, ...(order.delivery ? { delivery: place } : { address: place }), phone, point } });
+  return 'Adres zmieniony.';
+}
 export type Wish = 'pause' | 'resume' | 'skip' | 'end' | 'pieces';
 /** Does what the customer or the shop wants with a subscription. */
 export async function changeSubscription(one: Subscription, wish: Wish, pieces?: Map<number, number>): Promise<string> {
@@ -378,15 +489,26 @@ export async function changeSubscription(one: Subscription, wish: Wish, pieces?:
 /** Page of a subscription for its customer. */
 export async function subscriptionHtml(mark: string, said: string): Promise<string> {
   const say = (text: string, values?: Record<string, string | number>): string => escapeHtml(t(text, values));
-  const one = await subscriptionOf(mark);
-  if (!one)
+  const known = await subscriptionOf(mark);
+  if (!known)
     return `<div class="shop-checkout"><p class="shop-message">${say('Nie ma takich dostaw. Sprawdź, czy link jest cały.')}</p></div>`;
   const button = (wish: Wish, label: string, more = ''): string =>
     `<form method="post" action="/pressa/shop/subscription"><input type="hidden" name="subscription" value="${escapeHtml(mark)}"><button name="wish" value="${wish}" class="ghost"${more}>${label}</button></form>`;
+  const one = await takeCard(known);
   const open = one.status !== 'ended';
-  return `<div class="shop-checkout" data-plugin="shop">${said === 'ok' ? `<p class="shop-message is-ok" role="status">${say('Zapisane.')}</p>` : said ? `<p class="shop-message" role="alert">${say('Tej zmiany nie da się teraz zrobić.')}</p>` : ''}<h2>${say('Dostawy cykliczne')}: ${say(EVERY[one.every])}</h2><p>${say('Stan')}: <strong>${escapeHtml(SUB_STATUS[one.status])}</strong>${one.status === 'active' ? `<br>${say('Następna dostawa')}: <strong>${escapeHtml(dayText(one.next_on))}</strong>` : ''}<br>${say('Kwota')}: <strong>${escapeHtml(money(amountOf(one.data), 'PLN', language()))}</strong></p>
+  const form = (wish: string, inner: string, label: string, title: string): string =>
+    `<details><summary>${title}</summary><form method="post" action="/pressa/shop/subscription"><input type="hidden" name="subscription" value="${escapeHtml(mark)}">${inner}<button name="wish" value="${wish}">${label}</button></form></details>`;
+  const place = one.data.order.delivery ?? one.data.order.address;
+  const input = (name: string, label: string, value: string, more = ''): string =>
+    `<label>${label}<input name="${name}" value="${escapeHtml(value)}" required maxlength="200"${more}></label>`;
+  const { shipping } = one.data;
+  const rhythms = open && one.status !== 'waiting' ? await rhythmsFor(one) : [];
+  const more = !open
+    ? ''
+    : `${rhythms.length > 1 ? form('every', `<label>${say('Jak często')}<select name="every">${rhythms.map((code) => `<option value="${code}"${code === one.every ? ' selected' : ''}>${say(EVERY[code])}</option>`).join('')}</select></label>`, say('Zapisz'), say('Zmień częstotliwość')) : ''}${shipping && !shipping.pickup ? form('address', `${input('name', say('Imię i nazwisko'), place.name)}${input('street', say('Ulica i numer'), place.street)}<div class="shop-two">${input('postcode', say('Kod pocztowy'), place.postcode)}${input('city', say('Miasto'), place.city)}</div>${input('phone', say('Telefon'), one.data.order.phone, ' type="tel"')}${shipping.point ? input('point', shipping.carrier === 'inpost' ? say('Kod paczkomatu') : say('Kod punktu'), one.data.order.point?.code ?? '') : ''}`, say('Zapisz'), say('Zmień adres')) : ''}${canCard(settingsOf()) ? form('card', `<p class="shop-note">${one.data.card || one.data.payment === CARD ? say('Kolejne dostawy opłaca karta, którą masz zapisaną u operatora płatności.') : say('Kolejne dostawy opłaci sama karta. Podasz ją na stronie operatora płatności, a teraz nic nie zapłacisz.')}</p>`, one.data.card || one.data.payment === CARD ? say('Podaj inną kartę') : say('Podaj kartę'), say('Zmień kartę')) : ''}`;
+  return `<div class="shop-checkout" data-plugin="shop">${said === 'card' ? `<p class="shop-message is-ok" role="status">${one.data.asking ? say('Karta nie jest jeszcze potwierdzona. Odśwież stronę za chwilę.') : say('Karta jest zapisana.')}</p>` : said === 'ok' ? `<p class="shop-message is-ok" role="status">${say('Zapisane.')}</p>` : said === 'data' ? `<p class="shop-message" role="alert">${say('Adres nie został zmieniony. Sprawdź, czy dane są pełne, a kod pocztowy i punkt poprawne.')}</p>` : said ? `<p class="shop-message" role="alert">${say('Tej zmiany nie da się teraz zrobić.')}</p>` : ''}<h2>${say('Dostawy cykliczne')}: ${say(EVERY[one.every])}</h2><p>${say('Stan')}: <strong>${escapeHtml(SUB_STATUS[one.status])}</strong>${one.status === 'active' ? `<br>${say('Następna dostawa')}: <strong>${escapeHtml(dayText(one.next_on))}</strong>` : ''}<br>${say('Kwota')}: <strong>${escapeHtml(money(amountOf(one.data), 'PLN', language()))}</strong></p>
     <form method="post" action="/pressa/shop/subscription"><input type="hidden" name="subscription" value="${escapeHtml(mark)}"><ul class="shop-lines">${one.data.lines.map((line, index) => `<li><span></span><div>${escapeHtml(line.name)}<br><small>${escapeHtml(money(line.price, 'PLN', language()))}</small></div>${open ? `<input type="number" name="pieces_${index}" min="0" max="999" value="${line.quantity}" aria-label="${say('Liczba sztuk')}: ${escapeHtml(line.name)}">` : `<span>× ${line.quantity}</span>`}</li>`).join('')}</ul>${open && one.status !== 'waiting' ? `<button name="wish" value="pieces">${say('Zapisz liczbę sztuk')}</button>` : ''}</form>
-    ${open ? `<div class="shop-lists">${one.status === 'active' ? button('skip', say('Pomiń najbliższą')) + button('pause', say('Wstrzymaj')) : one.status === 'paused' ? button('resume', say('Wznów')) : ''}${button('end', say('Zakończ dostawy'))}</div>` : ''}</div>`;
+    ${open ? `<div class="shop-lists">${one.status === 'active' ? button('skip', say('Pomiń najbliższą')) + button('pause', say('Wstrzymaj')) : one.status === 'paused' ? button('resume', say('Wznów')) : ''}${button('end', say('Zakończ dostawy'))}</div>` : ''}${more}</div>`;
 }
 /** Subscriptions of an order, shown under it. */
 export async function subscriptionLinks(order: Order): Promise<string> {
@@ -413,6 +535,29 @@ export function addSubscriptions(
     if (!one) return back('/');
     const page = `${await path(one.data.order.language || mainLanguage())}?subscription=${encodeURIComponent(mark)}`;
     const wish = (['pause', 'resume', 'skip', 'end', 'pieces'] as const).find((name) => name === form.get('wish'));
+    const read = (name: string): string => String(form.get(name) ?? '');
+    const said = async (what: string): Promise<Response> => {
+      await addNote(one.order_id, t('Subskrypcja: {what}', { what: t(what, {}, mainLanguage()) }, mainLanguage()), null);
+      return back(`${page}&said=ok`);
+    };
+    try {
+      if (form.get('wish') === 'card') return back(await askCard(one));
+      if (form.get('wish') === 'every') return await said(await changeRhythm(one, read('every')));
+      if (form.get('wish') === 'address')
+        return await said(
+          await changeAddress(one, {
+            name: read('name'),
+            street: read('street'),
+            postcode: read('postcode'),
+            city: read('city'),
+            phone: read('phone'),
+            point: read('point'),
+          }),
+        );
+    } catch (error) {
+      console.error('[shop]', (error as Error).message);
+      return back(`${page}&said=${form.get('wish') === 'address' ? 'data' : 'no'}`);
+    }
     if (!wish) return back(page);
     const pieces = new Map(
       [...form.keys()].filter((name) => /^pieces_\d+$/.test(name)).map((name) => [Number(name.slice(7)), Number(form.get(name))]),

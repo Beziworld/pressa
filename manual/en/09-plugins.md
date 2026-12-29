@@ -32,7 +32,7 @@
 
 ## Plugins from other sources
 
-Install a plugin from a `.pressa` file or from the catalogue. We check the author’s signature and show the permissions. A plugin that keeps failing is turned off, and you receive a message.
+Install a plugin from a `.pressa` file or from the catalogue. We check the author’s signature and show the permissions. A fresh version waits 3 days first, because a harmful one is usually found out by then. You can change this number or install it right away. A plugin that keeps failing is turned off, and you receive a message.
 
 ## Your own content types
 

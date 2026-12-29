@@ -6,6 +6,7 @@
 interface Seen {
   hosts: Record<string, string[]>;
   traces: Record<string, string[]>;
+  /** How many days a trace stays, where the browser tells; 0 means until the browser is closed. */ days?: Record<string, number>;
 }
 export interface Findings {
   none: Seen;
@@ -18,7 +19,17 @@ const SETTLE = 3000;
 const LONGEST = 12_000;
 const TOGETHER = 3;
 /** Names the site itself uses, which are needed for it to work. */
-const OWN = /^(pressa[:_-]|consent$)/;
+const OWN = /^(pressa[:_-]|consent(-hosts)?$)/;
+/** Only some browsers say when a cookie ends. */
+async function endings(view: Window): Promise<Record<string, number>> {
+  const store = (view as unknown as { cookieStore?: { getAll: () => Promise<{ name: string; expires?: number | null }[]> } }).cookieStore;
+  const list = (await store?.getAll().catch(() => [])) ?? [];
+  return Object.fromEntries(
+    list
+      .filter((item) => item.expires !== undefined)
+      .map((item) => [item.name, item.expires ? Math.max(1, Math.round((item.expires - Date.now()) / 864e5)) : 0]),
+  );
+}
 
 const names = (view: Window): string[] => {
   let stored: string[] = [];
@@ -66,6 +77,7 @@ async function visit(address: string, mode: 'none' | 'all', seen: Seen): Promise
         if (/^https?:$/.test(protocol) && host !== location.host) note(seen.hosts, host);
       }
     for (const name of names(view)) note(seen.traces, name);
+    seen.days = { ...seen.days, ...(await endings(view)) };
   } catch {
     /* The page led to another site, which does not let itself be looked at. */
   }

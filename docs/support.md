@@ -14,6 +14,13 @@ The block **Zgłoszenia** holds the form. While a customer types the subject, fi
 
 In **Zgłoszenia klientów** choose who looks after a request, answer, add a note only the team sees, or use a ready answer. A request that waits for a customer closes by itself after the days from the settings.
 
+- **Priority and time to reply.** A request is low, normal, urgent or critical, and the settings say in how many hours each is to be answered. Time runs from the first message without a reply, and can leave out Saturdays and Sundays. When it passes, the request moves to the top and the person who looks after it gets one message.
+- **Labels.** Write them after a comma and filter the list by them.
+- **Many at once.** Tick requests to give them to a person, change the priority, close them or mark them as spam. Requests of one person can be joined: the whole conversation goes to the chosen one, also under the old link, and this cannot be undone. Requests of two people are never joined, because each would read the other.
+- **Two people at one request.** You see who is writing an answer at the moment, and when a new message has come since you opened the page.
+- **Topics.** A topic from the settings may have a person who gets its requests at once.
+- **Ratings.** The last message can ask for a rating with a word of opinion. The screen **Oceny** gathers them, and the team hears about a poor one.
+
 ## Requests from a mailbox
 
 Give an address and its IMAP server in the settings. Every five minutes unread letters become requests, and answers find their request by a mark in the subject. Use a separate mailbox.
@@ -30,6 +37,8 @@ The block **Asystent pomocy** answers questions from your articles and gives lin
 ## State of services
 
 List your services in the settings. A service with an address is checked every five minutes and shown as down after two failures in a row. Describe problems and planned work in **Stan usług**. The block shows the last 90 days.
+
+You can get an e-mail when a service stops answering and another when it is back; chats and webhooks hear of it as the event "Alarm". Visitors may leave their address under the block and get your notices about problems. They confirm the address first, and every such message has a link that takes it off the list.
 
 If this site is one of the services, remember that it cannot tell about its own failure. Keep the page on another server then.
 

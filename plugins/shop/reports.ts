@@ -22,8 +22,15 @@ export interface Report {
   /** Sales taxed in other countries, for the quarterly OSS return. */
   abroad: { country: string; rate: string; net: number; tax: number }[];
 }
+/** States in which nothing is sold: not paid for, waiting for a consent, called off or with all the money given back. */
+const UNSOLD = "'held', 'new', 'cancelled', 'refunded'";
+/** Whether a text names a day of the calendar; the database refuses the thirty-first of February. */
+export const isDay = (day: string): boolean =>
+  /^(?!0000)\d{4}-\d\d-\d\d$/.test(day) &&
+  !Number.isNaN(Date.parse(`${day}T12:00:00Z`)) &&
+  new Date(`${day}T12:00:00Z`).toISOString().slice(0, 10) === day;
 const dayAfter = (day: string): string => new Date(Date.parse(`${day}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
-/** Sales between two days, both included, by the clock of the shop. Orders not paid for and cancelled ones do not count. */
+/** Sales between two days, both included, by the clock of the shop. Only what was really sold counts. */
 export async function report(from: string, to: string): Promise<Report> {
   // Taken a day wider and cut by the local date below, because the database keeps universal time.
   const [first, last] = [
@@ -32,7 +39,7 @@ export async function report(from: string, to: string): Promise<Report> {
   ];
   const orders = (
     await all<any>(
-      "SELECT id, email, total, shipping_total, discount_total, payment, data, created_at FROM {shop_orders} WHERE status NOT IN ('new', 'cancelled') AND created_at >= ? AND created_at < ? ORDER BY id",
+      `SELECT id, email, total, shipping_total, discount_total, payment, data, created_at FROM {shop_orders} WHERE status NOT IN (${UNSOLD}) AND created_at >= ? AND created_at < ? ORDER BY id`,
       first,
       last,
     )
@@ -130,7 +137,7 @@ export async function report(from: string, to: string): Promise<Report> {
   for (let at = 0; at < emails.length; at += 500) {
     const part = emails.slice(at, at + 500);
     for (const row of await all<any>(
-      `SELECT DISTINCT LOWER(email) AS email FROM {shop_orders} WHERE LOWER(email) IN (${part.map(() => '?').join(', ')}) AND id < ? AND status NOT IN ('new', 'cancelled')`,
+      `SELECT DISTINCT LOWER(email) AS email FROM {shop_orders} WHERE LOWER(email) IN (${part.map(() => '?').join(', ')}) AND id < ? AND status NOT IN (${UNSOLD})`,
       ...part,
       orders[0]?.id ?? 0,
     ))

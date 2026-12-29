@@ -67,7 +67,7 @@ for (const [name, wanted] of Object.entries(natives)) {
 }
 
 // Node.js for hostings without it: the newest release of the line, with its official digests.
-const line = `https://nodejs.org/dist/latest-v24.x/`;
+const line = `https://nodejs.org/dist/latest-v26.x/`;
 const sums = (await (await fetch(`${line}SHASUMS256.txt`, { signal: AbortSignal.timeout(60_000) })).text())
   .split('\n')
   .map((row) => row.trim().split(/\s+/));

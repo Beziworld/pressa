@@ -1,7 +1,8 @@
 import { secret } from '@/core/fields';
-import { t } from '@/core/i18n';
+import { mainLanguage, t } from '@/core/i18n';
 import { findInvoice, type Invoice, type InvoiceLine } from '../shop/invoices';
 import { askService, linkOf, Refused, type Link } from '../shop/links';
+import { findOrder } from '../shop/orders';
 
 type Settings = Record<string, any>;
 export interface Books {
@@ -72,7 +73,7 @@ export const fakturownia: Books = {
       buyer_country: buyer.country,
       buyer_email: invoice.data.email,
       payment_type: payment,
-      description: [t('Zamówienie {number}', { number: order }), note, exemption].filter(Boolean).join('\n'),
+      description: [order ? t('Zamówienie {number}', { number: order }) : '', note, exemption].filter(Boolean).join('\n'),
       ...(paidOn ? { status: 'paid', paid_date: paidOn } : {}),
       ...(invoice.data.lines.some((line) => line.rate.includes(':')) ? { use_oss: true } : {}),
     };
@@ -164,6 +165,20 @@ const search = (field: string, value: string): object => ({
   page: 1,
   limit: 1,
 });
+/** Ways of paying of a document without an order. Its form writes them down in the language of the site. */
+const looseMethod = (payment: string): string =>
+  (['Gotówka', 'Karta'].find((name) => t(name, {}, mainLanguage()) === payment) ?? '')
+    .replace('Gotówka', 'cash')
+    .replace('Karta', 'payment_card') || 'transfer';
+/**
+ * Way of paying in the words of wFirma. Transfers made through an operator reach the bank account
+ * as transfers; only Stripe takes the money from cards.
+ */
+async function methodOf({ order_id: id, data }: Invoice): Promise<string> {
+  if (!id) return looseMethod(data.payment);
+  const payment = (await findOrder(id))?.payment;
+  return payment === 'cod' ? 'cod' : payment === 'stripe' ? 'payment_card' : 'transfer';
+}
 export const wfirma: Books = {
   name: 'wFirma',
   check: async (settings) => {
@@ -253,11 +268,13 @@ export const wfirma: Books = {
             invoice: {
               ...head,
               type: 'normal',
-              paymentmethod: 'transfer',
+              paymentmethod: await methodOf(invoice),
               disposaldate: soldOn || invoice.issued_on,
-              paymentdate: invoice.data.paidOn || invoice.issued_on,
+              paymentdate: invoice.data.paidOn || invoice.data.due || invoice.issued_on,
               ...(invoice.data.paidOn ? { alreadypaid_initial: zl(invoice.total) } : {}),
-              description: t('Numer w sklepie: {number}. Zamówienie {order}.', { number: invoice.number, order }),
+              description: order
+                ? t('Numer w sklepie: {number}. Zamówienie {order}.', { number: invoice.number, order })
+                : t('Numer w sklepie: {number}.', { number: invoice.number }),
               invoicecontents: { ...invoice.data.lines.map((line) => content(line)) },
             },
           },

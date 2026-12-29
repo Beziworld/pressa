@@ -1,5 +1,6 @@
 import { parseDocument } from 'htmlparser2';
 import { FRAME_HOSTS } from './embed.ts';
+import { relWords } from './link-words.ts';
 import sanitizeHtml from 'sanitize-html';
 
 const LETTERS: Record<string, string> = { ł: 'l', ß: 'ss', æ: 'ae', ø: 'o', đ: 'd' };
@@ -49,10 +50,11 @@ export const cleanHtml = (html: string): string =>
       'picture',
     ],
     allowedAttributes: {
-      '*': ['class', 'id', 'title', 'lang', 'dir', 'aria-label', 'data-suggest', 'data-by', 'data-at'],
+      '*': ['class', 'id', 'title', 'lang', 'dir', 'aria-label', 'data-suggest', 'data-by', 'data-at', 'data-when'],
       div: ['data-block', 'data-attrs'],
       span: ['data-note'],
-      a: ['href', 'name', 'target', 'rel', 'download'],
+      ...Object.fromEntries(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'figure'].map((name) => [name, ['data-slot']])),
+      a: ['data-slot', 'href', 'name', 'target', 'rel', 'download'],
       img: ['src', 'srcset', 'sizes', 'alt', 'width', 'height', 'loading', 'decoding'],
       iframe: ['src', 'title', 'width', 'height', 'allow', 'allowfullscreen', 'loading'],
       video: ['src', 'controls', 'poster', 'width', 'height', 'preload', 'loop', 'muted', 'playsinline'],
@@ -67,7 +69,10 @@ export const cleanHtml = (html: string): string =>
     allowedIframeHostnames: FRAME_HOSTS,
     allowedSchemes: ['http', 'https', 'mailto', 'tel'],
     transformTags: {
-      a: (tagName, attribs) => ({ tagName, attribs: attribs.target === '_blank' ? { ...attribs, rel: 'noopener' } : attribs }),
+      a: (tagName, attribs) => ({
+        tagName,
+        attribs: attribs.target === '_blank' ? { ...attribs, rel: `noopener ${relWords(attribs.rel)}`.trim() } : attribs,
+      }),
     },
   });
 
@@ -122,12 +127,20 @@ export function parseForm(form: FormData): Record<string, any> {
   }
   return listify(root);
 }
+/** Number a row had when the form was drawn, by which it finds what was stored for it after others were removed or moved. */
+export const ROW = Symbol('row');
 function listify(node: any): any {
   if (Array.isArray(node)) return node;
   if (!node || typeof node !== 'object' || node instanceof Blob) return node;
   const keys = Object.keys(node);
   // Plain numbers come from hostings whose PHP takes a form apart and numbers the values of `name[]` itself.
-  if (keys.length && keys.every((part) => /^r?\d+$/.test(part))) return keys.map((part) => listify(node[part]));
+  if (keys.length && keys.every((part) => /^r?\d+$/.test(part)))
+    return keys.map((part) => {
+      const row = listify(node[part]);
+      if (row && typeof row === 'object' && !(row instanceof Blob))
+        Object.defineProperty(row, ROW, { value: Number(part.replace('r', '')), enumerable: false });
+      return row;
+    });
   return Object.fromEntries(keys.map((part) => [part, listify(node[part])]));
 }
 
@@ -184,3 +197,9 @@ export const innerPath = (value: unknown): string => {
   const path = String(value ?? '');
   return /^\/(?![/\\])[^\s\\]*$/.test(path) ? path.split(/[?#]/)[0] : '/';
 };
+
+/** Something read from a file or sent by another program: its shape is not known until it is checked. */
+export type Data = Record<string, unknown>;
+export const isData = (value: unknown): value is Data => !!value && typeof value === 'object' && !Array.isArray(value);
+/** The value when it is an object, or an empty one. */
+export const dataOf = (value: unknown): Data => (isData(value) ? value : {});

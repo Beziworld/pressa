@@ -1,9 +1,10 @@
 import { visitorKey } from './antispam.ts';
+import { forgetJudgement, judgeLater } from './comment-judge.ts';
 import { labels, mainLanguage, t } from './i18n.ts';
 import { all, count, get, insert, now, run, transaction, update } from './db.ts';
 import { applyFilters, doAction } from './hooks.ts';
 import { sendMail } from './mail.ts';
-import { option } from './options.ts';
+import { option, setOption } from './options.ts';
 import { learn, listed, noteHeld, type Reason } from './spam.ts';
 import { findPost, permalink, type Post } from './posts.ts';
 import { sign, signedEquals, siteUrl } from './render.ts';
@@ -125,18 +126,19 @@ export async function addComment(post: Post, input: CommentInput, user: User | n
   const comment = (await get<Comment>('SELECT * FROM {comments} WHERE id = ?', id))!;
   if (status === 'spam') await noteHeld(`comment:${id}`, reasons);
   await doAction('comment.created', comment);
+  if (!moderator) await judgeLater(comment);
   if (status === 'approved') await tellAnswer(comment);
   if (option('comments_notify') && status !== 'spam' && option('admin_email')) {
     sendMail({
       topic: 'comments',
       to: option('admin_email'),
       subject: t('Nowy komentarz: {title}', { title: post.title }, mainLanguage()),
-      html: `<p>${escapeHtml(t('{author} pisze:', { author }, mainLanguage()))}</p><p>${escapeHtml(content)}</p>`,
+      html: `<p>${escapeHtml(t('{author} pisze:', { author }, mainLanguage()))}</p><p>${escapeHtml(content)}</p><p><a href="${escapeHtml(siteUrl(`/admin/comments?id=${id}`))}">${escapeHtml(t(status === 'pending' ? 'Zatwierdź albo odrzuć w panelu' : 'Zobacz w panelu', {}, mainLanguage()))}</a></p>`,
     }).catch((error) => console.error('[mail]', error.message));
   }
   return comment;
 }
-const findComment = (id: number): Promise<Comment | undefined> => get<Comment>('SELECT * FROM {comments} WHERE id = ?', id);
+export const findComment = (id: number): Promise<Comment | undefined> => get<Comment>('SELECT * FROM {comments} WHERE id = ?', id);
 export async function setCommentStatus(id: number, status: CommentStatus): Promise<void> {
   const comment = await findComment(id);
   if (!comment || comment.status === status) return;
@@ -154,7 +156,13 @@ export async function setCommentStatus(id: number, status: CommentStatus): Promi
       status === 'spam',
     );
   await doAction('comment.status', { ...comment, status }, comment.status);
-  if (status === 'approved') await tellAnswer(comment);
+  if (status !== 'approved') return;
+  await tellAnswer(comment);
+  for (const answer of await all<Comment>(
+    "SELECT * FROM {comments} WHERE parent_id = ? AND status = 'approved' AND told = 0 ORDER BY id",
+    id,
+  ))
+    await tellAnswer(answer);
 }
 /** Lets a complaint go without a change of the status. */
 export async function clearReports(id: number): Promise<void> {
@@ -179,6 +187,8 @@ export async function setNotices(id: number, on: boolean): Promise<boolean> {
 /** Writes to the person whose comment got an answer: once for each answer, and only after it is visible. */
 async function tellAnswer(answer: Comment): Promise<void> {
   const parent = answer.parent_id ? await findComment(answer.parent_id) : undefined;
+  // Nobody can read the conversation before the first comment is visible, so the message waits for its approval.
+  if (parent && !['approved', 'trash'].includes(parent.status)) return;
   // The mark is set first, so two decisions at the same moment send one message.
   if (!(await run('UPDATE {comments} SET told = 1 WHERE id = ? AND told = 0', answer.id)).changes) return;
   if (!parent?.notify || !parent.email || parent.status !== 'approved' || parent.email.toLowerCase() === answer.email.toLowerCase()) return;
@@ -249,6 +259,8 @@ export async function correctComment(
   if (reasons.length) await noteHeld(`comment:${comment.id}`, reasons);
   const fresh = (await findComment(comment.id))!;
   await doAction('comment.status', fresh, comment.status);
+  await forgetJudgement(comment.id);
+  if (!moderator) await judgeLater(fresh);
   return fresh;
 }
 
@@ -271,7 +283,7 @@ export async function reportComment(id: number, address: string): Promise<boolea
         topic: 'comments',
         to: option('admin_email'),
         subject: hide ? say('Ukryliśmy zgłoszony komentarz') : say('Ktoś zgłosił komentarz'),
-        html: `<p>${escapeHtml(say('{author} pisze:', { author: comment.author }))}</p><p>${escapeHtml(comment.content)}</p><p><a href="${escapeHtml(siteUrl('/admin/comments?status=reported'))}">${escapeHtml(say('Zdecyduj w panelu'))}</a></p>`,
+        html: `<p>${escapeHtml(say('{author} pisze:', { author: comment.author }))}</p><p>${escapeHtml(comment.content)}</p><p><a href="${escapeHtml(siteUrl(`/admin/comments?id=${id}`))}">${escapeHtml(say('Zdecyduj w panelu'))}</a></p>`,
       }).catch((error) => console.error('[mail]', error.message));
     }
   });
@@ -298,28 +310,62 @@ export async function deleteComment(id: number, trashedBefore?: string): Promise
     await run('UPDATE {comments} SET parent_id = ? WHERE parent_id = ?', comment.parent_id, id);
     return (await run('DELETE FROM {comments} WHERE id = ?', id)).changes > 0;
   });
+  if (deleted) await forgetJudgement(id);
   if (deleted) await doAction('comment.deleted', comment);
   return deleted;
 }
+/** Puts the address of an author on the list of those whose comments are held as spam. */
+export async function blockAuthor(id: number): Promise<string> {
+  const email = (await findComment(id))?.email.trim().toLowerCase();
+  if (!email) throw new Error('Ten komentarz nie ma adresu e-mail, więc nie ma czego zablokować.');
+  if ((await get<{ role: string }>('SELECT role FROM {users} WHERE LOWER(email) = ?', email))?.role === 'administrator')
+    throw new Error('To adres administratora tej witryny.');
+  if (!isListed(email)) await setOption('comments_blocked', `${option('comments_blocked').trimEnd()}\n${email}`.trim());
+  return email;
+}
+export const isListed = (email: string): boolean =>
+  option('comments_blocked')
+    .split('\n')
+    .some((line) => line.trim().toLowerCase() === email.trim().toLowerCase());
 export async function listComments(
   status: string,
   page = 1,
   perPage = 30,
-): Promise<{ items: (Comment & { post?: Post })[]; pages: number }> {
-  const filter = Object.hasOwn(COMMENT_STATUS, status)
-    ? 'status = ?'
-    : status === 'reported'
-      ? "reports > 0 AND status IN ('approved', 'pending')"
-      : "status IN ('approved', 'pending')";
-  const params = Object.hasOwn(COMMENT_STATUS, status) ? [status] : [];
+  { search = '', post = 0, id = 0 }: { search?: string; post?: number; id?: number } = {},
+): Promise<{ items: (Comment & { post?: Post })[]; pages: number; total: number }> {
+  const known = Object.hasOwn(COMMENT_STATUS, status);
+  const where = [
+    // A single comment is shown in whatever state it is.
+    id
+      ? 'id = ?'
+      : known
+        ? 'status = ?'
+        : status === 'reported'
+          ? "reports > 0 AND status IN ('approved', 'pending')"
+          : "status IN ('approved', 'pending')",
+  ];
+  const params: (string | number)[] = id ? [id] : known ? [status] : [];
+  if (post) {
+    where.push('post_id = ?');
+    params.push(post);
+  }
+  const wanted = search.trim().toLowerCase();
+  if (wanted) {
+    const like = `%${wanted.replace(/[!%_]/g, '!$&')}%`;
+    where.push(`(${['author', 'email', 'content'].map((column) => `LOWER(${column}) LIKE ? ESCAPE '!'`).join(' OR ')})`);
+    params.push(like, like, like);
+  }
+  const filter = where.join(' AND ');
   const items = await all<Comment>(
     `SELECT * FROM {comments} WHERE ${filter} ORDER BY id DESC LIMIT ? OFFSET ?`,
     ...params,
     perPage,
     (page - 1) * perPage,
   );
+  const total = await count(`SELECT COUNT(*) FROM {comments} WHERE ${filter}`, ...params);
   return {
     items: await Promise.all(items.map(async (comment) => ({ ...comment, post: await findPost(comment.post_id) }))),
-    pages: Math.ceil((await count(`SELECT COUNT(*) FROM {comments} WHERE ${filter}`, ...params)) / perPage),
+    pages: Math.ceil(total / perPage),
+    total,
   };
 }

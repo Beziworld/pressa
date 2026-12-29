@@ -1,17 +1,20 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { jobList } from '@/admin/jobs';
 import { labels, t } from '@/core/i18n';
 import { isBusy, JobStop, listJobs, MORE } from '@/core/queue';
 import type { Plugin } from '@/core/plugins';
+import { contentType } from '@/core/types';
 import { can } from '@/core/users';
+import { currentVisit } from '@/core/visit';
+import type { Post } from '@/core/posts';
 import { escapeHtml } from '@/core/util';
 import { decrypt, encrypt } from '@/core/options';
 import { comparePage, type Compared } from './compare';
 import { byOldNumber, checkFiles, importFile, list, readChannel, sortExtras, type Report } from './import';
-import { planImport, type Plan } from './plan';
-import { ghost, readSource, type Channel, type Origin } from './sources';
+import { planImport, previewEntry, type Page, type Plan } from './plan';
+import { ghost, readSource, type Channel, type Memory, type Origin } from './sources';
 
 export default {
   slug: 'import-wordpress',
@@ -40,6 +43,105 @@ export default {
       const row = (await api.records.list<Waiting>('plan', { perPage: 1 }))[0];
       return row && existsSync(placeOf(row.data.file)) ? { ...row.data, id: row.id } : null;
     };
+    const parseFile = (name: string): { xml?: string; channel?: Channel; forms: string[] } =>
+      JSON.parse(readFileSync(placeOf(name), 'utf8'));
+    /** An import that has left something out, with its file, so that it can be tried again without sending the file. */
+    interface Again {
+      file: string;
+      data: Record<string, unknown>;
+    }
+    const again = async (): Promise<(Again & { id: number }) | null> => {
+      const row = (await api.records.list<Again>('again', { perPage: 1 }))[0];
+      return row && existsSync(placeOf(row.data.file)) ? { ...row.data, id: row.id } : null;
+    };
+    const forgetAgain = async (): Promise<void> => {
+      const earlier = await again();
+      drop(earlier?.file);
+      await api.records.prune('again', new Date(Date.now() + 1000).toISOString());
+    };
+    /** Files of the old site hold texts and addresses of people, so none of them lies here for longer than a week. */
+    const LASTS = 7 * 864e5;
+    api
+      .schedule('tidy', 'Porządkowanie plików importu', async () => {
+        const held = [(await waiting())?.file, (await again())?.file];
+        for (const name of readdirSync(api.dataDir())) {
+          const age = Date.now() - statSync(placeOf(name)).mtimeMs;
+          if (age > LASTS && !(name === held[0] && age < 4 * LASTS)) rmSync(placeOf(name), { recursive: true, force: true });
+        }
+      })
+      .daily();
+    /** Answers of the old site under one name for one site and one person, for a reading that is taken up again. */
+    const folderOf = (source: { address: string; user?: string; origin: string }): string =>
+      placeOf(
+        `read-${createHash('sha256')
+          .update(JSON.stringify([source.origin, source.address, source.user]))
+          .digest('hex')
+          .slice(0, 24)}`,
+      );
+    const memoryIn = (folder: string): Memory => {
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      const fileFor = (address: string): string => path.join(folder, `${createHash('sha256').update(address).digest('hex')}.json`);
+      return {
+        read: (address) => {
+          const file = fileFor(address);
+          if (!existsSync(file) || Date.now() - statSync(file).mtimeMs > 864e5) return null;
+          try {
+            return JSON.parse(readFileSync(file, 'utf8'));
+          } catch {
+            return null;
+          }
+        },
+        keep: (address, answer) => writeFileSync(fileFor(address), JSON.stringify(answer), { mode: 0o600 }),
+      };
+    };
+    // One entry the way it will look, drawn by the theme, for the person who decides about the import.
+    api.addFilter('page.query', async (query, url) => {
+      const id = url.searchParams.get('import-preview');
+      if (query || !id || !can(currentVisit()?.user ?? null, 'manage_options')) return query;
+      const plan = await waiting();
+      const entry = plan && previewEntry(parseFile(plan.file).channel ?? {}, id);
+      if (!entry) return query;
+      const day = new Date().toISOString();
+      const type = contentType(entry.type) ?? contentType(entry.type === 'page' ? 'page' : 'post')!;
+      const post: Post = {
+        id: 0,
+        type: type.name,
+        status: 'draft',
+        title: entry.title,
+        slug: 'import-preview',
+        content: `<p class="notice">${escapeHtml(t('Tak ta treść będzie wyglądać po imporcie. Obrazy pochodzą jeszcze ze starej strony.'))}</p>${entry.content}`,
+        excerpt: entry.excerpt,
+        author_id: null,
+        parent_id: null,
+        position: 0,
+        featured_id: null,
+        comments_open: 0,
+        sticky: 0,
+        password: null,
+        template: null,
+        closed: '',
+        published_at: day,
+        created_at: day,
+        updated_at: day,
+        language: '',
+        translation: null,
+        uuid: '',
+        version: 1,
+        editor_id: null,
+        working: null,
+        expires_at: null,
+      };
+      return {
+        kind: type.name === 'page' ? ('page' as const) : ('single' as const),
+        title: post.title,
+        path: '/',
+        root: false,
+        post,
+        type,
+        page: 1,
+        result: { posts: [], total: 0, pages: 0, page: 1 },
+      };
+    });
     /** Keeps what has been read and shows what it holds before anything is saved. */
     async function keep(channel: Channel, extra: string[], origin: Origin): Promise<void> {
       const plan = await planImport(channel, sortExtras(extra));
@@ -53,12 +155,13 @@ export default {
     api.handleJob('import', async ({ data, state, until, report }) => {
       const file = placeOf(data.file);
       if (!existsSync(file)) throw new JobStop('Pliku eksportu już nie ma. Wgraj go jeszcze raz.');
-      const { xml, channel, forms } = JSON.parse(readFileSync(file, 'utf8')) as { xml?: string; channel?: Channel; forms: string[] };
+      const { xml, channel, forms } = parseFile(data.file);
       const { pairs = [], ...part } = await importFile(channel ?? xml ?? '', data.author, {
         files: data.files,
         forms,
         authors: data.authors,
         types: data.types !== false,
+        update: ['safe', 'all'].includes(data.update) ? data.update : undefined,
         budget: Math.max(5000, until - Date.now()),
       });
       // Files come in parts, and each part counts only what it has brought.
@@ -72,13 +175,27 @@ export default {
       await api.records.add('report', total);
       await api.records.prune('pairs', new Date(Date.now() + 1000).toISOString());
       if (pairs.length) await api.records.add('pairs', pairs);
-      rmSync(file, { force: true });
+      await forgetAgain();
+      if (total.problems.length) await api.records.add('again', { file: path.basename(file), data: { ...data, update: undefined } });
+      else rmSync(file, { force: true });
       return 'Import zakończony.';
     });
     api.handleJob('fetch', async ({ data, report }) => {
-      const channel = await readSource({ ...data.source, key: data.source.key ? decrypt(data.source.key) : '' }, report);
+      const folder = folderOf(data.source);
+      // A job that is repeated after a long time reads everything afresh, because the memory lasts for a day.
+      const channel = await readSource(
+        { ...data.source, key: data.source.key ? decrypt(data.source.key) : '' },
+        report,
+        memoryIn(folder),
+      ).catch((error) => {
+        if (error instanceof JobStop) rmSync(folder, { recursive: true, force: true });
+        throw error;
+      });
+      rmSync(folder, { recursive: true, force: true });
       if (!list(channel.item).length) throw new JobStop('Nie znaleźliśmy tam żadnych treści.');
-      await keep(channel, [], data.source.origin);
+      const extra: string[] = data.extra && existsSync(placeOf(data.extra)) ? JSON.parse(readFileSync(placeOf(data.extra), 'utf8')) : [];
+      await keep(channel, extra, data.source.origin);
+      drop(data.extra);
       return 'Odczytane. Sprawdź podgląd i zacznij import.';
     });
     api.handleJob('compare', async ({ state, until, report }) => {
@@ -148,11 +265,15 @@ export default {
             .trim()
             .replace(/^(?!https?:\/\/)/, 'https://');
           if (!URL.canParse(address)) throw new Error('Podaj adres starej strony.');
+          sortExtras(extra);
+          const extras = extra.length ? `${randomUUID()}.json` : '';
+          if (extras) writeFileSync(placeOf(extras), JSON.stringify(extra), { mode: 0o600 });
           // The password lies in the list of jobs for a while, so it is kept unreadable there.
           await api.addJob(
             'fetch',
             'Czytanie starej strony',
             {
+              ...(extras ? { extra: extras } : {}),
               source: {
                 origin,
                 address,
@@ -177,6 +298,7 @@ export default {
               author: user.id,
               files: form.get('files') === '1',
               types: form.get('types') === '1',
+              update: ['safe', 'all'].includes(String(form.get('update'))) ? form.get('update') : undefined,
               authors: form.get('authors') === '1' && can(user, 'manage_users'),
             },
             user.id,
@@ -188,6 +310,14 @@ export default {
           drop(plan?.file);
           if (plan) await api.records.remove(plan.id);
           return 'Podgląd zamknięty. Nic nie zostało zapisane.';
+        },
+        again: async (_, { user }) => {
+          const last = await again();
+          if (!last) throw new Error('Pliku eksportu już nie ma. Wgraj go jeszcze raz.');
+          if (await isBusy('import-wordpress/import')) throw new Error('Poprzedni import jeszcze trwa.');
+          await api.records.remove(last.id);
+          await api.addJob('import', 'Import z innej strony', { ...last.data, author: user.id }, user.id);
+          return 'Próbujemy jeszcze raz. To, co już jest, pominiemy.';
         },
         compare: async (_, { user }) => {
           if (await isBusy('import-wordpress/compare')) throw new Error('Porównanie już trwa.');
@@ -227,16 +357,38 @@ export default {
             ? `<div class="table-wrap"><table class="list"><tbody>${full.map(([label, count, more = '']) => `<tr><td>${label}${more && `<br><small>${more}</small>`}</td><td class="num">${count}</td></tr>`).join('')}</tbody></table></div>`
             : '';
         };
+        const names = { post: t('Wpisy'), page: t('Strony') } as Record<string, string>;
+        /** What the old site has not given, so that nobody finds it out after the move. */
+        const missed = (p: Plan): string => {
+          const cut = Object.entries(p.cut ?? {});
+          return p.refused?.length || cut.length
+            ? `<div class="notice warning">${p.refused?.length ? `<p>${t('Stara strona nie udostępniła: {list}. Zaloguj się hasłem aplikacji osoby, która to widzi, albo wczytaj plik eksportu.', { list: p.refused.slice(0, 20).map(e).join(', ') })}</p>` : ''}${cut.map(([name, count]) => `<p>${t('{name}: na starej stronie jest {count}, a jedno czytanie bierze mniej. Resztę przenieś plikiem eksportu.', { name: e(names[name] ?? name), count })}</p>`).join('')}</div>`
+            : '';
+        };
+        const looks = (pages: Page[]): string =>
+          pages.length
+            ? `<details><summary>${t('Zobacz gotowe strony przed importem')} (${pages.length})</summary><p class="muted">${t('Otworzą się w Twoim motywie, w nowej karcie. Nic nie zapisujemy, a obrazy pochodzą jeszcze ze starej strony.')}</p><div class="table-wrap"><table class="list"><tbody>${pages
+                .map(
+                  (page) =>
+                    `<tr><td><a href="/?import-preview=${encodeURIComponent(page.id)}" target="_blank" rel="noopener">${e(page.title || t('(bez tytułu)'))}</a></td><td>${e(names[page.type] ?? page.type)}</td><td>${/^https?:/.test(page.link) ? `<a href="${e(page.link)}" target="_blank" rel="noopener">${t('stara strona')}</a>` : ''}</td></tr>`,
+                )
+                .join('')}</tbody></table></div></details>`
+            : '';
+        const updates = (p: Plan): string =>
+          p.changed
+            ? `<div><label class="label" for="i-update">${t('Treści zmienione na starej stronie od importu: {count}', { count: p.changed })}</label><select id="i-update" name="update"><option value="safe">${t('Zaktualizuj te, których nikt tu nie poprawiał')}</option><option value="all">${t('Zaktualizuj wszystkie')}</option><option value="">${t('Zostaw tak, jak są')}</option></select><small>${p.both.length ? t('Poprawiane także tutaj: {list}. Przed zastąpieniem zapisujemy obecną wersję w historii.', { list: e(p.both.slice(0, 10).join(', ')) + (p.both.length > 10 ? '…' : '') }) : t('Przed zastąpieniem zapisujemy obecną wersję w historii.')}</small></div>`
+            : '';
         const plan = await waiting();
         if (plan) {
           const p = plan.plan;
           const FATE = { known: t('jest już taki typ'), new: t('nowy typ, utworzymy go'), shop: t('przeniesie je Import sklepu') };
           const fresh = p.types.some((type) => type.fate === 'new') || p.groups > 0;
           return `${jobs}<section class="panel"><h2>${e(p.title || p.address)}</h2><p class="muted">${t('Tak wygląda to, co znaleźliśmy. Nic jeszcze nie zapisaliśmy.')}</p>
-            <h3>${t('Co przejdzie')}</h3>${table([...p.types.map((type): [string, number, string] => [e({ post: t('Wpisy'), page: t('Strony') }[type.name] ?? type.name), type.count, ['post', 'page'].includes(type.name) ? '' : FATE[type.fate]]), [t('Pliki'), p.files], [t('Kategorie i tagi'), p.terms], [t('Komentarze'), p.comments], [t('Menu'), p.menus], [t('Formularze'), p.forms], [t('Grupy pól ACF'), p.groups], [t('Autorzy'), p.authors], [t('Treści z ustawieniami SEO'), p.seo], [t('Przekierowania'), p.rules], [t('Języki'), p.languages.join(', ').toUpperCase()]])}
+            <h3>${t('Co przejdzie')}</h3>${table([...p.types.map((type): [string, number, string] => [e(names[type.name] ?? type.name), type.count, ['post', 'page'].includes(type.name) ? '' : FATE[type.fate]]), [t('Pliki'), p.files], [t('Kategorie i tagi'), p.terms], [t('Komentarze'), p.comments], [t('Menu'), p.menus], [t('Formularze'), p.forms], [t('Grupy pól ACF'), p.groups], [t('Autorzy'), p.authors], [t('Treści z ustawieniami SEO'), p.seo], [t('Przekierowania'), p.rules], [t('Języki'), p.languages.join(', ').toUpperCase()]])}
             ${Object.keys(p.builders).length ? `<h3>${t('Strony z kreatorów')}</h3><p>${t('Zamienimy je na bloki, które poprawisz w edytorze. Kolory i odstępy da motyw, więc przejrzyj te strony po imporcie.')}</p>${table(Object.entries(p.builders).map(([name, count]) => [name, count]))}` : ''}
-            ${p.missing.length || p.left || p.here ? `<h3>${t('Czego nie przeniesiemy')}</h3>${table([[t('Treści przeniesione wcześniej'), p.here], [t('Kosz, wersje i zapisy innych wtyczek'), p.left], ...p.missing.slice(0, 6).map(([name, count]): [string, number] => [`<code>${e(name)}</code>`, count])])}${p.missing.length > 6 ? `<details><summary>${t('i jeszcze {count}', { count: p.missing.length - 6 })}</summary>${table(p.missing.slice(6).map(([name, count]) => [`<code>${e(name)}</code>`, count]))}</details>` : ''}${p.missing.length ? `<small>${t('To elementy, które na starej stronie rysowała wtyczka. Ich tekst zostaje, gdy da się go odczytać.')}</small>` : ''}` : ''}
-            <form method="post"><div class="fields"><label class="toggle"><input type="checkbox" name="files" value="1" checked>${t('Pobierz obrazy i pliki ze starej witryny')}</label>${fresh || p.languages.length ? `<label class="toggle"><input type="checkbox" name="types" value="1" checked>${t('Utwórz brakujące typy treści, pola i języki')}</label>` : '<input type="hidden" name="types" value="1">'}${can(user, 'manage_users') && p.authors ? `<label class="toggle"><input type="checkbox" name="authors" value="1">${t('Utwórz konta autorów')}</label><small>${t('Dostaną rolę Autor, a hasło ustawią przez „Nie pamiętam hasła”. Bez tego autorem treści będzie Twoje konto.')}</small>` : ''}</div>
+            ${p.missing.length || p.left || p.here ? `<h3>${t('Czego nie przeniesiemy')}</h3>${table([[t('Treści przeniesione wcześniej'), p.here - (p.changed ?? 0)], [t('Kosz, wersje i zapisy innych wtyczek'), p.left], ...p.missing.slice(0, 6).map(([name, count]): [string, number] => [`<code>${e(name)}</code>`, count])])}${p.missing.length > 6 ? `<details><summary>${t('i jeszcze {count}', { count: p.missing.length - 6 })}</summary>${table(p.missing.slice(6).map(([name, count]) => [`<code>${e(name)}</code>`, count]))}</details>` : ''}${p.missing.length ? `<small>${t('To elementy, które na starej stronie rysowała wtyczka. Ich tekst zostaje, gdy da się go odczytać.')}</small>` : ''}` : ''}
+            ${missed(p)}${looks(p.pages ?? [])}
+            <form method="post"><div class="fields">${updates(p)}<label class="toggle"><input type="checkbox" name="files" value="1" checked>${t('Pobierz obrazy i pliki ze starej witryny')}</label>${fresh || p.languages.length ? `<label class="toggle"><input type="checkbox" name="types" value="1" checked>${t('Utwórz brakujące typy treści, pola i języki')}</label>` : '<input type="hidden" name="types" value="1">'}${can(user, 'manage_users') && p.authors ? `<label class="toggle"><input type="checkbox" name="authors" value="1">${t('Utwórz konta autorów')}</label><small>${t('Dostaną rolę Autor, a hasło ustawią przez „Nie pamiętam hasła”. Bez tego autorem treści będzie Twoje konto.')}</small>` : ''}</div>
             <div class="form-foot"><button class="primary" name="_action" value="start">${t('Zacznij import')}</button><button name="_action" value="drop">${t('Zrezygnuj')}</button></div></form></section>`;
         }
         const report = (await api.records.list<Report>('report', { perPage: 1 }))[0]?.data;
@@ -255,6 +407,7 @@ export default {
               [
                 [t('Wpisy i inne treści'), report.posts],
                 [t('Strony'), report.pages],
+                [t('Zaktualizowane'), report.updated],
                 [t('Kategorie i tagi'), report.terms],
                 [t('Komentarze'), report.comments],
                 [t('Pliki'), report.files],
@@ -267,7 +420,7 @@ export default {
                 [t('Przekierowania'), report.redirects + (report.rules ?? 0)],
                 [t('Pominięte'), report.skipped],
               ],
-            )}${next.length ? `<p>${next.join(' · ')}</p>` : ''}${lines(t('Do sprawdzenia'), report.review)}${lines(t('Nie udało się przenieść'), report.problems)}${pairs.length ? `<h3>${t('Porównaj obie strony')}</h3><p class="muted">${t('Otworzymy każdy stary adres i jego nową stronę, a potem porównamy teksty, obrazy i przekierowania. Stara strona musi jeszcze działać. Adresów: {count}.', { count: pairs.length })}</p><form method="post"><button name="_action" value="compare">${t('Porównaj')}</button></form>` : ''}</section>`
+            )}${next.length ? `<p>${next.join(' · ')}</p>` : ''}${lines(t('Do sprawdzenia'), report.review)}${lines(t('Nie udało się przenieść'), report.problems)}${report.problems.length && (await again()) ? `<form method="post"><button name="_action" value="again">${t('Spróbuj jeszcze raz')}</button> <small>${t('Bez wysyłania pliku. To, co już jest, pominiemy.')}</small></form>` : ''}${pairs.length ? `<h3>${t('Porównaj obie strony')}</h3><p class="muted">${t('Otworzymy każdy stary adres i jego nową stronę, a potem porównamy teksty, obrazy i przekierowania. Stara strona musi jeszcze działać. Adresów: {count}.', { count: pairs.length })}</p><form method="post"><button name="_action" value="compare">${t('Porównaj')}</button></form>` : ''}</section>`
           : '';
         const compared = (await api.records.list<Compared[]>('compare', { perPage: 1 }))[0]?.data ?? [];
         const GRADE = { good: ['ok', t('Zgodna')], look: ['pending', t('Do obejrzenia')], bad: ['bad', t('Do poprawy')] } as const;
@@ -305,6 +458,9 @@ export default {
               ]
             : []),
           ...(chosen === 'file'
+            ? []
+            : [field('address', t('Adres starej strony'), 'type="url" placeholder="https://example.com" required')]),
+          ...(['file', 'wordpress'].includes(chosen)
             ? [
                 field(
                   'forms',
@@ -315,7 +471,7 @@ export default {
                   ),
                 ),
               ]
-            : [field('address', t('Adres starej strony'), 'type="url" placeholder="https://example.com" required')]),
+            : []),
           ...(['wordpress', 'drupal'].includes(chosen) ? [field('user', t('Login'), 'autocomplete="off"')] : []),
           ...(['wordpress', 'drupal', 'joomla'].includes(chosen)
             ? [

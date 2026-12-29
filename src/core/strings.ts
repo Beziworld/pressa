@@ -4,7 +4,7 @@ import { option } from './options.ts';
 import { seoFieldList } from './seo/settings.ts';
 import { activeTheme, optionFields, themeOptions } from './themes.ts';
 import { contentTypes, taxonomies } from './types.ts';
-import { widgetType } from './widgets.ts';
+import { widgetFields } from './widgets.ts';
 
 /** `site`: texts of the theme and the public pages, `own`: texts entered by the owner, `slug`: address parts, `panel`: the admin panel. */
 export type Area = 'site' | 'own' | 'slug' | 'panel';
@@ -31,8 +31,8 @@ async function entered(): Promise<string[]> {
     ...fieldStrings(seoFieldList(), option('seo')),
     ...(await menus()).flatMap((menu) => menu.items.map((item) => item.label)),
     ...fieldStrings(optionFields(theme), themeOptions(undefined, theme)),
-    ...instances.flatMap((instance) => fieldStrings(widgetType(instance.type)?.fields ?? [], instance.settings)),
-    ...option('content_types').flatMap((type) => [type.label, type.singular]),
+    ...instances.flatMap((instance) => fieldStrings(widgetFields(instance.type), instance.settings)),
+    ...option('content_types').flatMap((type) => [type.label, type.singular, type.description ?? '']),
     ...option('taxonomies').flatMap((item) => [item.label, item.singular]),
     ...providedStrings(),
   ];

@@ -1,0 +1,93 @@
+---
+import Empty from '@/admin/Empty.astro';
+import FieldInput from '@/admin/FieldInput.astro';
+import Layout from '@/admin/Layout.astro';
+import { cookieOptions, denied, fromLocalDate, handle, localDate } from '@/admin/page';
+import { t } from '@/core/i18n';
+import { option } from '@/core/options';
+import { formatDate, STATUS } from '@/core/posts';
+import { addRelease, dropRelease, findRelease, itemsOf, LOOK_COOKIE, mayRelease, planRelease, publishRelease, putEntries, releases, releaseSeen, renameRelease, takeEntry, takeMenu, undoRelease, type ReleaseItem, type ReleaseState } from '@/core/releases';
+import { contentType } from '@/core/types';
+import { can } from '@/core/users';
+
+const user = Astro.locals.user!;
+if (!mayRelease(user)) return denied();
+const { searchParams } = Astro.url;
+const id = Number(searchParams.get('id')) || 0;
+if (searchParams.has('leave')) {
+  Astro.cookies.delete(LOOK_COOKIE, { path: '/' });
+  return Astro.redirect(`/admin/releases${id ? `?id=${id}` : ''}`, 303);
+}
+const zone = option('timezone');
+const here = `/admin/releases?id=${id}`;
+const numbers = (value: unknown): number[] => String(value ?? '').split(',').map(Number).filter((item) => item > 0);
+const { response, notice } = await handle(Astro, {
+  add: async (input) => ({ to: `/admin/releases?id=${await addRelease(user, String(input.name ?? ''))}`, text: t('Wydanie jest gotowe do wypełnienia.') }),
+  rename: async (input) => { await renameRelease(id, String(input.name ?? '')); return { to: here, text: t('Zapisano.') }; },
+  publish: async (input) => ({ to: here, text: t('Dodano do wydania: {count}.', { count: await putEntries(user, id, numbers(input.entries), 'publish') }) }),
+  withdraw: async (input) => ({ to: here, text: t('Dodano do wydania: {count}.', { count: await putEntries(user, id, numbers(input.gone), 'withdraw') }) }),
+  take: async (input) => { await (input.what === 'menu' ? takeMenu(id, Number(input.item)) : takeEntry(id, Number(input.item))); return { to: here, text: t('Wyjęto z wydania.') }; },
+  go: async () => { await publishRelease(user, id); return { to: here, text: t('Wydanie jest na stronie.') }; },
+  plan: async (input) => {
+    const due = fromLocalDate(String(input.due ?? ''), zone);
+    if (!due) throw new Error('Podaj poprawną datę.');
+    if (localDate(due, zone) !== String(input.due).slice(0, 16)) throw new Error('Tej godziny nie będzie, bo zmienia się czas. Wybierz inną.');
+    await planRelease(user, id, due);
+    return { to: here, text: t('Wydanie wyjdzie {date}.', { date: formatDate(due, { dateStyle: 'long', timeStyle: 'short' }) }) };
+  },
+  unplan: async () => { await planRelease(user, id, null); return { to: here, text: t('Wydanie nie ma już terminu.') }; },
+  look: async () => { if (!(await releaseSeen(user, String(id)))) throw new Error('W wydaniu są treści, których nie możesz otworzyć.'); Astro.cookies.set(LOOK_COOKIE, String(id), { ...cookieOptions(Astro), maxAge: 3600 }); return { to: '/' }; },
+  undo: async () => { const { done, all } = await undoRelease(user, id); return { to: here, text: done === all ? t('Cofnięto. Wydanie czeka na poprawki.') : t('Cofnięto {done} z {all}. Resztę ktoś zmienił później.', { done, all }) }; },
+  drop: async () => { await dropRelease(id); return { to: '/admin/releases', text: t('Wydanie usunięte. Treści zostały bez zmian.') }; },
+});
+if (response) return response;
+const release = id ? await findRelease(id) : undefined;
+if (id && !release) return Astro.redirect('/admin/releases');
+const STATES: Record<ReleaseState, [string, string]> = { open: [t('W przygotowaniu'), 'draft'], planned: [t('Zaplanowane'), 'future'], done: [t('Na stronie'), 'publish'] };
+const when = (value: string): string => formatDate(value, { dateStyle: 'medium', timeStyle: 'short' });
+const list = release ? [] : await releases();
+const items = release && release.state !== 'done' ? await itemsOf(user, release) : [];
+const troubles = items.filter((item) => item.trouble);
+const WHAT: Record<ReleaseItem['what'], string> = { publish: t('Pojawi się na stronie'), change: t('Zmieni się'), withdraw: t('Zniknie ze strony'), menu: t('Menu') };
+const leads = (item: ReleaseItem): string => (item.what === 'menu' ? `/admin/menus?id=${item.id}&release=${id}` : item.post ? `/admin/content/${item.post.type}/${item.post.id}${item.what === 'change' ? '?plan=open' : ''}` : '');
+---
+<Layout title={release ? release.name : t('Wydania')} notice={notice} back={release && { url: '/admin/releases', label: t('Wydania') }} intro={release ? undefined : t('Treści, menu i części witryny, które mają się pojawić w tej samej chwili. Przed wydaniem obejrzysz całą witrynę, a po nim wszystko cofniesz jednym przyciskiem.')}>
+  {!release && <>
+    <form method="post" class="panel"><label class="label" for="name">{t('Nazwa nowego wydania')}</label><div class="inline"><input id="name" name="name" maxlength="120" required placeholder={t('na przykład: Oferta wiosenna')} /><button class="primary" name="_action" value="add">{t('Utwórz')}</button></div></form>
+    {list.length ? (
+      <div class="table-wrap"><table class="list"><thead><tr><th>{t('Nazwa')}</th><th>{t('Stan')}</th><th>{t('Kiedy')}</th></tr></thead><tbody>{list.map((item) => (
+        <tr><td><a href={`?id=${item.id}`}><strong>{item.name}</strong></a></td><td><span class={`status ${item.error ? 'trash' : STATES[item.state][1]}`}>{item.error ? t('Nie wyszło') : STATES[item.state][0]}</span></td><td>{item.done_at ? when(item.done_at) : item.due_at ? when(item.due_at) : t('Bez terminu')}</td></tr>
+      ))}</tbody></table></div>
+    ) : <Empty icon="calendar" text={t('Nie ma jeszcze żadnego wydania.')} />}
+  </>}
+  {release && release.state !== 'done' && <>
+    {release.error && <div class="notice error" role="status"><b>{t('Wydanie nie wyszło o czasie. Na stronie nic się nie zmieniło.')}</b> {t(release.error)}</div>}
+    <section class="panel">
+      <h2>{t('Co jest w wydaniu')}</h2>
+      {items.length ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Tytuł')}</th><th>{t('Co się stanie')}</th><th><span class="sr-only">{t('Działania')}</span></th></tr></thead><tbody>{items.map((item) => (
+        <tr><td>{leads(item) ? <a href={leads(item)}><strong>{item.title}</strong></a> : <strong>{item.title}</strong>}<br /><small>{item.what === 'menu' ? t('Menu') : item.post ? `${contentType(item.post.type)?.singular ?? item.post.type}, ${STATUS[item.post.status].toLowerCase()}` : ''}</small>{item.trouble && <><br /><small class="danger">{t('Do poprawy: {reason}', { reason: item.trouble })}</small></>}</td>
+          <td>{item.what === 'menu' ? t('Zmieni się') : WHAT[item.what]}</td>
+          <td>{item.what === 'change' ? <small>{t('Wyjmiesz lub odwołasz w edytorze.')}</small> : <form method="post"><input type="hidden" name="what" value={item.what} /><input type="hidden" name="item" value={item.id} /><button class="plain danger" name="_action" value="take" aria-label={t('Wyjmij: {label}', { label: item.title })}>{t('Wyjmij')}</button></form>}</td></tr>
+      ))}</tbody></table></div> : <p class="muted">{t('Na razie nic. Dodaj treści poniżej.')}</p>}
+    </section>
+    <div class="two">
+      <form method="post" class="panel fields"><FieldInput field={{ name: 'entries', label: t('Szkice do opublikowania'), help: t('Wpisy, strony i części witryny, których jeszcze nie ma na stronie.'), type: 'relationship' }} name="entries" depth={0} value={[]} /><div><button name="_action" value="publish">{t('Dodaj do wydania')}</button></div></form>
+      <form method="post" class="panel fields"><FieldInput field={{ name: 'gone', label: t('Treści do wycofania'), help: t('Znikną ze strony i staną się szkicami.'), type: 'relationship' }} name="gone" depth={0} value={[]} /><div><button name="_action" value="withdraw">{t('Dodaj do wydania')}</button></div></form>
+    </div>
+    <p class="muted">{t('Zmiany treści, która już jest na stronie, dodasz w edytorze: „Wprowadź zmiany później”.')}{can(user, 'edit_menus') && <> {t('Zmiany menu dodasz na ekranie')} <a href={`/admin/menus?release=${id}`}>{t('Menu')}</a>.</>}</p>
+    <section class="panel fields">
+      <h2>{t('Wydanie')}</h2>
+      {release.due_at && !release.error && <p>{t('Wyjdzie samo {date}.', { date: when(release.due_at) })}</p>}
+      {troubles.length > 0 && <p class="danger">{t('Najpierw popraw pozycje oznaczone na liście: {count}.', { count: troubles.length })}</p>}
+      <form method="post" class="inline"><button name="_action" value="look" disabled={!items.length}>{t('Obejrzyj całą witrynę')}</button><button class="primary" name="_action" value="go" disabled={!items.length || troubles.length > 0} data-confirm-text={t('Wydać teraz? Wszystko pojawi się na stronie jednocześnie.')}>{t('Wydaj teraz')}</button></form>
+      <form method="post" class="inline"><input type="datetime-local" name="due" aria-label={t('Kiedy wydać')} value={localDate(release.due_at, zone)} required /><button name="_action" value="plan" disabled={!items.length || troubles.length > 0}>{release.due_at ? t('Zmień termin') : t('Zaplanuj')}</button>{release.due_at && <button class="plain" name="_action" value="unplan" formnovalidate>{t('Usuń termin')}</button>}</form>
+      <small>{t('Czas: {zone}. Wydanie używa uprawnień osoby, która je zaplanowała.', { zone })}</small>
+    </section>
+  </>}
+  {release?.state === 'done' && <section class="panel fields">
+    <p>{t('Na stronie od {date}. Zmieniono: {count}.', { date: when(release.done_at), count: release.steps.length })}</p>
+    <form method="post"><button name="_action" value="undo" data-confirm-text={t('Cofnąć wydanie? Strona wróci do stanu sprzed niego. To, co ktoś zmienił później, zostanie.')}>{t('Cofnij wydanie')}</button></form>
+    <small>{t('Cofnąć można przez 90 dni. Wydanie wróci wtedy do przygotowania razem ze wszystkimi zmianami.')}</small>
+  </section>}
+  {release && <form method="post" class="inline"><label class="sr-only" for="rename">{t('Nazwa')}</label>{release.state !== 'done' && <><input id="rename" name="name" value={release.name} maxlength="120" required /><button name="_action" value="rename">{t('Zmień nazwę')}</button></>}<button class="plain danger" name="_action" value="drop" formnovalidate data-confirm-text={release.state === 'done' ? t('Usunąć z listy? Strona się nie zmieni, ale wydania nie da się już cofnąć.') : t('Usunąć wydanie? Treści i ich przygotowane zmiany zostaną, ale już nie wyjdą razem.')}>{t('Usuń wydanie')}</button></form>}
+</Layout>

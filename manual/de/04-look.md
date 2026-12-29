@@ -6,7 +6,7 @@ Das [Theme](/admin/themes) bestimmt Aufbau und Charakter der Website. Die Vorsch
 
 ## Anpassen
 
-Unter [Anpassen](/admin/customize) ändern Sie Logo, Farben, Schriften und Layout und sehen daneben die Seite. Klicken Sie in der Vorschau auf ein Element, um zu seinen Einstellungen zu kommen. Die Vorschau sehen nur Sie, bis Sie speichern. Ein QR-Code öffnet sie auf dem Handy. Ein früheres Aussehen stellen Sie aus dem Verlauf wieder her.
+Unter [Anpassen](/admin/customize) ändern Sie Logo, Farben, Schriften und Layout und sehen daneben die Seite. Klicken Sie in der Vorschau auf ein Element, um zu seinen Einstellungen zu kommen. Die Vorschau sehen nur Sie, bis Sie speichern. Ein QR-Code öffnet sie auf dem Handy. Ein früheres Aussehen stellen Sie aus dem Verlauf wieder her. Geänderte Einstellungen haben einen Punkt und eine Schaltfläche zum Zurücksetzen. Ein eigener Abschnitt legt fest, wie Schaltflächen, Links und Menüs unter dem Mauszeiger, bei Auswahl per Tastatur und beim Drücken aussehen.
 
 ## Menüs
 
@@ -23,3 +23,5 @@ Unter [Menü](/admin/menus) fügen Sie Einträge hinzu und wählen eine Position
 ## Fertige Abschnitte
 
 Eine eigene Anordnung von Blöcken speichern Sie als Vorlage und fügen sie woanders ein. Eine gemeinsame Vorlage ändert sich überall gleichzeitig.
+
+In einer gemeinsamen Vorlage können Sie Überschriften, Absätze, Schaltflächen und Bilder bestimmen, die an jeder Stelle anders sind. Schalten Sie dafür **Inhalt an jeder Stelle anders** ein. Wer die Vorlage einfügt, erhält Felder dafür.

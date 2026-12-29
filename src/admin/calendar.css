@@ -50,6 +50,44 @@
 .cal-long {
   display: none;
 }
+.cal-day {
+  position: relative;
+}
+.is-week .cal-day {
+  min-height: 420px;
+}
+.cal-day .cal-add {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.cal-add:hover,
+.cal-add:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+}
+@media (hover: hover) and (min-width: 821px) {
+  .cal-add {
+    opacity: 0;
+  }
+  .cal-day:hover .cal-add,
+  .cal-add:focus-visible,
+  .is-week .cal-add {
+    opacity: 1;
+  }
+}
+.cal-kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin-block: 16px;
+}
 .cal-item {
   display: flex;
   gap: 4px;
@@ -124,6 +162,17 @@
   .cal-day.idle:not(.today),
   .cal-day.outside {
     display: none;
+  }
+  .is-week .cal-day.idle {
+    display: block;
+  }
+  .is-week .cal-day {
+    min-height: 0;
+  }
+  .cal-day .cal-add {
+    top: 1px;
+    width: 36px;
+    height: 36px;
   }
   .cal-number {
     display: none;

@@ -235,8 +235,11 @@ export async function writeDocx({
       else if (name === 'pre') out += paragraph(await inline(children, { code: true }, now, true), 'Code');
       else if (name === 'hr') out += paragraph('', '', '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="999999"/></w:pBdr>');
       else if (name === 'ul' || name === 'ol') out += await items(node, 0, now);
-      else if (name === 'table') out += await table(node, now);
-      else if (name === 'iframe' || name === 'video' || name === 'audio') {
+      else if (name === 'table') {
+        for (const caption of children.filter((child) => isTag(child) && child.name === 'caption'))
+          out += paragraph(await inline((caption as Node & Tag).children, {}, now), 'Caption');
+        out += await table(node, now);
+      } else if (name === 'iframe' || name === 'video' || name === 'audio') {
         const src = attribs.src ?? children.filter(isTag).find((item) => item.attribs.src)?.attribs.src ?? '';
         if (/^https?:/.test(src))
           out += paragraph(`<w:hyperlink r:id="${relate('hyperlink', src, true)}">${run(src, { link: true }, now)}</w:hyperlink>`);

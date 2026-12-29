@@ -1,4 +1,5 @@
 import { at } from './base';
+import { fromHeic, isHeic } from './heic';
 import { t } from './t';
 
 /** Files up to this size go at once; larger ones in parts, which small limits of a hosting let through. */
@@ -25,9 +26,10 @@ async function answer<T>(response: Response): Promise<T> {
  * A photo from a phone is made smaller before it is sent, which saves the time and the data of the
  * person. Its original stays on the phone. A browser that cannot do it sends the file as it is.
  */
-async function lighter(file: File): Promise<File> {
+export async function lighter(given: File): Promise<File> {
+  const file = isHeic(given) ? await fromHeic(given) : given;
   const limit = Number(document.documentElement.dataset.imageMax) || 0;
-  if (!limit || !/^image\/(jpeg|webp)$/.test(file.type) || file.size < 700_000) return file;
+  if (!limit || !/^image\/(jpeg|webp|png)$/.test(file.type) || file.size < 700_000) return file;
   try {
     const picture = await createImageBitmap(file, { imageOrientation: 'from-image' });
     const share = limit / Math.max(picture.width, picture.height);

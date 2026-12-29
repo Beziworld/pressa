@@ -79,3 +79,10 @@ export function databaseVersion(kind: string, said: string): { kind: string; ver
 }
 /** The oldest Node.js the application runs on. */
 export const OLDEST_NODE = 24;
+/** First versions of each line where the known ways around the permission model of Node are closed. */
+const TIGHT: Record<number, number> = { 24: 24, 26: 15 };
+/** Whether a program closed in by this version of Node is known to be able to get out. */
+export function isLeaky(version: string): boolean {
+  const [major, minor] = version.replace(/^v/, '').split('.').map(Number);
+  return major > 26 ? false : !(minor >= (TIGHT[major] ?? Infinity));
+}

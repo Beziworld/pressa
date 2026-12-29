@@ -1,6 +1,7 @@
 import type { SiteStatus } from '@/core/hub';
 import { t } from '@/core/i18n';
 import { JobStop, MORE, type JobRun } from '@/core/queue';
+import { compareVersions } from '@/core/updates';
 import { ask, findSite, isUp, refresh, tell, type Site } from './model';
 
 export interface Round {
@@ -21,6 +22,7 @@ export const updateRound: JobRun = async ({ data, state, until, report }) => {
   const { sites: ids, version } = data as Round;
   state.done ??= [];
   state.skipped ??= [];
+  state.without ??= [];
   while (state.done.length + state.skipped.length < ids.length) {
     const at: number = state.done.length + state.skipped.length;
     await report(at, ids.length);
@@ -34,8 +36,15 @@ export const updateRound: JobRun = async ({ data, state, until, report }) => {
       if (!state.waiting) {
         const status = await refresh(site, 'check');
         const wanted = version || status.fix;
-        if (!wanted || status.version === wanted) {
+        // A site that already has a newer version is left alone, because a round never goes back.
+        if (!wanted || compareVersions(status.version, wanted) >= 0) {
           state.skipped.push(site.id);
+          continue;
+        }
+        // A site installs only versions it offers. One that knows a different one is named at the end, and the round goes on.
+        if (![status.fix, status.next].includes(wanted)) {
+          state.skipped.push(site.id);
+          state.without.push(site.name);
           continue;
         }
         if (!status.installs) throw new JobStop(t('{name}: ta witryna nie aktualizuje się sama.', { name: site.name }));
@@ -64,7 +73,13 @@ export const updateRound: JobRun = async ({ data, state, until, report }) => {
     }
   }
   await report(ids.length, ids.length);
-  return t('Zaktualizowane: {done}, już aktualne: {skipped}.', { done: state.done.length, skipped: state.skipped.length });
+  const note = t('Zaktualizowane: {done}, już aktualne: {skipped}.', {
+    done: state.done.length,
+    skipped: state.skipped.length - state.without.length,
+  });
+  return state.without.length
+    ? `${note} ${t('Nie mają tej wersji do zainstalowania: {names}.', { names: state.without.join(', ') })}`.slice(0, 900)
+    : note;
 };
 /** Waits until a site answers with the wanted version. */
 async function settled(site: Site, version: string, until: number): Promise<SiteStatus | null> {

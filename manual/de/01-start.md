@@ -11,6 +11,7 @@ Nach der Installation fragt der Assistent nach Ihrer Tätigkeit. Danach aktivier
 - Das [Dashboard](/admin) zeigt, was auf Sie wartet: Kommentare, Anmerkungen, Texte zur Prüfung und Warnungen.
 - Das Menü links teilt die Ansichten in Gruppen: Inhalt, Aussehen, Sichtbarkeit, Personen, Erweiterungen und System. Sie sehen nur, was Ihre Rolle erlaubt.
 - `Ctrl K` öffnet die Suche nach Ansichten und Inhalten. Einen Namen einzugeben geht schneller, als im Menü zu suchen.
+- Das Menü können Sie [selbst anordnen](/admin/my-menu): Ansichten verschieben und ausblenden, was Sie nicht nutzen. Nur Sie sehen das, und `Ctrl K` findet ausgeblendete Ansichten weiterhin.
 - Das Fragezeichen oben erklärt die aktuelle Ansicht.
 - Die Glocke sammelt [Benachrichtigungen](/admin/news). Unten in dieser Ansicht wählen Sie, was auch per E-Mail kommt.
 
@@ -21,6 +22,10 @@ Nach der Installation fragt der Assistent nach Ihrer Tätigkeit. Danach aktivier
 3. Überarbeiten Sie Startseite und Kontaktseite. Ein gespeicherter Entwurf veröffentlicht nichts.
 4. Senden Sie unter [E-Mail](/admin/mail) eine Testnachricht. Ohne funktionierenden Versand erhalten Sie Einsendungen aus Formularen nicht per E-Mail, sie stehen aber immer im Panel.
 5. Aktivieren Sie die [Zwei-Faktor-Anmeldung](/admin/security) für Ihr Konto.
+
+## Die Website starten
+
+Solange Suchmaschinen die Website nicht zeigen sollen, steht oben im Panel „Vor dem Start“. Klicken Sie darauf, um zu sehen, was noch zu prüfen ist. Wenn alles bereit ist, klicken Sie auf „Website starten“.
 
 ## Hell, dunkel und auf dem Handy
 

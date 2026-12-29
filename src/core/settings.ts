@@ -2,6 +2,7 @@ import { all } from './db.ts';
 import { isLanguage } from './i18n.ts';
 import { option, type Options } from './options.ts';
 import { isPowerful, roles } from './roles.ts';
+import { checkPublicFiles } from './public-files.ts';
 import { slugify } from './util.ts';
 
 /** Bounds of numeric settings, used by the forms and by everything that writes settings on its own. */
@@ -29,6 +30,7 @@ export const RANGES: Partial<Record<keyof Options, [low: number, high: number]>>
   mark_opacity: [5, 100],
   weight_budget: [0, 100_000],
   store_free: [0, 3650],
+  package_wait: [0, 90],
   ai_limit: [0, 100_000_000],
 };
 const DATES = ['full', 'long', 'medium', 'short'];
@@ -41,6 +43,7 @@ export async function checkSettings(input: Partial<Options>): Promise<Partial<Op
       if (!Number.isInteger(data[name])) throw new Error('Ustawienie ma nieprawidłową wartość.');
       data[name] = Math.min(high, Math.max(low, data[name]));
     }
+  checkPublicFiles(data);
   if (data.timezone !== undefined)
     try {
       new Intl.DateTimeFormat('en', { timeZone: data.timezone });

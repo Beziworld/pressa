@@ -1,6 +1,7 @@
 ---
+import { siteCode } from '@/core/site-scripts';
 import { directionOf } from '@/core/i18n';
-import { Foot, Head, homePath, language, Languages, Logo, Menu, ModeSwitch, option, own, searchPath, styleSheets, t, Widgets, type TemplateProps } from '@/theme';
+import { Foot, Head, homePath, language, Languages, Logo, Menu, ModeSwitch, option, own, searchPath, styleSheets, t, themeMarks, Widgets, type TemplateProps } from '@/theme';
 import { bodyStartHtml } from '@/core/render';
 import { partFor, renderPart } from '@/core/parts';
 import Pieces from './Pieces.astro';
@@ -11,9 +12,32 @@ const name = own(option('site_title'));
 const [top, bottom] = [await partFor('header', context), await partFor('footer', context)];
 const scope = { context, options };
 const [topHtml, bottomHtml] = [top ? await renderPart(top, scope) : '', bottom ? await renderPart(bottom, scope) : ''];
+const CODE = `
+      const placeOf = (button) => button.closest('.part-menu') ?? button.closest('.site-head') ?? button.parentElement;
+      document.querySelectorAll('.menu-button').forEach((button) => button.addEventListener('click', () => {
+        button.setAttribute('aria-expanded', String(placeOf(button).classList.toggle('open')));
+      }));
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+        const list = document.activeElement?.closest('.site-nav ul ul, .part-menu ul ul') ?? document.querySelector(':is(.site-nav, .part-menu) li:hover > ul');
+        const item = list?.parentElement;
+        const button = [...document.querySelectorAll('.menu-button[aria-expanded="true"]')].at(-1);
+        if (button) {
+          placeOf(button).classList.remove('open');
+          button.setAttribute('aria-expanded', 'false');
+          button.focus();
+        } else if (item) {
+          if (item.contains(document.activeElement)) item.querySelector('a')?.focus();
+          item.classList.add('is-shut');
+          const again = () => item.classList.remove('is-shut');
+          item.addEventListener('mouseleave', again, { once: true });
+          item.addEventListener('focusout', (next) => { if (!item.contains(next.relatedTarget)) again(); });
+        }
+      });
+    `;
 ---
 <!doctype html>
-<html lang={language()} dir={directionOf(language())} data-scheme={options.scheme} data-font={options.body_font}>
+<html lang={language()} dir={directionOf(language())} data-scheme={options.scheme} data-font={options.body_font} {...themeMarks(options, Astro.locals.preview?.theme)}>
   <head>
     <Head context={context} />
     {styleSheets(Astro.locals.preview?.theme).map((href) => <link rel="stylesheet" href={href} />)}
@@ -64,11 +88,6 @@ const [topHtml, bottomHtml] = [top ? await renderPart(top, scope) : '', bottom ?
     </footer>
     )}
     <Foot context={context} />
-    <script is:inline>
-      document.querySelectorAll('.menu-button').forEach((button) => button.addEventListener('click', () => {
-        const open = (button.closest('.part-menu') ?? button.closest('.site-head') ?? button.parentElement).classList.toggle('open');
-        button.setAttribute('aria-expanded', String(open));
-      }));
-    </script>
+    <script is:inline set:html={siteCode(CODE)}></script>
   </body>
 </html>

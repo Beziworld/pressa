@@ -28,13 +28,15 @@ export interface Lists {
   statuses: { id: string; name: string }[];
   inventories: { id: string; name: string }[];
   warehouses: { id: string; name: string }[];
+  /** Sources of orders made by hand there; the only ones an order from outside may name. */ sources?: { id: string; name: string }[];
 }
 /** What the owner chooses from in the settings. */
 export async function lists(settings: Settings): Promise<Lists> {
-  const [statuses, inventories, warehouses] = await Promise.all([
+  const [statuses, inventories, warehouses, sources] = await Promise.all([
     ask(settings, 'getOrderStatusList'),
     ask(settings, 'getInventories'),
     ask(settings, 'getInventoryWarehouses'),
+    ask(settings, 'getOrderSources'),
   ]);
   return {
     statuses: (statuses.statuses ?? []).map((one: any) => ({ id: String(one.id), name: String(one.name) })),
@@ -42,6 +44,9 @@ export async function lists(settings: Settings): Promise<Lists> {
     warehouses: (warehouses.warehouses ?? [])
       .filter((one: any) => one.warehouse_type === 'bl')
       .map((one: any) => ({ id: `bl_${one.warehouse_id}`, name: String(one.name) })),
+    sources: Object.entries<string>(sources.sources?.personal ?? {})
+      .filter(([id]) => Number(id))
+      .map(([id, name]) => ({ id, name: String(name) })),
   };
 }
 const taxOf = (rate: string): number =>
@@ -61,30 +66,36 @@ async function sendOrder(settings: Settings, link: Link, again: boolean): Promis
     const same = (found.orders ?? []).find((one: any) => one.extra_field_1 === order.number);
     if (same) return String(same.order_id);
   }
-  const lines = (await linesOf(order.id)).map((line) => ({
+  const rows = await linesOf(order.id);
+  const known = new Map(
+    (
+      await all<{ id: number; ean: string; weight: number; outside_id: string | null }>(
+        `SELECT i.id, i.ean, i.weight, l.outside_id FROM {shop_items} i LEFT JOIN {shop_links} l ON l.target = ? AND l.kind = 'item' AND l.ref = i.id WHERE i.id IN (${rows.map((line) => Number(line.item_id ?? 0)).join(', ') || '0'})`,
+        TARGET,
+      )
+    ).map((row) => [Number(row.id), { ean: row.ean ?? '', weight: Number(row.weight) || 0, outside: row.outside_id ?? '' }]),
+  );
+  const lines = rows.map((line) => ({
     storage: 'db',
     storage_id: 0,
     product_id: '',
     variant_id: 0,
     name: line.name,
     sku: line.sku,
-    ean: '',
+    ean: known.get(Number(line.item_id))?.ean ?? '',
     attributes: (JSON.parse(line.custom ?? '[]') as { label: string; value: string }[])
       .map((one) => `${one.label}: ${one.value}`)
       .join(', '),
     tax_rate: taxOf(line.rate),
     quantity: Number(line.quantity),
-    weight: 0,
+    // The shop counts in grams, BaseLinker in kilograms.
+    weight: (known.get(Number(line.item_id))?.weight ?? 0) / 1000,
     item: line.item_id,
     total: Number(line.total),
   }));
-  const known = await all<{ ref: number; outside_id: string }>(
-    `SELECT ref, outside_id FROM {shop_links} WHERE target = ? AND kind = 'item' AND ref IN (${lines.map((line) => Number(line.item ?? 0)).join(', ') || '0'})`,
-    TARGET,
-  );
   const products = lines.map(({ item, total, ...line }) => ({
     ...line,
-    product_id: known.find((one) => Number(one.ref) === Number(item))?.outside_id ?? '',
+    product_id: known.get(Number(item))?.outside ?? '',
     price_brutto: Math.floor(total / line.quantity) / 100,
   }));
   // A price that does not divide evenly leaves some grosze, which go with the delivery so the sum stays true.
@@ -145,6 +156,20 @@ export async function sendOrders(settings: Settings, since: string): Promise<num
   ))
     await queue(TARGET, 'order', Number(id));
   return workLinks(TARGET, 'order', (link, again) => sendOrder(settings, link, again));
+}
+/** Tells about orders cancelled here after they had gone there. One that had left before its money went back stays as it is. */
+export async function sendCancels(settings: Settings): Promise<number> {
+  const status = Number(settings.base_cancel);
+  if (!status) return 0;
+  for (const row of await all<Link>(
+    "SELECT l.ref, l.outside_id FROM {shop_links} l JOIN {shop_orders} o ON o.id = l.ref WHERE l.target = ? AND l.kind = 'order' AND l.status = 'done' AND l.outside_id <> '-' AND (o.status = 'cancelled' OR (o.status = 'refunded' AND NOT EXISTS (SELECT 1 FROM {shop_events} e WHERE e.order_id = o.id AND e.kind = 'status' AND (e.text = 'sent' OR e.text = 'done')))) AND NOT EXISTS (SELECT 1 FROM {shop_links} c WHERE c.target = l.target AND c.kind = 'cancel' AND c.ref = l.ref) ORDER BY l.id LIMIT 100",
+    TARGET,
+  ))
+    await queue(TARGET, 'cancel', Number(row.ref), { outside_id: row.outside_id });
+  return workLinks(TARGET, 'cancel', async (link) => {
+    await ask(settings, 'setOrderStatus', { order_id: Number(link.outside_id), status_id: status });
+    return link.outside_id;
+  });
 }
 /** Takes over numbers of parcels made there, which also marks orders as sent. */
 export async function bringParcels(settings: Settings): Promise<number> {

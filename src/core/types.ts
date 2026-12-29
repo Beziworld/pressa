@@ -14,7 +14,20 @@ export interface ContentType {
   builtin?: boolean;
   /** Part of the menu of the panel; with the other content when it is left out. */
   group?: 'content' | 'shop';
+  /** Name of an icon in the panel. */
+  icon?: string;
+  /** Introduction above the list of the type, also its description for search engines. */
+  description?: string;
+  /** Entries on one page of the list; zero or nothing follows the settings of the site. */
+  per_page?: number;
+  order?: Order;
+  /** Keeps the type out of the search of the site, the site map and search engines. The addresses still work. */
+  unlisted?: boolean;
+  /** Technical names the type had before. */
+  was?: string[];
 }
+/** Order of entries on the list of a type. */
+export type Order = 'newest' | 'oldest' | 'updated' | 'title' | 'position';
 export interface Taxonomy {
   name: string;
   label: string;
@@ -24,6 +37,8 @@ export interface Taxonomy {
   builtin?: boolean;
   /** Types that get the taxonomy besides those that name it themselves: a list, or `texts` for everything written in the editor except pages. */
   types?: string[] | 'texts';
+  /** Technical names the taxonomy had before. */
+  was?: string[];
 }
 
 const store = globalThis as unknown as { __pressaTypes?: Map<string, ContentType>; __pressaTax?: Map<string, Taxonomy> };
@@ -124,5 +139,9 @@ export const taxonomies = (): Taxonomy[] => [
 ];
 export const allTypes = (): ContentType[] => [...contentTypes(), ...INNER()];
 export const contentType = (name: string): ContentType | undefined => allTypes().find((type) => type.name === name);
+/** Types that the search, the site map and guides for machines may show. */
+export const listedTypes = (): ContentType[] => contentTypes().filter((type) => !type.unlisted);
+/** Whether people set the order of entries of a type by hand. */
+export const hasPlaces = (type: ContentType): boolean => !!type.hierarchical || type.order === 'position';
 export const isPublicType = (name: string): boolean => contentTypes().some((type) => type.name === name);
 export const taxonomy = (name: string): Taxonomy | undefined => taxonomies().find((item) => item.name === name);

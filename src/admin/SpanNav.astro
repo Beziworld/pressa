@@ -1,0 +1,14 @@
+---
+import { spanTitle, type Span } from '@/admin/months';
+import { language, t } from '@/core/i18n';
+/** The heading of a calendar with the way to other months and weeks. `link` makes an address from values of its parameters. */
+interface Props { span: Span; link: (values: { m: string; week: string }) => string }
+const { span, link } = Astro.props;
+---
+<div class="filters">
+  <h2>{spanTitle(span, language())}</h2>
+  <div class="inline">
+    <nav class="tabs" aria-label={t('Zakres')}><a href={link(span.week ? span.other : { m: span.month, week: '' })} aria-current={span.week ? undefined : 'page'}>{t('Miesiąc')}</a><a href={link(span.week ? { m: '', week: span.days[0] } : span.other)} aria-current={span.week ? 'page' : undefined}>{t('Tydzień')}</a></nav>
+    <nav class="inline" aria-label={span.week ? t('Tydzień') : t('Miesiąc')}><a class="button" href={link(span.before)}>{t('Poprzedni')}</a><a class="button" href={link(span.now)}>{t('Dzisiaj')}</a><a class="button" href={link(span.after)}>{t('Następny')}</a></nav>
+  </div>
+</div>

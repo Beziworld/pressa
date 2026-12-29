@@ -1,4 +1,5 @@
 import { renderSVG } from 'uqr';
+import { hasCodes } from './codes';
 import { all } from '@/core/db';
 import { trapHtml } from '@/core/antispam';
 import { language, mainLanguage, t } from '@/core/i18n';
@@ -22,6 +23,7 @@ import {
   newKey,
   openHours,
   placesLeft,
+  questionsOf,
   serviceOf,
   SERVICE,
   STATUS,
@@ -33,7 +35,8 @@ import {
   type EventAbout,
 } from './model';
 import { waysFor } from './money';
-import { freeText, priceText, whenText } from './tell';
+import { freeText, priceText, ticketUrl, whenText } from './tell';
+import { doorUrl } from './ticket';
 import { addDays, DAY, iso, local, weekday } from './time';
 
 const say = (text: string, values?: Record<string, string | number>): string => escapeHtml(t(text, values));
@@ -53,6 +56,8 @@ export const PROBLEMS = (): Record<string, string> => ({
   slow: t('Formularz był otwarty bardzo krótko albo bardzo długo. Wyślij go jeszcze raz.'),
   many: t('Za dużo rezerwacji naraz. Spróbuj ponownie za kilka minut.'),
   pay: t('Wybierz sposób płatności.'),
+  code: t('Ten kod nie działa albo jest już wykorzystany.'),
+  answers: t('Odpowiedz na wszystkie pytania oznaczone gwiazdką.'),
   time: t('Wybierz termin.'),
   other: t('Nie udało się zarezerwować. Sprawdź dane i spróbuj ponownie.'),
 });
@@ -62,15 +67,45 @@ const problemHtml = (): string => {
 };
 
 /** The part of a form about the person and the money, the same for everything that can be booked. */
-async function personHtml(post: Post, due: number, button: string, more = ''): Promise<string> {
+async function personHtml(
+  post: Post,
+  fields: Record<string, any>,
+  due: number,
+  button: string,
+  deposit = 0,
+  exact = true,
+): Promise<string> {
   const user = currentVisit()?.user;
   const ways = await waysFor(due);
   const invoices = ways.length && !!option<Record<string, any>>('plugin_shop', {}).seller_name;
   const input = (name: string, label: string, rest: string, value = ''): string =>
     `<label>${say(label)}<input name="${name}" maxlength="200" value="${escapeHtml(value)}" ${rest}></label>`;
-  return `<fieldset><legend>${say('Twoje dane')}</legend><div class="bk-two">${input('name', 'Imię i nazwisko', 'required autocomplete="name"', user?.name)}${input('email', 'E-mail', 'type="email" required autocomplete="email"', user?.email)}${input('phone', 'Telefon', 'type="tel" autocomplete="tel"')}</div>${invoices ? `<details class="block-details"><summary>${say('Dane do faktury')}</summary><div class="block-details-body bk-two">${input('street', 'Ulica i numer', 'autocomplete="street-address"')}${input('postcode', 'Kod pocztowy', 'autocomplete="postal-code"')}${input('city', 'Miejscowość', 'autocomplete="address-level2"')}${input('company', 'Nazwa firmy', 'autocomplete="organization"')}${input('nip', 'NIP', 'inputmode="numeric"')}</div></details>` : ''}<label>${say('Uwagi')}<textarea name="note" rows="2" maxlength="1000"></textarea></label></fieldset>
-    ${ways.length ? `<fieldset><legend>${say('Płatność')}</legend><p class="bk-note">${say('Teraz płacisz: {amount}.', { amount: money(due, 'PLN', language()) })}</p>${ways.map((way, index) => `<label class="bk-choice"><input type="radio" name="payment" value="${escapeHtml(way.id)}" required${index ? '' : ' checked'}><span>${escapeHtml(way.name)}${way.about ? `<br><small>${escapeHtml(way.about)}</small>` : ''}</span></label>`).join('')}</fieldset>` : ''}
-    ${more}${trapHtml('booking')}<input type="hidden" name="key" value="${newKey()}"><input type="hidden" name="post" value="${post.id}"><input type="hidden" name="language" value="${language()}"><button>${button}</button>`;
+  const codes = await hasCodes();
+  // The sum depends on what is chosen in the form, so without a script the page says how it is counted.
+  const pay =
+    exact && !codes
+      ? say('Teraz płacisz: {amount}.', { amount: money(due, 'PLN', language()) })
+      : deposit < 100
+        ? say('Teraz płacisz {percent}% ceny wybranych miejsc.', { percent: deposit })
+        : say('Teraz płacisz całą cenę wybranych miejsc.');
+  const asks = questionsOf(fields)
+    .map((one, index) => {
+      const name = `name="q${index}"${one.required ? ' required' : ''}`;
+      const label = `${say(one.label)}${one.required ? ' *' : ''}`;
+      return one.type === 'checkbox'
+        ? `<label class="bk-choice"><input type="checkbox" ${name} value="1"><span>${label}</span></label>`
+        : `<label>${label}${
+            one.type === 'textarea'
+              ? `<textarea ${name} rows="3" maxlength="2000"></textarea>`
+              : one.type === 'select'
+                ? `<select ${name}><option value="">${say('Wybierz')}</option>${one.options.map((item) => `<option value="${escapeHtml(item)}">${say(item)}</option>`).join('')}</select>`
+                : `<input ${name} maxlength="300">`
+          }</label>`;
+    })
+    .join('');
+  return `${asks ? `<fieldset><legend>${say('Pytania')}</legend>${asks}</fieldset>` : ''}<fieldset><legend>${say('Twoje dane')}</legend><div class="bk-two">${input('name', 'Imię i nazwisko', 'required autocomplete="name"', user?.name)}${input('email', 'E-mail', 'type="email" required autocomplete="email"', user?.email)}${input('phone', 'Telefon', 'type="tel" autocomplete="tel"')}</div>${invoices ? `<details class="block-details"><summary>${say('Dane do faktury')}</summary><div class="block-details-body bk-two">${input('street', 'Ulica i numer', 'autocomplete="street-address"')}${input('postcode', 'Kod pocztowy', 'autocomplete="postal-code"')}${input('city', 'Miejscowość', 'autocomplete="address-level2"')}${input('company', 'Nazwa firmy', 'autocomplete="organization"')}${input('nip', 'NIP', 'inputmode="numeric"')}</div></details>` : ''}<label>${say('Uwagi')}<textarea name="note" rows="2" maxlength="1000"></textarea></label>${codes ? input('code', 'Karnet lub kod zniżkowy', 'autocomplete="off"') : ''}</fieldset>
+    ${ways.length ? `<fieldset><legend>${say('Płatność')}</legend><p class="bk-note" data-due role="status">${pay}</p>${ways.map((way, index) => `<label class="bk-choice"><input type="radio" name="payment" value="${escapeHtml(way.id)}" required${index ? '' : ' checked'}><span>${escapeHtml(way.name)}${way.about ? `<br><small>${escapeHtml(way.about)}</small>` : ''}</span></label>`).join('')}</fieldset>` : codes ? '<p class="bk-note" data-due role="status"></p>' : ''}
+    ${trapHtml('booking')}<input type="hidden" name="key" value="${newKey()}"><input type="hidden" name="post" value="${post.id}"><input type="hidden" name="language" value="${language()}"><button>${button}</button>`;
 }
 const formHtml = (inside: string): string =>
   `<form class="bk-form" method="post" action="/pressa/booking/book" data-plugin="booking">${inside}</form>`;
@@ -131,9 +166,9 @@ async function serviceHtml(post: Post, fields: Record<string, any>): Promise<str
     })
     .join('');
   const due = Math.round((service.price * service.deposit) / 100);
-  const facts = `<p class="bk-facts"><strong>${sum(service.price)}</strong>${service.seats > 1 && service.price ? ` ${say('za osobę')}` : ''}, ${say('{count} min', { count: service.minutes })}. ${payText(service.price, service.deposit)} ${service.price && service.deposit ? say('Bez kosztów odwołasz do {count} godz. przed wizytą.', { count: service.free }) : ''}</p>`;
+  const facts = `<p class="bk-facts"><strong>${sum(service.price)}</strong>${service.seats > 1 && service.price ? ` ${say('za osobę')}` : ''}, ${say('{count} min', { count: service.minutes })}. ${service.meet ? `${say('Spotkanie online, link dostaniesz po rezerwacji.')} ` : ''}${payText(service.price, service.deposit)} ${service.price && service.deposit ? say('Bez kosztów odwołasz do {count} godz. przed wizytą.', { count: service.free }) : ''}</p>`;
   const extra = `${service.seats > 1 ? `<label>${say('Liczba osób')}<input type="number" name="people" min="1" max="${service.seats}" value="1" required></label>` : ''}${service.repeats > 1 ? `<label>${say('Powtarzaj co tydzień')}<select name="weeks">${Array.from({ length: service.repeats }, (_, index) => `<option value="${index + 1}">${index ? say('{count} wizyt', { count: index + 1 }) : say('tylko raz')}</option>`).join('')}</select></label>` : ''}`;
-  return `<section class="bk" id="booking" aria-label="${say('Rezerwacja')}">${problemHtml()}${facts}${people}${nav}${free.length ? formHtml(`<div class="bk-week">${days}</div>${source ? `<input type="hidden" name="source" value="${source}">` : ''}${extra ? `<div class="bk-two">${extra}</div>` : ''}${await personHtml(post, due, say('Rezerwuję'))}`) : `<p>${say('W tym tygodniu nie ma wolnych terminów.')}</p>`}</section>`;
+  return `<section class="bk" id="booking" aria-label="${say('Rezerwacja')}">${problemHtml()}${facts}${people}${nav}${free.length ? formHtml(`<div class="bk-week">${days}</div>${source ? `<input type="hidden" name="source" value="${source}">` : ''}${extra ? `<div class="bk-two">${extra}</div>` : ''}${await personHtml(post, fields, due, say('Rezerwuję'), service.deposit, service.seats === 1 && service.repeats === 1)}`) : `<p>${say('W tym tygodniu nie ma wolnych terminów.')}</p>`}</section>`;
 }
 
 const placeHtml = (found: EventAbout): string => [found.place, found.address].filter(Boolean).map(escapeHtml).join('<br>');
@@ -179,7 +214,7 @@ async function eventHtml(post: Post, fields: Record<string, any>, shown: Post): 
   const price = Math.max(0, ...cheapest);
   const form = open
     ? formHtml(
-        `<fieldset><legend>${say('Zapisz się')}</legend>${dates.length > 1 ? `<label>${say('Termin')}<select name="start" required>${dates.map((one, index) => `<option value="${one.start_at}"${left[index].all === 0 && !found.queue ? ' disabled' : ''}>${when(one)}${left[index].all === null ? '' : ` (${count(left[index].all)})`}</option>`).join('')}</select></label>` : `<input type="hidden" name="start" value="${dates[0].start_at}">${left[0].all === null ? '' : `<p class="bk-note">${count(left[0].all)}</p>`}`}${found.tickets.length ? found.tickets.map((one, index) => `<label class="bk-choice"><input type="radio" name="ticket" value="${escapeHtml(one.name)}" required${index ? '' : ' checked'}><span>${escapeHtml(t(one.name))}: ${sum(one.price)}${dates.length === 1 && left[0].tickets[index] !== null ? `<br><small>${count(left[0].tickets[index])}</small>` : ''}</span></label>`).join('') : ''}<label>${say('Liczba osób')}<input type="number" name="people" min="1" max="50" value="1" required></label>${found.queue ? `<label class="bk-choice"><input type="checkbox" name="queue" value="1" checked><span>${say('Gdy zabraknie miejsc, zapisz mnie na listę rezerwową')}</span></label>` : ''}</fieldset>${await personHtml(post, Math.round((price * found.deposit) / 100), say('Zapisuję się'))}`,
+        `<fieldset><legend>${say('Zapisz się')}</legend>${dates.length > 1 ? `<label>${say('Termin')}<select name="start" required>${dates.map((one, index) => `<option value="${one.start_at}"${left[index].all === 0 && !found.queue ? ' disabled' : ''}>${when(one)}${left[index].all === null ? '' : ` (${count(left[index].all)})`}</option>`).join('')}</select></label>` : `<input type="hidden" name="start" value="${dates[0].start_at}">${left[0].all === null ? '' : `<p class="bk-note">${count(left[0].all)}</p>`}`}${found.tickets.length ? found.tickets.map((one, index) => `<label class="bk-choice"><input type="radio" name="ticket" value="${escapeHtml(one.name)}" required${index ? '' : ' checked'}><span>${escapeHtml(t(one.name))}: ${sum(one.price)}${dates.length === 1 && left[0].tickets[index] !== null ? `<br><small>${count(left[0].tickets[index])}</small>` : ''}</span></label>`).join('') : ''}<label>${say('Liczba osób')}<input type="number" name="people" min="1" max="50" value="1" required></label>${found.queue ? `<label class="bk-choice"><input type="checkbox" name="queue" value="1" checked><span>${say('Gdy zabraknie miejsc, zapisz mnie na listę rezerwową')}</span></label>` : ''}</fieldset>${await personHtml(post, fields, Math.round((price * found.deposit) / 100), say('Zapisuję się'), found.deposit, false)}`,
       )
     : dates.length && !found.closed
       ? `<p class="bk-message">${say('Nie ma już wolnych miejsc.')}</p>`
@@ -269,7 +304,7 @@ async function stayHtml(post: Post, fields: Record<string, any>): Promise<string
     offer = problem
       ? `<p class="bk-message" role="alert">${escapeHtml(problem)}</p>`
       : formHtml(
-          `<p class="bk-facts"><strong>${sum(stay.price)}</strong> ${say('za {count} nocy', { count: stay.nights.length })}. ${payText(stay.price, found.deposit)}</p><input type="hidden" name="start" value="${from}"><input type="hidden" name="until" value="${to}"><label>${say('Liczba osób')}<input type="number" name="people" min="1" max="${found.guests}" value="${Math.min(2, found.guests)}" required></label>${await personHtml(post, dueNow([{ price: stay.price, deposit: found.deposit }]), say('Rezerwuję'))}`,
+          `<p class="bk-facts"><strong>${sum(stay.price)}</strong> ${say('za {count} nocy', { count: stay.nights.length })}. ${payText(stay.price, found.deposit)}</p><input type="hidden" name="start" value="${from}"><input type="hidden" name="until" value="${to}"><label>${say('Liczba osób')}<input type="number" name="people" min="1" max="${found.guests}" value="${Math.min(2, found.guests)}" required></label>${await personHtml(post, fields, dueNow([{ price: stay.price, deposit: found.deposit }]), say('Rezerwuję'), found.deposit)}`,
         );
   }
   return `<section class="bk" id="booking" aria-label="${say('Rezerwacja')}">${problemHtml()}<p class="bk-facts"><strong>${sum(found.price)}</strong> ${say('za noc')}, ${say('do {count} osób', { count: found.guests })}. ${say('Przyjazd od {arrive}, wyjazd do {leave}.', { arrive: found.arrive, leave: found.leave })}</p>${calendar}${search}${offer}</section>`;
@@ -359,7 +394,6 @@ export async function bookingHtml(): Promise<string> {
     `<form method="post" action="/pressa/booking/change" class="bk-form"><input type="hidden" name="booking" value="${escapeHtml(mark)}"><input type="hidden" name="do" value="${action}">${inside}<button${ghost ? ' class="ghost"' : ''}>${label}</button></form>`;
   const coming = Date.parse(one.start_at) > Date.now();
   const live = ['held', 'confirmed', 'queued'].includes(one.status) && coming;
-  const link = siteUrl(`/admin/x/booking/door?code=${encodeURIComponent(mark)}`);
   const due = one.data.offered && one.status === 'held' && !one.order_id ? Math.round((one.price * (event?.deposit ?? 0)) / 100) : 0;
   const ways = due ? await waysFor(due) : [];
   const offer =
@@ -387,9 +421,9 @@ export async function bookingHtml(): Promise<string> {
     move = `<details class="block-details"${asked('day') ? ' open' : ''}><summary>${say('Zmień termin')}</summary><div class="block-details-body">${times.length ? act('move', say('Przenieś'), `<label>${say('Nowy termin')}<select name="start" required>${times.map((start) => `<option value="${iso(start)}">${escapeHtml(whenText({ start_at: iso(start), end_at: iso(start + (Date.parse(one.end_at) - Date.parse(one.start_at))), kind: 'visit' }))}</option>`).join('')}</select></label>`) : `<p>${say('W tym tygodniu nie ma wolnych terminów.')}</p>`}<p><a href="?booking=${encodeURIComponent(mark)}&amp;day=${addDays(from, 7)}">${say('Pokaż następny tydzień')}</a></p></div></details>`;
   }
   const said = asked('said') ? `<p class="bk-message is-ok" role="status">${say('Zapisane.')}</p>` : '';
-  return `<div class="bk" data-plugin="booking">${problemHtml()}${said}<h2>${escapeHtml(one.data.title)}</h2><dl class="bk-list"><div><dt>${say('Stan')}</dt><dd><strong>${escapeHtml(STATUS[one.status])}</strong></dd></div><div><dt>${say('Kiedy')}</dt><dd>${escapeHtml(whenText(one, event?.rule.zone))}</dd></div>${one.people > 1 ? `<div><dt>${say('Liczba osób')}</dt><dd>${one.people}</dd></div>` : ''}${one.ticket ? `<div><dt>${say('Bilet')}</dt><dd>${escapeHtml(t(one.ticket))}</dd></div>` : ''}<div><dt>${say('Cena')}</dt><dd>${escapeHtml(priceText(one))}</dd></div>${event && placeHtml(event) ? `<div><dt>${say('Gdzie')}</dt><dd>${placeHtml(event)}</dd></div>` : ''}${event?.online && one.status === 'confirmed' && /^https?:\/\//.test(event.online) ? `<div><dt>${say('Link do spotkania')}</dt><dd><a href="${escapeHtml(event.online)}" rel="noopener">${escapeHtml(event.online)}</a></dd></div>` : ''}</dl>
-    ${offer}${one.status === 'confirmed' && coming ? `<p><a href="/pressa/booking/calendar.ics?booking=${encodeURIComponent(mark)}">${say('Dodaj do kalendarza')}</a></p>` : ''}${one.kind === 'event' && one.status === 'confirmed' ? `<figure class="bk-code" role="img" aria-label="${say('Kod na wejście')}">${renderSVG(link, { border: 2 })}<figcaption>${say('Pokaż ten kod na wejściu.')}</figcaption></figure>` : ''}
-    ${move}${live ? `${one.order_id ? `<p class="bk-note">${escapeHtml(freeText(one))}</p>` : ''}<details class="block-details"><summary>${say('Odwołaj')}</summary><div class="block-details-body"><p>${say('Miejsce od razu dostanie ktoś inny.')}</p>${act('cancel', say('Odwołuję rezerwację'))}</div></details>` : ''}</div>`;
+  return `<div class="bk" data-plugin="booking">${problemHtml()}${said}<h2>${escapeHtml(one.data.title)}</h2><dl class="bk-list"><div><dt>${say('Stan')}</dt><dd><strong>${escapeHtml(STATUS[one.status])}</strong></dd></div><div><dt>${say('Kiedy')}</dt><dd>${escapeHtml(whenText(one, event?.rule.zone))}</dd></div>${one.people > 1 ? `<div><dt>${say('Liczba osób')}</dt><dd>${one.people}</dd></div>` : ''}${one.ticket ? `<div><dt>${say('Bilet')}</dt><dd>${escapeHtml(t(one.ticket))}</dd></div>` : ''}<div><dt>${say('Cena')}</dt><dd>${escapeHtml(priceText(one))}</dd></div>${event && placeHtml(event) ? `<div><dt>${say('Gdzie')}</dt><dd>${placeHtml(event)}</dd></div>` : ''}${event?.online && one.status === 'confirmed' && /^https?:\/\//.test(event.online) ? `<div><dt>${say('Link do spotkania')}</dt><dd><a href="${escapeHtml(event.online)}" rel="noopener">${escapeHtml(event.online)}</a></dd></div>` : ''}${one.data.meet && one.status === 'confirmed' && /^https:\/\//.test(one.data.meet) ? `<div><dt>${say('Link do spotkania')}</dt><dd><a href="${escapeHtml(one.data.meet)}" rel="noopener">${escapeHtml(one.data.meet)}</a></dd></div>` : ''}${one.data.used ? `<div><dt>${say('Karnet lub kod')}</dt><dd>${escapeHtml(one.data.used.code)}</dd></div>` : ''}${(one.data.answers ?? []).map(({ label, value }) => `<div><dt>${say(label)}</dt><dd>${escapeHtml(value).replace(/\n/g, '<br>')}</dd></div>`).join('')}</dl>
+    ${offer}${one.status === 'confirmed' && coming ? `<p><a href="/pressa/booking/calendar.ics?booking=${encodeURIComponent(mark)}">${say('Dodaj do kalendarza')}</a></p>` : ''}${one.kind === 'event' && one.status === 'confirmed' ? `<figure class="bk-code" role="img" aria-label="${say('Kod na wejście')}">${renderSVG(doorUrl(one), { border: 2 })}<figcaption>${say('Pokaż ten kod na wejściu.')}</figcaption></figure><p><a href="${escapeHtml(ticketUrl(one))}">${say('Pobierz bilet (PDF)')}</a></p>` : ''}
+    ${move}${live ? `${one.order_id ? `<p class="bk-note">${escapeHtml(freeText(one, event?.rule.zone))}</p>` : ''}<details class="block-details"><summary>${say('Odwołaj')}</summary><div class="block-details-body"><p>${say('Miejsce od razu dostanie ktoś inny.')}</p>${act('cancel', say('Odwołuję rezerwację'))}</div></details>` : ''}</div>`;
 }
 export const itemOf = (one: Booking): string => `booking-${one.id}@${new URL(siteUrl('/')).hostname}`;
 /** What a room is like, above its description. */

@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
-import { ROUTES, SHAPES, type Property } from '../src/core/api-description.ts';
+import { ROUTES, SHAPES, type Property, type Route } from '../src/core/api-description.ts';
 import { FIELD_LABELS } from '../src/core/fields.ts';
 import { ACTIONS, FILTERS } from '../src/core/package-hooks.ts';
 
@@ -28,6 +28,21 @@ const jsFields = (properties: Record<string, Property>, optional = false): strin
   Object.entries(properties)
     .map(([name, { kind, about, rare }]) => `  /** ${about} */\n  ${name}${rare || optional ? '?' : ''}: ${jsType(kind)};`)
     .join('\n');
+/** Lists that hold nothing but items are given by the client as plain lists. */
+const onlyItems = (answer: string): string | undefined => {
+  const properties = Object.entries(SHAPES[answer]?.properties ?? {});
+  return properties.length === 1 && properties[0]![0] === 'items' ? properties[0]![1].kind : undefined;
+};
+/** A method of the client for a route: parts of the path come first, then the body or the query. */
+function jsMethod({ name, path: address, query: asked, body, answer }: Route): string {
+  const given = [...address.matchAll(/\{(\w+)\}/g)].map(([, part]) => `${part}: ${part === 'id' ? 'number | string' : 'string'}`);
+  if (body) given.push(`input: ${body}`);
+  if (asked) {
+    const values = Object.entries(asked).map(([key, { kind }]) => `${key}?: ${jsType(kind)}`);
+    given.push(`query?: { ${values.join('; ')} }`);
+  }
+  return `${name}(${given.join(', ')}): Promise<${answer ? jsType(onlyItems(answer) ?? answer) : 'void'}>;`;
+}
 const query = (name: string): string =>
   `export interface ${name[0].toUpperCase()}${name.slice(1)}Query {\n${jsFields(ROUTES.find((route) => route.name === name)!.query!, true)}\n}`;
 function jsTypes(): string {
@@ -49,8 +64,9 @@ ${ROUTES.filter(
       route.name,
     ),
 )
-  .map((route) => `  /** ${route.about} */\n  ${route.name}(): Promise<${route.answer}>;`)
+  .map((route) => `  /** ${route.about} */\n  ${jsMethod(route)}`)
   .join('\n')}
+  /** Entries of a type, newest first unless asked otherwise. */
   list(type: string, query?: ListQuery): Promise<EntryList>;
   /** Every entry of a list, read page by page. */
   all(type: string, query?: ListQuery): AsyncGenerator<Entry, void, void>;

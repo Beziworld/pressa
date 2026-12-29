@@ -13,16 +13,12 @@ import { ENOUGH, inTime, noteCall, putAside } from '../src/core/plugin-guard.ts'
 import { savePost } from '../src/core/posts.ts';
 import { afterUpdate, flushPulse, hours, isWatcher, judge, metrics, noteAnswer, watchUpdate } from '../src/core/pulse.ts';
 import { isTurn, placeInQueue, readStatus, sortReleases, supportEnds, updateOffers, VERSION, warningFor } from '../src/core/updates.ts';
-import { account, freshSite } from './setup.ts';
+import { account, freshSite, settle } from './setup.ts';
 
 beforeEach(async () => {
   await freshSite();
   await account('boss', 'administrator');
 });
-const settled = (): Promise<void> =>
-  new Promise((next) => {
-    setTimeout(next, 60);
-  });
 
 describe('a plugin that fails', () => {
   it('never stops the others, and rests after failing again and again', async () => {
@@ -74,7 +70,7 @@ describe('a plugin that fails', () => {
       noteCall('uneven', turn % 3 === 0);
       noteCall('core', true);
     }
-    await settled();
+    await settle();
     expect(option('active_plugins')).toEqual(['uneven']);
   });
   it('is given up when it does not answer', async () => {

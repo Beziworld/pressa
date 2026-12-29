@@ -4,6 +4,7 @@ import { START, treeHtml, type Change } from '../plugins/bip/model.ts';
 import { renderBlock } from '../src/core/blocks.ts';
 import { applyFilters } from '../src/core/hooks.ts';
 import { setOption } from '../src/core/options.ts';
+import { declareNeeds } from '../src/core/permissions.ts';
 import { apiFor, screens, stopPlugin } from '../src/core/plugins.ts';
 import { findPost, meta, savePost, trashPost, type Post } from '../src/core/posts.ts';
 import { contentHtml } from '../src/core/render.ts';
@@ -23,6 +24,7 @@ beforeEach(async () => {
     people: [{ name: 'Ola Nowak', phone: '123', email: 'ola@example.com' }],
   });
   stopPlugin('bip');
+  declareNeeds('bip', bip.needs);
   bip.register(api());
 });
 const entry = (more: Record<string, unknown> = {}): Promise<Post> =>

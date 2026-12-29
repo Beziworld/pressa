@@ -1,8 +1,10 @@
 import { leaveNotice } from '@/admin/page';
 import { demoReason, demoRefuses, keepDemo } from '@/core/demo';
 import { errorResponse } from '@/core/error-page';
+import { frozenText, isFrozen, isRefused, tryAgainIn } from '@/core/freeze';
 import { isOpenToGuest } from '@/core/guest';
 import { t } from '@/core/i18n';
+import { isSteadyRoute } from '@/core/plugins';
 import { comeBack, sendWay, type Stop, stopPage } from '@/core/shield';
 import type { APIContext } from 'astro';
 
@@ -50,6 +52,39 @@ export function guestStop(context: APIContext, path: string): Response {
   leaveNotice(context, { ok: false, text });
   return context.redirect(isOpenToGuest(path, 'GET') ? path + context.url.search : '/admin', 303);
 }
+
+/**
+ * Says that nothing was saved, as 503, so that a payment operator or another program sends the
+ * same again later and nobody takes a lost message for an accepted one.
+ */
+export function frozenAnswer(context: APIContext, path: string): Response {
+  const { request } = context;
+  const text = frozenText();
+  const headers = { 'Retry-After': String(tryAgainIn()), 'Cache-Control': 'no-store' };
+  if (path.startsWith('/api/scim/'))
+    return new Response(JSON.stringify({ schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'], status: '503', detail: text }), {
+      status: 503,
+      headers: { ...headers, 'Content-Type': 'application/scim+json' },
+    });
+  if (
+    path.startsWith('/admin/api/') ||
+    path.startsWith('/api/') ||
+    request.headers.has('x-requested-with') ||
+    /\bjson\b/.test(request.headers.get('accept') ?? '')
+  )
+    return Response.json({ ok: false, state: 'error', text, error: text }, { status: 503, headers });
+  const response = errorResponse(503, {
+    request,
+    title: t('Zmiany są wstrzymane'),
+    text,
+    home: path.startsWith('/admin') ? '/admin' : undefined,
+  });
+  for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
+  return response;
+}
+/** Refuses a request that would write while changes are frozen. Returns null when it may go on. */
+export const frozenStop = (context: APIContext, path: string): Response | null =>
+  isFrozen() && isRefused(context.request.method, path, context.url.searchParams, isSteadyRoute) ? frozenAnswer(context, path) : null;
 
 /** The demonstration refuses what would spoil it for the next person. Returns null when the request may go on. */
 export async function demoStop(context: APIContext, path: string): Promise<Response | null> {

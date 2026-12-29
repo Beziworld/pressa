@@ -19,6 +19,17 @@ for await (const post of pressa.all('post')) console.log(post.title);
 
 It has types, works in browsers, Node, Deno, Bun and workers, and has no dependencies. A key (`key: 'pressa_…'`) opens drafts and changes; it acts as your account, so keep it on the server. A failed request throws `PressaError` with `status`.
 
+Beside entries it reads and changes terms, menus, comments, descriptions of files and subscriptions:
+
+```ts
+const links = await pressa.navigation('primary', { language: 'en' });
+const { items } = await pressa.comments({ entry: 12 });
+await pressa.comment({ entry: 12, content: 'Thank you.' });
+await pressa.changeMenu(3, { items: [{ kind: 'url', label: 'Start', url: '/' }] });
+```
+
+`navigation` gives the finished links of a place in the theme, as visitors get them. `menu` gives the lines as they are edited, and needs a key.
+
 ## Client for PHP
 
 Unpack `pressa-client-php.zip` and add it to Composer as a `path` repository. PHP 8.2 with curl is enough.
@@ -29,6 +40,7 @@ foreach ($pressa->all('post') as $post) {
     echo $post->title, $post->published_at->format('d.m.Y');
 }
 $pressa->update('post', 12, ['title' => 'New title', 'version' => $post->version]);
+$links = $pressa->navigation('primary');
 ```
 
 ## Events
@@ -45,7 +57,7 @@ Events: `content.published`, `content.updated`, `content.removed`, `menu.updated
 const { items, last } = await pressa.eventsAfter(previous);
 ```
 
-To be called instead of listening, use the plugin **Webhooki**.
+To be called instead of listening, subscribe with `subscribe` or use the plugin **Webhooki**.
 
 ## Live preview
 

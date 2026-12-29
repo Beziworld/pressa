@@ -2,32 +2,74 @@
 import { t } from '@/core/i18n';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
-import { activeTheme, screenshot, switchTheme, themes } from '@/core/themes';
+import { badReason, badVersion } from '@/core/bad-versions';
+import { dropWaiting, goBackVersion, removeTheme } from '@/core/theme-install';
+import { installedThemes, WAITING } from '@/core/theme-store';
+import { activeTheme, findTheme, goBackTheme, screenshot, switchTheme, themeBefore, themes } from '@/core/themes';
+import { option } from '@/core/options';
 import { can } from '@/core/users';
-if (!can(Astro.locals.user, 'manage_themes')) return denied();
-const { response, notice } = await handle(Astro, { activate: async (_, form) => { await switchTheme(String(form.get('slug')), form.get('colours') === '1'); return { text: t('Motyw włączony.') }; } });
+import { icon } from '@/icons';
+const user = Astro.locals.user;
+if (!can(user, 'manage_themes')) return denied();
+const slugOf = (form: FormData): string => String(form.get('slug') ?? '');
+const { response, notice } = await handle(Astro, {
+  activate: async (_, form) => { await switchTheme(slugOf(form), form.get('colours') === '1'); return { text: t('Motyw włączony.') }; },
+  back: async () => ({ text: t('Wrócił motyw {name}.', { name: await goBackTheme() }) }),
+  drop: async (_, form) => { await dropWaiting(slugOf(form)); return { text: t('Nowa wersja odrzucona. Witryna się nie zmieniła.') }; },
+  older: async (_, form) => ({ text: t('Wróciła wersja {version}.', { version: await goBackVersion(slugOf(form)) }) }),
+  remove: async (_, form) => { await removeTheme(slugOf(form)); return { text: t('Motyw usunięty. Jego ustawienia czekają, gdyby wrócił.') }; },
+});
 if (response) return response;
 const active = activeTheme().slug;
 const list = themes().sort((a, b) => Number(b.slug === active) - Number(a.slug === active));
+const packaged = installedThemes();
+const before = themeBefore();
+const mayInstall = can(user, 'manage_plugins');
 ---
 <Layout title={t('Motywy')} notice={notice}>
+  {mayInstall && <a slot="actions" class="button primary" href="/admin/themes/install">{t('Dodaj motyw')}</a>}
+  <a slot="actions" class="button" href="#export">{t('Pobierz wygląd jako motyw')}</a>
   <p class="muted">{t('Zmiana motywu nie rusza treści. Logo, teksty, profile, menu i widgety przechodzą razem z Tobą, a ustawienia obecnego motywu czekają na powrót.')}</p>
+  {before && <form method="post" class="notice"><span>{t('Poprzedni motyw: {name}. Możesz do niego wrócić razem z jego ustawieniami i miejscami menu.', { name: findTheme(before.theme)!.name })}</span><button name="_action" value="back">{t('Wróć do poprzedniego')}</button></form>}
   <div class="cards">
-    {list.map((theme) => (
+    {list.map((theme) => {
+      const mine = packaged[theme.slug];
+      const next = packaged[`${theme.slug}${WAITING}`];
+      const bad = mine && badVersion(theme.slug, mine.manifest.version, mine.key);
+      return (
       <article class:list={['card', { active: theme.slug === active }]}>
         {screenshot(theme.slug) ? <img src={screenshot(theme.slug)} alt={t('Wygląd motywu {name}', { name: theme.name })} /> : <div class="shot"></div>}
         <div>
           <h2>{theme.name} <small>{theme.version}</small></h2>
           <p>{t(theme.description)}</p>
-          <small>{theme.author}{theme.parent && `. ${t('Motyw potomny: {parent}', { parent: theme.parent })}`}</small>
+          <small>{theme.author}{theme.parent && `. ${t('Motyw potomny: {parent}', { parent: findTheme(theme.parent)?.name ?? theme.parent })}`}</small>
+          {bad && <p class="notice error">{t('Tej wersji nie należy używać. {reason}', { reason: badReason(bad) })}</p>}
+          {next && (
+            <form method="post" class="notice"><input type="hidden" name="slug" value={theme.slug} /><span>{t('Wersja {version} czeka. Goście widzą nadal obecną.', { version: next.manifest.version })}</span>
+              <a class="button" href={`/admin/customize?theme=${theme.slug}${WAITING}`}>{t('Obejrzyj')}</a><button class="primary" name="_action" value="activate" form={`take-${theme.slug}`}>{t('Włącz nową')}</button><button class="plain" name="_action" value="drop">{t('Odrzuć')}</button></form>
+          )}
+          {next && <form method="post" id={`take-${theme.slug}`} hidden><input type="hidden" name="slug" value={`${theme.slug}${WAITING}`} /></form>}
           <div class="form-foot">
             {theme.slug === active ? <><span class="status ok">{t('Włączony')}</span><a class="button" href="/admin/customize">{t('Dostosuj')}</a></> : (
               <><form method="post" class="theme-on"><input type="hidden" name="slug" value={theme.slug} /><button class="primary" name="_action" value="activate">{t('Włącz')}</button><a class="button" href={`/admin/customize?theme=${theme.slug}`}>{t('Wypróbuj')}</a><label class="check"><input type="checkbox" name="colours" value="1" />{t('Przenieś kolory i kroje')}</label></form></>
             )}
           </div>
+          {mine && (mine.previous || theme.slug !== active) && (
+            <form method="post" class="form-foot"><input type="hidden" name="slug" value={theme.slug} />
+              {mine.previous && <button name="_action" value="older">{t('Wróć do wersji {version}', { version: mine.previous })}</button>}
+              {theme.slug !== active && <button class="plain danger" name="_action" value="remove" data-confirm-text={t('Usunąć motyw {name}?', { name: theme.name })}>{t('Usuń')}</button>}
+            </form>
+          )}
         </div>
       </article>
-    ))}
+    ); })}
   </div>
-  <p class="muted">{t('Nowy motyw dodaj do katalogu')} <code>themes/</code> {t('i zbuduj projekt ponownie. Szkielet utworzy polecenie')} <code>npm run pressa make:theme nazwa</code>.</p>
+  <form method="post" action="/admin/themes/export" enctype="multipart/form-data" class="panel fields" id="export">
+    <h2><Fragment set:html={icon('download', 18)} /> {t('Pobierz wygląd jako motyw')}</h2>
+    <p class="muted">{t('Kolory, kroje, odstępy i opublikowane części witryny w jednym pliku, który zainstalujesz na innej witrynie. Logo, teksty i adresy zostają tutaj.')}</p>
+    <div class="two"><div><label class="label" for="ex-name">{t('Nazwa motywu')}</label><input id="ex-name" name="name" required maxlength="60" /></div><div><label class="label" for="ex-version">{t('Wersja')}</label><input id="ex-version" name="version" value="1.0.0" pattern="\d+\.\d+\.\d+" required /></div></div>
+    <div class="two"><div><label class="label" for="ex-author">{t('Autor')}</label><input id="ex-author" name="author" value={option('site_title')} maxlength="100" /></div><div><label class="label" for="ex-picture">{t('Zrzut ekranu')}</label><input id="ex-picture" type="file" name="picture" accept="image/png,image/jpeg,image/webp" /></div></div>
+    <div><label class="label" for="ex-about">{t('Opis')}</label><input id="ex-about" name="description" maxlength="300" /></div>
+    <div class="form-foot"><button class="primary">{t('Pobierz plik')}</button></div>
+  </form>
 </Layout>

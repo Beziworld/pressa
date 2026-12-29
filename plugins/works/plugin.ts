@@ -1,4 +1,5 @@
 import { labels, t } from '@/core/i18n';
+import { byFact, whereFact } from '@/core/facts';
 import type { Field } from '@/core/fields';
 import { findMedia, imageTag, mediaUrl } from '@/core/media';
 import type { Plugin } from '@/core/plugins';
@@ -19,6 +20,7 @@ const KINDS: Record<string, string> = labels({
 });
 const FIELDS: Field[] = [
   { name: 'wk_kind', label: 'Rodzaj', type: 'select', required: true, default: 'book', options: KINDS },
+  { name: 'wk_who', label: 'Autor albo wykonawca', type: 'text', help: 'Kilka osób rozdziel przecinkami. Puste: nazwa witryny.' },
   { name: 'wk_day', label: 'Premiera', type: 'date' },
   { name: 'wk_by', label: 'Wydawca albo wytwórnia', type: 'text' },
   { name: 'wk_with', label: 'Z kim', type: 'text' },
@@ -63,6 +65,15 @@ const FIELDS: Field[] = [
 ];
 const rows = (value: unknown): any[] => (Array.isArray(value) ? value : []);
 const web = (value: unknown): string => (/^https?:\/\//.test(String(value ?? '')) ? escapeHtml(value) : '');
+/** Who made a work. A site of one artist does not have to write its own name every time. */
+const makers = (values: Record<string, any>): string[] => {
+  const names = String(values.wk_who ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean);
+  return names.length ? names : [option('site_title')];
+};
+const one = <T>(list: T[]): T | T[] => (list.length === 1 ? list[0] : list);
 const span = (text: unknown): string | undefined => {
   const [, minutes, seconds] = /^(\d{1,3}):(\d\d)$/.exec(String(text ?? '').trim()) ?? [];
   return minutes ? `PT${Number(minutes)}M${Number(seconds)}S` : undefined;
@@ -101,7 +112,7 @@ export default {
         }),
       );
       return {
-        before: `${coming ? `<p class="kit-note"><strong>${say('Premiera {date}', { date: dayText(values.wk_day) })}</strong></p>` : ''}${await facts(FIELDS.slice(0, 6), values)}<div class="wk-buy">${rows(
+        before: `${coming ? `<p class="kit-note"><strong>${say('Premiera {date}', { date: dayText(values.wk_day) })}</strong></p>` : ''}${await facts(FIELDS.slice(0, 7), values)}<div class="wk-buy">${rows(
           values.wk_links,
         )
           .map((row) => (web(row?.url) ? `<a class="kit-button" href="${web(row.url)}" rel="noopener">${escapeHtml(row.name)}</a>` : ''))
@@ -131,7 +142,7 @@ export default {
         return {
           '@type': 'Book',
           ...base,
-          author: { '@type': 'Person', name: option('site_title') },
+          author: one(makers(values).map((name) => ({ '@type': 'Person', name }))),
           isbn: values.wk_code || undefined,
           numberOfPages: Number(values.wk_pages) || undefined,
           publisher: values.wk_by ? { '@type': 'Organization', name: values.wk_by } : undefined,
@@ -140,7 +151,7 @@ export default {
         return {
           '@type': values.wk_kind === 'album' ? 'MusicAlbum' : 'MusicRecording',
           ...base,
-          byArtist: { '@type': 'MusicGroup', name: option('site_title') },
+          byArtist: one(makers(values).map((name) => ({ '@type': 'MusicGroup', name }))),
           ...(values.wk_kind === 'album'
             ? {
                 track: rows(values.wk_tracks)
@@ -149,7 +160,11 @@ export default {
               }
             : {}),
         };
-      return { '@type': values.wk_kind === 'film' ? 'Movie' : 'CreativeWork', ...base, creator: by };
+      return {
+        '@type': values.wk_kind === 'film' ? 'Movie' : 'CreativeWork',
+        ...base,
+        creator: values.wk_who ? one(makers(values).map((name) => ({ '@type': 'Person', name }))) : by,
+      };
     });
     api.addBlock({
       name: 'works-list',
@@ -158,17 +173,25 @@ export default {
       category: 'dynamic',
       description: 'Okładki książek, płyt i filmów, od najnowszych.',
       keywords: 'książki albumy muzyka artysta autor',
-      fields: [{ name: 'kind', label: 'Rodzaj', type: 'select', default: '', options: { '': 'Wszystkie', ...KINDS } }],
+      fields: [
+        { name: 'kind', label: 'Rodzaj', type: 'select', default: '', options: { '': 'Wszystkie', ...KINDS } },
+        { name: 'who', label: 'Tylko autor', type: 'text', help: 'Imię i nazwisko tak jak przy dziele. Puste: wszyscy.' },
+      ],
       render: async (attributes) => {
-        const list = (await entries(WORK))
-          .filter(({ values }) => !attributes.kind || values.wk_kind === attributes.kind)
-          .sort((a, b) => String(b.values.wk_day ?? '').localeCompare(String(a.values.wk_day ?? '')));
+        const who = String(attributes.who ?? '').trim();
+        const list = await entries(WORK, 500, {
+          only: [
+            ...(attributes.kind ? [whereFact('wk_kind', { is: [attributes.kind] })] : []),
+            ...(who ? [whereFact('wk_who', { has: who })] : []),
+          ],
+          by: byFact('wk_day', 'word', true),
+        });
         return list.length
           ? `<ul class="kit-cards">${(
               await Promise.all(
                 list.map(async ({ post, values }) => {
                   const href = escapeHtml(await permalink(post));
-                  return `<li>${post.featured_id ? `<a href="${href}" tabindex="-1" aria-hidden="true">${await imageTag(post.featured_id, { size: 'medium', sizes: '300px', alt: '' })}</a>` : ''}<h3><a href="${href}">${escapeHtml(post.title)}</a></h3><p><small>${escapeHtml([t(KINDS[values.wk_kind] ?? ''), isDay(values.wk_day) ? values.wk_day.slice(0, 4) : ''].filter(Boolean).join(', '))}</small></p></li>`;
+                  return `<li>${post.featured_id ? `<a href="${href}" tabindex="-1" aria-hidden="true">${await imageTag(post.featured_id, { size: 'medium', sizes: '300px', alt: '' })}</a>` : ''}<h3><a href="${href}">${escapeHtml(post.title)}</a></h3><p><small>${escapeHtml([String(values.wk_who ?? '').trim(), t(KINDS[values.wk_kind] ?? ''), isDay(values.wk_day) ? values.wk_day.slice(0, 4) : ''].filter(Boolean).join(', '))}</small></p></li>`;
                 }),
               )
             ).join('')}</ul>`

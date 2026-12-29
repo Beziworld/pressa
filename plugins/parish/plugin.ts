@@ -1,9 +1,10 @@
 import { labels, t } from '@/core/i18n';
+import { byFact, whereFact } from '@/core/facts';
 import type { Field } from '@/core/fields';
 import type { Plugin } from '@/core/plugins';
 import { option } from '@/core/options';
 import { escapeHtml } from '@/core/util';
-import { around, dayText, entries, isDay, later, mondayOf, newDay, say, styled, today } from '../shared/entry';
+import { around, dayText, entries, isDay, later, newDay, say, styled, today } from '../shared/entry';
 
 const WEEK = 'intentions';
 const FIELDS: Field[] = [
@@ -99,18 +100,18 @@ export default {
       label: 'Intencje',
       icon: 'calendar',
       category: 'dynamic',
-      description: 'Intencje na bieżący tydzień.',
+      description: 'Intencje na bieżący tydzień, a gdy są już wpisane, także na następny.',
       keywords: 'msza parafia kościół',
-      fields: [],
-      render: async () => {
+      fields: [{ name: 'next', label: 'Pokaż też następny tydzień', type: 'toggle', default: true }],
+      render: async (attributes) => {
         const day = today(option('timezone'));
-        const list = (await entries(WEEK))
-          .filter(({ values }) => isDay(values.pr_week))
-          .sort((a, b) => String(b.values.pr_week).localeCompare(String(a.values.pr_week)));
-        const now =
-          list.find(({ values }) => values.pr_week <= day && later(values.pr_week, 6) >= day) ??
-          list.find(({ values }) => values.pr_week <= later(mondayOf(day), 7) && later(values.pr_week, 6) >= day);
-        return now ? intentionsHtml(now.values) : `<p>${say('Intencji na ten tydzień jeszcze nie wpisano.')}</p>`;
+        const list = await entries(WEEK, 20, {
+          only: [whereFact('pr_week', { after: later(day, -6), before: later(day, 7) })],
+          by: byFact('pr_week', 'word', true),
+        });
+        const now = list.find(({ values }) => values.pr_week <= day);
+        const next = list.findLast(({ values }) => values.pr_week > day && values.pr_rows?.length);
+        return `${intentionsHtml(now?.values ?? {})}${attributes.next !== false && next ? `<h2>${say('Następny tydzień')}</h2>${intentionsHtml(next.values)}` : ''}`;
       },
     });
     api.addBlock({

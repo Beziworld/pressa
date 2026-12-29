@@ -12,7 +12,7 @@ import { erasePerson } from '../src/core/privacy.ts';
 import { exportContent, importContent, planImport } from '../src/core/transfer.ts';
 import { roles } from '../src/core/roles.ts';
 import { emptyTrash } from '../src/core/trash.ts';
-import { localLinks } from '../src/core/util.ts';
+import { dataOf, localLinks } from '../src/core/util.ts';
 import type { User } from '../src/core/users.ts';
 import { account, freshSite } from './setup.ts';
 
@@ -134,7 +134,7 @@ describe('settings from files', () => {
       { default_role: 'nobody' },
       { category_base: 'tag' },
     ])
-      await expect(importConfig({ settings: { ...settings, ...bad } }), JSON.stringify(bad)).rejects.toThrow();
+      await expect(importConfig({ settings: { ...dataOf(settings), ...bad } }), JSON.stringify(bad)).rejects.toThrow();
     await expect(importConfig({ roles: { boss: { label: 'Boss', caps: ['*'] } } })).rejects.toThrow();
     await expect(
       importConfig({ settings: { default_role: 'helper' }, roles: { helper: { label: 'Helper', caps: ['manage_options'] } } }),

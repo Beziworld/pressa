@@ -8,7 +8,7 @@ import { can } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { sellerOf } from '../shop/invoices';
 import { failedLinks, LINK_STATUS, queue, retryLinks, workLinks, type Link } from '../shop/links';
-import { bringParcels, bringStock, lists, matchItems, sendOrders, sendStock, TARGET, type Lists } from './base';
+import { bringParcels, bringStock, lists, matchItems, sendCancels, sendOrders, sendStock, TARGET, type Lists } from './base';
 import { BOOKS, sendInvoice } from './books';
 import { epp } from './epp';
 
@@ -140,7 +140,8 @@ export default {
       .schedule(
         'orders',
         'Zamówienia do BaseLinkera',
-        async () => (await sendOrders(settings(), await sinceOf(TARGET))) + (await bringParcels(settings())),
+        async () =>
+          (await sendOrders(settings(), await sinceOf(TARGET))) + (await sendCancels(settings())) + (await bringParcels(settings())),
       )
       .everyMinutes(3)
       .when(() => works('base_orders') && !!chosen().base_status);
@@ -198,8 +199,10 @@ export default {
           await setOption('shop_office_choice', {
             ...chosen(),
             base_status: pick('status'),
+            base_cancel: pick('cancel'),
             base_inventory: pick('inventory'),
             base_warehouse: pick('warehouse'),
+            base_source: pick('source'),
           });
           await sinceOf(TARGET);
           const fresh = pick('inventory') ? await matchItems(settings()) : 0;
@@ -222,7 +225,7 @@ export default {
         const found = picked.lists as Lists | undefined;
         const books = BOOKS[own.books];
         const rows = await all<Link & { name: string | null }>(
-          `SELECT l.*, COALESCE(i.number, o.number) AS name FROM {shop_links} l LEFT JOIN {shop_invoices} i ON l.kind = 'invoice' AND i.id = l.ref LEFT JOIN {shop_orders} o ON l.kind = 'order' AND o.id = l.ref WHERE l.kind IN ('invoice', 'order') AND l.target IN (${TARGETS.map(() => '?').join(', ')}) ORDER BY CASE l.status WHEN 'failed' THEN 0 WHEN 'done' THEN 2 ELSE 1 END, l.id DESC LIMIT 100`,
+          `SELECT l.*, COALESCE(i.number, o.number) AS name FROM {shop_links} l LEFT JOIN {shop_invoices} i ON l.kind = 'invoice' AND i.id = l.ref LEFT JOIN {shop_orders} o ON l.kind IN ('order', 'cancel') AND o.id = l.ref WHERE l.kind IN ('invoice', 'order', 'cancel') AND l.target IN (${TARGETS.map(() => '?').join(', ')}) ORDER BY CASE l.status WHEN 'failed' THEN 0 WHEN 'done' THEN 2 ELSE 1 END, l.id DESC LIMIT 100`,
           ...TARGETS,
         );
         const tied = Number(
@@ -235,8 +238,8 @@ export default {
         return `${failed ? `<form method="post" class="notice warning">${t('Nie udało się wysłać: {count}.', { count: failed })} <button name="_action" value="retry">${t('Spróbuj ponownie')}</button></form>` : ''}
           <section class="panel"><h2>${t('Program księgowy')}</h2>${books ? `<p>${t('Faktury idą do: {name}.', { name: books.name })}</p><form method="post" class="inline"><button name="_action" value="check">${t('Sprawdź połączenie')}</button></form><form method="post" class="inline"><label class="label" for="o_day">${t('Wyślij też faktury od dnia')}</label><input type="date" id="o_day" name="day" required><button name="_action" value="older">${t('Wyślij')}</button></form>` : `<p class="muted">${t('Wybierz program w ustawieniach wtyczki.')} <a href="/admin/plugins/shop-office">${t('Ustawienia')}</a></p>`}</section>
           <section class="panel"><h2>${t('Plik dla Subiekta, Rewizora i Rachmistrza')}</h2><p class="muted">${t('Plik EPP wczytasz w programie jako komunikację EDI++. Subiekt dostanie faktury z pozycjami, a biuro rachunkowe z podsumowaniem stawek.')}</p><form method="get" action="/pressa/shop-office/epp" class="fields"><div><label class="label" for="e_from">${t('Od')}</label><input type="date" id="e_from" name="from" value="${today.slice(0, 8)}01" required></div><div><label class="label" for="e_to">${t('Do')}</label><input type="date" id="e_to" name="to" value="${today}" required></div><div><label class="label" for="e_for">${t('Dla kogo')}</label><select id="e_for" name="for"><option value="shop">Subiekt</option><option value="office">${t('Rewizor lub Rachmistrz')}</option></select></div><div class="form-foot"><button class="primary">${t('Pobierz plik')}</button></div></form></section>
-          ${own.base ? `<section class="panel"><h2>BaseLinker</h2><form method="post" class="inline"><button name="_action" value="read">${t('Pobierz listy z BaseLinkera')}</button></form>${found ? `<form method="post"><div class="fields">${select('status', t('Status nowych zamówień'), found.statuses, picked.base_status ?? '')}${select('inventory', t('Katalog produktów'), found.inventories, picked.base_inventory ?? '')}${select('warehouse', t('Magazyn'), found.warehouses, picked.base_warehouse ?? '')}</div><div class="form-foot"><button name="_action" value="choose" class="primary">${t('Zapisz')}</button></div></form><p class="muted">${t('Połączone produkty: {count}.', { count: tied })}</p>` : `<p class="muted">${t('Pobierz listy, a potem wybierz status, katalog i magazyn.')}</p>`}</section>` : ''}
-          ${rows.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Dokument')}</th><th>${t('Dokąd')}</th><th>${t('Stan')}</th><th>${t('Data')}</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${escapeHtml(row.name ?? String(row.ref))}</td><td>${escapeHtml(NAMES[row.target])}</td><td>${escapeHtml(LINK_STATUS[row.status])}${row.note ? `<br><small class="muted">${escapeHtml(row.note)}</small>` : ''}</td><td class="num">${formatDate(row.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+          ${own.base ? `<section class="panel"><h2>BaseLinker</h2><form method="post" class="inline"><button name="_action" value="read">${t('Pobierz listy z BaseLinkera')}</button></form>${found ? `<form method="post"><div class="fields">${select('status', t('Status nowych zamówień'), found.statuses, picked.base_status ?? '')}${select('cancel', t('Status anulowanych zamówień'), found.statuses, picked.base_cancel ?? '')}${select('inventory', t('Katalog produktów'), found.inventories, picked.base_inventory ?? '')}${select('warehouse', t('Magazyn'), found.warehouses, picked.base_warehouse ?? '')}${found.sources?.length ? select('source', t('Źródło zamówień'), found.sources, picked.base_source ?? '') : ''}</div><div class="form-foot"><button name="_action" value="choose" class="primary">${t('Zapisz')}</button></div></form><p class="muted">${t('Połączone produkty: {count}.', { count: tied })}</p>` : `<p class="muted">${t('Pobierz listy, a potem wybierz status, katalog i magazyn.')}</p>`}</section>` : ''}
+          ${rows.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Dokument')}</th><th>${t('Dokąd')}</th><th>${t('Stan')}</th><th>${t('Data')}</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${escapeHtml(row.name ?? String(row.ref))}${row.kind === 'cancel' ? `<br><small class="muted">${t('Anulowanie')}</small>` : ''}</td><td>${escapeHtml(NAMES[row.target])}</td><td>${escapeHtml(LINK_STATUS[row.status])}${row.note ? `<br><small class="muted">${escapeHtml(row.note)}</small>` : ''}</td><td class="num">${formatDate(row.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
       },
     });
   },

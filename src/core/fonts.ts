@@ -2,13 +2,14 @@ import { brotliDecompressSync, inflateSync } from 'node:zlib';
 import { escapeCss } from './look-text.ts';
 import { deleteMedia, findMedia, mediaUrl, storeFile } from './media.ts';
 import { option, setOption } from './options.ts';
+import { packagedFaces } from './theme-store.ts';
 
 /** A typeface of the site: one that comes with Pressa, one of the system, or one the owner has uploaded. */
 export interface Typeface {
   key: string;
   name: string;
   stack: string;
-  kind: 'sans' | 'serif' | 'system' | 'own';
+  kind: 'sans' | 'serif' | 'system' | 'own' | 'theme';
   sheet?: string;
 }
 export interface OwnFont {
@@ -48,6 +49,12 @@ export const typefaces = (): Typeface[] => [
     sheet: sheets[`/node_modules/@fontsource-variable/${key}/index.css`],
   })),
   { key: 'system', name: 'System', kind: 'system', stack: "system-ui, -apple-system, 'Segoe UI', sans-serif" },
+  ...packagedFaces().map((font): Typeface => ({
+    key: font.key,
+    name: font.name,
+    kind: 'theme',
+    stack: `'${escapeCss(font.name)}', ${font.kind === 'sans' ? 'system-ui, sans-serif' : 'Georgia, serif'}`,
+  })),
   ...ownFonts().map((font): Typeface => ({
     key: font.id,
     name: font.name,
@@ -59,20 +66,24 @@ export const typeface = (key: string): Typeface | undefined => typefaces().find(
 
 /** Rules that load uploaded files, only for the typefaces in use. */
 export async function fontFaces(keys: string[]): Promise<string> {
+  const rule = (name: string, url: string, format: string, { from, to, italic }: { from: number; to: number; italic: boolean }): string =>
+    `@font-face{font-family:'${escapeCss(name)}';src:url(${url}) format('${format}');font-weight:${from === to ? from : `${from} ${to}`};font-style:${italic ? 'italic' : 'normal'};font-display:swap}`;
+  const packaged = packagedFaces()
+    .filter((font) => keys.includes(font.key))
+    .flatMap((font) => font.files.map((file) => rule(font.name, file.url, ENDINGS[file.url.split('.').pop()!] ?? 'woff2', file)));
   const rules = await Promise.all(
     ownFonts()
       .filter((font) => keys.includes(font.id))
       .flatMap((font) =>
         font.files.map(async (file) => {
           const media = await findMedia(file.media);
-          return media
-            ? `@font-face{font-family:'${escapeCss(font.name)}';src:url(${mediaUrl(media)}) format('${FORMATS[media.mime] ?? 'woff2'}');font-weight:${file.from === file.to ? file.from : `${file.from} ${file.to}`};font-style:${file.italic ? 'italic' : 'normal'};font-display:swap}`
-            : '';
+          return media ? rule(font.name, mediaUrl(media), FORMATS[media.mime] ?? 'woff2', file) : '';
         }),
       ),
   );
-  return rules.join('');
+  return [...packaged, ...rules].join('');
 }
+const ENDINGS: Record<string, string> = { woff2: 'woff2', woff: 'woff', ttf: 'truetype', otf: 'opentype' };
 const FORMATS: Record<string, string> = { 'font/woff2': 'woff2', 'font/woff': 'woff', 'font/ttf': 'truetype', 'font/otf': 'opentype' };
 
 export interface FontFacts {

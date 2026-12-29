@@ -12,13 +12,17 @@ import { MOST, openCart, type FullLine } from './cart';
 import { answersHtml, EVERY, everyOff, lineKey, questionsOf, rhythmsOf } from './custom';
 import { promiseOf, subscriptionHtml, subscriptionLinks } from './subscriptions';
 import { loyaltyOn, valueOf } from './loyalty';
-import { lowestPrice, shownItems, needsShipping, originOf, priceOf, today, TYPE, type Item } from './catalog';
-import { CASE_KIND, CASE_STATUS, casesOf, findCase, returnable, WANTS, type CaseKind } from './cases';
+import { lowestBefore, shownItems, needsShipping, originOf, priceOf, today, TYPE, type Item } from './catalog';
+import { CASE_KIND, CASE_STATUS, casesOf, findCase, returnable, WANTS, type Case, type CaseKind } from './cases';
 import { promosOf, quoteCart, type Quote } from './discounts';
 import { expected } from './delivery-date';
 import { askOfferHtml, quoteSaid } from './firm-pages';
 import { currentClient, priceNow, showsNet } from './firms';
+import { againButton } from './again';
+import { stepsBelow, tiersIn } from './tiers';
+import { mediaTogether, metaTogether, originTogether, pricesTogether, ratingTogether, shownTogether, tiersTogether } from './gather';
 import { gatewayOf } from './gateways';
+import { durabilityHtml, durabilityOf, noticeHtml } from './guarantee';
 import { linkOf, PARCEL_STATUS, parcelsOf } from './parcels';
 import { ownPoints } from './points';
 import { INVOICE_KIND, invoicesOf, invoiceUrl } from './invoices';
@@ -85,26 +89,27 @@ async function priceHtml(item: Item, fields: Settings, from = false): Promise<st
     !from && amount > 0 && fields.shop_unit
       ? `<p class="shop-note">${sum(Math.round(price.now / amount))} / ${escapeHtml(String(fields.shop_unit))}</p>`
       : '';
+  const steps = from ? [] : stepsBelow(price.now, [...tiersIn(item, fields), ...(await tiersTogether(item.id, currentClient()))]);
   const lowest =
     price.onSale && !from
-      ? `<p class="shop-note">${say('Najniższa cena z 30 dni przed obniżką: {price}', { price: money(await lowestPrice(item), 'PLN', language()) })}</p>`
+      ? `<p class="shop-note">${say('Najniższa cena z 30 dni przed obniżką: {price}', { price: money(lowestBefore(await pricesTogether(item.id), item.price), 'PLN', language()) })}</p>`
       : '';
-  return `<p class="shop-price">${from ? `<small>${say('od')}</small> ` : ''}${showsNet() ? `${sum(price.now - taxIn(price.now, item.rate))} <small>${say('netto')}</small></p><p class="shop-note">${sum(price.now)} ${say('brutto')}` : sum(price.now)}${price.onSale ? ` <del><span class="visually-hidden">${say('Poprzednia cena:')} </span>${sum(price.regular)}</del>` : ''}</p>${unit}${lowest}`;
+  return `<p class="shop-price">${from ? `<small>${say('od')}</small> ` : ''}${showsNet() ? `${sum(price.now - taxIn(price.now, item.rate))} <small>${say('netto')}</small></p><p class="shop-note">${sum(price.now)} ${say('brutto')}` : sum(price.now)}${price.onSale ? ` <del><span class="visually-hidden">${say('Poprzednia cena:')} </span>${sum(price.regular)}</del>` : ''}</p>${unit}${lowest}${steps.length ? `<table class="shop-tiers"><caption>${say('Kup więcej, zapłać mniej')}</caption><tbody>${steps.map((step) => `<tr><th scope="row">${say('od {count} szt.', { count: step.from })}</th><td>${showsNet() ? `${sum(step.price - taxIn(step.price, item.rate))} ${say('netto')}` : sum(step.price)} / ${say('szt.')}</td></tr>`).join('')}</tbody></table>` : ''}`;
 }
 const ratingHtml = async (postId: number): Promise<string> => {
   if (!reviewsOn(option('plugin_shop', {}))) return '';
-  const { count, average } = await ratingOf(postId);
+  const { count, average } = await ratingTogether(postId);
   return count ? `<p class="shop-note">${stars(average)} ${average.toLocaleString(language())} (${count})</p>` : '';
 };
 export async function cardHtml(post: Post): Promise<string> {
-  const origin = await originOf(post);
-  const [fields, url] = [await meta(origin.id), await permalink(post)];
-  const items = await shownItems(origin.id, fields);
+  const origin = await originTogether(post);
+  const [fields, url] = [await metaTogether(origin.id), await permalink(post)];
+  const items = await shownTogether(origin.id, fields);
   if (!items.length) return '';
   const cheapest = [...items].sort((a, b) => priceNow(a).now - priceNow(b).now)[0];
   const differs = items.some((item) => priceNow(item).now !== priceNow(cheapest).now);
   const gone = items.every((item) => item.stock !== null && item.stock < 1);
-  return `<article class="shop-card">${post.featured_id ? `<a href="${escapeHtml(url)}" tabindex="-1" aria-hidden="true">${await imageTag(post.featured_id, { size: 'medium', sizes: '(min-width: 900px) 280px, 50vw', alt: '' })}</a>` : ''}<h3><a href="${escapeHtml(url)}">${escapeHtml(post.title)}</a></h3>${await ratingHtml(origin.id)}${await priceHtml(cheapest, fields, differs)}${gone ? `<p class="shop-note">${say('Brak w magazynie')}</p>` : ''}</article>`;
+  return `<article class="shop-card">${post.featured_id ? `<a href="${escapeHtml(url)}" tabindex="-1" aria-hidden="true">${await imageTag(await mediaTogether(post.featured_id), { size: 'medium', sizes: '(min-width: 900px) 280px, 50vw', alt: '' })}</a>` : ''}<h3><a href="${escapeHtml(url)}">${escapeHtml(post.title)}</a></h3>${await ratingHtml(origin.id)}${await priceHtml(cheapest, fields, differs)}${gone ? `<p class="shop-note">${say('Brak w magazynie')}</p>` : ''}</article>`;
 }
 export async function listHtml({ count = 8, category = '' }: Settings): Promise<string> {
   const { posts } = await queryPosts({
@@ -140,13 +145,13 @@ export async function productHtml(post: Post, cartPath: string): Promise<string>
       price: await priceHtml(item, fields),
       state: escapeHtml(state(item)),
       most: item.stock ?? MOST,
-      image: item.image_id ? mediaUrl(await findMedia(item.image_id), 'large') : '',
+      image: item.image_id ? mediaUrl(await mediaTogether(item.image_id), 'large') : '',
     })),
   );
   const view = views.find((one) => one.id === first.id)!;
   const release = String(fields.shop_release ?? '');
   const early =
-    release && release > new Date().toISOString().slice(0, 10)
+    release && release > today()
       ? `<p class="shop-note">${say('Przedsprzedaż. Wyślemy od {date}.', { date: new Date(`${release}T12:00:00Z`).toLocaleDateString(language(), { dateStyle: 'long', timeZone: 'UTC' }) })}</p>`
       : '';
   const step = Math.max(1, Math.trunc(Number(fields.shop_step) || 1));
@@ -194,19 +199,22 @@ export async function productHtml(post: Post, cartPath: string): Promise<string>
           )
           .join('')}</div></details>`
       : '';
+  // A label has one model on it, so the first variant stands for the others.
+  const durable = needsShipping(fields) ? durabilityOf(fields, items[0].sku) : null;
+  const guarantee = `${durable ? durabilityHtml(origin.id, durable) : ''}${needsShipping(fields) && option<Settings>('plugin_shop', {}).guarantee !== 'off' ? noticeHtml(false) : ''}`;
   const url = siteUrl(await permalink(post));
   const image = await findMedia(post.featured_id);
   const rated = reviewsOn(option('plugin_shop', {})) ? await ratingOf(origin.id) : { count: 0, average: 0 };
   const data = hides(fields)
     ? ''
-    : `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'Product', name: post.title, url, ...(post.excerpt ? { description: post.excerpt } : {}), ...(image ? { image: siteUrl(mediaUrl(image)) } : {}), ...(first.sku ? { sku: first.sku } : {}), ...(first.ean ? { gtin: first.ean } : {}), ...(fields.shop_brand ? { brand: { '@type': 'Brand', name: String(fields.shop_brand) } } : {}), ...(rated.count ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: rated.average, reviewCount: rated.count }, review: (await reviewsOf(origin.id, 5)).map((one) => ({ '@type': 'Review', author: { '@type': 'Person', name: one.author }, datePublished: one.created_at.slice(0, 10), reviewBody: one.text, reviewRating: { '@type': 'Rating', ratingValue: one.rating } })) } : {}), offers: items.map((item) => ({ '@type': 'Offer', url, ...(item.name ? { name: item.name } : {}), price: (priceOf(item).now / 100).toFixed(2), priceCurrency: 'PLN', availability: `https://schema.org/${early ? 'PreOrder' : item.stock !== null && item.stock < 1 ? 'OutOfStock' : 'InStock'}` })) }).replace(/</g, '\\u003c')}</script>`;
+    : `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'Product', name: post.title, url, ...(post.excerpt ? { description: post.excerpt } : {}), ...(image ? { image: siteUrl(mediaUrl(image)) } : {}), ...(first.sku ? { sku: first.sku } : {}), ...(first.ean ? { gtin: first.ean } : {}), ...(fields.shop_brand ? { brand: { '@type': 'Brand', name: String(fields.shop_brand) } } : {}), ...(rated.count ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: rated.average, reviewCount: rated.count }, review: (await reviewsOf(origin.id, 5)).map((one) => ({ '@type': 'Review', author: { '@type': 'Person', name: one.author }, datePublished: today(new Date(one.created_at)), reviewBody: one.text, reviewRating: { '@type': 'Rating', ratingValue: one.rating } })) } : {}), offers: items.map((item) => ({ '@type': 'Offer', url, ...(item.name ? { name: item.name } : {}), price: (priceOf(item).now / 100).toFixed(2), priceCurrency: 'PLN', availability: `https://schema.org/${early ? 'PreOrder' : item.stock !== null && item.stock < 1 ? 'OutOfStock' : 'InStock'}` })) }).replace(/</g, '\\u003c')}</script>`;
   // Shown for everything that has run out, so it works without scripts as well; the script leaves only what fits the chosen variant.
   const missing = hides(fields) ? [] : items.filter((item) => item.stock !== null && item.stock < 1);
   const watch = missing.length
     ? `<form method="post" action="/pressa/shop/watch" class="shop-code" data-shop-watch="${attribute(missing.map((item) => item.id))}"${first.stock !== null && first.stock < 1 ? '' : items.length > 1 ? '' : ' hidden'}><input type="hidden" name="language" value="${language()}">${missing.length > 1 ? `<label>${say('Powiadom, gdy wróci')}<select name="item">${missing.map((item) => `<option value="${item.id}">${escapeHtml(t(item.name))}</option>`).join('')}</select></label>` : `<input type="hidden" name="item" value="${missing[0].id}">`}<label>${missing.length > 1 ? say('Twój e-mail') : missing[0].name ? say('Powiadom, gdy wróci {name}. Twój e-mail', { name: t(missing[0].name) }) : say('Powiadom, gdy wróci. Twój e-mail')}<input type="email" name="email" required maxlength="190" autocomplete="email"></label>${trapHtml('watch')}<button class="ghost">${say('Powiadom mnie')}</button></form>${currentVisit()?.url.searchParams.has('watched') ? `<p class="shop-message is-ok" role="status">${say('Zapisane. Napiszemy raz, gdy produkt wróci.')}</p>` : ''}`
     : '';
   const lists = `<div class="shop-lists"><form method="post" action="/pressa/shop/wish"><input type="hidden" name="product" value="${origin.id}"><button class="ghost" data-shop-list="${say('Zapisano na liście życzeń')}">${say('Do listy życzeń')}</button></form><form method="post" action="/pressa/shop/compare"><input type="hidden" name="product" value="${origin.id}"><button class="ghost" data-shop-list="${say('Dodano do porównania')}">${say('Porównaj')}</button></form></div>`;
-  return `<section class="shop-buy" data-plugin="shop" data-shop-views="${attribute(views)}" aria-label="${say('Zakup')}"><div data-shop-price aria-live="polite">${view.price}</div><p class="shop-note" data-shop-state>${view.state}</p>${early}${fields.shop_adult ? `<p class="shop-note">${say('Produkt tylko dla osób pełnoletnich.')}</p>` : ''}${buy}${watch}${lists}</section>${embedSource(String(fields.shop_video ?? '')) ? `<div class="embed"><iframe src="${embedSource(String(fields.shop_video))}" title="${say('Film')}" loading="lazy" allowfullscreen></iframe></div>` : ''}${gallery.some(Boolean) ? `<ul class="shop-gallery">${gallery.join('')}</ul>` : ''}${facts.length ? `<table class="shop-facts"><tbody>${facts.map(([name, value]) => `<tr><th scope="row">${escapeHtml(name)}</th><td>${escapeHtml(value)}</td></tr>`).join('')}</tbody></table>` : ''}${safety}${data}`;
+  return `<section class="shop-buy" data-plugin="shop" data-shop-views="${attribute(views)}" aria-label="${say('Zakup')}"><div data-shop-price aria-live="polite">${view.price}</div><p class="shop-note" data-shop-state>${view.state}</p>${early}${fields.shop_adult ? `<p class="shop-note">${say('Produkt tylko dla osób pełnoletnich.')}</p>` : ''}${buy}${watch}${lists}</section>${embedSource(String(fields.shop_video ?? '')) ? `<div class="embed"><iframe src="${embedSource(String(fields.shop_video))}" title="${say('Film')}" loading="lazy" allowfullscreen></iframe></div>` : ''}${gallery.some(Boolean) ? `<ul class="shop-gallery">${gallery.join('')}</ul>` : ''}${facts.length ? `<table class="shop-facts"><tbody>${facts.map(([name, value]) => `<tr><th scope="row">${escapeHtml(name)}</th><td>${escapeHtml(value)}</td></tr>`).join('')}</tbody></table>` : ''}${guarantee}${safety}${data}`;
 }
 
 const problemOf = (line: FullLine): string =>
@@ -220,6 +228,22 @@ const problemOf = (line: FullLine): string =>
 async function titleOf(line: FullLine): Promise<string> {
   const post = language() === mainLanguage() ? line.post : ((await translationOf(line.post, language())) ?? line.post);
   return `<a href="${escapeHtml(await permalink(post))}">${escapeHtml(post.title)}</a>${line.item.name ? `<br><small>${escapeHtml(t(line.item.name))}</small>` : ''}`;
+}
+/** How much is left to a free delivery, for the nearest of them. Nothing when a courier or a point costs nothing already. */
+function freeHint(settings: Settings, quote: Quote): string {
+  const { lines, total } = quote;
+  if (!lines.some((line) => needsShipping(line.fields))) return '';
+  const weight = lines.reduce((sum, line) => sum + line.item.weight * line.quantity, 0);
+  const ways = shippingsFor(
+    settings.shipping ?? [],
+    { total, weight, sides: boxOf(lines), free: quote.freeShipping },
+    countriesOf(settings)[0],
+    toCents,
+  ).filter((way) => !way.pickup);
+  const [near] = ways.filter((way) => way.lacks).sort((a, b) => a.lacks! - b.lacks!);
+  return near && !ways.some((way) => !way.price)
+    ? `<p class="shop-message is-ok">${say('Brakuje {amount} do darmowej dostawy: {name}.', { amount: money(near.lacks!, 'PLN', language()), name: t(near.name) })}</p>`
+    : '';
 }
 export async function cartHtml(settings: Settings): Promise<string> {
   const visit = currentVisit();
@@ -237,7 +261,10 @@ export async function cartHtml(settings: Settings): Promise<string> {
         `<li>${(line.item.image_id ?? line.post.featured_id) ? await imageTag(line.item.image_id ?? line.post.featured_id, { size: 'thumbnail', sizes: '72px', alt: '' }) : '<span></span>'}<div>${await titleOf(line)}<br><small>${sum(line.price.now)}</small>${answersHtml(line.custom)}${problemOf(line)}</div><form method="post" action="/pressa/shop/change"><input type="hidden" name="line" value="${lineKey({ item: line.item.id, custom: line.custom })}"><input type="number" name="quantity" min="0" max="${MOST}" value="${line.quantity}" aria-label="${say('Liczba sztuk: {name}', { name: line.post.title })}"><button class="ghost">${say('Zmień')}</button><button class="ghost" name="remove" value="1" aria-label="${say('Usuń z koszyka: {name}', { name: line.post.title })}">${say('Usuń')}</button></form><b>${sum(line.total)}</b></li>`,
     ),
   );
-  return `<div class="shop-cart" data-plugin="shop">${lost ? `<p class="shop-message">${say('Usunęliśmy z koszyka produkty, których już nie sprzedajemy.')}</p>` : ''}<ul class="shop-lines">${rows.join('')}</ul>${discountRow(quote)}${voucherRow(quote, quote.total)}<p class="shop-sum"><span>${say('Razem')}</span><span>${sum(quote.total - Math.min(quote.voucher?.balance ?? 0, quote.total))}</span></p>${pointsForm(settings, quote, !!cart?.data.points)}${promosOf(settings).some((promo) => promo.code) || settings.vouchers ? codeForm(cart?.data.code ?? '', quote, !!settings.vouchers, cart?.data.voucher ?? '') : ''}<p class="shop-note">${say('Ceny zawierają VAT. Koszt dostawy zobaczysz w następnym kroku.')}</p>${lines.some((line) => line.problem) || !checkout ? '' : `<p><a class="block-button" href="${escapeHtml(checkout.path)}">${say('Przejdź do zamówienia')}</a></p>`}${quoteSaid()}${askOfferHtml(settings)}</div>`;
+  const missed = visit.url.searchParams.has('again')
+    ? `<p class="shop-message">${say('Części produktów z tamtego zamówienia nie możemy już dodać do koszyka.')}</p>`
+    : '';
+  return `<div class="shop-cart" data-plugin="shop">${missed}${lost ? `<p class="shop-message">${say('Usunęliśmy z koszyka produkty, których już nie sprzedajemy.')}</p>` : ''}<ul class="shop-lines">${rows.join('')}</ul>${discountRow(quote)}${voucherRow(quote, quote.total)}<p class="shop-sum"><span>${say('Razem')}</span><span>${sum(quote.total - Math.min(quote.voucher?.balance ?? 0, quote.total))}</span></p>${freeHint(settings, quote)}${pointsForm(settings, quote, !!cart?.data.points)}${promosOf(settings).some((promo) => promo.code) || settings.vouchers ? codeForm(cart?.data.code ?? '', quote, !!settings.vouchers, cart?.data.voucher ?? '') : ''}<p class="shop-note">${say('Ceny zawierają VAT. Koszt dostawy zobaczysz w następnym kroku.')}</p>${lines.some((line) => line.problem) || !checkout ? '' : `<p><a class="block-button" href="${escapeHtml(checkout.path)}">${say('Przejdź do zamówienia')}</a></p>`}${quoteSaid()}${askOfferHtml(settings)}</div>`;
 }
 
 const discountRow = (quote: Quote): string =>
@@ -373,7 +400,7 @@ export async function checkoutHtml(settings: Settings): Promise<string> {
       ${goods ? `<label class="shop-agree"><input type="checkbox" name="other" value="1" data-shop-open="other"${form.other ? ' checked' : ''}><span>${say('Wyślij na inny adres')}</span></label><div id="other" class="shop-checkout">${input('to_name', t('Imię i nazwisko odbiorcy'), 'autocomplete="shipping name"')}${address('to_', false)}</div>` : ''}</fieldset>
     ${goods ? `<fieldset><legend>${say('Dostawa')}</legend>${shipping}${[...seen.values()].map(({ way }) => pointField(way, form)).join('')}</fieldset>` : ''}
     <fieldset><legend>${say('Płatność')}</legend>${payment}</fieldset>
-    <fieldset><legend>${say('Podsumowanie')}</legend><table class="shop-facts"><thead><tr><th scope="col">${say('Produkt')}</th><th scope="col">${say('Liczba')}</th><th scope="col">${say('Razem')}</th></tr></thead><tbody>${rows}</tbody></table>${discountRow(quote)}
+    <fieldset><legend>${say('Podsumowanie')}</legend><table class="shop-facts"><thead><tr><th scope="col">${say('Produkt')}</th><th scope="col">${say('Liczba')}</th><th scope="col">${say('Razem')}</th></tr></thead><tbody>${rows}</tbody></table>${discountRow(quote)}${goods && settings.guarantee !== 'off' ? noticeHtml(true) : ''}
       ${extra}<label>${say('Uwagi do zamówienia')}<textarea name="note" rows="3" maxlength="2000">${value('note')}</textarea></label>
       ${terms ? agree('terms', `${say('Akceptuję')} ${terms}.`) : ''}${digital ? agree('digital', say('Chcę dostać pliki od razu i wiem, że wtedy tracę prawo odstąpienia od umowy.')) : ''}${promiseOf(lines, null).length ? agree('every', `${say('Zgadzam się na zamówienia cykliczne:')} ${promiseOf(lines, null).map(escapeHtml).join('; ')}. ${say('Zrezygnuję w każdej chwili, bez podania powodu.')}`) : ''}${lines.some((line) => line.fields.shop_adult) ? agree('adult', say('Mam ukończone 18 lat.')) : ''}${privacy ? `<p class="shop-note">${say('Dane przetwarzamy, aby zrealizować zamówienie. Szczegóły:')} ${privacy}.</p>` : ''}
       ${quote.voucher ? `<p class="shop-note">${say('Z karty podarunkowej: do {amount}.', { amount: money(quote.voucher.balance, 'PLN', language()) })}</p>` : ''}<p class="shop-sum" aria-live="polite"><span>${say('Do zapłaty')}</span><span data-shop-total>${sum(Math.max(0, total + (open?.way.price ?? 0) + (everyWay[0]?.fee ?? 0) - (quote.voucher?.balance ?? 0)))}</span></p>
@@ -417,7 +444,8 @@ function pointField(way: Shipping, form: Record<string, string>): string {
       .join('')}</select></label></div>`;
   const words = {
     carrier: way.carrier,
-    search: t('Kod pocztowy albo miejscowość'),
+    // DHL only looks around a postcode.
+    search: way.carrier === 'dhl' ? t('Kod pocztowy') : t('Kod pocztowy albo miejscowość'),
     find: t('Szukaj'),
     map: t('Pokaż na mapie'),
     none: t('Nic tu nie ma. Wpisz inny kod albo większą miejscowość.'),
@@ -454,12 +482,18 @@ async function orderHtml(order: Order | null, secret: string): Promise<string> {
       .filter(Boolean)
       .map(escapeHtml)
       .join('<br>');
-  return `<div class="shop-checkout" data-plugin="shop" data-shop-order><p class="shop-message is-ok">${say('Dziękujemy. Zamówienie {number} jest przyjęte.', { number: order.number })}</p><p>${say('Stan')}: <strong>${escapeHtml(ORDER_STATUS[order.status])}</strong></p>
+  return `<div class="shop-checkout" data-plugin="shop" data-shop-order>${
+    order.status === 'cancelled'
+      ? `<p class="shop-message">${say('Zamówienie {number} jest anulowane.', { number: order.number })}</p>`
+      : order.status === 'refunded'
+        ? `<p class="shop-message">${say('Pieniądze za zamówienie {number} są zwrócone.', { number: order.number })}</p>`
+        : `<p class="shop-message is-ok">${say('Dziękujemy. Zamówienie {number} jest przyjęte.', { number: order.number })}</p>`
+  }<p>${say('Stan')}: <strong>${escapeHtml(ORDER_STATUS[order.status])}</strong></p>
     ${online ? `<form method="post" action="/pressa/shop/pay"><fieldset><legend>${say('Płatność')}</legend>${failed ? `<p class="shop-message" role="alert">${say('Nie udało się otworzyć strony płatności. Spróbuj ponownie za chwilę.')}</p>` : `<p role="status">${say('Jeszcze nie mamy potwierdzenia płatności. Jeśli właśnie płacisz, odśwież stronę za chwilę.')}</p>`}<input type="hidden" name="order" value="${escapeHtml(secret)}"><p><button>${say('Zapłać {total}', { total: money(dueOf(order), order.currency, language()) })}</button></p><p class="shop-note">${say('Dane karty podajesz na stronie operatora. Sklep ich nie widzi.')}</p></fieldset></form>` : ''}
     ${order.status === 'new' && order.data.paymentText ? `<fieldset><legend>${say('Dane do płatności')}</legend><p>${escapeHtml(order.data.paymentText).replace(/\n/g, '<br>')}</p><p>${say('Tytuł: {number}', { number: order.number })}<br>${say('Kwota: {total}', { total: money(dueOf(order), order.currency, language()) })}</p>${order.expires_at ? `<p class="shop-note">${say('Czekamy na wpłatę do {date}.', { date: new Date(order.expires_at).toLocaleDateString(language(), { dateStyle: 'long' }) })}</p>` : ''}</fieldset>` : ''}
     ${files.length ? `<fieldset><legend>${say('Twoje pliki')}</legend><ul>${files.map((file) => `<li><a href="/pressa/shop/file?order=${encodeURIComponent(secret)}&amp;file=${file.id}">${escapeHtml(file.title || file.name)}</a></li>`).join('')}</ul></fieldset>` : ''}
     ${await parcelsHtml(order)}
-    ${orderTable(order, lines, language())}<div class="shop-two"><p><strong>${say('Adres')}</strong><br>${place(address)}</p>${delivery ? `<p><strong>${say('Dostawa pod adres')}</strong><br>${place(delivery)}</p>` : ''}</div>${order.data.booking ? `<p><a href="${escapeHtml(order.data.booking.url)}">${say('Zobacz rezerwację')}</a></p>` : ''}${await subscriptionLinks(order)}${await casesHtml(order, secret)}<p class="shop-note">${say('Zapisz ten adres strony. Wysłaliśmy go też na {email}.', { email: order.email })}</p></div>`;
+    ${orderTable(order, lines, language())}<div class="shop-two"><p><strong>${say('Adres')}</strong><br>${place(address)}</p>${delivery ? `<p><strong>${say('Dostawa pod adres')}</strong><br>${place(delivery)}</p>` : ''}</div>${order.data.booking ? `<p><a href="${escapeHtml(order.data.booking.url)}">${say('Zobacz rezerwację')}</a></p>` : ''}${lines.some((line) => line.item_id) ? againButton('order', secret) : ''}${await subscriptionLinks(order)}${await casesHtml(order, secret)}<p class="shop-note">${say('Zapisz ten adres strony. Wysłaliśmy go też na {email}.', { email: order.email })}</p></div>`;
 }
 /** Files people get with digital products. */
 export async function filesOf(posts: (number | null)[]): Promise<{ id: number; name: string; title: string }[]> {
@@ -509,6 +543,7 @@ export const PROBLEMS = (): Record<string, string> => ({
   order: t('Nie znaleźliśmy takiego zamówienia. Sprawdź numer i e-mail, na który przyszło potwierdzenie, albo napisz do nas.'),
   lines: t('Wybierz co najmniej jeden produkt.'),
   data: t('Uzupełnij imię i nazwisko oraz e-mail, a przy reklamacji także opis.'),
+  photos: t('Tych zdjęć nie da się odczytać. Dodaj do 4 zdjęć JPG, PNG albo WebP, każde najwyżej 12 MB.'),
   many: t('Za dużo prób. Spróbuj ponownie za kilka minut.'),
 });
 export async function withdrawHtml(settings: Settings): Promise<string> {
@@ -543,16 +578,23 @@ export async function withdrawHtml(settings: Settings): Promise<string> {
         `<label class="shop-choice"><span>${escapeHtml(line.name)}${line.final ? `<br><small>${say('Od umowy o ten produkt nie można odstąpić. Możesz go zareklamować.')}</small>` : line.left < line.quantity ? `<br><small>${say('Zgłoszone wcześniej: {count}', { count: line.quantity - line.left })}</small>` : ''}</span><input type="number" name="line_${line.id}" min="0" max="${line.quantity}" value="0" aria-label="${say('Liczba sztuk: {name}', { name: line.name })}"></label>`,
     )
     .join('');
-  return `<form class="shop-checkout" method="post" action="/pressa/shop/case">${alert}<p>${say('Zamówienie {number}', { number: order.number })}</p>
+  return `<form class="shop-checkout" method="post" action="/pressa/shop/case" enctype="multipart/form-data">${alert}<p>${say('Zamówienie {number}', { number: order.number })}</p>
     <fieldset><legend>${say('Co chcesz zrobić')}</legend>${kinds}</fieldset><fieldset><legend>${say('Produkty')}</legend><p class="shop-note">${say('Wpisz, ile sztuk obejmuje zgłoszenie.')}</p>${rows}</fieldset>
     <fieldset><legend>${say('Twoje dane')}</legend><div class="shop-two"><label>${say('Imię i nazwisko')}<input name="name" required maxlength="200" autocomplete="name"></label><label>${say('E-mail do potwierdzenia')}<input type="email" name="email" required maxlength="190" autocomplete="email" value="${read('order') ? escapeHtml(order.email) : ''}"></label></div>
       <label>${say('Opis (przy reklamacji wymagany)')}<textarea name="reason" rows="4" maxlength="5000"></textarea></label><label>${say('Czego oczekujesz przy reklamacji')}<select name="wants"><option value="">${say('Wybierz')}</option>${Object.entries(
         WANTS,
       )
         .map(([key, label]) => `<option value="${key}">${escapeHtml(label)}</option>`)
-        .join('')}</select></label></fieldset>
+        .join(
+          '',
+        )}</select></label><label>${say('Zdjęcia do reklamacji (do 4)')}<input type="file" name="photos" multiple accept="image/jpeg,image/png,image/webp"></label></fieldset>
     <input type="hidden" name="order" value="${escapeHtml(read('order'))}"><input type="hidden" name="case" value="${escapeHtml(read('case'))}"><input type="hidden" name="language" value="${language()}"><p><button>${say('Dalej: sprawdź i potwierdź')}</button></p></form>`;
 }
+/** Pictures of a case for its customer, under the same signed link as the case. */
+const casePhotos = (item: Case, link: string): string =>
+  item.data.photos?.length
+    ? `<ul class="shop-gallery">${item.data.photos.map((name, index) => `<li><img src="/pressa/shop/photo?name=${name}&amp;confirm=${encodeURIComponent(link)}" alt="${say('Zdjęcie {number}', { number: index + 1 })}" loading="lazy"></li>`).join('')}</ul>`
+    : '';
 /** The second step the law asks for: what will be sent, and a button that says exactly what it does. */
 async function confirmHtml(id: number, link: string): Promise<string> {
   const item = id ? await findCase(id) : null;
@@ -576,7 +618,7 @@ async function confirmHtml(id: number, link: string): Promise<string> {
   if (item.status !== 'draft')
     return `<div class="shop-checkout"><p class="shop-message is-ok" role="status">${say('Zgłoszenie jest wysłane. Potwierdzenie z datą i godziną wysłaliśmy na {email}.', { email: item.data.email })}</p>${text}</div>`;
   const button = item.kind === 'withdrawal' ? say('Potwierdzam odstąpienie od umowy') : say('Wyślij zgłoszenie');
-  return `<form class="shop-checkout" method="post" action="/pressa/shop/confirm"><p>${say('Sprawdź, czy wszystko się zgadza.')}</p>${text}<input type="hidden" name="confirm" value="${escapeHtml(link)}"><p><button>${button}</button></p></form>`;
+  return `<form class="shop-checkout" method="post" action="/pressa/shop/confirm"><p>${say('Sprawdź, czy wszystko się zgadza.')}</p>${text}${casePhotos(item, link)}<input type="hidden" name="confirm" value="${escapeHtml(link)}"><p><button>${button}</button></p></form>`;
 }
 /** Products next to a product, and what others say about it. */
 export async function afterProduct(post: Post): Promise<string> {

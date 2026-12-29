@@ -9,6 +9,10 @@ export const ERRORS: Record<number, { title: string; text: string }> = {
   },
   404: { title: 'Nie ma takiej strony', text: 'Adres mógł się zmienić albo zawiera literówkę.' },
   410: { title: 'Tej strony już nie ma', text: 'Usunęliśmy ją na stałe. Poszukaj podobnej treści na stronie głównej.' },
+  451: {
+    title: 'Ta treść jest niedostępna z powodów prawnych',
+    text: 'Usunęliśmy ją stąd, bo wymaga tego prawo albo decyzja urzędu lub sądu.',
+  },
   500: { title: 'Coś się zepsuło po naszej stronie', text: 'Zapisaliśmy szczegóły błędu w dzienniku serwera. Odśwież stronę za chwilę.' },
   503: { title: 'Strona zaraz wróci', text: 'Nie możemy teraz połączyć się z bazą danych. Spróbuj ponownie za kilka minut.' },
 };

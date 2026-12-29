@@ -3,6 +3,7 @@ import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { judge, visitorKey } from '@/core/antispam';
 import { rulesOf } from '@/core/closed';
+import { csvLine } from '@/core/csv';
 import { all, dataDir, get, now, run } from '@/core/db';
 import { errorResponse } from '@/core/error-page';
 import { labels, mainLanguage, t, withLanguage } from '@/core/i18n';
@@ -17,7 +18,7 @@ import { today } from '../shop/catalog';
 import { EVERY } from '../shop/custom';
 import { isNip } from '../shop/money';
 import type { Order } from '../shop/orders';
-import { addScreens } from './admin';
+import { addScreens, taught } from './admin';
 import { fileOf, findPaper, finish, lessonState, readKept, savePlace, sendWork, takeQuiz, type Lesson, type Work } from './course';
 import {
   accessTo,
@@ -35,7 +36,10 @@ import {
   writeFree,
 } from './model';
 import { accountUrl, buy, changePlan, followOrder, followRefund, renewAccess, tell, usePath, type Person } from './money';
-import { accountHtml, boxHtml, filmHtml, freeNow, plansHtml, wallHtml } from './pages';
+import { accountHtml, boxHtml, coursesHtml, filmHtml, freeNow, plansHtml, wallHtml } from './pages';
+import { underTypes } from '../shared/entry';
+import { addQuietRoute, LETTER_TABLES } from '../shared/letters';
+import { copyCourse, letters, quiet, quietEmail, studentsOf } from './groups';
 import css from './members.css?raw';
 
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
@@ -48,6 +52,7 @@ export default {
   author: 'Beziworld Custom Development',
   description: 'Treści płatne i dla wybranych, plany z odnawianiem, kursy z testami i zaświadczeniami, pliki dla klientów.',
   needs: { mail: true, schedule: true, files: true, accounts: true },
+  tables: LETTER_TABLES,
   settings: [
     {
       title: 'Członkostwa',
@@ -76,7 +81,22 @@ export default {
     const settings = (): Record<string, any> => api.settings();
     const supports: ('editor' | 'excerpt' | 'thumbnail' | 'revisions' | 'comments')[] = ['editor', 'excerpt', 'thumbnail', 'revisions'];
     api.addType({ name: PLAN, label: t('Plany'), singular: t('Plan'), slug: 'plany', archive: true, supports, taxonomies: [] });
-    api.addType({ name: COURSE, label: t('Kursy'), singular: t('Kurs'), slug: 'kursy', archive: true, supports, taxonomies: [] });
+    api.addType({
+      name: COURSE,
+      label: t('Kursy'),
+      singular: t('Kurs'),
+      slug: 'kursy',
+      archive: true,
+      supports,
+      taxonomies: ['course_category'],
+    });
+    api.addTaxonomy({
+      name: 'course_category',
+      label: t('Kategorie kursów'),
+      singular: t('Kategoria kursów'),
+      slug: 'kategoria-kursow',
+      hierarchical: true,
+    });
     api.addType({
       name: LESSON,
       label: t('Lekcje'),
@@ -209,6 +229,47 @@ export default {
       render: () => plansHtml(),
     });
 
+    api.addBlock({
+      name: 'members-courses',
+      label: 'Kursy',
+      icon: 'list',
+      category: 'dynamic',
+      description: 'Kursy z cenami, także z jednej kategorii.',
+      keywords: 'kurs szkolenie lekcje nauka',
+      fields: [
+        { name: 'category', label: 'Kategoria', type: 'term', taxonomy: 'course_category' },
+        { name: 'count', label: 'Ile kursów', type: 'number', default: 12, min: 1, max: 48 },
+      ],
+      render: (attributes) => coursesHtml(Number(attributes.category) || 0, Number(attributes.count) || 12),
+    });
+    api.addPostAction({
+      name: 'copy',
+      label: 'Kopiuj z lekcjami',
+      types: [COURSE],
+      run: async (post, user) =>
+        t('Kopia kursu jest szkicem. Skopiowane lekcje: {count}.', { count: (await copyCourse(post, user.id)).lessons }),
+    });
+    addQuietRoute(api, quietEmail, quiet, {
+      text: 'Nie wyślemy Ci więcej wiadomości o planach i kursach. O płatnościach i dostępie nadal będziemy pisać.',
+      notice: 'Wiadomości o planach i kursach już nie przyjdą. O płatnościach i dostępie nadal będziemy pisać.',
+      button: 'Nie chcę wiadomości',
+    });
+    api.addRoute('students', async ({ url, user, request }) => {
+      const course =
+        user && can(user, 'teach') ? (await taught(user)).find((one) => one.id === Number(url.searchParams.get('course'))) : null;
+      if (!course) return errorResponse(404, { request });
+      const { people, lessons } = await studentsOf(course.id);
+      return new Response(
+        `\uFEFF${csvLine([t('Imię i nazwisko'), 'E-mail', t('Ukończone lekcje'), t('Wszystkie lekcje'), t('Testy (%)'), t('Ostatnio')])}${people.map((one) => csvLine([one.name, one.email, String(one.done), String(lessons.length), String(one.score ?? ''), one.last?.slice(0, 10) ?? ''])).join('')}`,
+        {
+          headers: {
+            'content-type': 'text/csv; charset=utf-8',
+            'content-disposition': `attachment; filename="uczestnicy-${course.id}.csv"`,
+            'cache-control': 'private, no-store',
+          },
+        },
+      );
+    });
     // The rule of a lesson follows its course, so nobody can forget to close one.
     api.addFilter('post.data', async (input, previous) => {
       if ((previous?.type ?? input.type) !== LESSON || (input.meta === undefined && previous)) return input;
@@ -257,7 +318,7 @@ export default {
       50,
     );
     api.addFilter('head', (html) => `${html}<style>${css}</style>`);
-    api.addFilter('cache.page', (keep, url) => keep && !/\/(plany|kursy|lekcje)\//.test(`${decodeURI(url.pathname)}/`));
+    api.addFilter('cache.page', (keep, url) => keep && !underTypes(url, ['plany', 'kursy', 'lekcje']));
 
     const go = (to: string, cookies: string[] = []): Response => {
       const headers = new Headers({ Location: to, 'Cache-Control': 'no-store' });
@@ -569,10 +630,13 @@ export default {
     });
     api.addAction('user.created', (user) => claimSeats(user));
     api.addAction('user.updated', (user) => claimSeats(user));
+    api.schedule('letters', 'Wiadomości do członków', () => letters.send()).cron('*/5 * * * *');
+    api.addAction('personal.erase', (email) => letters.forget(email));
     api.schedule('renew', 'Odnawianie dostępu', () => renewAccess()).hourlyAt(12);
     api
       .schedule('end', 'Kończenie dostępu po terminie', async () => {
         await api.records.prune('try', new Date(Date.now() - 864e5).toISOString());
+        await letters.forget();
         return endAccess();
       })
       .hourlyAt(17);

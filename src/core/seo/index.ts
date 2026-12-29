@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { all, json, now, run } from '../db.ts';
+import { all, count, json, now, run } from '../db.ts';
 import { addAction } from '../hooks.ts';
 import { mainLanguage, withLanguage } from '../i18n.ts';
-import { isTest, option, setOption, siteAddress } from '../options.ts';
+import { DEFAULTS, isTest, option, setOption, siteAddress } from '../options.ts';
 import { field, meta, permalink, setMeta, type Post } from '../posts.ts';
 import { followMoves, freeAddress } from '../redirects.ts';
+import { basesOf, followBases } from '../rename-type.ts';
 import { isHidden } from '../render.ts';
 import { contentType, contentTypes, isPublicType } from '../types.ts';
 import { analyse, type Result, type Subject } from './analysis.ts';
@@ -99,6 +100,14 @@ const store = globalThis as unknown as { __pressaSeo?: boolean };
 export function startSeo(): void {
   if (store.__pressaSeo) return;
   store.__pressaSeo = true;
+  addAction('option.saved', async (name, value, before) => {
+    if (name !== 'category_base' && name !== 'tag_base') return;
+    const former = String(before ?? DEFAULTS[name]);
+    if (former === value || !seoSettings().auto_redirects) return;
+    // A new site has nobody to lead anywhere.
+    if (!(await count('SELECT COUNT(*) FROM {terms} WHERE taxonomy = ?', name === 'tag_base' ? 'tag' : 'category'))) return;
+    await followBases(basesOf(former), basesOf(String(value)));
+  });
   addAction(
     'post.saved',
     async (post, previous, address) => {

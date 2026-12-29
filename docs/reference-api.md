@@ -27,6 +27,7 @@ Entries of a type. Without a key only published ones.
 | `per_page` | `integer` | Items on a page, up to 100. |
 | `search` | `string` | Words to look for. |
 | `term` | `integer` | Number of a term. |
+| `terms` | `string` | Numbers of several terms with commas; entries that have any of them. |
 | `author` | `integer` | Number of an author. |
 | `sort` | `string` | `date`, `title`, `position` or `updated`. |
 | `order` | `string` | `desc` or `asc`. |
@@ -70,6 +71,29 @@ Terms of a taxonomy.
 - Key: not needed.
 - Answer: [TermList](#termlist).
 
+### `POST /terms/{taxonomy}`
+
+Adds a term.
+
+- Key: needed, with the right to write.
+- Answer: [Term](#term), status 201.
+- Body: [TermInput](#terminput) as JSON.
+
+### `PATCH /terms/{taxonomy}/{id}`
+
+Changes the given properties of a term.
+
+- Key: needed, with the right to write.
+- Answer: [Term](#term).
+- Body: [TermInput](#terminput) as JSON.
+
+### `DELETE /terms/{taxonomy}/{id}`
+
+Deletes a term. Its entries stay.
+
+- Key: needed, with the right to write.
+- Answer: empty, status 204.
+
 ### `GET /authors`
 
 People who have published something.
@@ -106,6 +130,106 @@ Fields of the form:
 | `title` | `string` | Title. |
 | `alt` | `string` | Text that stands for a picture. |
 | `folder` | `integer` | Number of a folder. |
+
+### `PATCH /media/{id}`
+
+Changes what is known about a file.
+
+- Key: needed, with the right to write.
+- Answer: [Media](#media).
+- Body: [MediaInput](#mediainput) as JSON.
+
+### `DELETE /media/{id}`
+
+Moves a file to the trash.
+
+- Key: needed, with the right to write.
+- Answer: empty, status 204.
+
+### `GET /navigation/{place}`
+
+Finished links of the menu that stands in a place of the theme.
+
+- Key: not needed.
+- Answer: [LinkList](#linklist).
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `language` | `string` | Code of a language. |
+
+### `GET /menus`
+
+Menus of the site, as they are edited.
+
+- Key: needed.
+- Answer: [MenuList](#menulist).
+
+### `GET /menus/{id}`
+
+One menu.
+
+- Key: needed.
+- Answer: [Menu](#menu).
+
+### `POST /menus`
+
+Adds a menu.
+
+- Key: needed, with the right to write.
+- Answer: [Menu](#menu), status 201.
+- Body: [MenuInput](#menuinput) as JSON.
+
+### `PATCH /menus/{id}`
+
+Changes a menu.
+
+- Key: needed, with the right to write.
+- Answer: [Menu](#menu).
+- Body: [MenuInput](#menuinput) as JSON.
+
+### `DELETE /menus/{id}`
+
+Deletes a menu.
+
+- Key: needed, with the right to write.
+- Answer: empty, status 204.
+
+### `GET /comments`
+
+Comments. Without a key only approved ones under the given entry.
+
+- Key: not needed.
+- Answer: [CommentList](#commentlist).
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `page` | `integer` | Page, from 1. |
+| `per_page` | `integer` | Items on a page, up to 100. |
+| `entry` | `integer` | Number of the entry. Accounts that moderate may leave it out. |
+| `status` | `string` | Another status, for accounts that moderate. |
+
+### `POST /comments`
+
+Writes a comment as the account of the key.
+
+- Key: needed, with the right to write.
+- Answer: [Comment](#comment), status 201.
+- Body: [CommentInput](#commentinput) as JSON.
+
+### `PATCH /comments/{id}`
+
+Changes the status or the words of a comment.
+
+- Key: needed, with the right to write.
+- Answer: [Comment](#comment).
+- Body: [CommentChange](#commentchange) as JSON.
+
+### `DELETE /comments/{id}`
+
+Moves a comment to the trash.
+
+- Key: needed, with the right to write.
+- Answer: empty, status 204.
 
 ### `GET /folders`
 
@@ -245,6 +369,7 @@ A file of the library.
 | `width` | `integer?` | Width of a picture in pixels. |
 | `height` | `integer?` | Height of a picture in pixels. |
 | `folder` | `integer?` | Number of the folder. |
+| `ai` | `string` | `made` when a program has made it, `changed` when it was changed with one, otherwise empty. |
 
 ### Folder
 
@@ -344,6 +469,147 @@ Terms of a taxonomy.
 | --- | --- | --- |
 | `items` | `Term[]` | Terms. |
 
+### TermInput
+
+Properties of a term to create or change. Those left out stay as they are.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `name` | `string` | Name; needed for a new term. |
+| `slug` | `string` | Part of the address. |
+| `description` | `string` | Description. |
+| `parent` | `integer?` | Number of the parent, where terms form a tree. |
+| `language` | `string` | Code of the language. |
+| `translates` | `integer?` | Number of the term it translates. |
+
+### MediaInput
+
+What is known about a file. Properties left out stay as they are.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `title` | `string` | Title. |
+| `alt` | `string` | Text that stands for a picture. |
+| `caption` | `string` | Caption shown under it. |
+| `credit` | `string` | Author. |
+| `license` | `string` | Licence. |
+| `source_url` | `string` | Where it comes from. |
+| `folder` | `integer?` | Number of the folder; 0 takes the file out of folders. |
+| `ai` | `string` | `made`, `changed` or empty. |
+
+### MenuItem
+
+A line of a menu. It belongs to the nearest line above with a smaller depth.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `kind` | `string` | `post`, `term` or `url`. |
+| `ref` | `integer?` | Number of the entry or the term. |
+| `url` | `string` | Address, for the kind `url`. |
+| `label` | `string` | Text; when empty, the title of the entry or the name of the term. |
+| `blank` | `boolean` | Whether it opens in a new tab. |
+| `depth` | `integer` | Level from 0 to 3. |
+| `wide` | `boolean` | Whether lines below open as a wide panel with columns. |
+| `image` | `integer?` | Number of a picture. |
+| `text` | `string` | A sentence under the text. |
+| `who` | `string` | `guests`, `members` or empty for everybody. It holds for the lines below as well. |
+
+### Menu
+
+A menu.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `id` | `integer` | Number. |
+| `name` | `string` | Name. |
+| `places` | `string[]` | Places of the theme where it stands; another language is written as `header@en`. |
+| `items` | `MenuItem[]` | Lines from the top. |
+
+### MenuInput
+
+A menu to create or change. Properties left out stay; a given list of items or places replaces the whole list.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `name` | `string` | Name; needed for a new menu. |
+| `places` | `string[]` | Places of the theme. |
+| `items` | `MenuItem[]` | Lines from the top. |
+
+### MenuList
+
+Menus.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `items` | `Menu[]` | Menus. |
+
+### Link
+
+A finished link of a menu.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `label` | `string` | Text. |
+| `url` | `string` | Address. |
+| `blank` | `boolean` | Whether it opens in a new tab. |
+| `text` | `string` | A sentence under the text. |
+| `children` | `Link[]` | Links below. |
+
+### LinkList
+
+Links of a place in the theme.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `items` | `Link[]` | Links. |
+
+### Comment
+
+A comment.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `id` | `integer` | Number. |
+| `entry` | `integer` | Number of the entry. |
+| `parent` | `integer?` | Number of the comment it answers. |
+| `author` | `string` | Name of the person. |
+| `content` | `string` | Plain text. |
+| `status` | `string` | `approved`, `pending`, `spam` or `trash`. |
+| `created_at` | `date` | When it was written. |
+| `edited_at` | `date?` | When it was corrected. |
+| `email` | `string` | Address of the person, for accounts that moderate. |
+| `url` | `string` | Site of the person, for accounts that moderate. |
+
+### CommentInput
+
+A new comment, signed with the account of the key.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `entry` | `integer` | Number of the entry. |
+| `content` | `string` | Plain text. |
+| `parent` | `integer?` | Number of the comment it answers. |
+
+### CommentChange
+
+A change of a comment.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `status` | `string` | `approved`, `pending`, `spam` or `trash`. |
+| `content` | `string` | Corrected text. |
+
+### CommentList
+
+A page of comments.
+
+| Name | Kind | About |
+| --- | --- | --- |
+| `items` | `Comment[]` | Comments, newest first. |
+| `page` | `integer` | This page. |
+| `pages` | `integer` | How many pages there are. |
+| `total` | `integer` | How many comments there are. |
+
 ### AuthorList
 
 Authors.
@@ -397,7 +663,7 @@ A new subscription.
 | Name | Kind | About |
 | --- | --- | --- |
 | `url` | `string` | Address that begins with https://. |
-| `event` | `string` | Name of the event. |
+| `event` | `string` | Name of the event: `post.published`, `post.updated`, `post.removed`, `comment.created`, `form.sent`, `order.created`, `order.status`, `booking.made`, `order.refunded`, `stock.low`, `booking.cancelled`, `gift.paid`, `newsletter.joined`, `user.created` or `alarm.raised`. |
 
 ### HookSecret
 

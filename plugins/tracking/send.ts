@@ -11,7 +11,7 @@ export interface Visitor {
   page: string;
 }
 export interface Conversion {
-  name: 'lead' | 'purchase';
+  name: 'lead' | 'purchase' | 'refund';
   id: string;
   at: number;
   email: string;
@@ -80,7 +80,14 @@ export async function toMeta(
 }
 /** Number of a browser from the cookie of Google Analytics, such as GA1.1.123.456. */
 export const clientOf = (cookie: string): string => /^GA\d+\.\d+\.(\d+\.\d+)$/.exec(cookie)?.[1] ?? '';
-export async function toGoogle(conversion: Conversion, visitor: Visitor, { id, secret }: { id: string; secret: string }): Promise<void> {
+const GOOGLE = { lead: 'generate_lead', purchase: 'purchase', refund: 'refund' };
+/** `ads` tells whether the person has agreed to marketing too; without that Google may only count the event. */
+export async function toGoogle(
+  conversion: Conversion,
+  visitor: Visitor,
+  { id, secret }: { id: string; secret: string },
+  ads = false,
+): Promise<void> {
   const client = clientOf(visitor.ga);
   // Without the number the event would count as a new person.
   if (!client) return;
@@ -89,9 +96,10 @@ export async function toGoogle(conversion: Conversion, visitor: Visitor, { id, s
     body: JSON.stringify({
       client_id: client,
       timestamp_micros: conversion.at * 1e6,
+      consent: { ad_user_data: ads ? 'GRANTED' : 'DENIED', ad_personalization: ads ? 'GRANTED' : 'DENIED' },
       events: [
         {
-          name: conversion.name === 'purchase' ? 'purchase' : 'generate_lead',
+          name: GOOGLE[conversion.name],
           params: {
             engagement_time_msec: 1,
             ...(conversion.value === undefined

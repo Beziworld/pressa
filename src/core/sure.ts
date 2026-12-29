@@ -12,25 +12,28 @@ export const SURE = 'pressa_sure';
 export const SURE_LIFE = 15 * 6e4;
 
 const RISKY: [path: RegExp, actions: string[]][] = [
+  // An application let in goes on working for months.
+  [/^\/admin\/connect$/, ['allow']],
   [/^\/admin\/server$/, ['move', 'offer']],
   [/^\/admin\/company$/, ['save', 'remove', 'only', 'scim', 'token']],
   [/^\/admin\/users\/\d+$/, ['delete']],
   [/^\/admin\/roles\/[^/]+$/, ['save', 'reset', 'delete']],
   [/^\/admin\/plugins$/, ['on', 'off', 'purge', 'remove', 'back']],
-  [/^\/admin\/plugins\/install$/, ['install', 'source']],
+  [/^\/admin\/plugins\/install$/, ['install', 'source', 'closed', 'wait']],
   // Whoever holds the code can update this site and change its settings.
   [/^\/admin\/hub$/, ['make']],
-  [/^\/admin\/scripts$/, ['allow']],
+  [/^\/admin\/scripts$/, ['allow', 'trial', 'off']],
   [/^\/admin\/shield$/, ['save']],
   [/^\/admin\/copy$/, ['bring', 'live', 'repository']],
   [/^\/admin\/changes$/, ['undo']],
   [/^\/admin\/pulse$/, ['key', 'repair']],
   // Where copies and messages go, and how many guesses of a password are allowed.
   [/^\/admin\/plugins\/(backup|limit-login|smtp)$/, ['save']],
-  [/^\/admin\/themes$/, ['activate']],
+  [/^\/admin\/themes$/, ['activate', 'back', 'older', 'remove']],
+  [/^\/admin\/themes\/install$/, ['install']],
   [/^\/admin\/settings\/security$/, ['save']],
   [/^\/admin\/transfer$/, ['config-import', 'content-import', 'test']],
-  [/^\/admin\/tools$/, ['export', 'erase', 'safe']],
+  [/^\/admin\/tools$/, ['export', 'erase', 'safe', 'freeze', 'thaw']],
   [/^\/admin\/updates$/, ['install']],
 ];
 /** Names of the actions of a screen that need the password. */

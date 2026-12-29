@@ -4,23 +4,31 @@ import Fields from '@/admin/Fields.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { readFields, type Field } from '@/core/fields';
-import { option, setOption } from '@/core/options';
+import { option } from '@/core/options';
 import { RESERVED } from '@/core/posts';
-import { allTypes, taxonomies } from '@/core/types';
+import { saveTypes } from '@/core/rename-type';
+import { allTypes, taxonomies, type Order } from '@/core/types';
 import { can } from '@/core/users';
 import { slugify } from '@/core/util';
 
 if (!can(Astro.locals.user, 'manage_types')) return denied();
+const ORDERS: Record<Order, string> = { newest: t('Od najnowszych'), oldest: t('Od najstarszych'), updated: t('Od ostatnio zmienionych'), title: t('Według alfabetu'), position: t('Ustawiona ręcznie') };
+const ICONS = { shapes: t('Kształty'), folder: t('Teczka'), file: t('Dokument'), news: t('Gazeta'), image: t('Obraz'), gallery: t('Galeria'), video: t('Film'), audio: t('Dźwięk'), calendar: t('Kalendarz'), job: t('Praca'), team: t('Zespół'), user: t('Osoba'), price: t('Cennik'), quote: t('Cytat'), star: t('Gwiazdka'), map: t('Mapa'), truck: t('Dostawa'), wrench: t('Narzędzia'), construction: t('Budowa'), recipe: t('Przepis'), question: t('Pytanie'), chart: t('Wykres'), globe: t('Świat'), tag: t('Etykieta') };
 const names: Field[] = [
   { name: 'label', label: t('Nazwa w liczbie mnogiej'), type: 'text', placeholder: t('Realizacje') }, { name: 'singular', label: t('Nazwa w liczbie pojedynczej'), type: 'text', placeholder: t('Realizacja') },
-  { name: 'name', label: t('Nazwa techniczna'), type: 'text', placeholder: 'z nazwy', help: t('Nie zmieniaj jej, gdy istnieją już treści.') }, { name: 'slug', label: t('Adres'), type: 'text', placeholder: 'z nazwy' },
+  { name: 'name', label: t('Nazwa techniczna'), type: 'text', placeholder: t('z nazwy'), help: t('Możesz ją zmienić także później. Treści, pola, uprawnienia i ustawienia przejdą pod nową nazwę.') }, { name: 'slug', label: t('Adres'), type: 'text', placeholder: t('z nazwy'), help: t('Po zmianie stare adresy zaprowadzą do nowych.') },
 ];
 const fields: Field[] = [
   { name: 'types', label: t('Typy treści'), type: 'repeater', button: t('Dodaj typ treści'), fields: [...names,
-    { name: 'supports', label: t('Funkcje'), type: 'checkbox', default: ['editor', 'thumbnail', 'excerpt', 'revisions'], options: { editor: t('Edytor treści'), excerpt: t('Zajawka'), thumbnail: t('Obraz wyróżniający'), comments: t('Komentarze'), revisions: t('Wersje') } },
+    { name: 'supports', label: t('Funkcje'), type: 'checkbox', default: ['editor', 'thumbnail', 'excerpt', 'revisions'], options: { editor: t('Edytor treści'), excerpt: t('Zajawka'), thumbnail: t('Obraz wyróżniający'), comments: t('Komentarze'), revisions: t('Wersje'), template: t('Wybór szablonu') } },
     { name: 'taxonomies', label: t('Kategorie i tagi'), type: 'checkbox', options: Object.fromEntries(taxonomies().map((item) => [item.name, item.label])) },
     { name: 'archive', label: t('Lista pod własnym adresem'), type: 'toggle', default: true },
+    { name: 'description', label: t('Wstęp nad listą'), type: 'textarea', when: { field: 'archive', is: ['1'] }, help: t('Pokażemy go też w wynikach wyszukiwarek.') },
+    { name: 'order', label: t('Kolejność na liście'), type: 'select', required: true, default: 'newest', options: ORDERS, when: { field: 'archive', is: ['1'] } },
+    { name: 'per_page', label: t('Ile na jednej stronie listy'), type: 'number', min: 0, max: 200, default: 0, when: { field: 'archive', is: ['1'] }, help: t('Zero: tyle, ile w ustawieniach witryny.') },
     { name: 'hierarchical', label: t('Treści mogą mieć nadrzędne'), type: 'toggle' },
+    { name: 'unlisted', label: t('Ukryj w wyszukiwaniu'), type: 'toggle', help: t('Treści nie pokażą się w wyszukiwarce witryny, w mapie witryny ani w Google. Ich adresy nadal działają.') },
+    { name: 'icon', label: t('Ikona w menu panelu'), type: 'select', required: true, default: 'shapes', options: ICONS },
   ] },
   { name: 'taxonomies', label: t('Taksonomie'), type: 'repeater', button: t('Dodaj taksonomię'), help: t('Własne kategorie albo tagi, na przykład „Branża”. Po zapisaniu przypiszesz je do typów treści.'), fields: [...names, { name: 'hierarchical', label: t('Z poziomami, jak kategorie'), type: 'toggle', default: true }] },
 ];
@@ -42,9 +50,8 @@ const { response, notice, values } = await handle(Astro, {
     };
     const types = data.types.map(complete);
     const kinds = data.taxonomies.map(complete);
-    await setOption('content_types', types);
-    await setOption('taxonomies', kinds);
-    return { text: t('Zapisano typy treści i taksonomie.') };
+    const renamed = await saveTypes(types, kinds);
+    return { text: [t('Zapisano typy treści i taksonomie.'), ...renamed.map(({ from, to }) => t('Nazwa techniczna „{from}” to teraz „{to}”.', { from, to }))].join(' ') };
   },
 });
 if (response) return response;

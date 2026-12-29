@@ -362,6 +362,7 @@ async function returnFile(
     folder_id: folder,
     user_id: row.user_id && (await get('SELECT id FROM {users} WHERE id = ?', row.user_id)) ? Number(row.user_id) : actor,
     created_at: row.created_at,
+    dark_id: row.dark_id && (await get('SELECT id FROM {media} WHERE id = ?', row.dark_id)) ? Number(row.dark_id) : null,
   });
   forget(added);
   return findMedia(added);

@@ -26,7 +26,11 @@ export interface PackageNeeds {
   files?: boolean;
   schedule?: boolean;
   accounts?: boolean;
-  /** Reading drafts and writing entries. */ content?: boolean;
+  /** Reading drafts, writing entries and categories. */ content?: boolean;
+  /** Adding files to the library and changing their descriptions. */ media?: boolean;
+  /** Reading comments that wait and moderating them. */ comments?: boolean;
+  /** Events the plugin hears of, such as `order.created`. They carry data of people. */ events?: string[];
+  /** Tools for AI assistants. */ tools?: boolean;
   /** Scripts and styles of its own on the pages of the site. */ scripts?: boolean;
 }
 export type ColumnKind = 'text' | 'long' | 'int' | 'number' | 'bool' | 'date';
@@ -59,54 +63,64 @@ export const publicOf = (privateKey: string): string =>
     .toString('base64');
 
 /** Files in one block: a line of JSON with their sizes, then their bytes. Simpler than an archive, with no paths or links to escape through. */
-function join(files: Map<string, Buffer>): Buffer {
+function joinFiles(files: Map<string, Buffer>): Buffer {
   const list = [...files].sort(([a], [b]) => a.localeCompare(b));
   return Buffer.concat([
     Buffer.from(`${JSON.stringify(list.map(([name, data]) => [name, data.length]))}\n`),
     ...list.map(([, data]) => data),
   ]);
 }
-function split(data: Buffer): Map<string, Buffer> {
+function splitFiles(data: Buffer, allowed: RegExp): Map<string, Buffer> {
   const end = data.indexOf(10);
   const list = JSON.parse(data.subarray(0, end).toString()) as [string, number][];
   const files = new Map<string, Buffer>();
   let at = end + 1;
   for (const [name, size] of list) {
-    if (!FILES.test(name) || !Number.isInteger(size) || size < 0 || at + size > data.length || files.has(name)) throw new Error('names');
+    if (!allowed.test(name) || !Number.isInteger(size) || size < 0 || at + size > data.length || files.has(name)) throw new Error('names');
     files.set(name, data.subarray(at, at + size));
     at += size;
   }
   return files;
 }
-const HEAD = 'PRESSA-PLUGIN-1\n';
-export function seal(files: Map<string, Buffer>, privateKey: string): Buffer {
-  for (const name of files.keys()) if (!FILES.test(name)) throw new Error(`Tego pliku nie może być w paczce: ${name}`);
-  const body = gzipSync(join(files), { level: 9 });
+const HEADS = { plugin: 'PRESSA-PLUGIN-1\n', theme: 'PRESSA-THEME-1\n' } as const;
+export type PackageKind = keyof typeof HEADS;
+/** What a file says it holds, before its signature is checked. */
+export const packageKind = (data: Buffer): PackageKind | undefined =>
+  (Object.keys(HEADS) as PackageKind[]).find((kind) => data.subarray(0, HEADS[kind].length).toString() === HEADS[kind]);
+/** Packs and signs files. The first line names the kind, so a theme is never opened as a plugin. */
+export function sealFiles(kind: PackageKind, files: Map<string, Buffer>, privateKey: string, allowed: RegExp): Buffer {
+  for (const name of files.keys()) if (!allowed.test(name)) throw new Error(`Tego pliku nie może być w paczce: ${name}`);
+  const body = gzipSync(joinFiles(files), { level: 9 });
   if (body.length > LIMIT) throw new Error('Paczka jest za duża, najwyżej 5 MB.');
   const mark = sign(null, body, createPrivateKey({ key: Buffer.from(privateKey, 'base64'), type: 'pkcs8', format: 'der' })).toString(
     'base64',
   );
-  return Buffer.concat([Buffer.from(`${HEAD}${JSON.stringify({ key: publicOf(privateKey), mark })}\n`), body]);
+  return Buffer.concat([Buffer.from(`${HEADS[kind]}${JSON.stringify({ key: publicOf(privateKey), mark })}\n`), body]);
 }
-/** Opens a package whose signature is right. Nothing in it is looked at before that. */
+/** Files of a package whose signature is right. Nothing in it is looked at before that. */
+export function openFiles(kind: PackageKind, data: Buffer, allowed: RegExp): { files: Map<string, Buffer>; publicKey: string } {
+  if (data.length > LIMIT + 4096 || packageKind(data) !== kind) throw new Error('head');
+  const begin = HEADS[kind].length;
+  const end = data.indexOf(10, begin);
+  const { key, mark } = JSON.parse(data.subarray(begin, end).toString()) as { key: string; mark: string };
+  const body = data.subarray(end + 1);
+  if (!verify(null, body, createPublicKey({ key: Buffer.from(key, 'base64'), type: 'spki', format: 'der' }), Buffer.from(mark, 'base64')))
+    throw new Error('mark');
+  return { files: splitFiles(gunzipSync(body, { maxOutputLength: LIMIT * 6 }), allowed), publicKey: key };
+}
+export const seal = (files: Map<string, Buffer>, privateKey: string): Buffer => sealFiles('plugin', files, privateKey, FILES);
 export function open(data: Buffer): OpenPackage {
   try {
-    if (data.length > LIMIT + 4096 || data.subarray(0, HEAD.length).toString() !== HEAD) throw new Error('head');
-    const end = data.indexOf(10, HEAD.length);
-    const { key, mark } = JSON.parse(data.subarray(HEAD.length, end).toString()) as { key: string; mark: string };
-    const body = data.subarray(end + 1);
-    if (!verify(null, body, createPublicKey({ key: Buffer.from(key, 'base64'), type: 'spki', format: 'der' }), Buffer.from(mark, 'base64')))
-      throw new Error('mark');
-    const files = split(gunzipSync(body, { maxOutputLength: LIMIT * 6 }));
+    const { files, publicKey } = openFiles('plugin', data, FILES);
     const manifest = JSON.parse(files.get('manifest.json')?.toString() ?? '') as Manifest;
     checkManifest(manifest);
     if (!files.has('plugin.mjs')) throw new Error('files');
-    return { manifest, files, key: fingerprint(key), publicKey: key };
+    return { manifest, files, key: fingerprint(publicKey), publicKey };
   } catch (error) {
     throw error instanceof ManifestError ? error : new Error('To nie jest prawidłowa paczka wtyczki albo jej podpis się nie zgadza.');
   }
 }
-class ManifestError extends Error {}
+export class ManifestError extends Error {}
 const COLUMNS: ColumnKind[] = ['text', 'long', 'int', 'number', 'bool', 'date'];
 export function checkManifest(manifest: Manifest): void {
   const bad = (text: string): never => {
@@ -120,6 +134,8 @@ export function checkManifest(manifest: Manifest): void {
   const { network = [] } = manifest.needs ?? bad('needs');
   if (!Array.isArray(network) || network.some((host) => typeof host !== 'string' || !/^(\*|(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+)$/i.test(host)))
     bad('needs.network');
+  const { events = [] } = manifest.needs;
+  if (!Array.isArray(events) || events.some((name) => typeof name !== 'string' || !/^[a-z]+\.[a-z_]+$/.test(name))) bad('needs.events');
   if (!Array.isArray(manifest.settings) || typeof manifest.things !== 'object') bad('settings');
   for (const [name, table] of Object.entries(manifest.tables ?? {}))
     if (

@@ -1,6 +1,10 @@
-import { all, get, run } from '@/core/db';
+import { all, get, insert, now, run } from '@/core/db';
+import { doAction } from '@/core/hooks';
+import { sendMail } from '@/core/mail';
+import { siteUrl } from '@/core/render';
+import { escapeHtml } from '@/core/util';
 import { decrypt, encrypt, option, setOption } from '@/core/options';
-import { mainLanguage } from '@/core/i18n';
+import { mainLanguage, t, withLanguage } from '@/core/i18n';
 import { findPost, meta } from '@/core/posts';
 import { findItem, offerOf, priceOf, settingsOf } from '../shop/catalog';
 import type { FullLine } from '../shop/cart';
@@ -138,26 +142,85 @@ export async function queueSent(market: MarketName): Promise<void> {
   ))
     await queue(market, 'sent', Number(ref), { outside_id: outside });
 }
-/** Ties offers with things of the shop by their codes. */
-export async function tieOffers(market: MarketName, offers: { id: string; code: string; stock: number | null }[]): Promise<number> {
+export interface Offer {
+  id: string;
+  code: string;
+  name?: string;
+  stock: number | null;
+}
+export interface OfferRow {
+  id: number;
+  market: MarketName;
+  offer: string;
+  name: string;
+  code: string;
+  /** The thing chosen by a person. It wins over the code. */ item_id: number | null;
+}
+const offerKey = (market: MarketName, id: string): string => `${market}:offer:${id}`;
+/** Ties offers with things of the shop: those a person has chosen, the rest by their codes. */
+export async function tieOffers(market: MarketName, offers: Offer[]): Promise<number> {
   const items = await itemsByCode(offers.map((one) => one.code));
+  const kept = new Map(
+    (await all<OfferRow>('SELECT * FROM {x_shop_markets_offers} WHERE market = ?', market)).map((row) => [row.offer, row]),
+  );
   let fresh = 0;
-  for (const { id, code, stock } of offers) {
-    const item = items.get(code.trim().toLowerCase());
-    const key = `${market}:offer:${id}`;
+  for (const { id, code, stock, name = '' } of offers) {
+    const row = kept.get(id);
+    kept.delete(id);
+    const said = { name: name.slice(0, 480), code: code.slice(0, 480) };
+    if (!row) await insert('x_shop_markets_offers', { market, offer: id, ...said, item_id: null });
+    else if (row.name !== said.name || row.code !== said.code)
+      await run('UPDATE {x_shop_markets_offers} SET name = ?, code = ? WHERE id = ?', said.name, said.code, row.id);
+    const chosen = row?.item_id && (await findItem(Number(row.item_id))) ? Number(row.item_id) : 0;
+    const item = chosen || items.get(code.trim().toLowerCase())?.id;
+    const key = offerKey(market, id);
     const link = await get<Link>('SELECT * FROM {shop_links} WHERE make_key = ?', key);
     if (!link) {
       if (item) {
-        await queue(market, 'offer', item.id, { outside_id: id, make_key: key, status: 'done', known: stock });
+        await queue(market, 'offer', item, { outside_id: id, make_key: key, status: 'done', known: stock });
         fresh++;
       }
       continue;
     }
     // The number there is read again now and then, so a change made there by hand does not last.
     if (!item) await run('DELETE FROM {shop_links} WHERE id = ?', link.id);
-    else await run('UPDATE {shop_links} SET ref = ?, known = ? WHERE id = ?', item.id, stock, link.id);
+    else await run('UPDATE {shop_links} SET ref = ?, known = ? WHERE id = ?', item, stock, link.id);
   }
+  // Offers that are gone; what a person has chosen stays, because an offer may come back.
+  for (const row of kept.values()) if (!row.item_id) await run('DELETE FROM {x_shop_markets_offers} WHERE id = ?', row.id);
   return fresh;
+}
+/** Ties one offer with a thing chosen by a person, or gives it back to its code when `item` is 0. */
+export async function tieByHand(id: number, item: number): Promise<void> {
+  const row = await get<OfferRow>('SELECT * FROM {x_shop_markets_offers} WHERE id = ?', id);
+  if (!row) throw new Error('Nie ma takiej oferty.');
+  if (item && !(await findItem(item))) throw new Error('Wybierz produkt z listy.');
+  await run('UPDATE {x_shop_markets_offers} SET item_id = ? WHERE id = ?', item || null, id);
+  const key = offerKey(row.market, row.offer);
+  const ref = item || (await itemsByCode([row.code])).get(row.code.trim().toLowerCase())?.id;
+  if (!ref) await run('DELETE FROM {shop_links} WHERE make_key = ?', key);
+  else if (await get('SELECT 1 AS found FROM {shop_links} WHERE make_key = ?', key))
+    await run("UPDATE {shop_links} SET ref = ?, known = NULL, note = '', tries = 0, next_at = ? WHERE make_key = ?", ref, now(), key);
+  else await queue(row.market, 'offer', ref, { outside_id: row.offer, make_key: key, status: 'done' });
+}
+/** Tells the owner that a marketplace has ended the connection, because nothing is sold from one stock any more. */
+export async function tellLost(market: MarketName): Promise<void> {
+  const url = siteUrl('/admin/x/shop-markets/markets');
+  const name = MARKET[market];
+  const [title, text] = await withLanguage(mainLanguage(), true, () => [
+    t('{name}: połączenie przerwane', { name }),
+    t('{name} zakończyło połączenie ze sklepem. Zamówienia i stany nie są przekazywane, dopóki nie połączysz konta jeszcze raz.', { name }),
+  ]);
+  await doAction('site:alarm', { source: 'shop-markets', title, text, url });
+  const to = settingsOf().notify || option('admin_email');
+  if (to)
+    await withLanguage(mainLanguage(), true, () =>
+      sendMail({
+        to,
+        subject: title,
+        html: `<p>${escapeHtml(text)}</p><p><a href="${escapeHtml(url)}">${escapeHtml(t('Połącz konto'))}</a></p>`,
+      }),
+    ).catch((error) => console.error('[shop]', error.message));
 }
 export const numbersOf = async (order: Order): Promise<{ carrier: string; number: string }[]> => {
   const parcels = await all<{ carrier: string; tracking: string }>(

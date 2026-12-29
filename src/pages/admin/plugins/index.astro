@@ -1,6 +1,9 @@
 ---
-import { packageUpdates } from '@/core/catalog';
-import { forgetNews, forgetTables, goBackPackage, installed, packageNeeds, packageNews, removePackage } from '@/core/packages';
+import { packageUpdates, signedCatalog } from '@/core/catalog';
+import { waitDay, waitOf } from '@/core/package-age';
+import { badReason, badVersion } from '@/core/bad-versions';
+import { cageReport, cageText, forgetNews, forgetTables, goBackPackage, installed, packageNeeds, packageNews, removePackage } from '@/core/packages';
+import { policyWarning } from '@/core/panel-scripts';
 import { t } from '@/core/i18n';
 import Layout from '@/admin/Layout.astro';
 import { cookieOptions, denied, handle } from '@/admin/page';
@@ -39,6 +42,10 @@ const clashes = pluginClashes();
 const bar = Astro.cookies.get(DEV_COOKIE)?.value === '1';
 const packs = installed();
 const fresh = Object.keys(packs).length ? await packageUpdates().catch(() => []) : [];
+const signed = fresh.length ? await signedCatalog() : null;
+/** Versions that still have to wait are named with the days that are left. */
+const nameFresh = (item: (typeof fresh)[number]): string => { const wait = waitOf(item, signed); return `${item.name} ${item.version}${wait ? ` (${t('czeka do {date}', { date: waitDay(wait) })})` : ''}`; };
+const cage = Object.keys(packs).length ? cageText(await cageReport()) : null;
 const running = plugins().filter((plugin) => isActive(plugin.slug));
 const groups = [{ title: t('Włączone'), list: running }, { title: t('Dostępne'), list: plugins().filter((plugin) => !running.includes(plugin)) }].filter((group) => group.list.length);
 ---
@@ -46,7 +53,8 @@ const groups = [{ title: t('Włączone'), list: running }, { title: t('Dostępne
   <form slot="actions" method="post"><button name="_action" value="bar" aria-pressed={bar ? 'true' : 'false'}>{bar ? t('Wyłącz pasek programisty') : t('Pasek programisty')}</button></form>
   <a slot="actions" class="button primary" href="/admin/plugins/install">{t('Dodaj wtyczkę')}</a>
   {packageNews().map(([slug, text]) => <div class="notice warning"><span>{text}</span><form method="post"><input type="hidden" name="slug" value={slug} /><button name="_action" value="read">{t('Rozumiem')}</button></form></div>)}
-  {fresh.length > 0 && <div class="notice"><span><b>{t('Nowe wersje wtyczek:')}</b> {fresh.map((item) => `${item.name} ${item.version}`).join(', ')}</span><a class="button" href="/admin/plugins/install">{t('Zobacz')}</a></div>}
+  {policyWarning() && <p class="notice warning">{policyWarning()}</p>}
+  {fresh.length > 0 && <div class="notice"><span><b>{t('Nowe wersje wtyczek:')}</b> {fresh.map(nameFresh).join(', ')}</span><a class="button" href="/admin/plugins/install">{t('Zobacz')}</a></div>}
   {clashes.length > 0 && <div class="notice warning"><div><b>{t('Te wtyczki wchodzą sobie w drogę')}</b><ul class="plain-list">{clashes.map((clash) => <li>{clash.slugs.map((slug) => t(plugins().find((plugin) => plugin.slug === slug)?.name ?? slug)).join(', ')}: {clash.reason}. {t('Zostaw jedną.')}</li>)}</ul></div></div>}
   {groups.map(({ title, list }) => (
     <section>
@@ -57,7 +65,8 @@ const groups = [{ title: t('Włączone'), list: running }, { title: t('Dostępne
             <div class="card-head"><div><h2>{t(plugin.name)}</h2><small>{plugin.version}, {plugin.author}</small></div><form method="post"><input type="hidden" name="slug" value={plugin.slug} /><button class:list={['switch', { 'is-on': on }]} name="_action" value={on ? 'off' : 'on'} aria-label={`${on ? t('Wyłącz') : t('Włącz')}: ${t(plugin.name)}`} data-tip={on ? t('Wyłącz') : t('Włącz')}></button></form></div>
             <p>{t(plugin.description)}</p>
             {describeNeeds(plugin.needs).length > 0 && <small>{t('Potrzebuje: {list}.', { list: describeNeeds(plugin.needs).join(', ') })}</small>}
-            {packs[plugin.slug] && <small>{t('Osobny proces.')} {packageNeeds(packs[plugin.slug].manifest.needs).length ? '' : t('Nie potrzebuje niczego poza własnymi danymi.')}</small>}
+            {packs[plugin.slug] && <small>{t('Osobny proces, {how}.', { how: cage!.short })} {packageNeeds(packs[plugin.slug].manifest.needs).length ? '' : t('Nie potrzebuje niczego poza własnymi danymi.')}</small>}
+            {packs[plugin.slug] && [badVersion(plugin.slug, plugin.version, packs[plugin.slug].key)].map((bad) => bad && <p><span class="status bad">{t('Zła wersja')}</span> <small class="danger">{badReason(bad)} {bad.url && <a href={bad.url} target="_blank" rel="noopener">{t('Szczegóły')}</a>}</small></p>)}
             {(kept(plugin.slug) || on) && <small>{[kept(plugin.slug), on ? pace(plugin.slug) : ''].filter(Boolean).join(' ')}</small>}
             {idleDays(plugin.slug) > 0 && <small class="hint">{t('Od {days} dni nic nie zrobiła. Jeśli jej nie potrzebujesz, wyłącz ją.', { days: idleDays(plugin.slug) })}</small>}
             {on && mine.includes(plugin.slug) && <p><span class="status pending">{t('Wyłączona dla Ciebie')}</span></p>}

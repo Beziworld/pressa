@@ -17,7 +17,19 @@ const TYPES: Record<string, string[]> = {
   'src/core/fields.ts': ['Field', 'Layout'],
   'src/core/own-tables.ts': ['FindOptions'],
   'src/box/package.ts': ['PackageNeeds', 'ColumnKind', 'TableDefinition'],
-  'src/box/api.ts': ['BoxPost', 'BoxUser', 'BoxRow', 'BoxTable', 'Html', 'BoxScreen', 'BoxApi', 'BoxPlugin'],
+  'src/box/api.ts': [
+    'BoxPost',
+    'BoxTerm',
+    'BoxMedia',
+    'BoxComment',
+    'BoxUser',
+    'BoxRow',
+    'BoxTable',
+    'Html',
+    'BoxScreen',
+    'BoxApi',
+    'BoxPlugin',
+  ],
 };
 const TESTING: Record<string, string[]> = { 'src/box/testing.ts': ['FakeSite', 'TestedPlugin'] };
 const printer = ts.createPrinter();
@@ -45,7 +57,7 @@ export function kitTypes(): { main: string; testing: string } {
       .join(
         ' | ',
       )};\n${take(TYPES)}\n/** Gives a plugin its types and returns it as it is. */\nexport declare const definePlugin: (plugin: BoxPlugin) => BoxPlugin;\n`,
-    testing: `import type { BoxPost, BoxRow, PackageNeeds } from './index.js';\nexport interface Manifest { slug: string; name: string; version: string; needs: PackageNeeds; settings: unknown[]; things: Record<string, unknown> }\n${take(TESTING)}\nexport declare function startPlugin(folder: string, start?: Partial<FakeSite>): Promise<TestedPlugin>;\n`,
+    testing: `import type { BoxComment, BoxMedia, BoxPost, BoxRow, BoxTerm, PackageNeeds } from './index.js';\nexport interface Manifest { slug: string; name: string; version: string; needs: PackageNeeds; settings: unknown[]; things: Record<string, unknown> }\n${take(TESTING)}\nexport declare function startPlugin(folder: string, start?: Partial<FakeSite>): Promise<TestedPlugin>;\n`,
   };
 }
 async function bundle(input: string, file: string, head = ''): Promise<void> {

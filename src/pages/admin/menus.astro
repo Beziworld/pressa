@@ -6,8 +6,9 @@ import { denied, handle } from '@/admin/page';
 import type { Field } from '@/core/fields';
 import { readFields } from '@/core/fields';
 import { isMultilingual, LANGUAGES, siteLanguages, t } from '@/core/i18n';
-import { deleteMenu, findMenu, menus, placeKey, saveMenu } from '@/core/menus';
+import { cleanItems, deleteMenu, findMenu, menus, placeKey, saveMenu, silentItems } from '@/core/menus';
 import { option, setOption } from '@/core/options';
+import { findRelease, mayRelease, openReleases, putMenu } from '@/core/releases';
 import { activeTheme } from '@/core/themes';
 import { can } from '@/core/users';
 
@@ -22,6 +23,7 @@ const fields: Field[] = [{ name: 'items', label: t('Pozycje'), type: 'repeater',
   { name: 'depth', label: t('Poziom'), type: 'select', required: true, default: '0', options: { 0: t('Poziom główny'), 1: t('Podmenu'), 2: t('Podmenu, poziom 2'), 3: t('Podmenu, poziom 3') } },
   { name: 'wide', label: t('Szeroki panel z kolumnami'), type: 'toggle', when: { field: 'depth', is: ['0'] }, help: t('Pozycje poziomu Podmenu będą nagłówkami kolumn, a te pod nimi ich odnośnikami.') },
   { name: 'image', label: t('Obraz'), type: 'image' }, { name: 'text', label: t('Dopisek pod nazwą'), type: 'text' },
+  { name: 'who', label: t('Dla kogo'), type: 'select', required: true, default: 'all', options: { all: t('Dla wszystkich'), guests: t('Dla niezalogowanych'), members: t('Dla zalogowanych') }, help: t('Razem z pozycjami pod nią.') },
   { name: 'blank', label: t('Otwieraj w nowej karcie'), type: 'toggle' },
 ] }];
 const spots: [string, string][] = Object.entries(activeTheme().menus ?? {}).flatMap(([key, label]) => siteLanguages().map((code): [string, string] => [placeKey(key, code), isMultilingual() ? `${t(label)}: ${LANGUAGES[code]}` : t(label)]));
@@ -38,25 +40,43 @@ const { response, notice } = await handle(Astro, {
     const steps: Step[] = before && JSON.stringify(before.items) !== JSON.stringify(after.items) ? [{ what: 'menu', id: saved, name: before.name, items: before.items, after: after.items }] : [];
     return { to: `/admin/menus?id=${saved}`, text: t('Menu zapisane.'), undo: await offerUndo(Astro.locals.user!.id, `${t('Menu')}: ${after.name}`, [...steps, ...optionSteps(spotsBefore)]) };
   },
+  hold: async (input) => {
+    if (!mayRelease(Astro.locals.user)) throw new Error('Nie masz uprawnień do tej operacji.');
+    const release = (await openReleases()).find((item) => item.id === Number(input.release));
+    if (!release) throw new Error('Wybierz wydanie.');
+    const { items } = readFields(fields, input);
+    const wanted = cleanItems(items.map((item: any) => ({ ...item, ref: item.kind === 'term' ? item.term : item.post })));
+    // A menu nobody has yet is made at once; without a place on the site visitors do not see it.
+    const menu = id ?? (await saveMenu(String(input.name ?? ''), wanted));
+    await putMenu(release.id, menu, { name: String(input.name ?? '').trim() || 'Menu', items: wanted, places: spots.map(([key]) => key).filter((key) => input.places?.[key]) });
+    return { to: `/admin/menus?id=${menu}&release=${release.id}`, text: t('Menu zmieni się z wydaniem „{name}”. Na stronie jest na razie bez zmian.', { name: release.name }) };
+  },
   delete: async () => { if (id) await deleteMenu(id); return { to: '/admin/menus', text: t('Menu usunięte.') }; },
 });
 if (response) return response;
 const list = await menus();
 const creating = Astro.url.searchParams.has('new') || !list.length;
 const current = creating ? undefined : ((await findMenu(id)) ?? list[0]);
-if (current && current.id !== id) return Astro.redirect(`/admin/menus?id=${current.id}${Astro.url.searchParams.has('tour') ? `&tour=${Number(Astro.url.searchParams.get('tour'))}` : ''}`);
-const items = (current?.items ?? []).map((item) => ({ ...item, post: item.kind === 'post' ? item.ref : null, term: item.kind === 'term' ? item.ref : null, depth: String(item.depth) }));
+if (current && current.id !== id) return Astro.redirect(`/admin/menus?id=${current.id}${Astro.url.searchParams.has('release') ? `&release=${Number(Astro.url.searchParams.get('release'))}` : ''}${Astro.url.searchParams.has('tour') ? `&tour=${Number(Astro.url.searchParams.get('tour'))}` : ''}`);
+const waiting = mayRelease(Astro.locals.user) ? await openReleases() : [];
+const chosen = waiting.find((item) => item.id === Number(Astro.url.searchParams.get('release')));
+const held = chosen?.menus.find((item) => item.id === current?.id);
+const shownItems = held?.items ?? current?.items ?? [];
+const items = shownItems.map((item) => ({ ...item, post: item.kind === 'post' ? item.ref : null, term: item.kind === 'term' ? item.ref : null, depth: String(item.depth) }));
+const silent = await silentItems(shownItems);
 const places = option('menu_locations');
 ---
 <Layout title={t('Menu')} notice={notice}>
   <a slot="actions" class="button" href="?new">{t('Nowe menu')}</a>
   {list.length > 0 && <nav class="tabs" aria-label={t('Menu')}>{list.map((menu) => <a href={`?id=${menu.id}`} aria-current={menu.id === current?.id ? 'page' : undefined}>{menu.name} <small>{t('nr {id}', { id: menu.id })}</small></a>)}</nav>}
+  {held && chosen && <div class="notice" role="status">{t('To menu z wydania:')} <a href={`/admin/releases?id=${chosen.id}`}>{chosen.name}</a>. {t('Goście widzą jeszcze poprzednie.')} <a href={`?id=${current!.id}`}>{t('Pokaż obecne')}</a></div>}
   <form method="post" class="stack" data-guard>
     <section class="panel fields">
-      <div><label class="label" for="name">{t('Nazwa')}</label><input id="name" name="name" value={current?.name} required /></div>
-      <div><span class="label" id="places">{t('Miejsca w motywie')}</span><div class="choices" role="group" aria-labelledby="places">{spots.map(([key, label]) => <label><input type="checkbox" name={`places[${key}]`} value="1" checked={!!current && places[key] === current.id} />{label}</label>)}</div>{isMultilingual() && <small>{t('Język bez własnego menu dostaje menu główne z przetłumaczonymi pozycjami.')}</small>}</div>
+      <div><label class="label" for="name">{t('Nazwa')}</label><input id="name" name="name" value={held?.name ?? current?.name} required /></div>
+      <div><span class="label" id="places">{t('Miejsca w motywie')}</span><div class="choices" role="group" aria-labelledby="places">{spots.map(([key, label]) => <label><input type="checkbox" name={`places[${key}]`} value="1" checked={!!current && (held?.take.includes(key) || (places[key] === current.id && !held?.leave.includes(key)))} />{label}</label>)}</div>{isMultilingual() && <small>{t('Język bez własnego menu dostaje menu główne z przetłumaczonymi pozycjami.')}</small>}</div>
     </section>
-    <section class="panel"><Fields fields={fields} values={{ items }} /></section>
-    <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz menu')}</button>{current && <button class="plain danger" name="_action" value="delete" data-confirm-text={t('Usunąć to menu?')}>{t('Usuń menu')}</button>}</div>
+    {silent.length > 0 && <div class="notice warning" role="status"><b>{t('Tych pozycji goście nie widzą:')}</b><ul>{silent.map((item) => <li>{item.label}: {item.why === 'gone' ? t('treść jest w koszu albo już jej nie ma') : t('treść nie jest opublikowana')}</li>)}</ul></div>}
+    <section class="panel" data-add-area><Fields fields={fields} values={{ items }} /><p><button type="button" data-add-posts>{t('Dodaj wiele stron naraz')}</button></p></section>
+    <div class="form-foot"><button class="primary" name="_action" value="save">{held ? t('Zapisz od razu na stronie') : t('Zapisz menu')}</button>{waiting.length > 0 && <span class="inline"><select name="release" aria-label={t('Wydanie')}>{waiting.map((item) => <option value={item.id} selected={item.id === chosen?.id}>{item.name}</option>)}</select><button name="_action" value="hold">{t('Zmień z wydaniem')}</button></span>}{current && <button class="plain danger" name="_action" value="delete" data-confirm-text={t('Usunąć to menu?')}>{t('Usuń menu')}</button>}</div>
   </form>
 </Layout>

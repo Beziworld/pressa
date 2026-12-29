@@ -5,6 +5,7 @@ import { dataDir } from './db.ts';
 import { mainLanguage, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption, siteAddress } from './options.ts';
+import { securityUntil } from './public-files.ts';
 import { escapeHtml } from './util.ts';
 
 /** Things that run out in silence: space on the disk, the certificate and the domain. They are checked once a day, and the owner hears about each of them once. */
@@ -14,7 +15,7 @@ export interface Expiry {
   certificate?: { until: string; problem?: string };
   domain?: { name: string; until: string };
 }
-export type Worry = { what: 'disk' | 'certificate' | 'domain'; text: string; urgent: boolean };
+export type Worry = { what: 'disk' | 'certificate' | 'domain' | 'security'; text: string; urgent: boolean };
 const DAY = 864e5;
 const LOW = 500 * 1048576;
 
@@ -67,8 +68,24 @@ export async function domainOfSite(host: string, ask: typeof fetch = fetch): Pro
 export const lastExpiry = (): Expiry | null => option<Expiry | null>('expiry_last', null);
 const days = (until: string): number => Math.floor((Date.parse(until) - Date.now()) / DAY);
 export function worries(found = lastExpiry()): Worry[] {
-  if (!found) return [];
   const list: Worry[] = [];
+  // Known from the settings alone, so it needs no check of the server first.
+  const valid = securityUntil();
+  if (valid) {
+    const left = days(valid.toISOString());
+    if (left < 30)
+      list.push({
+        what: 'security',
+        urgent: left < 0,
+        text:
+          left < 0
+            ? t('Plik security.txt stracił ważność. Ustaw nową datę w Ustawieniach, w sekcji Pliki dla programów.')
+            : t('Plik security.txt straci ważność za {count} dni. Przedłuż go w Ustawieniach, w sekcji Pliki dla programów.', {
+                count: left,
+              }),
+      });
+  }
+  if (!found) return list;
   const { disk, certificate, domain } = found;
   if (disk && (disk.free < LOW || disk.free < disk.total * 0.03))
     list.push({

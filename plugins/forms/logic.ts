@@ -15,6 +15,8 @@ export interface Input {
   unit?: string;
   max_mb?: number;
   consent?: string;
+  /** A word of help under the field. */ hint?: string;
+  /** List of the newsletter a sign-up goes to. */ list?: string;
 }
 export type Values = Record<string, string[]>;
 
@@ -70,7 +72,7 @@ export function numbers(inputs: Input[], values: Values, shown = visible(inputs,
         ? shown[index]
           ? calculate(input.formula ?? '', found)
           : 0
-        : input.type === 'select' || input.type === 'checkboxes'
+        : ['select', 'radio', 'checkboxes'].includes(input.type)
           ? choices(input)
               .filter((item) => given.includes(item.label))
               .reduce((sum, item) => sum + item.value, 0)

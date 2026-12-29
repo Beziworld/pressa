@@ -1,6 +1,13 @@
 ---
+import { ROWS } from '@/admin/rows';
 import { t } from '@/core/i18n';
-interface Props { page: number; pages: number; link: (page: number) => string }
-const { page, pages, link } = Astro.props;
+/** `rows` is how many there are on a page now; with it and `total` a person may choose another number. */
+interface Props { page: number; pages: number; link: (page: number) => string; rows?: number; total?: number }
+const { page, pages, link, rows, total = 0 } = Astro.props;
+const back = new URLSearchParams(Astro.url.search);
+back.delete('page');
 ---
-{pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link(page - 1)}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages })}</span>{page < pages && <a href={link(page + 1)}>{t('Następna')}</a>}</nav>}
+{(pages > 1 || (rows && total > ROWS[0])) && <div class="pager-line">
+  {pages > 1 && <nav class="pager" aria-label={t('Strony')}>{page > 1 && <a href={link(page - 1)}>{t('Poprzednia')}</a>}<span>{t('Strona {page} z {pages}', { page, pages })}</span>{page < pages && <a href={link(page + 1)}>{t('Następna')}</a>}</nav>}
+  {rows && total > ROWS[0] && <form method="post" action="/admin/pins" class="inline pager-rows"><input type="hidden" name="back" value={`${Astro.url.pathname}${back.size ? `?${back}` : ''}`} /><label class="inline">{t('Na stronie')} <select name="rows" data-rows>{[...new Set([...ROWS, rows])].sort((a, b) => a - b).map((item) => <option value={item} selected={item === rows}>{item}</option>)}</select></label><button data-rows-go>{t('Zmień')}</button></form>}
+</div>}

@@ -11,6 +11,15 @@ export interface Lead {
   note: string;
   value?: number;
   currency?: string;
+  /** Values of fields the system has of its own, by their codes: of a person and of a deal. */ own?: Record<string, string | number>;
+  deal?: Record<string, string | number>;
+  /** Somebody who only gave an address: a person without a matter to deal with. */ only?: boolean;
+}
+/** Where the owner wants an answer from a form to go. */
+export interface Mapping {
+  label: string;
+  to: string;
+  code?: string;
 }
 export interface Keys {
   hubspot: string;
@@ -37,7 +46,7 @@ const FIELDS: [keyof Pick<Lead, 'email' | 'phone' | 'company' | 'name'>, RegExp]
   ['company', /firma|company|unternehmen|organizac/i],
   ['name', /imi[eę]|nazwisk|name\b|vorname/i],
 ];
-export function leadFrom(fields: Record<string, string>, email: string, subject: string): Lead {
+export function leadFrom(fields: Record<string, string>, email: string, subject: string, map: Mapping[] = []): Lead {
   const lead: Lead = {
     email,
     name: '',
@@ -49,9 +58,21 @@ export function leadFrom(fields: Record<string, string>, email: string, subject:
       .map(([label, value]) => `${label}: ${value}`)
       .join('\n'),
   };
+  const same = (text: string): string => text.trim().toLowerCase();
   for (const [label, value] of Object.entries(fields)) {
+    const chosen = map.filter((item) => same(item.label ?? '') === same(label));
+    for (const { to, code = '' } of chosen) {
+      if (!value) continue;
+      if (['name', 'phone', 'company', 'subject'].includes(to)) lead[to as 'name'] = value;
+      const number = Number(value.replace(/[\s\u00a0]/g, '').replace(',', '.'));
+      if (code && (to === 'own' || (to === 'number' && Number.isFinite(number))))
+        (lead.own ??= {})[code.trim()] = to === 'number' ? number : value;
+      if (code && to === 'deal') (lead.deal ??= {})[code.trim()] = value;
+    }
+    if (chosen.length) continue;
     const key = FIELDS.find(([, test]) => test.test(label))?.[0];
     if (!key || !value) continue;
+    if (map.some((item) => item.to === key)) continue;
     if (key === 'name') lead.name = `${lead.name} ${value}`.trim();
     else if (!lead[key]) lead[key] = value;
   }
@@ -63,9 +84,17 @@ export async function toHubspot(lead: Lead, { hubspot }: Keys): Promise<void> {
   const base = 'https://api.hubapi.com/crm/v3/objects';
   const { first, last } = partsOf(lead.name);
   const properties = Object.fromEntries(
-    Object.entries({ email: lead.email, firstname: first, lastname: last, phone: lead.phone, company: lead.company }).filter(
-      ([, value]) => value,
-    ),
+    Object.entries({
+      ...lead.own,
+      ...lead.deal,
+      email: lead.email,
+      firstname: first,
+      lastname: last,
+      phone: lead.phone,
+      company: lead.company,
+    })
+      .filter(([, value]) => value !== '' && value !== undefined)
+      .map(([name, value]) => [name, String(value)]),
   );
   const found = await call(
     `${base}/contacts/batch/upsert`,
@@ -73,6 +102,7 @@ export async function toHubspot(lead: Lead, { hubspot }: Keys): Promise<void> {
   );
   const id = found?.results?.[0]?.id;
   if (!id) throw new Refused('HubSpot nie zwrócił numeru kontaktu.');
+  if (lead.only) return;
   // 202 joins a note with a contact in the numbering of this system.
   await call(
     `${base}/notes`,
@@ -98,8 +128,20 @@ export async function toPipedrive(lead: Lead, { pipedrive, pipedriveCompany }: K
     `${base}/api/v2/persons/search?${new URLSearchParams({ term: lead.email, fields: 'email', exact_match: 'true', limit: '1' })}`,
     { headers },
   );
+  const known = found?.data?.items?.[0]?.item?.id;
+  const firm = lead.company.trim().slice(0, 250);
+  let company: number | undefined;
+  if (firm) {
+    const same = await call(
+      `${base}/api/v2/organizations/search?${new URLSearchParams({ term: firm, fields: 'name', exact_match: 'true', limit: '1' })}`,
+      { headers },
+    );
+    company = same?.data?.items?.[0]?.item?.id ?? (await call(`${base}/api/v2/organizations`, post({ name: firm }, headers)))?.data?.id;
+  }
+  if (known && lead.own)
+    await call(`${base}/api/v2/persons/${encodeURIComponent(known)}`, { ...post({ custom_fields: lead.own }, headers), method: 'PATCH' });
   const person =
-    found?.data?.items?.[0]?.item?.id ??
+    known ??
     (
       await call(
         `${base}/api/v2/persons`,
@@ -108,18 +150,23 @@ export async function toPipedrive(lead: Lead, { pipedrive, pipedriveCompany }: K
             name: lead.name || lead.email,
             emails: [{ value: lead.email, primary: true, label: 'work' }],
             ...(lead.phone ? { phones: [{ value: lead.phone, primary: true, label: 'work' }] } : {}),
+            ...(company ? { org_id: company } : {}),
+            ...(lead.own ? { custom_fields: lead.own } : {}),
           },
           headers,
         ),
       )
     )?.data?.id;
   if (!person) throw new Refused('Pipedrive nie zwrócił numeru osoby.');
+  if (lead.only) return;
   const made = await call(
     `${base}/api/v1/leads`,
     post(
       {
         title: lead.subject.slice(0, 200),
+        ...lead.deal,
         person_id: person,
+        ...(company ? { organization_id: company } : {}),
         ...(lead.value && lead.currency ? { value: { amount: lead.value, currency: lead.currency } } : {}),
       },
       headers,
@@ -166,5 +213,5 @@ export async function toLivespace(lead: Lead, { livespaceUrl, livespaceKey, live
     },
   });
   const id = made?.contact?.id ?? made?.id;
-  if (id) await ask('Contact/addContactNote', { contact: { id, note: `${lead.subject}\n${lead.email}\n${lead.note}` } });
+  if (id && !lead.only) await ask('Contact/addContactNote', { contact: { id, note: `${lead.subject}\n${lead.email}\n${lead.note}` } });
 }

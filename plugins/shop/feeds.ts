@@ -1,11 +1,13 @@
 import { all } from '@/core/db';
 import { mainLanguage } from '@/core/i18n';
-import { findMedia, mediaUrl } from '@/core/media';
+import { mediaUrl } from '@/core/media';
 import { option } from '@/core/options';
-import { findPost, meta, permalink } from '@/core/posts';
+import { permalink } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { plain } from '@/core/util';
-import { priceOf, shownItems, today, TYPE } from './catalog';
+import { openText } from '@/core/when';
+import { priceOf, today, TYPE } from './catalog';
+import { categoryTogether, mediaTogether, metaTogether, postTogether, shownTogether } from './gather';
 
 /** Text inside CDATA, without what XML does not allow. */
 const wrap = (text: string): string =>
@@ -35,7 +37,7 @@ export async function* feed(kind: Feed): AsyncGenerator<string> {
   for (let last = 0; ;) {
     const ids = (
       await all<{ id: number }>(
-        "SELECT id FROM {posts} WHERE type = ? AND status = 'publish' AND COALESCE(password, '') = '' AND COALESCE(language, '') IN (?, '') AND id > ? ORDER BY id LIMIT 200",
+        "SELECT id FROM {posts} WHERE type = ? AND status = 'publish' AND COALESCE(password, '') = '' AND COALESCE(language, '') IN (?, '') AND id > ? ORDER BY id LIMIT 100",
         TYPE,
         mainLanguage(),
         last,
@@ -43,31 +45,29 @@ export async function* feed(kind: Feed): AsyncGenerator<string> {
     ).map((row) => Number(row.id));
     if (!ids.length) break;
     last = ids.at(-1)!;
-    for (const id of ids) yield await productXml(kind, id, pathOf);
+    // Products of one part ask the database together, so their number hardly changes the number of questions.
+    yield (await Promise.all(ids.map((id) => productXml(kind, id, pathOf)))).join('');
   }
   yield kind === 'google' ? '</channel></rss>\n' : '</offers>\n';
 }
 async function productXml(kind: Feed, id: number, pathOf: (id: number) => string[]): Promise<string> {
-  const [post, fields] = [await findPost(id), await meta(id)];
-  const items = await shownItems(id, fields);
+  const [post, fields] = await Promise.all([postTogether(id), metaTogether(id)]);
+  const items = await shownTogether(id, fields);
   // What not everybody may see or buy does not belong in a public file.
   if (!post || fields.shop_members || fields.shop_secret || fields.shop_adult || fields.shop_nofeed || !items.length) return '';
   const url = siteUrl(await permalink(post));
-  const [term] = await all<{ term_id: number }>(
-    "SELECT l.term_id FROM {term_links} l JOIN {terms} t ON t.id = l.term_id WHERE l.post_id = ? AND t.taxonomy = 'product_category' ORDER BY l.term_id DESC LIMIT 1",
-    id,
-  );
-  const category = term ? pathOf(Number(term.term_id)) : [];
+  const term = await categoryTogether(id);
+  const category = term ? pathOf(term) : [];
   const pictures = await Promise.all(
     [post.featured_id, ...(Array.isArray(fields.shop_gallery) ? fields.shop_gallery : [])]
       .filter(Boolean)
       .slice(0, 11)
       .map(async (one) => {
-        const media = await findMedia(Number(one));
+        const media = await mediaTogether(Number(one));
         return media ? siteUrl(mediaUrl(media)) : '';
       }),
   ).then((list) => list.filter(Boolean));
-  const text = plain(post.excerpt || post.content).slice(0, 5000) || post.title;
+  const text = plain(post.excerpt || openText(post.content)).slice(0, 5000) || post.title;
   const brand = String(fields.shop_brand ?? '').trim();
   const release = String(fields.shop_release ?? '');
   const early = release > today();

@@ -33,7 +33,7 @@ export function isScimKey(header: string | null): boolean {
   return given.length === real.length && timingSafeEqual(given, real);
 }
 
-const seen = (user: User | undefined): user is User => !!user && isTrusted(user.email, option('scim_domains'));
+const seen = (user: User | undefined): user is User => !!user && !user.no_account && isTrusted(user.email, option('scim_domains'));
 const find = async (id: string): Promise<User> => {
   const user = /^\d{1,15}$/.test(id) ? await findUser(Number(id)) : undefined;
   if (!seen(user)) throw new ScimError(404, 'User not found');
@@ -178,7 +178,10 @@ async function users(method: string, id: string, url: URL, body: any): Promise<{
           ? Number(filter.value) || 0
           : filter.value
       : null;
-    const rows = await all(`SELECT id, email FROM {users}${by ? ` WHERE ${by}` : ''} ORDER BY id`, ...(by ? [value] : []));
+    const rows = await all(
+      `SELECT id, email FROM {users} WHERE no_account = 0${by ? ` AND ${by}` : ''} ORDER BY id`,
+      ...(by ? [value] : []),
+    );
     const known = rows.filter((row) => isTrusted(row.email, option('scim_domains')));
     return {
       status: 200,

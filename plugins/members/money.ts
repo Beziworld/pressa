@@ -15,7 +15,7 @@ import { dueOf, findOrder, fits, orderUrl, paymentsFor, placeOrder, type Order, 
 import { pageOf } from '../shop/pages';
 import { chargeAgain, startPayment } from '../shop/payments';
 import { nextDay } from '../shop/subscriptions';
-import { about, courseOf, DAY, findAccess, GRACE, grant, PLAN, planOf, type Access, type Kind } from './model';
+import { about, courseOf, DAY, findAccess, GRACE, grant, PLAN, planOf, trimSeats, type Access, type Kind } from './model';
 
 const shop = (): Record<string, any> => option('plugin_shop', {});
 export const waysFor = async (amount: number): Promise<Payment[]> =>
@@ -34,7 +34,7 @@ export const after = (from: number, every: string): string => {
 };
 
 export async function tell(
-  user: User,
+  user: Pick<User, 'email'>,
   subject: string,
   text: string,
   values: Record<string, string> = {},
@@ -161,6 +161,31 @@ export async function buy(kind: Kind, id: number, person: Person, wayId: string,
   }
   return payUrl(order, token);
 }
+/** A smaller plan has fewer places. Both the people who lose theirs and the payer hear about it. */
+async function dropExtraSeats(id: number, payer: User): Promise<void> {
+  const access = await findAccess(id);
+  const gone = await trimSeats(id);
+  if (!access || !gone.length) return;
+  for (const email of gone)
+    await tell(
+      { email },
+      'Koniec dostępu: {title}',
+      'Plan, z którego korzystasz, ma teraz mniej miejsc. Zapytaj o to osobę, która go opłaca: {name}.',
+      {
+        title: access.source,
+        name: payer.name,
+      },
+    );
+  await tell(
+    payer,
+    'Mniej miejsc w planie: {title}',
+    'Nowy plan ma mniej miejsc, więc dostęp straciły osoby dodane na końcu: {list}. Na swoim koncie wybierzesz, kto ma zostać.',
+    {
+      title: access.source,
+      list: gone.join(', '),
+    },
+  );
+}
 /** Goes with what happens to an order: opens, prolongs or closes. An order counts once, however often it is announced. */
 export async function followOrder(order: Order): Promise<void> {
   const access = order.data.access ? await findAccess(order.data.access) : undefined;
@@ -177,18 +202,20 @@ export async function followOrder(order: Order): Promise<void> {
         : Date.now();
     const until = every ? after(from, every) : course?.days ? new Date(Date.now() + course.days * DAY).toISOString() : null;
     const { changes } = await run(
-      "UPDATE {mb_access} SET status = 'active', until = ?, ref = ?, price = ?, every = ?, seats = ?, next_ref = NULL, last_order_id = NULL, order_id = ?, updated_at = ? WHERE id = ? AND last_order_id = ?",
+      "UPDATE {mb_access} SET status = 'active', until = ?, ref = ?, price = ?, every = ?, seats = ?, source = ?, next_ref = NULL, last_order_id = NULL, order_id = ?, updated_at = ? WHERE id = ? AND last_order_id = ?",
       until,
       change?.id ?? access.ref,
       next?.price ?? access.price,
       every,
       next?.seats ?? access.seats,
+      change?.title ?? access.source,
       order.id,
       now(),
       access.id,
       order.id,
     );
     const user = changes ? await findUser(access.user_id) : null;
+    if (user && change) await dropExtraSeats(access.id, user);
     if (user && access.status === 'waiting')
       await tell(user, 'Dostęp otwarty: {title}', 'Płatność dotarła. Wszystko czeka na Twoim koncie.', { title: access.source });
   } else if (order.status === 'cancelled') {
@@ -253,6 +280,7 @@ export async function changePlan(access: Access, id: number, person: Person, way
       now(),
       access.id,
     );
+    await dropExtraSeats(access.id, person.user);
     return account;
   }
   const perDay = (price: number, every: string): number => price / ((Date.parse(after(0, every || 'y1')) || DAY) / DAY);
@@ -265,11 +293,10 @@ export async function changePlan(access: Access, id: number, person: Person, way
   if (!way) throw new Error('Wybierz sposób płatności.');
   const { order, token } = await orderFor(access, `change:${access.id}:${key}`, post.title, amount, way, person);
   await run(
-    'UPDATE {mb_access} SET next_ref = ?, last_order_id = ?, payment = ?, source = ?, updated_at = ? WHERE id = ?',
+    'UPDATE {mb_access} SET next_ref = ?, last_order_id = ?, payment = ?, updated_at = ? WHERE id = ?',
     post.id,
     order.id,
     way.id,
-    post.title,
     now(),
     access.id,
   );
@@ -294,6 +321,21 @@ export async function renewAccess(at = Date.now()): Promise<number> {
     const change = access.next_ref && !access.last_order_id ? await findPost(access.next_ref) : undefined;
     const next = change ? planOf((await about(change)).fields) : null;
     const [price, title] = [next?.price ?? access.price, change?.title ?? access.source];
+    if (change && next && !price) {
+      // Nothing to pay for means nothing to ask about: the plan simply changes when the paid period is over.
+      if (Date.parse(access.until!) > at + DAY) continue;
+      const { changes } = await run(
+        "UPDATE {mb_access} SET status = 'active', until = NULL, ref = ?, price = 0, every = '', seats = ?, source = ?, renew = 0, next_ref = NULL, updated_at = ? WHERE id = ? AND next_ref = ?",
+        change.id,
+        next.seats,
+        change.title,
+        now(),
+        access.id,
+        change.id,
+      );
+      if (changes) await dropExtraSeats(access.id, user);
+      continue;
+    }
     const amount = money(price, 'PLN', mainLanguage());
     const day = new Date(access.until!).toLocaleDateString(mainLanguage(), { dateStyle: 'long', timeZone: option('timezone') });
     if (access.told_on < access.until!) {

@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { all, get } from '@/core/db';
 import { ASSISTANTS } from './visit';
-import { countDay, dayOf, flush, saltOf, whoIs, type Part, type Sum } from './store';
+import { countDay, countTest, dayOf, flush, saltOf, testDays, whoIs, type Filter, type Part, type Sum } from './store';
 
 export const nextDay = (day: string, count = 1): string =>
   new Date(Date.parse(`${day}T12:00:00Z`) + count * 864e5).toISOString().slice(0, 10);
@@ -18,7 +18,7 @@ const PARTS: Part[] = ['all', 'page', 'post', 'source', 'campaign', 'device', 'c
  * Numbers of a stretch of days. Finished days come from sums, and today is counted anew. People of
  * different days are added up, because nothing here can tell that somebody has come back.
  */
-export async function report(from: string, to: string): Promise<Report> {
+export async function report(from: string, to: string, filter?: Filter): Promise<Report> {
   await flush();
   const today = dayOf();
   const parts = Object.fromEntries(PARTS.map((part) => [part, new Map<string, Sum>()])) as Record<Part, Map<string, Sum>>;
@@ -35,19 +35,28 @@ export async function report(from: string, to: string): Promise<Report> {
       known.value += sum.value;
     } else parts[part].set(sum.name, { ...sum });
   };
-  for (const row of await all<{ day: string; part: Part; name: string; views: number; people: number; value: number }>(
-    'SELECT day, part, name, views, people, value FROM {st_sums} WHERE day >= ? AND day <= ?',
-    from,
-    to,
-  ))
-    take(row.day, row.part, { name: row.name, views: Number(row.views), people: Number(row.people), value: Number(row.value) });
+  // Sums do not know who did what, so a filter counts from the details, as far back as they reach.
+  if (!filter) {
+    for (const row of await all<{ day: string; views: number; people: number }>(
+      "SELECT day, SUM(views) AS views, SUM(people) AS people FROM {st_sums} WHERE part = 'all' AND day >= ? AND day <= ? GROUP BY day",
+      from,
+      to,
+    ))
+      take(row.day, 'all', { name: '', views: Number(row.views), people: Number(row.people), value: 0 });
+    for (const row of await all<{ part: Part; name: string; views: number; people: number; value: number }>(
+      "SELECT part, name, SUM(views) AS views, SUM(people) AS people, SUM(value) AS value FROM {st_sums} WHERE part NOT IN ('all', 'test') AND day >= ? AND day <= ? GROUP BY part, name",
+      from,
+      to,
+    ))
+      take('', row.part, { name: row.name, views: Number(row.views), people: Number(row.people), value: Number(row.value) });
+  }
   // Days nobody has closed yet, usually only the present one.
   const open = await all<{ day: string }>(
-    "SELECT DISTINCT day FROM {st_events} WHERE day >= ? AND day <= ? AND day NOT IN (SELECT day FROM {st_sums} WHERE part = 'all' AND origin = '')",
+    `SELECT DISTINCT day FROM {st_events} WHERE day >= ? AND day <= ?${filter ? '' : " AND day NOT IN (SELECT day FROM {st_sums} WHERE part = 'all' AND origin = '')"}`,
     from,
     to,
   );
-  for (const { day } of open) for (const { part, sum } of await countDay(day)) take(day, part, sum);
+  for (const { day } of open) for (const { part, sum } of await countDay(day, filter)) take(day, part, sum);
   const sorted = (part: Part): Sum[] =>
     [...parts[part].values()].sort((a, b) => b.people - a.people || b.views - a.views || a.name.localeCompare(b.name));
   const list = Array.from({ length: Math.min(4000, daysIn(from, to)) }, (_, index) => nextDay(from, index))
@@ -103,36 +112,46 @@ export async function pathsAround(
   to: string,
 ): Promise<{ before: Sum[]; after: Sum[]; people: number; left: number }> {
   await flush();
-  const people = await all<{ day: string; who: string }>(
-    "SELECT DISTINCT day, who FROM {st_events} WHERE day >= ? AND day <= ? AND kind = 'view' AND path = ? LIMIT 5000",
-    from,
-    to,
-    path,
-  );
   const [before, after] = [new Map<string, number>(), new Map<string, number>()];
-  let left = 0;
-  for (const { day, who } of people) {
-    const steps = (
-      await all<{ path: string }>(
-        "SELECT path FROM {st_events} WHERE who = ? AND day = ? AND kind = 'view' ORDER BY id LIMIT 200",
-        who,
-        day,
-      )
-    )
-      .map((row) => row.path)
-      .filter((one, index, list) => one !== list[index - 1]);
+  let [people, left, key] = [0, 0, ''];
+  let steps: string[] = [];
+  const count_ = (map: Map<string, number>, name: string): void => void map.set(name, (map.get(name) ?? 0) + 1);
+  const close = (): void => {
     const at = steps.indexOf(path);
-    if (at > 0) before.set(steps[at - 1], (before.get(steps[at - 1]) ?? 0) + 1);
-    const next = steps[at + 1];
-    if (next) after.set(next, (after.get(next) ?? 0) + 1);
+    if (at < 0) return;
+    people++;
+    if (at > 0) count_(before, steps[at - 1]);
+    if (steps[at + 1]) count_(after, steps[at + 1]);
     else left++;
+  };
+  // Read in pieces and in order, so one question to the database is enough for thousands of people.
+  for (let offset = 0; ; offset += 20_000) {
+    const rows = await all<{ day: string; who: string; path: string }>(
+      "SELECT day, who, path FROM {st_events} WHERE day >= ? AND day <= ? AND kind = 'view' AND who IN (SELECT who FROM {st_events} WHERE day >= ? AND day <= ? AND kind = 'view' AND path = ?) ORDER BY day, who, id LIMIT 20000 OFFSET ?",
+      from,
+      to,
+      from,
+      to,
+      path,
+      offset,
+    );
+    for (const row of rows) {
+      const own = `${row.day}|${row.who}`;
+      if (own !== key) {
+        close();
+        [key, steps] = [own, []];
+      }
+      if (row.path !== steps.at(-1)) steps.push(row.path);
+    }
+    if (rows.length < 20_000) break;
   }
+  close();
   const list = (map: Map<string, number>): Sum[] =>
     [...map]
       .map(([name, count]) => ({ name, views: count, people: count, value: 0 }))
       .sort((a, b) => b.people - a.people)
       .slice(0, 15);
-  return { before: list(before), after: list(after), people: people.length, left };
+  return { before: list(before), after: list(after), people, left };
 }
 /** How many people pass each step of a way, in its order. A step is an address, with a star for any ending, or `goal: name`. */
 export async function funnel(steps: string[], from: string, to: string): Promise<{ step: string; people: number }[]> {
@@ -182,34 +201,44 @@ export interface TestResult {
   name: string;
   versions: { people: number; done: number; rate: number }[];
   /** How sure the difference is, from 0 to 1. */ sure: number;
+  from: string;
+  to: string;
 }
 /** Compares two versions by how many of those who saw them went on to the page or the goal of the test. */
 export async function testResult(name: string, aim: string): Promise<TestResult> {
   await flush();
-  const versions = [
-    { people: 0, done: 0, rate: 0 },
-    { people: 0, done: 0, rate: 0 },
-  ];
-  const wanted = /^(?:cel|goal):\s*(.+)$/i.exec(aim)?.[1]?.trim();
-  for (const version of [0, 1]) {
-    versions[version].people = Number(
-      (await get(
-        "SELECT COUNT(*) AS n FROM (SELECT DISTINCT day, who FROM {st_events} WHERE kind = 'test' AND name = ? AND value = ?) x",
-        name,
-        version,
-      ))!.n,
-    );
-    versions[version].done = Number(
-      (await get(
-        `SELECT COUNT(*) AS n FROM (SELECT DISTINCT s.day, s.who FROM {st_events} s JOIN {st_events} g ON g.who = s.who AND g.day = s.day AND g.id > s.id WHERE s.kind = 'test' AND s.name = ? AND s.value = ? AND ${wanted ? "g.kind = 'goal' AND LOWER(g.name) = ?" : "g.kind = 'view' AND (g.path = ? OR g.path = ?)"}) x`,
-        name,
-        version,
-        ...(wanted ? [wanted.toLowerCase()] : [aim, aim.endsWith('/') ? aim.slice(0, -1) : `${aim}/`]),
-      ))!.n,
-    );
-    versions[version].rate = versions[version].people ? versions[version].done / versions[version].people : 0;
-  }
-  return { name, versions, sure: certainty(versions[0], versions[1]) };
+  const kept = await get<{ first: string | null; last: string | null }>(
+    "SELECT MIN(day) AS first, MAX(day) AS last FROM {st_sums} WHERE part = 'test' AND name = ?",
+    `0:${name}`,
+  );
+  // Without an aim the test is over, and only its kept days speak.
+  const open = aim ? await testDays(name) : [];
+  const days = [kept?.first, kept?.last, ...open].filter((day): day is string => !!day).sort();
+  const versions = await Promise.all(
+    [0, 1].map(async (version) => {
+      const sum = await get<{ people: number | null; done: number | null }>(
+        "SELECT SUM(people) AS people, SUM(views) AS done FROM {st_sums} WHERE part = 'test' AND name = ?",
+        `${version}:${name}`,
+      );
+      let [people, done] = [Number(sum?.people ?? 0), Number(sum?.done ?? 0)];
+      for (const day of open) {
+        const fresh = await countTest({ name, aim }, version, day);
+        people += fresh.people;
+        done += fresh.done;
+      }
+      return { people, done, rate: people ? done / people : 0 };
+    }),
+  );
+  return { name, versions, sure: certainty(versions[0], versions[1]), from: days[0] ?? '', to: days.at(-1) ?? '' };
+}
+/** Results of tests that are no longer in the settings. */
+export async function pastTests(current: string[]): Promise<TestResult[]> {
+  const names = (await all<{ name: string }>("SELECT DISTINCT name FROM {st_sums} WHERE part = 'test'"))
+    .map((row) => row.name)
+    .filter((name) => name.startsWith('0:'))
+    .map((name) => name.slice(2))
+    .filter((name) => !current.includes(name));
+  return Promise.all(names.slice(0, 100).map((name) => testResult(name, '')));
 }
 /** Certainty that two rates differ, by the usual test of two proportions. */
 export function certainty(a: { people: number; done: number }, b: { people: number; done: number }): number {

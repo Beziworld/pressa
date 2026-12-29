@@ -16,7 +16,7 @@ A block lasts an hour. For too many pages it lasts 15 minutes at most. One netwo
 
 People who are signed in and work on the site always get in, also from a blocked address. Nobody is blocked when the site stands behind a proxy that the server has not been told about: every visitor would have the same address then. Set `TRUST_PROXY=1` behind your own proxy.
 
-Failed sign-ins are guarded by the plugin **Limit login attempts**: it counts them for each address and, with a limit four times higher, for each login and each email address, wherever they come from. A device used before, a passkey and a new password get past the limit of the account. Robots are guarded by the rules in **SEO → Robots**.
+Failed sign-ins are guarded by the plugin **Limit login attempts**: it counts them for each address and, with a limit four times higher, for each login and each email address, wherever they come from. A device used before, a passkey and a new password get past the limit of the account. An address that keeps guessing within a day waits twice as long each time, up to a day. The screen shows who is blocked now and lets you unblock one login or address. Robots are guarded by the rules in **SEO → Robots**.
 
 ## When you have blocked yourself
 
@@ -28,7 +28,17 @@ For a lost phone with codes there is `npm run pressa user:2fa-off <login>`, and 
 
 ## Scripts in the panel
 
-The browser runs only files of Pressa on screens of the panel, and scripts with a key that is new for every page. Text that somebody managed to smuggle into a screen as a script does nothing. The rule rests while a plugin that does not come with Pressa and was not installed from a package is on, because it may have scripts of its own. Scripts of the site itself have a rule in the settings.
+The browser runs only files of Pressa on screens of the panel, and scripts with a key that is new for every page. Text that somebody managed to smuggle into a screen as a script does nothing. The rule also names servers the panel may talk to, so such a script could not send anything away.
+
+The rule rests while a plugin that does not come with Pressa and was not installed from a package is on, unless its author says that it keeps to the rule. **Site health** names that plugin and the screens where its scripts were seen.
+
+Places of the panel that turn text into markup go through one function, which takes scripts out. Browsers that know Trusted Types report every other place.
+
+## Scripts on the site
+
+**System → Scripts on the site → Protection** has four levels: off, a trial, only agreed servers, and full. With full protection a browser runs only what the site itself has written: files of Pressa, of the theme and of active plugins, servers you have agreed to, and scripts inside of a page known by their sha256 hash. New sites start with it.
+
+On an older site start with the trial. It stops nothing and gathers for a few days what would be stopped. Agree to what you know, then switch the protection on with one button. Plugins name the servers they need, so those wait for no one.
 
 ## Checking files
 

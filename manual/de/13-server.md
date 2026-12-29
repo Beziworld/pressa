@@ -9,6 +9,12 @@
 - [Bericht zur Website](/admin/report): einmal im Monat eine Zusammenfassung für den Inhaber.
 - [Verbindung mit einem Panel](/admin/hub): ein Panel für mehrere Websites, mit dem Plugin „Websites“.
 
+Startet eine Aufgabe nicht rechtzeitig oder erscheint ein geplanter Beitrag nicht, warnen Dashboard und Systemzustand. Über einen verspäteten Beitrag erhalten Sie auch eine E-Mail.
+
+## Die Adresse ändern
+
+Wenn Sie unter „Adresse und Server“ die Adresse ändern, können Sie die neue Anmeldeadresse gleich an alle Konten senden. Alle erhalten die Nachricht in ihrer Sprache.
+
 ## Das Hosting wechseln
 
 1. Entpacken Sie Pressa auf dem neuen Server und öffnen Sie die Website.

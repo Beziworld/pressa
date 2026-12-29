@@ -15,12 +15,14 @@ import FieldInput from '@/admin/FieldInput.astro';
 import Fields from '@/admin/Fields.astro';
 import Texts from '@/admin/Texts.astro';
 import Tour from '@/admin/Tour.astro';
+import Palette from '@/admin/Palette.astro';
 import Picker from '@/admin/Picker.astro';
 import { lookOf } from '@/admin/look';
 import { denied, fromLocalDate, handle, localDate, takeNotice, type Values } from '@/admin/page';
 import { allows, canCreate, canDelete, canEdit } from '@/core/access';
 import { blockTypes } from '@/core/blocks';
 import { listingChoices } from '@/core/listing';
+import { frozenText, isFrozen } from '@/core/freeze';
 import { groupsFor, missing, readFields, type Field } from '@/core/fields';
 import { isStale, markCurrent, ORIGIN, sourceOf as originalOf } from '@/core/language-versions';
 import { language, isMultilingual, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
@@ -29,9 +31,11 @@ import { isActive, postBoxes } from '@/core/plugins';
 import { accessRules, cleanRules, rulesOf } from '@/core/closed';
 import { findPost, formatDate, meta, permalink, postTerms, restoreRevision, savePost, STATUS, termIds, terms, translationOf, translations, trashPost, workingText, type PostInput, type Status } from '@/core/posts';
 import { fontFaces, typeface } from '@/core/fonts';
+import { fieldWords } from '@/core/field-lines';
 import { lookVariables } from '@/core/look';
+import { swatchesOf } from '@/core/swatches';
 import { activeTheme, editorStyle, themeOptions } from '@/core/themes';
-import { contentType, isPublicType, PART, PATTERN, taxonomies, DOCUMENT } from '@/core/types';
+import { contentType, hasPlaces, isPublicType, PART, PATTERN, taxonomies, DOCUMENT } from '@/core/types';
 import { can, listUsers } from '@/core/users';
 import { parseForm } from '@/core/util';
 import { isReady } from '@/core/ai';
@@ -44,7 +48,8 @@ import { peopleItems, roleNames } from '@/admin/share-people';
 import { previewAddress } from '@/core/headless';
 import { dropDraft, EditConflict, findDraft, isPlace, placeOf, reconcile, windowKey } from '@/core/editing';
 import { BUILD, putAside, savedLive, sourceOf, textVersion, wordsTogether } from '@/core/live';
-import { dropPlan, findPlan, planChanges, type Plan } from '@/core/planned';
+import { HELD, dropPlan, findPlan, planChanges, type Plan } from '@/core/planned';
+import { openReleases } from '@/core/releases';
 import { SHARE_DAYS, shareItems } from '@/core/share';
 import { CHECKED, checklistFor, demandChecklist, markOf } from '@/core/checklist';
 import { plainPattern, visiblePattern } from '@/core/patterns';
@@ -77,11 +82,12 @@ const { searchParams } = Astro.url;
 const from = isNew ? await findPost(Number(searchParams.get('from')) || null) : undefined;
 const source = from && from.type === type.name && canEdit(user, from) ? from : undefined;
 const wanted = searchParams.get('language') ?? '';
+const focus = isNew ? (searchParams.get('focus') ?? '').trim().slice(0, 100) : '';
 const code = post?.language || (siteLanguages().includes(wanted) ? wanted : mainLanguage());
 const original = post && isMultilingual() ? await originalOf(post) : null;
 const stale = post && original ? await isStale(post) : false;
 const versions = post ? await translations(post) : source ? await translations(source) : [];
-const stored = post ? await meta(post.id) : source ? await meta(source.id) : {};
+const stored = post ? await meta(post.id) : source ? await meta(source.id) : focus ? { seo_focus: focus } : {};
 delete stored._old_slugs;
 if (!post) delete stored[ORIGIN];
 // A new version is checked anew.
@@ -96,7 +102,7 @@ const planned = post ? await findPlan(post.id) : null;
 /** A plan in the shape of a filled-in form. */
 async function planValues({ data: { input, tags }, version, revision, due_at }: Plan): Promise<Values> {
   return {
-    ...input, status: post!.status, published_at: localDate(post!.published_at, zone), expires_at: localDate(input.expires_at === undefined ? post!.expires_at : input.expires_at, zone), version, planned: revision, plan_at: localDate(due_at, zone),
+    ...input, status: post!.status, published_at: localDate(post!.published_at, zone), expires_at: localDate(input.expires_at === undefined ? post!.expires_at : input.expires_at, zone), version, planned: revision, plan_at: due_at === HELD ? '' : localDate(due_at, zone),
     terms: { ...Object.fromEntries(Object.entries(input.terms ?? {}).map(([name, list]) => [name, list.map(String)])), ...tags },
   };
 }
@@ -115,7 +121,7 @@ const choicesOf = (input: Values): Record<string, Choice> => {
   } catch { return {}; }
 };
 /** Saves the form, or with `plan` keeps it for the given moment. */
-async function store(input: Values, status?: Status, plan?: { due: string | null }) {
+async function store(input: Values, status?: Status, plan?: { due: string | null; release?: number }) {
   // Secrets left empty in an opened plan are those of the plan.
   const previous = input.planned && planned ? { ...stored, ...planned.data.input.meta } : stored;
   const tags: Record<string, string> = {};
@@ -134,7 +140,8 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
   if (type!.supports.includes('excerpt')) data.excerpt = String(input.excerpt ?? '');
   if (type!.supports.includes('thumbnail')) data.featured_id = Number(input.featured_id) || null;
   if (type!.supports.includes('comments')) data.comments_open = input.comments_open ? 1 : 0;
-  if (type!.hierarchical) Object.assign(data, { parent_id: Number(input.parent_id) || null, position: Number(input.position) || 0 });
+  if (type!.hierarchical) data.parent_id = Number(input.parent_id) || null;
+  if (hasPlaces(type!)) data.position = Number(input.position) || 0;
   if (type!.supports.includes('template')) data.template = String(input.template ?? '');
   data.password = String(input.password ?? '').trim();
   if (isPublicType(type!.name)) data.closed = cleanRules([input.closed ?? []].flat());
@@ -160,7 +167,7 @@ async function store(input: Values, status?: Status, plan?: { due: string | null
   }
   const drop = async (): Promise<void> => { const own = String(input.place ?? ''); if (isPlace(own) && own.startsWith(`${place}/`)) await dropDraft(user, own); };
   if (plan && post) {
-    await planChanges(user, post, { input: data, tags }, plan.due, String(input.planned ?? '') || undefined);
+    await planChanges(user, post, { input: data, tags, release: plan.release }, plan.due, String(input.planned ?? '') || undefined);
     // The editor goes back to the published text; the changes are kept in the plan.
     if (origin) await putAside(post, origin);
     await drop();
@@ -192,6 +199,12 @@ const { response, notice, values: sent } = await handle(Astro, limited ? {} : {
     await store(input, undefined, { due });
     return { to: `/admin/content/${type.name}/${post!.id}`, text: t('Zmiany wejdą {date}.', { date: formatDate(due, { dateStyle: 'long', timeStyle: 'short' }) }) };
   },
+  hold: async (input) => {
+    const release = (await openReleases()).find((item) => item.id === Number(input.release));
+    if (!release) throw new Error('Wybierz wydanie.');
+    await store(input, undefined, { due: HELD, release: release.id });
+    return { to: `/admin/content/${type.name}/${post!.id}`, text: t('Zmiany wejdą z wydaniem „{name}”.', { name: release.name }) };
+  },
   unplan: async (input) => { if (!post || !publishes) throw new Error('Nie masz uprawnień do tej operacji.'); await dropPlan(post.id, String(input.plan_revision ?? '')); return { to: `/admin/content/${type.name}/${post.id}`, text: t('Zaplanowane zmiany są odwołane.') }; },
   trash: async () => { if (!post || !canDelete(user, post)) throw new Error('Nie masz prawa usuwać tych treści.'); const path = await permalink(post); await trashPost(post.id); return post.status === 'publish' && can(user, 'manage_seo') ? { to: `/admin/seo/redirects?from=${encodeURIComponent(path)}`, text: t('Przeniesiono do kosza. Wskaż, dokąd ma prowadzić dawny adres, albo pomiń ten krok.') } : { to: `/admin/content/${type.name}`, text: t('Przeniesiono do kosza.') }; },
   translate: async (input) => {
@@ -212,6 +225,8 @@ if (searchParams.get('draft') === 'drop') { const old = await findDraft(user, pl
 // Work that was not saved comes back as if the form had just been filled in, from the version it started with.
 const draft = sent || limited ? null : await findDraft(user, place);
 const front = post ? previewAddress(user, post) : null;
+const waiting = post && publishes ? await openReleases() : [];
+const heldBy = planned?.due_at === HELD ? waiting.find((item) => item.id === planned.data.release) : undefined;
 const planOpen = !!planned && (searchParams.get('plan') === 'open' || !!sent?.planned);
 const reopened = draft && searchParams.get('draft') === 'open' ? draft : null;
 const own = sent && isPlace(String(sent.place)) ? String(sent.place) : (reopened?.place ?? `${place}/${windowKey()}`);
@@ -224,9 +239,9 @@ const first = isNew && !source ? await visiblePattern(Number(option<Record<strin
 const starter = first ? await plainPattern(first, code) : '';
 const ticked: string[] = values ? [values.checklist ?? []].flat() : stored[CHECKED] ?? [];
 const shown = {
-  title: values?.title ?? post?.title ?? source?.title ?? '', slug: values?.slug ?? post?.slug ?? '', content: values?.content ?? (post ? workingText(post) : source?.content ?? starter), excerpt: values?.excerpt ?? post?.excerpt ?? source?.excerpt ?? '',
+  title: values?.title ?? post?.title ?? source?.title ?? (isNew ? (searchParams.get('title') ?? '').slice(0, 200) : ''), slug: values?.slug ?? post?.slug ?? '', content: values?.content ?? (post ? workingText(post) : source?.content ?? starter), excerpt: values?.excerpt ?? post?.excerpt ?? source?.excerpt ?? '',
   featured_id: values ? Number(values.featured_id) || null : (post ?? source)?.featured_id, fields: planned && planOpen && !sent ? { ...stored, ...planned.data.input.meta } : values ? readFields(extra, values.fields, stored) : stored, status: (values?.status ?? post?.status ?? 'draft') as Status,
-  published_at: values?.published_at ?? localDate(post?.published_at ?? null, zone), expires_at: values?.expires_at ?? localDate(post?.expires_at ?? null, zone), password: values?.password ?? post?.password ?? '',
+  published_at: values?.published_at ?? (isNew && /^\d{4}-\d\d-\d\d$/.test(searchParams.get('date') ?? '') ? `${searchParams.get('date')}T09:00` : localDate(post?.published_at ?? null, zone)), expires_at: values?.expires_at ?? localDate(post?.expires_at ?? null, zone), password: values?.password ?? post?.password ?? '',
 };
 const lists = await Promise.all(attached.map(async (item) => ({ item, all: await terms(item.name, code), chosen: post ? await postTerms(post.id, item.name) : source ? (await Promise.all((await postTerms(source.id, item.name)).map((term) => translationOf(term, code, 'terms')))).filter((term) => !!term) : [] })));
 const templates = Object.entries(activeTheme().pageTemplates ?? {}).map(([key, label]) => [key, t(label)]);
@@ -235,7 +250,7 @@ const closedNow = rulesOf(values ? cleanRules([values.closed ?? []].flat()) : po
 // Rules of a plugin that is turned off stay visible, so they are not lost with the next save.
 for (const rule of closedNow) if (!doors.some((item) => item.value === rule)) doors.push({ value: rule, label: rule });
 const coAuthors = readCoAuthors(values ? [values.coauthors ?? (values.meta as Record<string, unknown> | undefined)?.[CO_AUTHORS] ?? []].flat() : stored[CO_AUTHORS]);
-const authors = allows(user, 'others', type!.name) ? (await listUsers()).filter((item) => canCreate(item, type.name)) : [];
+const authors = allows(user, 'others', type!.name) ? (await listUsers()).filter((item) => item.no_account || canCreate(item, type.name)) : [];
 const parents: Field = { name: 'parent_id', label: t('Strona nadrzędna'), type: 'post', postType: type.name };
 const url = post && (await permalink(post));
 const parentId = values && type.hierarchical ? Number(values.parent_id) || null : post ? post.parent_id : source?.parent_id ? (await translationOf(source.parent_id, code))?.id : null;
@@ -247,7 +262,7 @@ const style = Object.entries({ ...lookVariables(look, theme), ...theme.editor?.(
 const accent = String(look.accent ?? '#2145d6');
 const editorCss = editorStyle(theme);
 const listed = await listingChoices();
-const blocks = await Promise.all(blockTypes().filter((block) => block.category !== 'site' || type.name === PART || type.name === PATTERN).map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), keywords: block.keywords && t(block.keywords), fields: await Promise.all(block.fields.map((field) => ({ ...field, label: t(field.label), help: field.help && t(field.help), options: field.options && Object.fromEntries(Object.entries(field.options).map(([key, label]) => [key, t(label)])) })).map(async (field) => (field.from ? { ...field, lists: listed[field.from] } : field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
+const blocks = await Promise.all(blockTypes().filter((block) => block.category !== 'site' || type.name === PART || type.name === PATTERN).map(async ({ render: _, owner: __, ...block }) => ({ ...block, label: t(block.label), description: block.description && t(block.description), keywords: block.keywords && t(block.keywords), fields: await Promise.all(block.fields.map((field) => fieldWords(field, (text) => t(text))).map(async (field) => (field.from ? { ...field, lists: listed[field.from] } : field.type === 'term' ? { ...field, options: Object.fromEntries((await terms(field.taxonomy ?? 'category')).map((term) => [term.id, term.name])) } : field))) })));
 const approval = post ? await approvalOf(post) : null;
 const locked = !!post && !mayRearrange(user) && isLocked(type.name, stored);
 const said = notice ?? takeNotice(Astro);
@@ -312,9 +327,10 @@ const photo = portrait ? mediaUrl(portrait, 'thumbnail') : '';
       </header>
       {visual && <aside class="ed-left" aria-label={t('Biblioteka i struktura')} hidden></aside>}
       <main class="ed-canvas">
+        {isFrozen() && !said && <p class="notice floating warning" role="status">{frozenText()}</p>}
         {said && <p class:list={['notice', 'floating', said.ok ? 'ok' : 'error']} role={said.ok ? 'status' : 'alert'} data-fade={said.ok || undefined}>{said.text}</p>}
         <div class="ed-stage">
-          <div class:list={['canvas', { 'is-page': type.name === 'page' }]} lang={code} style={style} data-scheme={look.scheme} data-font={look.body_font}>
+          <div class:list={['canvas', { 'is-page': type.name === 'page' }]} lang={code} style={style} data-scheme={look.scheme} data-font={look.body_font} data-swatches={JSON.stringify(swatchesOf(look))}>
             <div class="canvas-column"><textarea id="post-title" name="title" rows="1" placeholder={t('Tytuł')} aria-label={t('Tytuł')} maxlength="500" autofocus={isNew} readonly={limited}>{shown.title}</textarea></div>
             {visual && <><div id="blocks"></div><textarea name="content" id="content" aria-label={t('Treść w HTML')} spellcheck="false" hidden>{shown.content}</textarea></>}
           </div>
@@ -345,10 +361,10 @@ const photo = portrait ? mediaUrl(portrait, 'thumbnail') : '';
             {publishes && isPublicType(type.name) && <div><label class="label" for="expires_at">{t('Data wycofania')}</label><input id="expires_at" type="datetime-local" name="expires_at" value={shown.expires_at} aria-describedby="end-help" /><small id="end-help">{t('Wtedy treść zniknie ze strony i stanie się szkicem. Puste: zostaje.')}</small></div>}
             {approval && <div class="planned"><b>{approval.planned ? t('Zmiany czekają na zatwierdzenie') : t('Czeka na zatwierdzenie')}</b><ol class="steps-way">{approval.steps.map((role, index) => <li><span class:list={['status', index < approval.done.length ? 'ok' : index === approval.done.length ? 'pending' : '']}>{roleLabel(role)}</span></li>)}</ol><div class="inline">{approval.planned && !planOpen && <a class="button" href="?plan=open">{t('Otwórz zmiany')}</a>}<a class="button" href="/admin/approvals">{t('Do zatwierdzenia')}</a></div></div>}
             {publishes && post && !approval?.planned && (planned || post.status === 'publish') && (planned && !planOpen
-              ? <div class="planned"><b>{t('Zaplanowane zmiany')}</b><p>{planned.error ? <span class="danger">{t('Nie weszły: {reason}', { reason: t(planned.error) })}</span> : t('Wejdą {date}, {name}.', { date: formatDate(planned.due_at, { dateStyle: 'medium', timeStyle: 'short' }), name: planned.author })}</p><div class="inline"><input type="hidden" name="plan_revision" value={planned.revision} /><a class="button" href="?plan=open">{t('Otwórz zmiany')}</a><button class="plain danger" name="_action" value="unplan" data-confirm-text={t('Odwołać zaplanowane zmiany? Znikną na dobre.')}>{t('Odwołaj')}</button></div></div>
-              : <details class="planned" open={planOpen}><summary>{t('Wprowadź zmiany później')}</summary><p><small>{t('Do tej chwili odwiedzający widzą stronę bez zmian. Czas: {zone}. Status i data publikacji zostają.', { zone })}</small></p><div class="inline"><input type="datetime-local" name="plan_at" aria-label={t('Kiedy wprowadzić zmiany')} value={values?.plan_at ?? (planOpen ? localDate(planned!.due_at, zone) : '')} /><button name="_action" value="plan">{planOpen ? t('Zaplanuj ponownie') : t('Zaplanuj')}</button></div></details>)}
+              ? <div class="planned"><b>{t('Zaplanowane zmiany')}</b><p>{planned.error ? <span class="danger">{t('Nie weszły: {reason}', { reason: t(planned.error) })}</span> : planned.due_at === HELD ? (heldBy ? <>{t('Wejdą z wydaniem:')} <a href={`/admin/releases?id=${heldBy.id}`}>{heldBy.name}</a></> : t('Czekają bez terminu. Otwórz je i wybierz datę albo wydanie.')) : t('Wejdą {date}, {name}.', { date: formatDate(planned.due_at, { dateStyle: 'medium', timeStyle: 'short' }), name: planned.author })}</p><div class="inline"><input type="hidden" name="plan_revision" value={planned.revision} /><a class="button" href="?plan=open">{t('Otwórz zmiany')}</a><button class="plain danger" name="_action" value="unplan" data-confirm-text={t('Odwołać zaplanowane zmiany? Znikną na dobre.')}>{t('Odwołaj')}</button></div></div>
+              : <details class="planned" open={planOpen}><summary>{t('Wprowadź zmiany później')}</summary><p><small>{t('Do tej chwili odwiedzający widzą stronę bez zmian. Czas: {zone}. Status i data publikacji zostają.', { zone })}</small></p><div class="inline"><input type="datetime-local" name="plan_at" aria-label={t('Kiedy wprowadzić zmiany')} value={values?.plan_at ?? (planOpen && planned!.due_at !== HELD ? localDate(planned!.due_at, zone) : '')} /><button name="_action" value="plan">{planOpen ? t('Zaplanuj ponownie') : t('Zaplanuj')}</button></div>{waiting.length > 0 && <div class="inline"><select name="release" aria-label={t('Wydanie')}>{waiting.map((item) => <option value={item.id} selected={item.id === heldBy?.id}>{item.name}</option>)}</select><button name="_action" value="hold">{t('Wprowadź z wydaniem')}</button></div>}</details>)}
             <div><label class="label" for="slug">{t('Adres')}</label><input id="slug" name="slug" value={shown.slug} placeholder={t('z tytułu')} />{url && isPublicType(type.name) && <small>{url}</small>}</div>
-            {authors.length > 1 && <div><label class="label" for="author">{t('Autor')}</label><select id="author" name="author_id">{authors.map((item) => <option value={item.id} selected={item.id === (Number(values?.author_id) || (post?.author_id ?? user.id))}>{item.name}</option>)}</select></div>}
+            {authors.length > 1 && <div><label class="label" for="author">{t('Autor')}</label><select id="author" name="author_id" data-people>{authors.map((item) => <option value={item.id} selected={item.id === (Number(values?.author_id) || (post?.author_id ?? user.id))}>{item.name}</option>)}</select></div>}
             {authors.length > 1 && <details open={coAuthors.length > 0}><summary>{t('Współautorzy')}{coAuthors.length > 0 && `: ${coAuthors.length}`}</summary><div class="term-list" style="padding-top:8px">{authors.map((item) => <label class="toggle tick"><input type="checkbox" name="coauthors[]" value={item.id} checked={coAuthors.includes(item.id)} /><span>{item.name}</span></label>)}</div><small>{t('Podpiszą treść razem z autorem. Nie daje to prawa do jej zmiany.')}</small></details>}
             <div><label class="label" for="password">{t('Hasło do treści')}</label><input id="password" name="password" value={shown.password} placeholder={t('bez hasła')} autocomplete="off" /></div>
             {isPublicType(type.name) && <details open={closedNow.length > 0}><summary>{t('Kto może czytać')}: {closedNow.length ? t('wybrani') : t('wszyscy')}</summary><div style="display:grid;gap:8px;padding-top:8px">{doors.map((rule) => <label class="toggle tick"><input type="checkbox" name="closed[]" value={rule.value} checked={closedNow.includes(rule.value)} /><span>{rule.label}</span></label>)}<small>{t('Bez wyboru czytają wszyscy. Blok „Dalej tylko z dostępem” wyznacza, ile zobaczą pozostali.')}</small></div></details>}
@@ -393,11 +409,11 @@ const photo = portrait ? mediaUrl(portrait, 'thumbnail') : '';
             <div data-result aria-live="polite"></div>
           </div></details>}
           {type.supports.includes('excerpt') && <details class="ed-section" open><summary>{t('Zajawka')}</summary><div><textarea name="excerpt" rows="4" aria-label={t('Zajawka')} aria-describedby="excerpt-help">{shown.excerpt}</textarea><small id="excerpt-help">{t('Opis na listach i w wyszukiwarkach. Gdy jest pusta, użyjemy początku treści.')}</small></div></details>}
-          {(type.hierarchical || (type.supports.includes('template') && templates.length > 0)) && (
+          {(hasPlaces(type) || (type.supports.includes('template') && templates.length > 0)) && (
             <details class="ed-section" open><summary>{t('Szablon i miejsce')}</summary><div class="fields">
               {type.supports.includes('template') && templates.length > 0 && <div><label class="label" for="template">{t('Szablon')}</label><select id="template" name="template"><option value="">{t('Domyślny')}</option>{templates.map(([key, label]) => <option value={key} selected={(values?.template ?? (post ?? source)?.template) === key}>{label}</option>)}</select></div>}
               {type.hierarchical && <FieldInput field={parents} value={parentId} name="parent_id" depth={0} />}
-              {type.hierarchical && <div><label class="label" for="position">{t('Kolejność')}</label><input id="position" type="number" name="position" value={values?.position ?? post?.position ?? 0} /></div>}
+              {hasPlaces(type) && <div><label class="label" for="position">{t('Kolejność')}</label><input id="position" type="number" name="position" value={values?.position ?? post?.position ?? 0} /></div>}
             </div></details>
           )}
           </>}
@@ -425,7 +441,7 @@ const photo = portrait ? mediaUrl(portrait, 'thumbnail') : '';
     </dialog>}
     {machine && (post ?? source) && <form method="post" id="machine" action={`/admin/content/${type.name}/${(post ?? source)!.id}`} hidden></form>}
     <script type="application/json" id="block-types" set:html={JSON.stringify(blocks).replace(/</g, '\\u003c')} is:inline></script>
-    <Tour /><Texts /><Picker />
+    <Palette /><Tour /><Texts /><Picker />
     <script>import '@/admin/client';</script>
   </body>
 </html>

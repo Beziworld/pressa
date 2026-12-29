@@ -219,6 +219,20 @@ await save('page', { title: 'Czytelna', slug: 'czytelna', content: '<h2>Rozdzia≈
     /<h1[^>]*>\s*Czytelna/.test(text) && /<h2[^>]*>Rozdzia≈Ç/.test(text) && text.includes('Akapit do czytania.'),
   );
 }
+// A site without mail can still invite people: the link is shown on the screen and works once.
+const invited = await ask(
+  '/admin/users/new',
+  form({ _action: 'save', login: 'zaproszona', name: 'Osoba', email: 'invited@example.com', role: 'author', way: 'invite' }),
+);
+const personAt = (invited.headers.get('location') ?? '').split('#')[0]!;
+const shown = await (await ask(personAt, form({ _action: 'invite', way: 'link' }))).text();
+const inviteAt = (/id="invite-link"[^>]*value="([^"]+)"/.exec(shown)?.[1] ?? '').replaceAll('&amp;', '&').replaceAll('&#38;', '&');
+check('the link of an invitation is shown', !!inviteAt, shown.slice(0, 200));
+if (inviteAt) {
+  const { pathname, search } = new URL(inviteAt);
+  const screen = await guest(pathname + search);
+  check('and opens the choice of a password', screen.ok && /type="password"/.test(await screen.text()), screen.status);
+}
 void locked;
 check('the server has reported no faults', !/\[500\]/.test(site.said()), site.said().slice(0, 600));
 console.log(failed ? `${failed} FAILED` : 'All scenarios passed.');

@@ -1,0 +1,43 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied } from '@/admin/page';
+import { SHAPES, type Property } from '@/core/api-description';
+import { curlOf, groupedRoutes, isTriable, partExample, partsOf } from '@/core/api-example';
+import { t } from '@/core/i18n';
+import { siteUrl } from '@/core/render';
+import { mayConnect } from '@/core/tokens';
+import { can } from '@/core/users';
+import { icon } from '@/icons';
+
+const user = Astro.locals.user!;
+if (!mayConnect(user) && !can(user, 'manage_users')) return denied();
+const address = siteUrl('/api/v1');
+const NAMES: Record<string, string> = { '': t('Witryna'), content: t('Treść'), terms: t('Kategorie i tagi'), authors: t('Autorzy'), media: t('Media'), navigation: t('Menu na stronie'), menus: t('Edycja menu'), comments: t('Komentarze'), folders: t('Foldery'), events: t('Zdarzenia'), hooks: t('Powiadomienia dla programów'), preview: t('Podgląd') };
+const KEYS = { none: t('Bez klucza'), read: t('Klucz do czytania'), write: t('Klucz do zapisu'), preview: t('Przepustka z podglądu') };
+/** What stands between backticks in the description is a name from the API. */
+const parts = (text: string) => text.split('`').map((part, index) => ({ part, code: index % 2 === 1 }));
+const lists = (route: { query?: Record<string, Property>; form?: Record<string, Property>; body?: string; answer: string }) => [
+  { title: t('Parametry'), list: Object.entries(route.query ?? {}) },
+  { title: t('Wysyłane dane'), list: Object.entries(route.form ?? (route.body ? SHAPES[route.body].properties : {})) },
+  { title: t('Odpowiedź'), list: Object.entries(route.answer ? SHAPES[route.answer].properties : {}) },
+].filter((item) => item.list.length);
+---
+<Layout title={t('Opis API')} intro={t('Operacje, które programy wykonują na tej witrynie przez REST API.')}>
+  <Fragment slot="actions">{mayConnect(user) && <a class="button" href="/admin/security#api"><Fragment set:html={icon('key', 16)} />{t('Utwórz klucz')}</a>}<a class="button" href="/api/v1/openapi.json" target="_blank">{t('Plik OpenAPI')}</a></Fragment>
+  <section class="panel"><ul class="plain-list"><li><span>{t('Adres')}</span><span><code>{address}</code></span></li></ul>
+    <p class="muted">{t('API nie przyjmuje sesji panelu, tylko klucze. Dlatego na tym ekranie wypróbujesz operacje bez klucza, a pozostałe skopiujesz jako polecenie. Opisy pól są po angielsku, tak jak w dokumentacji dla programistów.')}</p></section>
+  {[...groupedRoutes()].map(([name, routes]) => <section class="panel"><h2>{NAMES[name] ?? name}</h2>
+    <div class="routes">{routes.map((route) => { const command = curlOf(route, address); return <details>
+      <summary><code><b>{route.method}</b> {route.path}</code><span lang="en">{parts(route.about).map(({ part, code }) => (code ? <code>{part}</code> : part))}</span><span class:list={['status', route.key === 'none' ? 'ok' : '']}>{KEYS[route.key]}</span></summary>
+      <div class="stack">
+        {lists(route).map(({ title, list }) => <div><h3>{title}</h3><div class="table-wrap plain-table"><table class="list"><thead><tr><th>{t('Nazwa')}</th><th>{t('Rodzaj')}</th><th>{t('Opis')}</th></tr></thead><tbody>{list.map(([field, { kind, about }]) => <tr><td><code>{field}</code></td><td><code>{kind}</code></td><td lang="en">{parts(about).map(({ part, code }) => (code ? <code>{part}</code> : part))}</td></tr>)}</tbody></table></div></div>)}
+        <div><h3>{t('Przykład')}</h3><pre><code>{command}</code></pre><div class="form-foot"><button type="button" data-copy={command} aria-label={t('Kopiuj polecenie: {label}', { label: `${route.method} ${route.path}` })}>{t('Kopiuj')}</button></div></div>
+        {isTriable(route) && <form data-try={route.path}><h3>{t('Wypróbuj')}</h3>
+          <div class="fields rows">{partsOf(route).map((part) => <div><label class="label" for={`${route.name}-in-${part}`}>{part}</label><input id={`${route.name}-in-${part}`} data-part={part} value={partExample(part)} required /></div>)}
+            {Object.keys(route.query ?? {}).map((field) => <div><label class="label" for={`${route.name}-${field}`}>{field}</label><input id={`${route.name}-${field}`} name={field} /></div>)}</div>
+          <div class="form-foot"><button disabled>{t('Wyślij zapytanie')}</button><span class="muted" role="status"></span></div>
+          <pre data-answer tabindex="0" aria-label={t('Odpowiedź')} hidden></pre></form>}
+      </div></details>; })}</div>
+  </section>)}
+</Layout>
+<script>import '../../admin/rest';</script>

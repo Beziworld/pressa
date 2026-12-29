@@ -1,8 +1,10 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { all, get } from '@/core/db';
 import { bare } from '@/core/door';
 import { secret } from '@/core/fields';
 import { t } from '@/core/i18n';
 import { isTest } from '@/core/options';
+import { today } from './catalog';
 
 type Settings = Record<string, any>;
 /** One attempt to pay, as the operator should see it. `reference` is ours and unique. */
@@ -56,10 +58,16 @@ export interface Said {
   amount?: number;
   currency?: string;
 }
+/** A card kept by the operator. The shop only holds names that mean nothing elsewhere. */
+export interface Card {
+  customer: string;
+  method: string;
+}
 export interface Gateway {
   id: string;
   name: () => string;
   about: () => string;
+  /** What the operator wants to read after a report was taken in. */ thanks?: string;
   ready: (settings: Settings) => boolean;
   start: (settings: Settings, input: Start) => Promise<{ url: string; outside: string }>;
   /** Reads a report. Null means that it is forged or not about a payment. */
@@ -73,8 +81,23 @@ export interface Gateway {
     reference: string,
     notify: string,
   ) => Promise<{ state: PayState; outside: string }>;
+  /** Asks how a refund ended, where no report about it comes. */
+  refunded?: (settings: Settings, attempt: Attempt, outside: string) => Promise<PayState>;
   /** Takes money again with the card of an earlier attempt, when the customer has let the operator keep it. */
-  again?: (settings: Settings, earlier: Attempt, input: Pick<Start, 'reference' | 'amount' | 'currency' | 'number'>) => Promise<Said>;
+  again?: (
+    settings: Settings,
+    earlier: Attempt | null,
+    input: Pick<Start, 'reference' | 'amount' | 'currency' | 'number'>,
+    card?: Card,
+  ) => Promise<Said>;
+  /** Opens a page where the customer gives a card for later, without paying, and tells what came of it. */
+  card?: {
+    start: (
+      settings: Settings,
+      input: Pick<Start, 'reference' | 'email' | 'language' | 'back'>,
+    ) => Promise<{ url: string; outside: string }>;
+    check: (settings: Settings, outside: string) => Promise<Card | 'waiting' | 'failed'>;
+  };
   ways?: (settings: Settings) => Promise<Way[]>;
   /** Payouts since a day, except for those known already. */
   payouts?: (settings: Settings, since: Date, known: (id: string) => boolean) => Promise<Payout[]>;
@@ -105,7 +128,12 @@ async function ask(url: string, init: RequestInit, name: string): Promise<{ stat
   const data = parse(text);
   if (response.status >= 400) {
     const reason = String(
-      data?.error?.message ?? data?.status?.statusDesc ?? data?.status?.codeLiteral ?? data?.error ?? response.status,
+      data?.error?.message ??
+        data?.errors?.[0]?.errorMessage ??
+        data?.status?.statusDesc ??
+        data?.status?.codeLiteral ??
+        data?.error ??
+        response.status,
     ).slice(0, 300);
     const message = t('{name} odmawia: {reason}', { name, reason });
     // A conflict or too many questions may still end well, and an error of the server says nothing about what it has done.
@@ -196,8 +224,10 @@ const stripe: Gateway = {
       return { refund: String(item?.metadata?.reference ?? ''), outside: String(item?.id ?? ''), state: refundState(String(item?.status)) };
     return null;
   },
-  again: async (settings, earlier, input) => {
-    const { data: before } = await stripeCall(settings, `/payment_intents/${encodeURIComponent(earlier.outside_id)}`);
+  again: async (settings, earlier, input, card) => {
+    const before = card
+      ? { customer: card.customer, payment_method: card.method }
+      : earlier && (await stripeCall(settings, `/payment_intents/${encodeURIComponent(earlier.outside_id)}`)).data;
     if (!before?.customer || !before.payment_method) return { reference: input.reference, outside: '', state: 'failed' };
     const { data } = await stripeCall(
       settings,
@@ -216,6 +246,37 @@ const stripe: Gateway = {
       input.reference,
     );
     return intentSaid(data, input.reference);
+  },
+  card: {
+    start: async (settings, input) => {
+      const { data } = await stripeCall(
+        settings,
+        '/checkout/sessions',
+        new URLSearchParams({
+          mode: 'setup',
+          // Only a card can be charged later without the customer.
+          'allowed_payment_method_types[0]': 'card',
+          customer_creation: 'always',
+          customer_email: input.email,
+          success_url: input.back,
+          cancel_url: input.back,
+          client_reference_id: input.reference,
+          locale: ['pl', 'en', 'de'].includes(input.language) ? input.language : 'auto',
+        }),
+        input.reference,
+      );
+      if (!/^https:\/\//.test(data?.url ?? '')) throw new Error(t('{name} nie odpowiada.', { name: 'Stripe' }));
+      return { url: data.url, outside: String(data.id) };
+    },
+    check: async (settings, outside) => {
+      const { data: session } = await stripeCall(settings, `/checkout/sessions/${encodeURIComponent(outside)}`);
+      if (session?.status === 'expired') return 'failed';
+      if (session?.status !== 'complete' || !session.setup_intent) return 'waiting';
+      const { data: intent } = await stripeCall(settings, `/setup_intents/${encodeURIComponent(String(session.setup_intent))}`);
+      const customer = String(session.customer ?? intent?.customer ?? '');
+      if (intent?.status !== 'succeeded') return intent?.status === 'canceled' ? 'failed' : 'waiting';
+      return customer && intent.payment_method ? { customer, method: String(intent.payment_method) } : 'failed';
+    },
   },
   check: async (settings, attempt) =>
     attempt.outside_id.startsWith('pi_')
@@ -482,7 +543,7 @@ const p24: Gateway = {
         kind: /rat/i.test(one.name) || !P24_LATER.test(one.name) ? 'parts' : 'later',
       })),
   payouts: async (settings, since, known) => {
-    const day = (date: Date): string => date.toISOString().slice(0, 10).replaceAll('-', '');
+    const day = (date: Date): string => today(date).replaceAll('-', '');
     const pages = async (path: string, query: string): Promise<any[]> => {
       const found: any[] = [];
       for (let next = query, turn = 0; turn < 100; turn++) {
@@ -569,5 +630,134 @@ const p24: Gateway = {
     return { state: 'waiting', outside: '' };
   },
 };
-export const GATEWAYS: Gateway[] = [p24, payu, stripe];
+
+const tpayHost = (settings: Settings): string => (settings.tpay_sandbox ? 'https://openapi.sandbox.tpay.com' : 'https://api.tpay.com');
+async function tpayToken(settings: Settings): Promise<string> {
+  const [id, key] = [String(settings.tpay_client ?? ''), secret(settings.tpay_secret)];
+  const name = createHash('sha256')
+    .update(`${tpayHost(settings)}:${id}:${key}`)
+    .digest('hex');
+  const known = tokens.get(name);
+  if (known && known.until > performance.now()) return known.value;
+  const body = new FormData();
+  body.append('client_id', id);
+  body.append('client_secret', key);
+  const { data } = await ask(`${tpayHost(settings)}/oauth/auth`, { method: 'POST', body }, 'Tpay');
+  if (!data?.access_token) throw new Error(t('{name} nie odpowiada.', { name: 'Tpay' }));
+  tokens.set(name, { value: data.access_token, until: performance.now() + (Number(data.expires_in ?? 7200) - 300) * 1000 });
+  return data.access_token;
+}
+/** Tpay may answer 200 and still say in `result` that it has refused. */
+async function tpayCall(settings: Settings, path: string, body?: unknown): Promise<any> {
+  const { data } = await ask(
+    `${tpayHost(settings)}${path}`,
+    {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: `Bearer ${await tpayToken(settings)}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    },
+    'Tpay',
+  );
+  if (data?.result === 'failed')
+    throw new Refused(
+      t('{name} odmawia: {reason}', { name: 'Tpay', reason: String(data.errors?.[0]?.errorMessage ?? 'failed').slice(0, 300) }),
+    );
+  return data;
+}
+const cents = (value: unknown): number => Math.round(Number(value) * 100);
+const tpaySaid = (data: any, reference: string): Said => ({
+  reference,
+  outside: String(data?.transactionId ?? ''),
+  state: ['paid', 'correct'].includes(data?.status) ? 'paid' : data?.status === 'canceled' ? 'failed' : 'waiting',
+  amount: cents(data?.amount),
+  currency: String(data?.currency ?? ''),
+});
+const tpayRefund = (status: unknown): PayState =>
+  ['done', 'authorized'].includes(String(status)) ? 'paid' : ['cancel', 'declined'].includes(String(status)) ? 'failed' : 'waiting';
+const tpayRefunds = (data: any): { id: string; state: PayState; amount: number }[] =>
+  [...(data?.refundsList ?? []), ...(data?.refundsCardsList ?? []), ...(data?.refundsNoAccountList ?? [])].map((one: any) => ({
+    id: String(one.refundId ?? ''),
+    state: tpayRefund(one.status),
+    amount: cents(one.amount),
+  }));
+/** Sum of a report: the fields in this order, with the security code of the seller at the end. */
+export function tpaySigned(fields: URLSearchParams, code: string): boolean {
+  const text = ['id', 'tr_id', 'tr_amount', 'tr_crc'].map((name) => fields.get(name) ?? '').join('');
+  return (
+    !!code &&
+    same(
+      fields.get('md5sum') ?? '',
+      createHash('md5')
+        .update(text + code)
+        .digest('hex'),
+    )
+  );
+}
+const tpay: Gateway = {
+  id: 'tpay',
+  name: () => t('BLIK, szybki przelew lub karta'),
+  about: () => t('Bezpieczna strona Tpay.'),
+  thanks: 'TRUE',
+  ready: (settings) =>
+    !!settings.tpay &&
+    !!settings.tpay_client &&
+    !!secret(settings.tpay_secret) &&
+    !!secret(settings.tpay_code) &&
+    allowed(settings, !!settings.tpay_sandbox),
+  start: async (settings, input) => {
+    const data = await tpayCall(settings, '/transactions', {
+      amount: input.amount / 100,
+      currency: input.currency,
+      description: t('Zamówienie {number}', { number: input.number }).slice(0, 128),
+      hiddenDescription: input.reference,
+      lang: ['pl', 'en', 'de', 'fr', 'ru', 'it', 'es', 'uk'].includes(input.language) ? input.language : 'en',
+      payer: {
+        email: input.email,
+        name: input.name.padEnd(3, '.').slice(0, 255),
+        ...(bare(input.address) ? { ip: bare(input.address) } : {}),
+      },
+      callbacks: { payerUrls: { success: input.back, error: input.back }, notification: { url: input.notify } },
+    });
+    if (!/^https:\/\//.test(data?.transactionPaymentUrl ?? '')) throw new Error(t('{name} nie odpowiada.', { name: 'Tpay' }));
+    return { url: data.transactionPaymentUrl, outside: String(data.transactionId ?? '') };
+  },
+  read: async (settings, body) => {
+    const fields = new URLSearchParams(body);
+    if (!tpaySigned(fields, secret(settings.tpay_code))) return null;
+    const reference = fields.get('tr_crc') ?? '';
+    const known = await get<Attempt>("SELECT * FROM {shop_payments} WHERE reference = ? AND operator = 'tpay'", reference);
+    if (!known) return null;
+    if (fields.get('tr_status') === 'CHARGEBACK') return { reference, outside: known.outside_id, state: 'waiting' };
+    // The report may come before the answer that brought the number of the payment, and then it is sent again.
+    if (!known.outside_id) throw new Error(t('{name} nie odpowiada.', { name: 'Tpay' }));
+    // The sum is an old kind, so a payment is confirmed by asking Tpay itself.
+    return tpay.check(settings, known);
+  },
+  check: async (settings, attempt) =>
+    attempt.outside_id
+      ? tpaySaid(await tpayCall(settings, `/transactions/${encodeURIComponent(attempt.outside_id)}`), attempt.reference)
+      : { reference: attempt.reference, outside: '', state: 'waiting' },
+  refund: async (settings, attempt, amount) => {
+    const path = `/transactions/${encodeURIComponent(attempt.outside_id)}/refunds`;
+    // Tpay takes no name of a refund, so one whose answer got lost is looked for before asking again.
+    const ours = new Set(
+      (
+        await all<{ outside_id: string }>(
+          'SELECT r.outside_id FROM {shop_refunds} r JOIN {shop_payments} p ON p.id = r.payment_id WHERE p.reference = ?',
+          attempt.reference,
+        )
+      ).map((one) => one.outside_id),
+    );
+    const fresh = (data: any): { id: string; state: PayState } | undefined =>
+      tpayRefunds(data).find((one) => one.id && !ours.has(one.id) && one.amount === amount && one.state !== 'failed');
+    const lost = fresh(await tpayCall(settings, path));
+    const made = lost ?? fresh(await tpayCall(settings, path, { amount: amount / 100 }));
+    return { state: made?.state ?? 'waiting', outside: made?.id ?? '' };
+  },
+  refunded: async (settings, attempt, outside) =>
+    tpayRefunds(await tpayCall(settings, `/transactions/${encodeURIComponent(attempt.outside_id)}/refunds`)).find(
+      (one) => one.id === outside,
+    )?.state ?? 'waiting',
+};
+export const GATEWAYS: Gateway[] = [p24, payu, tpay, stripe];
 export const gatewayOf = (id: string): Gateway | undefined => GATEWAYS.find((gateway) => gateway.id === id.split('.')[0]);

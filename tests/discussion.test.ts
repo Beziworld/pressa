@@ -22,7 +22,7 @@ import { findPost, queryPosts, restoreRevision, revisions, savePost, type Post }
 import { pruneReactions, react, reactionsHtml, reactionsOf } from '../src/core/reactions.ts';
 import { deleteUser, saveUser, findUser, type User } from '../src/core/users.ts';
 import { innerPath } from '../src/core/util.ts';
-import { account, freshSite } from './setup.ts';
+import { account, freshSite, settle } from './setup.ts';
 
 let boss: User;
 let post: Post;
@@ -71,9 +71,7 @@ describe('messages about answers', () => {
     // One's own answer and an answer to somebody who did not ask.
     await say('OLA@example.com', 'Sama sobie', first);
     await say('ewa@example.com', 'Do Jana', answer);
-    await new Promise((done) => {
-      setTimeout(done, 60);
-    });
+    await settle();
     expect(sent).toHaveLength(1);
     const key = /stop=([\w.%-]+)>/.exec(sent[0].headers!['List-Unsubscribe'])![1];
     expect([readNoticeKey(key), readNoticeKey(`${first.id}.x`), readNoticeKey(key.replace(/^\d+/, '999'))]).toEqual([first.id, 0, 0]);
@@ -81,18 +79,14 @@ describe('messages about answers', () => {
     await setNotices(readNoticeKey(key), false);
     await say('jan@example.com', 'Kolejna', first);
     await say('jan@example.com', 'I tu', other);
-    await new Promise((done) => {
-      setTimeout(done, 60);
-    });
+    await settle();
     expect(sent).toHaveLength(1);
   });
   it('wait until the answer is visible', async () => {
     const first = await say('ola@example.com', 'Pytanie', null, true);
     await setOption('comments_moderation', true);
     const answer = await say('jan@example.com', 'Odpowiedź', first);
-    await new Promise((done) => {
-      setTimeout(done, 40);
-    });
+    await settle();
     expect(sent).toHaveLength(0);
     await Promise.all([setCommentStatus(answer.id, 'approved'), setCommentStatus(answer.id, 'approved')]);
     await settled(1);

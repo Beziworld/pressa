@@ -1,4 +1,5 @@
-import { hashKey, rateOf, type NewCustomer, type NewOrder, type NewProduct, type Source } from './model';
+import { codesFrom, reviewsFrom } from './lists';
+import { hashKey, rateOf, type NewCode, type NewCustomer, type NewOrder, type NewProduct, type NewReview, type Source } from './model';
 
 /** Reads a sheet with quotes, where a cell may hold commas and line breaks. */
 export function readCsv(text: string): Record<string, string>[] {
@@ -150,7 +151,7 @@ export function ordersFrom(rows: Record<string, string>[]): NewOrder[] {
     };
   });
 }
-const pages =
+export const pages =
   <T>(items: T[], size = 50) =>
   async (page: number): Promise<{ items: T[]; more: boolean }> => ({
     items: items.slice((page - 1) * size, page * size),
@@ -159,13 +160,20 @@ const pages =
 /** Files exported from Shopify, told apart by their first row. */
 export function shopify(files: string[]): Source {
   const [products, customers, orders]: [NewProduct[], NewCustomer[], NewOrder[]] = [[], [], []];
+  const [reviews, codes]: [NewReview[], NewCode[]] = [[], []];
   for (const file of files) {
+    const said = reviewsFrom(file, 'shopify');
+    if (said) {
+      reviews.push(...said);
+      continue;
+    }
     const rows = readCsv(file);
     if (!rows.length) continue;
-    if ('Handle' in rows[0]) products.push(...productsFrom(rows));
+    if (Object.keys(rows[0]).some((name) => /^value type$/i.test(name))) codes.push(...codesFrom(rows));
+    else if ('Handle' in rows[0]) products.push(...productsFrom(rows));
     else if ('Lineitem name' in rows[0]) orders.push(...ordersFrom(rows));
     else if ('Email' in rows[0]) customers.push(...customersFrom(rows));
-    else throw new Error('Tego pliku nie znamy. Wgraj eksport produktów, klientów albo zamówień z Shopify.');
+    else throw new Error('Tego pliku nie znamy. Wgraj eksport produktów, klientów, zamówień, rabatów albo opinii.');
   }
-  return { products: pages(products), customers: pages(customers), orders: pages(orders) };
+  return { products: pages(products), customers: pages(customers), orders: pages(orders), reviews: pages(reviews), codes: pages(codes) };
 }

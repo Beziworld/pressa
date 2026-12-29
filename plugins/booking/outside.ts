@@ -4,12 +4,14 @@ import { secret } from '@/core/fields';
 import { mainLanguage, t } from '@/core/i18n';
 import { decrypt, encrypt, option } from '@/core/options';
 import { fetchOutside } from '@/core/outside';
+import { findPost } from '@/core/posts';
 import { sign, signedEquals, siteUrl } from '@/core/render';
 import { askService, Refused } from '../shop/links';
 import { patiently } from '../shop/orders';
 import { piecesOf } from './holds';
 import { busyIn } from './ics';
-import { bookingsWhere, type Booking } from './model';
+import { about, bookingsWhere, findBooking, serviceOf, type Booking } from './model';
+import { tellMeeting } from './tell';
 import { DAY, iso, local, type Span } from './time';
 
 type Settings = Record<string, any>;
@@ -252,6 +254,38 @@ const markOfEvent = (one: Booking): string =>
     .update(JSON.stringify([one.start_at, one.end_at, one.name, one.phone, one.people, one.data.title, one.data.note]))
     .digest('hex')
     .slice(0, 16);
+/** Address of a meeting in an event, as Google and Microsoft write it. */
+const meetingIn = (event: any): string => {
+  const found = [
+    event?.hangoutLink,
+    event?.conferenceData?.entryPoints?.find((one: any) => one?.entryPointType === 'video')?.uri,
+    event?.onlineMeeting?.joinUrl,
+  ].find((one) => typeof one === 'string' && one.startsWith('https://'));
+  return found ?? '';
+};
+/** How many times a calendar is asked for an address before the owner is told that it gives none. */
+const ASKS = 5;
+async function wantsMeeting(one: Calendar, booking: Booking, known: Map<number, string>): Promise<boolean> {
+  if (booking.data.meet || (booking.data.asked ?? 0) >= ASKS) return false;
+  if (!known.has(booking.post_id)) {
+    const post = await findPost(booking.post_id);
+    known.set(booking.post_id, post ? serviceOf((await about(post)).fields).meet : '');
+  }
+  return known.get(booking.post_id) === one.kind;
+}
+/** Writes down the address the calendar gave and sends it to the customer, or counts one more question without an answer. */
+async function keepMeeting(id: number, address: string): Promise<void> {
+  const booking = await findBooking(id);
+  if (!booking || booking.data.meet) return;
+  const asked = (booking.data.asked ?? 0) + 1;
+  await run(
+    'UPDATE {bk_bookings} SET data = ? WHERE id = ?',
+    JSON.stringify({ ...booking.data, ...(address ? { meet: address } : { asked }) }),
+    id,
+  );
+  if (address) await tellMeeting((await findBooking(id))!);
+  else if (asked >= ASKS) throw new Error('Ten kalendarz nie daje linków do spotkań. Teams wymaga konta firmowego Microsoft 365.');
+}
 /** Puts visits into the calendar of their person, changes them and takes them away. */
 async function sendTo(one: Calendar): Promise<number> {
   const rows = await bookingsWhere(
@@ -268,16 +302,20 @@ async function sendTo(one: Calendar): Promise<number> {
     ).map((row) => [Number(row.booking_id), row]),
   );
   let done = 0;
+  const meets = new Map<number, string>();
   for (const booking of rows) {
     const known = sent.get(booking.id);
     sent.delete(booking.id);
     const mark = markOfEvent(booking);
-    if (known?.mark === mark) continue;
+    const meet = await wantsMeeting(one, booking, meets);
+    if (known?.mark === mark && !meet) continue;
+    let made: any = null;
     const title = `${booking.data.title}: ${booking.name}`;
     const about = [
       booking.phone,
       booking.email,
       booking.people > 1 ? t('Osoby: {count}', { count: booking.people }, mainLanguage()) : '',
+      ...(booking.data.answers ?? []).map(({ label, value }) => `${label}: ${value}`),
       booking.data.note,
     ]
       .filter(Boolean)
@@ -294,27 +332,42 @@ async function sendTo(one: Calendar): Promise<number> {
       };
       // The name of the event comes from the booking, so sending it twice can never make two.
       outside ||= `pressa${siteMark()}${booking.id}`;
-      if (known) await ask(one, 'PUT', `${GOOGLE}/${outside}`, event);
-      else
-        await ask(one, 'POST', GOOGLE, { ...event, id: outside }).catch(async (error) => {
-          if (!(error instanceof Refused) || !error.message.includes('409')) throw error;
-          await ask(one, 'PUT', `${GOOGLE}/${outside}`, event);
-        });
+      const wish = meet
+        ? { conferenceData: { createRequest: { requestId: `${outside}m`, conferenceSolutionKey: { type: 'hangoutsMeet' } } } }
+        : {};
+      const more = meet ? '?conferenceDataVersion=1' : '';
+      const change = async (): Promise<any> => {
+        // A meeting is made a moment after it was asked for, so the event is looked at before asking again.
+        const there = meet ? (await ask(one, 'GET', `${GOOGLE}/${outside}`)).data : null;
+        const has = !!there?.conferenceData;
+        if (meetingIn(there) && known?.mark === mark) return there;
+        return (await ask(one, 'PUT', `${GOOGLE}/${outside}${has ? '' : more}`, { ...event, ...(has ? {} : wish) })).data ?? there;
+      };
+      made = known
+        ? await change()
+        : await ask(one, 'POST', `${GOOGLE}${more}`, { ...event, ...wish, id: outside }).then(
+            ({ data }) => data,
+            async (error) => {
+              if (!(error instanceof Refused) || !error.message.includes('409')) throw error;
+              return change();
+            },
+          );
     } else {
       const event = {
         subject: title,
         body: { contentType: 'text', content: about },
         start: { dateTime: booking.start_at.slice(0, 19), timeZone: 'UTC' },
         end: { dateTime: booking.end_at.slice(0, 19), timeZone: 'UTC' },
+        ...(meet ? { isOnlineMeeting: true, onlineMeetingProvider: 'teamsForBusiness' } : {}),
       };
-      if (known) await ask(one, 'PATCH', `${GRAPH}/events/${encodeURIComponent(outside)}`, event);
-      else
-        outside = String(
-          (await ask(one, 'POST', `${GRAPH}/events`, { ...event, transactionId: `pressa-${siteMark()}-${booking.id}` })).data?.id ?? '',
-        );
+      made = known
+        ? (await ask(one, 'PATCH', `${GRAPH}/events/${encodeURIComponent(outside)}`, event)).data
+        : (await ask(one, 'POST', `${GRAPH}/events`, { ...event, transactionId: `pressa-${siteMark()}-${booking.id}` })).data;
+      if (!known) outside = String(made?.id ?? '');
     }
     if (known) await run('UPDATE {bk_sent} SET mark = ? WHERE id = ?', mark, known.id);
     else await insert('bk_sent', { booking_id: booking.id, calendar_id: one.id, outside_id: outside, mark });
+    if (meet) await keepMeeting(booking.id, meetingIn(made));
     done++;
   }
   for (const gone of sent.values()) {
@@ -336,12 +389,26 @@ async function sendTo(one: Calendar): Promise<number> {
   }
   return done;
 }
+/** One calendar is written to by one work at a time, so a visit never gets in twice. */
+let line: Promise<unknown> = Promise.resolve();
+const inLine = <T>(work: () => Promise<T>): Promise<T> => {
+  const next = line.then(work, work);
+  line = next.catch(() => undefined);
+  return next;
+};
+/** Puts a visit that takes place online into the calendar at once, so its address does not wait for the next round. */
+export async function sendNow(booking: Booking): Promise<void> {
+  if (booking.kind !== 'visit' || !booking.source_id) return;
+  for (const one of await calendars())
+    if (one.source_id === booking.source_id && one.kind !== 'address' && (await wantsMeeting(one, booking, new Map())))
+      await inLine(() => sendTo(one));
+}
 /** Reads and writes every calendar. One that does not answer does not stop the others. */
 export async function syncCalendars(): Promise<number> {
   let done = 0;
   for (const one of await calendars()) {
     try {
-      if (one.kind !== 'address') done += await sendTo(one);
+      if (one.kind !== 'address') done += await inLine(() => sendTo(one));
       await readCalendar(one);
     } catch (error) {
       await run('UPDATE {bk_calendars} SET note = ? WHERE id = ?', t((error as Error).message).slice(0, 480), one.id);

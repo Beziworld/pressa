@@ -20,11 +20,20 @@ A plan has a price, a rhythm of renewal, a trial and a number of people. Payment
 
 Members and their data stay in the site whatever happens to the plugin or to any service.
 
+## Income and messages
+
+- **Income and leavers** shows the last twelve months: money for plans and courses without refunds, how many people pay now, what renewed plans bring in a month, and what part of those paying at the beginning of a month left during it.
+- **Messages to members** go to people with a plan or a course. For a course choose those who have not begun, are in the middle, got stuck or finished. Send a trial to yourself first. Every message has a link that stops such messages, and a message about access or payment still comes.
+
 ## Courses
+
+Courses have categories, and the block with the list can show one of them. **Copy with lessons** in the list of courses makes a draft of a course with all its lessons and tests, for example for the next edition.
 
 A lesson belongs to a course and is closed by itself, unless it is marked as a free sample. Lessons may open in order, or some days after signing up. A lesson can have a film, a test and a task.
 
 Start the right answers of a test with a star. They stay on the server and are never sent to the browser or the API. A task is checked by the teacher of the course, whose role needs the permission "Teaching courses".
+
+**Course participants** shows for everybody how many lessons they have done, the results of tests and when they were last there, and gives it in CSV.
 
 Progress is kept in the browser until the server confirms it, so a lost connection takes nothing away. A certificate has a code that anybody can check at `/pressa/members/check`.
 

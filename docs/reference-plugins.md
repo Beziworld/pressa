@@ -46,6 +46,19 @@ How to begin is in [Plugins](plugins.md) and [Themes](themes.md). What stays the
 | `addTaxonomy` | `(item: Record<string, unknown>) => void` |  |
 | `addCapability` | `(item: { name: string; label: string; help?: string; }) => void` |  |
 | `addPostAction` | `(action: { name: string; label: string; run: (post: BoxPost, user: BoxUser) => string \| Promise<string>; }) => void` |  |
+| `addCommand` | `(command: { name: string; label: string; words?: string; icon?: string; capability?: string; url?: string; run?: (user: BoxUser) => string \| Promise<string>; }) => void` | A command in the search of the panel (Ctrl+K). It opens `url` or carries out `run`, which returns what to say. |
+| `addWidget` | `(widget: { type: string; label: string; fields?: Field[]; render: (settings: Record<string, any>, path: string) => Html; }) => void` |  |
+| `addTile` | `(tile: { name: string; label: string; column?: 'main' \| 'side'; capability?: string; render: (context: { user: BoxUser; }) => Html; }) => void` | A tile on the start screen of the panel. |
+| `addLivePart` | `(name: string, run: (visit: { user: BoxUser \| null; path: string; }, argument: string) => Html) => void` | A small part of pages that differs from person to person. The page around it stays in the memory. |
+| `livePart` | `(name: string, before?: string, argument?: string) => string` | The place of such a part, for HTML of blocks and shortcodes. `before` is shown until the part comes. |
+| `addTool` | `(tool: { name: string; title: string; description: string; input?: { properties: Record<string, unknown>; required?: string[]; }; writes?: boolean; destructive?: boolean; capability?: string; run: (args: Record<string, any>, context: { user: BoxUser \| null; }) => unknown; }) => void` | A tool for AI assistants. Its name gets the slug of the plugin in front. Needs `tools`. |
+| `notice` | `(notice: { type: 'error' \| 'warning' \| 'success' \| 'info'; text: string; link?: { screen: string; label: string; }; } \| null) => Promise<void>` | A short message for people who manage plugins. Null removes it. |
+| `onEvent` | `(run: (event: string, data: Record<string, any>) => unknown) => void` | Hears of events named in `needs.events`, whichever plugin they come from. |
+| `addChannel` | `(name: string, run: (data: any) => unknown) => void` | Says how messages of a kind reach another system. An error means another try later; return `{ refused: 'why' }` when trying again cannot help. |
+| `send` | `(channel: string, label: string, data: unknown) => Promise<number>` | Writes a message down and sends it, again and again for three days when the other side does not answer. |
+| `terms` | `{ list: (taxonomy: string, language?: string) => Promise<BoxTerm[]>; of: (post: number) => Promise<BoxTerm[]>; save: (data: Partial<BoxTerm>, id?: number) => Promise<BoxTerm>; assign: (post: number, taxonomy: string, ids: number[]) => Promise<void>; remove: (id: number) => Promise<void>; }` |  |
+| `media` | `{ list: (query?: { search?: string; kind?: string; page?: number; perPage?: number; }) => Promise<{ items: BoxMedia[]; total: number; pages: number; }>; get: (id: number) => Promise<BoxMedia \| null>; add: (name: string, data: string \| Uint8Array, about?: { alt?: string; title?: string; caption?: string; }) => Promise<BoxMedia>; update: (id: number, data: { alt?: string; title?: string; caption?: string; }) => Promise<BoxMedia>; }` |  |
+| `comments` | `{ list: (query?: { post?: number; status?: BoxComment['status']; page?: number; perPage?: number; }) => Promise<{ items: BoxComment[]; total: number; pages: number; }>; add: (data: { post_id: number; author: string; email: string; content: string; parent_id?: number; }) => Promise<BoxComment>; setStatus: (id: number, status: BoxComment['status']) => Promise<void>; remove: (id: number) => Promise<void>; }` |  |
 | `posts` | `{ list: (query?: { type?: string \| string[]; search?: string; term?: number; page?: number; perPage?: number; order?: string; status?: string; }) => Promise<{ items: BoxPost[]; total: number; pages: number; }>; get: (id: number) => Promise<BoxPost \| null>; save: (data: Record<string, unknown>, id?: number) => Promise<BoxPost>; }` |  |
 | `records` | `{ add: (kind: string, data: unknown, ref?: string) => Promise<number>; list: (kind: string, options?: { ref?: string; since?: string; page?: number; perPage?: number; }) => Promise<{ id: number; ref: string; data: any; created_at: string; }[]>; count: (kind: string, options?: { ref?: string; since?: string; }) => Promise<number>; remove: (id: number) => Promise<void>; prune: (kind: string, before: string) => Promise<void>; }` |  |
 | `table` | `(name: string) => BoxTable` |  |
@@ -55,9 +68,9 @@ How to begin is in [Plugins](plugins.md) and [Themes](themes.md). What stays the
 | `t` | `(text: string, values?: Record<string, unknown>) => string` | The text in the language of the page, from the files `lang/xx.json` of the plugin. |
 | `escape` | `(text: unknown) => string` |  |
 
-Actions it can hear: `post.saved`, `post.published`, `post.trashed`, `post.deleted`, `term.saved`, `term.deleted`, `comment.created`, `comment.status`, `comment.deleted`, `media.added`, `media.deleted`, `menu.saved`, `theme.switched`, `update.installed`, `user.created`, `user.deleted`, `plugin.activated`, `plugin.deactivated`, and those of other plugins named `plugin:event`.
+Actions it can hear: `post.saved`, `post.published`, `post.trashed`, `post.deleted`, `term.saved`, `term.deleted`, `comment.created`, `comment.status`, `comment.deleted`, `media.added`, `media.replaced`, `media.deleted`, `menu.saved`, `theme.switched`, `update.installed`, `user.created`, `user.updated`, `user.login`, `user.deleted`, `plugin.activated`, `plugin.deactivated`, and those of other plugins named `plugin:event`.
 
-Filters it can take part in: `content`, `title`, `block.html`, `entry.card`, `list.before`, `excerpt`, `document.title`, `robots`, `sitemap`, `comment.status`, `report.rows`, `head` (with `scripts`), `body.start` (with `scripts`), `footer` (with `scripts`).
+Filters it can take part in: `content`, `title`, `block.html`, `entry.card`, `list.before`, `excerpt`, `document.title`, `robots`, `sitemap`, `comment.status`, `menu.items`, `list.params`, `seo.graph`, `cache.page`, `post.data`, `report.rows`, `head` (with `scripts`), `body.start` (with `scripts`), `footer` (with `scripts`).
 
 What such a plugin may ask for in `needs`:
 
@@ -68,7 +81,11 @@ What such a plugin may ask for in `needs`:
 | `files` | `boolean` |  |
 | `schedule` | `boolean` |  |
 | `accounts` | `boolean` |  |
-| `content` | `boolean` | Reading drafts and writing entries. |
+| `content` | `boolean` | Reading drafts, writing entries and categories. |
+| `media` | `boolean` | Adding files to the library and changing their descriptions. |
+| `comments` | `boolean` | Reading comments that wait and moderating them. |
+| `events` | `string[]` | Events the plugin hears of, such as `order.created`. They carry data of people. |
+| `tools` | `boolean` | Tools for AI assistants. |
 | `scripts` | `boolean` | Scripts and styles of its own on the pages of the site. |
 
 ## Plugins in the code of the site
@@ -82,6 +99,8 @@ What such a plugin may ask for in `needs`:
 | `description` | `string` |  |
 | `needs` | `Needs` | What the plugin uses beyond the content of the site; anything else is refused. |
 | `liveOnly` | `boolean` | Talks to other systems on behalf of the live site, so it rests in a test copy. |
+| `scripts` | `string[] \| ((settings: Record<string, any>) => string[])` | Addresses of other servers whose scripts the plugin puts on the site. A function gets the saved settings. |
+| `keepsPolicy` | `boolean` | Says that scripts on its screens carry the key from `panelScript`, so the panel keeps its protection while the plugin runs. |
 | `provides` | `string[]` | What the plugin takes care of: `backup`, `consent`, `mail`, `login`, `seo`, `cache`, `analytics` or a name of its own. Two active plugins with the same entry are pointed out to the owner. |
 | `settings` | `{ title: string; help?: string; fields: Field[]; }[]` |  |
 | `tables` | `Record<string, TableDefinition>` | Tables of its own, made and extended by the site; read and write them with `api.table()`. |
@@ -108,16 +127,17 @@ What such a plugin may ask for in `needs`:
 | `removeFilter` | `<K extends keyof Filters & string>(name: K, run?: (...args: Filters[K]) => unknown) => void` |  |
 | `doAction` | `typeof doAction` | Announces an own event, named `plugin:event`, to other plugins. |
 | `applyFilters` | `typeof applyFilters` |  |
-| `addRoute` | `(path: string, run: (context: RequestContext) => Response \| Promise<Response>, options?: { foreign?: boolean; }) => void` | Handles `/pressa/<plugin>/<path>` on the public site. A path such as `play/*` takes one more part of any content. |
+| `addRoute` | `(path: string, run: (context: RequestContext) => Response \| Promise<Response>, options?: { foreign?: boolean; whenFrozen?: boolean; }) => void` | Handles `/pressa/<plugin>/<path>` on the public site. A path such as `play/*` takes one more part of any content. |
 | `addType` | `(type: ContentType) => void` |  |
 | `addTaxonomy` | `(item: Taxonomy) => void` |  |
 | `addPostFields` | `(title: string, fields: Field[], where?: { types?: string[]; template?: string; }) => void` | Extra fields in the entry editor, stored as custom fields. |
 | `addPostAction` | `(action: PostAction) => void` |  |
+| `addCommand` | `(command: PluginCommand) => void` | A command in the search of the panel. Operations on an entry are offered there by themselves when the entry is open. |
 | `addStrings` | `(source: () => string[]) => void` | Texts from the settings that visitors see, offered on the translation screen. |
 | `addCapability` | `(item: CapabilityInfo) => void` | A permission of the plugin, offered on the role screen. |
 | `notice` | `(notice: PluginNotice \| null) => void` | A short plain message for the people who manage plugins, closed for good by each of them. Null removes it. |
 | `schedule` | `(name: string, label: string, run: () => unknown) => Task` | A periodic task; the frequency is set on the result, as in `api.schedule('prune', 'Porządki', run).dailyAt('03:00')`. |
-| `handleJob` | `(kind: string, run: JobRun) => void` | Says how a kind of long work is done. The work is started with `addJob` and goes on after a restart of the server. |
+| `handleJob` | `(kind: string, run: JobRun, options?: { whenFrozen?: boolean; }) => void` | Says how a kind of long work is done. The work is started with `addJob` and goes on after a restart of the server. |
 | `addJob` | `(kind: string, label: string, data?: unknown, user?: number \| null) => Promise<number>` |  |
 | `addChannel` | `(name: string, send: import('./outbox.ts').Send) => void` | Says how messages of a kind reach another system. Throw `Refused` from `@/core/outbox` when trying again cannot help. |
 | `send` | `(channel: string, label: string, data: unknown) => Promise<number>` | Writes a message down and sends it, again and again for three days when the other side does not answer. `label` tells the owner what it is. |
@@ -149,6 +169,7 @@ Kinds: `text`, `textarea`, `number`, `range`, `email`, `url`, `secret`, `date`, 
 | `fields` | `Field[]` |  |
 | `layouts` | `Layout[]` |  |
 | `button` | `string` |  |
+| `lines` | `Lines` | For a longer text with one thing in a line: the block editor shows every line as fields of its own. |
 | `pick` | `string` | Kind of library files, such as `audio/`, that the block editor offers next to an address. |
 | `inner` | `boolean` | For people who edit the entry only: the API never gives it to others. |
 | `roles` | `string[]` | Roles that may change the field; empty for everybody who edits the entry. |
@@ -158,8 +179,11 @@ Kinds: `text`, `textarea`, `number`, `range`, `email`, `url`, `secret`, `date`, 
 | `devices` | `boolean` | The value may differ on a tablet and a phone; `device` marks the places for those. |
 | `device` | `'tablet' \| 'phone'` |  |
 | `from` | `'filters' \| 'shown' \| 'sorts'` | In a block with a list of entries: what the choices come from; they depend on the chosen type of content. |
+| `keep` | `boolean` | Keeps a choice that is not on the list now, such as a group of a plugin that is turned off, instead of taking the first one. |
 | `formula` | `string` | For a computed field: a formula made of names of other fields, as in `formula.ts`. |
 | `unit` | `string` | Printed after the value. |
+| `css` | `string` | In settings of a theme: CSS variable that gets the value with its unit, for styles of the page and of the editor. |
+| `mark` | `boolean` | In settings of a theme: the value stands on the page as `data-theme-<name>`, so styles can ask about it. |
 | `mirror` | `string` | For a relation: name of the field on the other side, which is kept in step with this one. |
 | `unique` | `boolean` | No other entry of the same type may have this value. |
 | `pattern` | `string` | Shape of the value: a name from `PATTERNS`, or a mask where 9 is a digit, A a letter and X either. |
@@ -197,6 +221,7 @@ An action tells that something has happened.
 | `user.login` | `[ user: User, address: string ]` |  |
 | `user.login_failed` | `[ login: string, address: string ]` |  |
 | `theme.switched` | `[ slug: string ]` |  |
+| `type.renamed` | `[ kind: 'type' \| 'taxonomy', from: string, to: string ]` | A type of content or a taxonomy made in the panel has another technical name; everything the core keeps has followed. |
 | `update.installed` | `[ version: string, previous: string ]` |  |
 | `personal.erase` | `[ email: string, removed: (count: number) => void ]` | Removes what a plugin keeps about a person and reports how many items were removed. |
 
@@ -222,6 +247,7 @@ A filter gets a value and returns it, changed or not.
 | `seo.search` | `[ rows: import('./seo/phrases.ts').SearchRow[] \| null, ask: import('./seo/phrases.ts').SearchAsk ]` | Questions asked in a search engine and the pages that answered them; null when nobody knows. |
 | `seo.visits` | `[ rows: { path: string; views: number; }[] \| null, span: { from: string; to: string; } ]` | Views of pages between two months, for a site without data of a search engine. |
 | `seo.assistants` | `[ rows: { month: string; name: string; people: number; pages: { path: string; people: number; }[]; }[] \| null, span: { from: string; to: string; } ]` | People brought by each assistant, month after month. |
+| `page.query` | `[ value: SiteQuery \| null, url: URL ]` | What an address shows, decided by a plugin before the site looks for it; null leaves the decision to the site. |
 | `list.before` | `[ value: string, query: SiteQuery ]` | HTML between the heading of a list and its entries. |
 | `list.params` | `[ value: [ string, string ][], query: SiteQuery ]` | Parts of the address that links to other pages of a list keep. |
 | `title` | `[ value: string, post: Post ]` |  |
@@ -241,6 +267,7 @@ A filter gets a value and returns it, changed or not.
 | `cache.page` | `[ value: boolean, url: URL ]` | Whether a finished page may be kept for other visitors; return false when it differs from visit to visit. |
 | `seo.graph` | `[ value: Record<string, unknown>[], post: Post \| undefined, image: string ]` | Structured data of a page for search engines; `post` is the entry it shows, when there is one. |
 | `mail.answers` | `[ value: string ]` | Address of a mailbox the site reads, so that people can answer remarks by an ordinary letter. |
+| `post.copy` | `[ meta: Record<string, any>, post: Post ]` | Fields of an entry about to be written into its copy. A plugin takes out what must not repeat, such as a stock number. |
 | `access.rules` | `[ value: { value: string; label: string; }[] ]` | Rules offered in the editor for entries meant for some people. |
 | `access.open` | `[ value: boolean, post: Post, user: User \| null ]` | Whether a person meets a rule of a closed entry that the core does not know. |
 | `access.wall` | `[ value: string, post: Post, user: User \| null ]` | What people without access see in place of the closed part. |
@@ -263,5 +290,8 @@ A filter gets a value and returns it, changed or not.
 | `options` | `{ title: string; fields: Field[]; }[]` | Customizer sections. Values are available through `themeOptions()`. |
 | `palette` | `{ light?: Partial<Palette>; dark?: Partial<Palette>; }` | Starting colours of a page in both modes; the owner changes them in the customizer. |
 | `look` | `Record<string, any>` | Starting values of the settings of appearance that every theme has. |
+| `defaults` | `Record<string, any>` | Starting values of any settings, also of those of the parent. |
+| `layouts` | `ThemeLayout[]` | Layouts made of blocks that stand in places where the owner has not made a part. |
+| `frame` | `string` | Theme whose templates are used by one without a parent and without templates. Its styles are left out. |
 | `editor` | `(options: Record<string, any>) => Record<string, string>` | CSS variables for the editor canvas; `editor.css` of the theme is loaded there as well. |
 | `setup` | `(api: PluginApi) => void` |  |

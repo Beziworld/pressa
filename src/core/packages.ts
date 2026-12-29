@@ -1,27 +1,36 @@
-import { requestOutside } from './outside.ts';
+import { requestOutside, type Outgoing } from './outside.ts';
+import { badReason, badVersion } from './bad-versions.ts';
 import { touchContent } from './page-cache.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { Box, type CallContext } from '../box/box.ts';
+import { findCage, type Cage, type CageReport } from '../box/cage.ts';
 import { mergeHtml } from '../box/merge-html.ts';
 import { fits, newer, open, type Manifest, type OpenPackage, type PackageNeeds } from '../box/package.ts';
 import { safeHtml } from '../box/safe-html.ts';
 import { dataDir, get, now, run, upsert } from './db.ts';
 import { withDefaults } from './fields.ts';
+import type { Actions, Filters } from './hooks.ts';
 import { ACTIONS, FILTERS } from './package-hooks.ts';
+import { dataOf, isData, type Data } from './util.ts';
+import { libraryNeed, libraryWork, type LibraryNeed } from './package-library.ts';
+import { Refused } from './outbox.ts';
 import { alsoFrom, language, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
 import { dropTables, syncTables, tableApi } from './own-tables.ts';
 import { allowsHost, asOwner, demand, describeNeeds } from './permissions.ts';
-import { apiFor, findPlugin, settingsFields, stopPlugin, syncPlugins, type Plugin, type RequestContext } from './plugins.ts';
-import { findPost, queryPosts, savePost, type Post } from './posts.ts';
+import { apiFor, findPlugin, settingsFields, stopPlugin, syncPlugins, type Plugin, type RequestContext, type Tile } from './plugins.ts';
+import { findPost, queryPosts, savePost, type Post, type PostInput, type QueryArgs } from './posts.ts';
 import { MORE } from './queue.ts';
 import { siteUrl } from './render.ts';
+import type { KnownCapability } from './roles.ts';
 import { contentTypes } from './types.ts';
+import { installedThemes, WAITING } from './theme-store.ts';
 import { VERSION } from './updates.ts';
-import type { User } from './users.ts';
+import type { Tool } from './mcp.ts';
+import { can, type User } from './users.ts';
 
 /**
  * Plugins installed in the panel from a signed file. Their code never runs inside of the
@@ -48,8 +57,15 @@ interface Running {
 }
 const store = globalThis as unknown as { __pressaBoxes?: Map<string, Running>; __pressaPackages?: { from: unknown; list: Plugin[] } };
 const boxes = (): Map<string, Running> => (store.__pressaBoxes ??= new Map());
-const folderOf = (slug: string, version: string): string => path.join(dataDir('packages'), slug, version);
-const runners = (): string => dataDir('packages', '_runner');
+/** Code of plugins. It may stand on a volume of its own, which the container for plugins reads without seeing the data of the site. */
+const packageDir = (): string => {
+  const { PACKAGES_DIR } = process.env;
+  if (!PACKAGES_DIR) return dataDir('packages');
+  mkdirSync(PACKAGES_DIR, { recursive: true });
+  return PACKAGES_DIR;
+};
+const folderOf = (slug: string, version: string): string => path.join(packageDir(), slug, version);
+const runners = (): string => path.join(packageDir(), '_runner');
 
 /** Files of a version, taken out of the database when this server does not have them yet. */
 async function filesOf(slug: string, version: string): Promise<string> {
@@ -126,25 +142,39 @@ function answerer(slug: string, needs: () => PackageNeeds) {
     if (typeof name !== 'string' || !FILE.test(name)) throw new Error('Nazwa pliku może mieć litery, cyfry, kropki i myślniki.');
     return path.join(folder(), name);
   };
-  const may = (kind: 'content'): void => {
+  const may = (kind: LibraryNeed): void => {
     if (!needs()[kind])
-      throw new Error(t('Wtyczka {name} nie zadeklarowała, że potrzebuje: {what}.', { name: slug, what: t('zmiany treści i szkice') }));
+      throw new Error(t('Wtyczka {name} nie zadeklarowała, że potrzebuje: {what}.', { name: slug, what: libraryNeed(kind) }));
   };
-  const work: Record<string, (...args: any[]) => unknown> = {
-    'settings.save': (values) => api.saveSettings(values),
+  const work: Record<string, (...args: unknown[]) => unknown> = {
+    'settings.save': (values) => api.saveSettings(dataOf(values)),
     'job.add': (kind, label, data) => api.addJob(String(kind), String(label), data),
     'job.report': () => null,
     'site.changed': () => touchContent(),
+    ...libraryWork(needs, may),
+    notice: (notice) => {
+      if (!notice) return api.notice(null);
+      const { type, text, values, link } = dataOf(notice);
+      api.notice({
+        type: (['error', 'warning', 'success', 'info'] as const).find((one) => one === type) ?? 'info',
+        text: String(text ?? '').slice(0, 500),
+        ...(isData(values)
+          ? { values: Object.fromEntries(Object.entries(values).map(([name, one]) => [name, typeof one === 'number' ? one : String(one)])) }
+          : {}),
+        ...(isData(link) ? { link: { screen: String(link.screen ?? ''), label: String(link.label ?? '').slice(0, 100) } } : {}),
+      });
+    },
+    send: (channel, label, data) => api.send(String(channel), String(label).slice(0, 200), data),
     'records.add': (kind, data, ref) => api.records.add(String(kind), data, String(ref ?? '')),
-    'records.list': (kind, options) => api.records.list(String(kind), options ?? {}),
-    'records.count': (kind, options) => api.records.count(String(kind), options ?? {}),
+    'records.list': (kind, options) => api.records.list(String(kind), dataOf(options)),
+    'records.count': (kind, options) => api.records.count(String(kind), dataOf(options)),
     'records.remove': (id) => api.records.remove(Number(id)),
     'records.prune': (kind, before) => api.records.prune(String(kind), String(before)),
-    'table.insert': (name, values) => tableApi(slug, String(name)).insert(values),
-    'table.find': (name, where, options) => tableApi(slug, String(name)).find(where ?? {}, options ?? {}),
-    'table.count': (name, where) => tableApi(slug, String(name)).count(where ?? {}),
-    'table.update': (name, where, values) => tableApi(slug, String(name)).update(where, values),
-    'table.remove': (name, where) => tableApi(slug, String(name)).remove(where),
+    'table.insert': (name, values) => tableApi(slug, String(name)).insert(dataOf(values)),
+    'table.find': (name, where, options) => tableApi(slug, String(name)).find(dataOf(where), dataOf(options)),
+    'table.count': (name, where) => tableApi(slug, String(name)).count(dataOf(where)),
+    'table.update': (name, where, values) => tableApi(slug, String(name)).update(dataOf(where), dataOf(values)),
+    'table.remove': (name, where) => tableApi(slug, String(name)).remove(dataOf(where)),
     'files.list': () => readdirSync(folder()),
     'files.read': (name) => (existsSync(file(name)) ? readFileSync(file(name)).toString('base64') : null),
     'files.remove': (name) => {
@@ -157,7 +187,8 @@ function answerer(slug: string, needs: () => PackageNeeds) {
       writeFileSync(file(name), bytes);
     },
     users: async () => (await api.users()).map((user) => ({ ...seenUser(user), email: user.email })),
-    mail: async ({ to, subject, html, text, replyTo }) => {
+    mail: async (letter) => {
+      const { to, subject, html, text, replyTo } = dataOf(letter);
       demand('mail', slug);
       await sendMail({
         to: String(to),
@@ -168,7 +199,7 @@ function answerer(slug: string, needs: () => PackageNeeds) {
       });
     },
     'posts.list': async (query) => {
-      const { type = 'post', search, term, page = 1, perPage = 20, order, status } = query ?? {};
+      const { type = 'post', search, term, page = 1, perPage = 20, order, status } = dataOf(query);
       const names = contentTypes().map((item) => item.name);
       const wanted = [type]
         .flat()
@@ -184,7 +215,7 @@ function answerer(slug: string, needs: () => PackageNeeds) {
         perPage: Math.min(100, Number(perPage) || 20),
         order,
         ...(status && status !== 'publish' ? { status } : {}),
-      } as any);
+      } as QueryArgs);
       return {
         items: found.posts.filter((post) => needs().content || (!post.password && !post.closed)).map(seenPost),
         total: found.total,
@@ -199,7 +230,7 @@ function answerer(slug: string, needs: () => PackageNeeds) {
     },
     'posts.save': async (data, id) => {
       may('content');
-      const { type, title, content, excerpt, status, slug: address, language: code, meta, terms, featured_id, published_at } = data ?? {};
+      const { type, title, content, excerpt, status, slug: address, language: code, meta, terms, featured_id, published_at } = dataOf(data);
       const current = id ? await findPost(Number(id)) : null;
       const kind = current?.type ?? String(type ?? 'post');
       if (!contentTypes().some((item) => item.name === kind)) throw new Error('Nieznany typ treści.');
@@ -208,9 +239,10 @@ function answerer(slug: string, needs: () => PackageNeeds) {
           ([, value]) => value !== undefined,
         ),
       );
-      return seenPost(await savePost({ ...(current ? {} : { type: kind }), ...given } as any, current?.id));
+      return seenPost(await savePost({ ...(current ? {} : { type: kind }), ...given } as PostInput, current?.id));
     },
-    fetch: async ({ url, method, headers, body, redirect }) => {
+    fetch: async (request) => {
+      const { url, method, headers, body, redirect } = dataOf(request) as Omit<Outgoing, 'body'> & { url?: unknown; body?: string };
       const allow = (host: string): void => {
         if (!allowsHost(needs().network ?? [], host)) throw new Error(t('Wtyczka nie może łączyć się z adresem {host}.', { host }));
       };
@@ -231,13 +263,44 @@ function answerer(slug: string, needs: () => PackageNeeds) {
       };
     },
   };
-  return async (method: string, args: any[]): Promise<unknown> => {
+  return async (method: string, args: unknown[]): Promise<unknown> => {
     if (!Object.hasOwn(work, method)) throw new Error('Nieznana operacja.');
     if (WRITES.test(method)) written.add(slug);
     return asOwner(slug, async () => work[method](...args));
   };
 }
 
+/** How well this server closes packaged plugins in, found out by a trial. */
+export const cageReport = (): Promise<CageReport> => findCage(runners());
+export const isClosedOnly = (): boolean => option('packages_closed');
+/** The result of the trial in plain words, for the screens of the panel. */
+export function cageText({ level, limits }: CageReport): { tone: 'ok' | 'pending' | 'bad'; short: string; text: string } {
+  const more = limits ? ` ${t('System pilnuje też ich pamięci i procesora.')}` : '';
+  return level === 'system'
+    ? {
+        tone: 'ok',
+        short: t('zamknięta przez system'),
+        text: `${t('Ten serwer zamyka wtyczki przez system. W próbie obcy program nie dostał się ani do sieci, ani do cudzych plików, nawet z pominięciem zabezpieczeń Node.js.')}${more}`,
+      }
+    : level === 'node'
+      ? {
+          tone: 'pending',
+          short: t('zamknięta przez Node.js'),
+          text: `${t('Ten serwer nie pozwala zamknąć wtyczek przez system. Sieci, plików i programów pilnuje sam Node.js: w próbie obcy program do nich nie doszedł, ale luka w Node.js mogłaby mu to umożliwić.')}${more}`,
+        }
+      : {
+          tone: 'bad',
+          short: t('zamknięta tylko częściowo'),
+          text: `${t('Na tym serwerze złośliwa wtyczka mogłaby wysyłać dane do sieci. Zmień Node.js na wersję 26 albo włącz zamknięcie przez system.')}${more}`,
+        };
+}
+/** The wall for a plugin. The owner may ask that nothing runs without one made by the system. */
+async function allowedCage(): Promise<Cage> {
+  const { cage, level } = await cageReport();
+  if (option('packages_closed') && level !== 'system')
+    throw new Error('Ten serwer nie zamyka wtyczek przez system, a ustawienia tego wymagają.');
+  return cage;
+}
 const FALLS = 3;
 /** Calls a function of a plugin in its process, starting the process when needed. */
 async function call<T>(slug: string, key: string, args: unknown[], wait: number): Promise<T> {
@@ -261,6 +324,7 @@ async function call<T>(slug: string, key: string, args: unknown[], wait: number)
         runners: runners(),
         answer: answerer(slug, () => installed()[slug]?.manifest.needs ?? {}),
         log: (text) => console.log(`[${slug}]`, text),
+        cage: allowedCage,
       }),
     };
     boxes().set(slug, running);
@@ -337,12 +401,10 @@ export const forgetNews = async (slug: string): Promise<void> => {
   await setOption('packages_told', others);
 };
 
-const page = (context: any): Record<string, unknown> => ({
-  url: context.url?.href ?? '',
-  kind: context.query?.kind ?? '',
-  title: context.query?.title ?? '',
-  post: context.query?.post?.id ?? null,
-});
+const page = (context: Data): Data => {
+  const { kind = '', title = '', post } = dataOf(context.query);
+  return { url: context.url instanceof URL ? context.url.href : '', kind, title, post: dataOf(post).id ?? null };
+};
 const HEADERS = ['content-type', 'cache-control', 'location', 'content-disposition', 'retry-after'];
 /** A plugin of the application that passes everything on to the process of the packaged one. */
 function pluginOf(slug: string, { manifest }: Installed): Plugin {
@@ -361,31 +423,33 @@ function pluginOf(slug: string, { manifest }: Installed): Plugin {
       const later = (work: Promise<unknown>): void => void work.catch((error) => console.error(`[${slug}]`, error.message));
       for (const { name, key } of things.actions)
         if (Object.hasOwn(ACTIONS, name) || /^[a-z-]+:[a-z-]+$/.test(name))
-          api.addAction(name as any, (...args: any[]) =>
+          api.addAction(name as keyof Actions & string, (...args: unknown[]) =>
             later(call(slug, key, ACTIONS[name]?.(args, needs) ?? args.map(plainArgument), 10_000)),
           );
       for (const { name, priority, key } of things.filters) {
         const shape = FILTERS[name];
-        if (!shape || (shape.scripts && !needs.scripts)) continue;
+        if (!shape || (shape.scripts && !needs.scripts) || (shape.content && !needs.content)) continue;
         api.addFilter(
-          name as any,
-          async (value: any, ...rest: any[]) => {
-            const made = await call<any>(
+          name as keyof Filters & string,
+          async (value: unknown, ...rest: unknown[]) => {
+            const made = await call<unknown>(
               slug,
               key,
               [
                 value,
                 ...rest.map((one) =>
-                  one?.query
-                    ? page(one)
-                    : one && typeof one === 'object' && 'uuid' in one && 'content' in one
-                      ? seenPost(one)
-                      : plainArgument(one),
+                  !isData(one)
+                    ? plainArgument(one)
+                    : one.query
+                      ? page(one)
+                      : 'uuid' in one && 'content' in one
+                        ? seenPost(one as unknown as Post)
+                        : plainArgument(one),
                 ),
               ],
               1500,
             );
-            return shape.accept(made, value, (text) => (needs.scripts ? text : mergeHtml(String(value), text, slug)));
+            return shape.accept(made, value, (text) => (needs.scripts ? text : mergeHtml(String(value), text, slug))) as never;
           },
           priority,
         );
@@ -398,9 +462,9 @@ function pluginOf(slug: string, { manifest }: Installed): Plugin {
         api.addBlock({
           ...block,
           fields: block.fields ?? [],
-          render: async (attributes: any, post: Post | null) =>
+          render: async (attributes: Data, post: Post | null) =>
             html(await call(slug, key, [attributes, post ? seenPost(post) : null], 3000)),
-        } as any);
+        } as Parameters<typeof api.addBlock>[0]);
       for (const { key, actions, ...screen } of things.screens)
         api.addScreen({
           ...screen,
@@ -438,9 +502,10 @@ function pluginOf(slug: string, { manifest }: Installed): Plugin {
       if (needs.schedule)
         for (const { kind, key } of things.jobs)
           api.handleJob(kind, async ({ id, data, state, until }) => {
-            const answer = await acting(slug, () => call<any>(slug, key, [{ id, data, state, until }], 9e4));
-            if (answer?.state && typeof answer.state === 'object') Object.assign(state, answer.state);
-            return answer?.more ? MORE : typeof answer === 'string' ? answer : undefined;
+            const answer = await acting(slug, () => call<unknown>(slug, key, [{ id, data, state, until }], 9e4));
+            const { state: next, more } = dataOf(answer);
+            if (isData(next)) Object.assign(state, next);
+            return more ? MORE : typeof answer === 'string' ? answer : undefined;
           });
       for (const { title, fields, where } of things.fields) api.addPostFields(title, fields, where);
       for (const type of things.types) if (type?.name && !contentTypes().some((item) => item.name === type.name)) api.addType(type);
@@ -453,6 +518,53 @@ function pluginOf(slug: string, { manifest }: Installed): Plugin {
           label,
           run: async (post, user) =>
             String((await acting(slug, () => call(slug, key, [seenPost(post), seenUser(user)], 20_000))) ?? t('Gotowe.')),
+        });
+      for (const { key, ...command } of things.commands ?? [])
+        api.addCommand({
+          name: String(command.name),
+          label: String(command.label ?? command.name),
+          words: String(command.words ?? ''),
+          icon: command.icon,
+          url: command.url,
+          capability: command.capability as KnownCapability | undefined,
+          ...(key && {
+            run: async (user) => String((await acting(slug, () => call(slug, key, [seenUser(user)], 20_000))) ?? t('Gotowe.')),
+          }),
+        });
+      for (const { key, ...widget } of things.widgets ?? [])
+        api.addWidget({
+          ...widget,
+          fields: widget.fields ?? [],
+          render: async (settings, address) => html(await call(slug, key, [settings, address], 3000)),
+        });
+      for (const { key, ...tile } of things.tiles ?? [])
+        api.addTile({
+          ...(tile as Omit<Tile, 'render'>),
+          render: async ({ user }) => safeHtml(String((await call(slug, key, [{ user: seenUser(user) }], 5000)) ?? ''), slug),
+        });
+      for (const { name, key } of things.live ?? [])
+        api.addLivePart(name, async ({ user, path: address }, argument) =>
+          html(await call(slug, key, [{ user: seenUser(user), path: address }, argument], 3000)),
+        );
+      if (needs.tools)
+        for (const { key, capability, ...tool } of things.tools ?? [])
+          api.addTool({
+            ...(tool as Omit<Tool, 'run'>),
+            title: String(tool.title ?? tool.name).slice(0, 200),
+            description: String(tool.description ?? '').slice(0, 2000),
+            writes: !!(tool.writes || tool.destructive),
+            allowed: (user) => can(user, (capability ?? 'manage_options') as KnownCapability),
+            run: (args, { user }) => acting(slug, () => call(slug, key, [args, { user: seenUser(user) }], 30_000)),
+          });
+      if (needs.events?.length && things.events?.length)
+        api.onEvent((event, data) => {
+          if (needs.events!.includes(event))
+            for (const { key } of things.events!) later(call(slug, key, [event, plainArgument(data)], 10_000));
+        });
+      for (const { name, key } of things.channels ?? [])
+        api.addChannel(name, async (data) => {
+          const { refused } = dataOf(await call<unknown>(slug, key, [data], 30_000));
+          if (refused) throw new Refused(String(refused).slice(0, 300));
         });
       if (needs.scripts) {
         for (const [name, type] of [
@@ -539,7 +651,8 @@ export interface Proposal {
 }
 const wants = (needs: PackageNeeds = {}): string[] => [
   ...describeNeeds(needs),
-  ...(needs.content ? [t('zmiany treści i szkice')] : []),
+  ...(['content', 'media', 'comments', 'tools'] as const).filter((kind) => needs[kind]).map((kind) => libraryNeed(kind)),
+  ...(needs.events?.length ? [libraryNeed('events', needs)] : []),
   ...(needs.scripts ? [t('własne skrypty na stronach witryny')] : []),
 ];
 export const packageNeeds = wants;
@@ -548,8 +661,10 @@ export function propose(data: Buffer): Proposal {
   const { manifest, key } = open(data);
   const now_ = installed()[manifest.slug];
   const before = new Set(now_ ? wants(now_.manifest.needs) : []);
-  const problem =
-    !now_ && findPlugin(manifest.slug)
+  const bad = badVersion(manifest.slug, manifest.version, key);
+  const problem = bad
+    ? t('Tej wersji nie wolno instalować. {reason}', { reason: badReason(bad) })
+    : !now_ && findPlugin(manifest.slug)
       ? t('Wtyczka o tej nazwie jest częścią Pressy.')
       : !fits(VERSION, manifest.pressa)
         ? t('Ta wersja wymaga Pressy {range}, a tu jest {version}.', { range: manifest.pressa, version: VERSION })
@@ -587,6 +702,7 @@ export async function installPackage(
     answer: async () => {
       throw new Error('Wtyczka nie może niczego żądać przy starcie.');
     },
+    cage: allowedCage,
   });
   try {
     const { about } = await trial.start();
@@ -635,6 +751,8 @@ export async function goBackPackage(slug: string): Promise<string> {
   const row = await get<{ previous: string | null }>('SELECT previous FROM {packages} WHERE slug = ?', slug);
   if (!row?.previous) throw new Error('Nie ma poprzedniej wersji tej wtyczki.');
   const { manifest, key } = open(Buffer.from(row.previous, 'base64'));
+  const bad = badVersion(slug, manifest.version, key);
+  if (bad) throw new Error(t('Tej wersji nie wolno instalować. {reason}', { reason: badReason(bad) }));
   await upsert('packages', ['slug'], { slug, version: manifest.version, archive: row.previous, previous: null, installed_at: now() });
   stopPlugin(slug);
   const { translations } = installed()[slug] ?? {};
@@ -656,11 +774,16 @@ export async function removePackage(slug: string): Promise<void> {
   stopBox(slug);
   await setOption('packages', Object.fromEntries(Object.entries(installed()).filter(([name]) => name !== slug)));
   await run('DELETE FROM {packages} WHERE slug = ?', slug);
-  rmSync(path.join(dataDir('packages'), slug), { recursive: true, force: true });
+  rmSync(path.join(packageDir(), slug), { recursive: true, force: true });
 }
 export const forgetTables = dropTables;
 /** Packaged plugins that a version of Pressa would leave behind. */
 export const leftBehind = (version: string): string[] =>
   Object.values(installed())
     .filter(({ manifest }) => !fits(version, manifest.pressa))
-    .map(({ manifest }) => `${manifest.name} ${manifest.version}`);
+    .map(({ manifest }) => `${manifest.name} ${manifest.version}`)
+    .concat(
+      Object.entries(installedThemes()).flatMap(([slug, { manifest }]) =>
+        slug.endsWith(WAITING) || fits(version, manifest.pressa) ? [] : [`${manifest.name} ${manifest.version}`],
+      ),
+    );

@@ -1,9 +1,12 @@
+import { fill, readPage } from './trusted.ts';
 import { contrast, fixed, isColor } from '@/core/colors';
 import { at, watchAddresses } from './base';
 import './shell';
+import { searchPeople } from './people-choice';
 import './sure';
 import { askAbout, startTogether, type Answers, type SaveResult } from './together';
 import type { Writing } from './blocks/app';
+import { watchStarts } from './changed';
 import { t } from './t';
 import { sendFile, watchForms } from './upload';
 const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T | null => root.querySelector<T>(selector);
@@ -31,6 +34,7 @@ function remind(): void {
 function enhance(root: ParentNode): void {
   $$('[data-fields]', root).forEach(applyConditions);
   $$('.row', root).forEach(titleRow);
+  searchPeople(root);
   const areas = $$<HTMLTextAreaElement>('textarea[data-editor]', root).filter((area) => !area.dataset.ready);
   if (areas.length) {
     areas.forEach((area) => {
@@ -49,6 +53,11 @@ function applyConditions(set: HTMLElement): void {
     if (!field.dataset.when) continue;
     const rule = JSON.parse(field.dataset.when) as { field: string; is: string[] };
     const source = fields.find((item) => item.dataset.field === rule.field);
+    // Of a list of boxes any chosen one is enough.
+    if (source?.classList.contains('field-checkbox')) {
+      field.hidden = !$$<HTMLInputElement>('input[type=checkbox]:checked', source).some((item) => rule.is.includes(item.value));
+      continue;
+    }
     const input =
       source &&
       ($<HTMLInputElement>('input[type=radio]:checked', source) ??
@@ -62,7 +71,13 @@ function titleRow(row: HTMLElement): void {
   const input = $$<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input[type=text], textarea, .pick span', row)
     .map((item) => ('value' in item ? item.value : ((item as HTMLElement).textContent ?? '')).replace(/<[^>]+>/g, ' ').trim())
     .find(Boolean);
-  const choice = $$<HTMLSelectElement>('[data-field]:not([hidden]) select', row)
+  // A term says more of the row than the choices around it.
+  const choice = $$<HTMLSelectElement>(
+    $('.field-term:not([hidden]) select', row)
+      ? '.field-term select'
+      : '[data-field]:not([hidden], [data-field=who], [data-field=show_who], [data-field=depth]) select',
+    row,
+  )
     .filter((item) => item.value)
     .at(-1)?.selectedOptions[0]?.textContent;
   if (target) target.textContent = (input ?? choice ?? '').trim().slice(0, 70);
@@ -83,7 +98,7 @@ function addRowAt(repeater: HTMLElement, layout: string, index: number): void {
   const template = $$<HTMLTemplateElement>(':scope > template', repeater).find((item) => item.dataset.layout === layout);
   if (!template) return;
   const holder = document.createElement('template');
-  holder.innerHTML = template.innerHTML.replaceAll(repeater.dataset.token!, `r${index}`);
+  fill(holder, template.innerHTML.replaceAll(repeater.dataset.token!, `r${index}`));
   const row = holder.content.firstElementChild as HTMLElement;
   $(':scope > ol', repeater)!.append(row);
   enhance(row);
@@ -229,6 +244,20 @@ function settled(node: HTMLElement): void {
   const row = node.closest<HTMLElement>('.row');
   if (row) titleRow(row);
 }
+/** Chosen entries become lines of a menu, one each. */
+async function addPosts(area: HTMLElement): Promise<void> {
+  const repeater = $<HTMLElement>('[data-repeater]', area)!;
+  for (const item of await openPicker('posts', '', true)) {
+    addRow(repeater, $<HTMLElement>('[data-add]', repeater)!.dataset.add!);
+    const row = $(':scope > ol', repeater)!.lastElementChild as HTMLElement;
+    const pick = $<HTMLElement>('[data-pick=posts]', row)!;
+    drawPick(pick, [item]);
+    settled(pick);
+    if (row instanceof HTMLDetailsElement) row.open = false;
+    $$<HTMLDetailsElement>('details', row).forEach((part) => (part.open = false));
+  }
+  touch();
+}
 async function pickInto(pick: HTMLElement): Promise<void> {
   const many = 'many' in pick.dataset;
   const items = await openPicker(pick.dataset.pick as 'media' | 'posts', pick.dataset.kind ?? '', many);
@@ -260,6 +289,7 @@ document.addEventListener('click', (event) => {
   if (button.dataset.confirmText && !window.confirm(button.dataset.confirmText)) return event.preventDefault();
   if ('close' in button.dataset) picker?.close();
   if ('add' in button.dataset) addRow(button.closest<HTMLElement>('[data-repeater]')!, button.dataset.add!);
+  if ('addPosts' in button.dataset) void addPosts(button.closest<HTMLElement>('[data-add-area]')!);
   if ('openPicker' in button.dataset) void pickInto(button.closest<HTMLElement>('[data-pick]')!);
   if ('unpick' in button.dataset) {
     const pick = button.closest<HTMLElement>('[data-pick]')!;
@@ -381,7 +411,7 @@ if (tree) {
     const response = await fetch(location.href, { method: 'POST', body, redirect: 'manual' });
     // A refused move comes back as the screen with a message, a finished one as a redirect.
     if (response.type === 'opaqueredirect') return location.reload();
-    const error = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('.notice')?.textContent;
+    const error = readPage(await response.text()).querySelector('.notice')?.textContent;
     toast(error || t('Nie udało się zapisać. Sprawdź połączenie i spróbuj ponownie.'));
   });
 }
@@ -405,6 +435,7 @@ if (frame) {
     }, 350);
   };
   form.addEventListener('input', refresh);
+  watchStarts(form);
   document.addEventListener('pressa:change', refresh);
   $$<HTMLButtonElement>('[data-width]').forEach((button) =>
     button.addEventListener('click', () => {
@@ -430,7 +461,7 @@ if (frame) {
     const response = await fetch(at('/admin/api/customize-phone'), { method: 'POST', body: new FormData(form) });
     if (!response.ok || !phone) return toast(t('Nie udało się przygotować podglądu.'));
     const { url, code, local } = await response.json();
-    $('.qr', phone)!.innerHTML = code;
+    fill($('.qr', phone)!, code);
     $('code', phone)!.textContent = url;
     $('[data-local]', phone)!.hidden = !local;
     phone.showModal();
@@ -536,6 +567,10 @@ if (bubble) void import('./tour-bubble').then(({ startTour }) => startTour(bubbl
 /* The worker shows notifications and lets the panel be installed. It needs an encrypted connection or this very computer. */
 if ('serviceWorker' in navigator && isSecureContext)
   void navigator.serviceWorker.register(at('/admin/sw.js'), { scope: at('/admin') }).catch(() => undefined);
+$$<HTMLSelectElement>('[data-rows]').forEach((select) => {
+  select.addEventListener('change', () => select.form!.requestSubmit());
+  $('[data-rows-go]', select.form!)?.setAttribute('hidden', '');
+});
 const pushBox = $('[data-push]');
 if (pushBox) void import('./push').then(({ startPush }) => startPush(pushBox));
 
@@ -564,8 +599,13 @@ if (palette) {
     url: string;
     icon?: string;
     detail: string;
+    order?: boolean;
     command?: string;
+    press?: string;
   }
+  /* The entry this screen is about: its commands come first */
+  const entry = /\/admin\/(?:content\/[\w-]+|versions|beside)\/(\d+)(?:\/all)?\/?$/.exec(location.pathname)?.[1] ?? '';
+  let ready: Row[] | null = null;
   /* Screens opened lately, kept in this browser only */
   const LATELY = 'pressa:lately';
   const lately = (): Row[] => {
@@ -595,6 +635,7 @@ if (palette) {
     const form = Object.assign(document.createElement('form'), { method: 'post', action: at('/admin/command') });
     for (const [name, value] of [
       ['id', id],
+      ['on', entry],
       ['back', here],
     ])
       form.append(Object.assign(document.createElement('input'), { type: 'hidden', name, value }));
@@ -604,8 +645,16 @@ if (palette) {
   const draw = (items: Row[]): void => {
     list.replaceChildren(
       ...items.map((item, index) => {
-        const link = Object.assign(document.createElement('a'), { href: item.url || '#', innerHTML: item.icon ?? '' });
-        if (item.command)
+        const link = Object.assign(document.createElement('a'), { href: item.url || '#' });
+        fill(link, item.icon ?? '');
+        const button = item.press ? $<HTMLElement>(item.press) : null;
+        if (button)
+          link.addEventListener('click', (event) => {
+            event.preventDefault();
+            palette.close();
+            button.click();
+          });
+        else if (item.command)
           link.addEventListener('click', (event) => {
             event.preventDefault();
             order(item.command!);
@@ -617,27 +666,38 @@ if (palette) {
     );
     if (!items.length) list.append(Object.assign(document.createElement('p'), { textContent: t('Nic nie znaleziono.') }));
   };
+  const rowsOf = (items: Row[]): Row[] =>
+    items.map((item) => ({ ...item, url: item.url && at(item.url) })).filter((item) => item.command || item.press || item.url !== here);
   const search = (): void => {
     const query = input.value.trim().toLowerCase();
     const found: Row[] = query
       ? screens.filter((screen) => screen.label.toLowerCase().includes(query)).slice(0, 6)
       : [
+          ...(ready ?? []).slice(0, 12),
           ...lately()
             .filter((item) => item.url !== here)
             .slice(0, 6),
           ...screens,
-        ].slice(0, 14);
+        ].slice(0, 14 + (ready?.length ?? 0));
     draw(found);
     clearTimeout(timer);
     const turn = ++request;
+    if (!query && entry && !ready)
+      void fetch(at(`/admin/api/find?${new URLSearchParams({ on: entry })}`))
+        .then((response) => (response.ok ? response.json() : { items: [] }))
+        .then(({ items }: { items: Row[] }) => {
+          ready = rowsOf(items);
+          if (turn === request) search();
+        })
+        .catch(() => undefined);
     if (query.length > 1)
       timer = window.setTimeout(async () => {
-        const response = await fetch(at(`/admin/api/find?${new URLSearchParams({ q: query })}`));
+        const response = await fetch(at(`/admin/api/find?${new URLSearchParams({ q: query, on: entry })}`));
         if (!response.ok || turn !== request) return;
         const { items } = (await response.json()) as { items: Row[] };
-        const full = items.map((item) => ({ ...item, url: item.url && at(item.url) }));
+        const full = rowsOf(items);
         // Something to do is meant more often than a screen that only has the word in its name.
-        const orders = full.filter((item) => item.detail === t('Polecenie'));
+        const orders = full.filter((item) => item.order);
         draw([
           ...orders,
           ...found.filter((item) => !orders.some((other) => other.url === item.url)),
@@ -922,6 +982,7 @@ if (desk) {
         toast,
         form: { drawPick, addRowAt, settled },
         pickMedia: (kind, many = false) => openPicker('media', kind, many),
+        pickPosts: (kind, many = false) => openPicker('posts', kind, many),
       }),
     );
 }
@@ -962,13 +1023,13 @@ if (jobs) {
     const page = await fetch(location.href, { headers: { Accept: 'text/html' } })
       .then((response) => (response.ok ? response.text() : ''))
       .catch(() => '');
-    const fresh = page ? new DOMParser().parseFromString(page, 'text/html').querySelector<HTMLElement>('[data-jobs]') : null;
+    const fresh = page ? readPage(page).querySelector<HTMLElement>('[data-jobs]') : null;
     // A finished job may leave the list, so its absence also means the end.
     if (page && fresh?.dataset.jobs !== 'busy') {
       location.replace(location.href);
       return;
     }
-    if (fresh && !jobs.contains(document.activeElement)) jobs.innerHTML = fresh.innerHTML;
+    if (fresh && !jobs.contains(document.activeElement)) fill(jobs, fresh.innerHTML);
     setTimeout(() => void look(), document.hidden ? 15_000 : 2500);
   };
   setTimeout(() => void look(), 1500);

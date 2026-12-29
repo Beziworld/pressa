@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createServer, type AddressInfo, type Socket } from 'node:net';
+import { isFault, lineOf, sendBy, wake } from '../plugins/smtp/lines.ts';
 import { PRESETS, sendByApi } from '../plugins/smtp/services.ts';
 import { checkDomain } from '../src/core/deliverability.ts';
 import { get, run } from '../src/core/db.ts';
 import { addFilter, removeOwner } from '../src/core/hooks.ts';
 import { dress, readable } from '../src/core/mail-look.ts';
 import { findMail, listMail, nextAttempt, resendMail, retryMail, sendMail, type Message } from '../src/core/mail.ts';
-import { setOption } from '../src/core/options.ts';
+import { encrypt, setOption } from '../src/core/options.ts';
 import { exportPerson, erasePerson } from '../src/core/privacy.ts';
 import { account, freshSite } from './setup.ts';
 
@@ -102,7 +104,7 @@ describe('look of messages', () => {
     expect(html).toContain('Ogród &amp; Dom');
     expect(html).toContain('Main St 1<br>&lt;b&gt;x&lt;/b&gt;');
     expect(html).toMatch(/<a style="color:#[0-9a-f]{6}" href="https:\/\/a\.example">/);
-    expect(text).toBe('See this');
+    expect(text).toBe('See this: https://a.example');
     expect((await last()).body).not.toContain('doctype');
     expect(await dress('<!doctype html><p>own</p>')).toBe('<!doctype html><p>own</p>');
   });
@@ -152,5 +154,92 @@ describe('mail services', () => {
     answer(403, '{"message":"Domain is not verified"}');
     await expect(sendMail(message)).rejects.toThrow('Domain is not verified');
     expect(await last()).toMatchObject({ status: 'failed' });
+  });
+});
+
+describe('ways out for letters', () => {
+  /** A mail server that only counts: connections, letters and what it was told to refuse. */
+  async function post(refuse: { login?: boolean; letter?: string } = {}) {
+    const seen = { connections: 0, letters: 0 };
+    const sockets = new Set<Socket>();
+    const server = createServer((socket) => {
+      seen.connections++;
+      sockets.add(socket);
+      socket.on('error', () => undefined);
+      let data = false;
+      let rest = '';
+      socket.write('220 test\r\n');
+      socket.on('data', (part) => {
+        rest += part.toString();
+        for (let at = rest.indexOf('\r\n'); at >= 0; at = rest.indexOf('\r\n')) {
+          const line = rest.slice(0, at);
+          rest = rest.slice(at + 2);
+          if (data) {
+            if (line !== '.') continue;
+            data = false;
+            seen.letters++;
+            socket.write('250 ok\r\n');
+          } else if (/^EHLO/i.test(line)) socket.write('250-test\r\n250 AUTH PLAIN\r\n');
+          else if (/^AUTH/i.test(line)) socket.write(refuse.login ? '535 no\r\n' : '235 ok\r\n');
+          else if (/^RCPT/i.test(line) && refuse.letter) socket.write(`${refuse.letter}\r\n`);
+          else if (/^DATA/i.test(line)) {
+            data = true;
+            socket.write('354 go\r\n');
+          } else if (/^QUIT/i.test(line)) socket.end('221 bye\r\n');
+          else socket.write('250 ok\r\n');
+        }
+      });
+    });
+    await new Promise<void>((done) => void server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    return {
+      seen,
+      settings: (prefix = '') => ({
+        [`${prefix}service`]: 'smtp',
+        [`${prefix}host`]: '127.0.0.1',
+        [`${prefix}port`]: port,
+        [`${prefix}security`]: 'none',
+        [`${prefix}user`]: 'u',
+        [`${prefix}password`]: encrypt('p'),
+      }),
+      stop: () =>
+        new Promise<void>((done) => {
+          for (const socket of sockets) socket.destroy();
+          server.close(() => done());
+        }),
+    };
+  }
+  const letter = { ...message, from: '"Shop" <shop@example.com>' };
+  it('carry many letters over one connection', async () => {
+    const server = await post();
+    const line = lineOf(server.settings());
+    for (let count = 0; count < 5; count++) await line.send(letter);
+    expect(server.seen).toEqual({ connections: 1, letters: 5 });
+    await server.stop();
+  });
+  it('are changed when the first one is out of order, and only then', async () => {
+    const [broken, spare] = [await post({ login: true }), await post()];
+    const told: string[] = [];
+    const settings = { ...broken.settings(), ...spare.settings('b_') };
+    const [first, second] = [lineOf(settings), lineOf(settings, 'b_')];
+    wake();
+    await sendBy(first, second, letter, (fault) => void told.push(fault));
+    const { connections } = broken.seen;
+    await sendBy(first, second, letter, (fault) => void told.push(fault));
+    // The one that failed rests, so the second letter does not wait for it.
+    expect([spare.seen.letters, broken.seen.connections, told.length]).toEqual([2, connections, 1]);
+    await expect(sendBy(first, lineOf({}, 'b_'), letter, () => undefined)).rejects.toThrow();
+    const strict = await post({ letter: '550 no such person' });
+    wake();
+    // An address that does not exist is refused by everybody, so the letter is not tried twice.
+    await expect(sendBy(lineOf(strict.settings()), second, letter, () => undefined)).rejects.toThrow('550');
+    expect(spare.seen.letters).toBe(2);
+    await Promise.all([broken.stop(), spare.stop(), strict.stop()]);
+  });
+  it('count a refused key as a fault of the service, and a refused letter as its own', () => {
+    expect(isFault({ responseCode: 550, access: true })).toBe(true);
+    expect(isFault({ responseCode: 550 })).toBe(false);
+    expect(isFault({ responseCode: 421 })).toBe(true);
+    expect(isFault({ code: 'ECONNECTION' })).toBe(true);
   });
 });

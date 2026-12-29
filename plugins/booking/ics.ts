@@ -9,6 +9,7 @@ export interface CalendarItem {
   about?: string;
   url?: string;
   cancelled?: boolean;
+  /** Whole days, given as `2027-05-01`; the last one is not taken any more. */ whole?: boolean;
   changed?: string;
 }
 const escape = (text: string): string =>
@@ -16,6 +17,7 @@ const escape = (text: string): string =>
     .replace(/\\/g, '\\\\')
     .replace(/\r?\n/g, '\\n')
     .replace(/([,;])/g, '\\$1');
+const dayStamp = (day: string): string => `;VALUE=DATE:${day.replace(/-/g, '')}`;
 const stamp = (at: string): string => `${new Date(at).toISOString().slice(0, 19).replace(/[-:]/g, '')}Z`;
 /** Lines longer than 75 bytes go on in the next one, which starts with a space. */
 function fold(line: string): string {
@@ -49,8 +51,8 @@ export function calendar(name: string, items: CalendarItem[]): string {
       'BEGIN:VEVENT',
       `UID:${one.uid}`,
       `DTSTAMP:${stamp(one.changed ?? one.start)}`,
-      `DTSTART:${stamp(one.start)}`,
-      `DTEND:${stamp(one.end)}`,
+      `DTSTART${one.whole ? dayStamp(one.start) : `:${stamp(one.start)}`}`,
+      `DTEND${one.whole ? dayStamp(one.end) : `:${stamp(one.end)}`}`,
       `SUMMARY:${escape(one.title)}`,
       ...(one.place ? [`LOCATION:${escape(one.place)}`] : []),
       ...(one.about ? [`DESCRIPTION:${escape(one.about)}`] : []),
@@ -93,8 +95,8 @@ function read(line: Line, home: string): { text: string; zone: string; whole: bo
     whole: !found[4],
   };
 }
-/** Stretches of time taken in a calendar, between two moments. Free, cancelled and declined ones do not count. */
-export function busyIn(source: string, home: string, from: number, to: number): Span[] {
+/** Stretches of time taken in a calendar, between two moments. Free, cancelled and declined ones do not count, and neither do events whose name ends with `own`. */
+export function busyIn(source: string, home: string, from: number, to: number, own = ''): Span[] {
   const lines = source.replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
   interface Item {
     lines: Line[];
@@ -131,6 +133,7 @@ export function busyIn(source: string, home: string, from: number, to: number): 
   const busy: Span[] = [];
   for (const item of items) {
     const get = (name: string): Line | undefined => item.lines.find((one) => one.name === name);
+    if (own && item.uid.endsWith(own)) continue;
     if (get('TRANSP')?.value === 'TRANSPARENT' || get('STATUS')?.value === 'CANCELLED') continue;
     const start = get('DTSTART') && read(get('DTSTART')!, home);
     if (!start) continue;
@@ -149,7 +152,9 @@ export function busyIn(source: string, home: string, from: number, to: number): 
         .map((part) => part.split('=')),
     );
     const inZone = end.zone === start.zone ? end.text : local(moment(end.text, end.zone), start.zone);
-    const nth = /^(-?\d)([A-Z]{2})$/.exec(rule.BYDAY ?? '');
+    // One weekday of a month is written as `-1FR`, or as `FR` with its place given apart.
+    const nth = /^([+-]?\d)?([A-Z]{2})$/.exec(rule.BYDAY ?? '');
+    const place = Number(nth?.[1] ?? rule.BYSETPOS ?? 0);
     const except = new Set(
       item.lines
         .filter((one) => one.name === 'EXDATE')
@@ -175,7 +180,8 @@ export function busyIn(source: string, home: string, from: number, to: number): 
                 .map((day) => DAYS[day])
                 .filter(Boolean)
             : [],
-        by: nth ? 'weekday' : 'date',
+        by: nth && place ? 'weekday' : 'date',
+        ...(nth && place < 0 ? { back: -place } : {}),
         until: until ? local(moment(until.text, until.zone), start.zone).slice(0, 10) : '',
         count: Number(rule.COUNT) || 0,
         skip: [],

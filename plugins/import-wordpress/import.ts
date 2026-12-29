@@ -1,14 +1,14 @@
 import { JobStop } from '@/core/queue';
 import { XMLParser } from 'fast-xml-parser';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { all, get, insert, json, now, run, transaction } from '@/core/db';
 import { holdActions } from '@/core/hooks';
 import { mediaUrl, MIME, storeFile, type Media } from '@/core/media';
 import { menus, saveMenu } from '@/core/menus';
 import { touchContent } from '@/core/page-cache';
-import { field, findPost, findTerm, permalink, savePost, saveTerm, termLink, type Status } from '@/core/posts';
+import { field, findPost, findTerm, permalink, savePost, saveTerm, setMeta, termLink, type Post, type Status } from '@/core/posts';
 import { download } from '@/core/outside';
-import { cleanPath, followMoves, saveRedirect } from '@/core/redirects';
+import { cleanPath, followMoves, isEnd, saveRedirect } from '@/core/redirects';
 import { contentType, taxonomy, type ContentType, type Taxonomy } from '@/core/types';
 import { isLanguage, mainLanguage, siteLanguages, splitPath, t, withLanguage } from '@/core/i18n';
 import { loadOptions, option, setOption, siteAddress } from '@/core/options';
@@ -41,6 +41,7 @@ export interface Report {
   menus: number;
   redirects: number;
   skipped: number;
+  updated?: number;
   waiting: number;
   problems: string[];
   review: string[];
@@ -59,6 +60,8 @@ const TAXONOMIES: Record<string, string> = { category: 'category', post_tag: 'ta
 /** What an export file may carry besides the entries, and how far a move has got. */
 export interface Options {
   files: boolean;
+  /** What to do with entries that have changed on the old site since they came: nothing, take those nobody has changed here, or take all. */
+  update?: 'safe' | 'all';
   authors: boolean;
   /** Makes types of content, taxonomies and groups of fields that do not exist here yet. */ types?: boolean;
   /** Contents of the files form plugins export, because WordPress leaves their forms out. */ forms?: string[];
@@ -156,6 +159,21 @@ export function seoFields(read: (key: string) => string, term: (id: string) => n
 const FILE_TIME = 90_000;
 const GRACE = 30_000;
 
+/** Downloads a file and tries again at once after a fault, because most of them pass in a moment. */
+async function fetchFile(source: string, signal: () => AbortSignal, until: number): Promise<Buffer> {
+  for (let turn = 1; ; turn++)
+    try {
+      return await download(source, 50 * 1048576, signal());
+    } catch (error) {
+      // Only a busy server and a broken connection are worth another turn; a file that is not there will not appear a second later.
+      const passing = /\b(429|5\d\d)\b/.test((error as Error).message) || typeof (error as { code?: unknown }).code === 'string';
+      if (turn === 3 || Date.now() >= until || !passing) throw error;
+      await new Promise((resolve) => {
+        setTimeout(resolve, process.env.VITEST ? 0 : turn * 1000);
+      });
+    }
+}
+
 /** Which page builder has made an entry, if any. */
 export const builderOf = (written: string, data: ReadonlyMap<string, string>): 'Elementor' | 'Divi' | 'WPBakery' | '' =>
   data.get('_elementor_edit_mode') === 'builder' || (!written.trim() && data.has('_elementor_data'))
@@ -209,8 +227,7 @@ export interface Rule {
 }
 /** Redirects of the plugin Redirection (JSON or CSV) and of Yoast SEO Premium (CSV). */
 export function readRules(source: string): Rule[] | null {
-  const code = (value: unknown): number =>
-    [301, 302, 307, 410].includes(Number(value)) ? Number(value) : Number(value) === 308 ? 301 : Number(value) === 451 ? 410 : 301;
+  const code = (value: unknown): number => ([301, 302, 307, 410, 451].includes(Number(value)) ? Number(value) : 301);
   if (/^\s*[[{]/.test(source)) {
     let data: any;
     try {
@@ -225,9 +242,9 @@ export function readRules(source: string): Rule[] | null {
       .map((item: any) => ({
         source: item.regex ? star(String(item.url)) : String(item.url),
         target: item.action_type === 'error' ? '' : String(item.action_data?.url ?? ''),
-        code: item.action_type === 'error' ? 410 : code(item.action_code),
+        code: item.action_type === 'error' ? (Number(item.action_code) === 451 ? 451 : 410) : code(item.action_code),
       }))
-      .filter((rule: Rule) => rule.source && (rule.target || rule.code === 410));
+      .filter((rule: Rule) => rule.source && (rule.target || isEnd(rule.code)));
   }
   const lines = source
     .replace(/^\uFEFF/, '')
@@ -252,7 +269,7 @@ export function readRules(source: string): Rule[] | null {
       target: row[to] ?? '',
       code: code(row[kind]),
     }))
-    .filter((rule) => rule.source && (rule.target || rule.code === 410));
+    .filter((rule) => rule.source && (rule.target || isEnd(rule.code)));
 }
 /** The most common expressions only say "everything that begins like this"; others are left for a person. */
 const star = (pattern: string): string => {
@@ -343,8 +360,14 @@ export async function importFile(xml: string | Channel, author: number, options:
     );
     if (made) report.types = made;
   }
+  const given = extras.groups.flatMap((group) => group.fields.map((item) => item.name));
   const groups = [
     ...extras.groups,
+    // Definitions worked out from values step back before those that came in a file.
+    ...((channel['pressa:fields'] ?? []) as OldGroup[]).map((group) => ({
+      ...group,
+      fields: group.fields.filter((item) => !given.includes(item.name)),
+    })),
     ...groupsFromRows(
       items
         .filter((item) => /^acf-field/.test(kind(item)))
@@ -413,7 +436,7 @@ export async function importFile(xml: string | Channel, author: number, options:
           earlier ??
           (await storeFile(
             name,
-            await download(source, 50 * 1048576, AbortSignal.timeout(Math.min(FILE_TIME, Math.max(1, until + GRACE - started)))),
+            await fetchFile(source, () => AbortSignal.timeout(Math.min(FILE_TIME, Math.max(1, until + GRACE - Date.now()))), until),
             author,
             {
               title: plain(text(item.title)),
@@ -633,6 +656,8 @@ export async function importFile(xml: string | Channel, author: number, options:
 
   const imported = new Map<string, number>();
   const versionGroups = new Map<string, number>();
+  const before = await broughtBefore(roots);
+  const both: string[] = [];
   const unknown = new Map<string, number>();
   const absent = new Map<string, number>();
   for (const item of items) {
@@ -642,9 +667,12 @@ export async function importFile(xml: string | Channel, author: number, options:
     const old = text(item['wp:post_id']);
     const status = STATUSES[text(item['wp:status'])];
     const link = text(item.guid) || `${text(channel.link)}#${old}`;
-    const earlier = await get("SELECT post_id FROM {post_meta} WHERE name = 'import_source' AND value = ?", JSON.stringify(link));
-    if (earlier) imported.set(old, earlier.post_id);
-    if (earlier || !status || !contentType(here)) {
+    const earlier = before.find(link, old);
+    if (earlier) imported.set(old, earlier.id);
+    const change = earlier && options.update && status ? changeOf(item, earlier) : 'none';
+    if (change === 'both' && options.update === 'safe') both.push(plain(text(item.title)) || old);
+    const renew = earlier && (change === 'there' || (change === 'both' && options.update === 'all')) ? earlier : undefined;
+    if ((earlier && !renew) || !status || !contentType(here)) {
       if (!earlier && status && !INTERNAL.test(type)) unknown.set(type, (unknown.get(type) ?? 0) + 1);
       report.skipped++;
       continue;
@@ -724,14 +752,23 @@ export async function importFile(xml: string | Channel, author: number, options:
               slug: decodeURIComponent(text(item['wp:post_name'])),
               content: localise(built ? `${html}\n${built}` : html),
               excerpt: plain(text(item['excerpt:encoded'])),
-              author_id: people.get(text(item['dc:creator'])) ?? author,
+              ...(renew ? {} : { author_id: people.get(text(item['dc:creator'])) ?? author }),
               featured_id: media.get(data.get('_thumbnail_id') ?? '')?.id ?? null,
               published_at: /^[1-9]/.test(date) ? new Date(`${date.replace(' ', 'T')}Z`).toISOString() : null,
               comments_open: Number(text(item['wp:comment_status']) === 'open'),
               sticky: Number(text(item['wp:is_sticky'])) || 0,
               password: text(item['wp:post_password']) || null,
               position: Number(text(item['wp:menu_order'])) || 0,
-              meta: { ...Object.fromEntries(own), ...search, import_source: link, import_id: old, import_pending: true },
+              meta: {
+                ...Object.fromEntries(own),
+                ...search,
+                import_source: link,
+                import_id: old,
+                import_pending: true,
+                import_change: markOf(item),
+                // Entries that move are no news, so nobody hears of them in social media.
+                ...(renew ? {} : { social_to: [] }),
+              },
               terms: chosen,
               ...(code
                 ? {
@@ -740,9 +777,13 @@ export async function importFile(xml: string | Channel, author: number, options:
                   }
                 : {}),
             },
-            undefined,
+            renew?.id,
             author,
           );
+          if (renew) {
+            report.updated = (report.updated ?? 0) + 1;
+            return;
+          }
           imported.set(old, post.id);
           if (partner && !versionGroups.has(partner.group)) versionGroups.set(partner.group, post.id);
           report[type === 'page' ? 'pages' : 'posts']++;
@@ -796,16 +837,19 @@ export async function importFile(xml: string | Channel, author: number, options:
       if (Object.keys(values).length)
         await savePost({ meta: values }, id, author).catch((error) => problem(plain(text(item.title)), error));
     }
+  const settled: number[] = [];
   // Pictures and forms that came only now are put into entries that were waiting for them.
   if (media.size || forms.size)
     for (const { item, id } of entries.filter((entry) => !pending.has(entry.id))) {
       const post = await findPost(id);
       const cover = media.get(metaOf(item).get('_thumbnail_id') ?? '')?.id;
       const content = post ? placeForms(withMedia(post.content), formOf) : '';
-      if (post && (content !== post.content || (cover && !post.featured_id)))
+      if (post && (content !== post.content || (cover && !post.featured_id))) {
+        if (before.touched(post)) settled.push(id);
         await savePost({ content, featured_id: post.featured_id ?? cover ?? null }, id, author).catch((error) =>
           problem(post.title, error),
         );
+      }
     }
 
   // Addresses are known only now, when every entry has its parent and its categories.
@@ -870,7 +914,7 @@ export async function importFile(xml: string | Channel, author: number, options:
       const to = oldPath(rule.target, roots) ?? rule.target;
       if (!from.startsWith('/')) continue;
       try {
-        await saveRedirect({ source: from, target: rule.code === 410 ? '' : ((await goal(to)) ?? to), code: rule.code }, undefined, true);
+        await saveRedirect({ source: from, target: isEnd(rule.code) ? '' : ((await goal(to)) ?? to), code: rule.code }, undefined, true);
         made++;
       } catch {
         /* the address is taken or leads to itself */
@@ -897,7 +941,16 @@ export async function importFile(xml: string | Channel, author: number, options:
     lost,
   );
   if (lost.length) report.review.push(t('Pozycje menu bez treści, do której prowadziły: {list}.', { list: lost.slice(0, 20).join(', ') }));
-  for (const { id } of fresh) await run("DELETE FROM {post_meta} WHERE name = 'import_pending' AND post_id = ?", id);
+  // The moment of the last save here tells a later run whether somebody has changed the entry since.
+  for (const id of new Set([...fresh.map((entry) => entry.id), ...settled])) {
+    const post = await findPost(id);
+    if (post) await setMeta(id, 'import_touched', post.updated_at);
+    await run("DELETE FROM {post_meta} WHERE name = 'import_pending' AND post_id = ?", id);
+  }
+  if (both.length)
+    report.review.push(
+      t('Zmienione i tu, i na starej stronie, więc zostawiliśmy Twoją wersję: {list}.', { list: both.slice(0, 20).join(', ') }),
+    );
 
   for (const [type, count] of unknown)
     report.review.push(t('Nieznany typ treści {type}: {count}. Utwórz go w Typach treści i zaimportuj plik ponownie.', { type, count }));
@@ -912,6 +965,68 @@ export async function importFile(xml: string | Channel, author: number, options:
       }),
     );
   return report;
+}
+/** An entry an earlier import has brought. */
+export interface Brought {
+  id: number;
+  created: string;
+  /** Mark of the last change on the old site when the entry came. */ change: string;
+  /** Whether nobody has changed the entry here since then. */ kept: boolean;
+  /** Whether it lies in the trash here, where it stays. */ gone: boolean;
+}
+export interface Before {
+  find: (source: string, old: string) => Brought | undefined;
+  touched: (post: Pick<Post, 'id'>) => boolean;
+}
+/** Everything earlier imports have brought. The same site read in another way is recognised by the numbers of its entries. */
+export async function broughtBefore(roots: string[]): Promise<Before> {
+  const rows = await all(
+    "SELECT m.post_id, m.name, m.value, p.created_at, p.updated_at, p.status FROM {post_meta} m JOIN {posts} p ON p.id = m.post_id WHERE m.name IN ('import_source', 'import_id', 'import_change', 'import_touched')",
+  );
+  const facts = new Map<number, { row: any; values: Record<string, string> }>();
+  for (const row of rows) {
+    const known = facts.get(row.post_id) ?? { row, values: {} };
+    known.values[row.name] = String(json(row.value, '') ?? '');
+    facts.set(row.post_id, known);
+  }
+  const [bySource, byNumber, byId] = [new Map<string, Brought>(), new Map<string, Brought>(), new Map<number, Brought>()];
+  for (const [id, { row, values }] of facts) {
+    if (!values.import_source) continue;
+    const brought = {
+      id,
+      created: row.created_at,
+      change: values.import_change ?? '',
+      kept: values.import_touched === row.updated_at,
+      gone: row.status === 'trash',
+    };
+    byId.set(id, brought);
+    bySource.set(values.import_source, brought);
+    if (values.import_id && oldPath(values.import_source, roots) !== null) byNumber.set(values.import_id, brought);
+  }
+  return {
+    find: (source, old) => bySource.get(source) ?? byNumber.get(old),
+    touched: (post) => byId.get(post.id)?.kept ?? false,
+  };
+}
+const CHANGED = 'wp:post_modified_gmt';
+/** The date of the last change of an entry of the old site, or a mark of its text where the site gives no dates. */
+export function markOf(item: any): string {
+  const date = text(item[CHANGED]);
+  if (/^[1-9]/.test(date)) return date;
+  return createHash('sha256')
+    .update(JSON.stringify([text(item.title), text(item['content:encoded']), text(item['excerpt:encoded']), text(item['wp:status'])]))
+    .digest('hex')
+    .slice(0, 32);
+}
+/** Where an entry has changed since it came. One brought before marks were kept is compared by the day it came. */
+export function changeOf(item: any, earlier: Brought): 'none' | 'there' | 'both' {
+  if (earlier.gone) return 'none';
+  const mark = markOf(item);
+  const dated = mark.includes(' ');
+  const changed = earlier.change
+    ? earlier.change.includes(' ') === dated && mark !== earlier.change
+    : dated && new Date(`${mark.replace(' ', 'T')}Z`).toISOString() > earlier.created;
+  return !changed ? 'none' : earlier.kept ? 'there' : 'both';
 }
 /** Whether something of this site already answers at a path. */
 const isLive = (path: string): Promise<boolean> =>

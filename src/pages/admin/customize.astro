@@ -7,6 +7,8 @@ import { readFields } from '@/core/fields';
 import { scriptKey } from '@/core/panel-scripts';
 import { option, setOption } from '@/core/options';
 import { formatDate } from '@/core/posts';
+import { OWN_CSS, openLine } from '@/core/own-css';
+import { plainSlug } from '@/core/theme-store';
 import { activeTheme, findTheme, lookVersions, optionFields, restoreLook, saveLook, switchTheme, themeOptions } from '@/core/themes';
 import { can } from '@/core/users';
 
@@ -19,8 +21,11 @@ const here = `/admin/customize?${new URLSearchParams({ ...(active ? {} : { theme
 const { response, notice } = await handle(Astro, {
   save: async (input) => {
     if (!active) await switchTheme(theme.slug);
-    await saveLook(theme.slug, readFields(optionFields(theme), input.options, option(`theme_${theme.slug}`, {})), user!.name);
-    return { to: embedded ? '/admin/customize?embed=1' : '/admin/customize', text: active ? t('Wygląd zapisany.') : t('Motyw włączony, wygląd zapisany.') };
+    const chosen = readFields(optionFields(theme), input.options, option(`theme_${plainSlug(theme.slug)}`, {}));
+    await saveLook(theme.slug, chosen, user!.name);
+    const line = openLine(String(chosen[OWN_CSS] ?? ''));
+    const text = active ? t('Wygląd zapisany.') : t('Motyw włączony, wygląd zapisany.');
+    return { to: embedded ? '/admin/customize?embed=1' : '/admin/customize', text: line ? `${text} ${t('We własnym CSS sprawdź linię {line}: coś się tam zaczyna albo kończy bez pary, więc przeglądarka może pominąć resztę.', { line })}` : text };
   },
   reset: async () => { await saveLook(theme.slug, {}, user!.name); return { text: t('Przywrócono ustawienia domyślne motywu.') }; },
   restore: async (input) => { await restoreLook(theme.slug, String(input.at ?? ''), user!.name); return { to: here, text: t('Przywrócono wcześniejszy wygląd.') }; },
@@ -38,7 +43,7 @@ const versions = lookVersions(theme.slug);
   <div class="customizer">
     <form method="post" action={here} class="panel" data-customize data-guard>
       <input type="hidden" name="theme" value={theme.slug} />
-      {(theme.options ?? []).map((section, index) => <details class="fold" open={index === 0}><summary>{t(section.title)}</summary><Fields fields={section.fields} values={values} prefix="options" /></details>)}
+      {(theme.options ?? []).map((section, index) => <details class="fold" open={index === 0}><summary>{t(section.title)}</summary><Fields fields={section.fields} values={values} prefix="options" marks /></details>)}
       {versions.length > 0 && (
         <details class="fold"><summary>{t('Wcześniejsze wersje')}</summary>
           <ul class="look-versions">{versions.map((version) => <li><span>{formatDate(version.at, { dateStyle: 'medium', timeStyle: 'short' })}{version.by && <><br /><small class="muted">{t('przed zmianą: {name}', { name: version.by })}</small></>}</span><button form="look-restore" name="at" value={version.at}>{t('Przywróć')}</button></li>)}</ul>

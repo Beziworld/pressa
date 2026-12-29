@@ -102,8 +102,11 @@ export async function bestQuality(source: Buffer): Promise<number> {
 }
 /** A blurred drawing of a few dozen bytes, shown until the picture comes. Pictures one can see through have none. */
 async function outlineOf(source: Buffer): Promise<string> {
-  const { hasAlpha } = await sharp(source).metadata();
-  if (hasAlpha && !(await sharp(source).stats()).isOpaque) return '';
+  if ((await sharp(source).metadata()).hasAlpha) {
+    // A reduced picture is enough to notice a transparent place, and it takes a fraction of the memory of the whole.
+    const clear = await sharp(source).resize({ width: 640, height: 640, fit: 'inside' }).extractChannel('alpha').raw().toBuffer();
+    if (clear.some((value) => value < 255)) return '';
+  }
   const small = await sharp(source).rotate().resize({ width: 16, height: 16, fit: 'inside' }).flatten().webp({ quality: 30 }).toBuffer();
   return `data:image/webp;base64,${small.toString('base64')}`;
 }

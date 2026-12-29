@@ -9,6 +9,7 @@ import { checkExpiry, lastExpiry, worries } from '@/core/expiry';
 import { language, t } from '@/core/i18n';
 import { option, setOption, siteAddress } from '@/core/options';
 import { formatDate } from '@/core/posts';
+import { movedReaders, tellMoved } from '@/core/moved';
 import { dropOffer, makeOffer, offerNow } from '@/core/relocate';
 import { phpLimit } from '@/core/upload-parts';
 import { can } from '@/core/users';
@@ -24,8 +25,11 @@ const { response, notice, values } = await handle(Astro, {
     if (process.env.SITE_URL) throw new Error('Adres ustawiono na serwerze zmienną SITE_URL. Zmień ją tam i uruchom Pressę ponownie.');
     const address = readAddress(String(input.address ?? ''));
     await guard();
+    const before = siteAddress();
     const done = await moveAddress(address);
-    return { to: '/admin/server', text: t('Strona ma nowy adres: {address}. Poprawione teksty: {count}.', { address, count: done }) };
+    const told = input.tell === '1' && address !== before ? await tellMoved(before) : 0;
+    const text = t('Strona ma nowy adres: {address}. Poprawione teksty: {count}.', { address, count: done });
+    return { to: '/admin/server', text: told ? `${text} ${t('Wiadomości o nowym adresie: {count}. Wychodzą po kolei, a postęp pokazuje ekran Wysyłka.', { count: told })}` : text };
   },
   offer: async () => { if (!all) throw new Error('Nie masz uprawnień do tej operacji.'); found.code = await makeOffer(); },
   'offer-off': async () => { await dropOffer(); return { text: t('Kod odwołany.') }; },
@@ -37,6 +41,7 @@ const { trial, address, texts, code } = found;
 const expiry = lastExpiry();
 const bad = worries(expiry);
 const offer = offerNow();
+const readers = found.trial ? (await movedReaders()).length : 0;
 const keys = await count('SELECT COUNT(*) FROM {passkeys}');
 const size = (bytes: number): string => `${(bytes / 1073741824).toLocaleString(language(), { maximumFractionDigits: 1 })} GB`;
 const day = (value: string): string => formatDate(value, { dateStyle: 'long' });
@@ -68,7 +73,7 @@ const old = Number(node.split('.')[0]) < 24;
       <li><span>{t('Teksty z obecnym adresem')}</span><span class="num">{texts}</span></li>
     </ul>
     {keys > 0 && new URL(address!).hostname !== new URL(siteAddress()).hostname && <p class="notice warning">{t('Klucze dostępu działają tylko w jednej domenie. Po zmianie zalogujecie się hasłem i dodacie je na nowo: {count}.', { count: keys })}</p>}
-    <form method="post" class="form-foot"><input type="hidden" name="address" value={address} /><button class:list={[trial.same ? 'primary' : 'danger']} name="_action" value="move" data-confirm-text={trial.same ? t('Zmienić adres strony na {address}?', { address: address! }) : t('Ten adres nie prowadzi jeszcze do tej strony. Po zmianie możesz stracić dostęp do panelu. Zmienić mimo to?')}>{t('Zmień adres')}</button></form></>}
+    <form method="post"><input type="hidden" name="address" value={address} /><FieldInput field={{ name: 'tell', label: t('Wyślij nowy adres logowania wszystkim kontom: {count}', { count: readers }), type: 'toggle', help: t('Każdy dostanie krótką wiadomość w swoim języku.') }} name="tell" value={false} depth={0} /><div class="form-foot"><button class:list={[trial.same ? 'primary' : 'danger']} name="_action" value="move" data-confirm-text={trial.same ? t('Zmienić adres strony na {address}?', { address: address! }) : t('Ten adres nie prowadzi jeszcze do tej strony. Po zmianie możesz stracić dostęp do panelu. Zmienić mimo to?')}>{t('Zmień adres')}</button></div></form></>}
   </section>
   {all && <section class="panel" id="move"><h2>{t('Przenosiny na inny serwer')}</h2><p class="muted">{t('Zainstaluj Pressę na nowym serwerze i w instalatorze wklej kod. Nowy serwer pobierze stąd wszystko: treści, pliki, konta i hasła do usług. Ta strona działa dalej bez zmian.')}</p>
     {code ? <><p class="notice warning">{t('Kto ma ten kod, może pobrać całą stronę razem z danymi ludzi. Działa dobę. Nie pokażemy go drugi raz.')}</p><p><code class="file-name">{code}</code></p></> : offer && <p>{t('Kod działa do {date}.', { date: formatDate(offer.until, { dateStyle: 'medium', timeStyle: 'short' }) })}</p>}

@@ -1,6 +1,10 @@
 import { jobList } from '@/admin/jobs';
 import { isBusy, listJobs } from '@/core/queue';
-import { t } from '@/core/i18n';
+import { mainLanguage, t } from '@/core/i18n';
+import type { Field } from '@/core/fields';
+import { sendMail } from '@/core/mail';
+import { option, setOption } from '@/core/options';
+import { siteUrl } from '@/core/render';
 import { createReadStream, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import {
@@ -8,6 +12,7 @@ import {
   backupPassword,
   baseOf,
   completed,
+  isDatabase,
   isGuard,
   listBackups,
   LOST,
@@ -28,7 +33,8 @@ import { can, checkPassword } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { bringBack, browse } from './browse';
 import {
-  AWAY,
+  awayAs,
+  BASE_RHYTHMS,
   RHYTHMS,
   acceptServer,
   alarm,
@@ -37,10 +43,14 @@ import {
   knownPrint,
   lock,
   make,
+  makeDatabase,
   metPrint,
+  placeFor,
+  placesOf,
+  sendAll,
+  sentTo,
   remember,
   remoteCopies,
-  send,
   sends,
   state,
   tryConnection,
@@ -54,6 +64,88 @@ import {
 
 const size = (bytes: number): string => (bytes > 1e6 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
 
+/** Fields of one place outside of the server. Both places have the same ones, under names with a different beginning. */
+function placeFields(prefix: '' | 'b_'): Field[] {
+  const when = (...is: string[]) => ({ field: `${prefix}offsite`, is });
+  const fields: Field[] = [
+    {
+      name: 'offsite',
+      label: prefix ? 'Dokąd wysyłać drugą kopię' : 'Dokąd wysyłać kopie',
+      type: 'select',
+      default: '',
+      options: { '': 'Nigdzie', s3: 'Magazyn zgodny z S3', sftp: 'Inny serwer przez SFTP', webdav: 'Dysk przez WebDAV' },
+      help: prefix
+        ? 'Najlepiej u innej firmy niż pierwsze miejsce.'
+        : 'Kopia na tym samym serwerze przepada razem z nim. Do S3 pasują między innymi Amazon S3, Cloudflare R2, Backblaze B2, OVH, Hetzner i MinIO, a do WebDAV Nextcloud, ownCloud i dyski sieciowe.',
+    },
+    { name: 'endpoint', label: 'Adres magazynu', type: 'url', placeholder: 'https://s3.eu-central-1.amazonaws.com', when: when('s3') },
+    {
+      name: 'region',
+      label: 'Region',
+      type: 'text',
+      placeholder: 'us-east-1',
+      help: 'Puste pole oznacza region z adresu.',
+      when: when('s3'),
+    },
+    { name: 'bucket', label: 'Nazwa magazynu (bucket)', type: 'text', when: when('s3') },
+    { name: 'key', label: 'Identyfikator klucza', type: 'text', when: when('s3') },
+    { name: 'secret', label: 'Klucz', type: 'secret', when: when('s3') },
+    {
+      name: 'dav',
+      label: 'Adres WebDAV',
+      type: 'url',
+      placeholder: 'https://chmura.example.com/remote.php/dav/files/jan/',
+      help: 'Folder z tego adresu musi już istnieć. Podaj adres z https, inaczej hasło popłynie przez sieć otwartym tekstem.',
+      when: when('webdav'),
+    },
+    { name: 'host', label: 'Adres serwera', type: 'text', placeholder: 'kopie.example.com', when: when('sftp') },
+    { name: 'port', label: 'Port', type: 'number', default: 22, min: 1, max: 65535, when: when('sftp') },
+    { name: 'user', label: 'Użytkownik', type: 'text', when: when('sftp', 'webdav') },
+    {
+      name: 'server_password',
+      label: 'Hasło użytkownika',
+      type: 'secret',
+      help: 'W Nextcloud utwórz do tego osobne hasło aplikacji.',
+      when: when('sftp', 'webdav'),
+    },
+    {
+      name: 'directory',
+      label: 'Katalog na serwerze',
+      type: 'text',
+      placeholder: 'kopie',
+      help: 'Puste pole oznacza katalog domowy tego konta.',
+      when: when('sftp'),
+    },
+    {
+      name: 'folder',
+      label: 'Folder',
+      type: 'text',
+      help: 'Puste pole oznacza nazwę utworzoną z domeny. Każda witryna potrzebuje własnego folderu.',
+      when: when('s3', 'sftp', 'webdav'),
+    },
+    {
+      name: 'lock_days',
+      label: 'Zablokuj usuwanie na tyle dni',
+      type: 'number',
+      default: 0,
+      min: 0,
+      max: 3650,
+      help: 'Przez ten czas nikt nie usunie ani nie podmieni kopii, nawet z Twoim kluczem i nawet Ty. Chroni przed włamaniem na serwer. Magazyn musi mieć włączony Object Lock. 0: bez blokady.',
+      when: when('s3'),
+    },
+    {
+      name: 'keep_offsite',
+      label: 'Ile najnowszych kopii zachować w magazynie',
+      type: 'number',
+      default: 30,
+      min: 1,
+      max: 1000,
+      when: when('s3', 'sftp', 'webdav'),
+    },
+  ];
+  return fields.map((field) => ({ ...field, name: `${prefix}${field.name}` }));
+}
+
 export default {
   slug: 'backup',
   name: 'Kopie zapasowe',
@@ -62,7 +154,18 @@ export default {
   description: 'Kopia bazy i plików: codziennie albo na żądanie, zaszyfrowana hasłem, także poza serwerem. Co tydzień próbne przywracanie.',
   provides: ['backup'],
   needs: { files: true, schedule: true, network: ['*'] },
-  options: ['backup_state', 'backup_place', 'backup_met', 'backup_server', 'backup_transfer', 'backup_sealed'],
+  options: [
+    'backup_state',
+    'backup_place',
+    'backup_met',
+    'backup_server',
+    'backup_transfer',
+    'backup_sealed',
+    'backup_met_b',
+    'backup_server_b',
+    'backup_transfer_b',
+    'backup_told',
+  ],
   settings: [
     {
       title: 'Kopie automatyczne',
@@ -99,6 +202,14 @@ export default {
           min: 1,
           max: 60,
           when: { field: 'changes', is: ['1'] },
+        },
+        {
+          name: 'base_rhythm',
+          label: 'Dodatkowo sama baza',
+          type: 'select',
+          default: '',
+          options: { '': 'Nie', hourly: 'Co godzinę', six: 'Co 6 godzin', daily: 'Codziennie po południu' },
+          help: 'Baza ma treści, zamówienia i ustawienia, a zajmuje niewiele. Dzięki temu tracisz najwyżej godzinę pracy, a pliki mogą iść do kopii rzadziej. Przywrócenie takiej kopii zostawia pliki bez zmian.',
         },
         {
           name: 'guard',
@@ -147,87 +258,56 @@ export default {
           max: 60,
           help: 'Dni, tygodnie i miesiące dotyczą też kopii poza serwerem.',
         },
+        {
+          name: 'keep_base',
+          label: 'Ile najnowszych kopii samej bazy',
+          type: 'number',
+          default: 24,
+          min: 1,
+          max: 500,
+          when: { field: 'base_rhythm', is: ['hourly', 'six', 'daily'] },
+        },
       ],
     },
     {
       title: 'Kopie poza serwerem',
       fields: [
-        {
-          name: 'offsite',
-          label: 'Dokąd wysyłać kopie',
-          type: 'select',
-          default: '',
-          options: { '': 'Nigdzie', s3: 'Magazyn zgodny z S3', sftp: 'Inny serwer przez SFTP' },
-          help: 'Kopia na tym samym serwerze przepada razem z nim. Do S3 pasują między innymi Amazon S3, Cloudflare R2, Backblaze B2, OVH, Hetzner i MinIO.',
-        },
-        {
-          name: 'endpoint',
-          label: 'Adres magazynu',
-          type: 'url',
-          placeholder: 'https://s3.eu-central-1.amazonaws.com',
-          when: { field: 'offsite', is: ['s3'] },
-        },
-        {
-          name: 'region',
-          label: 'Region',
-          type: 'text',
-          placeholder: 'us-east-1',
-          help: 'Puste pole oznacza region z adresu.',
-          when: { field: 'offsite', is: ['s3'] },
-        },
-        { name: 'bucket', label: 'Nazwa magazynu (bucket)', type: 'text', when: { field: 'offsite', is: ['s3'] } },
-        { name: 'host', label: 'Adres serwera', type: 'text', placeholder: 'kopie.example.com', when: { field: 'offsite', is: ['sftp'] } },
-        { name: 'port', label: 'Port', type: 'number', default: 22, min: 1, max: 65535, when: { field: 'offsite', is: ['sftp'] } },
-        { name: 'user', label: 'Użytkownik', type: 'text', when: { field: 'offsite', is: ['sftp'] } },
-        { name: 'server_password', label: 'Hasło użytkownika', type: 'secret', when: { field: 'offsite', is: ['sftp'] } },
-        {
-          name: 'directory',
-          label: 'Katalog na serwerze',
-          type: 'text',
-          placeholder: 'kopie',
-          help: 'Puste pole oznacza katalog domowy tego konta.',
-          when: { field: 'offsite', is: ['sftp'] },
-        },
-        {
-          name: 'folder',
-          label: 'Folder',
-          type: 'text',
-          help: 'Puste pole oznacza nazwę utworzoną z domeny. Każda witryna potrzebuje własnego folderu.',
-          when: { field: 'offsite', is: ['s3', 'sftp'] },
-        },
-        { name: 'key', label: 'Identyfikator klucza', type: 'text', when: { field: 'offsite', is: ['s3'] } },
-        { name: 'secret', label: 'Klucz', type: 'secret', when: { field: 'offsite', is: ['s3'] } },
+        ...placeFields(''),
         {
           name: 'password',
           label: 'Hasło do kopii',
           type: 'secret',
-          help: 'Co najmniej 12 znaków. Kopie są szyfrowane, zanim opuszczą serwer. Zapisz to hasło w innym miejscu: bez niego nikt nie otworzy kopii, my też nie. Kopie na tym serwerze zaszyfrujesz tym samym hasłem na ekranie Kopie zapasowe.',
-          when: { field: 'offsite', is: ['s3', 'sftp'] },
+          help: 'Co najmniej 12 znaków, wspólne dla wszystkich miejsc. Kopie są szyfrowane, zanim opuszczą serwer. Zapisz to hasło w innym miejscu: bez niego nikt nie otworzy kopii, my też nie. Kopie na tym serwerze zaszyfrujesz tym samym hasłem na ekranie Kopie zapasowe.',
+          when: { field: 'offsite', is: ['s3', 'sftp', 'webdav'] },
         },
+      ],
+    },
+    {
+      title: 'Drugie miejsce na kopie',
+      help: 'Każda kopia trafia wtedy w oba miejsca, więc awaria jednego nie zostawia Cię bez kopii. Hasło do kopii jest to samo.',
+      fields: placeFields('b_'),
+    },
+    {
+      title: 'Ostrzeżenia',
+      fields: [
         {
-          name: 'lock_days',
-          label: 'Zablokuj usuwanie na tyle dni',
-          type: 'number',
-          default: 0,
-          min: 0,
-          max: 3650,
-          help: 'Przez ten czas nikt nie usunie ani nie podmieni kopii, nawet z Twoim kluczem i nawet Ty. Chroni przed włamaniem na serwer. Magazyn musi mieć włączony Object Lock. 0: bez blokady.',
-          when: { field: 'offsite', is: ['s3'] },
+          name: 'tell',
+          label: 'Napisz do mnie, gdy z kopiami jest coś nie tak',
+          type: 'toggle',
+          default: true,
+          help: 'Wiadomość idzie e-mailem, a także do komunikatorów i webhooków, które czekają na zdarzenie „Alarm”. Raz na każdy problem.',
         },
-        {
-          name: 'keep_offsite',
-          label: 'Ile najnowszych kopii zachować w magazynie',
-          type: 'number',
-          default: 30,
-          min: 1,
-          max: 1000,
-          when: { field: 'offsite', is: ['s3', 'sftp'] },
-        },
+        { name: 'tell_to', label: 'Na adres', type: 'email', help: 'Puste: adres administratora.', when: { field: 'tell', is: ['1'] } },
       ],
     },
   ],
   register(api) {
     const settings = (): Settings => api.settings() as Settings;
+    const placeNamed = (form: FormData): Settings => {
+      const place = placesOf(settings()).find(({ slot }) => slot === String(form.get('slot') ?? ''));
+      if (!place) throw new Error('Wysyłanie kopii jest wyłączone.');
+      return place;
+    };
     /** Every step ends with a look at what should be said, also when it failed. */
     const told = async <T>(work: () => Promise<T>): Promise<T> => {
       try {
@@ -241,8 +321,32 @@ export default {
       api.notice(text ? { type: 'warning', text, link: { screen: 'list', label: 'Kopie zapasowe' } } : null);
     };
     const create = (byHand: boolean): Promise<string> => told(() => make(settings(), byHand));
+    /** Nobody looks into the panel every day, so each new trouble is also sent. It is said once, until it goes away. */
+    const shout = async (): Promise<void> => {
+      const text = settings().tell === false ? null : alarm(settings());
+      if ((text ?? '') === option('backup_told', '')) return;
+      await setOption('backup_told', text ?? '');
+      if (!text) return;
+      const say = (value: string, values = {}): string => t(value, values, mainLanguage());
+      const url = siteUrl('/admin/x/backup/list');
+      const to = String(settings().tell_to || option('admin_email'));
+      if (to)
+        await sendMail({
+          to,
+          subject: say('Kopie zapasowe wymagają uwagi: {site}', { site: option('site_title') }),
+          html: `<p>${escapeHtml(say(text))}</p><p><a href="${escapeHtml(url)}">${escapeHtml(say('Otwórz kopie zapasowe'))}</a></p>`,
+        }).catch((error) => console.error('[backup]', error.message));
+      await api.doAction('site:alarm', { source: 'backup', title: say('Kopie zapasowe wymagają uwagi'), text: say(text), url });
+    };
+    const alone = async <T>(work: () => Promise<T>): Promise<T> => {
+      try {
+        return await told(work);
+      } finally {
+        await shout();
+      }
+    };
     warn();
-    api.handleJob('create', async () => t('Kopia {value} jest gotowa.', { value: await create(true) }));
+    api.handleJob('create', async () => t('Kopia {value} jest gotowa.', { value: await create(true) }), { whenFrozen: true });
     api.addCapability({
       name: 'manage_backups',
       label: 'Kopie zapasowe',
@@ -250,23 +354,33 @@ export default {
       powerful: true,
     });
     api
-      .schedule('daily', 'Kopia zapasowa', () => create(false))
+      .schedule('daily', 'Kopia zapasowa', () => alone(() => make(settings())))
       .follow(() => RHYTHMS[String(settings().rhythm)] ?? RHYTHMS.daily)
       .when(() => !!settings().daily)
-      .timeout(180);
+      .timeout(180)
+      .whenFrozen();
     api
-      .schedule('check', 'Próbne przywracanie kopii', () => told(() => tryOut(settings())))
+      .schedule('base', 'Kopia samej bazy', () => alone(() => makeDatabase(settings())))
+      .follow(() => BASE_RHYTHMS[String(settings().base_rhythm)] ?? BASE_RHYTHMS.daily)
+      .when(() => !!settings().base_rhythm)
+      .timeout(60)
+      .whenFrozen();
+    api
+      .schedule('check', 'Próbne przywracanie kopii', () => alone(() => tryOut(settings())))
       .weeklyOn(0, '03:30')
       .when(() => settings().check !== false)
-      .timeout(120);
+      .timeout(120)
+      .whenFrozen();
     api
       .schedule('watch', 'Pilnowanie kopii zapasowych', async () => {
         if (!state().since) await remember({ since: new Date().toISOString() });
-        await finish(settings()).catch((error) => console.error('[backup]', error.message));
+        for (const place of placesOf(settings())) await finish(place).catch((error) => console.error('[backup]', error.message));
         warn();
+        await shout();
       })
       .hourlyAt(50)
-      .timeout(180);
+      .timeout(180)
+      .whenFrozen();
     api.addRoute('download', ({ request, url, user, sure }) => {
       if (!can(user, 'manage_backups')) return errorResponse(403, { request });
       if (!sure)
@@ -325,17 +439,17 @@ export default {
                 })
             : 'Nie ma jeszcze żadnej kopii.';
         },
-        connect: async () => {
-          await tryConnection(settings());
+        connect: async (form) => {
+          await tryConnection(placeNamed(form));
           return 'Połączenie z magazynem działa.';
         },
         trust: async (form) => {
-          await acceptServer(settings(), String(form.get('print') ?? ''));
-          await tryConnection(settings());
+          await acceptServer(placeNamed(form), String(form.get('print') ?? ''));
+          await tryConnection(placeNamed(form));
           return 'Klucz serwera jest zapamiętany, a połączenie działa.';
         },
         send: async (form) => {
-          await told(() => send(settings(), String(form.get('file'))));
+          await told(() => sendAll(settings(), String(form.get('file'))));
           return 'Kopia jest poza serwerem.';
         },
         remove: (form) => {
@@ -355,7 +469,7 @@ export default {
             await restoreBackup(
               completed(await openArchive(upload.stream() as unknown as AsyncIterable<Buffer>, password), openHere(password)),
             );
-          else if (awayIn(name)) await useCopy(settings(), awayIn(name), restoreBackup, password);
+          else if (awayIn(name)) await useCopy(placeFor(settings(), name), awayIn(name), restoreBackup, password);
           else await restoreBackup(openBackup(name, password));
           return 'Kopia przywrócona. Zaloguj się ponownie.';
         },
@@ -363,21 +477,29 @@ export default {
       render: async ({ params, user }) => {
         if (params.get('file')) return browse(settings(), params.get('file')!, params, user);
         const copies = listBackups();
-        const { offsite } = settings();
-        const { made, sent, checked } = state();
-        let remote: Awaited<ReturnType<typeof remoteCopies>> = [];
-        let trouble = '';
-        const met = offsite === 'sftp' ? metPrint(settings()) : '';
-        const folder = offsite ? await folderOf(settings()) : '';
-        if (offsite)
-          await remoteCopies(settings()).then(
-            (list) => {
-              remote = list;
-            },
-            (error) => {
-              trouble = t(error.message);
-            },
-          );
+        const { offsite, base_rhythm: rhythm } = settings();
+        const { made, base, checked } = state();
+        const places = await Promise.all(
+          placesOf(settings()).map(async (place) => {
+            const [copies_, trouble] = await remoteCopies(place).then(
+              (list) => [list, ''] as const,
+              (error) => [[], t(error.message)] as const,
+            );
+            return {
+              place,
+              copies: copies_,
+              trouble,
+              met: place.offsite === 'sftp' ? metPrint(place) : '',
+              folder: await folderOf(place),
+              name: place.slot ? t('Drugie miejsce') : t('Poza serwerem'),
+              sent: sentTo(place),
+              left: unfinished(place),
+            };
+          }),
+        );
+        const remote = places.flatMap(({ place, copies: list, name }) =>
+          list.map((copy) => ({ ...copy, as: awayAs(place, copy.name), where: name })),
+        );
         const when = (value?: string): string =>
           value ? formatDate(value, { dateStyle: 'medium', timeStyle: 'short' }) : t('jeszcze nie');
         const line = (label: string, value: string, error?: string): string =>
@@ -385,26 +507,43 @@ export default {
         const status = `<section class="panel"><h2>${t('Stan kopii')}</h2><div class="table-wrap"><table class="list"><tbody>
           ${line(t('Ostatnia kopia'), made ? `${when(made.at)}, ${size(made.size)}` : when(copies.find((copy) => !isGuard(copy.name))?.created), made?.small ? t('Jest dużo mniejsza niż zwykle.') : '')}
           ${line(t('Szyfrowanie na tym serwerze'), sealsHere() ? t('włączone') : t('wyłączone, plik kopii odczyta każdy, kto go zdobędzie'), sealsHere() && !backupPassword() ? t(LOST) : '')}
-          ${line(t('Poza serwerem'), offsite ? `${when(sent?.at)}, ${t('folder {name}', { name: folder })}${offsite === 'sftp' && knownPrint(settings()) ? `, ${t('klucz serwera')} ${knownPrint(settings())}` : ''}` : t('wyłączone, kopie zginą razem z serwerem'), trouble || sent?.error || (unfinished() ? t('Wysyłanie {name} przerwało się i ruszy dalej w ciągu godziny.', { name: unfinished()!.name }) : ''))}
-          ${met ? line(t('Klucz serwera'), met, t('Porównaj go z odciskiem podanym przez hosting. Hasło nie zostanie wysłane, dopóki go nie zaakceptujesz.')) : ''}
+          ${rhythm || base ? line(t('Sama baza'), base?.at ? `${when(base.at)}, ${size(base.size)}` : when(), base?.error) : ''}
+          ${
+            places
+              .map(
+                ({ place, name, sent, folder, trouble, left, met }) =>
+                  `${line(name, `${when(sent?.at)}, ${t('folder {name}', { name: folder })}${place.offsite === 'sftp' && knownPrint(place) ? `, ${t('klucz serwera')} ${knownPrint(place)}` : ''}`, trouble || sent?.error || (left ? t('Wysyłanie {name} przerwało się i ruszy dalej w ciągu godziny.', { name: left.name }) : ''))}${met ? line(t('Klucz serwera'), met, t('Porównaj go z odciskiem podanym przez hosting. Hasło nie zostanie wysłane, dopóki go nie zaakceptujesz.')) : ''}`,
+              )
+              .join('') || line(t('Poza serwerem'), t('wyłączone, kopie zginą razem z serwerem'))
+          }
           ${line(t('Próbne przywrócenie'), checked?.found && !checked.error ? `${when(checked.at)}. ${t('Treści: {posts}, konta: {users}, pliki: {files}.', { posts: checked.found.posts, users: checked.found.users, files: checked.found.files })}` : when(checked?.error ? checked.at : undefined), checked?.error || (checked?.found?.missing ? t('Brakuje plików z biblioteki: {count}.', { count: checked.found.missing }) : ''))}
-          </tbody></table></div><form method="post" class="inline form-foot"><button name="_action" value="check" data-busy>${t('Sprawdź teraz')}</button>${offsite ? `<button name="_action" value="connect" data-busy>${t('Sprawdź połączenie')}</button>${met ? `<input type="hidden" name="print" value="${escapeHtml(met)}"><button class="danger" name="_action" value="trust" data-confirm-text="${escapeHtml(t('Zaakceptować ten klucz serwera? {print}', { print: met }))}">${t('Zaakceptuj klucz serwera')}</button>` : ''}` : `<a class="button" href="/admin/plugins/backup">${t('Włącz kopie poza serwerem')}</a>`}</form></section>`;
+          </tbody></table></div><div class="inline form-foot"><form method="post"><button name="_action" value="check" data-busy>${t('Sprawdź teraz')}</button></form>${places
+            .map(
+              ({ place, met, name }) =>
+                `<form method="post" class="inline"><input type="hidden" name="slot" value="${place.slot ?? ''}"><button name="_action" value="connect" data-busy>${places.length > 1 ? escapeHtml(t('Sprawdź połączenie: {name}', { name })) : t('Sprawdź połączenie')}</button>${met ? `<input type="hidden" name="print" value="${escapeHtml(met)}"><button class="danger" name="_action" value="trust" data-confirm-text="${escapeHtml(t('Zaakceptować ten klucz serwera? {print}', { print: met }))}">${t('Zaakceptuj klucz serwera')}</button>` : ''}</form>`,
+            )
+            .join(
+              '',
+            )}${places.length ? '' : `<a class="button" href="/admin/plugins/backup">${t('Włącz kopie poza serwerem')}</a>`}</div></section>`;
         const away = remote.length
-          ? `<section class="panel"><h2>${t('W magazynie')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Plik')}</th><th>${t('Rozmiar')}</th><th>${t('Utworzono')}</th><th></th></tr></thead><tbody>${remote
-              .slice(0, 50)
+          ? `<section class="panel"><h2>${t('W magazynie')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Plik')}</th>${places.length > 1 ? `<th>${t('Gdzie')}</th>` : ''}<th>${t('Rozmiar')}</th><th>${t('Utworzono')}</th><th></th></tr></thead><tbody>${remote
+              .sort((a, b) => b.at.localeCompare(a.at))
+              .slice(0, 100)
               .map(
                 (copy) =>
-                  `<tr><td>${escapeHtml(copy.name)}</td><td>${size(copy.size)}</td><td class="num">${when(copy.at)}</td><td><a class="button plain" href="?file=${encodeURIComponent(AWAY + copy.name)}">${t('Przywróć wybrane')}</a></td></tr>`,
+                  `<tr><td>${escapeHtml(copy.name)}${isDatabase(copy.name) ? `<br><small class="muted">${t('Sama baza, bez plików')}</small>` : ''}</td>${places.length > 1 ? `<td>${escapeHtml(copy.where)}</td>` : ''}<td>${size(copy.size)}</td><td class="num">${when(copy.at)}</td><td><a class="button plain" href="?file=${encodeURIComponent(copy.as)}">${t('Przywróć wybrane')}</a></td></tr>`,
               )
               .join(
                 '',
               )}</tbody></table></div><p class="muted">${t('Tych kopii nie da się usunąć przyciskiem w panelu. Pełną ochronę daje klucz bez prawa do usuwania albo blokada plików w magazynie.')}</p></section>`
           : '';
-        const names = new Set(remote.map((copy) => copy.name));
+        // A copy is safe outside only when every place has it.
+        const isAway = (name: string): boolean =>
+          places.every(({ copies: list }) => list.some((copy) => copy.name === plainName(name) + SEALED));
         const rows = copies
           .map(
             (copy) =>
-              `<tr><td><a data-sure href="/pressa/backup/download?file=${encodeURIComponent(copy.name)}">${escapeHtml(copy.name)}</a>${isGuard(copy.name) ? `<br><small class="muted">${t('Przed dużą zmianą, bez pozostałych plików')}</small>` : baseOf(copy.name) ? `<br><small class="muted">${t('Tylko zmiany, razem z {name}', { name: baseOf(copy.name) })}</small>` : ''}${copy.name.endsWith(SEALED) ? `<br><small class="muted">${t('Zaszyfrowana')}</small>` : ''}</td><td>${size(copy.size)}</td><td class="num">${formatDate(copy.created, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="actions"><a class="button plain" href="?file=${encodeURIComponent(copy.name)}">${t('Przywróć wybrane')}</a><input type="hidden" name="file" value="${escapeHtml(copy.name)}">${sends(settings()) && !isGuard(copy.name) && !names.has(plainName(copy.name) + SEALED) ? `<button class="plain" name="_action" value="send" data-busy>${t('Wyślij poza serwer')}</button>` : ''}<button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć tę kopię?')}">${t('Usuń')}</button></form></td></tr>`,
+              `<tr><td><a data-sure href="/pressa/backup/download?file=${encodeURIComponent(copy.name)}">${escapeHtml(copy.name)}</a>${isGuard(copy.name) ? `<br><small class="muted">${t('Przed dużą zmianą, bez pozostałych plików')}</small>` : isDatabase(copy.name) ? `<br><small class="muted">${t('Sama baza, bez plików')}</small>` : baseOf(copy.name) ? `<br><small class="muted">${t('Tylko zmiany, razem z {name}', { name: baseOf(copy.name) })}</small>` : ''}${copy.name.endsWith(SEALED) ? `<br><small class="muted">${t('Zaszyfrowana')}</small>` : ''}</td><td>${size(copy.size)}</td><td class="num">${formatDate(copy.created, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="actions"><a class="button plain" href="?file=${encodeURIComponent(copy.name)}">${t('Przywróć wybrane')}</a><input type="hidden" name="file" value="${escapeHtml(copy.name)}">${places.some(({ place }) => sends(place)) && !isGuard(copy.name) && !isAway(copy.name) ? `<button class="plain" name="_action" value="send" data-busy>${t('Wyślij poza serwer')}</button>` : ''}<button class="plain danger" name="_action" value="remove" data-confirm-text="${t('Usunąć tę kopię?')}">${t('Usuń')}</button></form></td></tr>`,
           )
           .join('');
         const jobs = jobList((await listJobs('backup', 1)).filter((job) => job.status !== 'done'));
@@ -420,7 +559,7 @@ export default {
             <div><label class="label" for="again">${t('Powtórz hasło do kopii')}</label><input id="again" type="password" name="again" autocomplete="new-password" minlength="12" required></div></div>
             <div class="form-foot"><button class="primary" name="_action" value="lock">${sealsHere() ? t('Zmień hasło') : t('Włącz szyfrowanie')}</button>${sealsHere() ? `<button class="danger" name="_action" value="unlock" formnovalidate data-confirm-text="${escapeHtml(t('Wyłączyć szyfrowanie? Nowe kopie na tym serwerze odczyta każdy, kto zdobędzie plik.'))}">${t('Wyłącz szyfrowanie')}</button>` : ''}</div></form>
           <form method="post" enctype="multipart/form-data" class="panel"><h2>${t('Przywróć kopię')}</h2><div class="fields rows">
-            <div><label class="label" for="file">${t('Zapisana kopia')}</label><select id="file" name="file">${[...copies.map(({ name }) => [name, name]), ...remote.map(({ name }) => [AWAY + name, `${name} (${t('poza serwerem')})`])].map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join('') || `<option value="">${t('Brak kopii')}</option>`}</select></div>
+            <div><label class="label" for="file">${t('Zapisana kopia')}</label><select id="file" name="file">${[...copies.map(({ name }) => [name, name]), ...remote.map(({ name, as, where }) => [as, `${name} (${places.length > 1 ? where : t('poza serwerem')})`])].map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join('') || `<option value="">${t('Brak kopii')}</option>`}</select></div>
             <div><label class="label" for="archive">${t('Albo plik z dysku')}</label><input id="archive" type="file" name="archive" accept=".gz,.enc"><small>${t('Wysyłany plik musi zmieścić się w pamięci serwera. Dużą kopię przywróć poleceniem restore.')}</small></div>
             <div><label class="label" for="archive_password">${t('Hasło do kopii, jeśli jest zaszyfrowana')}</label><input id="archive_password" type="password" name="archive_password" autocomplete="off"><small>${t('Puste pole oznacza obecne hasło. Kopia sprzed jego zmiany wymaga wcześniejszego.')}</small></div>
             <div><label class="label" for="password">${t('Twoje hasło')}</label><input id="password" type="password" name="password" autocomplete="current-password" required></div></div>

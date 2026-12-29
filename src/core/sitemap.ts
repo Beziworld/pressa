@@ -1,3 +1,4 @@
+import { openText } from './when.ts';
 import { openPart } from './closed.ts';
 import { all, json } from './db.ts';
 import { applyFilters } from './hooks.ts';
@@ -9,7 +10,7 @@ import { permalink, termLink, terms, type Post } from './posts.ts';
 import { siteUrl } from './render.ts';
 import { seoSettings, type TermSeo } from './seo/settings.ts';
 import { videosOf, type Video } from './seo/videos.ts';
-import { contentTypes, taxonomies } from './types.ts';
+import { listedTypes, taxonomies } from './types.ts';
 import { escapeHtml } from './util.ts';
 
 /**
@@ -23,7 +24,7 @@ interface Entry {
   images?: string[];
   videos?: Video[];
 }
-const types = (): string[] => contentTypes().map((type) => type.name);
+const types = (): string[] => listedTypes().map((type) => type.name);
 const marks = (list: unknown[]): string => list.map(() => '?').join(', ');
 /** The last number of each part. The numbers never change, so an old entry stays in the same part. */
 const bounds = (): Promise<{ last: number; modified: string }[]> =>
@@ -47,7 +48,7 @@ const imagesOf = (post: Post, cover?: Media): string[] =>
   [
     ...new Set([
       ...(cover ? [siteUrl(mediaUrl(cover))] : []),
-      ...[...post.content.matchAll(/<img\b[^>]*\ssrc="([^"?]+)/g)].map((match) =>
+      ...[...openText(post.content).matchAll(/<img\b[^>]*\ssrc="([^"?]+)/g)].map((match) =>
         match[1].startsWith('/') ? siteUrl(match[1]) : match[1],
       ),
     ]),
@@ -152,7 +153,7 @@ export async function sitemapPart(number: number): Promise<string | null> {
 /** Entries of the last two days for Google News, or null when the owner does not want the map. */
 export async function newsMap(): Promise<string | null> {
   if (!seoSettings().news) return null;
-  const names = contentTypes()
+  const names = listedTypes()
     .filter((type) => type.name !== 'page' && type.supports.includes('editor'))
     .map((type) => type.name);
   const since = new Date(Date.now() - 2 * 864e5).toISOString();

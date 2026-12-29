@@ -1,9 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { ThemeLayout } from '../box/theme-package.ts';
 import { all, get, json } from './db.ts';
 import type { Field } from './fields.ts';
 import { addFilter, type PageContext } from './hooks.ts';
 import { contactPath, labels, language, mainLanguage, t } from './i18n.ts';
 import type { Post } from './posts.ts';
+import { activeTheme } from './themes.ts';
 import { PART } from './types.ts';
 import { escapeHtml } from './util.ts';
 import { currentVisit } from './visit.ts';
@@ -39,7 +41,7 @@ export interface Part {
   settings: Record<string, any>;
 }
 
-const RULE: Field[] = [
+export const RULE: Field[] = [
   {
     name: 'where',
     label: 'Gdzie',
@@ -223,8 +225,30 @@ export async function partFor(place: Place, context: PageContext): Promise<Part 
       most = weight;
     }
   }
+  return best ?? themePart(place, context);
+}
+const DRAWN = { front: 'front', posts: 'posts', pages: 'pages', lists: 'lists' } as const;
+/** The layout that comes with the theme, for a place the owner has left to it. */
+async function themePart(place: Place, context: PageContext): Promise<Part | undefined> {
+  const visit = currentVisit()?.page;
+  let best: Part | undefined;
+  let most = 0;
+  for (const layout of activeTheme(visit?.theme).layouts ?? []) {
+    if (layout.place !== place) continue;
+    const part: Part = {
+      post: { id: 0, type: PART, title: layout.title, content: layout.content, status: 'publish', language: '' } as Post,
+      place,
+      rules: (layout.where ?? []).map((where) => ({ where: DRAWN[where] })),
+      except: [],
+      settings: { part_place: place, part_sticky: layout.sticky, part_over: layout.over },
+    };
+    const weight = await weightOf(part, context);
+    if (weight && weight >= most) [best, most] = [part, weight];
+  }
   return best;
 }
+/** Layouts of the theme for a place, which a new part of the owner starts with. */
+export const themeLayouts = (place: Place): ThemeLayout[] => (activeTheme().layouts ?? []).filter((item) => item.place === place);
 
 export interface Scope {
   context: PageContext;

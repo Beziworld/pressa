@@ -157,7 +157,8 @@ it('sells gift cards and lets them pay, never more than they hold', async () => 
   expect(sent.filter((message) => message.to === 'jan@example.com')).toHaveLength(0);
   await expect(issue(bought, 'invoice', null)).rejects.toThrow('karty');
   await moveOrder(bought, 'paid', null);
-  await moveOrder((await findOrder(bought.id))!, 'done', null);
+  // Nothing is left to send, so the order is closed at once.
+  expect((await findOrder(bought.id))!.status).toBe('done');
   const mails = sent.filter((message) => message.to === 'jan@example.com');
   const codes = mails.map((message) => /KP-[A-Z2-9-]{14}/.exec(message.html)![0]);
   expect([codes.length, new Set(codes).size, codes.every(isVoucherCode)]).toEqual([2, 2, true]);

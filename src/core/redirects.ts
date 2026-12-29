@@ -13,15 +13,19 @@ export interface Redirect {
   used_at: string | null;
   created_at: string;
 }
-export const CODES: Record<string, string> = { 301: '301', 302: '302', 307: '307', 410: '410' };
+export const CODES: Record<string, string> = { 301: '301', 302: '302', 307: '307', 410: '410', 451: '451' };
+/** Codes that lead nowhere: the address is gone for good, or it may not be shown for legal reasons. */
+export const isEnd = (code: number | string): boolean => Number(code) === 410 || Number(code) === 451;
 export interface Missing {
   path: string;
   hits: number;
   last_at: string;
 }
 const LOG_LIMIT = 2000;
+/** Beginnings of addresses that belong to the application. */
+const RESERVED = ['/admin', '/api', '/pressa', '/uploads'];
 
-/** Address without the domain, query and final slash; a star at the end is kept. */
+/** Address without the domain, query and final slash; stars are kept. */
 export const cleanPath = (address: string): string => {
   const path = address
     .trim()
@@ -40,8 +44,8 @@ interface Rules {
   wild: Redirect[];
 }
 const arrange = (list: Redirect[]): Rules => ({
-  exact: new Map(list.filter((rule) => !rule.source.endsWith('*')).map((rule) => [rule.source.toLowerCase(), rule])),
-  wild: list.filter((rule) => rule.source.endsWith('*')).sort((a, b) => b.source.length - a.source.length),
+  exact: new Map(list.filter((rule) => !rule.source.includes('*')).map((rule) => [rule.source.toLowerCase(), rule])),
+  wild: list.filter((rule) => rule.source.includes('*')).sort((a, b) => b.source.length - a.source.length),
 });
 const store = globalThis as unknown as { __pressaRedirects?: Rules & { version: string } };
 /** Rules are read again only after somebody has changed them, in this or in another process. */
@@ -73,17 +77,54 @@ export interface Answer {
   rule: Redirect;
   location: string;
 }
+/** Parts of one step of a path that the stars of a pattern stand for, each at least one sign long; null when it does not fit. */
+function starsIn(pattern: string, step: string): string[] | null {
+  const pieces = pattern.split('*');
+  const low = step.toLowerCase();
+  const [first, last] = [pieces[0].toLowerCase(), pieces.at(-1)!.toLowerCase()];
+  if (pieces.length === 1) return low === first ? [] : null;
+  if (!low.startsWith(first) || !low.endsWith(last)) return null;
+  const end = step.length - last.length;
+  const found: string[] = [];
+  let at = first.length;
+  for (const piece of pieces.slice(1, -1)) {
+    const next = low.indexOf(piece.toLowerCase(), at + 1);
+    if (next < 0 || next + piece.length > end) return null;
+    found.push(step.slice(at, next));
+    at = next + piece.length;
+  }
+  return at < end ? [...found, step.slice(at, end)] : null;
+}
+/** What the stars of a rule stand for in a path. One after the last slash takes everything below, also nothing; the others stay within their step. */
+export function starsOf(source: string, path: string): string[] | null {
+  const open = source.endsWith('/*');
+  const steps = (open ? source.slice(0, -2) : source).split('/').filter(Boolean);
+  const own = path.split('/').filter(Boolean);
+  if (own.length < steps.length || (!open && own.length !== steps.length)) return null;
+  const found: string[] = [];
+  for (const [index, step] of steps.entries()) {
+    const stars = starsIn(step, own[index]);
+    if (!stars) return null;
+    found.push(...stars);
+  }
+  return open ? [...found, own.slice(steps.length).join('/')] : found;
+}
+/** Puts the parts into a new address: `$1` takes the first one, and stars take them in turn. A lone star takes what the last star stood for. */
+function fillIn(target: string, stars: string[]): string {
+  const safe = stars.map((part) => encodeURI(part));
+  const single = (target.match(/\*/g) ?? []).length === 1 && !/\$[1-9]/.test(target);
+  let turn = 0;
+  return target.replace(/\*|\$([1-9])/g, (_, number) => (number ? safe[Number(number) - 1] : single ? safe.at(-1) : safe[turn++]) ?? '');
+}
 /** The rule for a path: an exact one first, then the longest one with a star. A rule that leads back to the same path is passed over. */
 function match({ exact, wild }: Rules, path: string): Answer | null {
   const low = path.toLowerCase();
   const first = exact.get(low);
   for (const rule of first ? [first, ...wild] : wild) {
-    const star = rule.source.endsWith('*');
-    const base = star ? cleanPath(rule.source.slice(0, -1)) : rule.source;
-    if (star && base !== '/' && low !== base.toLowerCase() && !low.startsWith(`${base.toLowerCase()}/`)) continue;
-    if (rule.code === 410) return { rule, location: '' };
-    const rest = star ? path.slice(base.length).replace(/^\//, '') : '';
-    const location = safeUrl(rule.target.replace('*', () => encodeURI(rest)));
+    const stars = rule === first ? [] : starsOf(rule.source, path);
+    if (!stars) continue;
+    if (isEnd(rule.code)) return { rule, location: '' };
+    const location = safeUrl(fillIn(rule.target, stars));
     if (location && ownPath(location, path)?.toLowerCase() !== low) return { rule, location };
   }
   return null;
@@ -138,7 +179,9 @@ export const countRedirect = async (id: number): Promise<void> => {
 
 /** Paths that show how a rule behaves. */
 const samples = (source: string): string[] =>
-  source.endsWith('*') ? [cleanPath(source.slice(0, -1)), `${cleanPath(source.slice(0, -1)).replace(/\/$/, '')}/x`] : [source];
+  source.endsWith('/*')
+    ? [cleanPath(source.slice(0, -2)), `${source.slice(0, -2)}/x`].map((path) => path.replaceAll('*', 'x'))
+    : [source.replaceAll('*', 'x')];
 /** Refuses a set of rules in which something goes around that did not before. */
 function refuseCircles(before: Redirect[], after: Redirect[]): void {
   const [old, next] = [arrange(before), arrange(after)];
@@ -153,18 +196,22 @@ export async function saveRedirect(
 ): Promise<number> {
   const code = Number(input.code ?? 301);
   const given = input.source.trim();
-  const base = cleanPath(given.replace(/\*$/, ''));
-  const source = `${base}${given.endsWith('*') ? (base === '/' ? '*' : '/*') : ''}`.slice(0, 190);
-  const target = code === 410 ? '' : safeUrl(input.target.trim());
+  const source = cleanPath(given).slice(0, 190);
+  const target = isEnd(code) ? '' : safeUrl(input.target.trim());
   if (!(code in CODES)) throw new Error('Nieznany rodzaj przekierowania.');
   const saved = await transaction(async () => {
     const list = await all<Redirect>('SELECT * FROM {redirects}');
     // The front page may be redirected only by a rule that has come from elsewhere.
     const front = source === '/' && !!given && (loose || list.some((rule) => rule.id === id && rule.source === '/'));
+    if ((source.match(/\*/g) ?? []).length > 5 || /\*\*/.test(source))
+      throw new Error('W starym adresie może być najwyżej 5 gwiazdek, nie obok siebie.');
+    // A star in the first step would also cover the panel and files.
+    const step = `/${source.split('/')[1]}`;
+    if (step.includes('*') && RESERVED.some((name) => starsOf(step, name))) throw new Error('Tego adresu nie można przekierować.');
     if ((source === '/' && !front) || source === '/*' || /^\/(admin|api|pressa|uploads)(\/|$)/.test(source))
       throw new Error('Tego adresu nie można przekierować.');
-    if (code !== 410 && !target) throw new Error('Podaj nowy adres: /strona/ albo https://…');
-    if (code !== 410 && ownPath(target, source)?.toLowerCase() === source.toLowerCase())
+    if (!isEnd(code) && !target) throw new Error('Podaj nowy adres: /strona/ albo https://…');
+    if (!isEnd(code) && ownPath(target, source)?.toLowerCase() === source.toLowerCase())
       throw new Error('Stary i nowy adres są takie same.');
     if (list.some((rule) => rule.id !== id && rule.source.toLowerCase() === source.toLowerCase()))
       throw new Error('Ten stary adres ma już przekierowanie.');

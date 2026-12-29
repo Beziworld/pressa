@@ -9,7 +9,8 @@ import { excerpt, permalink, queryPosts, type Post } from '@/core/posts';
 import { contentHtml, sign, siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
 import { frame, markLinks, toLetter, toText } from './letter';
-import { bounce, findPerson, markOf, type Person } from './people';
+import { bounce, findPerson, listsOf, markOf, type Person } from './people';
+import { audience, type Who } from './who';
 
 export const TYPE = 'newsletter';
 type Settings = Record<string, any>;
@@ -28,12 +29,17 @@ export interface IssueData {
   /** Percent of people who get each of two subjects first, and hours to wait. */ share: number;
   hours: number;
   preview: string;
-  /** Days after joining, for letters of a welcome. */ days?: number;
+  /** Days after the event, for letters that go by themselves. */ days?: number;
+  /** What such a letter waits for; joining when empty. */ event?: string;
+  /** Only this form or this product. */ what?: string;
+  /** Each time and not only the first one, but once a day at most. */ again?: boolean;
+  /** Who of the lists gets it. */ who?: Who;
 }
 export interface Issue {
   id: number;
   make_key: string;
-  kind: 'issue' | 'digest' | 'welcome';
+  /** `welcome` and `auto` are letters that go by themselves, after joining and after another event. */ kind:
+    'issue' | 'digest' | 'welcome' | 'auto';
   post_id: number | null;
   status: IssueStatus;
   subject: string;
@@ -55,8 +61,28 @@ export const findIssue = async (id: number): Promise<Issue | null> => {
   return row ? hydrate(row) : null;
 };
 export const issues = async (where = '1 = 1', ...values: (string | number)[]): Promise<Issue[]> =>
-  (await all(`SELECT * FROM {nl_issues} WHERE ${where} ORDER BY id DESC LIMIT 200`, ...values)).map(hydrate);
+  (await all(`SELECT * FROM {nl_issues} WHERE ${where} ORDER BY id DESC`, ...values)).map(hydrate);
+/** One page of sendings, without their letters, which are long. */
+export const PER_PAGE = 50;
+export const issuePage = async (page: number): Promise<Issue[]> =>
+  (
+    await all(
+      "SELECT id, make_key, kind, post_id, status, subject, second, data, starts_at, picked_at, winner, note, created_at, ended_at FROM {nl_issues} WHERE kind NOT IN ('welcome', 'auto') ORDER BY id DESC LIMIT ? OFFSET ?",
+      PER_PAGE,
+      (page - 1) * PER_PAGE,
+    )
+  ).map(hydrate);
 
+/** Marks addresses of this site for programs that count visits. An address that has marks of its own keeps them. */
+export function campaign(link: string, name: string): string {
+  if (!name || !URL.canParse(link)) return link;
+  const url = new URL(link);
+  if (!/^https?:$/.test(url.protocol) || url.host !== new URL(siteUrl('/')).host || url.searchParams.has('utm_source')) return link;
+  url.searchParams.set('utm_source', 'newsletter');
+  url.searchParams.set('utm_medium', 'email');
+  url.searchParams.set('utm_campaign', name);
+  return url.href;
+}
 /** The letter of an entry, the same for everybody. Marks in it are filled in for each reader. */
 export async function compose(
   post: Post,
@@ -107,6 +133,8 @@ let pathOf: (code: string) => Promise<string> = async () => '/';
 export const usePath = (path: typeof pathOf): void => {
   pathOf = path;
 };
+/** Stands for leaving among links of a letter, as -1 stands for opening. */
+export const LEFT = -2;
 export const hitMark = (issue: number, version: number, link: number): string => {
   const text = `${issue}.${version}.${link}`;
   return `${text}.${sign(`hit:${text}`).slice(0, 22)}`;
@@ -126,9 +154,11 @@ export async function fill(
   send = 0,
 ): Promise<{ subject: string; html: string; text: string; headers: Record<string, string> }> {
   const mark = markOf(person.id);
+  // Says which letter made somebody leave, and nothing about who it was.
+  const from = issue.id > 0 ? `&i=${hitMark(issue.id, version, LEFT)}` : '';
   const [leave, settings] = [
-    siteUrl(`/pressa/newsletter/leave?p=${mark}`),
-    siteUrl(`${await pathOf(person.language || mainLanguage())}?newsletter=${mark}`),
+    siteUrl(`/pressa/newsletter/leave?p=${mark}${from}`),
+    siteUrl(`${await pathOf(person.language || mainLanguage())}?newsletter=${mark}${from}`),
   ];
   const own = person.track && send ? `&s=${send}.${sign(`send:${send}`).slice(0, 22)}` : '';
   const count = settingsOf().stats !== false && issue.id > 0;
@@ -160,6 +190,7 @@ export async function planIssue(
   starts: string,
   second = '',
   kind: Issue['kind'] = 'issue',
+  utm = '',
 ): Promise<Issue> {
   const known = await get('SELECT * FROM {nl_issues} WHERE make_key = ?', key);
   if (known) return hydrate(known);
@@ -175,7 +206,7 @@ export async function planIssue(
     second: second.trim().slice(0, 480),
     html,
     text,
-    links: JSON.stringify(links),
+    links: JSON.stringify(links.map((link) => campaign(link, utm))),
     data: JSON.stringify({ ...data, preview }),
     starts_at: starts,
     picked_at: null,
@@ -199,11 +230,9 @@ export function atHour(from: number, hour: number): string {
 }
 /** Writes down who gets a letter. It may be repeated after a break: one person gets one row. */
 export async function address(issue: Issue): Promise<number> {
-  const { lists: wanted, best, share } = issue.data;
-  const people = await all<{ id: number; hour: number | null }>(
-    `SELECT DISTINCT p.id, p.hour FROM {nl_people} p JOIN {nl_links} l ON l.person_id = p.id WHERE p.status = 'active' AND l.list_id IN (${wanted.map(() => '?').join(', ')}) ORDER BY p.id`,
-    ...wanted,
-  );
+  const { lists: wanted, best, share, who } = issue.data;
+  const { from, values } = audience(wanted, who);
+  const people = await all<{ id: number; hour: number | null }>(`SELECT DISTINCT p.id, p.hour FROM ${from} ORDER BY p.id`, ...values);
   const start = Math.max(Date.now(), Date.parse(issue.starts_at));
   const tests = issue.second && share > 0 && people.length >= 20 ? Math.max(5, Math.floor((people.length * Math.min(50, share)) / 100)) : 0;
   // Spread over the list by a hash and not by the order of joining, so both groups are alike.
@@ -256,7 +285,7 @@ export async function pickWinner(issue: Issue): Promise<number> {
     );
     const sum = (test: (link: number) => boolean): number =>
       hits.filter((one) => one.version === version && test(one.link)).reduce((all_, one) => all_ + one.hits, 0) / sent;
-    return [sum((link) => link < 0), sum((link) => link >= 0)];
+    return [sum((link) => link === -1), sum((link) => link >= 0)];
   };
   const [a, b] = [await rate(0), await rate(1)];
   return Math.abs(a[0] - b[0]) > 0.02 ? Number(b[0] > a[0]) : Number(b[1] > a[1]);
@@ -302,14 +331,14 @@ export async function pause(issue: Issue, note: string): Promise<void> {
 }
 export const resume = async (id: number): Promise<void> => {
   await run(
-    "UPDATE {nl_issues} SET status = CASE WHEN picked_at IS NULL AND EXISTS (SELECT 1 FROM {nl_sends} s WHERE s.issue_id = {nl_issues}.id AND s.version = -1) THEN 'testing' WHEN EXISTS (SELECT 1 FROM {nl_sends} s WHERE s.issue_id = {nl_issues}.id) THEN 'sending' ELSE 'waiting' END, note = '' WHERE id = ? AND status = 'paused'",
+    "UPDATE {nl_issues} SET status = CASE WHEN kind IN ('welcome', 'auto') THEN 'sending' WHEN picked_at IS NULL AND EXISTS (SELECT 1 FROM {nl_sends} s WHERE s.issue_id = {nl_issues}.id AND s.version = -1) THEN 'testing' WHEN EXISTS (SELECT 1 FROM {nl_sends} s WHERE s.issue_id = {nl_issues}.id) THEN 'sending' ELSE 'waiting' END, note = '' WHERE id = ? AND status = 'paused'",
     id,
   );
 };
 
 /** Moves every letter one step on: starts it, picks a subject, ends it. */
 export async function steer(): Promise<void> {
-  for (const issue of await issues("status = 'waiting' AND kind <> 'welcome' AND starts_at <= ?", now())) {
+  for (const issue of await issues("status = 'waiting' AND kind NOT IN ('welcome', 'auto') AND starts_at <= ?", now())) {
     const added = await address(issue);
     await run("UPDATE {nl_issues} SET status = ? WHERE id = ? AND status = 'waiting'", added < 0 ? 'testing' : 'sending', issue.id);
   }
@@ -342,7 +371,7 @@ export async function steer(): Promise<void> {
         row.id,
       );
   }
-  for (const issue of await issues("status = 'sending' AND kind <> 'welcome'"))
+  for (const issue of await issues("status = 'sending' AND kind NOT IN ('welcome', 'auto')"))
     if (!(await count("SELECT COUNT(*) FROM {nl_sends} WHERE issue_id = ? AND status IN ('wait', 'busy')", issue.id)))
       await run("UPDATE {nl_issues} SET status = 'done', ended_at = ? WHERE id = ? AND status = 'sending'", now(), issue.id);
 }
@@ -396,7 +425,16 @@ export async function deliver(budget = 50_000): Promise<number> {
         await sendLetter({ to: person.email, ...letter, ...(settingsOf().reply ? { replyTo: String(settingsOf().reply) } : {}) });
         // The letter has left. An outage of the database here must not look like a letter that has not.
         await surely(() => run("UPDATE {nl_sends} SET status = 'sent', sent_at = ?, error = '' WHERE id = ?", now(), row.id));
-        if (person.misses) await surely(() => run('UPDATE {nl_people} SET misses = 0 WHERE id = ?', person.id));
+        // A report comes some time after the letter, so only the letter before this one can tell that the box takes mail again.
+        if (person.misses)
+          await surely(async () => {
+            const before = await get<{ error: string }>(
+              "SELECT error FROM {nl_sends} WHERE person_id = ? AND status = 'sent' AND id <> ? ORDER BY sent_at DESC, id DESC LIMIT 1",
+              person.id,
+              row.id,
+            );
+            if (before && !before.error) await run('UPDATE {nl_people} SET misses = 0 WHERE id = ?', person.id);
+          });
         sent++;
       } catch (error) {
         const text = String((error as Error).message ?? error).slice(0, 480);
@@ -440,10 +478,14 @@ export const isHard = isAddress;
 export async function takeReport(email: string, kind: 'hard' | 'soft' | 'spam'): Promise<boolean> {
   const person = await get<Person>('SELECT * FROM {nl_people} WHERE LOWER(email) = ?', email.trim().toLowerCase());
   if (!person) return false;
-  const last = await get<{ id: number; issue_id: number }>(
-    "SELECT id, issue_id FROM {nl_sends} WHERE person_id = ? AND status = 'sent' ORDER BY id DESC LIMIT 1",
+  const last = await get<{ id: number; issue_id: number; error: string }>(
+    "SELECT id, issue_id, error FROM {nl_sends} WHERE person_id = ? AND status = 'sent' ORDER BY sent_at DESC, id DESC LIMIT 1",
     person.id,
   );
+  // Services tell about one letter many times, and that is still one letter.
+  if (kind === 'soft' && last?.error) return true;
+  if (kind === 'soft' && last)
+    await run('UPDATE {nl_sends} SET error = ? WHERE id = ?', t('Skrzynka chwilowo nie przyjmuje listów.', {}, mainLanguage()), last.id);
   if (last && kind !== 'soft') await run('UPDATE {nl_sends} SET status = ? WHERE id = ?', kind === 'spam' ? 'spam' : 'bounced', last.id);
   if (kind === 'spam') {
     const { leave } = await import('./people');
@@ -457,7 +499,7 @@ export async function takeReport(email: string, kind: 'hard' | 'soft' | 'spam'):
   return true;
 }
 
-/** Counts an open or a click. Link -1 stands for opening. */
+/** Counts an open, a click or a leaving. Link -1 stands for opening. */
 export async function hit(mark: { issue: number; version: number; link: number }, own = ''): Promise<void> {
   const name = `${mark.issue}:${mark.version}:${mark.link}`;
   if (!(await run('UPDATE {nl_hits} SET hits = hits + 1 WHERE name = ?', name)).changes)
@@ -472,7 +514,7 @@ export async function hit(mark: { issue: number; version: number; link: number }
   );
   const person = row?.person_id && row.issue_id === mark.issue ? await findPerson(row.person_id) : undefined;
   // The consent may have been taken back after the letter went out.
-  if (!person?.track) return;
+  if (!person?.track || mark.link === LEFT) return;
   await run(
     `UPDATE {nl_sends} SET opened_at = COALESCE(opened_at, ?)${mark.link >= 0 ? ', clicked_at = COALESCE(clicked_at, ?)' : ''} WHERE id = ?`,
     ...(mark.link >= 0 ? [now(), now()] : [now()]),
@@ -482,39 +524,68 @@ export async function hit(mark: { issue: number; version: number; link: number }
   await run('UPDATE {nl_people} SET hour = ? WHERE id = ?', hour, person.id);
 }
 
-/** Starts the welcome for a person: every letter of the series gets its day. */
+const plan = async (issue: Issue, person: number, key = `${issue.id}:${person}`): Promise<void> => {
+  if (await get('SELECT 1 AS found FROM {nl_sends} WHERE make_key = ?', key)) return;
+  await insert('nl_sends', {
+    make_key: key,
+    issue_id: issue.id,
+    person_id: person,
+    version: 0,
+    status: 'wait',
+    due_at: new Date(Date.now() + (issue.data.days ?? 0) * 864e5).toISOString(),
+    tries: 0,
+    error: '',
+    sent_at: null,
+    opened_at: null,
+    clicked_at: null,
+  }).catch(() => undefined);
+};
+/** Starts the welcome for a person: every letter of the series gets its day. A stopped letter waits until it goes on. */
 export async function welcome(person: number, lists: number[]): Promise<void> {
-  for (const issue of await issues("kind = 'welcome' AND status = 'sending'"))
-    if (
-      issue.data.lists.some((list) => lists.includes(list)) &&
-      !(await get('SELECT 1 AS found FROM {nl_sends} WHERE make_key = ?', `${issue.id}:${person}`))
-    )
-      await insert('nl_sends', {
-        make_key: `${issue.id}:${person}`,
-        issue_id: issue.id,
-        person_id: person,
-        version: 0,
-        status: 'wait',
-        due_at: new Date(Date.now() + (issue.data.days ?? 0) * 864e5).toISOString(),
-        tries: 0,
-        error: '',
-        sent_at: null,
-        opened_at: null,
-        clicked_at: null,
-      }).catch(() => undefined);
+  for (const issue of await issues("kind = 'welcome' AND status IN ('sending', 'paused')"))
+    if (issue.data.lists.some((list) => lists.includes(list))) await plan(issue, person);
 }
+/** Events after which a letter may go by itself. Who gets it must already want letters from one of its lists. */
+export const AUTO: Record<string, string> = labels({
+  joined: 'Zapis na newsletter',
+  'order.created': 'Zamówienie w sklepie',
+  'order.done': 'Zakończone zamówienie',
+  'booking.made': 'Rezerwacja terminu',
+  'form.sent': 'Zgłoszenie z formularza',
+  'user.created': 'Nowe konto',
+});
+export async function follow(event: string, data: Record<string, any>): Promise<void> {
+  const name = event === 'order.status' && data.status === 'done' ? 'order.done' : event;
+  if (!Object.hasOwn(AUTO, name) || !data.email) return;
+  const waiting = (await issues("kind = 'auto' AND status IN ('sending', 'paused')")).filter((issue) => issue.data.event === name);
+  if (!waiting.length) return;
+  const person = await get<Person>('SELECT * FROM {nl_people} WHERE LOWER(email) = ?', String(data.email).trim().toLowerCase());
+  if (person?.status !== 'active') return;
+  const mine = await listsOf(person.id);
+  for (const issue of waiting) {
+    const { lists, what, again } = issue.data;
+    if (!lists.some((list) => mine.includes(list))) continue;
+    if (what && name === 'form.sent' && data.form_id !== what) continue;
+    if (
+      what &&
+      name.startsWith('order.') &&
+      !(await get('SELECT 1 AS found FROM {shop_lines} WHERE order_id = ? AND post_id = ?', Number(data.id), Number(what)))
+    )
+      continue;
+    await plan(issue, person.id, again ? `${issue.id}:${person.id}:${now().slice(0, 10)}` : undefined);
+  }
+}
+/** Lists of the summary. Those that are gone are left out, and with none chosen it goes to the first one. */
+export const digestLists = (value: unknown): number[] =>
+  (Array.isArray(value) ? value : String(value ?? '').split(/[\s,;]+/)).map(Number).filter((id) => Number.isInteger(id) && id > 0);
 /** Makes a letter of what was published since the last one, when there is anything new. */
 export async function digest(period: string): Promise<Issue | null> {
   const settings = settingsOf();
-  const named = String(settings.digest_lists ?? '')
-    .split(/[\s,;]+/)
-    .map(Number)
-    .filter(Boolean);
-  const wanted = named.length
-    ? named
-    : (await all<{ id: number }>('SELECT id FROM {nl_lists} ORDER BY id LIMIT 1')).map((row) => Number(row.id));
+  const known = (await all<{ id: number }>('SELECT id FROM {nl_lists} ORDER BY id')).map((row) => Number(row.id));
+  const named = digestLists(settings.digest_lists).filter((id) => known.includes(id));
+  const wanted = named.length ? named : known.slice(0, 1);
   if (!wanted.length) return null;
-  const [last] = await issues("kind = 'digest'");
+  const last = await get<{ created_at: string }>("SELECT created_at FROM {nl_issues} WHERE kind = 'digest' ORDER BY id DESC LIMIT 1");
   const since = last?.created_at ?? new Date(Date.now() - (period === 'day' ? 1 : period === 'month' ? 31 : 7) * 864e5).toISOString();
   const { posts } = await queryPosts({ total: false, perPage: 30 });
   const fresh = posts.filter((post) => post.published_at! > since).slice(0, 15);
@@ -547,7 +618,7 @@ export async function digest(period: string): Promise<Issue | null> {
       second: '',
       html,
       text,
-      links: JSON.stringify(links),
+      links: JSON.stringify(links.map((link) => campaign(link, settings.utm === false ? '' : `digest-${now().slice(0, 10)}`))),
       data: JSON.stringify({ lists: wanted, best: !!settings.digest_best, share: 0, hours: 0, preview }),
       starts_at: now(),
       picked_at: null,

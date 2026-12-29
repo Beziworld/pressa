@@ -21,6 +21,8 @@ const OPEN: Record<string, string> = {
   'security.astro': 'the own account',
   'manual/[...slug].astro': 'the manual',
   'undo.astro': 'own operations',
+  'pins.ts': 'own choices about the panel',
+  'my-menu.astro': 'the own menu of the panel',
   'ask/[id].astro': 'asks the author for access',
 };
 const ASKS = /\b(can|can[A-Z]\w*|may[A-Z]\w*|holds|allows|isWriter|levelOf|commandsFor)\(/;

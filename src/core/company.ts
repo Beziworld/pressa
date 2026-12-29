@@ -116,7 +116,7 @@ export async function accountOf(provider: Provider, person: Person): Promise<Use
   if (!user) {
     if (!isTrusted(email, provider.domains))
       throw new Error('Ten adres e-mail nie należy do Twojej firmy. Poproś administratora o dostęp.');
-    const row = await get('SELECT id FROM {users} WHERE LOWER(email) = ?', email);
+    const row = await get('SELECT id FROM {users} WHERE LOWER(email) = ? AND no_account = 0', email);
     user = row && (await findUser(row.id));
     const role = roleFor(person.groups, provider.groups);
     if (!user) {

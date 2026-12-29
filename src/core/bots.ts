@@ -95,6 +95,8 @@ const RULES: Record<Policy, 'bots_search' | 'bots_training' | 'bots_assistants'>
   assistant: 'bots_assistants',
 };
 export const isWelcome = (kind: BotKind): boolean => !Object.hasOwn(RULES, kind) || option(RULES[kind as Policy]);
+/** Whether pages offer a search to the assistant a visitor has in the browser. It is one more assistant, so the same rule holds for it. */
+export const hasWebTools = (): boolean => option('web_tools') && option('bots_assistants') && !option('ai_off');
 /** Names that exist only in robots.txt: the crawlers of these companies serve their search engines too. */
 const ONLY_ROBOTS = ['Google-Extended', 'Applebot-Extended'];
 /** Rules for robots.txt that turn away the kinds the owner does not want. */
@@ -168,7 +170,8 @@ export async function isGenuine(name: string, address: string, dns = { reverse, 
 }
 
 /** Addresses that exist for programs, and files, which cost next to nothing. */
-const FREE = /^\/(robots\.txt|llms\.txt|sitemap(-(\d+|news))?\.xml|\.well-known\/|uploads\/|api\/|pressa\/|feed$|.*\/feed$)/;
+const FREE =
+  /^\/(robots\.txt|llms\.txt|ads\.txt|security\.txt|sitemap(-(\d+|news))?\.xml|\.well-known\/|uploads\/|api\/|pressa\/|feed$|.*\/feed$)/;
 export interface Guard {
   bot: Bot | null;
   /** Why the request is turned away. */ refuse?: 'rules' | 'limit';

@@ -4,7 +4,7 @@ import { denied, handle } from '@/admin/page';
 import { all } from '@/core/db';
 import { canCreate } from '@/core/access';
 import { mainLanguage, t } from '@/core/i18n';
-import { PLACES, isSingle, starter, type Place } from '@/core/parts';
+import { PLACES, isSingle, starter, themeLayouts, type Place } from '@/core/parts';
 import { formatDate, savePost, STATUS, type Post } from '@/core/posts';
 import { activeTheme } from '@/core/themes';
 import { hasTemplate } from '@/core/templates';
@@ -18,7 +18,7 @@ const { response, notice } = await handle(Astro, {
     const place = String(form.get('place')) as Place;
     if (!Object.hasOwn(PLACES, place)) throw new Error('Nie ma takiego miejsca.');
     // A draft first, so nothing changes on the site before the owner has looked at it.
-    const post = await savePost({ type: PART, title: t(PLACES[place]), content: starter(place), status: 'draft', language: mainLanguage(), meta: { part_place: place } }, undefined, user!.id);
+    const post = await savePost({ type: PART, title: t(PLACES[place]), content: themeLayouts(place).find((item) => !item.where)?.content ?? starter(place), status: 'draft', language: mainLanguage(), meta: { part_place: place } }, undefined, user!.id);
     return { to: `/admin/content/${PART}/${post.id}` };
   },
 });

@@ -1,4 +1,5 @@
 ---
+import { siteCode } from '@/core/site-scripts';
 import { trapHtml } from '@/core/antispam';
 import { commentsOffered, commentsOpen, commentTree, OWN_COOKIE, ownComment } from '@/core/comments';
 import { t } from '@/core/i18n';
@@ -23,9 +24,10 @@ const cookie = Astro.cookies.get(OWN_COOKIE)?.value;
 const own = unlocked && (cookie || user) ? await ownComment(post.id, cookie, user) : undefined;
 const wanted = Number(Astro.url.searchParams.get('popraw')) || 0;
 const edited = own && wanted ? await ownComment(post.id, cookie, user, wanted) : undefined;
+const CODE = `document.addEventListener('submit', async (event) => { const form = event.target; if (!form.matches('.reactions') || !event.submitter) return; event.preventDefault(); const name = event.submitter.value; const data = new FormData(form); data.set('name', name); try { const answer = await fetch(form.action, { method: 'POST', body: data, headers: { Accept: 'text/x-reactions' } }); if (!answer.ok) return; form.outerHTML = await answer.text(); document.querySelector(\`.reactions [value="\${name}"]\`)?.focus(); } catch {} });`;
 ---
 <Fragment set:html={reactions} />
-{reactions && <script is:inline>document.addEventListener('submit', async (event) => { const form = event.target; if (!form.matches('.reactions') || !event.submitter) return; event.preventDefault(); const name = event.submitter.value; const data = new FormData(form); data.set('name', name); try { const answer = await fetch(form.action, { method: 'POST', body: data, headers: { Accept: 'text/x-reactions' } }); if (!answer.ok) return; form.outerHTML = await answer.text(); document.querySelector(`.reactions [value="${name}"]`)?.focus(); } catch {} });</script>}
+{reactions && <script is:inline set:html={siteCode(CODE)}></script>}
 {unlocked && (open || comments.length > 0) && (
   <section class="comments" id="komentarze">
     <h2>{t('Komentarze')}</h2>

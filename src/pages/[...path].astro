@@ -10,6 +10,7 @@ import { addComment, correctComment, OWN_COOKIE, ownComment, ownKey } from '@/co
 import { errorResponse } from '@/core/error-page';
 import { applyFilters } from '@/core/hooks';
 import { t } from '@/core/i18n';
+import { hasMarkdown, markdownResponse, wantsMarkdown } from '@/core/markdown';
 import { option } from '@/core/options';
 import { findPost, permalink } from '@/core/posts';
 import { noteMissing } from '@/core/redirects';
@@ -87,10 +88,12 @@ if (request.method === 'POST') {
 const sent = url.searchParams.get('komentarz');
 if (sent) notice = { ok: true, text: { dodany: t('Komentarz został dodany.'), poprawiony: t('Komentarz poprawiony.'), zgloszony: t('Dziękujemy za zgłoszenie. Sprawdzimy ten komentarz.') }[sent] ?? t('Dziękujemy. Komentarz pojawi się po zatwierdzeniu.') };
 
+if (request.method === 'GET' && query.post && query.page === 1 && !draft && !shared && wantsMarkdown(request, url) && (await hasMarkdown(query.post))) return markdownResponse(query.post, url);
+
 const theme = activeTheme(findTheme(locals.preview?.theme)?.slug);
 const context = { url, query };
 const options = themeOptions(locals.preview?.values, theme);
-currentVisit()!.page = { context, options };
+currentVisit()!.page = { context, options, theme: theme.slug };
 /** A layout made by the owner stands before the templates of the theme, except for a page that has chosen its own. */
 const place = ({ home: 'list', archive: 'list', term: 'list', author: 'list', date: 'list', search: 'list', single: 'single', 404: 'lost' } as Record<string, Place>)[query.kind];
 const made = place && hasTemplate('part', theme) && (place !== 'list' || query.kind !== 'archive' || query.type?.name === 'post' || !query.type) ? await placeHtml(place, context, options) : '';

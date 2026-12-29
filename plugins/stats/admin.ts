@@ -7,8 +7,8 @@ import type { User } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { askedFor, bringSearch, canJoin, isJoined, joinUrl, leave } from './google';
 import { importHistory } from './history';
-import { daysIn, funnel, nextDay, pathsAround, report, testResult, type Report } from './report';
-import { closeDays, dayOf, settingsOf, type Sum } from './store';
+import { daysIn, funnel, nextDay, pastTests, pathsAround, report, testResult, type Report, type TestResult } from './report';
+import { closeDays, dayOf, settingsOf, testsOf, type Filter, type Sum } from './store';
 
 const e = escapeHtml;
 const DAY = /^\d{4}-\d\d-\d\d$/;
@@ -103,9 +103,11 @@ function table(
   if (options.quiet && !list.length) return '';
   return `<section><h2>${title}</h2>${list.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${head}</th><th>${t('Osoby')}</th>${options.views === false ? '' : `<th>${t('Razy')}</th>`}${options.value ? `<th>${t('Wartość')}</th>` : ''}</tr></thead><tbody>${list.map((row) => `<tr><td style="background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 13%,transparent) ${Math.round(((row.people || row.views) / top) * 100)}%,transparent 0)">${options.name ? options.name(row) : e(row.name || '-')}</td><td class="num">${number(row.people)}</td>${options.views === false ? '' : `<td class="num">${number(row.views)}</td>`}${options.value ? `<td class="num">${row.value ? number(row.value / 100) : '-'}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : `<div class="panel empty">${t('Nic tu nie ma.')}</div>`}</section>`;
 }
-const LIVE = `(()=>{const b=document.querySelector('[data-st-live]');if(!b)return;const go=async()=>{if(document.hidden)return;try{const r=await fetch('/pressa/stats/live');if(!r.ok)return;const d=await r.json();b.querySelector('b').textContent=d.people;const l=b.querySelector('ul');l.replaceChildren(...d.pages.slice(0,6).map((p)=>{const i=document.createElement('li');i.textContent=p.path+' ('+p.people+')';return i}))}catch{}};go();setInterval(go,10000)})()`;
+const LIVE = `(()=>{const b=document.querySelector('[data-st-live]');if(!b)return;const go=async()=>{if(document.hidden)return;try{const r=await fetch((document.documentElement.dataset.base||'')+'/pressa/stats/live');if(!r.ok)return;const d=await r.json();b.querySelector('b').textContent=d.people;const l=b.querySelector('ul');l.replaceChildren(...d.pages.slice(0,6).map((p)=>{const i=document.createElement('li');i.textContent=p.path+' ('+p.people+')';return i}))}catch{}};go();setInterval(go,10000)})()`;
+/** `more` holds other parts of the address, already escaped, which stay when the time changes. */
 const filters = (span: Span, more = ''): string => {
   const today = dayOf();
+  const kept = [...new URLSearchParams(more.replaceAll('&amp;', '&'))];
   return `<div class="filters"><nav class="tabs" aria-label="${t('Okres')}">${(
     [
       [7, t('7 dni')],
@@ -120,19 +122,42 @@ const filters = (span: Span, more = ''): string => {
     )
     .join(
       '',
-    )}</nav><form class="inline"><input type="date" name="from" value="${span.from}" aria-label="${t('Od')}"><input type="date" name="to" value="${span.to}" aria-label="${t('Do')}">${more ? `<input type="hidden" name="page" value="${e(decodeURIComponent(more.split('page=')[1] ?? ''))}">` : ''}<button>${t('Pokaż')}</button></form></div>`;
+    )}</nav><form class="inline"><input type="date" name="from" value="${span.from}" aria-label="${t('Od')}"><input type="date" name="to" value="${span.to}" aria-label="${t('Do')}">${kept.map(([name, value]) => `<input type="hidden" name="${e(name)}" value="${e(value)}">`).join('')}<button>${t('Pokaż')}</button></form></div>`;
 };
-export const testsOf = (): { name: string; aim: string }[] =>
-  (Array.isArray(settingsOf().tests) ? settingsOf().tests : [])
-    .filter((row: any) => row?.name && row?.aim)
-    .map((row: any) => ({ name: String(row.name).trim(), aim: String(row.aim).trim() }));
-
+const FILTERS = (): Record<Filter['by'], string> => ({
+  source: t('Źródło'),
+  campaign: t('Kampania'),
+  device: t('Urządzenie'),
+  country: t('Kraj'),
+  page: t('Strona'),
+  file: t('Plik'),
+  goal: t('Cel'),
+});
+/** The filter of a screen, as in `by=source&is=Google`. */
+export function filterOf(params: URLSearchParams): Filter | undefined {
+  const by = params.get('by') ?? '';
+  return Object.hasOwn(FILTERS(), by) && params.has('is') ? { by: by as Filter['by'], value: params.get('is')!.slice(0, 480) } : undefined;
+}
+const countryName = (code: string): string => {
+  try {
+    return new Intl.DisplayNames([language()], { type: 'region' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+};
+const nameOf = (by: Filter['by'], value: string): string =>
+  by === 'device'
+    ? (DEVICES()[value] ?? value)
+    : by === 'country'
+      ? countryName(value)
+      : value || (by === 'source' ? t('Bezpośrednio lub nieznane') : '-');
 async function mainScreen(params: URLSearchParams): Promise<string> {
   const span = spanOf(params);
   if (params.get('page')) return pageScreen(params.get('page')!, span);
+  const filter = filterOf(params);
   const [now_, then, notes] = [
-    await report(span.from, span.to),
-    await report(span.before.from, span.before.to),
+    await report(span.from, span.to, filter),
+    await report(span.before.from, span.before.to, filter),
     await all<{ id: number; day: string; text: string }>(
       'SELECT * FROM {st_notes} WHERE day >= ? AND day <= ? ORDER BY day',
       span.from,
@@ -140,6 +165,16 @@ async function mainScreen(params: URLSearchParams): Promise<string> {
     ),
   ];
   const query = `from=${span.from}&amp;to=${span.to}`;
+  const chosen = filter ? `&amp;by=${filter.by}&amp;is=${encodeURIComponent(filter.value)}` : '';
+  /** A name that narrows the whole screen down to its people. */
+  const pick =
+    (by: Filter['by']) =>
+    (row: Sum): string =>
+      `<a href="?${query}&amp;by=${by}&amp;is=${encodeURIComponent(row.name)}">${e(nameOf(by, row.name))}</a>`;
+  const [first] = filter ? await all<{ day: string | null }>('SELECT MIN(day) AS day FROM {st_events}') : [];
+  const filterHtml = filter
+    ? `<p class="notice" role="status">${e(t('Tylko osoby: {what}.', { what: `${FILTERS()[filter.by]}: ${nameOf(filter.by, filter.value)}` }))} ${first?.day && first.day > span.from ? `${e(t('Szczegóły mamy od {day}, więc wcześniejszych dni tu nie ma.', { day: dayText(first.day) }))} ` : ''}<a href="?${query}">${t('Pokaż wszystkich')}</a></p>`
+    : `<p class="muted">${t('Kliknij źródło, kampanię, urządzenie, kraj, cel albo plik, aby cały ekran pokazał tylko te osoby.')}</p>`;
   const page = (row: Sum): string => `<a href="?page=${encodeURIComponent(row.name)}&amp;${query}">${e(row.name)}</a>`;
   const bots = now_.parts.bot.reduce((sum, row) => sum + row.views, 0);
   const funnels = (Array.isArray(settingsOf().funnels) ? settingsOf().funnels : [])
@@ -147,7 +182,7 @@ async function mainScreen(params: URLSearchParams): Promise<string> {
     .slice(0, 6);
   const ways = (
     await Promise.all(
-      funnels.map(async (row: any) => {
+      (filter ? [] : funnels).map(async (row: any) => {
         const steps = await funnel(
           String(row.steps)
             .split('\n')
@@ -162,13 +197,26 @@ async function mainScreen(params: URLSearchParams): Promise<string> {
       }),
     )
   ).join('');
-  const tests = await Promise.all(testsOf().map((test) => testResult(test.name, test.aim)));
-  const asked = isJoined() ? await askedFor(span.from, span.to) : [];
-  return `${filters(span)}<section class="panel" data-st-live><p style="margin:0"><b style="font-size:1.6em">0</b> ${t('osób w ostatnich 5 minutach')}</p><ul class="plain-list"></ul></section>${panelScript(LIVE)}
+  const running = testsOf();
+  const tests = filter ? [] : await Promise.all(running.map((test) => testResult(test.name, test.aim)));
+  const past = filter ? [] : await pastTests(running.map((test) => test.name));
+  const testsHtml = (title: string, rows: TestResult[]): string =>
+    rows.length
+      ? `<section class="panel"><h2>${title}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Test')}</th><th>A</th><th>B</th><th>${t('Wynik')}</th></tr></thead><tbody>${rows
+          .map((test) => {
+            const show = (one: (typeof test.versions)[number]): string =>
+              `${(one.rate * 100).toLocaleString(language(), { maximumFractionDigits: 1 })}%<br><small class="muted">${t('{done} z {people}', { done: number(one.done), people: number(one.people) })}</small>`;
+            const better = test.versions[1].rate > test.versions[0].rate ? 'B' : 'A';
+            return `<tr><td>${e(test.name)}${test.from ? `<br><small class="muted">${e(dayText(test.from))} – ${e(dayText(test.to))}</small>` : ''}</td><td>${show(test.versions[0])}</td><td>${show(test.versions[1])}</td><td>${test.sure >= 0.95 ? `<strong>${t('Lepsza wersja: {version}', { version: better })}</strong>` : t('Za wcześnie na wynik')}<br><small class="muted">${t('pewność {percent}%', { percent: Math.floor(test.sure * 100) })}</small></td></tr>`;
+          })
+          .join('')}</tbody></table></div></section>`
+      : '';
+  const asked = isJoined() && !filter ? await askedFor(span.from, span.to) : [];
+  return `${filters(span, chosen)}${filterHtml}<section class="panel" data-st-live><p style="margin:0"><b style="font-size:1.6em">0</b> ${t('osób w ostatnich 5 minutach')}</p><ul class="plain-list"></ul></section>${panelScript(LIVE)}
     <div class="cards">${tile(t('Osoby'), number(now_.people), change(now_.people, then.people))}${tile(t('Odsłony'), number(now_.views), change(now_.views, then.views))}${tile(t('Odsłony na osobę'), now_.people ? (now_.views / now_.people).toLocaleString(language(), { maximumFractionDigits: 1 }) : '-')}${tile(t('Tylko jedna strona'), now_.people ? `${Math.round((now_.single / now_.people) * 100)}%` : '-')}${tile(t('Boty'), number(bots), `<small class="muted">${t('liczone osobno')}</small>`)}</div>
     ${chart(now_.days, then.days, notes)}
     <details class="panel"><summary>${t('Notatki na wykresie')}</summary>${notes.length ? `<ul class="plain-list">${notes.map((note) => `<li>${e(dayText(note.day))}: ${e(note.text)} <form method="post" class="inline"><input type="hidden" name="_action" value="note-off"><input type="hidden" name="id" value="${note.id}"><button>${t('Usuń')}</button></form></li>`).join('')}</ul>` : ''}<form method="post" class="inline"><input type="hidden" name="_action" value="note"><input type="date" name="day" value="${span.to}" required aria-label="${t('Dzień')}"><input name="text" required maxlength="200" placeholder="${t('Na przykład: start kampanii')}" aria-label="${t('Notatka')}"><button>${t('Dodaj')}</button></form></details>
-    <div class="two">${table(t('Strony'), now_.parts.page, t('Adres'), { name: page, most: 15 })}${table(t('Źródła'), now_.parts.source, t('Skąd'), { views: false, most: 15, name: (row) => e(row.name || t('Bezpośrednio lub nieznane')) })}${table(t('Cele'), now_.parts.goal, t('Cel'), { value: now_.parts.goal.some((row) => row.value) })}${table(t('Pobrane pliki'), now_.parts.file, t('Plik'), { quiet: true })}${table(t('Kampanie'), now_.parts.campaign, t('Źródło / rodzaj / nazwa'), { quiet: true })}${
+    <div class="two">${table(t('Strony'), now_.parts.page, t('Adres'), { name: page, most: 15 })}${table(t('Źródła'), now_.parts.source, t('Skąd'), { views: false, most: 15, name: pick('source') })}${table(t('Cele'), now_.parts.goal, t('Cel'), { name: pick('goal'), value: now_.parts.goal.some((row) => row.value) })}${table(t('Pobrane pliki'), now_.parts.file, t('Plik'), { quiet: true, name: pick('file') })}${table(t('Kampanie'), now_.parts.campaign, t('Źródło / rodzaj / nazwa'), { quiet: true, name: pick('campaign') })}${
       asked.length
         ? `<section><h2>${t('Pytania w Google')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Pytanie')}</th><th>${t('Kliknięcia')}</th><th>${t('Wyświetlenia')}</th><th>${t('Miejsce')}</th></tr></thead><tbody>${asked
             .slice(0, 15)
@@ -178,37 +226,14 @@ async function mainScreen(params: URLSearchParams): Promise<string> {
             )
             .join('')}</tbody></table></div></section>`
         : ''
-    }${table(t('Strony wejścia'), now_.parts.entry, t('Adres'), { name: page, views: false })}${table(t('Strony wyjścia'), now_.parts.exit, t('Adres'), { name: page, views: false })}${table(t('Urządzenia'), now_.parts.device, t('Rodzaj'), { name: (row) => e(DEVICES()[row.name] ?? row.name) })}${
-      now_.parts.country.length
-        ? table(t('Kraje'), now_.parts.country, t('Kraj'), {
-            name: (row) => {
-              try {
-                return e(new Intl.DisplayNames([language()], { type: 'region' }).of(row.name) ?? row.name);
-              } catch {
-                return e(row.name);
-              }
-            },
-          })
-        : ''
-    }${table(
+    }${table(t('Strony wejścia'), now_.parts.entry, t('Adres'), { name: page, views: false })}${table(t('Strony wyjścia'), now_.parts.exit, t('Adres'), { name: page, views: false })}${table(t('Urządzenia'), now_.parts.device, t('Rodzaj'), { name: pick('device') })}${now_.parts.country.length ? table(t('Kraje'), now_.parts.country, t('Kraj'), { name: pick('country') }) : ''}${table(
       t('Boty'),
       now_.parts.bot.map((row) => ({ ...row, people: 0 })).sort((a, b) => b.views - a.views),
       t('Nazwa'),
       { quiet: true, name: (row) => e(BOTS()[row.name] ?? row.name) },
     )}</div>
-    ${ways}${
-      tests.length
-        ? `<section class="panel"><h2>${t('Testy A/B')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Test')}</th><th>A</th><th>B</th><th>${t('Wynik')}</th></tr></thead><tbody>${tests
-            .map((test) => {
-              const show = (one: (typeof test.versions)[number]): string =>
-                `${(one.rate * 100).toLocaleString(language(), { maximumFractionDigits: 1 })}%<br><small class="muted">${t('{done} z {people}', { done: number(one.done), people: number(one.people) })}</small>`;
-              const better = test.versions[1].rate > test.versions[0].rate ? 'B' : 'A';
-              return `<tr><td>${e(test.name)}</td><td>${show(test.versions[0])}</td><td>${show(test.versions[1])}</td><td>${test.sure >= 0.95 ? `<strong>${t('Lepsza wersja: {version}', { version: better })}</strong>` : t('Za wcześnie na wynik')}<br><small class="muted">${t('pewność {percent}%', { percent: Math.floor(test.sure * 100) })}</small></td></tr>`;
-            })
-            .join('')}</tbody></table></div></section>`
-        : ''
-    }
-    <section class="panel"><h2>${t('Dane')}</h2><p><a class="button" href="/pressa/stats/data?${query}&amp;as=csv">${t('Pobierz CSV')}</a></p><p class="muted">${t('Przez API: GET /pressa/stats/data?from=…&to=… z kluczem API osoby, która może oglądać statystyki.')}</p>${canJoin() ? (isJoined() ? `<form method="post" class="inline"><button name="_action" value="search">${t('Pobierz dane z Search Console')}</button><button name="_action" value="google-off">${t('Odłącz Google')}</button></form>` : `<p><a class="button" href="${e(joinUrl())}">${t('Połącz z Google Search Console')}</a></p>`) : ''}<form method="post" enctype="multipart/form-data"><div class="fields"><div><label class="label" for="h_file">${t('Historia z innego programu (CSV)')}</label><input type="file" id="h_file" name="file" accept=".csv,text/csv" required></div><div><label class="label" for="h_from">${t('Skąd')}</label><select id="h_from" name="origin"><option value="google">Google Analytics</option><option value="matomo">Matomo</option></select></div></div><div class="form-foot"><button name="_action" value="history">${t('Wczytaj')}</button></div></form></section>`;
+    ${ways}${testsHtml(t('Testy A/B'), tests)}${testsHtml(t('Zakończone testy A/B'), past)}
+    <section class="panel"><h2>${t('Dane')}</h2><p><a class="button" href="/pressa/stats/data?${query}${chosen}&amp;as=csv">${t('Pobierz CSV')}</a></p><p class="muted">${t('Przez API: GET /pressa/stats/data?from=…&to=… z kluczem API osoby, która może oglądać statystyki.')}</p>${canJoin() ? (isJoined() ? `<form method="post" class="inline"><button name="_action" value="search">${t('Pobierz dane z Search Console')}</button><button name="_action" value="google-off">${t('Odłącz Google')}</button></form>` : `<p><a class="button" href="${e(joinUrl())}">${t('Połącz z Google Search Console')}</a></p>`) : ''}<form method="post" enctype="multipart/form-data"><div class="fields"><div><label class="label" for="h_file">${t('Historia z innego programu (CSV)')}</label><input type="file" id="h_file" name="file" accept=".csv,text/csv" required></div><div><label class="label" for="h_from">${t('Skąd')}</label><select id="h_from" name="origin"><option value="google">Google Analytics</option><option value="matomo">Matomo</option></select></div></div><div class="form-foot"><button name="_action" value="history">${t('Wczytaj')}</button></div></form></section>`;
 }
 async function pageScreen(path: string, span: Span): Promise<string> {
   const rows = await Promise.all(

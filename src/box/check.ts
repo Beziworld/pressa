@@ -1,5 +1,6 @@
 import path from 'node:path';
 import sanitizeHtml from 'sanitize-html';
+import { FILTERS } from '../core/package-hooks.ts';
 import { Box } from './box.ts';
 import type { OpenPackage } from './package.ts';
 import { safeHtml } from './safe-html.ts';
@@ -14,22 +15,7 @@ export interface Report {
   pages: Record<string, string>;
 }
 const KNOWN_ACTIONS = /^(post|term|comment|media|menu|theme|update|user|plugin)\.[a-z_]+$|^[a-z-]+:[a-z-]+$/;
-const KNOWN_FILTERS = [
-  'content',
-  'title',
-  'block.html',
-  'entry.card',
-  'list.before',
-  'excerpt',
-  'document.title',
-  'robots',
-  'sitemap',
-  'comment.status',
-  'report.rows',
-  'head',
-  'body.start',
-  'footer',
-];
+const KNOWN_FILTERS = Object.keys(FILTERS);
 
 /** Faults of HTML that people with a keyboard or a screen reader would meet. */
 export function faults(html: string, screen = false): string[] {
@@ -82,6 +68,11 @@ export async function check({ manifest, files }: OpenPackage, folder: string, wo
   if (needs.network?.includes('*')) lose(20, 'Może łączyć się z dowolnym adresem.');
   if (needs.accounts) lose(10, 'Czyta listę kont razem z adresami e-mail.');
   if (needs.content) lose(5, 'Czyta szkice i zmienia treści.');
+  if (needs.comments) lose(5, 'Czyta i zmienia wszystkie komentarze.');
+  if (needs.media) lose(3, 'Dodaje pliki do biblioteki.');
+  if (needs.events?.length) lose(5, `Dowiaduje się o zdarzeniach razem z danymi osób: ${needs.events.join(', ')}.`);
+  if (things.tools?.length && !needs.tools) remarks.push('Narzędzia dla asystentów nie działają bez needs.tools.');
+  if (things.events?.length && !needs.events?.length) remarks.push('onEvent nie działa bez listy zdarzeń w needs.events.');
   if (/\beval\s*\(|new Function\s*\(/.test(code)) lose(30, 'Uruchamia kod składany w trakcie pracy, którego nie da się sprawdzić.');
   if (code.split('\n').some((line) => line.length > 50_000)) lose(10, 'Kod jest skompresowany do jednej linii, więc trudno go przeczytać.');
   for (const [, host] of code.matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi))
@@ -102,7 +93,8 @@ export async function check({ manifest, files }: OpenPackage, folder: string, wo
     runners: path.join(work, 'runner'),
     answer: async (method) => {
       asked.push(method);
-      if (method.endsWith('.list')) return method === 'posts.list' ? { items: [], total: 0, pages: 0 } : [];
+      if (method.endsWith('.list'))
+        return ['posts.list', 'media.list', 'comments.list'].includes(method) ? { items: [], total: 0, pages: 0 } : [];
       if (method === 'table.find') return [];
       if (method.endsWith('.count')) return 0;
       if (method === 'fetch')
@@ -146,6 +138,18 @@ export async function check({ manifest, files }: OpenPackage, folder: string, wo
         item.key,
         [Object.fromEntries((item.fields ?? []).map((field: any) => [field.name, field.default ?? ''])), post],
         false,
+      ]),
+      ...(things.widgets ?? []).map((item): [string, string, unknown[], boolean] => [
+        `widget ${item.type}`,
+        item.key,
+        [Object.fromEntries((item.fields ?? []).map((field: any) => [field.name, field.default ?? ''])), '/'],
+        false,
+      ]),
+      ...(things.tiles ?? []).map((item): [string, string, unknown[], boolean] => [
+        `kafelek ${item.name}`,
+        item.key,
+        [{ user: { id: 1, name: 'Ola', role: 'administrator' } }],
+        true,
       ]),
       ...things.shortcodes.map((item): [string, string, unknown[], boolean] => [`shortcode ${item.name}`, item.key, [{}, '', post], false]),
       ...things.filters

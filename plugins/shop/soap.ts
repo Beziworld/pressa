@@ -37,12 +37,14 @@ export async function soap({
   body,
   action = '',
   basic,
+  head = '',
 }: {
   name: string;
   url: string;
   body: string;
   action?: string;
   basic?: string;
+  /** Content of the header of the envelope, for services that want the login there. */ head?: string;
 }): Promise<any> {
   let response: Response;
   try {
@@ -55,7 +57,7 @@ export async function soap({
         soapaction: `"${action}"`,
         ...(basic ? { authorization: `Basic ${Buffer.from(basic).toString('base64')}` } : {}),
       },
-      body: `<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body>${body}</soapenv:Body></soapenv:Envelope>`,
+      body: `<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">${head ? `<soapenv:Header>${head}</soapenv:Header>` : ''}<soapenv:Body>${body}</soapenv:Body></soapenv:Envelope>`,
     });
   } catch (error) {
     throw new Error(t('{name} nie odpowiada.', { name }), { cause: error });

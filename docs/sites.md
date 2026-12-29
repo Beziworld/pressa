@@ -11,16 +11,18 @@ Turn on the plugin "Witryny" (Sites) on the installation that is to look after t
 
 The panel sees the version, updates, known flaws, the last backup, mail, late tasks and changes in files. It never reads content or accounts.
 
-**Updates** go one after another. The next site starts only when the present one runs the new version and opens its front page. The first failure stops the round, and the rest stay as they were. Each site makes a backup before its files change. Sites installed with Git do not update themselves, so the round stops there too.
+**Updates** go one after another. Without a choice each site gets the newest fix of its own line; in the list you may choose a higher version that the sites offer. A site that already has that version or a newer one is passed over, and one that does not offer it is named at the end. The next site starts only when the present one runs the new version and opens its front page. The first failure stops the round, and the rest stay as they were. Each site makes a backup before its files change. Sites installed with Git do not update themselves, so the round stops there too.
 
 ```bash
 npm run pressa sites:status
 npm run pressa sites:update -- --group clients
 ```
 
-**Common settings**: choose sites, the site to take from, and parts: the theme, plugins, roles, content types, SEO or other settings. The name, menus, languages and content of each site stay. Passwords and keys do not travel.
+**Common settings**: choose sites, the site to take from, and parts: the theme, plugins, roles, content types, SEO or other settings. The name, menus, languages and content of each site stay. Passwords and keys do not travel. The chosen parts replace those a site has now, so the panel asks first, and each site makes a backup before the change. Updating, giving settings and taking a site out ask for your password again.
 
-**Failures**: every five minutes the panel opens the front page of each site. After two failures in a row it writes to the addresses from the settings, to Slack and to Teams, and again when the site is back.
+**Failures**: every five minutes the panel opens the front page of each site. After two failures in a row it writes to the addresses from the settings, to Slack and to Teams, and again when the site is back. The page of a site keeps the history: when each break began and ended and what was wrong. Breaks are kept for three years.
+
+**Speed and certificates**: with each look the panel measures how long the front page takes to answer, counted from the server of the panel, and shows the average and the longest time of a day, a week and a month. Once a day it reads the certificate of each site and writes when it is close to its end: fourteen days before, or in the last quarter of its life when it is a short one.
 
 ## Several sites from one copy
 

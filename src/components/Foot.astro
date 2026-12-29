@@ -1,6 +1,9 @@
 ---
 import { canEdit, isWriter } from '@/core/access';
+import { hasWebTools } from '@/core/bots';
+import { rulesAhead } from '@/core/ahead';
 import { t } from '@/core/i18n';
+import { siteCode } from '@/core/site-scripts';
 import type { PageContext } from '@/core/hooks';
 import { isTest, option } from '@/core/options';
 import { footerHtml, siteUrl } from '@/core/render';
@@ -14,6 +17,8 @@ const { user, preview } = Astro.locals;
 const { post } = context.query;
 const look = themeOptions(preview?.values, activeTheme(findTheme(preview?.theme)?.slug));
 const bar = !preview && isWriter(user);
+const { release } = Astro.locals;
+const ahead = user || preview ? '' : rulesAhead();
 ---
 <Windows context={context} options={look} />
 <Fragment set:html={await footerHtml(context)} />
@@ -22,10 +27,12 @@ const bar = !preview && isWriter(user);
 {preview && !preview.phone && <script>import './look-pick';</script>}
 {bar && can(user, 'manage_themes') && <script>import './look-here';</script>}
 {!user && !preview && context.query.kind !== '404' && <Fragment set:html={vitalsScript(Astro.url.pathname)} />}
+{ahead && <script is:inline type="speculationrules" set:html={siteCode(ahead)} />}
 <script>import './plugin-scripts';
 import './block-scripts';
 if (document.querySelector('input[name=work]')) void import('./proof');</script>
 {option('search_suggest') && <script>import './hints';</script>}
+{hasWebTools() && !preview && <script>import './web-tools-start';</script>}
 {option('search_suggest') && (
   <style is:inline>
     .search-hints { position: absolute; z-index: 60; margin: 0; padding: 6px; list-style: none; border: 1px solid var(--hints-line, color-mix(in srgb, currentcolor 20%, transparent)); border-radius: 10px; background: var(--hints-back, Canvas); color: var(--hints-text, CanvasText); box-shadow: 0 12px 32px rgb(0 0 0 / 0.16); font-size: 16px; }
@@ -37,6 +44,7 @@ if (document.querySelector('input[name=work]')) void import('./proof');</script>
 )}
 {bar && (
   <nav class="pressa-bar" aria-label={t('Pasek administratora')}>
+    {release && <><span>{t('Po wydaniu: {name}', { name: release.name })}</span><a href={`/admin/releases?leave&id=${release.id}`}>{t('Zakończ podgląd')}</a></>}
     {isTest() && <span>{t('Środowisko testowe')}</span>}
     <a href="/admin">{t('Panel')}</a>
     {post && canEdit(user, post) && <a href={`/admin/content/${post.type}/${post.id}`}>{t('Edytuj')}</a>}

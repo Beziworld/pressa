@@ -9,7 +9,7 @@ const screen = screens().find((item) => item.plugin === Astro.params.plugin && i
 if (!screen) return Astro.redirect('/admin/plugins');
 if (!can(user, screen.capability ?? 'manage_options')) return denied();
 const context = { url: Astro.url, user, params: Astro.url.searchParams };
-const { response, notice } = await handle(Astro, Object.fromEntries(Object.entries(screen.actions ?? {}).map(([name, run]) => [name, async (_, form) => ({ text: (await run(form, context)) || undefined })])));
+const { response, notice } = await handle(Astro, Object.fromEntries(Object.entries(screen.actions ?? {}).map(([name, run]) => [name, async (_, form) => { const said = await run(form, context); return typeof said === 'object' ? said : { text: said || undefined }; }])));
 if (response) return response;
 ---
 <Layout title={t(screen.label)} notice={notice}><Fragment set:html={await screen.render(context)} /></Layout>

@@ -91,12 +91,46 @@ Without asking, a plugin reads published content and keeps its own data: setting
 | `files` | `api.files`, a folder of up to 200 MB |
 | `schedule` | `api.schedule` and jobs in the background |
 | `accounts` | names, roles and addresses of accounts |
-| `content` | drafts and changes of entries |
+| `content` | drafts, changes of entries and of categories |
+| `media` | `api.media.add` and `api.media.update` |
+| `comments` | comments that wait, and moderating them |
+| `events: ['order.created']` | news of these events, with data of people they concern |
+| `tools` | tools for AI assistants |
 | `scripts` | `client.js` and `style.css` of the plugin on pages of the site |
 
 The plugin has no disk, no environment variables, no database and no network of its own, and it cannot start programs. A version that asks for more than the last one, or is signed with another key, waits for the administrator's consent.
 
 HTML loses scripts, styles and event handlers unless the plugin has `scripts`. A form may be sent to the page it stands on or to an address of the same plugin.
+
+### Places to appear
+
+| Call | Where |
+| --- | --- |
+| `api.addWidget` | sidebars and other areas of the theme |
+| `api.addTile` | the start screen of the panel |
+| `api.addLivePart(name, run)` | a part of a page that differs from person to person; put `api.livePart(name)` into the HTML of a block |
+| `api.addTool` | tools of an AI assistant connected to the site |
+| `api.notice` | a message for people who manage plugins |
+
+### Categories, files and comments
+
+`api.terms`, `api.media` and `api.comments` read what visitors can see without asking for anything. Changes need `content`, `media` or `comments`. A file may have up to 8 MB, and passes the same checks as one sent in the panel.
+
+### Events and other systems
+
+```ts
+needs: { network: ['api.example.com'], events: ['order.created'] },
+register(api) {
+  api.addChannel('crm', async (order) => {
+    const answer = await fetch('https://api.example.com/orders', { method: 'POST', body: JSON.stringify(order) });
+    if (answer.status === 401) return { refused: 'The key is wrong.' };
+    if (!answer.ok) throw new Error(`Status ${answer.status}`);
+  });
+  api.onEvent((event, order) => api.send('crm', `Order ${order.number}`, order));
+},
+```
+
+`api.send` writes the message down, so it survives a restart, and tries again for three days. `{ refused }` ends the tries at once.
 
 ### Tables
 

@@ -4,6 +4,9 @@ DirectoryIndex index.php
 <IfModule mod_rewrite.c>
 RewriteEngine On
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+# Files of certificates stay with the server. The one about security comes from Pressa, unless somebody has put their own there.
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_URI} !/\.well-known/security\.txt$
 RewriteRule ^\.well-known/ - [L]
 RewriteRule ^pressa-app/app/dist/client/_astro/ - [L]
 RewriteRule ^_astro/(.+)$ pressa-app/app/dist/client/_astro/$1 [L]

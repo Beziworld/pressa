@@ -2,6 +2,662 @@
 
 Every version is described in English, Polish and German. The panel shows the part in the language of the account before an update.
 
+## 1.2.0 (2026-12-29)
+
+### English
+
+- Webhooks, messengers and the CRM also hear about a newsletter sign-up, a refund, low stock, a cancelled booking, a new account and an alarm.
+- The newsletter can go only to those who bought or read something, send a letter by itself after an event and give a file for signing up.
+- Webhooks, messengers and the CRM have filters, a trial button and their own mapping of fields.
+- Tickets have a priority, a deadline and tags, and two about the same thing can be merged.
+- Copies go to two places at once, also over WebDAV, the mail has a spare service, and a login block can be lifted for one person.
+- Statistics send a summary of the week and warn when visits suddenly drop.
+- The sign-up block lets you choose lists, a letter goes in the language of the reader, links get UTM and import works in the background.
+- Guests can sign up for news of an outage, a topic goes to a chosen person, answers can be rated and the panel shows that somebody is replying.
+- Click a source, a campaign or a goal and the whole screen of statistics shows only those people; results of A/B tests stay for good.
+- Mail sends many letters over one connection, you are written to about trouble with copies, and the database can be copied more often than files.
+- Ad measuring supports Google Consent Mode v2 and the Global Privacy Control signal, and reports product views, the basket, checkout, purchases and refunds.
+- Own code has named snippets with conditions, dates, a trial for administrators and a history of changes.
+- Consents show how many people agree and export the decisions, the cookie table comes from the site check, and visitors can always show videos from a chosen site. Own code warns when it tracks without asking.
+- A form can have a limit of entries and a last day, fill in fields from the address of the page, and the panel shows at which step people give up.
+- Form entries have a state, a note and a search. New are single choice, hints under fields, a page after sending, newsletter sign-up, a retention time per form and choosing a form from a list.
+- The Google profile handles several branches, and opinions and hours are read after the page opens, so nobody waits for them.
+- Each network can have its own text with a preview, a link to the post appears after publishing, and you are warned before the LinkedIn token ends. Forms for the CRM are chosen from a list.
+- An AI assistant can read form submissions, mark them as done and give statistics compared with the period before.
+- A copy of an entry no longer takes over the history of the original, so it goes to social networks like any new text. It also stays in the language of the original and closed to the same people.
+- In the settings of the plugin that duplicates content you choose which parts of an entry go to the copy.
+- Newsroom: texts for the front page are searched for in the whole archive, an arrangement may be kept as a draft, and a settled month of pay may be closed so that its amounts no longer change.
+- You can move a podcast in from another place by giving its RSS address, and when you want to leave, the site sends listeners to the new address.
+- A private podcast address can be revoked and replaced, and the feed is written once and kept in memory until something changes.
+- You can see finished pages in your theme before the import, take over later changes of the old site without losing your own edits, and an import that was cut short goes on from where it stopped.
+- The page of a site shows the history of outages: when they began, how long they lasted and what happened.
+- In the panel for many sites you choose the version to install, see how fast each site answers and get a message before a certificate expires.
+- School: substitutions are rows of their own, and the site makes a list of them and the timetable of every teacher from the plans of classes.
+- Club: the league table counts itself from the results of matches, with nothing typed twice.
+- Timetables of all classes come from one CSV file, and you see what will change before saving.
+- Fixtures of the club or of one team can be added to the calendar of a phone.
+- People: visitors find a person by words, team and language.
+- BIP: a request for public information can be sent through a form, and the panel watches the day for the answer and lets you put it off.
+- BIP: the whole register of changes can be downloaded as a CSV sheet.
+- The company directory holds any number of companies: the list has pages, trades and search, and a company changes its own data through a link from an e-mail or its account.
+- Visitors write to companies in the directory through a form, and the e-mail address of the company stays hidden.
+- Works have their own author: on the page, on the list and for search engines.
+- Job offers can be searched by words, town, contract and remote work.
+- The code `[pole]` also puts dates and links in a sentence, and never shows fields meant for editors only.
+- Intentions for the next week appear below the present ones as soon as you write them.
+- Visitors ask about a tender on its page, and the office publishes the answers there without naming who asked.
+- A job offer has a country and a currency.
+- Site health and the Plugins screen name the plugin that has switched off the protection of the panel against foreign scripts.
+- A password for backups can be set in the installer.
+- Lower peaks of memory with large photos: the check of transparency takes 91 instead of 252 MB, cropping 166 instead of 285 MB (a photo of 50 megapixels).
+- The protection of the panel against foreign scripts no longer goes away because of a plugin whose author has marked it as keeping to the rule (`keepsPolicy`). For the others browsers report the scripts, and Site health names the plugin and the screens. The panel can no longer send data to another server either.
+- Full protection of the site against an injected script: only scripts of the site, the theme, active plugins and agreed servers run, recognised by sha256 hashes. New sites have it from the start.
+- A trial of the protection on the Scripts on the site screen: it gathers for a few days what would be stopped and is then switched on with one button. Plugins name the servers they need by themselves.
+- The panel turns text into markup in one place only, which takes scripts out (Trusted Types); browsers report every other one.
+- Site health warns about Node.js with known ways around its permissions (older than 24.24 and 26.15) when a packaged plugin works.
+- Every packaged plugin shows how tightly it is closed in. The answer comes from a trial on the server: a foreign program tries to reach the network, a file of somebody else and another program.
+- Packaged plugins are closed in by the system itself where the server allows: a container without a network (part of `deploy/compose.yml`), `bwrap` or `unshare`. Memory and processor are limited as well.
+- Packaged plugins can be forbidden on a server where the system does not close them in.
+- A signed list of bad plugin versions: such a version does not install, and the owner of a site that has it gets a message. The site sends nothing about itself.
+- Packaged plugins can do more: they add widgets, tiles on the start screen, parts of pages that differ from person to person, tools for AI assistants and channels for sending, hear of events, and read categories, files and comments. Every new right needs consent when installing.
+- A theme can be installed from a file or from the catalogue, without a new build. It has colours, typefaces, styles and layouts made of blocks, but no code. First you see remarks on contrast, weight and gaps, then a preview with your own content, and one button brings back the previous theme or version.
+- The look of a site can be downloaded as a theme and installed on another site.
+- An API key has a reach: reading, drafts or everything the account can do, and chosen parts of the site. The Keys and applications screen shows an administrator the keys of all accounts, and the activity log can be narrowed to days.
+- REST and GraphQL write categories and tags, descriptions of files, menus and comments. Finished links of a menu can be read without a key.
+- An AI assistant connects by signing in: you give it the address and choose on a screen how far it may go (OAuth with PKCE). The newest protocol MCP 2026-07-28 works next to older ones.
+- Other programs can be told of a new account.
+- The search of the site knows the synonyms you write in the settings, puts whole phrases higher, and the list of searches lets you pin a result or begin a draft at once. Categories, tags, authors and content types have their own RSS feeds.
+- A browser loads pages that somebody is about to open ahead of time, leaving out the basket and accounts. It can be turned off in Speed.
+- Redirects take stars anywhere and put what they stand for in the new address, and the whole list can be downloaded and brought in as CSV.
+- The SEO overview leads straight to the entries without a description, a phrase or a title, to be corrected in one table.
+- The customizer has a place for your own CSS with a live preview, a history of versions and a note on the line where a bracket is not closed.
+- The site and the panel follow the wish for high contrast set in the system, Escape closes the menu on a phone and submenus, an entry can be passed on with the sharing of the phone, and the 404 page suggests similar addresses.
+- The media library searches in descriptions and authors, sorts, shows pictures without a description, changes many files at once, packs them into a ZIP, turns pictures and crops them in fixed proportions. It also takes PPTX, ODT, ODS, ODP, RTF and EPUB.
+- HEIC photos from an iPhone turn into JPEG in the browser, and large pictures, PNG included, are made smaller before they are sent.
+- Pictures, films and recordings made with AI can be marked in the library, and the site tells readers. A mark written in the file is read automatically.
+- Many pages can be added to a menu at once, each item may be meant only for guests or members, and the panel says which items do not show because of a draft or the trash.
+- Widgets have a menu chosen from a list, a new widget with blocks from the editor, and conditions: where and for whom they show.
+- Categories and tags have search, pages and merging: entries and menu items go to the chosen one, and the old address leads to it. A merge can be undone.
+- You invite a new person with a link and they set the password themselves. A new site also asks people who register to confirm their address; an existing one can turn this on in the settings
+- The list of users has a search, a choice of role and state, pages and the date of the last visit, and long lists of people across the panel have a search field
+- Comments: search, correcting the text, blocking an author with one button, only those of one entry, and the message about a new one leads straight to it
+- Quick edit straight from the list of content, a choice of how many items a page shows, screens and views pinned at the top of the menu, a weekly calendar and “Add on this day”
+- Selected entries can also get a new language, date, template and access at once, and can be duplicated; each of these can be undone
+- The search under Ctrl+K shows what can be done with the open entry: publish, duplicate, translate, pin. Plugins can add their own commands as well
+- Every language of an entry can be translated on one screen, side by side, and an entry can be duplicated together with all its language versions
+- The technical name of a content type or a taxonomy can be changed without losing anything: content, fields, permissions, blocks and settings move along, and old addresses lead to the new ones. A type also has its own icon, introduction, order and length of its list
+- Releases: posts, changes to published pages, menus and parts of the site appear at the same moment, at once or at a set time. You can look at the whole site beforehand and undo the release with one button
+- Configuration import, packages of extensions, references to content and the Figma import now check the type of every value they read, so a damaged file gives a clear error
+- New major versions of the libraries for mail, SFTP and typefaces. The documentation compares SQLite, PostgreSQL and MariaDB and advises which database to choose
+- The panel also speaks Ukrainian, Czech, French, Spanish and Italian. Native speakers have not reviewed these translations yet, and every text can be corrected on the Translations screen. Opening hours, timetables and sheets of the shop are read in all eight languages
+- Pressa reads from the disk only the languages somebody uses, so the others take no memory
+- The package and the Docker image now come with Node.js 26, which itself keeps packaged plugins away from the network beyond the allowed addresses, also on shared hosting. A server of your own may still run Node.js 24
+- Every screen of the panel was reviewed on a computer and a phone: fields and buttons are equally tall and forms have calmer spacing. The Widgets screen asks the database tens of times instead of hundreds
+- The editor is split into smaller parts, so it is easier to develop. Nothing changes in use.
+- A link can open in a new tab, carry a mark for search engines and lead to a file or a category. A button has a size, an icon and full width.
+- A table has a caption, widths of columns and a header column. Rows can be added above and columns on the left, and cells joined from the keyboard.
+- Text has superscript, subscript, highlight and the language of a fragment. Own colours are added in the look of the site and used in every entry.
+- Columns have more proportions, a gap and an order on a phone. A film has a poster, loops and has subtitles in several languages.
+- Pictures open large on a click, and a gallery has a mosaic layout. Every picture has its description, order and a button to replace it.
+- Lists in blocks, such as places on a map and questions of a quiz, are filled in as ordinary fields instead of lines with bars. Older content works as before.
+- Code has a Copy button, and a file shows its type and size. A poll may have a last day, and the slash shows recently used blocks first.
+- Templates have new blocks: the previous and next entry, sharing, the date of update and terms of any group.
+- Lists of categories, archives and comments have the same settings as a block and as a widget.
+- A shared pattern may have places where every use shows its own text, address or picture. A change of the look still reaches all of them.
+- In the look you choose how buttons, links and menus answer to the pointer, the keyboard and a press.
+- Settings that differ from the start are marked as changed here, and each goes back with one click, in the editor and in the look of the site.
+- Remarks on quality and accessibility stand in the editor beside the block they are about. They can be hidden.
+- Every block can have its time and its readers: show it from one hour until another, only to people who are signed in or only to those who are not. Others do not get it even in the source of the page.
+- An image can have a second version for a dark background, for example a chart or a logo with black letters. It shows wherever the image is used when the page is dark.
+- The new block Countdown shows how long is left until a launch, an event or the end of a sale, and after the date turns into a chosen text or disappears.
+- The new block Points on an image puts numbers with a description and a link on a picture. Points are added with a click on the image, and on the page they work without scripts and from the keyboard.
+- AI assistants and programs get the content of pages as Markdown, which is shorter and easier to read. It is at the address of the page with ?format=markdown added and shows only what a guest sees.
+- Freeze changes: one button in Tools stops every change on the site and in the panel, with a reason and an end, while reading, signing in, backups and exports keep working.
+- Before launch: while the site is hidden from search engines, the top of the panel shows what to check and a “Launch the site” button.
+- The dashboard and Site health warn when a task has not started on time or scheduled content has not appeared, and late content is also reported by email.
+- Everybody can arrange the menu of the panel their own way: change the order and hide screens they do not use.
+- After the address of the site changes, you can send the new sign-in address to all accounts, each in its own language.
+- Administrators see in the tools of the browser how long a page took to make and how many database queries it needed.
+- The new API reference screen shows every operation with its parameters and a ready command, and those without a key can be tried at once.
+- Content that must be taken down at the demand of a court or an authority gets the type 451 in redirects, and a visitor reads that it is unavailable for legal reasons.
+- An assistant in the browser of a visitor can ask the search of the site instead of clicking through pages, and finds only what the visitor can see; it works in browsers with trial support of WebMCP and can be turned off.
+- The files ads.txt and security.txt are filled in under the settings, and Pressa checks how they are written and reminds you before security.txt expires.
+- Somebody who only signs texts can be an author without an account: with a picture, a description and a page of their own, but no way to sign in, and one button creates an account later.
+- A new version of a plugin or theme waits 3 days before it can be installed with one click, because a planted one usually comes out by then; security fixes do not wait, and you can change the number of days.
+- AI can point out comments worth a look or hold doubtful ones until you decide; it gets only the text, deletes and publishes nothing, and is off at first.
+- In the API one request returns entries of several categories at once: give their numbers in `terms` with commas.
+- The Email screen tells where to change the words of the messages the site sends.
+- Dishes have extras, serving hours and their own VAT rate, delivery has zones, and the kitchen has its own screen with sound and a button that pauses orders.
+- The restaurant also works after midnight and leads every order step by step on the kitchen screen.
+- Giving: messages to donors who agreed to them, reading a bank statement (CSV and MT940) and an export of gifts from any year.
+- Memberships show income and leavers over 12 months and the progress of every participant, and you can write to a group, sort courses into categories and copy a course with its lessons.
+- A service can have a Google Meet or Teams meeting with a link made by itself and its own questions, the employee gets e-mails about visits, and text messages can also go through SerwerSMS.
+- Bookings have a day, week and room timetable, blocked hours and nights, iCal calendars for Booking and Airbnb, cancelling a whole date with a message, passes and codes, a PDF ticket with a QR code, occupancy and CSV export.
+- Client gallery: an invitation by e-mail, payment for additional photographs through the Shop and handing over the finished files; in Real estate a question goes to the agent of the offer, and there is a price history and a PDF card.
+- The shop shows the notice of the Union on the legal guarantee and the GARAN durability label, a discount code can have a limit for one customer, a promotion can cover chosen products, and payments work through Tpay as well.
+- You can enter an order from the phone in the panel and correct one already placed (products, prices, address, delivery) together with the stock. Orders are found by name, tax ID and parcel number, exported to a sheet, and states, parcels and labels are done for many at once.
+- Variants are made from properties such as size and colour. You can set quantity prices, load group price lists and stock from CSV with a preview, and do stocktaking without closing the shop.
+- Customers buy the same things again with one button, see in the basket how much is left to free delivery, and get a reminder of an unpaid transfer before the order is cancelled.
+- The shop sends to pickup points of DPD, DHL and Polish Post and follows parcels of DPD and the Post by itself, and you can issue invoices and proformas without an order too.
+- Customers change the address, frequency and card of a subscription themselves, a gift card can be sent on a chosen day and its balance checked, and photos can be added to a complaint.
+- The shop tells you by e-mail when Allegro ends the connection, offers can be linked with products by hand, returns and invoices of Allegro are handled in the shop, and BaseLinker gets cancellations, EAN codes and weights.
+- Product lists and files for price comparisons ask the database a dozen times instead of hundreds: with 48 products 15 queries instead of 270, and 13 instead of 303 for a comparison file.
+- Moving a shop starts with a trial that saves nothing, then also brings categories with descriptions, reviews and discount codes, and can read prices and stock again.
+- An AI assistant with a key to the site now works in the shop and in bookings too: it gives orders, products with stock and prices and the sales of a period, changes stock, a price and the status of an order, finds free times, moves a visit and cancels a booking. Every tool needs the same right as the screen in the panel, and the customer gets the usual message.
+- Taking consent back removes the measuring cookies and marks left in the browser.
+- An entry marked as not spam reaches the CRM, webhooks and messengers.
+- A ticket released from spam sends the usual letters, and once a day you are reminded of those waiting.
+- Attachments of refused tickets no longer stay on the server.
+- A person given many tickets at once gets one letter about them.
+- A paused welcome letter, once resumed, also reaches people who signed up in between.
+- An address from which three letters in a row came back gets no more, and a button restores it.
+- Downloading the list of people asks for the password.
+- Lists are chosen by name, removing asks first, and older letters are shown without a limit.
+- A purchase sent to Google and Meta holds the list of products bought.
+- Two channels without a name each get their own messages.
+- A post with an address inside the text fits the limit of the network.
+- The company from a form reaches Pipedrive as an organisation.
+- Two webhooks with the same address are each signed with their own secret.
+- Support and statistics also work on a site in a subfolder.
+- The description of statistics says how visits served by a CDN are counted.
+- The list of rates in Newsroom shows everybody who writes, not only administrators and people with a text in that month.
+- Adding and moving parts of the newsroom front page no longer changes the site at once. Changes wait in a draft until you publish them.
+- A month of pay begins and ends at midnight of the clocks of the site.
+- The feed of a section no longer mixes up a category with a tag of the same address.
+- "Select all" works on the screen Print issue.
+- The feed of one podcast no longer loses episodes when another podcast publishes more often.
+- The podcast player, films and the newsroom scripts also work when the site stands in a subfolder.
+- Plays count on the day shown by the clocks of the site.
+- A fault of the old site no longer ends the import silently half way: a short one is waited out, and a lasting one is shown in a message.
+- All ACF fields come from a working WordPress, also pictures, galleries, rows, relations and switches.
+- Sites: before an update, giving settings or taking a site out, the panel says what will change and asks for the password.
+- Club: a match without a result no longer disappears after its day, it waits among the results.
+- People and Downloads: an empty list now says plainly that there is nothing yet, and a person without a team no longer vanishes from a list divided into teams.
+- BIP: the number of changes under an entry is the real one and no longer stops at 50.
+- Company directory: the address from the form is no longer lost, and after a mistake in the form everything typed stays.
+- The text version of letters keeps addresses of links, paragraphs and lists, without HTML codes.
+- A cropped picture is saved once, so it does not lose quality twice. Cropping large photos from phones takes half of the memory.
+- The export of the data of a person holds the job, the links and the language of the profile.
+- Ratings, amounts, sizes of files and words around films follow the language of the page, in older content too.
+- Search in the library understands % and _ and looks into descriptions, captions and authors. Documents include CSV sheets.
+- The latest comments widget shows as many comments as set, from all types of content.
+- The author of a comment hears about an answer also when the comment itself was approved later.
+- Tools for authors of plugins work in a separate folder each time and clean up after themselves.
+- A misspelt name of a permission is found while the code is checked, not by a person who was refused.
+- On MariaDB and MySQL the list of content in the panel took over half a second with 50 thousand entries, and an entry from a large category almost 0.2 seconds. Both now read only what they show
+- After the address of categories or tags is changed in the settings, the former addresses lead to the new ones
+- Setting the clock of the server back no longer makes a block of signing in longer
+- On PostgreSQL an address with a number that is too large shows “not found” instead of a server error
+- Warnings of plugins about mail and the KSeF certificate appear in your language, and a long description of a fault no longer stops the SMTP plugin
+- An entry with the block “Sharing” no longer shows a second row of the same buttons
+- Warnings about backups, LinkedIn and a few other matters are translated; they used to be always in Polish
+- Choosing cells of a table from the keyboard takes the next cell at once and shows what is chosen
+- After a suggestion is accepted or rejected the list stays on the screen and offers the next one
+- Hints in empty blocks, for example in a recipe and a job offer, are translated into every language of the panel.
+- Customers can pay with points again, also when the shop has a map of pickup points.
+- A refund in the shop also frees the time of the visit.
+- Orders with nothing to send finish by themselves and do not wait among parcels, and the invoice after dispatch reaches them too.
+- Pages with dates, courses and collections show current data at every address and in every language.
+- A report with a date that does not exist opens instead of showing an error.
+- A cancelled takeaway gives the money back, and a refund in the shop stops the cooking.
+- The message about a received payment goes out only when the money has really come.
+- The sales report counts only what was really sold, without waiting and refunded orders.
+- A set and its parts in one basket share the same stock, and the shop also warns about a part of a set that runs low.
+- The restaurant never takes more orders for one hour than it can cook, even when customers order at the same moment.
+- Returned pieces of an expired batch do not go back on sale.
+- A card from a gift is sent again after a mail failure, and a refunded fee takes the paid period back.
+- The settlement of a collection also counts money gathered outside the site, just like the page of the collection.
+- A change of a membership plan saves the new name only after the payment, a free plan takes over when the paid time ends, and a smaller plan takes away the extra places and tells both sides.
+- The booking form shows exactly the sum the customer pays, also for several people, a dearer ticket and several weeks.
+- Messages and orders for an event give the hour in the zone of that event.
+- ICS calendars with a date on the last Friday of a month are read correctly, and an event can repeat that way.
+- When the message with an offer does not leave, the shop says so at once and keeps the prices for another try.
+- Order numbers, payment dates and offers count days in the time zone of the shop, also just after midnight.
+- The list of reviews shows the number of the order instead of a number from the database.
+- The page of a cancelled or refunded order no longer thanks for it, but says what happened to it.
+- wFirma gets the real way of payment instead of always a transfer.
+- Parcels to countries of the Union can go through DPD and DHL, and carriers that work only in Poland say so at once.
+- An invoice issued during a break of KSeF has both required QR codes, and without a certificate for offline invoices the customer gets it only with its number.
+- Fields that did nothing now work: the e-mail of an employee in bookings, the client and their e-mail in a gallery, and the source of orders in BaseLinker.
+- When the payment provider refuses a refund, the shop says so at once and does not count the money as given back.
+- A copy of a product does not take over its code or EAN, so two products are not mixed up at packing
+
+### Polski
+
+- Webhooki, komunikatory i CRM wiedzą też o zapisie do newslettera, zwrocie, niskim stanie, odwołanej rezerwacji, nowym koncie i alarmie.
+- Newsletter pójdzie tylko do tych, którzy coś kupili albo czytali, sam wyśle list po zdarzeniu i da plik za zapis.
+- Webhook, komunikator i CRM mają filtry, przycisk próby i własne przypisanie pól.
+- Zgłoszenia mają priorytet, termin odpowiedzi i etykiety, a dwa o tym samym połączysz w jedno.
+- Kopie trafiają w dwa miejsca naraz, także przez WebDAV, poczta ma usługę zapasową, a blokadę logowania zdejmiesz jednej osobie.
+- Statystyki przysyłają podsumowanie tygodnia i ostrzegają, gdy odwiedziny nagle spadną.
+- W bloku zapisu wybierzesz listy, list pójdzie w języku odbiorcy, linki dostaną UTM, a import działa w tle.
+- Goście zapiszą się na powiadomienia o awarii, temat trafia do wskazanej osoby, odpowiedzi można ocenić, a panel pokazuje, że ktoś już odpisuje.
+- Kliknij źródło, kampanię albo cel, a cały ekran statystyk pokaże tylko te osoby; wyniki testów A/B zostają na stałe.
+- Poczta wysyła wiele listów jednym połączeniem, o kłopocie z kopiami piszemy do Ciebie, a samą bazę skopiujesz częściej niż pliki.
+- Pomiar reklam obsługuje Google Consent Mode v2 i sygnał Global Privacy Control oraz zgłasza oglądanie produktu, koszyk, zamówienie, zakup i zwrot.
+- Własny kod ma nazwane fragmenty z warunkami, datami, próbą dla administratora i historią zmian.
+- Zgody pokazują odsetek zgód i dają je w pliku, tabela ciasteczek powstaje ze sprawdzenia witryny, a gość może zawsze pokazywać filmy z wybranej witryny. Własny kod ostrzega, gdy śledzi bez pytania.
+- Formularz może mieć limit zgłoszeń i ostatni dzień, wypełniać pola z adresu strony, a panel pokazuje, na którym kroku ludzie rezygnują.
+- Zgłoszenia z formularzy mają stan, notatkę i wyszukiwarkę. Doszedł wybór jednej opcji, podpowiedzi pod polami, strona po wysłaniu, zapis na newsletter, własny czas przechowywania i wybór formularza z listy.
+- Wizytówka Google obsługuje kilka oddziałów, a opinie i godziny doczytują się po otwarciu strony, więc nikt na nie nie czeka.
+- Do każdej sieci napiszesz osobny tekst i zobaczysz podgląd, po publikacji jest link do posta, a o kończącym się tokenie LinkedIn uprzedzimy. Formularze dla CRM wybierasz z listy.
+- Asystent AI odczyta zgłoszenia z formularzy, oznaczy je jako załatwione i poda statystyki z porównaniem do poprzedniego okresu.
+- Kopia wpisu nie przejmuje już historii oryginału, więc trafi na sieci społecznościowe jak każdy nowy tekst. Zostaje też w języku oryginału i zamknięta przed tymi samymi osobami.
+- W ustawieniach wtyczki Duplikowanie treści wybierasz, które części wpisu przechodzą na kopię.
+- Redakcja: teksty na stronę główną wyszukasz w całym archiwum, układ zapiszesz jako szkic, a rozliczony miesiąc wierszówek zamkniesz, żeby kwoty już się nie zmieniły.
+- Podcast przeniesiesz z innego miejsca, podając adres RSS, a gdy zechcesz odejść, strona odeśle słuchaczy pod nowy adres.
+- Prywatny adres podcastu można unieważnić i wydać nowy, a kanał powstaje raz i czeka w pamięci, aż coś się zmieni.
+- Przed importem obejrzysz gotowe strony w swoim motywie, później przeniesiesz zmiany ze starej strony bez utraty własnych poprawek, a przerwany import ruszy od miejsca, w którym stanął.
+- Karta witryny pokazuje historię awarii: kiedy się zaczęły, ile trwały i co się działo.
+- W panelu wielu witryn wybierzesz wersję do zainstalowania, zobaczysz szybkość odpowiedzi i dostaniesz wiadomość, zanim wygaśnie certyfikat.
+- Szkoła: zastępstwa wpisujesz jako osobne wiersze, a strona układa z planów klas listę zastępstw i plan każdego nauczyciela.
+- Klub: tabela ligowa liczy się sama z wyników meczów, bez wpisywania ich drugi raz.
+- Plany wszystkich klas wczytasz z jednego pliku CSV i zobaczysz, co się zmieni, zanim zapiszesz.
+- Terminarz klubu albo jednej drużyny dodasz do kalendarza w telefonie.
+- Ludzie: goście znajdą osobę po słowach, zespole i języku.
+- BIP: wniosek o informację publiczną można złożyć przez formularz, a panel pilnuje terminu odpowiedzi i pozwala go przesunąć.
+- BIP: cały rejestr zmian pobierzesz jako arkusz CSV.
+- Katalog firm mieści dowolnie wiele firm: lista ma strony, branże i szukanie, a firma sama zmieni swoje dane przez link z e-maila albo swoje konto.
+- Goście piszą do firm z katalogu przez formularz, a adres e-mail firmy pozostaje ukryty.
+- Dzieła w Twórczości mają własnego autora: na stronie, na liście i dla wyszukiwarek.
+- Oferty pracy można przeszukiwać po słowach, miejscowości, umowie i pracy zdalnej.
+- Kod `[pole]` wstawia w zdanie także daty i odnośniki, a pól tylko dla redakcji nie pokazuje.
+- Intencje na następny tydzień pojawiają się pod bieżącymi, gdy tylko je wpiszesz.
+- Goście pytają o przetarg na jego stronie, a urząd publikuje tam odpowiedzi bez danych pytającego.
+- Oferta pracy ma kraj i walutę.
+- Zdrowie strony i ekran Wtyczki mówią z nazwy, która wtyczka wyłączyła ochronę panelu przed obcymi skryptami.
+- Hasło do kopii zapasowych można ustawić już w instalatorze.
+- Mniejszy szczyt pamięci przy dużych zdjęciach: sprawdzanie przezroczystości 91 zamiast 252 MB, przycinanie 166 zamiast 285 MB (zdjęcie 50 megapikseli).
+- Ochrona panelu przed obcymi skryptami nie znika już przez wtyczkę, której autor oznaczył zgodność z regułą (`keepsPolicy`). Przy pozostałych przeglądarka zgłasza skrypty, a Zdrowie strony podaje nazwę wtyczki i ekrany. Panel nie może też wysłać danych na inny serwer.
+- Pełna ochrona strony przed wstrzykniętym skryptem: działają tylko skrypty witryny, motywu, włączonych wtyczek i serwerów ze zgodą, rozpoznawane po skrótach sha256. Nowe witryny mają ją od razu.
+- Próba ochrony na ekranie Skrypty na stronie: przez kilka dni zbiera listę tego, co by się zatrzymało, a potem włącza się jednym przyciskiem. Wtyczki same podają serwery, których potrzebują.
+- Panel wstawia tekst jako kod strony tylko przez jedno miejsce, które usuwa skrypty (Trusted Types); przeglądarki zgłaszają każde inne.
+- Zdrowie strony ostrzega przed Node.js ze znanymi obejściami zabezpieczeń (starszym niż 24.24 i 26.15), gdy działa wtyczka z paczki.
+- Przy każdej wtyczce z paczki widać, jak mocno jest zamknięta. Wynik pochodzi z próby na serwerze: obcy program usiłuje wejść do sieci, cudzego pliku i uruchomić inny program.
+- Wtyczki z paczek zamyka sam system, gdy serwer na to pozwala: osobny kontener bez sieci (jest w `deploy/compose.yml`), `bwrap` albo `unshare`. Do tego limit pamięci i procesora.
+- Można zabronić uruchamiania wtyczek z paczek na serwerze, który nie zamyka ich przez system.
+- Podpisana lista złych wersji wtyczek: taka wersja się nie zainstaluje, a właściciel witryny, która ją ma, dostaje wiadomość. Witryna niczego o sobie nie wysyła.
+- Wtyczki z paczek mogą więcej: dodają widżety, kafelki na pulpicie, części stron różne dla każdej osoby, narzędzia dla asystentów AI i kanały wysyłki, słuchają zdarzeń, czytają kategorie, pliki i komentarze. Każde nowe prawo wymaga zgody przy instalacji.
+- Motyw można zainstalować z pliku albo z katalogu, bez przebudowy aplikacji. Ma kolory, kroje, style i układy z bloków, ale żadnego kodu. Najpierw widać uwagi o kontraście, wadze i brakach, potem podgląd na własnej treści, a do poprzedniego motywu i poprzedniej wersji wraca się jednym przyciskiem.
+- Wygląd witryny można pobrać jako motyw i zainstalować na innej witrynie.
+- Klucz API ma zakres: tylko odczyt, szkice albo wszystko, co może konto, oraz wybrane części witryny. Ekran „Klucze i aplikacje” pokazuje administratorowi klucze wszystkich kont, a dziennik zdarzeń można zawęzić do dni.
+- REST i GraphQL zapisują kategorie i tagi, opisy plików, menu i komentarze. Gotowe odnośniki menu można czytać bez klucza.
+- Asystent AI łączy się przez zalogowanie: podajesz mu adres, a na ekranie zgody wybierasz, na co pozwalasz (OAuth z PKCE). Działa najnowszy protokół MCP 2026-07-28 obok starszych.
+- Inne programy mogą dostać wiadomość o nowym koncie.
+- Wyszukiwarka witryny zna synonimy, które wpiszesz w ustawieniach, wyżej stawia całe zwroty, a z listy wyszukiwań można od razu przypiąć wynik albo zacząć szkic. Kategorie, tagi, autorzy i typy treści mają własne kanały RSS.
+- Strony, na które ktoś zaraz wejdzie, przeglądarka wczytuje z wyprzedzeniem, z pominięciem koszyka i kont. Można to wyłączyć w Szybkości.
+- Przekierowania przyjmują gwiazdki w dowolnym miejscu i ich treść w nowym adresie, a całą listę można pobrać i wczytać jako CSV.
+- Z przeglądu SEO przechodzisz prosto do listy treści bez opisu, frazy albo tytułu i poprawiasz je w jednej tabeli.
+- W Dostosuj jest miejsce na własny CSS z podglądem na żywo, historią wersji i wskazaniem linii z niedomkniętym nawiasem.
+- Strona i panel słuchają życzenia wysokiego kontrastu z systemu, menu na telefonie i podmenu zamyka klawisz Escape, wpis można podać dalej przez telefon, a strona 404 podpowiada podobne adresy.
+- Biblioteka mediów szuka w opisie i autorze, sortuje, pokazuje obrazy bez opisu, zmienia wiele plików naraz, pakuje je do ZIP, obraca i kadruje w stałych proporcjach. Przyjmuje też PPTX, ODT, ODS, ODP, RTF i EPUB.
+- Zdjęcia HEIC z iPhone'a zamieniają się na JPEG w przeglądarce, a duże obrazy, także PNG, zmniejszają się przed wysłaniem.
+- Obrazy, filmy i nagrania z AI można oznaczyć w bibliotece, a strona mówi o tym czytelnikom. Znak zapisany w pliku odczytujemy sami.
+- Do menu dodasz wiele stron naraz, każda pozycja może być tylko dla gości albo zalogowanych, a panel mówi, które pozycje nie pokazują się z powodu szkicu lub kosza.
+- Widgety mają wybór menu z listy, nowy widget z blokami z edytora oraz warunki: gdzie i dla kogo się pokazują.
+- Kategorie i tagi mają szukanie, strony i scalanie: treści i pozycje menu przechodzą do wybranej, a stary adres do niej prowadzi. Scalenie da się cofnąć.
+- Nową osobę zapraszasz wiadomością z odnośnikiem, a hasło ustawia ona sama. Nowa witryna wymaga też potwierdzenia adresu przy samodzielnej rejestracji; w istniejącej włączysz to w ustawieniach
+- Lista użytkowników ma szukanie, wybór roli i stanu konta, strony i datę ostatniej wizyty, a długie listy osób w całym panelu mają pole szukania
+- Komentarze: szukanie, poprawianie treści, zablokowanie autora jednym przyciskiem, tylko z jednego wpisu, a wiadomość o nowym prowadzi prosto do niego
+- Szybka edycja prosto z listy treści, wybór liczby pozycji na stronie, ekrany i widoki przypięte na górze menu, kalendarz tygodniowy oraz „Dodaj w tym dniu”
+- Zaznaczonym treściom zmienisz naraz także język, datę, szablon i dostęp, a całość da się skopiować i cofnąć
+- Szukanie pod Ctrl+K pokazuje, co można zrobić z otwartą treścią: opublikować, powielić, przetłumaczyć, przypiąć. Własne polecenia dodają też wtyczki
+- Wszystkie języki wpisu tłumaczysz na jednym ekranie, obok siebie, a wpis powielisz razem ze wszystkimi wersjami językowymi
+- Nazwę techniczną typu treści i taksonomii zmienisz bez utraty danych: treści, pola, uprawnienia, bloki i ustawienia przejdą pod nową nazwę, a stare adresy zaprowadzą do nowych. Typ ma też własną ikonę, wstęp, kolejność i długość listy
+- Wydanie zbiorcze: wpisy, zmiany opublikowanych stron, menu i części witryny pojawiają się w tej samej chwili, od razu albo o ustalonej porze. Wcześniej obejrzysz całą witrynę po zmianach, a wydanie cofniesz jednym przyciskiem
+- Import konfiguracji, paczki dodatków, treść odwołań i import z Figmy sprawdzają teraz typ każdej wczytanej wartości, więc uszkodzony plik daje zrozumiały błąd
+- Nowe główne wersje bibliotek poczty, SFTP i krojów pisma. Dokumentacja porównuje SQLite, PostgreSQL i MariaDB i radzi, którą bazę wybrać
+- Panel mówi także po ukraińsku, czesku, francusku, hiszpańsku i włosku. Tych tłumaczeń nie sprawdzały jeszcze osoby, dla których to język ojczysty, a każdy tekst poprawisz na ekranie Tłumaczenia. Godziny otwarcia, plany lekcji i arkusze sklepu czytamy we wszystkich ośmiu językach
+- Pressa czyta z dysku tylko te języki, których ktoś używa, więc kolejne nie zajmują pamięci
+- Paczka i obraz Dockera mają teraz Node.js 26, który sam blokuje wtyczkom z paczek dostęp do sieci poza dozwolonymi adresami, także na hostingu współdzielonym. Własny serwer nadal może mieć Node.js 24
+- Przejrzeliśmy wszystkie ekrany panelu na komputerze i telefonie: równe wysokości pól i przycisków, spokojniejsze odstępy w formularzach. Ekran Widgety pyta bazę kilkadziesiąt razy zamiast kilkuset
+- Edytor treści jest podzielony na mniejsze części, więc łatwiej go rozwijać. Nic się nie zmienia w obsłudze.
+- Odnośnik otworzysz w nowej karcie, oznaczysz dla wyszukiwarek i poprowadzisz do pliku albo kategorii. Przycisk ma wielkość, ikonę i pełną szerokość.
+- Tabela ma podpis, szerokości kolumn i kolumnę nagłówkową. Dodasz wiersz powyżej i kolumnę po lewej, a komórki scalisz z klawiatury.
+- W tekście są indeks górny i dolny, zakreślenie i język fragmentu. Własne kolory dodasz w wyglądzie witryny i użyjesz w każdej treści.
+- Kolumny mają więcej proporcji, odstęp i kolejność na telefonie. Film ma plakat, odtwarzanie w kółko i napisy w kilku językach.
+- Zdjęcia powiększą się po kliknięciu, a galeria ma układ mozaiki. Przy każdym zdjęciu zmienisz opis i kolejność oraz podmienisz plik.
+- Listy w blokach, na przykład miejsca na mapie i pytania quizu, wypełnisz w zwykłych polach zamiast wierszy z kreskami. Dawne treści działają bez zmian.
+- Przy kodzie jest przycisk Kopiuj, a przy pliku jego rodzaj i rozmiar. Ankieta może mieć ostatni dzień, a ukośnik pokazuje najpierw ostatnio używane bloki.
+- W szablonach są nowe bloki: poprzedni i następny wpis, udostępnianie, data aktualizacji oraz kategorie z dowolnego podziału.
+- Listy kategorii, archiwum i komentarzy mają te same ustawienia w bloku i w widgecie.
+- Wspólny wzór może mieć miejsca, w których każde użycie pokazuje własny tekst, adres albo zdjęcie. Zmiana wyglądu wzoru nadal trafia wszędzie.
+- W wyglądzie wybierzesz, jak przyciski, odnośniki i menu reagują na kursor, klawiaturę i naciśnięcie.
+- Ustawienia inne niż początkowe są oznaczone jako zmienione tutaj i każde przywrócisz jednym kliknięciem, w edytorze i w wyglądzie witryny.
+- Uwagi o jakości i dostępności stoją w edytorze obok bloku, którego dotyczą. Możesz je ukryć.
+- Każdy blok może mieć swój czas i odbiorców: pokażesz go od wybranej godziny do wybranej, tylko zalogowanym albo tylko niezalogowanym. Inni nie dostają go nawet w kodzie strony.
+- Obraz może mieć drugą wersję na ciemne tło, na przykład wykres albo logo z czarnym napisem. Pokazuje się wszędzie, gdzie jest ten obraz, gdy strona jest ciemna.
+- Nowy blok Odliczanie pokazuje, ile zostało do premiery, wydarzenia albo końca promocji, a po terminie zmienia się w wybrany tekst albo znika.
+- Nowy blok Punkty na obrazie stawia na zdjęciu numery z opisem i odnośnikiem. Punkty dodajesz kliknięciem w obraz, a na stronie działają bez skryptów i z klawiatury.
+- Asystenci AI i programy dostają treść stron w zapisie Markdown, krótszą i łatwiejszą do odczytania. Wersja jest pod adresem strony z dopiskiem ?format=markdown i pokazuje tylko to, co widzi gość.
+- Zamroź zmiany: jednym przyciskiem w Narzędziach wstrzymasz wszystkie zmiany na witrynie i w panelu, z powodem i terminem, a czytanie, logowanie, kopie i eksport działają dalej.
+- Przed startem: dopóki strona jest ukryta przed wyszukiwarkami, u góry panelu widać listę rzeczy do sprawdzenia i przycisk „Uruchom witrynę”.
+- Kokpit i Zdrowie strony ostrzegają, gdy zadanie nie ruszyło na czas albo zaplanowana treść się nie ukazała, a o spóźnionej treści przychodzi też e-mail.
+- Każdy może ułożyć menu panelu pod siebie: zmienić kolejność i ukryć ekrany, z których nie korzysta.
+- Po zmianie adresu strony możesz wysłać wszystkim kontom nowy adres logowania, każdemu w jego języku.
+- Administrator widzi w narzędziach przeglądarki, ile trwało przygotowanie strony i ile było zapytań do bazy.
+- Nowy ekran Opis API pokazuje wszystkie operacje z parametrami i gotowym poleceniem, a te bez klucza wypróbujesz od razu.
+- Treść, którą trzeba zdjąć na żądanie sądu albo urzędu, dostaje w przekierowaniach rodzaj 451, a gość widzi zdanie, że jest niedostępna z powodów prawnych.
+- Asystent w przeglądarce gościa może zapytać wyszukiwarkę witryny, zamiast klikać po stronach, i znajdzie tylko to, co widzi gość; działa w przeglądarkach z próbną obsługą WebMCP i da się to wyłączyć.
+- Pliki ads.txt i security.txt wpisujesz w ustawieniach, Pressa sprawdza ich zapis i przypomina, zanim security.txt straci ważność.
+- Osoba, która tylko podpisuje teksty, może być autorem bez konta: ma zdjęcie, opis i swoją stronę, ale nie może się zalogować, a konto założysz jej później jednym przyciskiem.
+- Nowa wersja wtyczki albo motywu czeka 3 dni, zanim zainstalujesz ją jednym kliknięciem, bo podrzucona zwykle wychodzi wtedy na jaw; poprawki bezpieczeństwa nie czekają, a liczbę dni zmienisz.
+- AI może podpowiedzieć, które komentarze sprawdzić, albo wstrzymać podejrzane do Twojej decyzji; dostaje samą treść, niczego nie usuwa ani nie publikuje i jest na początku wyłączona.
+- W API jedno zapytanie zwraca treści z kilku kategorii naraz: podaj w `terms` ich numery po przecinku.
+- Ekran Poczta podpowiada, gdzie zmienić słowa wiadomości, które wysyła witryna.
+- Dania mają dodatki, godziny podawania i własną stawkę VAT, dostawa ma strefy, a kuchnia ma swój ekran z dźwiękiem i przycisk wstrzymania zamówień.
+- Restauracja pracuje także po północy i prowadzi każde zamówienie na ekranie kuchni krok po kroku.
+- Darowizny: wiadomości do darczyńców, którzy się na to zgodzili, wczytanie wyciągu z banku (CSV i MT940) i eksport wpłat z dowolnego roku.
+- Członkostwa pokazują przychód i odejścia z 12 miesięcy oraz postęp każdego uczestnika, a do tego wyślesz wiadomość do grupy, podzielisz kursy na kategorie i skopiujesz kurs z lekcjami.
+- Usługa może mieć spotkanie w Google Meet lub Teams z linkiem tworzonym samoczynnie i własne pytania do klienta, pracownik dostaje e-mail o wizytach, a SMS-y wyślesz też przez SerwerSMS.
+- Rezerwacje mają grafik dnia, tygodnia i noclegów, blokady godzin i nocy, kalendarze iCal dla Booking i Airbnb, odwołanie całego terminu z wiadomością, karnety i kody, bilet PDF z kodem QR, obłożenie i eksport do CSV.
+- Galeria klienta: zaproszenie e-mailem, dopłata za dodatkowe zdjęcia przez Sklep i oddanie gotowych plików, a w Nieruchomościach zapytanie trafia do opiekuna oferty, jest historia ceny i karta PDF.
+- Sklep pokazuje unijną informację o prawnym obowiązku zgodności towaru z umową i etykietę trwałości GARAN, kod rabatowy ma limit na jednego klienta, promocja może objąć wybrane produkty, a płatności działają też przez Tpay.
+- Zamówienie z telefonu wpiszesz w panelu, a złożone poprawisz (produkty, ceny, adres, dostawa) razem ze stanem magazynu. Zamówienia znajdziesz po nazwisku, NIP i numerze przesyłki, pobierzesz do arkusza, a stan, paczki i etykiety zrobisz dla wielu naraz.
+- Warianty powstaną same z cech, na przykład rozmiaru i koloru. Ustawisz ceny za ilość, wczytasz cenniki grup i stan magazynu z CSV z podglądem zmian, a inwentaryzację zrobisz bez zamykania sklepu.
+- Klient jednym przyciskiem kupi to samo co ostatnio, w koszyku zobaczy, ile brakuje do darmowej dostawy, a o niezapłaconym przelewie dostanie przypomnienie przed anulowaniem zamówienia.
+- Sklep wysyła do punktów DPD, DHL i Poczty i sam sprawdza, gdzie jest paczka DPD i Poczty, a faktury i proformy wystawisz także bez zamówienia.
+- Klient sam zmienia adres, częstotliwość i kartę w subskrypcji, kartę podarunkową można wysłać wybranego dnia i sprawdzić jej saldo, a do reklamacji dodać zdjęcia.
+- Sklep powie e-mailem, gdy Allegro zerwie połączenie, oferty można łączyć z produktami ręcznie, a zwroty i faktury z Allegro obsłużysz w sklepie; BaseLinker dostaje anulowania, EAN i wagę.
+- Listy produktów i pliki dla porównywarek cen pytają bazę kilkanaście razy zamiast kilkuset: przy 48 produktach 15 zapytań zamiast 270, a plik dla porównywarki 13 zamiast 303.
+- Przenoszenie sklepu zaczyna się od próby, która nic nie zapisuje, a potem przenosi też kategorie z opisami, opinie i kody rabatowe oraz potrafi ponownie wczytać ceny i stany.
+- Asystent AI z kluczem do witryny pracuje też w sklepie i rezerwacjach: podaje zamówienia, produkty ze stanami i cenami oraz sprzedaż w okresie, zmienia stan magazynu, cenę i stan zamówienia, znajduje wolne terminy, przekłada wizytę i odwołuje rezerwację. Każde narzędzie wymaga tego samego uprawnienia co ekran w panelu, a klient dostaje zwykłą wiadomość.
+- Cofnięcie zgody usuwa ciasteczka i znaczniki pomiaru, które zostały w przeglądarce.
+- Zgłoszenie uznane za niebędące spamem trafia do CRM, webhooków i komunikatorów.
+- Zgłoszenie wypuszczone ze spamu wysyła zwykłe wiadomości, a raz dziennie przypominamy o czekających.
+- Załączniki odrzuconych zgłoszeń nie zostają już na serwerze.
+- Osoba, której przydzielono wiele zgłoszeń naraz, dostaje o tym jeden list.
+- Wstrzymany list powitalny po wznowieniu dociera też do osób zapisanych w przerwie.
+- Adres, z którego trzy listy z rzędu wróciły, przestaje dostawać listy, a można go przywrócić przyciskiem.
+- Pobranie listy odbiorców wymaga hasła.
+- Listy wybierasz po nazwach, usuwanie pyta o zgodę, a starsze listy widać bez limitu.
+- Zakup wysyłany do Google i Meta zawiera listę kupionych produktów.
+- Dwa kanały bez nazwy dostają wiadomości każdy u siebie.
+- Post z adresem w środku tekstu mieści się w limicie sieci.
+- Firma z formularza trafia do Pipedrive jako organizacja.
+- Dwa webhooki z tym samym adresem podpisujemy każdy własnym sekretem.
+- Pomoc i statystyki działają też na stronie w podfolderze.
+- Opis statystyk mówi, jak liczone są wizyty podane przez CDN.
+- Na liście stawek w Redakcji są wszyscy, którzy piszą, a nie tylko administratorzy i osoby z tekstem w danym miesiącu.
+- Dodawanie i przesuwanie części strony głównej Redakcji nie zmienia już od razu strony. Zmiany czekają w szkicu, aż je opublikujesz.
+- Miesiąc wierszówek zaczyna się i kończy o północy według zegara witryny.
+- Kanał działu nie myli już kategorii z tagiem o tym samym adresie.
+- „Zaznacz wszystkie” działa na ekranie Wydanie do druku.
+- Kanał jednego podcastu nie gubi już odcinków, gdy drugi podcast publikuje częściej.
+- Odtwarzacz podcastu, filmy i komentarze w Redakcji działają także wtedy, gdy strona stoi w podfolderze.
+- Odsłuchania liczą się w dniu według zegara witryny.
+- Awaria starej strony w trakcie czytania nie kończy już importu po cichu w połowie: chwilowy błąd przeczekamy, a trwały zobaczysz w komunikacie.
+- Z działającego WordPressa przechodzą wszystkie pola ACF, także zdjęcia, galerie, wiersze, powiązania i przełączniki.
+- Witryny: przed aktualizacją, przekazaniem ustawień i wyjęciem witryny panel mówi, co się zmieni, i prosi o potwierdzenie hasłem.
+- Klub: mecz bez wpisanego wyniku nie znika już ze strony po swoim dniu, tylko czeka wśród wyników.
+- Ludzie i Dokumenty: pusta lista mówi teraz wprost, że nic tu jeszcze nie ma, a osoba bez zespołu nie znika z listy podzielonej na zespoły.
+- BIP: licznik zmian pod informacją pokazuje ich prawdziwą liczbę, a nie najwyżej 50.
+- Katalog firm: adres z formularza nie ginie, a po błędzie w formularzu wszystkie wpisane pola zostają.
+- Tekstowa wersja listów ma adresy odnośników, akapity i listy, bez kodów HTML.
+- Przycięte zdjęcie zapisujemy raz, więc nie traci jakości dwa razy. Przycinanie dużych zdjęć z telefonu zajmuje połowę pamięci.
+- Eksport danych osoby zawiera stanowisko, odnośniki i język profilu.
+- Ocena, kwoty, rozmiary plików i napisy przy filmach są w języku strony, także w starszych treściach.
+- Szukanie w bibliotece rozumie znaki % i _ oraz sprawdza opis, podpis i autora. Dokumenty obejmują też arkusze CSV.
+- Widget „Ostatnie komentarze” pokazuje tyle komentarzy, ile ustawiono, ze wszystkich typów treści.
+- Autor komentarza dostaje wiadomość o odpowiedzi także wtedy, gdy jego komentarz zatwierdzono później.
+- Narzędzia dla autorów wtyczek pracują w osobnym katalogu na każde uruchomienie i sprzątają po sobie.
+- Literówka w nazwie uprawnienia wychodzi przy sprawdzaniu kodu, a nie u osoby, której odmówiono dostępu.
+- Na MariaDB i MySQL lista treści w panelu przy 50 tysiącach wpisów otwierała się ponad pół sekundy, a wpis z dużej kategorii prawie 0,2 sekundy. Teraz obie czytają tylko to, co pokazują
+- Po zmianie adresu kategorii albo tagów w ustawieniach stare adresy prowadzą do nowych
+- Cofnięcie zegara serwera nie przedłuża już blokady logowania
+- Na PostgreSQL adres ze zbyt dużym numerem pokazuje „nie znaleziono” zamiast błędu serwera
+- Ostrzeżenia wtyczek o poczcie i certyfikacie KSeF widzisz w swoim języku, a długi opis awarii nie zatrzymuje już wtyczki SMTP
+- Wpis z blokiem „Udostępnianie” nie pokazuje już drugiego rzędu tych samych przycisków
+- Ostrzeżenia o kopii zapasowej, LinkedIn i kilku innych sprawach są przetłumaczone, wcześniej zawsze były po polsku
+- Zaznaczanie komórek tabeli z klawiatury od razu obejmuje następną komórkę i widać, co jest zaznaczone
+- Po przyjęciu albo odrzuceniu sugestii lista zostaje na ekranie i podsuwa następną
+- Podpowiedzi w pustych blokach, na przykład w przepisie i ofercie pracy, są przetłumaczone na wszystkie języki panelu.
+- Klient znów może zapłacić punktami, także wtedy, gdy sklep ma mapę punktów odbioru.
+- Zwrot pieniędzy w sklepie zwalnia też termin wizyty.
+- Zamówienia bez niczego do wysłania same się kończą i nie czekają wśród paczek, a faktura po wysyłce też do nich dociera.
+- Strony z terminami, kursami i zbiórkami pokazują aktualne dane pod każdym adresem i w każdym języku.
+- Raport z datą, której nie ma w kalendarzu, otwiera się zamiast pokazywać błąd.
+- Odwołane danie na wynos zwraca pieniądze, a zwrot w sklepie zatrzymuje gotowanie.
+- Wiadomość o otrzymanej wpłacie wychodzi tylko wtedy, gdy wpłata naprawdę przyszła.
+- Raport sprzedaży liczy tylko to, co naprawdę sprzedano, bez zamówień czekających i zwróconych.
+- Zestaw i jego części w jednym koszyku dzielą ten sam stan, a sklep ostrzega też o kończącej się części zestawu.
+- Restauracja nie przyjmie na jedną godzinę więcej zamówień, niż zdąży ugotować, nawet gdy klienci zamawiają w tej samej chwili.
+- Zwrócone sztuki z przeterminowanej partii nie wracają do sprzedaży.
+- Kartka z darowizny wychodzi ponownie po awarii poczty, a zwrócona składka cofa opłacony okres.
+- Rozliczenie zbiórki liczy też pieniądze zebrane poza stroną, tak samo jak strona zbiórki.
+- Zmiana planu członkowskiego zapisuje nową nazwę dopiero po wpłacie, plan darmowy przejmuje dostęp po opłaconym czasie, a mniejszy plan zabiera nadmiarowe miejsca i mówi o tym obu stronom.
+- Formularz rezerwacji pokazuje dokładnie tę kwotę, którą klient zapłaci, także przy kilku osobach, droższym bilecie i kilku tygodniach.
+- Wiadomości i zamówienia za wydarzenie podają godzinę w strefie tego wydarzenia.
+- Kalendarze ICS z terminem w ostatni piątek miesiąca czytamy poprawnie, a wydarzenie może się tak powtarzać.
+- Gdy wiadomość z ofertą nie wyjdzie, sklep mówi o tym od razu, a ceny zostają zapisane do ponownej wysyłki.
+- Numery zamówień, terminy płatności i oferty liczą dni w strefie czasowej sklepu, także tuż po północy.
+- Lista opinii pokazuje numer zamówienia zamiast numeru z bazy.
+- Strona anulowanego lub zwróconego zamówienia już za nie nie dziękuje, tylko mówi, co się z nim stało.
+- wFirma dostaje prawdziwy sposób zapłaty zamiast zawsze przelewu.
+- Paczki do krajów Unii nadasz przez DPD i DHL, a przewoźnicy działający tylko w Polsce mówią o tym od razu.
+- Faktura wystawiona podczas przerwy w KSeF ma oba wymagane kody QR, a bez certyfikatu do faktur offline klient dostaje ją dopiero z numerem.
+- Pola, które nic nie robiły, już działają: e-mail pracownika w rezerwacjach, klient i jego e-mail w galerii oraz źródło zamówień w BaseLinkerze.
+- Gdy operator odrzuci zwrot, sklep mówi o tym od razu i nie liczy tych pieniędzy jako oddanych.
+- Kopia produktu nie przejmuje kodu ani EAN, więc dwa produkty nie mylą się przy pakowaniu
+
+### Deutsch
+
+- Webhooks, Messenger und CRM erfahren auch von Newsletter-Anmeldung, Erstattung, niedrigem Bestand, abgesagter Buchung, neuem Konto und Alarm.
+- Der Newsletter geht auf Wunsch nur an Käufer oder Leser, verschickt nach einem Ereignis selbst einen Brief und gibt eine Datei für die Anmeldung.
+- Webhooks, Messenger und CRM haben Filter, einen Testknopf und eine eigene Feldzuordnung.
+- Tickets haben Priorität, Antwortfrist und Schlagwörter, und zwei zum selben Thema lassen sich zusammenführen.
+- Kopien gehen an zwei Orte zugleich, auch über WebDAV, die Post hat einen Ersatzdienst, und eine Anmeldesperre lässt sich für eine Person aufheben.
+- Die Statistik schickt eine Wochenübersicht und warnt, wenn die Besuche plötzlich einbrechen.
+- Im Anmeldeblock wählen Sie Listen, ein Brief geht in der Sprache des Lesers, Links erhalten UTM, und der Import läuft im Hintergrund.
+- Gäste melden sich für Störungsmeldungen an, ein Thema geht an eine bestimmte Person, Antworten sind bewertbar, und das Panel zeigt, wenn jemand gerade antwortet.
+- Ein Klick auf Quelle, Kampagne oder Ziel zeigt die ganze Statistik nur für diese Personen; Ergebnisse von A/B-Tests bleiben dauerhaft.
+- Viele Briefe gehen über eine Verbindung, bei Problemen mit Kopien schreiben wir Ihnen, und die Datenbank lässt sich häufiger sichern als Dateien.
+- Die Werbemessung unterstützt den Google Consent Mode v2 und das Signal Global Privacy Control und meldet Produktaufrufe, Warenkorb, Bestellung, Kauf und Erstattung.
+- Eigener Code besteht aus benannten Abschnitten mit Bedingungen, Zeitraum, Probe für Administratoren und Änderungsverlauf.
+- Einwilligungen zeigen die Zustimmungsquote und lassen sich exportieren, die Cookie-Tabelle entsteht aus der Prüfung der Website, und Besucher können Videos einer Website immer anzeigen. Eigener Code warnt, wenn er ohne Einwilligung misst.
+- Ein Formular kann eine Höchstzahl an Einsendungen und einen letzten Tag haben und Felder aus der Adresse der Seite ausfüllen, und die Verwaltung zeigt, bei welchem Schritt abgebrochen wird.
+- Einsendungen haben einen Status, eine Notiz und eine Suche. Neu sind Einfachauswahl, Hinweise unter Feldern, eine Seite nach dem Absenden, Newsletter-Anmeldung, eine eigene Aufbewahrungsdauer und die Formularauswahl aus einer Liste.
+- Das Google-Profil unterstützt mehrere Standorte, und Bewertungen sowie Öffnungszeiten werden nach dem Öffnen der Seite geladen, sodass niemand darauf wartet.
+- Jedes Netzwerk kann einen eigenen Text mit Vorschau haben, nach der Veröffentlichung erscheint ein Link zum Beitrag, und vor Ablauf des LinkedIn-Tokens werden Sie gewarnt. Formulare für das CRM wählen Sie aus einer Liste.
+- Ein KI-Assistent kann Einsendungen lesen, als erledigt markieren und Statistiken im Vergleich zum vorigen Zeitraum nennen.
+- Eine Kopie übernimmt nicht mehr die Geschichte des Originals und geht daher wie jeder neue Text an die sozialen Netzwerke. Sie bleibt auch in der Sprache des Originals und für dieselben Personen gesperrt.
+- In den Einstellungen des Plugins zum Duplizieren wählen Sie, welche Teile eines Beitrags in die Kopie übergehen.
+- Redaktion: Texte für die Startseite suchen Sie im ganzen Archiv, eine Anordnung lässt sich als Entwurf speichern, und ein abgerechneter Honorarmonat lässt sich abschließen, damit sich die Beträge nicht mehr ändern.
+- Einen Podcast holen Sie mit seiner RSS-Adresse von einem anderen Ort, und wenn Sie gehen möchten, leitet die Website die Hörer zur neuen Adresse weiter.
+- Eine private Podcast-Adresse lässt sich widerrufen und ersetzen, und der Feed wird einmal erzeugt und im Speicher gehalten, bis sich etwas ändert.
+- Vor dem Import sehen Sie fertige Seiten in Ihrem Theme, spätere Änderungen der alten Website übernehmen Sie ohne Verlust eigener Korrekturen, und ein unterbrochener Import macht dort weiter, wo er stehen blieb.
+- Die Seite einer Website zeigt den Verlauf der Ausfälle: Beginn, Dauer und Ursache.
+- Im Panel für viele Websites wählen Sie die zu installierende Version, sehen die Antwortzeiten und werden vor dem Ablauf eines Zertifikats benachrichtigt.
+- Schule: Vertretungen sind eigene Zeilen, und die Website stellt daraus die Vertretungsliste und den Stundenplan jeder Lehrkraft zusammen.
+- Verein: Die Tabelle berechnet sich aus den Spielergebnissen, ohne doppelte Eingabe.
+- Die Stundenpläne aller Klassen kommen aus einer CSV-Datei, und Sie sehen vor dem Speichern, was sich ändert.
+- Der Spielplan des Vereins oder einer Mannschaft lässt sich in den Kalender des Telefons übernehmen.
+- Personen: Besucher finden eine Person nach Wörtern, Team und Sprache.
+- BIP: Ein Antrag auf öffentliche Informationen lässt sich über ein Formular stellen, und die Verwaltung achtet auf die Antwortfrist und erlaubt, sie zu verlängern.
+- BIP: Das ganze Änderungsregister lässt sich als CSV-Tabelle herunterladen.
+- Das Firmenverzeichnis fasst beliebig viele Firmen: Die Liste hat Seiten, Branchen und eine Suche, und eine Firma ändert ihre Daten selbst über einen Link aus der E-Mail oder ihr Konto.
+- Besucher schreiben Firmen im Verzeichnis über ein Formular, und die E-Mail-Adresse der Firma bleibt verborgen.
+- Werke haben einen eigenen Autor: auf der Seite, in der Liste und für Suchmaschinen.
+- Stellenangebote lassen sich nach Wörtern, Ort, Vertrag und Homeoffice durchsuchen.
+- Der Code `[pole]` setzt auch Daten und Links in einen Satz und zeigt nie Felder, die nur für die Redaktion sind.
+- Die Intentionen der nächsten Woche erscheinen unter den laufenden, sobald Sie sie eintragen.
+- Besucher stellen Fragen auf der Seite der Ausschreibung, und die Behörde veröffentlicht dort die Antworten, ohne zu nennen, wer gefragt hat.
+- Ein Stellenangebot hat Land und Währung.
+- Zustand der Website und der Bildschirm Plugins nennen das Plugin, das den Schutz des Panels vor fremden Skripten abgeschaltet hat.
+- Ein Passwort für Sicherungen lässt sich schon im Installer festlegen.
+- Geringere Speicherspitzen bei großen Fotos: die Prüfung auf Transparenz braucht 91 statt 252 MB, das Zuschneiden 166 statt 285 MB (Foto mit 50 Megapixeln).
+- Der Schutz des Panels vor fremden Skripten verschwindet nicht mehr durch ein Plugin, dessen Autor es als regelkonform gekennzeichnet hat (`keepsPolicy`). Bei den übrigen melden Browser die Skripte, und der Zustand der Website nennt das Plugin und die Bildschirme. Das Panel kann auch keine Daten mehr an einen anderen Server senden.
+- Voller Schutz der Website vor eingeschleusten Skripten: Es laufen nur Skripte der Website, des Themes, aktiver Plugins und freigegebener Server, erkannt an sha256-Prüfsummen. Neue Websites haben ihn von Anfang an.
+- Probelauf des Schutzes auf dem Bildschirm Skripte auf der Website: Er sammelt einige Tage lang, was gestoppt würde, und wird dann mit einem Knopf eingeschaltet. Plugins nennen die benötigten Server selbst.
+- Das Panel macht aus Text nur an einer einzigen Stelle Markup, die Skripte entfernt (Trusted Types); Browser melden jede andere.
+- Der Zustand der Website warnt vor Node.js mit bekannten Umgehungen der Rechte (älter als 24.24 und 26.15), wenn ein Plugin aus einem Paket läuft.
+- Bei jedem Plugin aus einem Paket ist zu sehen, wie fest es eingeschlossen ist. Das Ergebnis stammt aus einem Versuch auf dem Server: ein fremdes Programm versucht, ins Netz, an eine fremde Datei und an ein anderes Programm zu gelangen.
+- Plugins aus Paketen schließt das System selbst ein, wo der Server es erlaubt: ein eigener Container ohne Netz (in `deploy/compose.yml`), `bwrap` oder `unshare`. Dazu kommen Grenzen für Speicher und Prozessor.
+- Plugins aus Paketen lassen sich auf einem Server verbieten, auf dem das System sie nicht einschließt.
+- Eine signierte Liste schlechter Plugin-Versionen: eine solche Version lässt sich nicht installieren, und wer sie schon hat, bekommt eine Nachricht. Die Website sendet nichts über sich.
+- Plugins aus Paketen können mehr: sie ergänzen Widgets, Kacheln der Startseite, Seitenteile je nach Person, Werkzeuge für KI-Assistenten und Versandkanäle, hören Ereignisse und lesen Kategorien, Dateien und Kommentare. Jedes neue Recht braucht eine Zustimmung bei der Installation.
+- Ein Theme lässt sich aus einer Datei oder dem Katalog installieren, ohne neuen Build. Es enthält Farben, Schriften, Stile und Layouts aus Blöcken, aber keinen Code. Zuerst sehen Sie Hinweise zu Kontrast, Größe und Lücken, dann eine Vorschau mit eigenem Inhalt, und ein Knopf holt das vorherige Theme oder die frühere Version zurück.
+- Das Aussehen einer Website lässt sich als Theme herunterladen und auf einer anderen installieren.
+- Ein API-Schlüssel hat einen Umfang: nur lesen, Entwürfe oder alles, was das Konto darf, und ausgewählte Teile der Website. Der Bildschirm „Schlüssel und Anwendungen“ zeigt der Administration die Schlüssel aller Konten, und das Protokoll lässt sich auf Tage eingrenzen.
+- REST und GraphQL schreiben Kategorien und Schlagwörter, Dateibeschreibungen, Menüs und Kommentare. Fertige Menü-Links sind ohne Schlüssel lesbar.
+- Ein KI-Assistent verbindet sich per Anmeldung: Sie geben ihm die Adresse und wählen auf einem Bildschirm, was er darf (OAuth mit PKCE). Das neueste Protokoll MCP 2026-07-28 funktioniert neben den älteren.
+- Andere Programme können über ein neues Konto benachrichtigt werden.
+- Die Suche der Website kennt Synonyme aus den Einstellungen, stellt ganze Wendungen höher, und aus der Liste der Suchanfragen lässt sich sofort ein Ergebnis anheften oder ein Entwurf beginnen. Kategorien, Schlagwörter, Autoren und Inhaltstypen haben eigene RSS-Feeds.
+- Seiten, die gleich geöffnet werden, lädt der Browser im Voraus, ohne Warenkorb und Konten. Abschaltbar unter Geschwindigkeit.
+- Weiterleitungen nehmen Sternchen an beliebiger Stelle und setzen deren Inhalt in die neue Adresse; die ganze Liste lässt sich als CSV laden und einlesen.
+- Die SEO-Übersicht führt direkt zu den Inhalten ohne Beschreibung, Keyphrase oder Titel, die Sie in einer Tabelle ergänzen.
+- Der Customizer hat ein Feld für eigenes CSS mit Live-Vorschau, Versionsverlauf und Hinweis auf die Zeile mit einer offenen Klammer.
+- Website und Panel folgen dem im System gesetzten Wunsch nach hohem Kontrast, Escape schließt das Menü am Telefon und Untermenüs, ein Beitrag lässt sich über das Teilen des Telefons weitergeben, und die 404-Seite schlägt ähnliche Adressen vor.
+- Die Medienbibliothek durchsucht Beschreibung und Urheber, sortiert, zeigt Bilder ohne Beschreibung, ändert viele Dateien auf einmal, packt sie als ZIP, dreht Bilder und schneidet sie in festen Seitenverhältnissen zu. Neu möglich: PPTX, ODT, ODS, ODP, RTF und EPUB.
+- HEIC-Fotos vom iPhone werden im Browser zu JPEG, und große Bilder, auch PNG, werden vor dem Senden verkleinert.
+- Bilder, Filme und Aufnahmen aus KI lassen sich in der Bibliothek kennzeichnen, und die Website weist darauf hin. Eine Kennzeichnung in der Datei wird automatisch gelesen.
+- Einem Menü lassen sich viele Seiten auf einmal hinzufügen, jeder Eintrag kann nur für Gäste oder Angemeldete gelten, und die Verwaltung nennt Einträge, die wegen Entwurf oder Papierkorb fehlen.
+- Widgets bieten die Menüauswahl aus einer Liste, ein neues Widget mit Blöcken aus dem Editor und Bedingungen: wo und für wen sie erscheinen.
+- Kategorien und Schlagwörter haben Suche, Seiten und Zusammenführen: Inhalte und Menüeinträge gehen an den gewählten Eintrag, die alte Adresse führt dorthin. Rückgängig machbar.
+- Neue Personen laden Sie mit einem Link ein, das Passwort legen sie selbst fest. Eine neue Website verlangt bei der Registrierung auch die Bestätigung der Adresse; bei einer bestehenden schalten Sie das in den Einstellungen ein
+- Die Benutzerliste hat eine Suche, die Auswahl von Rolle und Kontozustand, Seiten und das Datum des letzten Besuchs, und lange Personenlisten im ganzen Panel haben ein Suchfeld
+- Kommentare: Suche, Korrektur des Textes, Sperren eines Autors mit einem Knopf, nur die eines Beitrags, und die Nachricht über einen neuen führt direkt dorthin
+- Schnelles Bearbeiten direkt in der Inhaltsliste, wählbare Anzahl pro Seite, oben im Menü angeheftete Bildschirme und Ansichten, ein Wochenkalender und „An diesem Tag hinzufügen“
+- Ausgewählte Inhalte bekommen auf einmal auch Sprache, Datum, Vorlage und Zugriff und lassen sich duplizieren; alles kann rückgängig gemacht werden
+- Die Suche unter Strg+K zeigt, was sich mit dem offenen Inhalt tun lässt: veröffentlichen, duplizieren, übersetzen, anheften. Auch Plugins können eigene Befehle hinzufügen
+- Alle Sprachen eines Beitrags übersetzen Sie auf einem Bildschirm nebeneinander, und ein Beitrag lässt sich mit allen Sprachversionen duplizieren
+- Der technische Name eines Inhaltstyps oder einer Taxonomie lässt sich ohne Verlust ändern: Inhalte, Felder, Rechte, Blöcke und Einstellungen ziehen mit um, alte Adressen führen zu den neuen. Ein Typ hat außerdem ein eigenes Symbol, eine Einleitung sowie Reihenfolge und Länge der Liste
+- Gesammelte Veröffentlichung: Beiträge, Änderungen an veröffentlichten Seiten, Menüs und Teile der Website erscheinen im selben Moment, sofort oder zu einem festen Termin. Vorher sehen Sie die ganze Website an, und mit einem Klick nehmen Sie alles zurück
+- Der Import der Konfiguration, Erweiterungspakete, Verweise auf Inhalte und der Figma-Import prüfen jetzt den Typ jedes gelesenen Werts, sodass eine beschädigte Datei eine verständliche Meldung ergibt
+- Neue Hauptversionen der Bibliotheken für E-Mail, SFTP und Schriften. Die Dokumentation vergleicht SQLite, PostgreSQL und MariaDB und rät, welche Datenbank passt
+- Das Panel spricht auch Ukrainisch, Tschechisch, Französisch, Spanisch und Italienisch. Muttersprachler haben diese Übersetzungen noch nicht geprüft, und jeder Text lässt sich unter Übersetzungen korrigieren. Öffnungszeiten, Stundenpläne und Tabellen des Shops werden in allen acht Sprachen gelesen
+- Pressa liest nur die Sprachen von der Festplatte, die jemand verwendet, sodass die übrigen keinen Speicher belegen
+- Das Paket und das Docker-Image enthalten jetzt Node.js 26, das Plugins aus Paketen selbst vom Netz fernhält, abgesehen von erlaubten Adressen, auch auf Shared Hosting. Ein eigener Server darf weiterhin Node.js 24 verwenden
+- Alle Ansichten des Panels wurden am Computer und am Telefon durchgesehen: Felder und Schaltflächen sind gleich hoch, Formulare haben ruhigere Abstände. Die Ansicht Widgets fragt die Datenbank einige Dutzend Mal statt mehrere Hundert Mal
+- Der Editor ist in kleinere Teile gegliedert und lässt sich leichter weiterentwickeln. An der Bedienung ändert sich nichts.
+- Ein Link kann in einem neuen Tab öffnen, für Suchmaschinen gekennzeichnet sein und zu einer Datei oder Kategorie führen. Schaltflächen haben Größe, Symbol und volle Breite.
+- Tabellen haben eine Beschriftung, Spaltenbreiten und eine Kopfspalte. Zeilen lassen sich darüber und Spalten links einfügen, Zellen per Tastatur verbinden.
+- Texte haben Hoch- und Tiefstellung, Hervorhebung und die Sprache eines Abschnitts. Eigene Farben legen Sie im Aussehen der Website an und nutzen sie in allen Inhalten.
+- Spalten haben mehr Verhältnisse, Abstand und eine Reihenfolge auf dem Handy. Filme haben ein Vorschaubild, Endloswiedergabe und Untertitel in mehreren Sprachen.
+- Bilder werden per Klick vergrößert, und Galerien haben ein Mosaik-Layout. Zu jedem Bild ändern Sie Beschreibung und Reihenfolge oder tauschen es aus.
+- Listen in Blöcken, etwa Orte auf der Karte oder Quizfragen, füllen Sie in normalen Feldern statt in Zeilen mit Strichen aus. Ältere Inhalte funktionieren unverändert.
+- Code hat eine Kopieren-Schaltfläche, Dateien zeigen Typ und Größe. Umfragen können einen letzten Tag haben, und der Schrägstrich zeigt zuletzt genutzte Blöcke zuerst.
+- Für Vorlagen gibt es neue Blöcke: vorheriger und nächster Beitrag, Teilen, Aktualisierungsdatum und Begriffe jeder Einteilung.
+- Listen von Kategorien, Archiven und Kommentaren haben als Block und als Widget dieselben Einstellungen.
+- Eine gemeinsame Vorlage kann Stellen haben, an denen jede Verwendung eigenen Text, eine eigene Adresse oder ein eigenes Bild zeigt. Änderungen am Aussehen gelten weiterhin überall.
+- Im Aussehen legen Sie fest, wie Schaltflächen, Links und Menüs auf Zeiger, Tastatur und Drücken reagieren.
+- Abweichende Einstellungen sind als hier geändert markiert und lassen sich im Editor und im Aussehen einzeln mit einem Klick zurücksetzen.
+- Hinweise zu Qualität und Barrierefreiheit stehen im Editor neben dem betroffenen Block. Sie lassen sich ausblenden.
+- Jeder Block kann seine Zeit und sein Publikum haben: Sie zeigen ihn von einem Zeitpunkt bis zu einem anderen, nur Angemeldeten oder nur nicht Angemeldeten. Andere erhalten ihn nicht einmal im Quelltext der Seite.
+- Ein Bild kann eine zweite Version für dunklen Hintergrund haben, zum Beispiel ein Diagramm oder ein Logo mit schwarzer Schrift. Sie erscheint überall, wo das Bild steht, wenn die Seite dunkel ist.
+- Der neue Block Countdown zeigt, wie lange es bis zu einem Start, einem Termin oder dem Ende einer Aktion dauert, und wird danach zu einem gewählten Text oder verschwindet.
+- Der neue Block Punkte auf einem Bild setzt Nummern mit Beschreibung und Link auf ein Foto. Punkte fügen Sie per Klick auf das Bild hinzu, auf der Seite funktionieren sie ohne Skripte und per Tastatur.
+- KI-Assistenten und Programme erhalten den Inhalt der Seiten als Markdown, kürzer und leichter zu lesen. Die Version liegt unter der Adresse der Seite mit dem Zusatz ?format=markdown und zeigt nur, was ein Gast sieht.
+- Änderungen einfrieren: Ein Knopf unter Werkzeuge hält alle Änderungen an Website und Verwaltung an, mit Grund und Ende, während Lesen, Anmelden, Sicherungen und Export weiter funktionieren.
+- Vor dem Start: Solange die Website vor Suchmaschinen verborgen ist, zeigt das Panel oben, was zu prüfen ist, und die Schaltfläche „Website starten“.
+- Dashboard und Systemzustand warnen, wenn eine Aufgabe nicht rechtzeitig gestartet oder geplanter Inhalt nicht erschienen ist, und über verspäteten Inhalt kommt auch eine E-Mail.
+- Jeder kann das Menü des Panels für sich anordnen: die Reihenfolge ändern und nicht genutzte Ansichten ausblenden.
+- Nach einem Adresswechsel können Sie allen Konten die neue Anmeldeadresse senden, jedem in seiner Sprache.
+- Administratoren sehen in den Entwicklerwerkzeugen des Browsers, wie lange eine Seite brauchte und wie viele Datenbankabfragen es waren.
+- Die neue Ansicht „API-Beschreibung“ zeigt alle Operationen mit Parametern und fertigem Befehl, und solche ohne Schlüssel lassen sich gleich ausprobieren.
+- Inhalte, die auf Verlangen eines Gerichts oder einer Behörde weg müssen, erhalten bei den Weiterleitungen den Typ 451, und Besucher lesen, dass sie aus rechtlichen Gründen nicht verfügbar sind.
+- Ein Assistent im Browser des Besuchers kann die Suche der Website fragen, statt sich durch Seiten zu klicken, und findet nur, was der Besucher sieht; das geht in Browsern mit WebMCP im Testbetrieb und lässt sich abschalten.
+- Die Dateien ads.txt und security.txt füllen Sie in den Einstellungen aus; Pressa prüft die Schreibweise und erinnert, bevor security.txt abläuft.
+- Wer nur Texte zeichnet, kann Autor ohne Konto sein: mit Bild, Beschreibung und eigener Seite, aber ohne Anmeldung; ein Konto legen Sie später mit einer Schaltfläche an.
+- Eine neue Version eines Plugins oder Themes wartet 3 Tage, bevor sie sich mit einem Klick installieren lässt, weil eine untergeschobene bis dahin meist auffällt; Sicherheitskorrekturen warten nicht, und die Zahl der Tage ist einstellbar.
+- KI kann auf Kommentare hinweisen, die Sie prüfen sollten, oder verdächtige bis zu Ihrer Entscheidung zurückhalten; sie erhält nur den Text, löscht und veröffentlicht nichts und ist anfangs aus.
+- In der API liefert eine Anfrage Inhalte aus mehreren Kategorien zugleich: Geben Sie deren Nummern in `terms` mit Kommas an.
+- Die Seite E-Mail zeigt, wo Sie den Wortlaut der Nachrichten ändern, die die Website verschickt.
+- Gerichte haben Extras, Servierzeiten und einen eigenen Steuersatz, die Lieferung hat Zonen, und die Küche hat einen eigenen Bildschirm mit Ton und einen Knopf, der Bestellungen anhält.
+- Das Restaurant arbeitet auch nach Mitternacht und führt jede Bestellung auf dem Küchenbildschirm Schritt für Schritt.
+- Spenden: Nachrichten an Spender, die zugestimmt haben, Einlesen eines Kontoauszugs (CSV und MT940) und Export der Spenden aus jedem Jahr.
+- Mitgliedschaften zeigen Einnahmen und Abgänge über 12 Monate sowie den Fortschritt jedes Teilnehmers, und Sie können einer Gruppe schreiben, Kurse in Kategorien ordnen und einen Kurs mit Lektionen kopieren.
+- Eine Leistung kann einen Google-Meet- oder Teams-Termin mit automatischem Link und eigene Fragen haben, Mitarbeiter erhalten E-Mails zu Terminen, und SMS gehen auch über SerwerSMS.
+- Buchungen haben einen Tages-, Wochen- und Zimmerplan, gesperrte Zeiten und Nächte, iCal-Kalender für Booking und Airbnb, die Absage ganzer Termine mit Nachricht, Karten und Codes, ein PDF-Ticket mit QR-Code, Auslastung und CSV-Export.
+- Kundengalerie: Einladung per E-Mail, Aufpreis für zusätzliche Fotos über den Shop und Übergabe der fertigen Dateien; bei Immobilien geht die Anfrage an den Betreuer, dazu Preisverlauf und PDF-Exposé.
+- Der Shop zeigt den EU-Hinweis zur gesetzlichen Gewährleistung und die GARAN-Kennzeichnung, ein Rabattcode kann pro Kunde begrenzt werden, eine Aktion kann ausgewählte Produkte umfassen, und Zahlungen laufen auch über Tpay.
+- Telefonische Bestellungen geben Sie im Panel ein, und bestehende ändern Sie (Produkte, Preise, Adresse, Lieferung) samt Lagerbestand. Sie finden Bestellungen nach Name, Steuernummer und Paketnummer, exportieren sie als Tabelle und bearbeiten Status, Pakete und Etiketten für viele auf einmal.
+- Varianten entstehen aus Eigenschaften wie Größe und Farbe. Sie legen Mengenpreise fest, laden Gruppenpreislisten und Bestand per CSV mit Vorschau und machen Inventur, ohne den Shop zu schließen.
+- Kunden kaufen dasselbe mit einem Klick erneut, sehen im Warenkorb, wie viel zur kostenlosen Lieferung fehlt, und werden vor der Stornierung an eine offene Überweisung erinnert.
+- Der Shop liefert an Abholpunkte von DPD, DHL und der Polnischen Post und verfolgt Pakete von DPD und der Post selbst; Rechnungen und Proformas lassen sich auch ohne Bestellung ausstellen.
+- Kunden ändern Adresse, Rhythmus und Karte eines Abos selbst, Geschenkkarten lassen sich an einem gewählten Tag verschicken und ihr Guthaben prüfen, und Reklamationen können Fotos enthalten.
+- Der Shop meldet per E-Mail, wenn Allegro die Verbindung beendet, Angebote lassen sich von Hand verknüpfen, Rücksendungen und Rechnungen für Allegro laufen über den Shop, und BaseLinker erhält Stornierungen, EAN und Gewicht.
+- Produktlisten und Dateien für Preisvergleiche fragen die Datenbank ein Dutzend Mal statt hunderte Male: bei 48 Produkten 15 Abfragen statt 270 und 13 statt 303 für die Vergleichsdatei.
+- Der Shop-Umzug beginnt mit einem Probelauf, der nichts speichert, und übernimmt dann auch Kategorien mit Beschreibungen, Bewertungen und Rabattcodes; Preise und Bestände lassen sich erneut einlesen.
+- Ein KI-Assistent mit einem Schlüssel zur Website arbeitet jetzt auch im Shop und in den Buchungen: Er nennt Bestellungen, Produkte mit Beständen und Preisen sowie den Umsatz eines Zeitraums, ändert Bestand, Preis und Bestellstatus, findet freie Termine, verlegt einen Termin und sagt eine Buchung ab. Jedes Werkzeug braucht dasselbe Recht wie der Bildschirm in der Verwaltung, und der Kunde bekommt die übliche Nachricht.
+- Ein Widerruf der Einwilligung entfernt die Cookies und Kennzeichen der Messung aus dem Browser.
+- Ein als „kein Spam“ markierter Eintrag erreicht CRM, Webhooks und Messenger.
+- Ein aus dem Spam freigegebenes Ticket verschickt die üblichen Nachrichten, und einmal täglich erinnern wir an wartende.
+- Anhänge abgelehnter Tickets bleiben nicht mehr auf dem Server.
+- Wer viele Tickets auf einmal zugewiesen bekommt, erhält darüber eine Nachricht.
+- Eine angehaltene Begrüßung erreicht nach dem Fortsetzen auch Personen, die sich in der Pause angemeldet haben.
+- Eine Adresse, von der drei Briefe in Folge zurückkamen, erhält keine mehr und lässt sich per Knopf wiederherstellen.
+- Der Download der Empfängerliste verlangt das Passwort.
+- Listen werden nach Namen gewählt, das Löschen fragt nach, und ältere Briefe erscheinen ohne Grenze.
+- Ein an Google und Meta gesendeter Kauf enthält die Liste der gekauften Produkte.
+- Zwei Kanäle ohne Namen erhalten jeweils ihre eigenen Nachrichten.
+- Ein Beitrag mit einer Adresse im Text hält das Limit des Netzwerks ein.
+- Die Firma aus einem Formular kommt als Organisation in Pipedrive an.
+- Zwei Webhooks mit derselben Adresse werden jeweils mit dem eigenen Geheimnis signiert.
+- Support und Statistik funktionieren auch auf einer Website im Unterordner.
+- Die Beschreibung der Statistik erklärt, wie Besuche über ein CDN gezählt werden.
+- Die Liste der Honorarsätze zeigt alle, die schreiben, nicht nur Administratoren und Personen mit einem Text in diesem Monat.
+- Das Hinzufügen und Verschieben von Teilen der Redaktions-Startseite ändert die Website nicht mehr sofort. Änderungen warten in einem Entwurf, bis Sie sie veröffentlichen.
+- Ein Honorarmonat beginnt und endet um Mitternacht nach der Uhr der Website.
+- Der Feed einer Rubrik verwechselt eine Kategorie nicht mehr mit einem Schlagwort gleicher Adresse.
+- „Alle auswählen“ funktioniert auf der Seite Druckausgabe.
+- Der Feed eines Podcasts verliert keine Folgen mehr, wenn ein anderer Podcast häufiger veröffentlicht.
+- Podcast-Player, Filme und die Skripte der Redaktion funktionieren auch, wenn die Website in einem Unterordner liegt.
+- Abrufe zählen am Tag nach der Uhr der Website.
+- Eine Störung der alten Website beendet den Import nicht mehr unbemerkt auf halbem Weg: eine kurze wird abgewartet, eine dauerhafte gemeldet.
+- Aus einem laufenden WordPress kommen alle ACF-Felder, auch Bilder, Galerien, Zeilen, Verknüpfungen und Schalter.
+- Websites: Vor einer Aktualisierung, der Weitergabe von Einstellungen und dem Herausnehmen einer Website sagt das Panel, was sich ändert, und fragt nach dem Passwort.
+- Verein: Ein Spiel ohne eingetragenes Ergebnis verschwindet nach seinem Tag nicht mehr, sondern wartet unter den Ergebnissen.
+- Personen und Downloads: Eine leere Liste sagt jetzt klar, dass noch nichts da ist, und eine Person ohne Team verschwindet nicht mehr aus der nach Teams geteilten Liste.
+- BIP: Die Zahl der Änderungen unter einem Eintrag stimmt jetzt und endet nicht mehr bei 50.
+- Firmenverzeichnis: Die Adresse aus dem Formular geht nicht mehr verloren, und nach einem Fehler bleiben alle Eingaben erhalten.
+- Die Textfassung von E-Mails enthält Linkadressen, Absätze und Listen, ohne HTML-Codes.
+- Ein zugeschnittenes Bild wird nur einmal gespeichert und verliert nicht doppelt an Qualität. Das Zuschneiden großer Handyfotos braucht halb so viel Speicher.
+- Der Export der Daten einer Person enthält Funktion, Links und Sprache des Profils.
+- Bewertungen, Beträge, Dateigrößen und Texte bei Filmen folgen der Sprache der Seite, auch in älteren Inhalten.
+- Die Suche in der Bibliothek versteht % und _ und prüft Beschreibung, Bildunterschrift und Urheber. Dokumente umfassen auch CSV-Tabellen.
+- Das Widget „Letzte Kommentare“ zeigt so viele Kommentare wie eingestellt, aus allen Inhaltstypen.
+- Wer kommentiert hat, erfährt von einer Antwort auch dann, wenn der eigene Kommentar erst später freigegeben wurde.
+- Werkzeuge für Plugin-Autoren arbeiten jedes Mal in einem eigenen Ordner und räumen hinter sich auf.
+- Ein Tippfehler im Namen einer Berechtigung fällt bei der Codeprüfung auf, nicht erst bei einer abgewiesenen Person.
+- Auf MariaDB und MySQL brauchte die Inhaltsliste im Panel bei 50 Tausend Beiträgen über eine halbe Sekunde und ein Beitrag aus einer großen Kategorie fast 0,2 Sekunden. Beide lesen jetzt nur noch, was sie zeigen
+- Nach einer Änderung der Adresse von Kategorien oder Schlagwörtern führen die alten Adressen zu den neuen
+- Eine zurückgestellte Serveruhr verlängert die Anmeldesperre nicht mehr
+- Unter PostgreSQL zeigt eine Adresse mit einer zu großen Nummer „nicht gefunden“ statt eines Serverfehlers
+- Warnungen der Plugins zu E-Mail und KSeF-Zertifikat erscheinen in Ihrer Sprache, und eine lange Fehlerbeschreibung hält das SMTP-Plugin nicht mehr an
+- Ein Beitrag mit dem Block „Teilen“ zeigt keine zweite Reihe derselben Schaltflächen mehr
+- Warnungen zu Sicherungen, LinkedIn und einigen anderen Themen sind übersetzt; bisher erschienen sie immer auf Polnisch
+- Die Auswahl von Tabellenzellen per Tastatur nimmt sofort die nächste Zelle dazu und zeigt, was ausgewählt ist
+- Nach dem Annehmen oder Ablehnen eines Vorschlags bleibt die Liste sichtbar und bietet den nächsten an
+- Hinweise in leeren Blöcken, zum Beispiel beim Rezept und beim Stellenangebot, sind in alle Sprachen der Verwaltung übersetzt.
+- Kunden können wieder mit Punkten bezahlen, auch wenn der Shop eine Karte der Abholpunkte hat.
+- Eine Erstattung im Shop gibt auch den Termin wieder frei.
+- Bestellungen ohne Versand schließen sich selbst ab und warten nicht bei den Paketen, und auch die Rechnung nach dem Versand kommt an.
+- Seiten mit Terminen, Kursen und Sammlungen zeigen unter jeder Adresse und in jeder Sprache aktuelle Daten.
+- Ein Bericht mit einem Datum, das es nicht gibt, öffnet sich, statt einen Fehler zu zeigen.
+- Eine stornierte Bestellung zum Mitnehmen erstattet das Geld, und eine Erstattung im Shop stoppt das Kochen.
+- Die Nachricht über den Zahlungseingang geht nur hinaus, wenn das Geld wirklich da ist.
+- Der Verkaufsbericht zählt nur, was wirklich verkauft wurde, ohne wartende und erstattete Bestellungen.
+- Ein Set und seine Teile in einem Warenkorb teilen sich denselben Bestand, und der Shop warnt auch, wenn ein Teil eines Sets knapp wird.
+- Das Restaurant nimmt für eine Uhrzeit nie mehr Bestellungen an, als es kochen kann, auch wenn Gäste gleichzeitig bestellen.
+- Zurückgegebene Stücke einer abgelaufenen Charge kommen nicht wieder in den Verkauf.
+- Eine Karte zu einer Spende wird nach einer Mailstörung erneut gesendet, und ein erstatteter Beitrag nimmt den bezahlten Zeitraum zurück.
+- Die Abrechnung einer Sammlung zählt auch das außerhalb der Website gesammelte Geld, genau wie die Seite der Sammlung.
+- Ein Wechsel des Mitgliedsplans speichert den neuen Namen erst nach der Zahlung, ein kostenloser Plan übernimmt nach der bezahlten Zeit, und ein kleinerer Plan entfernt überzählige Plätze und informiert beide Seiten.
+- Das Buchungsformular zeigt genau den Betrag, den der Kunde zahlt, auch bei mehreren Personen, teurerem Ticket und mehreren Wochen.
+- Nachrichten und Bestellungen zu einer Veranstaltung nennen die Uhrzeit in deren Zeitzone.
+- ICS-Kalender mit einem Termin am letzten Freitag des Monats werden richtig gelesen, und Veranstaltungen können sich so wiederholen.
+- Wenn die Nachricht mit einem Angebot nicht hinausgeht, sagt der Shop das sofort und behält die Preise für einen neuen Versuch.
+- Bestellnummern, Zahlungsfristen und Angebote zählen Tage in der Zeitzone des Shops, auch kurz nach Mitternacht.
+- Die Liste der Bewertungen zeigt die Bestellnummer statt einer Nummer aus der Datenbank.
+- Die Seite einer stornierten oder erstatteten Bestellung dankt nicht mehr dafür, sondern sagt, was mit ihr geschehen ist.
+- wFirma erhält die tatsächliche Zahlungsart statt immer eine Überweisung.
+- Pakete in Länder der Union gehen über DPD und DHL, und Versender, die nur in Polen arbeiten, sagen das sofort.
+- Eine Rechnung, die während einer KSeF-Störung ausgestellt wird, trägt beide vorgeschriebenen QR-Codes, und ohne Zertifikat für Offline-Rechnungen erhält der Kunde sie erst mit Nummer.
+- Felder ohne Wirkung funktionieren jetzt: die E-Mail eines Mitarbeiters in Buchungen, der Kunde und seine E-Mail in einer Galerie sowie die Bestellquelle in BaseLinker.
+- Lehnt der Zahlungsanbieter eine Rückzahlung ab, sagt der Shop das sofort und zählt das Geld nicht als zurückgezahlt.
+- Eine Produktkopie übernimmt weder Code noch EAN, sodass zwei Produkte beim Packen nicht verwechselt werden
+
 ## 1.1.0 (2026-12-28)
 
 ### English
@@ -78,6 +734,23 @@ Every version is described in English, Polish and German. The panel shows the pa
 - System → Systemzustand warnt, wenn zwei Installationen dieselbe Datenbank verwenden und wenn dem Server das Programm zum Versenden von E-Mails fehlt.
 - Das Wiederherstellen der Sicherung einer großen Website ist um ein Vielfaches schneller: 5000 Beiträge brauchen 3 statt 46 Sekunden, 100 000 etwa eine Minute.
 - Die Installation im Terminal mit MySQL oder MariaDB beendet sich von selbst.
+
+## 1.0.4 (2026-12-29)
+
+### English
+
+- A specially written address with a hidden backslash could reach the code of a panel screen without the check of access that belongs to it. Such addresses now answer “not found”. Install this version if you use any version from 1.0.0 to 1.0.3.
+- Programs that listen to events through the API get them at once, instead of waiting until the connection ends.
+
+### Polski
+
+- Specjalnie napisany adres z ukrytym ukośnikiem wstecznym mógł dotrzeć do kodu ekranu panelu z pominięciem należącej do niego kontroli dostępu. Takie adresy odpowiadają teraz „nie znaleziono”. Zainstaluj tę wersję, jeśli używasz którejś z wersji od 1.0.0 do 1.0.3.
+- Programy, które nasłuchują zdarzeń przez API, dostają je od razu, zamiast czekać na koniec połączenia.
+
+### Deutsch
+
+- Eine besonders geschriebene Adresse mit verstecktem Backslash konnte den Code einer Seite der Verwaltung ohne die zugehörige Zugriffsprüfung erreichen. Solche Adressen antworten jetzt mit „nicht gefunden“. Installiere diese Version, wenn du eine Version von 1.0.0 bis 1.0.3 verwendest.
+- Programme, die Ereignisse über die API mithören, erhalten sie sofort, statt auf das Ende der Verbindung zu warten.
 
 ## 1.0.3 (2026-12-28)
 

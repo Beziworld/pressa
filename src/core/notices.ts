@@ -9,7 +9,10 @@ import { can, type User } from './users.ts';
  */
 export interface PluginNotice {
   type: 'error' | 'warning' | 'success' | 'info';
+  /** Give the text of the source with `{name}` in place of what changes, so that each reader sees it in their own language. */
   text: string;
+  /** What stands in place of `{name}`. Marks of HTML and addresses are taken out, and long values are cut. */
+  values?: Record<string, string | number>;
   /** `screen` is the slug of an own screen, or `settings`. */
   link?: { screen: string; label: string };
 }
@@ -23,11 +26,25 @@ export interface ShownNotice {
 }
 const TYPES = ['error', 'warning', 'success', 'info'];
 const LONGEST = 200;
+const LONGEST_VALUE = 160;
 
 const store = globalThis as unknown as { __pressaNotices?: Map<string, PluginNotice> };
 const notices = (): Map<string, PluginNotice> => (store.__pressaNotices ??= new Map());
 const plain = (value: unknown, limit: number): value is string =>
   typeof value === 'string' && !!value.trim() && value.length <= limit && !/[<>]|https?:\/\/|www\./i.test(value);
+
+/** Values come from outside, for example from the answer of a mail server, and must never stop the plugin. */
+const tidy = (values: PluginNotice['values'] = {}): Record<string, string | number> =>
+  Object.fromEntries(
+    Object.entries(values).map(([name, value]) => {
+      if (typeof value === 'number') return [name, value];
+      const text = String(value)
+        .replace(/(https?:\/\/|www\.)\S*/gi, '')
+        .replace(/[<>\s]+/g, ' ')
+        .trim();
+      return [name, text.length > LONGEST_VALUE ? `${text.slice(0, LONGEST_VALUE)}...` : text];
+    }),
+  );
 
 /** Each plugin has one notice at a time; a new one takes the place of the previous one, and null removes it. */
 export function setNotice(plugin: string, notice: PluginNotice | null): void {
@@ -43,6 +60,7 @@ export function setNotice(plugin: string, notice: PluginNotice | null): void {
   notices().set(plugin, {
     type: notice.type,
     text: notice.text.trim(),
+    ...(notice.values ? { values: tidy(notice.values) } : {}),
     link: notice.link && { screen: notice.link.screen, label: notice.link.label.trim() },
   });
 }
@@ -52,11 +70,14 @@ const dismissed = (user: User): Record<string, string> => option(`notices_off_${
 export function noticesFor(user: User): ShownNotice[] {
   if (!can(user, 'manage_plugins')) return [];
   return [...notices()]
-    .map(([plugin, { type, text, link }]) => ({
+    .map(([plugin, { type, text, values, link }]) => ({
       plugin,
       type,
-      text: t(text),
-      key: createHash('sha256').update(`${type}:${text}`).digest('hex').slice(0, 16),
+      text: t(text, values),
+      key: createHash('sha256')
+        .update(`${type}:${text}${values ? JSON.stringify(values) : ''}`)
+        .digest('hex')
+        .slice(0, 16),
       url: link ? (link.screen === 'settings' ? `/admin/plugins/${plugin}` : `/admin/x/${plugin}/${link.screen}`) : '',
       label: link ? t(link.label) : '',
     }))

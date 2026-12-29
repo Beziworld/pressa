@@ -8,7 +8,7 @@ import type { Plugin, RequestContext } from '@/core/plugins';
 import { option } from '@/core/options';
 import { findPost, meta, permalink, savePost, type Post } from '@/core/posts';
 import { siteUrl } from '@/core/render';
-import { examine } from '@/core/spam';
+import { examine, hasRoom } from '@/core/spam';
 import { can } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
@@ -21,22 +21,41 @@ import {
   closeOld,
   dropTicket,
   entryOf,
+  EXTRA,
+  filesFrom,
   findTicket,
-  keepFile,
   markOf,
   noteCheck,
+  noteExtra,
   openTicket,
   pruneSpam,
   readKept,
   servicesOf,
+  setClock,
+  sweepFiles,
+  TABLES,
   ticketBy,
   TOPIC,
   VERSION,
-  type Kept,
   type Ticket,
 } from './model';
-import { hasMailbox, readMailbox, tellOpened, tellStaff, ticketUrl, usePath } from './mail';
-import { afterArticle, answer, askHtml, centerHtml, changeHtml, changesHtml, statusHtml, suggest, ticketsHtml, treeHtml } from './pages';
+import { hasMailbox, readMailbox, tellHeld, tellLate, tellOpened, tellStaff, ticketUrl, usePath } from './mail';
+import {
+  afterArticle,
+  answer,
+  askHtml,
+  centerHtml,
+  changeHtml,
+  changesHtml,
+  keeperOf,
+  statusHtml,
+  suggest,
+  ticketsHtml,
+  topicRows,
+  topicsOf,
+  treeHtml,
+} from './pages';
+import { addWatching, tellOutage, tidyWatchers } from './watch';
 
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const go = (to: string): Response => new Response(null, { status: 303, headers: { Location: to, 'Cache-Control': 'no-store' } });
@@ -52,7 +71,18 @@ export default {
     {
       title: 'Zgłoszenia',
       fields: [
-        { name: 'topics', label: 'Czego może dotyczyć zgłoszenie', type: 'textarea', help: 'Każdy temat w osobnym wierszu.' },
+        {
+          name: 'topics',
+          label: 'Czego może dotyczyć zgłoszenie',
+          type: 'repeater',
+          button: 'Dodaj temat',
+          max: 40,
+          help: 'Zgłoszenie z tego tematu od razu trafi do wskazanej osoby.',
+          fields: [
+            { name: 'name', label: 'Temat', type: 'text', required: true },
+            { name: 'keeper', label: 'Kto prowadzi', type: 'user' },
+          ],
+        },
         {
           name: 'page',
           label: 'Strona zgłoszeń',
@@ -71,6 +101,12 @@ export default {
           help: '0: nie zamykaj.',
         },
         {
+          name: 'ask_rating',
+          label: 'Proś o ocenę, gdy zamykasz odpowiedzią',
+          type: 'toggle',
+          help: 'Link w ostatniej wiadomości zaprosi do oceny. Oceny znajdziesz na ekranie Oceny.',
+        },
+        {
           name: 'replies',
           label: 'Gotowe odpowiedzi',
           type: 'repeater',
@@ -82,6 +118,16 @@ export default {
             { name: 'text', label: 'Treść', type: 'textarea', required: true },
           ],
         },
+      ],
+    },
+    {
+      title: 'Termin odpowiedzi',
+      help: 'Zgłoszenie po terminie trafi na początek pracy, a osoba, która je prowadzi, dostanie wiadomość. Czas liczymy od pierwszej wiadomości bez odpowiedzi.',
+      fields: [
+        { name: 'answer_hours', label: 'Zwykłe (godziny)', type: 'number', default: 0, min: 0, max: 2000, help: '0: bez terminu.' },
+        { name: 'answer_urgent', label: 'Pilne (godziny)', type: 'number', default: 0, min: 0, max: 2000, help: '0: tak jak zwykłe.' },
+        { name: 'answer_critical', label: 'Krytyczne (godziny)', type: 'number', default: 0, min: 0, max: 2000, help: '0: tak jak pilne.' },
+        { name: 'answer_weekdays', label: 'Nie licz sobót i niedziel', type: 'toggle' },
       ],
     },
     {
@@ -129,10 +175,46 @@ export default {
             { name: 'url', label: 'Adres do sprawdzania', type: 'url' },
           ],
         },
+        {
+          name: 'tell_down',
+          label: 'Napisz do mnie, gdy usługa przestanie odpowiadać',
+          type: 'toggle',
+          default: true,
+          help: 'E-mail po dwóch nieudanych sprawdzeniach i drugi, gdy usługa wróci. Komunikator dostanie to samo jako zdarzenie Alarm.',
+        },
+        {
+          name: 'watch',
+          label: 'Pozwól prosić o powiadomienia o awariach',
+          type: 'toggle',
+          help: 'Pod blokiem Stan usług pojawi się pole na e-mail. Adres trzeba potwierdzić.',
+        },
+        {
+          name: 'watch_auto',
+          label: 'Pisz do nich także o awariach wykrytych samoczynnie',
+          type: 'toggle',
+          when: { field: 'watch', is: ['1'] },
+        },
       ],
     },
   ],
+  tables: TABLES,
+  options: ['support_held'],
   register(api) {
+    // Topics used to be lines of text, and now each may have a person.
+    api.addAction('site.ready', async () => {
+      const { topics } = api.settings();
+      if (typeof topics === 'string') await api.saveSettings({ topics: topicRows() });
+    });
+    api.addAction('option.saved', async (name, value: any, before: any) => {
+      if (name !== 'plugin_support') return;
+      const time = (from: any): string =>
+        ['answer_hours', 'answer_urgent', 'answer_critical', 'answer_weekdays'].map((key) => Number(from?.[key]) || 0).join();
+      if (time(value) === time(before)) return;
+      for (const ticket of await all<Ticket & { waiting_at: string | null }>(
+        `SELECT k.*, x.waiting_at FROM {hd_tickets} k ${EXTRA} WHERE k.status IN ('new', 'open') ORDER BY k.id DESC LIMIT 1000`,
+      ))
+        await setClock(ticket, ticket.waiting_at ?? ticket.updated_at);
+    });
     const supports: ('editor' | 'excerpt' | 'revisions')[] = ['editor', 'excerpt', 'revisions'];
     api.addTaxonomy({ name: TOPIC, label: t('Tematy pomocy'), singular: t('Temat pomocy'), slug: 'temat-pomocy', hierarchical: true });
     api.addTaxonomy({
@@ -280,7 +362,7 @@ export default {
       description: 'Co działa, co nie i co robimy.',
       keywords: 'awaria dostępność uptime',
       fields: [],
-      render: async () => personal(await statusHtml()),
+      render: async (_, post) => personal(await statusHtml(post ?? null)),
     });
     api.addBlock({
       name: 'support-changes',
@@ -306,16 +388,7 @@ export default {
       await api.records.add('try', {}, visitor);
       return false;
     };
-    const filesOf = async (form: FormData): Promise<Kept[]> =>
-      (
-        await Promise.all(
-          form
-            .getAll('files')
-            .filter((file): file is File => file instanceof File && file.size > 0)
-            .slice(0, 5)
-            .map(async (file) => keepFile(file.name, Buffer.from(await file.arrayBuffer()))),
-        )
-      ).filter((file): file is Kept => !!file);
+    addWatching(api, tooMany);
     api.addRoute('open', async ({ request, address, user }: RequestContext) => {
       if (request.method !== 'POST') return go('/');
       const form = await request.formData();
@@ -324,7 +397,6 @@ export default {
       const place = page?.status === 'publish' ? await permalink(page) : await pathOf();
       const back = (query: string): Response => go(`${place}?${query}#support`);
       const code = isLanguage(read('language')) ? read('language') : mainLanguage();
-      if (judge('form', read) !== 'human') return back('problem=slow');
       const [subject, text, email] = [read('subject'), read('text', 20_000), read('email').toLowerCase()];
       if (!subject || !text || !EMAIL.test(email)) return back('problem=data');
       if (await tooMany(address, 'support', 8, 36e5)) return back('problem=many');
@@ -339,6 +411,7 @@ export default {
         text: `${subject}\n${text}`,
       });
       if (opinion.state === 'retry') return back('problem=slow');
+      if (opinion.state === 'hold' && !(await hasRoom())) return back('said=sent');
       const key = `form:${createHash('sha256')
         .update([email, subject, text, Math.floor(Date.now() / 6e5)].join('|'))
         .digest('hex')
@@ -352,11 +425,13 @@ export default {
           email,
           userId: user?.id ?? null,
           topic: read('topic'),
+          keeper: await keeperOf(read('topic')),
           language: code,
           origin: 'form',
           spam: opinion.state === 'hold',
+          reasons: opinion.reasons,
           text,
-          files: await filesOf(form),
+          files: await filesFrom(form),
         });
         if (fresh) await tellOpened(ticket);
       }
@@ -380,7 +455,7 @@ export default {
       answerTo(async (ticket, read, form) => {
         const text = read('text', 20_000);
         if (!text) return 'data';
-        await addEntry(ticket, { kind: 'customer', author: ticket.name, text, files: await filesOf(form) });
+        await addEntry(ticket, { kind: 'customer', author: ticket.name, text, files: await filesFrom(form) });
         await tellStaff((await findTicket(ticket.id))!, t('Odpowiedź klienta: {subject}', { subject: ticket.subject }, mainLanguage()));
         return '';
       }),
@@ -389,16 +464,53 @@ export default {
       'close',
       answerTo(async (ticket) => {
         await run("UPDATE {hd_tickets} SET status = 'solved', updated_at = ? WHERE id = ?", now(), ticket.id);
+        await setClock(ticket, null);
         return '';
       }),
     );
     api.addRoute(
       'rate',
       answerTo(async (ticket, read) => {
-        await run('UPDATE {hd_tickets} SET rating = ? WHERE id = ?', read('good') === '1' ? 1 : 0, ticket.id);
+        const good = read('good') === '1';
+        await run('UPDATE {hd_tickets} SET rating = ? WHERE id = ?', Number(good), ticket.id);
+        await noteExtra(ticket.id, { opinion: read('opinion', 1000), rated_at: now() });
+        if (!good) await tellStaff(ticket, t('Słaba ocena zgłoszenia: {subject}', { subject: ticket.subject }, mainLanguage()));
         return '';
       }),
     );
+    /** Tells people of the staff about each other while they look at the same request. */
+    api.addRoute('typing', async ({ request, user }) => {
+      if (request.method !== 'POST' || !user || !can(user, 'support')) return errorResponse(404, { request });
+      const form = await request.formData();
+      const ticket = await findTicket(Number(form.get('ticket')));
+      if (!ticket) return errorResponse(404, { request });
+      const mine = api.table('typing');
+      const who = { ticket: ticket.id, user_id: user.id };
+      if (!form.has('writes')) await mine.remove(who);
+      else if (!(await mine.count(who))) await mine.insert({ ...who, name: user.name, at: now() });
+      else await mine.update(who, { at: now() });
+      const others = await mine.find({
+        ticket: ticket.id,
+        user_id: { '!=': user.id },
+        at: { '>': new Date(Date.now() - 30_000).toISOString() },
+      });
+      const fresh = await count(
+        'SELECT COUNT(*) FROM {hd_messages} WHERE ticket_id = ? AND id > ?',
+        ticket.id,
+        Number(form.get('last')) || 0,
+      );
+      return Response.json(
+        {
+          text: [
+            others.length ? t('Właśnie odpowiada: {names}.', { names: [...new Set(others.map((one) => one.name))].join(', ') }) : '',
+            fresh ? t('W tej rozmowie jest nowa wiadomość. Odśwież stronę, zanim odpiszesz.') : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
+        },
+        { headers: { 'cache-control': 'private, no-store' } },
+      );
+    });
     api.addRoute('file', async ({ request, url, user }) => {
       const row = await get('SELECT * FROM {hd_messages} WHERE id = ?', Number(url.searchParams.get('message')));
       const entry = row ? entryOf(row) : null;
@@ -539,7 +651,10 @@ export default {
               (answer_) => answer_.status < 500,
               () => false,
             );
-            await noteCheck(service.name, good);
+            // One failed question may be a slip of the network, and two in a row are not.
+            const { before, after } = await noteCheck(service.name, good);
+            if (before < 2 && after >= 2) await tellOutage(api, service.name, true);
+            else if (before >= 2 && good) await tellOutage(api, service.name, false);
           }),
         );
         return services.length;
@@ -550,7 +665,15 @@ export default {
       .schedule('close', 'Zamykanie zgłoszeń bez odpowiedzi klienta', () => closeOld(Number(api.settings().close_days ?? 14)))
       .dailyAt('04:05');
     api
+      .schedule('late', 'Terminy odpowiedzi na zgłoszenia', () => tellLate())
+      .everyMinutes(10)
+      .when(() => ['answer_hours', 'answer_urgent', 'answer_critical'].some((name) => Number(api.settings()[name]) > 0));
+    api.schedule('held', 'Powiadomienie o zatrzymanych zgłoszeniach', () => tellHeld()).dailyAt('08:00');
+    api
       .schedule('tidy', 'Porządki w zgłoszeniach', async () => {
+        await run('DELETE FROM {x_support_typing} WHERE at < ?', new Date(Date.now() - 36e5).toISOString());
+        await tidyWatchers();
+        await sweepFiles();
         await api.records.prune('try', new Date(Date.now() - 864e5).toISOString());
         await api.records.prune('asked', new Date(Date.now() - 2 * 864e5).toISOString());
         await run('DELETE FROM {hd_checks} WHERE day < ?', new Date(Date.now() - 100 * 864e5).toISOString().slice(0, 10));
@@ -560,6 +683,7 @@ export default {
 
     api.addFilter('personal.export', async (data, email) => ({
       ...data,
+      outage_notices: await all('SELECT email, confirmed_at, created_at FROM {x_support_watchers} WHERE email = ?', email.toLowerCase()),
       tickets: await Promise.all(
         (await all<Ticket>('SELECT * FROM {hd_tickets} WHERE email = ?', email)).map(async (ticket) => ({
           number: ticket.id,
@@ -577,15 +701,9 @@ export default {
     api.addAction('personal.erase', async (email, removed) => {
       const rows = await all('SELECT id FROM {hd_tickets} WHERE email = ?', email);
       for (const row of rows) await dropTicket(row.id);
-      removed(rows.length);
+      removed(rows.length + (await run('DELETE FROM {x_support_watchers} WHERE email = ?', email.toLowerCase())).changes);
     });
-    api.addStrings(() => [
-      ...String(api.settings().topics ?? '')
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean),
-      ...servicesOf().map((service) => service.name),
-    ]);
+    api.addStrings(() => [...topicsOf(), ...servicesOf().map((service) => service.name)]);
     addScreens(api);
   },
 } satisfies Plugin;

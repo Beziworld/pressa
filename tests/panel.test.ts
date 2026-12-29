@@ -1,7 +1,7 @@
 import { createDecipheriv, createECDH, createHmac, createPublicKey, verify } from 'node:crypto';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { adviceFor, faultOf } from '../src/admin/advice.ts';
-import { findCommands } from '../src/admin/commands.ts';
+import { commandsFor, findCommands } from '../src/admin/commands.ts';
 import { helpFor } from '../src/admin/help.ts';
 import { fullNavigation } from '../src/admin/nav.ts';
 import { arranged, saveArrangement } from '../src/core/dashboard.ts';
@@ -20,7 +20,7 @@ import { addDevice, devicesOf, pushKeys, pushTo, seal } from '../src/core/push.t
 import { roles } from '../src/core/roles.ts';
 import { offerUndo, optionsNow, optionSteps, undo } from '../src/core/undo.ts';
 import { can } from '../src/core/users.ts';
-import { account, freshSite } from './setup.ts';
+import { account, freshSite, settle } from './setup.ts';
 
 beforeEach(freshSite);
 const b64 = (value: string): Buffer => Buffer.from(value, 'base64url');
@@ -111,9 +111,7 @@ it('turns messages for people of the site into notifications with the subject on
   // A link to a new password never shows up on a locked phone, and strangers have no devices.
   await sendMail({ to: ola.email, subject: 'Nowe hasło', html: '<a href="x">x</a>', private: true });
   await sendMail({ to: 'klient@example.com', subject: 'Zamówienie', html: '<p>x</p>' });
-  await new Promise((resolve) => {
-    setTimeout(resolve, 60);
-  });
+  await settle();
   expect(calls).toHaveLength(1);
   status = 410;
   await pushTo((await devicesOf(ola.id))[0], { title: 'x' });
@@ -163,7 +161,7 @@ it('lets a guest look and nothing more', async () => {
     'view_activity',
     'manage_backups',
     '*',
-  ])
+  ] as const)
     expect([right, can(guest, right)]).toEqual([right, false]);
   // Nobody can be given the role of a guest.
   expect(Object.keys(roles())).not.toContain(guest.role);
@@ -174,7 +172,7 @@ it('lets a guest look and nothing more', async () => {
 });
 it('understands what somebody wants to do', async () => {
   const boss = await account('boss', 'administrator');
-  const ids = (question: string, user = boss) => findCommands(question, user).map((command) => command.id);
+  const ids = (question: string, user = boss) => findCommands(question, commandsFor(user)).map((command) => command.id);
   expect(ids('dodaj stronę')[0]).toBe('new-page');
   expect(ids('napisz wpis')[0]).toBe('new-post');
   expect(ids('wyłącz komentarze')[0]).toBe('comments-off');

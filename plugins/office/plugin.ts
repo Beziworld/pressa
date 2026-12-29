@@ -2,12 +2,13 @@ import { labels, t } from '@/core/i18n';
 import type { Field } from '@/core/fields';
 import type { Plugin } from '@/core/plugins';
 import { option } from '@/core/options';
-import { permalink } from '@/core/posts';
+import { meta, permalink } from '@/core/posts';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import { local } from '../booking/time';
 import { around, dayText, entries, facts, isDay, newDay, say, styled } from '../shared/entry';
 import { fileLink } from '../papers/plugin';
+import { addQuestions, QUESTION_TABLES } from './questions';
 
 const TENDER = 'tender';
 const ALERT = 'public_alert';
@@ -17,6 +18,12 @@ const TENDERS: Field[] = [
   { name: 'of_day', label: 'Ogłoszono', type: 'date' },
   { name: 'of_end', label: 'Oferty do dnia', type: 'date', required: true },
   { name: 'of_hour', label: 'do godziny', type: 'time' },
+  {
+    name: 'of_ask',
+    label: 'Pytania do dnia',
+    type: 'date',
+    help: 'Do tego dnia goście zadają pytania na stronie przetargu. Puste: bez formularza.',
+  },
   { name: 'of_open', label: 'Otwarcie ofert', type: 'text' },
   { name: 'of_value', label: 'Szacunkowa wartość', type: 'text' },
   { name: 'of_person', label: 'Osoba do kontaktu', type: 'text' },
@@ -67,7 +74,14 @@ export default {
   version: '1.0.0',
   author: 'Beziworld Custom Development',
   description: 'Przetargi z terminami i dokumentami oraz komunikaty na górze stron. Biuletyn prowadzi wtyczka BIP.',
-  needs: { schedule: true },
+  needs: { schedule: true, mail: true },
+  tables: QUESTION_TABLES,
+  settings: [
+    {
+      title: 'Pytania do przetargów',
+      fields: [{ name: 'ask_to', label: 'E-mail dla nowych pytań', type: 'email', help: 'Pusty: adres administratora witryny.' }],
+    },
+  ],
   register(api) {
     const now = (): string => local(Date.now(), option('timezone'));
     api.addType({
@@ -95,7 +109,14 @@ export default {
       '.of-alert{display:flex;gap:12px;align-items:baseline;padding:12px 20px;background:#e8eefc;color:#14182a}.of-alert.is-warning{background:#ffe9b8}.of-alert.is-danger{background:#a51d14;color:#fff}.of-alert a{color:inherit;font-weight:700}',
     );
     newDay(api);
-    around(api, TENDER, async (_, values) => ({
+    const questionsPart = addQuestions(
+      api,
+      TENDER,
+      (values) => stateOf(values, now()) === 'open',
+      () => now().slice(0, 10),
+      meta,
+    );
+    around(api, TENDER, async (post, values) => ({
       before: `<p><span class="kit-tag">${say(STATES[stateOf(values, now())])}</span></p>${await facts(
         TENDERS.filter((field) => !['of_files', 'of_result', 'of_off'].includes(field.name)),
         values,
@@ -113,7 +134,7 @@ export default {
               )
             ).join('')}</ul>`
           : ''
-      }${String(values.of_result ?? '').trim() ? `<h2>${say('Rozstrzygnięcie')}</h2><p>${escapeHtml(values.of_result).replace(/\n/g, '<br>')}</p>` : ''}`,
+      }${String(values.of_result ?? '').trim() ? `<h2>${say('Rozstrzygnięcie')}</h2><p>${escapeHtml(values.of_result).replace(/\n/g, '<br>')}</p>` : ''}${await questionsPart(post, values)}`,
     }));
     around(api, ALERT, async (_, values) => ({
       before: `<p><span class="kit-tag">${say(LEVELS[values.of_level] ?? LEVELS.info)}</span> ${isDay(values.of_to) ? say('Obowiązuje do {date}', { date: dayText(values.of_to) }) : ''}</p>`,
@@ -127,7 +148,7 @@ export default {
       keywords: 'zamówienia publiczne oferty urząd',
       fields: [{ name: 'open', label: 'Tylko trwające', type: 'toggle' }],
       render: async (attributes) => {
-        const list = (await entries('tender'))
+        const list = (await entries(TENDER, 1000))
           .map((item) => ({ ...item, state: stateOf(item.values, now()) }))
           .filter((item) => !attributes.open || item.state === 'open')
           .sort((a, b) => String(b.values.of_end ?? '').localeCompare(String(a.values.of_end ?? '')));

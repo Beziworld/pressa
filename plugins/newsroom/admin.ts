@@ -3,15 +3,30 @@ import { all, now } from '@/core/db';
 import { language, t } from '@/core/i18n';
 import { option, setOption } from '@/core/options';
 import type { PluginApi } from '@/core/plugins';
-import { formatDate, permalink, terms, type Post } from '@/core/posts';
+import { formatDate, permalink, STATUS, terms, type Post } from '@/core/posts';
 import { contentTypes, taxonomies } from '@/core/types';
 import { can, listUsers } from '@/core/users';
 import { escapeHtml as e, safeUrl } from '@/core/util';
 import { iso, local, moment } from '../booking/time';
 import { money, toCents } from '../shop/money';
-import { BAR, barNow, FIRST, frontAt, frontsOf, LOOKS, OPTION, type Bar, type Front, type Look, type Section } from './front';
+import {
+  BAR,
+  barNow,
+  DRAFTS,
+  draftsOf,
+  FIRST,
+  frontAt,
+  frontsOf,
+  LOOKS,
+  OPTION,
+  type Bar,
+  type Draft,
+  type Front,
+  type Look,
+  type Section,
+} from './front';
 import { addNote, changeNote, dropNote, findNote, notesOf } from './live';
-import { billsFor, PAGE, ratesOf, RATES, type Rate } from './pay';
+import { billsFor, closedMonth, closeMonth, differences, openMonth, PAGE, ratesOf, RATES, type Rate } from './pay';
 
 const zone = (): string => option('timezone');
 const read = (form: FormData, name: string, most = 200): string =>
@@ -34,34 +49,41 @@ const readTime = (text: string): string => {
 /* Front page */
 const lookName = (look: Look): string =>
   ({ lead: t('Duży tekst'), grid: t('Kafelki'), list: t('Lista ze zdjęciem'), line: t('Same tytuły z godziną') })[look];
+const ID = /^[a-f0-9]{10}$/;
+const newId = (): string => randomBytes(5).toString('hex');
 async function frontScreen(params: URLSearchParams): Promise<string> {
   const fronts = frontsOf();
   const current = frontAt(now());
-  const one = params.has('new') ? null : (fronts.find((front) => front.id === params.get('id')) ?? current);
-  const sections = one?.sections ?? current?.sections ?? FIRST;
+  const drafts = draftsOf();
+  const fresh = drafts.filter((draft) => !fronts.some((front) => front.id === draft.id));
+  const asked = ID.test(params.get('id') ?? '') ? params.get('id')! : '';
+  const id = asked || current?.id || fresh.at(-1)?.id || newId();
+  const one = fronts.find((front) => front.id === id) ?? null;
+  const draft = drafts.find((item) => item.id === id) ?? null;
+  const sections = draft?.sections ?? one?.sections ?? current?.sections ?? FIRST;
+  const from = draft ? draft.from : one && one.id !== current?.id ? one.from : '';
   const pinned = [...new Set(sections.flatMap((section) => section.pins).filter(Boolean))];
-  const names = kinds().map((type) => type.name);
-  const recent = await all<Pick<Post, 'id' | 'title' | 'status' | 'published_at'>>(
-    `SELECT id, title, status, published_at FROM {posts} WHERE type IN (${names.map(() => '?').join(', ')}) AND status IN ('publish', 'future') ORDER BY published_at DESC LIMIT 150`,
-    ...names,
-  );
-  const missing = pinned.filter((id) => !recent.some((post) => post.id === id));
-  const known = [
-    ...recent,
-    ...(missing.length
+  const known = new Map(
+    (pinned.length
       ? await all<Pick<Post, 'id' | 'title' | 'status' | 'published_at'>>(
-          `SELECT id, title, status, published_at FROM {posts} WHERE id IN (${missing.map(() => '?').join(', ')})`,
-          ...missing,
+          `SELECT id, title, status, published_at FROM {posts} WHERE id IN (${pinned.map(() => '?').join(', ')})`,
+          ...pinned,
         )
-      : []),
-  ];
-  const texts: [number, string][] = [
-    [0, t('(według zasady)')],
-    ...known.map((post): [number, string] => [
-      post.id,
-      `${post.title}${post.status === 'future' ? ` (${formatDate(post.published_at!, { dateStyle: 'short', timeStyle: 'short' })})` : ''}`,
-    ]),
-  ];
+      : []
+    ).map((post) => [post.id, post]),
+  );
+  // The same control as in fields of entries, so an old text is found by its title in the whole archive.
+  const pin = (name: string, post: number): string => {
+    const found = known.get(post);
+    const note = !found
+      ? ''
+      : found.status === 'future'
+        ? formatDate(found.published_at!, { dateStyle: 'short', timeStyle: 'short' })
+        : found.status === 'publish'
+          ? ''
+          : STATUS[found.status];
+    return `<div class="pick" data-pick="posts" data-kind=""><input type="hidden" name="${name}" value="${found?.id ?? ''}"><ul>${found ? `<li data-id="${found.id}"><span>${e(found.title || t('(bez tytułu)'))}${note ? ` (${e(note)})` : ''}</span><button type="button" class="plain" data-unpick aria-label="${e(t('Usuń: {label}', { label: found.title }))}">${t('Usuń')}</button></li>` : ''}</ul><button type="button" data-open-picker>${t('Wybierz')}</button></div>`;
+  };
   const groups: [number, string][] = [
     [0, t('Wszystkie')],
     ...(
@@ -122,15 +144,20 @@ async function frontScreen(params: URLSearchParams): Promise<string> {
       ],
       section.hours,
     )}</div>
-    <h3>${t('Teksty wybrane ręcznie')}</h3><ol class="nr-pins">${Array.from({ length: Math.min(12, section.count) }, (_, place) => `<li>${select(`s_${index}_pin_${place}`, 'Miejsce', texts, section.pins[place] ?? 0)}</li>`).join('')}</ol></section>`,
+    <h3>${t('Teksty wybrane ręcznie')}</h3><ol class="nr-pins">${Array.from({ length: Math.min(12, section.count) }, (_, place) => `<li>${pin(`s_${index}_pin_${place}`, section.pins[place] ?? 0)}</li>`).join('')}</ol></section>`,
     )
     .join('');
-  const tabs = fronts.length
-    ? `<nav class="tabs">${fronts.map((front) => `<a href="?id=${front.id}"${front.id === one?.id ? ' aria-current="page"' : ''}>${front.id === current?.id ? t('Teraz') : when(front.from)}</a>`).join('')}<a href="?new"${one ? '' : ' aria-current="page"'}>${t('Nowy układ')}</a></nav>`
+  const tab = (to: string, label: string): string => `<a href="?id=${to}"${to === id ? ' aria-current="page"' : ''}>${label}</a>`;
+  const tabs =
+    fronts.length || fresh.length
+      ? `<nav class="tabs">${fronts.map((front) => tab(front.id, front.id === current?.id ? t('Teraz') : when(front.from))).join('')}${fresh.map((item) => tab(item.id, `${t('Szkic')}: ${when(item.at)}`)).join('')}${one || draft ? tab(newId(), t('Nowy układ')) : tab(id, t('Nowy układ'))}</nav>`
+      : '';
+  const state = draft
+    ? `<div class="notice warning" role="status">${e(t('To szkic ({name}, {date}). Nie ma go jeszcze na stronie.', { name: draft.by, date: formatDate(draft.at, { dateStyle: 'medium', timeStyle: 'short' }) }))}</div>`
     : '';
-  return `${tabs}<p class="muted">${t('Ręcznie wybrany tekst stoi na swoim miejscu, a resztę dobiera zasada. Żaden tekst nie pojawi się dwa razy. Wstaw na stronie głównej blok „Strona główna redakcji”.')}</p>
-    <form method="get" action="/" target="_blank" class="inline"><label>${t('Zobacz stronę z chwili')} <input type="datetime-local" name="nr_at" value="${at}T08:00"></label><button>${t('Podgląd')}</button></form>
-    <form method="post" data-guard><input type="hidden" name="id" value="${one?.id ?? ''}"><input type="hidden" name="count" value="${sections.length}">${cards}<section class="panel"><div class="fields rows">${field('from', 'Obowiązuje od', `<input id="from" name="from" type="datetime-local" value="${one && one.id !== current?.id ? local(one.from, zone()) : ''}">`)}</div><p class="muted">${t('Puste: od zaraz. Układ z przyszłą datą włączy się sam.')}</p><div class="form-foot"><button class="primary" name="_action" value="save">${t('Zapisz układ')}</button><button name="_action" value="add">${t('Dodaj część')}</button>${one && fronts.length > 1 ? `<button class="danger" name="_action" value="remove" data-confirm-text="${e(t('Usunąć ten układ?'))}">${t('Usuń układ')}</button>` : ''}</div></section></form><style>.nr-pins{display:grid;gap:8px;margin:0;padding-inline-start:22px}.nr-pins select{width:100%}</style>`;
+  return `${tabs}${state}<p class="muted">${t('Ręcznie wybrany tekst stoi na swoim miejscu, a resztę dobiera zasada. Żaden tekst nie pojawi się dwa razy. Dodane, usunięte i przesunięte części zostają w szkicu, dopóki go nie opublikujesz. Wstaw na stronie głównej blok „Strona główna redakcji”.')}</p>
+    <form method="get" action="/" target="_blank" class="inline">${draft ? `<input type="hidden" name="nr_draft" value="${id}">` : ''}<label>${t('Zobacz stronę z chwili')} <input type="datetime-local" name="nr_at" value="${at}T08:00"></label><button>${t('Podgląd')}</button></form>
+    <form method="post" data-guard><input type="hidden" name="id" value="${id}"><input type="hidden" name="count" value="${sections.length}">${cards}<section class="panel"><div class="fields rows">${field('from', 'Obowiązuje od', `<input id="from" name="from" type="datetime-local" value="${from ? local(from, zone()) : ''}">`)}</div><p class="muted">${t('Puste: od zaraz. Układ z przyszłą datą włączy się sam.')}</p><div class="form-foot"><button class="primary" name="_action" value="save">${t('Opublikuj układ')}</button><button name="_action" value="draft">${t('Zapisz szkic')}</button><button name="_action" value="add">${t('Dodaj część')}</button>${draft ? `<button name="_action" value="discard" formnovalidate data-confirm-text="${e(t('Odrzucić ten szkic?'))}">${t('Odrzuć szkic')}</button>` : ''}${one && fronts.length > 1 ? `<button class="danger" name="_action" value="remove" data-confirm-text="${e(t('Usunąć ten układ?'))}">${t('Usuń układ')}</button>` : ''}</div></section></form><style>.nr-pins{display:grid;gap:8px;margin:0;padding-inline-start:22px}</style>`;
 }
 function readSections(form: FormData): Section[] {
   return Array.from({ length: Math.min(40, Number(form.get('count')) || 0) }, (_, index): Section => {
@@ -148,20 +175,37 @@ function readSections(form: FormData): Section[] {
     };
   });
 }
-async function saveFront(form: FormData, by: string, change: (sections: Section[]) => Section[] = (sections) => sections): Promise<string> {
+const idIn = (form: FormData): string => (ID.test(read(form, 'id', 20)) ? read(form, 'id', 20) : newId());
+const dropDraft = (id: string): Promise<void> =>
+  setOption(
+    DRAFTS,
+    draftsOf().filter((draft) => draft.id !== id),
+  );
+/** Keeps an unfinished arrangement aside. The front page stays as it is until somebody publishes the draft. */
+async function saveDraft(form: FormData, by: string, change: (sections: Section[]) => Section[] = (sections) => sections): Promise<string> {
   const sections = change(readSections(form));
   if (!sections.length) throw new Error('Zostaw co najmniej jedną część.');
-  const id = read(form, 'id', 20);
+  const id = idIn(form);
+  const from = read(form, 'from', 16) ? readTime(read(form, 'from', 16)) : '';
+  const rest = draftsOf().filter((draft) => draft.id !== id);
+  await setOption(DRAFTS, [...rest.slice(-19), { id, from, by, at: now(), sections } satisfies Draft]);
+  return 'Szkic zapisany. Na stronie nic się nie zmieniło.';
+}
+async function saveFront(form: FormData, by: string): Promise<string> {
+  const sections = readSections(form);
+  if (!sections.length) throw new Error('Zostaw co najmniej jedną część.');
+  const id = idIn(form);
   const known = frontsOf().find((front) => front.id === id);
   const from = read(form, 'from', 16) ? readTime(read(form, 'from', 16)) : known && known.from <= now() ? known.from : now();
-  const front: Front = { id: known?.id ?? randomBytes(5).toString('hex'), from, by, sections };
+  const front: Front = { id, from, by, sections };
   const rest = frontsOf().filter((one) => one.id !== front.id);
   // Old arrangements stay for a look back, but not for ever.
   const past = rest.filter((one) => one.from <= now()).slice(-20);
   await setOption(OPTION, [...past, ...rest.filter((one) => one.from > now()), front]);
+  await dropDraft(id);
   return from > now()
     ? t('Układ zacznie obowiązywać: {date}.', { date: formatDate(from, { dateStyle: 'medium', timeStyle: 'short' }) })
-    : 'Układ zapisany.';
+    : 'Układ jest na stronie.';
 }
 
 /* Live reports */
@@ -186,11 +230,22 @@ async function liveScreen(params: URLSearchParams): Promise<string> {
 /* Pay */
 const monthOf = (params: URLSearchParams): string =>
   /^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('month') ?? '') ? params.get('month')! : local(Date.now(), zone()).slice(0, 7);
-async function payScreen(params: URLSearchParams): Promise<string> {
+const monthIn = (form: FormData): string => {
+  const month = read(form, 'month', 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('Wybierz miesiąc.');
+  return month;
+};
+async function payScreen(api: PluginApi, params: URLSearchParams): Promise<string> {
   const month = monthOf(params);
-  const bills = await billsFor(month);
+  const closed = await closedMonth(api, month);
+  const today = await billsFor(month);
+  const bills = closed?.bills ?? today;
+  const other = closed ? differences(closed.bills, today) : [];
+  const over = month < local(Date.now(), zone()).slice(0, 7);
   const { usual, people } = ratesOf();
-  const writers = (await listUsers()).filter((user) => can(user, 'edit_posts') || bills.some((bill) => bill.id === user.id));
+  const writers = (await listUsers()).filter(
+    (user) => kinds().some((type) => can(user, `edit.${type.name}`)) || !!people[user.id] || bills.some((bill) => bill.id === user.id),
+  );
   const kindsOf: [string, string][] = [
     ['page', t('za stronę ({count} znaków)', { count: PAGE })],
     ['thousand', t('za 1000 znaków')],
@@ -198,7 +253,14 @@ async function payScreen(params: URLSearchParams): Promise<string> {
   ];
   const rate = (name: string, value: Rate | undefined, label: string): string =>
     `<tr><td>${e(label)}</td><td><input class="short" name="${name}_amount" inputmode="decimal" value="${value ? value.amount / 100 : ''}" aria-label="${e(t('Stawka: {name}', { name: label }))}"></td><td>${select(`${name}_kind`, 'Za co', kindsOf, value?.kind ?? usual.kind)}</td></tr>`;
+  const total = bills.reduce((before, bill) => before + bill.fee, 0);
+  const state = closed
+    ? `<section class="panel"><h2>${t('Miesiąc zamknięty')}</h2><p>${e(t('Rozliczenie: {name}, {date}. Razem {sum}. Późniejsze zmiany tekstów i stawek już tych kwot nie zmienią.', { name: closed.by, date: formatDate(closed.at, { dateStyle: 'long', timeStyle: 'short' }), sum: money(total, 'PLN', language()) }))}</p>${other.length ? `<p>${t('Od zamknięcia coś się zmieniło. Dziś wyszłoby inaczej:')}</p><ul>${other.map((row) => `<li>${e(row.name)}: ${sum(row.was)}, ${t('dziś')} ${sum(row.now)}</li>`).join('')}</ul>` : ''}<form method="post"><input type="hidden" name="month" value="${month}"><button name="_action" value="open" data-confirm-text="${e(t('Otworzyć ten miesiąc? Kwoty policzymy od nowa według dzisiejszych tekstów i stawek.'))}">${t('Otwórz miesiąc')}</button></form></section>`
+    : bills.length
+      ? `<section class="panel"><h2>${t('Razem')}: ${sum(total)}</h2><p class="muted">${over ? t('Gdy wypłacisz wierszówki, zamknij miesiąc. Zapamiętamy kwoty, więc poprawka w tekście albo nowa stawka już ich nie zmieni.') : t('Miesiąc zamkniesz, gdy się skończy.')}</p>${over ? `<form method="post"><input type="hidden" name="month" value="${month}"><button name="_action" value="close" data-confirm-text="${e(t('Zamknąć ten miesiąc?'))}">${t('Zamknij miesiąc')}</button></form>` : ''}</section>`
+      : '';
   return `<form method="get" class="inline"><label>${t('Miesiąc')} <input type="month" name="month" value="${month}"></label><button>${t('Pokaż')}</button> <a class="button" href="/pressa/newsroom/pay?month=${month}">${t('Pobierz CSV')}</a></form>
+    ${state}
     ${bills.length ? bills.map((bill) => `<details class="panel"><summary><b>${e(bill.name)}</b>: ${t('teksty: {count}', { count: bill.lines.length })}, ${bill.signs.toLocaleString(language())} ${t('znaków')}, <b>${sum(bill.fee)}</b></summary><div class="table-wrap"><table class="list"><thead><tr><th>${t('Tekst')}</th><th>${t('Data')}</th><th>${t('Znaki')}</th><th>${t('Kwota')}</th></tr></thead><tbody>${bill.lines.map((line) => `<tr><td><a href="/admin/content/${line.post.type}/${line.post.id}">${e(line.post.title)}</a></td><td class="num">${when(line.post.published_at!)}</td><td class="num">${line.signs.toLocaleString(language())}</td><td class="num">${sum(line.fee)}${line.own ? `<br><small>${t('ustalona')}</small>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`).join('') : `<div class="panel empty">${t('W tym miesiącu nic nie opublikowano.')}</div>`}
     <form method="post" class="panel"><h2>${t('Stawki')}</h2><p class="muted">${t('Kwoty brutto w złotych. Osoba bez własnej stawki ma zwykłą. Kwotę za jeden tekst wpiszesz w jego polach.')}</p><div class="table-wrap"><table class="list"><thead><tr><th>${t('Kto')}</th><th>${t('Stawka')}</th><th>${t('Za co')}</th></tr></thead><tbody>${rate('usual', usual, t('Zwykła stawka'))}${writers.map((user) => rate(`u${user.id}`, people[user.id], user.name)).join('')}</tbody></table></div><div class="form-foot"><button class="primary" name="_action" value="save">${t('Zapisz stawki')}</button></div></form>`;
 }
@@ -224,7 +286,7 @@ async function printScreen(params: URLSearchParams): Promise<string> {
         ],
         2,
       ),
-    )}</div>${posts.length ? `<div class="table-wrap"><table class="list"><thead><tr><th class="check"><input type="checkbox" data-check-all aria-label="${t('Zaznacz wszystkie')}"></th><th>${t('Tekst')}</th><th>${t('Miejsce')}</th><th>${t('Data')}</th></tr></thead><tbody>${posts.map((post) => `<tr><td class="check"><input type="checkbox" name="post" value="${post.id}" aria-label="${e(t('Zaznacz: {title}', { title: post.title }))}"></td><td>${e(post.title)}</td><td><input class="short" type="number" min="1" max="200" name="place_${post.id}" aria-label="${e(t('Miejsce: {title}', { title: post.title }))}"></td><td class="num">${when(post.published_at!)}</td></tr>`).join('')}</tbody></table></div>` : `<p>${t('W tym czasie nic nie opublikowano.')}</p>`}<div class="form-foot"><button class="primary">${t('Pobierz PDF')}</button></div></form>`;
+    )}</div>${posts.length ? `<div class="table-wrap"><table class="list"><thead><tr><th class="check"><input type="checkbox" data-check-all aria-label="${t('Zaznacz wszystkie')}"></th><th>${t('Tekst')}</th><th>${t('Miejsce')}</th><th>${t('Data')}</th></tr></thead><tbody>${posts.map((post) => `<tr><td class="check"><input type="checkbox" name="ids[]" value="${post.id}" aria-label="${e(t('Zaznacz: {title}', { title: post.title }))}"></td><td>${e(post.title)}</td><td><input class="short" type="number" min="1" max="200" name="place_${post.id}" aria-label="${e(t('Miejsce: {title}', { title: post.title }))}"></td><td class="num">${when(post.published_at!)}</td></tr>`).join('')}</tbody></table></div>` : `<p>${t('W tym czasie nic nie opublikowano.')}</p>`}<div class="form-foot"><button class="primary">${t('Pobierz PDF')}</button></div></form>`;
 }
 export function addScreens(api: PluginApi): void {
   const steps = Object.fromEntries(
@@ -232,7 +294,7 @@ export function addScreens(api: PluginApi): void {
       [
         `up-${index}`,
         (form: FormData, { user }: { user: { name: string } }) =>
-          saveFront(form, user.name, (sections) => {
+          saveDraft(form, user.name, (sections) => {
             const next = [...sections];
             if (index) [next[index - 1], next[index]] = [next[index], next[index - 1]];
             return next.filter(Boolean);
@@ -241,7 +303,7 @@ export function addScreens(api: PluginApi): void {
       [
         `drop-${index}`,
         (form: FormData, { user }: { user: { name: string } }) =>
-          saveFront(form, user.name, (sections) => sections.filter((_section, place) => place !== index)),
+          saveDraft(form, user.name, (sections) => sections.filter((_section, place) => place !== index)),
       ],
     ]).flat(),
   );
@@ -255,8 +317,13 @@ export function addScreens(api: PluginApi): void {
     actions: {
       ...steps,
       save: (form, { user }) => saveFront(form, user.name),
+      draft: (form, { user }) => saveDraft(form, user.name),
+      discard: async (form) => {
+        await dropDraft(read(form, 'id', 20));
+        return 'Szkic odrzucony.';
+      },
       add: (form, { user }) =>
-        saveFront(form, user.name, (sections) => [
+        saveDraft(form, user.name, (sections) => [
           ...sections,
           { name: '', look: 'grid', count: 3, pins: [], type: '', term: 0, order: 'new', hours: 0 },
         ]),
@@ -266,6 +333,7 @@ export function addScreens(api: PluginApi): void {
           OPTION,
           frontsOf().filter((front) => front.id !== read(form, 'id', 20)),
         );
+        await dropDraft(read(form, 'id', 20));
         return 'Układ usunięty.';
       },
     },
@@ -337,8 +405,16 @@ export function addScreens(api: PluginApi): void {
     icon: 'gauge',
     capability: 'newsroom_pay',
     group: 'content',
-    render: ({ params }) => payScreen(params),
+    render: ({ params }) => payScreen(api, params),
     actions: {
+      close: async (form, { user }) => {
+        await closeMonth(api, monthIn(form), user.name);
+        return 'Miesiąc zamknięty.';
+      },
+      open: async (form) => {
+        await openMonth(api, monthIn(form));
+        return 'Miesiąc otwarty.';
+      },
       save: async (form) => {
         const rate = (name: string): Rate | null => {
           const amount = toCents(read(form, `${name}_amount`, 14));

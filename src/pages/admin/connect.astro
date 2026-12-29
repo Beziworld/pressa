@@ -1,0 +1,54 @@
+---
+import { t } from '@/core/i18n';
+import KeyScope from '@/admin/KeyScope.astro';
+import Layout from '@/admin/Layout.astro';
+import { handle } from '@/admin/page';
+import { record } from '@/core/activity';
+import { allow, isOauthOn, mayAllow, OauthError, readQuestion, refuse, type Question } from '@/core/oauth';
+import { option } from '@/core/options';
+
+/** Asks a signed-in person whether an application may work with the site, and how far. */
+const user = Astro.locals.user!;
+let question: Question | null = null;
+let fault = '';
+if (!isOauthOn()) fault = t('Połączenia asystentów AI są na tej witrynie wyłączone.');
+else if (!mayAllow(user)) fault = t('Rola tego konta nie pozwala na takie połączenie.');
+else try {
+  const read = await readQuestion(Astro.url.searchParams);
+  if ('back' in read) return Astro.redirect(read.back, 303);
+  question = read;
+} catch (error) {
+  if (!(error instanceof OauthError)) throw error;
+  fault = error.code === 'invalid_redirect_uri' ? t('Aplikacja podała adres powrotu, którego nie zgłosiła. Dla bezpieczeństwa połączenie zostało przerwane.') : t('Nie udało się rozpoznać tej aplikacji. Zacznij łączenie w niej od nowa.');
+}
+let away = '';
+const { response, notice } = await handle(Astro, question ? {
+  allow: async (input) => {
+    away = await allow(user, question!, input.level, input.areas);
+    await record(user, t('Wpuszczono aplikację: {name}', { name: question!.client.name }), '/admin/connect', Astro.locals.address);
+  },
+  refuse: () => { away = refuse(question!); },
+} : {});
+if (away) return Astro.redirect(away, 303);
+if (response) return response;
+const target = question && new URL(question.redirect);
+const local = !!target && target.protocol === 'http:';
+const place = !target ? '' : local ? t('program na Twoim komputerze') : target.protocol === 'https:' ? target.host : t('aplikacja na Twoim urządzeniu ({scheme})', { scheme: target.protocol });
+// The browser follows the answer to the form only to the address that has just been checked.
+if (target) Astro.response.headers.set('Content-Security-Policy', `object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self' ${target.protocol === 'https:' || local ? target.origin : target.protocol}`);
+---
+<Layout title={question ? t('Połączyć „{name}” z witryną?', { name: question.client.name }) : t('Połączenie z aplikacją')} notice={notice}>
+  {!question ? <p class="notice error">{fault}</p> : (
+    <form method="post" class="panel fields">
+      <p class="wide">{t('Aplikacja chce pracować z witryną „{site}” jako {name}. Dostanie własny klucz, który odbierzesz jej w każdej chwili.', { site: option('site_title'), name: user.name })}</p>
+      <ul class="plain-list wide">
+        <li><span>{t('Aplikacja')}</span><strong>{question.client.name}</strong></li>
+        <li><span>{t('Kto za nią stoi')}</span><strong>{question.client.host || t('Nieznany: aplikacja podała tylko swoją nazwę.')}</strong></li>
+        <li><span>{t('Dokąd wróci odpowiedź')}</span><strong>{place}</strong></li>
+      </ul>
+      <p class="wide muted">{t('Zgódź się tylko wtedy, gdy łączenie zacząłeś przed chwilą w tej aplikacji.')}</p>
+      <KeyScope level={question.asked === 'read' ? 'read' : 'draft'} />
+      <div class="form-foot"><button class="primary" name="_action" value="allow">{t('Połącz')}</button><button name="_action" value="refuse" formnovalidate>{t('Odmów')}</button></div>
+    </form>
+  )}
+</Layout>

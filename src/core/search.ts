@@ -1,3 +1,4 @@
+import { openText } from './when.ts';
 import { createHash } from 'node:crypto';
 import { canEdit, editable } from './access.ts';
 import { isShut } from './closed.ts';
@@ -9,7 +10,7 @@ import { option } from './options.ts';
 import { inLanguage, meta, queryPosts, type Post, type QueryArgs, type QueryResult, type Status } from './posts.ts';
 import { forgetText, linkedTexts } from './pdf.ts';
 import { ending, fold, meaning, sameWord, words } from './seo/words.ts';
-import { allTypes, contentTypes, taxonomies } from './types.ts';
+import { allTypes, contentTypes, listedTypes, taxonomies } from './types.ts';
 import type { User } from './users.ts';
 import { isWithin, plain } from './util.ts';
 
@@ -70,7 +71,8 @@ async function weigh(post: Post, files: string): Promise<Map<string, number>> {
       .join(' '),
     WEIGHT.term,
   );
-  add([...post.content.matchAll(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/gi)].map((match) => plain(match[1])).join(' '), WEIGHT.heading);
+  const content = openText(post.content);
+  add([...content.matchAll(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/gi)].map((match) => plain(match[1])).join(' '), WEIGHT.heading);
   add(plain(post.excerpt), WEIGHT.excerpt);
   add(
     fields()
@@ -78,7 +80,7 @@ async function weigh(post: Post, files: string): Promise<Map<string, number>> {
       .join(' '),
     WEIGHT.field,
   );
-  add(plain(post.content), WEIGHT.text, REPEATS);
+  add(plain(content), WEIGHT.text, REPEATS);
   add(files, WEIGHT.text, REPEATS);
   return found;
 }
@@ -86,7 +88,7 @@ async function weigh(post: Post, files: string): Promise<Map<string, number>> {
 const isSought = (post: Post): boolean => post.status !== 'trash' && allTypes().some((type) => type.name === post.type);
 /** `read` opens linked files that were not read yet; without it the task of the index comes back for them. */
 export async function indexPost(post: Post, read = false): Promise<void> {
-  const files = isSought(post) && !isShut(post) ? await linkedTexts(post.content, read) : { text: '', complete: true };
+  const files = isSought(post) && !isShut(post) ? await linkedTexts(openText(post.content), read) : { text: '', complete: true };
   const list = isSought(post) ? [...(await weigh(post, files.text))] : [];
   await transaction(async () => {
     await run('DELETE FROM {search_words} WHERE post_id = ?', post.id);
@@ -212,16 +214,51 @@ const asking = (question: string, code: string): string[] =>
         .filter(Boolean),
     ),
   ].slice(0, 8);
+/** Groups of words that mean the same, each word or phrase as a list of its words. */
+const synonyms = (): string[][][] =>
+  option('search_synonyms')
+    .split('\n')
+    .slice(0, 500)
+    .map((line) =>
+      line
+        .split(',')
+        .map((text) => split(text))
+        .filter((phrase) => phrase.length > 0)
+        .slice(0, 20),
+    )
+    .filter((group) => group.length > 1);
+/** What a question asks for, one thing after another. Each has the ways to say it, the words of the question first. */
+export function waysToAsk(asked: string[], code: string): string[][][] {
+  const groups = synonyms();
+  const things: string[][][] = [];
+  for (let at = 0; at < asked.length;) {
+    let taken = 1;
+    const ways: string[][] = [];
+    for (const group of groups) {
+      const said = group
+        .filter((phrase) => phrase.every((word, index) => at + index < asked.length && sameWord(word, asked[at + index], code)))
+        .sort((a, b) => b.length - a.length)[0];
+      if (!said || said.length < taken) continue;
+      if (said.length > taken) ways.length = 0;
+      taken = said.length;
+      ways.push(...group.filter((phrase) => phrase !== said));
+    }
+    things.push([asked.slice(at, at + taken), ...ways]);
+    at += taken;
+  }
+  return things;
+}
 /** Entries that answer a question, the best first; null when only the plain search can help. `where` is a condition for entries, named `p`. */
 async function rank(question: string, code: string, where: string, params: (string | number)[]): Promise<Found[] | null> {
   const known = await count('SELECT COUNT(*) FROM {search_state}');
   if (!known) return null;
   const found = new Map<number, Found>();
-  for (const word of asking(question, code)) {
+  type Best = Map<number, { weight: number; type: string; year: string }>;
+  const withWord = async (word: string): Promise<Best> => {
     const meant = [...(await matches(word, code))].sort((a, b) => b[1] - a[1]).slice(0, 300);
-    if (!meant.length) continue;
+    const best: Best = new Map();
+    if (!meant.length) return best;
     const sure = new Map(meant);
-    const best = new Map<number, { weight: number; type: string; year: string }>();
     for (const row of await all<{ post_id: number; word: string; weight: number; type: string; published_at: string | null }>(
       `SELECT w.post_id, w.word, w.weight, p.type, p.published_at FROM {search_words} w JOIN {posts} p ON p.id = w.post_id WHERE w.word IN (${meant.map(() => '?').join(', ')}) AND ${where}`,
       ...meant.map(([item]) => item),
@@ -234,6 +271,31 @@ async function rank(question: string, code: string, where: string, params: (stri
         year: (row.published_at ?? '').slice(0, 4),
       });
     }
+    return best;
+  };
+  /** Entries with every word of a phrase. */
+  const withPhrase = async (phrase: string[]): Promise<Best> => {
+    const [first, ...rest] = await Promise.all(phrase.map(withWord));
+    for (const [id, item] of first) {
+      const others = rest.map((best) => best.get(id));
+      if (others.every(Boolean)) item.weight = Math.min(item.weight, ...others.map((other) => other!.weight));
+      else first.delete(id);
+    }
+    return first;
+  };
+  const things = waysToAsk(asking(question, code), code).flatMap(([own, ...ways]) =>
+    // Without another way to say it, each word of a phrase counts for itself.
+    ways.length ? [[own, ...ways]] : own.map((word) => [[word]]),
+  );
+  for (const ways of things) {
+    const best = await withPhrase(ways[0]);
+    for (const way of ways.slice(1))
+      for (const [id, item] of await withPhrase(way)) {
+        // The very word somebody has used is a better answer than another one with the same meaning.
+        const weight = item.weight * 0.7;
+        if (weight > (best.get(id)?.weight ?? 0)) best.set(id, { ...item, weight });
+      }
+    if (!best.size) continue;
     // A word that few entries have says more than one they all share.
     const rare = Math.log(1 + known / Math.max(1, best.size));
     for (const [id, { weight, type, year }] of best) {
@@ -429,7 +491,7 @@ export async function searchPosts(
     facets = false,
   }: { page?: number; perPage?: number; filters?: SearchFilters; facets?: boolean } = {},
 ): Promise<SearchResult> {
-  const types = contentTypes().map((type) => type.name);
+  const types = listedTypes().map((type) => type.name);
   const code = siteLanguage() ?? mainLanguage();
   if (!asking(question, code).length) return { ...EMPTY, facets: [] };
   const [language, codes] = siteLanguage() ? inLanguage('p.language', code) : ['1 = 1', []];

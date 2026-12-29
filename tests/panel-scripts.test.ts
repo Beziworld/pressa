@@ -1,6 +1,8 @@
 import { beforeEach, expect, it } from 'vitest';
 import { setOption } from '../src/core/options.ts';
-import { panelPolicy, panelScript, scriptKey } from '../src/core/panel-scripts.ts';
+import { noteBlocked } from '../src/core/scripts.ts';
+import { panelPolicy, panelScript, panelTrial, policyWarning, scriptKey } from '../src/core/panel-scripts.ts';
+import { findPlugin } from '../src/core/plugins.ts';
 import { duringVisit } from '../src/core/visit.ts';
 import { complete, secure } from '../src/steps/finish.ts';
 import { freshSite } from './setup.ts';
@@ -37,4 +39,30 @@ it('leaves the site and pages with a rule of their own alone', async () => {
 it('knows only plugins that come with Pressa as its own', async () => {
   await setOption('active_plugins', ['shop', 'stats']);
   expect(visit(panelPolicy)).toContain('script-src');
+  expect(policyWarning()).toBe('');
+});
+it('says by name which plugin has switched the rule off', async () => {
+  const plugin = findPlugin('stats')!;
+  const author = plugin.author;
+  try {
+    plugin.author = 'Somebody else';
+    await setOption('active_plugins', ['stats', 'forms']);
+    expect(policyWarning()).toContain(plugin.name);
+    expect(visit(panelPolicy)).not.toContain('script-src');
+    expect(visit(panelTrial)).toContain("script-src 'self' 'nonce-");
+    await noteBlocked({
+      'csp-report': {
+        'blocked-uri': 'inline',
+        'effective-directive': 'script-src-elem',
+        'document-uri': 'https://x.pl/admin/x/stats/view?a=1',
+      },
+    });
+    expect(policyWarning()).toContain('/admin/x/stats/view');
+    plugin.keepsPolicy = true;
+    await setOption('active_plugins', ['stats']);
+    expect([policyWarning(), visit(panelPolicy).includes('script-src')]).toEqual(['', true]);
+  } finally {
+    plugin.author = author;
+    delete plugin.keepsPolicy;
+  }
 });

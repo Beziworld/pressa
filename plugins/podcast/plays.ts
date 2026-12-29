@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { all, insert, run } from '@/core/db';
 import { botOf } from '@/core/bots';
 import { option, setOption } from '@/core/options';
+import { addDays, local } from '../booking/time';
 
 /**
  * Counts plays the way the industry does: one for a person, an episode and a day, and none for a
@@ -23,12 +24,9 @@ const APPS: [RegExp, string][] = [
 ];
 export const appOf = (agent: string): string => APPS.find(([test]) => test.test(agent))?.[1] ?? 'other';
 const store = globalThis as unknown as { __pressaPlays?: { day: string; salt: string; seen: Set<string> } };
-export async function notePlay(
-  episode: number,
-  request: Request,
-  address: string,
-  day = new Date().toISOString().slice(0, 10),
-): Promise<boolean> {
+/** Today on the clocks of the site, so that a day of plays is a day of its listeners. */
+export const dayNow = (): string => local(Date.now(), option('timezone')).slice(0, 10);
+export async function notePlay(episode: number, request: Request, address: string, day = dayNow()): Promise<boolean> {
   const agent = request.headers.get('user-agent') ?? '';
   // The rest of a file asked for in pieces belongs to a play already counted.
   const start = Number(/^bytes=(\d+)-/.exec(request.headers.get('range') ?? '')?.[1] ?? 0);
@@ -66,8 +64,7 @@ export interface Sums {
   days: { day: string; plays: number }[];
 }
 export async function playSums(days: number): Promise<Sums> {
-  const from = new Date(Date.now() - (days - 1) * 864e5).toISOString().slice(0, 10);
-  const week = new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10);
+  const [from, week] = [addDays(dayNow(), 1 - days), addDays(dayNow(), -6)];
   const episodes = (
     await all(
       'SELECT p.id, p.title, p.type, SUM(c.plays) AS plays, SUM(CASE WHEN c.day >= ? THEN c.plays ELSE 0 END) AS week FROM {pc_plays} c JOIN {posts} p ON p.id = c.post_id WHERE c.day >= ? GROUP BY p.id, p.title, p.type ORDER BY plays DESC, p.id DESC LIMIT 300',
@@ -89,7 +86,7 @@ export async function playSums(days: number): Promise<Sums> {
     episodes,
     apps,
     days: Array.from({ length: days }, (_, index) => {
-      const day = new Date(Date.parse(`${from}T12:00:00Z`) + index * 864e5).toISOString().slice(0, 10);
+      const day = addDays(from, index);
       return { day, plays: known.get(day) ?? 0 };
     }),
   };

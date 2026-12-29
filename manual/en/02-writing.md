@@ -9,7 +9,11 @@ Write as you would in any word processor. Every paragraph, image and button is a
 - Typing `/` in an empty line opens a list of blocks, and the plus button in the top left corner opens the whole library with ready-made sections.
 - Settings are on the right: one tab for the whole entry and one for the selected block.
 - You can set the appearance of a block separately for desktop, tablet and phone.
+- A block can be shown only for some time or only to people who are signed in. Set it in the block, under **Advanced**.
 - You can paste text directly from Word and Google Docs. The structure stays, and unnecessary formatting is removed.
+- A dot and the **Restore** button at a setting mean that it was changed in this place.
+- A round mark beside a block is a remark, for example about an image without a description. Click it to read it. The **Remarks** button at the bottom hides all marks.
+- You can highlight selected text, make it superscript or subscript, and set its language.
 
 ## Saving
 
@@ -24,6 +28,10 @@ Pressa saves your work as you write. If you close the tab or lose your connectio
 - You can schedule changes to a published entry for a specific day.
 
 The [calendar](/admin/calendar) shows what will be published and when.
+
+## Releasing many changes at once
+
+When several things have to appear on the site in the same moment, create a [release](/admin/releases). You can add new content, changes to published content, content to withdraw and menus. Before that you can view the whole site as it will look after the release. Then you release everything with one button or at a chosen time, and you can undo it for 90 days.
 
 ## Writing assistance
 

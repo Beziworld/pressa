@@ -1,9 +1,5 @@
-import { writeWholeSync } from '@/core/whole-file';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import sharp from 'sharp';
-import { all, count, dataDir, get, insert, json, now, run } from '@/core/db';
+import { all, count, get, insert, json, now, run } from '@/core/db';
 import { language, mainLanguage, t, withLanguage } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
 import { option } from '@/core/options';
@@ -12,6 +8,7 @@ import { findPost, permalink, translationOf } from '@/core/posts';
 import { sign, signedEquals, siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
 import { findOrder, linesOf, type Order } from './orders';
+import { photoStore } from './photos';
 
 export type ReviewStatus = 'pending' | 'approved' | 'rejected';
 export interface Review {
@@ -59,42 +56,8 @@ export const orderOfKey = (key: string): number => {
   return signedEquals(`review:${id}`, mark) ? Number(id) : 0;
 };
 
-/** Pictures lie among the uploads, so backups hold them, but only the shop shows them, and only accepted ones. */
-const folder = (): string => {
-  const place = dataDir('uploads', 'private', 'shop-reviews');
-  if (!existsSync(place)) mkdirSync(place, { recursive: true, mode: 0o700 });
-  return place;
-};
-const NAME = /^[a-f0-9]{32}\.webp$/;
-export const readPhoto = (name: string): Buffer | null => {
-  const file = path.join(folder(), name);
-  return NAME.test(name) && existsSync(file) ? readFileSync(file) : null;
-};
-const PHOTOS = 4;
-const HEAVY = 12 * 1048576;
-/** Draws pictures anew: smaller, and without the place and the camera hidden inside. */
-async function storePhotos(files: File[]): Promise<string[]> {
-  const ready: Buffer[] = [];
-  for (const file of files.slice(0, PHOTOS)) {
-    if (file.size > HEAVY) throw new Error('To zdjęcie jest za duże. Najwyżej 12 MB.');
-    try {
-      ready.push(
-        await sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 60_000_000 })
-          .rotate()
-          .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
-          .webp({ quality: 80 })
-          .toBuffer(),
-      );
-    } catch {
-      throw new Error('Tego zdjęcia nie da się odczytać. Dodaj JPG, PNG albo WebP.');
-    }
-  }
-  return ready.map((bytes) => {
-    const name = `${randomBytes(16).toString('hex')}.webp`;
-    writeWholeSync(path.join(folder(), name), bytes, 0o600);
-    return name;
-  });
-}
+const pictures = photoStore('shop-reviews');
+export const readPhoto = pictures.read;
 export interface ReviewInput {
   postId: number;
   orderId: number;
@@ -121,7 +84,7 @@ export async function addReview(input: ReviewInput): Promise<Review> {
   const key = bought ? `order:${order!.id}:${input.postId}` : `open:${randomBytes(12).toString('hex')}`;
   if (await get('SELECT 1 AS found FROM {shop_reviews} WHERE make_key = ?', key))
     throw new Error('Ten produkt już masz oceniony. Dziękujemy.');
-  const photos = await storePhotos(input.photos);
+  const photos = await pictures.store(input.photos);
   let id: number;
   try {
     id = await insert('shop_reviews', {
@@ -139,7 +102,7 @@ export async function addReview(input: ReviewInput): Promise<Review> {
       created_at: now(),
     });
   } catch (error) {
-    photos.forEach((name) => rmSync(path.join(folder(), name), { force: true }));
+    pictures.drop(photos);
     throw error;
   }
   const to = settings.notify || option('admin_email');
@@ -165,7 +128,7 @@ export async function setReview(id: number, status: ReviewStatus, reply?: string
 }
 export async function deleteReview(review: Review): Promise<void> {
   await run('DELETE FROM {shop_reviews} WHERE id = ?', review.id);
-  for (const name of review.photos) if (NAME.test(name)) rmSync(path.join(folder(), name), { force: true });
+  pictures.drop(review.photos);
   await touchContent();
 }
 export const pendingReviews = (): Promise<number> => count("SELECT COUNT(*) FROM {shop_reviews} WHERE status = 'pending'");

@@ -3,7 +3,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { dialect, all, count, get, insert, now, run, transaction, update } from './db.ts';
 import { oldHash, settingOf } from './old-passwords.ts';
-import { holds, roles, type Capability } from './roles.ts';
+import { holds, roles, type KnownCapability } from './roles.ts';
 import { option } from './options.ts';
 import { knownOf, passwordFault } from './passwords.ts';
 import { slugify } from './util.ts';
@@ -24,10 +24,13 @@ export interface User {
   disabled: number;
   /** Whether the person signs in with the system of a company. */ external: number;
   two_factor: number;
+  /** When the person last used the site signed in. */ seen_at: string | null;
+  /** Set until an invited person chooses a password. */ invited_at: string | null;
+  /** Whether the person only signs texts and cannot sign in at all. */ no_account: number;
 }
-export type { Capability } from './roles.ts';
+export type { Capability, KnownCapability } from './roles.ts';
 
-export const can = (user: User | null | undefined, capability: Capability): boolean => !!user && holds(user.role, capability);
+export const can = (user: User | null | undefined, capability: KnownCapability): boolean => !!user && holds(user.role, capability);
 
 const derive = promisify<string, Buffer, number, object, Buffer>(scrypt);
 /**
@@ -76,7 +79,7 @@ export async function adoptPassword(userId: number, hash: string): Promise<boole
   const setting = settingOf(hash);
   if (!setting) return false;
   await run(
-    'UPDATE {users} SET password = ? WHERE id = ?',
+    'UPDATE {users} SET password = ? WHERE id = ? AND no_account = 0',
     `old$${Buffer.from(setting).toString('base64url')}$${await hashPassword(hash)}`,
     userId,
   );
@@ -84,11 +87,63 @@ export async function adoptPassword(userId: number, hash: string): Promise<boole
 }
 
 const FIELDS =
-  "id, login, email, name, slug, role, bio, job, COALESCE(links, '') AS links, avatar_id, language, created_at, disabled, (SELECT COUNT(*) FROM {identities} WHERE user_id = {users}.id) AS external, (SELECT COUNT(*) FROM {two_factor} WHERE user_id = {users}.id AND confirmed = 1) AS two_factor";
+  "id, login, email, name, slug, role, bio, job, COALESCE(links, '') AS links, avatar_id, language, created_at, disabled, seen_at, invited_at, no_account, (SELECT COUNT(*) FROM {identities} WHERE user_id = {users}.id) AS external, (SELECT COUNT(*) FROM {two_factor} WHERE user_id = {users}.id AND confirmed = 1) AS two_factor";
 export const findUser = async (id: number | null | undefined): Promise<User | undefined> =>
   id ? get<User>(`SELECT ${FIELDS} FROM {users} WHERE id = ?`, id) : undefined;
 export const userBySlug = (slug: string): Promise<User | undefined> => get<User>(`SELECT ${FIELDS} FROM {users} WHERE slug = ?`, slug);
 export const listUsers = (): Promise<User[]> => all<User>(`SELECT ${FIELDS} FROM {users} ORDER BY name`);
+export interface PeopleFilter {
+  search?: string;
+  role?: string;
+  state?: string;
+  sort?: string;
+  page?: number;
+  perPage?: number;
+}
+/** States an account may be asked for, each with its condition. */
+const STATES: Record<string, string> = {
+  invited: 'invited_at IS NOT NULL AND disabled = 0',
+  disabled: 'disabled = 1 AND no_account = 0',
+  pen: 'no_account = 1',
+  plain: 'no_account = 0 AND (SELECT COUNT(*) FROM {two_factor} WHERE user_id = {users}.id AND confirmed = 1) = 0',
+};
+const PEOPLE_ORDER: Record<string, string> = {
+  name: 'name, id',
+  // Those who have never been here come last on every database.
+  seen: 'CASE WHEN seen_at IS NULL THEN 1 ELSE 0 END, seen_at DESC, id',
+  new: 'created_at DESC, id DESC',
+};
+/** Accounts that fit a filter, a page at a time. */
+export async function queryUsers({ search = '', role = '', state = '', sort = 'name', page = 1, perPage = 50 }: PeopleFilter): Promise<{
+  users: User[];
+  total: number;
+  pages: number;
+}> {
+  const wanted = search.trim().toLowerCase();
+  const like = `%${wanted.replace(/[!%_]/g, '!$&')}%`;
+  const [where, params]: [string[], (string | number)[]] = [['1 = 1'], []];
+  if (wanted) {
+    where.push(`(${['name', 'login', 'email'].map((column) => `LOWER(${column}) LIKE ? ESCAPE '!'`).join(' OR ')})`);
+    params.push(like, like, like);
+  }
+  if (role) {
+    where.push('role = ?');
+    params.push(role);
+  }
+  if (Object.hasOwn(STATES, state)) where.push(STATES[state]);
+  const filter = where.join(' AND ');
+  const order = Object.hasOwn(PEOPLE_ORDER, sort) ? PEOPLE_ORDER[sort] : PEOPLE_ORDER.name;
+  const total = await count(`SELECT COUNT(*) FROM {users} WHERE ${filter}`, ...params);
+  const pages = Math.ceil(total / perPage);
+  const at = Math.min(Math.max(1, page), pages || 1);
+  const users = await all<User>(
+    `SELECT ${FIELDS} FROM {users} WHERE ${filter} ORDER BY ${order} LIMIT ? OFFSET ?`,
+    ...params,
+    perPage,
+    (at - 1) * perPage,
+  );
+  return { users, total, pages };
+}
 export const userCount = (): Promise<number> => count('SELECT COUNT(*) FROM {users}');
 const lastAdmin = async (id: number): Promise<boolean> =>
   (await findUser(id))?.role === 'administrator' &&
@@ -126,6 +181,8 @@ export async function saveUser(data: UserInput, id?: number): Promise<number> {
   const problem =
     !id || data.password ? await passwordFault(data.password ?? '', knownOf({ login, email, name: data.name }), data.role) : null;
   if (problem) throw new Error(problem);
+  // Whoever only signs texts gets a login from an invitation, never by a change of the details.
+  if (id && (await findUser(id))?.no_account) throw new Error('Ta osoba nie ma konta. Najpierw załóż jej konto.');
   const values: Record<string, unknown> = {
     login,
     email,
@@ -137,7 +194,7 @@ export async function saveUser(data: UserInput, id?: number): Promise<number> {
   };
   if (data.job !== undefined) values.job = data.job.trim().slice(0, 190);
   if (data.links !== undefined) values.links = data.links.trim().slice(0, 2000);
-  if (data.password) Object.assign(values, { password: await hashPassword(data.password), password_at: now() });
+  if (data.password) Object.assign(values, { password: await hashPassword(data.password), password_at: now(), invited_at: null });
   if (id) {
     const previous = (await findUser(id))!;
     const write = (): Promise<void> => update('users', id, values);
@@ -151,11 +208,15 @@ export async function saveUser(data: UserInput, id?: number): Promise<number> {
     await doAction('user.updated', (await findUser(id))!, previous);
     return id;
   }
-  let slug = slugify(data.name || login) || 'autor';
-  if (await userBySlug(slug)) slug = `${slug}-${Date.now().toString(36)}`;
-  const created = await insert('users', { ...values, slug, created_at: now() });
+  const created = await insert('users', { ...values, slug: await freeSlug(data.name || login), created_at: now() });
   await doAction('user.created', (await findUser(created))!);
   return created;
+}
+
+/** The end of the address of an author, not taken by anybody yet. */
+export async function freeSlug(name: string): Promise<string> {
+  const slug = slugify(name) || 'autor';
+  return (await userBySlug(slug)) ? `${slug}-${Date.now().toString(36)}` : slug;
 }
 
 /** Switches an account off: it stays with everything it has written, and nobody can sign in to it or use its keys. */
@@ -172,6 +233,7 @@ export async function disableUser(id: number): Promise<void> {
 export async function enableUser(id: number): Promise<void> {
   const user = await findUser(id);
   if (!user?.disabled) return;
+  if (user.no_account) throw new Error('Ta osoba nie ma konta. Najpierw załóż jej konto.');
   await update('users', id, { disabled: 0 });
   await doAction('user.updated', (await findUser(id))!, user);
 }
@@ -218,8 +280,10 @@ export async function startSession(
   device: Device = { agent: '', address: '' },
   provider: string | null = null,
 ): Promise<string> {
+  const owner = await findUser(userId);
+  if (owner?.no_account) throw new Error('Ta osoba nie ma konta.');
   const token = randomBytes(32).toString('base64url');
-  const { hours } = sessionRule((await findUser(userId))?.role ?? '');
+  const { hours } = sessionRule(owner?.role ?? '');
   const life = Math.min(days * 864e5, hours ? hours * 36e5 : Infinity);
   await run('DELETE FROM {sessions} WHERE expires_at < ?', now());
   await insert('sessions', {
@@ -232,6 +296,7 @@ export async function startSession(
     seen_at: now(),
     provider,
   });
+  await run('UPDATE {users} SET seen_at = ?, invited_at = NULL WHERE id = ?', now(), userId);
   return token;
 }
 /** Rules of a role: how long passwords have to be and how long somebody stays signed in. Zero means no rule of its own. */
@@ -266,7 +331,10 @@ export async function sessionUser(token?: string): Promise<User | null> {
     await run('DELETE FROM {sessions} WHERE token = ?', digest(token!));
     return null;
   }
-  if (Date.now() - seen > 6e4) await run('UPDATE {sessions} SET seen_at = ? WHERE token = ?', now(), digest(token!));
+  if (Date.now() - seen > 6e4) {
+    await run('UPDATE {sessions} SET seen_at = ? WHERE token = ?', now(), digest(token!));
+    await run('UPDATE {users} SET seen_at = ? WHERE id = ?', now(), user.id);
+  }
   if (row.provider) {
     const [{ findProvider }, { stillWorks }] = await Promise.all([import('./company.ts'), import('./oidc.ts')]);
     const provider = findProvider(row.provider);
@@ -329,13 +397,18 @@ export async function checkPassword(userId: number, password: string): Promise<b
   return verifyPassword(password, row?.password ?? DUMMY);
 }
 
-export async function createReset(login: string): Promise<{ user: User; token: string } | null> {
+export async function createReset(login: string, hours = 1): Promise<{ user: User; token: string } | null> {
   const row = await get('SELECT id FROM {users} WHERE (email = ? OR login = ?) AND disabled = 0', login, login);
   if (!row) return null;
   const token = randomBytes(32).toString('base64url');
   await run('DELETE FROM {password_resets} WHERE user_id = ? OR expires_at < ?', row.id, now());
-  await insert('password_resets', { token: digest(token), user_id: row.id, expires_at: new Date(Date.now() + 36e5).toISOString() });
+  await insert('password_resets', { token: digest(token), user_id: row.id, expires_at: new Date(Date.now() + hours * 36e5).toISOString() });
   return { user: (await findUser(row.id))!, token };
+}
+/** The account a link for a new password belongs to, while the link works. */
+export async function resetOwner(token: string): Promise<User | undefined> {
+  const row = await get('SELECT user_id FROM {password_resets} WHERE token = ? AND expires_at > ?', digest(token), now());
+  return row && findUser(row.user_id);
 }
 export async function consumeReset(token: string, password: string): Promise<boolean> {
   const row = await get('SELECT user_id FROM {password_resets} WHERE token = ? AND expires_at > ?', digest(token), now());
@@ -347,7 +420,7 @@ export async function consumeReset(token: string, password: string): Promise<boo
   return transaction(async () => {
     // Two requests with the same link may come at once, and only one of them may use it, before it expires.
     if (!(await run('DELETE FROM {password_resets} WHERE token = ? AND expires_at > ?', digest(token), now())).changes) return false;
-    await update('users', row.user_id, { password: hash, password_at: now() });
+    await update('users', row.user_id, { password: hash, password_at: now(), invited_at: null });
     await run('DELETE FROM {password_resets} WHERE user_id = ?', row.user_id);
     await endAccess(row.user_id);
     return true;

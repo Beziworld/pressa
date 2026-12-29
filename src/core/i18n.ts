@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { existsSync, globSync, readFileSync } from 'node:fs';
 import type { Field } from './fields.ts';
 import { option, setOption } from './options.ts';
 import { cleanHtml, slugify } from './util.ts';
@@ -45,7 +46,9 @@ export const isLanguage = (code: unknown): code is string => typeof code === 'st
 /** Language in which texts are written in the code; it needs no catalogue. */
 export const SOURCE = 'pl';
 /** Languages in which the panel is available. */
-export const PANEL = ['pl', 'en', 'de'];
+export const PANEL = ['pl', 'en', 'de', 'uk', 'cs', 'fr', 'es', 'it'];
+/** Languages in which a text without a translation stays as it was written. */
+const PLAIN = new Set([SOURCE, 'en', 'de']);
 /** The first language of the browser that the panel speaks. */
 export const languageOfBrowser = (header: string | null): string | undefined =>
   (header ?? '')
@@ -76,26 +79,22 @@ export const siteLanguage = (): string | null => (scope.getStore()?.site ? langu
 const placeLanguage = (): string => siteLanguage() ?? mainLanguage();
 
 type Catalogue = Record<string, string>;
-// Command line tools load this module without the bundler and work with the source texts.
-const files: Record<string, Catalogue> = import.meta.env
-  ? import.meta.glob<Catalogue>(['/src/lang/??.json', '/themes/*/lang/??.json', '/plugins/*/lang/??.json'], {
-      eager: true,
-      import: 'default',
-    })
-  : {};
+/**
+ * Texts of the application, themes and plugins. A built site has one file for each language, read when
+ * somebody first needs it, so the languages nobody uses take no memory. From the source they are read
+ * where they were written. Command line tools load this module without the bundler and work with the source texts.
+ */
+function filesOf(code: string): (string | URL)[] {
+  if (!import.meta.env || !isLanguage(code)) return [];
+  const built = ['./', '../'].map((up) => new URL(`${up}lang/${code}.json`, import.meta.url)).find((file) => existsSync(file));
+  return import.meta.env.PROD && built
+    ? [built]
+    : ['src', 'themes/*', 'plugins/*'].flatMap((folder) => globSync(`${folder}/lang/${code}.json`).sort());
+}
 const shipped = new Map<string, Catalogue>();
 /** Texts delivered with the application, themes and plugins. */
 export function catalogue(code: string): Catalogue {
-  if (!shipped.has(code))
-    shipped.set(
-      code,
-      Object.assign(
-        {},
-        ...Object.entries(files)
-          .filter(([file]) => file.endsWith(`/${code}.json`))
-          .map(([, texts]) => texts),
-      ),
-    );
+  if (!shipped.has(code)) shipped.set(code, Object.assign({}, ...filesOf(code).map((file) => JSON.parse(readFileSync(file, 'utf8')))));
   return shipped.get(code)!;
 }
 /** Texts changed or added in the panel. */
@@ -131,7 +130,7 @@ export const fallbackLanguage = (code: string): string => {
 /** A text of the interface nobody has translated is better in English than in the language of the code. */
 const find = (text: string, code: string): string =>
   known(text, code) ??
-  (code === SOURCE || PANEL.includes(code) || option('language') === code
+  (PLAIN.has(code) || (option('language') === code && !PANEL.includes(code))
     ? undefined
     : fallbackLanguage(code) && fallbackLanguage(code) !== SOURCE
       ? known(text, fallbackLanguage(code))
@@ -256,7 +255,9 @@ const BASES: Record<string, Record<string, string>> = Object.fromEntries(
 );
 /** Base of a content type or taxonomy, such as `kategoria`; it can be translated like any other text. */
 export const baseSlug = (slug: string, code = placeLanguage()): string =>
-  (option('native_slugs') && BASES[slug]?.[code]) || (slug && code !== mainLanguage() ? slugify(find(slug, code)) || slug : slug);
+  (option('native_slugs') && BASES[slug]?.[code]) ||
+  (option('native_slugs') === 'en' && BASES[slug]?.en) ||
+  (slug && code !== mainLanguage() ? slugify(find(slug, code)) || slug : slug);
 
 /** Splits the language prefix off an address. */
 export function splitPath(pathname: string): { language: string; path: string } {
