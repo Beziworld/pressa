@@ -889,13 +889,19 @@ export const excerpt = (post: Post, words = 34): Promise<string> =>
           : trimWords(plain(openText(post.closed ? openPart(post.content) : post.content).replace(/\[[^\]]+\]/g, ' ')), words),
     post,
   );
-export const formatDate = (value: string | null, options?: Intl.DateTimeFormatOptions): string =>
-  value
-    ? new Intl.DateTimeFormat(language(), {
-        timeZone: option('timezone'),
-        ...(options ?? { dateStyle: option('date_format') as 'long' }),
-      }).format(new Date(value))
-    : '';
+/** Making a formatter costs far more than using it, and a list asks for the same one with every row. */
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+export function formatDate(value: string | null, options?: Intl.DateTimeFormatOptions): string {
+  if (!value) return '';
+  const wanted = { timeZone: option('timezone'), ...(options ?? { dateStyle: option('date_format') as 'long' }) };
+  const key = `${language()}|${JSON.stringify(wanted)}`;
+  let format = dateFormats.get(key);
+  if (!format) {
+    if (dateFormats.size >= 200) dateFormats.clear();
+    dateFormats.set(key, (format = new Intl.DateTimeFormat(language(), wanted)));
+  }
+  return format.format(new Date(value));
+}
 /** Terms with published entries for a list on the site: the busiest ones when there are more than the limit, by name. */
 export async function busyTerms(name: string, limit: number): Promise<Term[]> {
   const used = (await terms(name)).filter((term) => term.posts);

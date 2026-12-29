@@ -56,6 +56,17 @@ const stamp = (date: Date): string => date.toISOString().slice(0, 16);
  * Days are checked first, which keeps rare expressions cheap.
  */
 export function nearest(expression: string, from: Date, direction: -1 | 1): string | null {
+  const key = `${expression}|${stamp(from)}|${direction}`;
+  let minute = minutesFound.get(key);
+  if (minute === undefined) {
+    if (minutesFound.size >= 1000) minutesFound.clear();
+    minutesFound.set(key, (minute = search(expression, from, direction)));
+  }
+  return minute;
+}
+/** The answer depends on nothing but the question, and a screen with the state of all tasks asks the same several times. */
+const minutesFound = new Map<string, string | null>();
+function search(expression: string, from: Date, direction: -1 | 1): string | null {
   const [minutes, hours, days, months, weekdays] = parseCron(expression);
   const [, , dayPart, , weekPart] = expression.trim().split(/\s+/);
   const start = from.getUTCHours() * 60 + from.getUTCMinutes();
@@ -250,7 +261,6 @@ export async function runDue(date = new Date()): Promise<string[]> {
 const LATE = 15;
 /** After this many minutes a run that finally happened is worth a message, because something came out late. */
 const MISSED = 60;
-const lateBy = (task: Task, date: Date): number => (task.time(date).getTime() - Date.parse(`${task.previous(date)}Z`)) / 6e4;
 /** Tasks that should have run a while ago and did not. */
 export async function lateTasks(date = new Date()): Promise<Task[]> {
   if (isResting(date)) return [];
@@ -259,15 +269,13 @@ export async function lateTasks(date = new Date()): Promise<Task[]> {
   return tasks().filter((task) => {
     if (waiting && !task.steady) return false;
     const state = states.get(task.name);
-    if (
-      !state ||
-      isPaused(task.name) ||
-      task.previous(date) <= state.slot ||
-      (state.locked_until && state.locked_until > date.toISOString())
-    )
-      return false;
+    if (!state || isPaused(task.name) || (state.locked_until && state.locked_until > date.toISOString())) return false;
+    const time = task.time(date);
+    const slot = nearest(task.expression, time, -1) ?? '';
+    if (slot <= state.slot) return false;
     // Tasks of every minute are late as soon as the clock has stood still, whatever minute it is now.
-    return Math.max(lateBy(task, date), (task.time(date).getTime() - Date.parse(`${state.slot}Z`)) / 6e4 - gapOf(task, state.slot)) >= LATE;
+    const since = (minute: string): number => (time.getTime() - Date.parse(`${minute}Z`)) / 6e4;
+    return Math.max(since(slot), since(state.slot) - gapOf(task, state.slot)) >= LATE;
   });
 }
 /** Minutes between a run and the one after it. */

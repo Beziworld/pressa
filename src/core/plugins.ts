@@ -232,9 +232,10 @@ const registry = (): Registry =>
 const modules: Record<string, { default: Plugin }> = import.meta.env
   ? import.meta.glob<{ default: Plugin }>('/plugins/*/plugin.ts', { eager: true })
   : {};
-export const plugins = (): Plugin[] =>
-  [...Object.values(modules).map((module) => module.default), ...packagedPlugins()].sort((a, b) => a.name.localeCompare(b.name));
-export const findPlugin = (slug: string): Plugin | undefined => plugins().find((plugin) => plugin.slug === slug);
+const known = (): Plugin[] => [...Object.values(modules).map((module) => module.default), ...packagedPlugins()];
+export const plugins = (): Plugin[] => known().sort((a, b) => a.name.localeCompare(b.name));
+// Asked many times on every page, so it does without the order. Plugins of the application go before packages with the same slug.
+export const findPlugin = (slug: string): Plugin | undefined => known().find((plugin) => plugin.slug === slug);
 const rests = (slug: string): boolean => isTest() && !!findPlugin(slug)?.liveOnly;
 /** Why an active plugin does not work, or an empty string. */
 export const pluginProblem = (slug: string): string =>
