@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
   actions: read
+# A newer push to a pull request makes the round of the older one pointless.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   seen:
     # The same files need no second round when they reach another branch.
