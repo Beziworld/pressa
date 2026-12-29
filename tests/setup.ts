@@ -54,3 +54,12 @@ async function freshMysql(url: URL): Promise<void> {
 export async function account(login: string, role: string): Promise<User> {
   return (await findUser(await saveUser({ login, email: `${login}@example.com`, name: login, role, password: PASSWORD })))!;
 }
+
+/**
+ * Lets work started in the background, such as letters sent after an answer, come to its end.
+ * A shared machine with a database on a server needs much longer for it than a computer on a desk.
+ */
+export const settle = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, process.env.CI ? 1000 : 80);
+  });

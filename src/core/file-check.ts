@@ -24,9 +24,12 @@ const MARKS: Record<string, (bytes: Buffer) => boolean> = {
   'audio/ogg': (bytes) => at(bytes, 'OggS'),
   'audio/wav': (bytes) => at(bytes, 'RIFF') && at(bytes, 'WAVE', 8),
 };
-for (const name of ['wordprocessingml.document', 'spreadsheetml.sheet'])
+for (const name of ['vnd.oasis.opendocument.text', 'vnd.oasis.opendocument.spreadsheet', 'vnd.oasis.opendocument.presentation', 'epub+zip'])
+  MARKS[`application/${name}`] = MARKS['application/zip'];
+MARKS['application/rtf'] = (bytes) => at(bytes, '{\\rtf');
+for (const name of ['wordprocessingml.document', 'spreadsheetml.sheet', 'presentationml.presentation'])
   MARKS[`application/vnd.openxmlformats-officedocument.${name}`] = MARKS['application/zip'];
-for (const name of ['msword', 'vnd.ms-excel'])
+for (const name of ['msword', 'vnd.ms-excel', 'vnd.ms-powerpoint'])
   MARKS[`application/${name}`] = (bytes) => bytes.readUInt32BE(0) === 0xd0cf11e0 || at(bytes, '{\\rtf') || at(bytes, 'PK');
 /** Programs and scripts, whatever the name says. */
 const isProgram = (bytes: Buffer): boolean =>

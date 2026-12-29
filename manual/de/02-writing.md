@@ -9,7 +9,11 @@ Schreiben Sie wie in jedem Textprogramm. Jeder Absatz, jedes Bild und jede Schal
 - Das Zeichen `/` in einer leeren Zeile öffnet die Liste der Blöcke, das Plus oben links die ganze Bibliothek mit fertigen Abschnitten.
 - Rechts stehen die Einstellungen: ein Reiter für den Inhalt und einer für den gewählten Block.
 - Das Aussehen eines Blocks lässt sich getrennt für Computer, Tablet und Handy festlegen.
+- Ein Block kann nur für eine gewisse Zeit oder nur Angemeldeten gezeigt werden. Das stellen Sie im Block unter **Erweitert** ein.
 - Text aus Word und Google Docs fügen Sie direkt ein. Die Gliederung bleibt, überflüssige Formatierung verschwindet.
+- Ein Punkt und die Schaltfläche **Wiederherstellen** an einer Einstellung zeigen, dass sie an dieser Stelle geändert wurde.
+- Ein rundes Zeichen neben einem Block ist ein Hinweis, zum Beispiel auf ein Bild ohne Beschreibung. Klicken Sie darauf, um ihn zu lesen. Die Schaltfläche **Hinweise** unten blendet alle Zeichen aus.
+- Markierten Text können Sie hervorheben, hoch- oder tiefstellen und seine Sprache angeben.
 
 ## Speichern
 
@@ -24,6 +28,10 @@ Pressa sichert Ihre Arbeit beim Schreiben. Wenn Sie den Tab schließen oder die 
 - Änderungen an einem veröffentlichten Inhalt lassen sich für einen bestimmten Tag planen.
 
 Was wann erscheint, zeigt der [Kalender](/admin/calendar).
+
+## Viele Änderungen auf einmal veröffentlichen
+
+Wenn mehrere Dinge im selben Moment auf der Website erscheinen sollen, erstellen Sie eine [Veröffentlichung](/admin/releases). Sie nimmt neue Inhalte, Änderungen an veröffentlichten Inhalten, Inhalte zum Zurückziehen und Menüs auf. Die ganze Website sehen Sie vorher so an, wie sie danach aussehen wird. Dann veröffentlichen Sie alles mit einem Klick oder zu einer gewählten Zeit und können es 90 Tage lang rückgängig machen.
 
 ## Hilfe beim Schreiben
 

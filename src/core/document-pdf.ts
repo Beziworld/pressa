@@ -210,8 +210,11 @@ export async function documentPdf({
             : { strong: name === 'summary' || name === 'dt', ...(quote ? { x: LEFT + 16, width: wide - 16, color: PALE } : {}) },
         );
       } else if (name === 'ul' || name === 'ol') await list(node, 0);
-      else if (name === 'table') table(node);
-      else if (name === 'img') await image(node);
+      else if (name === 'table') {
+        const caption = children.find((child) => isTag(child) && child.name === 'caption');
+        if (caption) write([{ text: textOf(caption) }], { size: 9.5, color: PALE });
+        table(node);
+      } else if (name === 'img') await image(node);
       else if (name === 'hr') {
         room(20);
         doc
@@ -226,7 +229,7 @@ export async function documentPdf({
       else if (name === 'iframe' || name === 'video' || name === 'audio') {
         const src = node.attribs.src ?? '';
         if (/^https?:/.test(src)) write([{ text: src, link: src, underline: true }], { size: 9.5 });
-      } else if (['a', 'strong', 'em', 'span', 'b', 'i', 'u', 's', 'code', 'ins', 'del', 'sup', 'sub'].includes(name))
+      } else if (['a', 'strong', 'em', 'span', 'b', 'i', 'u', 's', 'code', 'ins', 'del', 'sup', 'sub', 'mark'].includes(name))
         write(piecesOf([node]));
       else await blocks(children, quote || name === 'blockquote');
     }

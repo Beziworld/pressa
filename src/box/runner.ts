@@ -29,11 +29,12 @@ for (const name of ['getBuiltinModule', 'binding', '_linkedBinding', 'dlopen', '
 let turn = 0;
 const waiting = new Map();
 const ask = (method, ...args) => new Promise((resolve, reject) => { const id = ++turn; waiting.set(id, { resolve, reject }); send({ ask: id, method, args }); });
-const things = { actions: [], filters: [], blocks: [], shortcodes: [], screens: [], routes: [], tasks: [], jobs: [], fields: [], types: [], taxonomies: [], capabilities: [], postActions: [] };
+const things = { actions: [], filters: [], blocks: [], shortcodes: [], screens: [], routes: [], tasks: [], jobs: [], fields: [], types: [], taxonomies: [], capabilities: [], postActions: [], commands: [], widgets: [], tiles: [], live: [], tools: [], events: [], channels: [] };
 const work = new Map();
 const keep = (kind, name, run) => { if (typeof run !== 'function') throw new TypeError(kind + ' ' + name + ': brakuje funkcji.'); const key = kind + ':' + name + ':' + work.size; work.set(key, run); return key; };
 const plain = (value) => JSON.parse(JSON.stringify(value ?? null));
 let settings = {};
+let slug = '';
 const site = { url: '', language: 'pl', name: '' };
 const headersOf = (value) => Object.fromEntries(new Headers(value ?? {}));
 const fetchThrough = async (input, init = {}) => {
@@ -63,6 +64,19 @@ const api = {
   addTaxonomy: (item) => void things.taxonomies.push(plain(item)),
   addCapability: (item) => void things.capabilities.push(plain(item)),
   addPostAction: ({ run, ...item }) => void things.postActions.push({ ...plain(item), key: keep('post-action', item.name, run) }),
+  addCommand: ({ run, ...command }) => void things.commands.push({ ...plain(command), key: run ? keep('command', command.name, run) : '' }),
+  addWidget: ({ render, ...widget }) => void things.widgets.push({ ...plain(widget), key: keep('widget', widget.type, render) }),
+  addTile: ({ render, ...tile }) => void things.tiles.push({ ...plain(tile), key: keep('tile', tile.name, render) }),
+  addLivePart: (name, run) => void things.live.push({ name, key: keep('live', name, run) }),
+  livePart: (name, before = '', argument = '') => '<span data-use="live" data-part="' + api.escape(slug + '/' + name) + '" data-argument="' + api.escape(String(argument).slice(0, 100)) + '">' + before + '</span>',
+  addTool: ({ run, ...tool }) => void things.tools.push({ ...plain(tool), key: keep('tool', tool.name, run) }),
+  notice: (notice) => ask('notice', plain(notice)),
+  onEvent: (run) => void things.events.push({ key: keep('event', 'any', run) }),
+  addChannel: (name, run) => void things.channels.push({ name, key: keep('channel', name, run) }),
+  send: (channel, label, data) => ask('send', channel, label, plain(data)),
+  terms: { list: (taxonomy, language) => ask('terms.list', taxonomy, language ?? null), of: (post) => ask('terms.of', post), save: (data, id) => ask('terms.save', plain(data), id ?? null), assign: (post, taxonomy, ids) => ask('terms.assign', post, taxonomy, plain(ids)), remove: (id) => ask('terms.remove', id) },
+  media: { list: (query) => ask('media.list', plain(query)), get: (id) => ask('media.get', id), add: (name, data, about) => ask('media.add', name, Buffer.from(data).toString('base64'), plain(about)), update: (id, data) => ask('media.update', id, plain(data)) },
+  comments: { list: (query) => ask('comments.list', plain(query)), add: (data) => ask('comments.add', plain(data)), setStatus: (id, status) => ask('comments.status', id, status), remove: (id) => ask('comments.remove', id) },
   posts: { list: (query) => ask('posts.list', plain(query)), get: (id) => ask('posts.get', id), save: (data, id) => ask('posts.save', plain(data), id ?? null) },
   records: { add: (kind, data, ref) => ask('records.add', kind, plain(data), ref ?? ''), list: (kind, options) => ask('records.list', kind, plain(options)), count: (kind, options) => ask('records.count', kind, plain(options)), remove: (id) => ask('records.remove', id), prune: (kind, before) => ask('records.prune', kind, before) },
   table: (name) => ({ insert: (values) => ask('table.insert', name, plain(values)), find: (where, options) => ask('table.find', name, plain(where), plain(options)), count: (where) => ask('table.count', name, plain(where)), update: (where, values) => ask('table.update', name, plain(where), plain(values)), remove: (where) => ask('table.remove', name, plain(where)) }),
@@ -103,6 +117,7 @@ listen('unhandledRejection', (error) => send({ log: String(error?.stack ?? error
 try {
   const plugin = (await import(entry)).default;
   if (!plugin || typeof plugin.register !== 'function') throw new Error('Wtyczka musi mieć export default z funkcją register.');
+  slug = String(plugin.slug ?? '');
   await plugin.register(api);
   const { register: _, migrate, ...about } = plugin;
   if (migrate) work.set('migrate', migrate);

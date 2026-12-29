@@ -91,6 +91,8 @@ export interface Media {
   height: number | null;
   /** Number of the folder. */
   folder: number | null;
+  /** `made` when a program has made it, `changed` when it was changed with one, otherwise empty. */
+  ai: string;
 }
 /** A folder of the library. */
 export interface Folder {
@@ -222,6 +224,156 @@ export interface TermList {
   /** Terms. */
   items: Term[];
 }
+/** Properties of a term to create or change. Those left out stay as they are. */
+export interface TermInput {
+  /** Name; needed for a new term. */
+  name?: string;
+  /** Part of the address. */
+  slug?: string;
+  /** Description. */
+  description?: string;
+  /** Number of the parent, where terms form a tree. */
+  parent?: number | null;
+  /** Code of the language. */
+  language?: string;
+  /** Number of the term it translates. */
+  translates?: number | null;
+}
+/** What is known about a file. Properties left out stay as they are. */
+export interface MediaInput {
+  /** Title. */
+  title?: string;
+  /** Text that stands for a picture. */
+  alt?: string;
+  /** Caption shown under it. */
+  caption?: string;
+  /** Author. */
+  credit?: string;
+  /** Licence. */
+  license?: string;
+  /** Where it comes from. */
+  source_url?: string;
+  /** Number of the folder; 0 takes the file out of folders. */
+  folder?: number | null;
+  /** `made`, `changed` or empty. */
+  ai?: string;
+}
+/** A line of a menu. It belongs to the nearest line above with a smaller depth. */
+export interface MenuItem {
+  /** `post`, `term` or `url`. */
+  kind: string;
+  /** Number of the entry or the term. */
+  ref?: number | null;
+  /** Address, for the kind `url`. */
+  url?: string;
+  /** Text; when empty, the title of the entry or the name of the term. */
+  label?: string;
+  /** Whether it opens in a new tab. */
+  blank?: boolean;
+  /** Level from 0 to 3. */
+  depth?: number;
+  /** Whether lines below open as a wide panel with columns. */
+  wide?: boolean;
+  /** Number of a picture. */
+  image?: number | null;
+  /** A sentence under the text. */
+  text?: string;
+  /** `guests`, `members` or empty for everybody. It holds for the lines below as well. */
+  who?: string;
+}
+/** A menu. */
+export interface Menu {
+  /** Number. */
+  id: number;
+  /** Name. */
+  name: string;
+  /** Places of the theme where it stands; another language is written as `header@en`. */
+  places: string[];
+  /** Lines from the top. */
+  items: MenuItem[];
+}
+/** A menu to create or change. Properties left out stay; a given list of items or places replaces the whole list. */
+export interface MenuInput {
+  /** Name; needed for a new menu. */
+  name?: string;
+  /** Places of the theme. */
+  places?: string[];
+  /** Lines from the top. */
+  items?: MenuItem[];
+}
+/** Menus. */
+export interface MenuList {
+  /** Menus. */
+  items: Menu[];
+}
+/** A finished link of a menu. */
+export interface Link {
+  /** Text. */
+  label: string;
+  /** Address. */
+  url: string;
+  /** Whether it opens in a new tab. */
+  blank: boolean;
+  /** A sentence under the text. */
+  text: string;
+  /** Links below. */
+  children: Link[];
+}
+/** Links of a place in the theme. */
+export interface LinkList {
+  /** Links. */
+  items: Link[];
+}
+/** A comment. */
+export interface Comment {
+  /** Number. */
+  id: number;
+  /** Number of the entry. */
+  entry: number;
+  /** Number of the comment it answers. */
+  parent: number | null;
+  /** Name of the person. */
+  author: string;
+  /** Plain text. */
+  content: string;
+  /** `approved`, `pending`, `spam` or `trash`. */
+  status: string;
+  /** When it was written. */
+  created_at: string;
+  /** When it was corrected. */
+  edited_at: string | null;
+  /** Address of the person, for accounts that moderate. */
+  email?: string;
+  /** Site of the person, for accounts that moderate. */
+  url?: string;
+}
+/** A new comment, signed with the account of the key. */
+export interface CommentInput {
+  /** Number of the entry. */
+  entry: number;
+  /** Plain text. */
+  content: string;
+  /** Number of the comment it answers. */
+  parent?: number | null;
+}
+/** A change of a comment. */
+export interface CommentChange {
+  /** `approved`, `pending`, `spam` or `trash`. */
+  status?: string;
+  /** Corrected text. */
+  content?: string;
+}
+/** A page of comments. */
+export interface CommentList {
+  /** Comments, newest first. */
+  items: Comment[];
+  /** This page. */
+  page: number;
+  /** How many pages there are. */
+  pages: number;
+  /** How many comments there are. */
+  total: number;
+}
 /** Authors. */
 export interface AuthorList {
   /** Authors. */
@@ -263,7 +415,7 @@ export interface HookList {
 export interface HookInput {
   /** Address that begins with https://. */
   url: string;
-  /** Name of the event. */
+  /** Name of the event: `post.published`, `post.updated`, `post.removed`, `comment.created`, `form.sent`, `order.created`, `order.status`, `booking.made`, `order.refunded`, `stock.low`, `booking.cancelled`, `gift.paid`, `newsletter.joined`, `user.created` or `alarm.raised`. */
   event: string;
 }
 /** A subscription that has just been made. */
@@ -289,6 +441,8 @@ export interface ListQuery {
   search?: string;
   /** Number of a term. */
   term?: number;
+  /** Numbers of several terms with commas; entries that have any of them. */
+  terms?: string;
   /** Number of an author. */
   author?: number;
   /** `date`, `title`, `position` or `updated`. */
@@ -314,12 +468,43 @@ export interface ClientOptions { /** Address of the site. */ url: string; /** Ke
 export interface Client {
   /** Types, taxonomies and languages of the site. */
   site(): Promise<Site>;
+  /** Adds a term. */
+  addTerm(taxonomy: string, input: TermInput): Promise<Term>;
+  /** Changes the given properties of a term. */
+  changeTerm(taxonomy: string, id: number | string, input: TermInput): Promise<Term>;
+  /** Deletes a term. Its entries stay. */
+  removeTerm(taxonomy: string, id: number | string): Promise<void>;
+  /** Changes what is known about a file. */
+  describeMedia(id: number | string, input: MediaInput): Promise<Media>;
+  /** Moves a file to the trash. */
+  removeMedia(id: number | string): Promise<void>;
+  /** Finished links of the menu that stands in a place of the theme. */
+  navigation(place: string, query?: { language?: string }): Promise<Link[]>;
+  /** Menus of the site, as they are edited. */
+  menus(): Promise<Menu[]>;
+  /** One menu. */
+  menu(id: number | string): Promise<Menu>;
+  /** Adds a menu. */
+  addMenu(input: MenuInput): Promise<Menu>;
+  /** Changes a menu. */
+  changeMenu(id: number | string, input: MenuInput): Promise<Menu>;
+  /** Deletes a menu. */
+  removeMenu(id: number | string): Promise<void>;
+  /** Comments. Without a key only approved ones under the given entry. */
+  comments(query?: { page?: number; per_page?: number; entry?: number; status?: string }): Promise<CommentList>;
+  /** Writes a comment as the account of the key. */
+  comment(input: CommentInput): Promise<Comment>;
+  /** Changes the status or the words of a comment. */
+  changeComment(id: number | string, input: CommentChange): Promise<Comment>;
+  /** Moves a comment to the trash. */
+  removeComment(id: number | string): Promise<void>;
   /** Addresses that hear about what happens. Needs an account that may change settings. */
-  hooks(): Promise<HookList>;
+  hooks(): Promise<Hook[]>;
   /** Sends every event of a kind to an address, signed with the returned secret in `X-Pressa-Signature`. An answer `410` ends the subscription. */
-  subscribe(): Promise<HookSecret>;
+  subscribe(input: HookInput): Promise<HookSecret>;
   /** Ends a subscription. */
-  unsubscribe(): Promise<>;
+  unsubscribe(id: number | string): Promise<void>;
+  /** Entries of a type, newest first unless asked otherwise. */
   list(type: string, query?: ListQuery): Promise<EntryList>;
   /** Every entry of a list, read page by page. */
   all(type: string, query?: ListQuery): AsyncGenerator<Entry, void, void>;

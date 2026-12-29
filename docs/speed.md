@@ -19,6 +19,14 @@ A copy is fresh for 10 minutes. For the next 50 it is still shown while a new on
 
 Administrators can compare: the bar on the site has **Kopia dla gości**, and an address with `?kept=1` shows the copy visitors get.
 
+Administrators also get the header `Server-Timing` on pages made for them, and browsers show it in the network tools: `db` is the time of the database with the number of queries, `total` the time of the whole page. Queries that went side by side are added up, so `db` can be longer than `total`. Visitors, other roles and pages that may be kept never get it.
+
+### Pages opened ahead of time
+
+When somebody is about to press a link, the browser fetches the page behind it, so it opens at once. It works in browsers that know speculation rules; others notice nothing. Only ready pages are given this way. A page made for one person, such as a basket, answers with 503 and `no-store`, and the browser asks for it again on the press. Such an answer in the log of a server is not a fault. Visits are counted when a page is opened, not when it is fetched.
+
+Links to the panel, files and addresses with parameters are left alone, and so are links with `rel="nofollow"` or inside an element with `data-no-ahead`. The whole feature is switched in **Settings → Speed**.
+
 ### For authors of plugins
 
 ```ts
@@ -126,6 +134,29 @@ A copy for tests that nobody has opened for two days stops its periodic tasks un
 Queries longer than 100 ms are listed on the screen, without the data given to them. The variable `SLOW_QUERY_MS` changes the limit.
 
 A site with more than 10,000 entries gets a list of site maps under `/sitemap.xml` instead of one file.
+
+## Which database
+
+The same site with 50,000 entries on each database, everything on one desktop computer (Windows, Node.js 25, December 2026). Milliseconds for one page made anew, without the memory of ready pages. PostgreSQL 17 and MariaDB 11.8 ran in containers, where one question and its answer took about 0.25 ms; a server of databases on another machine adds more.
+
+| | SQLite | PostgreSQL | MariaDB |
+| --- | ---: | ---: | ---: |
+| front page | 8 | 18 | 16 |
+| an entry | 6 | 16 | 15 |
+| search on the site | 8 | 17 | 16 |
+| dashboard | 10 | 31 | 21 |
+| list in the panel | 30 | 95 | 55 |
+| saving an entry | 5 | 24 | 17 |
+| 20 people saving at the same moment, all of them | 258 | 102 | 92 |
+
+- **SQLite** is the right choice for nearly every site on one server. It is the fastest, needs no account or password, and the whole site is one folder to copy. One thing is written at a time, so it is not for many people saving all the time. Its file must stay on a disk of the same machine.
+- **MariaDB or MySQL** when the hosting makes copies of these databases for you, keeps little space for files, or its disk is on a network.
+- **PostgreSQL** when you already run it, or when many people write at once.
+- **Several servers** need PostgreSQL, MariaDB or MySQL.
+
+The choice is not final: `npm run pressa clone` copies a site to another database.
+
+Measure it yourself: `node scripts/bench.ts --posts 50000 --with postgres://user:password@127.0.0.1:5432 --with mysql://user:password@127.0.0.1:3306`. Each run leaves a database called `pressa_bench_…` behind.
 
 ## Many people at once
 

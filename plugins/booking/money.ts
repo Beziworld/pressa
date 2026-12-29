@@ -4,11 +4,12 @@ import { option } from '@/core/options';
 import { isActive } from '@/core/plugins';
 import { siteUrl } from '@/core/render';
 import { gatewayOf } from '../shop/gateways';
-import { money, toCents } from '../shop/money';
-import { addNote, findOrder, fits, orderUrl, paymentsFor, placeOrder, type Order, type Payment } from '../shop/orders';
-import { paymentsOf, refundPayment, startPayment } from '../shop/payments';
+import { toCents } from '../shop/money';
+import { findOrder, fits, orderUrl, paymentsFor, placeOrder, type Order, type Payment } from '../shop/orders';
+import { refundOrder, startPayment } from '../shop/payments';
 import { pageOf } from '../shop/pages';
 import { bookingsWhere, setStatus, type Booking } from './model';
+import { zoneFor } from './tell';
 import { local } from './time';
 
 const shopSettings = (): Record<string, any> => option('plugin_shop', {});
@@ -24,7 +25,7 @@ export async function payFor(bookings: Booking[], due: number, wayId: string, pa
   const [first] = bookings;
   const { address } = first.data;
   const total = bookings.reduce((sum, one) => sum + one.price, 0);
-  const zone = option('timezone');
+  const zone = await zoneFor(first);
   const part = due < total ? `${t('Zaliczka')}: ` : '';
   let left = due;
   const loose = bookings.map((one, index) => {
@@ -87,9 +88,13 @@ export async function payFor(bookings: Booking[], due: number, wayId: string, pa
 }
 /** Goes with what happens to the order of a booking. */
 export async function followPayment(order: Order): Promise<void> {
-  const bookings = order.data.booking ? await bookingsWhere("order_id = ? AND status = 'held'", order.id) : [];
+  const bookings = order.data.booking ? await bookingsWhere("order_id = ? AND status IN ('held', 'confirmed')", order.id) : [];
   for (const one of bookings) {
-    if (['paid', 'packing', 'sent', 'done'].includes(order.status)) await setStatus(one, 'confirmed', 'paid');
+    // Money given back in the shop calls the visit off, because nobody would keep a place that is not paid for.
+    if (order.status === 'refunded') {
+      if (Date.parse(one.end_at) > Date.now()) await setStatus(one, 'cancelled', 'refunded');
+    } else if (one.status !== 'held') continue;
+    else if (['paid', 'packing', 'sent', 'done'].includes(order.status)) await setStatus(one, 'confirmed', 'paid');
     else if (order.status === 'cancelled') await setStatus(one, 'cancelled', 'unpaid');
   }
 }
@@ -100,16 +105,5 @@ export async function refundFor(one: Booking): Promise<string> {
   const all = await bookingsWhere('order_id = ? ORDER BY id', order.id);
   const total = all.reduce((sum, other) => sum + other.price, 0) || 1;
   const amount = Math.round((Number(order.total) * one.price) / total);
-  const online = (await paymentsOf(order.id)).find((payment) => payment.status === 'paid' && payment.amount - payment.refunded >= amount);
-  const text = money(amount, order.currency, one.data.language);
-  if (!amount) return '';
-  if (online)
-    try {
-      await refundPayment(online.id, amount, null);
-      return text;
-    } catch (error) {
-      console.error('[booking]', (error as Error).message);
-    }
-  await addNote(order.id, t('Odwołana rezerwacja: zwróć klientowi {amount}.', { amount: text }), null);
-  return text;
+  return refundOrder(order, amount, 'Odwołana rezerwacja: zwróć klientowi {amount}.');
 }

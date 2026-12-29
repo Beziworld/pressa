@@ -16,6 +16,8 @@ Ekran [Dostępność cyfrowa](/admin/accessibility) znajduje przeszkody dla osó
 
 Na ekranie [Boty i AI](/admin/bots) zobaczysz, jakie programy czytają stronę, ile kosztują serwer, i zdecydujesz, których nie wpuszczać.
 
+Pliki `ads.txt` i `security.txt`, o które proszą sieci reklamowe i badacze bezpieczeństwa, wpiszesz w ustawieniach, w sekcji Pliki dla programów.
+
 ## Kilka języków
 
 Języki dodasz w Ustawieniach. Ekran [Wersje językowe](/admin/multilingual) pokazuje, co jest przetłumaczone i co nie nadąża za oryginałem. Tłumaczysz zdanie po zdaniu obok oryginału, sam albo z pomocą AI. Teksty motywu i wtyczek zmienisz na ekranie [Tłumaczenia](/admin/translations).

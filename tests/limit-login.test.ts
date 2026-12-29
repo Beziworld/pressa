@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { run } from '../src/core/db.ts';
+import { all, run } from '../src/core/db.ts';
 import { deviceCookie, deviceMark } from '../src/core/door.ts';
 import { applyFilters, doAction } from '../src/core/hooks.ts';
 import { setOption } from '../src/core/options.ts';
-import { stopPlugin, syncPlugins } from '../src/core/plugins.ts';
+import { screens, stopPlugin, syncPlugins } from '../src/core/plugins.ts';
 import { consumeReset, createReset, type User } from '../src/core/users.ts';
 import { duringVisit, type Visit } from '../src/core/visit.ts';
 import { account, freshSite } from './setup.ts';
@@ -96,4 +96,53 @@ it('forgets attempts after the time of the limit and leaves trusted addresses al
   expect(await refusal('ola', '192.0.2.50')).toBeNull();
   await run('UPDATE {plugin_records} SET created_at = ?', new Date(Date.now() - 16 * 6e4).toISOString());
   expect(await refusal('ola')).toBeNull();
+});
+it('holds an address longer each time it comes back, and never an account', async () => {
+  const attack = async (): Promise<void> => {
+    for (let turn = 0; turn < 5; turn++) await doAction('user.login_failed', `name${turn}`, '192.0.2.1');
+  };
+  /** Moves everything so far into the past, as if this many minutes had gone by. */
+  const wait = async (minutes: number): Promise<void> => {
+    const back = (date: string): string => new Date(Date.parse(date) - minutes * 6e4).toISOString();
+    for (const row of await all("SELECT id, kind, data, created_at FROM {plugin_records} WHERE plugin = 'limit-login'")) {
+      const data = row.kind === 'block' ? JSON.stringify({ until: back(JSON.parse(row.data).until) }) : row.data;
+      await run('UPDATE {plugin_records} SET created_at = ?, data = ? WHERE id = ?', back(row.created_at), data, row.id);
+    }
+  };
+  await attack();
+  expect(await refusal('ola', '192.0.2.1')).toContain('za 15 min');
+  await wait(16);
+  expect(await refusal('ola', '192.0.2.1')).toBeNull();
+  await attack();
+  await wait(16);
+  expect(await refusal('ola', '192.0.2.1')).toContain('Za dużo');
+  await wait(15);
+  expect(await refusal('ola', '192.0.2.1')).toBeNull();
+  await setOption('plugin_limit-login', { attempts: 5, minutes: 15, growing: false });
+  await attack();
+  await wait(16);
+  expect(await refusal('ola', '192.0.2.1')).toBeNull();
+});
+it('lets one person in and leaves the others blocked', async () => {
+  await guess('ola', 20);
+  await guess('jan', 20);
+  for (let turn = 0; turn < 5; turn++) await doAction('user.login_failed', 'OLA', '192.0.2.1');
+  for (let turn = 0; turn < 5; turn++) await doAction('user.login_failed', 'jan', '2001:db8::1');
+  const screen = screens().find((item) => item.plugin === 'limit-login')!;
+  const url = new URL('http://localhost/admin/x/limit-login/log');
+  const context = { url, user, params: url.searchParams };
+  const html = String(await screen.render(context));
+  for (const one of ['192.0.2.1', '2001:db8:0:0::/64', 'value="ola"', 'value="jan"']) expect(html).toContain(one);
+  const free = (who: string) => {
+    const form = new FormData();
+    form.set('who', who);
+    return screen.actions!.free(form, context);
+  };
+  await expect(free(' ')).rejects.toThrow('Wpisz');
+  await free('ola@example.com');
+  expect([await refusal('ola'), await refusal('ola', '192.0.2.1')]).toEqual([null, null]);
+  expect(await refusal('jan')).toContain('Za dużo');
+  expect(await refusal('x', '2001:db8::9')).toContain('Za dużo');
+  await free('2001:db8::7');
+  expect(await refusal('x', '2001:db8::9')).toBeNull();
 });

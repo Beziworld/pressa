@@ -3,9 +3,11 @@ import { judge, visitorKey } from '@/core/antispam';
 import { all, run } from '@/core/db';
 import { errorResponse } from '@/core/error-page';
 import { isLanguage, labels, mainLanguage, t, withLanguage } from '@/core/i18n';
+import { plainPage } from '@/core/plain-page';
 import { sendMail } from '@/core/mail';
 import { findMedia, timedUrl } from '@/core/media';
 import { option } from '@/core/options';
+import { doAction } from '@/core/hooks';
 import type { Plugin, RequestContext } from '@/core/plugins';
 import type { Field } from '@/core/fields';
 import { findPost, meta, permalink, savePost, type Post } from '@/core/posts';
@@ -15,15 +17,18 @@ import { can } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import { addScreens } from './admin';
+import { addTools } from './tools';
 import { addFirmScreens } from './admin-firms';
 import { addWorkScreens, reportSheet } from './admin-work';
 import { addFirmRoutes, firmHtml, quickHtml } from './firm-pages';
-import { askConsent, creditLeft, currentClient, meetClient, needsConsent, remindDebts } from './firms';
+import { orderAgain, remindTransfers } from './again';
+import { askConsent, clientOf, creditLeft, currentClient, meetClient, needsConsent, remindDebts } from './firms';
 import { remindCarts, resumeCart } from './reminders';
 import { addInvoiceScreen, invoiceSheet } from './admin-invoices';
 import { addParcelScreen } from './admin-parcels';
+import { labelsOf } from './many';
 import { changeCart, MOST, openCart, pruneCarts, putInto } from './cart';
-import { offerOf, originOf, syncProduct, trackPrices, TYPE, type Item } from './catalog';
+import { offerOf, originOf, shownItems, syncProduct, today, trackPrices, TYPE, type Item } from './catalog';
 import { isNip, toCents } from './money';
 import {
   CodeGone,
@@ -31,6 +36,7 @@ import {
   announceStatus,
   boxOf,
   findOrder,
+  finishEmpty,
   fits,
   linesOf,
   orderByToken,
@@ -47,24 +53,34 @@ import {
   type OrderData,
   type Payment,
 } from './orders';
-import { draftCase, sendCase, WANTS, watchCases, type CaseKind } from './cases';
+import { casePhoto, draftCase, dropCasePhotos, findCase, sendCase, storeCasePhotos, WANTS, watchCases, type CaseKind } from './cases';
+import { isPhoto, photosFrom } from './photos';
 import { cleanCode, quoteCart } from './discounts';
+import { findGoods, ordersSheet } from './hand';
 import { gatewayOf } from './gateways';
+import { durabilityOf, durabilitySvg, noticePicture } from './guarantee';
 import { findInvoice, issueFor, mayOpen } from './invoices';
 import { FEEDS, feed, type Feed } from './feeds';
+import { isDay } from './reports';
 import { filtersHtml, isProductList, narrow, paramsOf, readChosen, withoutSecret } from './filters';
 import { addReview, askForReviews, orderOfKey, readPhoto, reviewsOn } from './reviews';
 import { EVERY, lineKey, pruneCustomFiles, questionsOf, rhythmsOf, readAnswers, readCustomFile, type Answer } from './custom';
 import { settlePoints } from './loyalty';
-import { deliverVouchers, dropVouchers, findVoucher, usable } from './vouchers';
+import { balanceHtml, deliverVouchers, dropVouchers, findVoucher, sendGifts, usable } from './vouchers';
 import { expireLots, soonExpired } from './lots';
 import { amountUnder, linesUnder, RATES_NOW, rateUnder, taxingOf } from './taxes';
-import { tellWatchers, watchItem } from './wishes';
+import { shownProduct, tellWatchers, watchItem } from './wishes';
 import { findParcel, followParcels, labelOf, pruneLabels } from './parcels';
 import { findPoint, refreshPoints, searchPoints } from './points';
-import { receiptOf, signIn, workKsef } from './ksef';
-import { expireUnpaid, onlinePayments, refreshPayments, refreshWays, settle, startPayment } from './payments';
+import { certificateDays, handOver, isOffline, receiptOf, signIn, workKsef } from './ksef';
+import { expireUnpaid, onlinePayments, refreshPayments, refreshRefunds, refreshWays, settle, startPayment } from './payments';
 import { addPayoutScreen, bringPayouts } from './payouts';
+import { addStockScreens } from './admin-stock';
+import { countingSheet, findCounting } from './counting';
+import { stockSheet, tierSheet } from './sheets';
+import { TABLES } from './tables';
+import { pruneTiers } from './tiers';
+import { growVariants } from './variants';
 import { addSubscriptions, promiseOf, subscribe } from './subscriptions';
 import {
   cardHtml,
@@ -106,6 +122,8 @@ export default {
       'secure.payu.com',
       'secure.snd.payu.com',
       'secure.przelewy24.pl',
+      'api.tpay.com',
+      'openapi.sandbox.tpay.com',
       'sandbox.przelewy24.pl',
       'api.ksef.mf.gov.pl',
       'api-demo.ksef.mf.gov.pl',
@@ -124,6 +142,7 @@ export default {
       'ec.europa.eu',
     ],
   },
+  tables: TABLES,
   settings: [
     {
       title: 'Strony',
@@ -139,6 +158,14 @@ export default {
           help: 'Klient go akceptuje, a przy zamówieniu zostaje jego wersja. Treść wysyłamy razem z potwierdzeniem.',
         },
         { name: 'privacy_page', label: 'Polityka prywatności', type: 'post', postType: 'page' },
+        {
+          name: 'guarantee',
+          label: 'Informacja o prawnym obowiązku zgodności towaru z umową',
+          type: 'select',
+          default: 'on',
+          options: { on: 'Pokazuj przy produkcie i w zamówieniu', off: 'Nie pokazuj' },
+          help: 'Od 27 września 2026 sklepy w Unii pokazują ją konsumentom przed zakupem towaru, na wzorze z rozporządzenia 2025/1960. Wyłącz tylko wtedy, gdy sprzedajesz samym firmom albo pokazujesz ją w inny sposób.',
+        },
         { name: 'wish_page', label: 'Lista życzeń', type: 'post', postType: 'page' },
         { name: 'compare_page', label: 'Porównanie produktów', type: 'post', postType: 'page' },
         {
@@ -183,7 +210,6 @@ export default {
               type: 'select',
               default: '',
               options: { '': 'Inny', inpost: 'InPost', dpd: 'DPD', dhl: 'DHL', orlen: 'ORLEN Paczka', post: 'Pocztex' },
-              help: 'Do punktów wysyłają InPost i ORLEN Paczka.',
               when: { field: 'kind', is: ['courier', 'point'] },
             },
             {
@@ -308,6 +334,13 @@ export default {
         { name: 'dpd_fid', label: 'DPD: numer klienta (FID)', type: 'text', when: ON('dpd') },
         { name: 'dhl_login', label: 'DHL24: login', type: 'text', when: ON('dhl') },
         { name: 'dhl_password', label: 'DHL24: hasło', type: 'secret', when: ON('dhl') },
+        {
+          name: 'dpd_points',
+          label: 'DPD: klucz do listy punktów Pickup',
+          type: 'secret',
+          when: ON('dpd'),
+          help: 'Poproś o niego opiekuna w DPD. Potrzebny tylko do dostawy do punktów.',
+        },
         { name: 'dhl_account', label: 'DHL24: numer SAP', type: 'text', when: ON('dhl') },
         { name: 'orlen_partner', label: 'ORLEN Paczka: PartnerID', type: 'text', when: ON('orlen') },
         { name: 'orlen_key', label: 'ORLEN Paczka: PartnerKey', type: 'secret', when: ON('orlen') },
@@ -339,6 +372,16 @@ export default {
           when: { field: 'transfer', is: ['1'] },
           help: 'Po tym czasie zamówienie się anuluje, a produkty wrócą na stan.',
         },
+        {
+          name: 'transfer_remind',
+          label: 'Przypomnij o przelewie na tyle dni przed anulowaniem',
+          type: 'number',
+          default: 2,
+          min: 0,
+          max: 30,
+          when: { field: 'transfer', is: ['1'] },
+          help: 'Klient dostanie jedną wiadomość z danymi do przelewu. Zero wyłącza przypomnienie.',
+        },
         { name: 'p24', label: 'Przelewy24', type: 'toggle', help: 'BLIK, szybkie przelewy i karty.' },
         { name: 'p24_merchant', label: 'Przelewy24: ID sprzedawcy', type: 'text', when: { field: 'p24', is: ['1'] } },
         {
@@ -363,6 +406,17 @@ export default {
         { name: 'payu_client', label: 'PayU: client_id', type: 'text', when: { field: 'payu', is: ['1'] } },
         { name: 'payu_secret', label: 'PayU: client_secret', type: 'secret', when: { field: 'payu', is: ['1'] } },
         { name: 'payu_sandbox', label: 'PayU: środowisko testowe', type: 'toggle', when: { field: 'payu', is: ['1'] } },
+        { name: 'tpay', label: 'Tpay', type: 'toggle', help: 'BLIK, szybkie przelewy, karty i portfele w telefonie.' },
+        { name: 'tpay_client', label: 'Tpay: Client ID', type: 'text', when: { field: 'tpay', is: ['1'] } },
+        { name: 'tpay_secret', label: 'Tpay: Secret', type: 'secret', when: { field: 'tpay', is: ['1'] } },
+        {
+          name: 'tpay_code',
+          label: 'Tpay: kod bezpieczeństwa',
+          type: 'secret',
+          when: { field: 'tpay', is: ['1'] },
+          help: 'Client ID i Secret są w panelu Tpay przy kluczach do Open API, a kod bezpieczeństwa w ustawieniach powiadomień.',
+        },
+        { name: 'tpay_sandbox', label: 'Tpay: środowisko testowe', type: 'toggle', when: { field: 'tpay', is: ['1'] } },
         { name: 'stripe', label: 'Stripe', type: 'toggle', help: 'Karty, BLIK, Apple Pay i Google Pay. Metody włączysz w panelu Stripe.' },
         {
           name: 'stripe_key',
@@ -423,9 +477,23 @@ export default {
             },
             { name: 'min', label: 'Od kwoty (zł)', type: 'text' },
             { name: 'category', label: 'Tylko z kategorii', type: 'term', taxonomy: 'product_category' },
+            {
+              name: 'products',
+              label: 'Tylko te produkty',
+              type: 'relationship',
+              postType: TYPE,
+              help: 'Puste: wszystkie.',
+            },
             { name: 'from', label: 'Od dnia', type: 'date' },
             { name: 'to', label: 'Do dnia', type: 'date' },
             { name: 'limit', label: 'Ile razy można użyć kodu', type: 'number', min: 0, help: 'Puste lub 0: bez limitu.' },
+            {
+              name: 'limit_each',
+              label: 'Ile razy może go użyć jeden klient',
+              type: 'number',
+              min: 0,
+              help: 'Liczymy po adresie e-mail i koncie. Puste lub 0: bez limitu.',
+            },
           ],
         },
       ],
@@ -639,6 +707,7 @@ export default {
           help: 'Musi zawierać {nr} i {rok}. Z {miesiac} numery zaczynają się co miesiąc od nowa.',
         },
         { name: 'number_correction', label: 'Wzór numeru korekty', type: 'text', placeholder: 'KOR/{nr}/{rok}' },
+        { name: 'number_proforma', label: 'Wzór numeru proformy', type: 'text', placeholder: 'PRO/{nr}/{rok}' },
         { name: 'number_receipt', label: 'Wzór numeru potwierdzenia', type: 'text', placeholder: 'PS/{nr}/{rok}' },
         { name: 'invoice_note', label: 'Uwagi na dokumentach', type: 'textarea' },
       ],
@@ -684,6 +753,27 @@ export default {
           when: { field: 'ksef_by', is: ['certificate'] },
         },
         { name: 'ksef_password', label: 'Hasło klucza', type: 'secret', when: { field: 'ksef_by', is: ['certificate'] } },
+        {
+          name: 'ksef_offline_cert',
+          label: 'Certyfikat do faktur offline',
+          type: 'textarea',
+          placeholder: '-----BEGIN CERTIFICATE-----',
+          help: 'Certyfikat KSeF typu Offline. Z nim klient dostanie fakturę z dwoma kodami także wtedy, gdy KSeF nie odpowiada. Bez niego poczeka na numer.',
+          when: { field: 'ksef', is: ['test', 'demo', 'prod'] },
+        },
+        {
+          name: 'ksef_offline_key',
+          label: 'Klucz certyfikatu do faktur offline',
+          type: 'secret',
+          help: 'Cała treść pliku, z wierszami BEGIN i END.',
+          when: { field: 'ksef', is: ['test', 'demo', 'prod'] },
+        },
+        {
+          name: 'ksef_offline_password',
+          label: 'Hasło klucza do faktur offline',
+          type: 'secret',
+          when: { field: 'ksef', is: ['test', 'demo', 'prod'] },
+        },
         {
           name: 'ksef_people',
           label: 'Wysyłaj też faktury dla osób prywatnych',
@@ -749,6 +839,13 @@ export default {
       slug: 'kategoria-produktow',
       hierarchical: true,
     });
+    // Two products with one code would be mixed up at packing and in the feeds of comparison sites.
+    api.addFilter('post.copy', (values, post) => {
+      if (post.type !== 'product') return values;
+      const { shop_sku: _sku, shop_ean: _ean, ...rest } = values;
+      const variants = rest.shop_variants;
+      return Array.isArray(variants) ? { ...rest, shop_variants: variants.map((row) => ({ ...row, sku: '', ean: '' })) } : rest;
+    });
     api.addCapability({ name: 'shop_orders', label: 'Zamówienia', help: 'Dane klientów i zmiana stanu zamówień.' });
     api.addCapability({ name: 'shop_invoices', label: 'Faktury', help: 'Wystawianie, korekty i pobieranie dokumentów sprzedaży.' });
     api.addCapability({ name: 'shop_reports', label: 'Raporty sprzedaży', help: 'Obroty, marża i najczęściej kupowane produkty.' });
@@ -802,6 +899,49 @@ export default {
           help: 'Widoczny tylko tutaj i w raportach. Z niego liczymy marżę.',
         },
         { name: 'shop_rate', label: 'VAT', type: 'select', required: true, default: '23', options: RATE },
+        {
+          name: 'shop_tiers',
+          label: 'Ceny za ilość',
+          type: 'repeater',
+          button: 'Dodaj próg',
+          max: 20,
+          help: 'Od podanej liczby sztuk każda z nich kosztuje mniej. Wpisz cenę za sztukę albo procent zniżki.',
+          fields: [
+            { name: 'from', label: 'Od ilu sztuk', type: 'number', min: 2, required: true },
+            { name: 'price', label: 'Cena za sztukę brutto (zł)', type: 'text' },
+            { name: 'percent', label: 'Albo zniżka (%)', type: 'number', min: 0, max: 99, step: 0.01 },
+          ],
+        },
+        {
+          name: 'shop_options',
+          label: 'Cechy, z których powstaną warianty',
+          type: 'repeater',
+          inner: true,
+          button: 'Dodaj cechę',
+          max: 4,
+          when: { field: 'shop_kind', is: ['variants'] },
+          help: 'Na przykład rozmiar i kolor. Dopłatę dopisz po plusie: XL + 10.',
+          fields: [
+            { name: 'name', label: 'Cecha', type: 'text', placeholder: 'Rozmiar' },
+            { name: 'values', label: 'Wartości po przecinku', type: 'text', required: true, placeholder: 'S, M, L, XL + 10' },
+          ],
+        },
+        {
+          name: 'shop_code_start',
+          label: 'Początek kodu wariantów',
+          type: 'text',
+          inner: true,
+          when: { field: 'shop_kind', is: ['variants'] },
+          help: 'KOSZ da kody KOSZ-S-CZARNY. Puste: warianty bez kodów.',
+        },
+        {
+          name: 'shop_grow',
+          label: 'Przy zapisie dopisz brakujące warianty z tych cech',
+          type: 'toggle',
+          inner: true,
+          when: { field: 'shop_kind', is: ['variants'] },
+          help: 'Warianty, które już są, zostaną bez zmian. Produkt ma ich najwyżej 100.',
+        },
         {
           name: 'shop_variants',
           label: 'Warianty',
@@ -951,6 +1091,26 @@ export default {
         },
         { name: 'shop_warnings', label: 'Ostrzeżenia i bezpieczeństwo', type: 'textarea' },
         {
+          name: 'shop_durable_years',
+          label: 'Gwarancja trwałości producenta (lata)',
+          type: 'number',
+          min: 3,
+          max: 99,
+          help: 'Pokaże unijną etykietę GARAN. Wpisz tylko gwarancję producenta, która nic nie kosztuje, obejmuje cały produkt i trwa dłużej niż dwa lata.',
+        },
+        {
+          name: 'shop_durable_brand',
+          label: 'Producent na etykiecie',
+          type: 'text',
+          help: 'Puste: marka produktu.',
+        },
+        {
+          name: 'shop_durable_model',
+          label: 'Model na etykiecie',
+          type: 'text',
+          help: 'Puste: kod produktu (SKU). Bez producenta i modelu etykieta się nie pokaże.',
+        },
+        {
           name: 'shop_size',
           label: 'Wymiary paczki (cm)',
           type: 'text',
@@ -976,11 +1136,13 @@ export default {
       ].filter(Boolean);
     });
     addScreens(api);
+    addTools(api);
     addParcelScreen(api);
     addInvoiceScreen(api);
     addWorkScreens(api);
     addFirmScreens(api);
     addPayoutScreen(api);
+    addStockScreens(api);
     addSubscriptions(
       api,
       async (code) => (await pageOf(settings(), 'checkout_page', code))?.path ?? '/',
@@ -1031,7 +1193,10 @@ export default {
     });
     // A shop from before one of these pages existed gets it as well; one the owner has taken away stays away.
     api.addAction('site.ready', () => makePages(async (name) => option<Record<string, any>>('plugin_shop', {})[name] === undefined));
-    api.addAction('post.saved', (post) => syncProduct(post));
+    api.addAction('post.saved', async (post) => {
+      await growVariants(post);
+      await syncProduct(post);
+    });
 
     api.addBlock({
       name: 'shop-cart',
@@ -1102,6 +1267,16 @@ export default {
       keywords: 'sklep zwrot',
       fields: [],
       render: () => withdrawHtml(settings()),
+    });
+    api.addBlock({
+      name: 'shop-balance',
+      label: 'Saldo karty podarunkowej',
+      icon: 'form',
+      category: 'dynamic',
+      description: 'Klient wpisuje kod karty i widzi, ile na niej zostało.',
+      keywords: 'sklep karta voucher',
+      fields: [],
+      render: () => (settings().vouchers ? balanceHtml('', false) : ''),
     });
     api.addBlock({
       name: 'shop-products',
@@ -1213,6 +1388,27 @@ export default {
       }
       return go((await pageOf(settings(), 'cart_page', codeOf(context)))?.path ?? backTo(context), cookies);
     });
+    /** The things of an earlier order once more, for whoever has its link or made it with an account. */
+    api.addRoute('again', async (context) => {
+      const { request, user } = context;
+      if (request.method !== 'POST') return go('/');
+      const form = await request.formData();
+      const byLink = form.has('order') ? await orderByToken(String(form.get('order'))) : null;
+      const own = !byLink && user ? await findOrder(Number(form.get('id')) || 0) : null;
+      const firm = own?.firm_id ? await clientOf(user!.id) : null;
+      const order =
+        byLink ??
+        (own && (Number(own.user_id) === user!.id || (firm?.member.approver && firm.firm.id === Number(own.firm_id))) ? own : null);
+      if (!order) return errorResponse(404, { request });
+      let lost = 0;
+      const cookies = await changeCart(request, user, async (data) => {
+        const result = await orderAgain(data, order, !!user);
+        lost = result.lost;
+        return result.data;
+      });
+      const path = (await pageOf(settings(), 'cart_page', codeOf(context)))?.path ?? backTo(context);
+      return go(lost ? `${path}${path.includes('?') ? '&' : '?'}again=1` : path, cookies);
+    });
     api.addRoute('change', async (context) => {
       const { request, user } = context;
       if (request.method !== 'POST') return go('/');
@@ -1245,11 +1441,24 @@ export default {
       }
       return go(backTo(context), await changeCart(request, user, (data) => ({ ...data, code })));
     });
-    api.addRoute('points', async (context) => {
-      const { request, user } = context;
-      if (request.method !== 'POST') return go('/');
-      const on = (await request.formData()).has('on');
-      return go(backTo(context), await changeCart(request, user, (data) => ({ ...data, points: on || undefined })));
+    api.addRoute('balance', async (context) => {
+      const { request, url } = context;
+      const form = request.method === 'POST' ? await request.formData() : null;
+      const said = String(form?.get('language') ?? url.searchParams.get('language') ?? '');
+      const wanted = cleanCode(form?.get('code') ?? '');
+      let blocked = false;
+      if (form && settings().vouchers) {
+        const ref = visitorKey('shop-voucher', context.address);
+        blocked = (await api.records.count('voucher', { ref, since: new Date(Date.now() - 36e5).toISOString() })) >= 15;
+        if (!blocked && !(await findVoucher(wanted))) await api.records.add('voucher', {}, ref);
+      }
+      if (!settings().vouchers) return errorResponse(404, { request });
+      return withLanguage(isLanguage(said) ? said : mainLanguage(), true, async () =>
+        plainPage(
+          t('Saldo karty podarunkowej'),
+          `<h1>${escapeHtml(t('Saldo karty podarunkowej'))}</h1>${await balanceHtml(form ? wanted || '-' : '', blocked)}`,
+        ),
+      );
     });
     api.addRoute('custom', async ({ url, user, request }) => {
       const file = can(user, 'shop_orders') ? readCustomFile(url.searchParams.get('name') ?? '') : null;
@@ -1310,6 +1519,12 @@ export default {
       const pieces = new Map(
         [...form.keys()].filter((name) => /^line_\d+$/.test(name)).map((name) => [Number(name.slice(5)), Number(read(name)) || 0]),
       );
+      let photos: string[] = [];
+      try {
+        photos = kind === 'complaint' ? await storeCasePhotos(photosFrom(form)) : [];
+      } catch {
+        return casePage(code, { ...from, kind, problem: 'photos' });
+      }
       try {
         const id = await draftCase(
           order,
@@ -1321,11 +1536,13 @@ export default {
             wants: kind === 'complaint' && read('wants') in WANTS ? read('wants') : '',
             language: code,
             pieces,
+            ...(photos.length ? { photos } : {}),
           },
           Number(settings().withdraw_days) || 14,
         );
         return casePage(code, { confirm: caseLink(id) });
       } catch {
+        dropCasePhotos(photos);
         return casePage(code, { ...from, kind, problem: 'lines' });
       }
     });
@@ -1486,6 +1703,7 @@ export default {
             currency: 'PLN',
             code: quote.code,
             limit: quote.limit,
+            each: quote.each,
             voucher: quote.voucher,
             points: quote.pointsUsed,
             firmId: client?.firm.id ?? null,
@@ -1549,7 +1767,7 @@ export default {
           const said = await gateway.read(option('plugin_shop', {}), body, request.headers);
           if (!said) return refuse;
           await settle(gateway.id, said);
-          return new Response('OK');
+          return new Response(gateway.thanks ?? 'OK');
         } catch (error) {
           console.error('[shop]', (error as Error).message);
           return new Response('later', { status: 503 });
@@ -1580,16 +1798,28 @@ export default {
     async function tellAll(order: Order, link: string, terms: Post | null): Promise<void> {
       // The customer has to get the terms on something lasting, and a message is that.
       await announceOrder(order, link, terms ? `<hr><h2>${escapeHtml(terms.title)}</h2>${await contentHtml(terms)}` : '');
-      await warnLow(order);
     }
     /** Writes once, when a sale takes the number of pieces across the line set for the product. */
     async function warnLow(order: Order): Promise<void> {
       const rows = await all<Item & { title: string; sold: number }>(
-        'SELECT i.*, p.title, (SELECT SUM(quantity) FROM {shop_lines} l WHERE l.order_id = ? AND l.item_id = i.id) AS sold FROM {shop_items} i JOIN {posts} p ON p.id = i.post_id WHERE i.id IN (SELECT item_id FROM {shop_lines} WHERE order_id = ?) AND i.stock IS NOT NULL AND i.low_stock > 0 AND i.stock <= i.low_stock',
+        'SELECT i.*, p.title, (SELECT -SUM(m.change_by) FROM {shop_moves} m WHERE m.order_id = ? AND m.item_id = i.id) AS sold FROM {shop_items} i JOIN {posts} p ON p.id = i.post_id WHERE i.id IN (SELECT item_id FROM {shop_moves} WHERE order_id = ?) AND i.stock IS NOT NULL AND i.low_stock > 0 AND i.stock <= i.low_stock',
         order.id,
         order.id,
       );
       const crossed = rows.filter((item) => item.stock! + Number(item.sold) > item.low_stock);
+      if (crossed.length)
+        await doAction(
+          'shop:low',
+          crossed.map((item) => ({
+            item: Number(item.id),
+            product: Number(item.post_id),
+            title: item.title,
+            variant: item.name,
+            sku: item.sku,
+            stock: Number(item.stock),
+            low: Number(item.low_stock),
+          })),
+        );
       const to = settings().notify || option('admin_email');
       if (!crossed.length || !to) return;
       const say = (text: string): string => escapeHtml(t(text, {}, mainLanguage()));
@@ -1619,6 +1849,12 @@ export default {
       if (order.status === 'paid' && order.paid_at && (await issueFor(order)))
         void workKsef().catch((error) => console.error('[shop]', error));
     });
+    api.addAction('shop:order' as `${string}:${string}`, (order: Order) => {
+      void warnLow(order).catch((error) => console.error('[shop]', error));
+    });
+    // Goes last, when every plugin that sells something has already heard about the money.
+    for (const name of ['shop:order', 'shop:status'])
+      api.addAction(name as `${string}:${string}`, (order: Order) => finishEmpty(order), 90);
     api.addRoute('invoice', async ({ request, url, user }) => {
       const id = Number(url.searchParams.get('id')) || 0;
       const invoice = mayOpen(id, url.searchParams.get('mark') ?? '') || can(user, 'shop_invoices') ? await findInvoice(id) : null;
@@ -1644,6 +1880,16 @@ export default {
         if (upo && !invoice.upo) await run('UPDATE {shop_invoices} SET upo = ? WHERE id = ?', upo, id);
         return upo ? give(upo, 'application/xml; charset=utf-8', 'upo') : errorResponse(404, { request });
       }
+      // Without a number a picture leaves only as an offline invoice with both codes.
+      if (invoice.ksef_status && invoice.ksef_status !== 'done') {
+        const leaves = isOffline(invoice) && (await handOver(invoice));
+        if (!leaves && !can(user, 'shop_invoices'))
+          return plainPage(
+            t('Faktura {number}', { number: invoice.number }),
+            `<h1>${escapeHtml(t('Faktura {number}', { number: invoice.number }))}</h1><p>${t('Ta faktura czeka na numer w KSeF. Wyślemy Ci ją e-mailem, gdy tylko go dostanie.')}</p>`,
+            { status: 409 },
+          );
+      }
       const { invoicePdf } = await import('./invoice-pdf');
       return give(
         new Uint8Array(await invoicePdf(invoice, invoice.parent_id ? await findInvoice(invoice.parent_id) : null)),
@@ -1655,7 +1901,7 @@ export default {
       const month = url.searchParams.get('month') ?? '';
       if (!can(user, 'shop_invoices') || !/^\d{4}-\d{2}$/.test(month)) return errorResponse(404, { request });
       const rows = await all<{ id: number }>(
-        'SELECT id FROM {shop_invoices} WHERE issued_on >= ? AND issued_on <= ? ORDER BY issued_on, id',
+        "SELECT id FROM {shop_invoices} WHERE kind <> 'proforma' AND issued_on >= ? AND issued_on <= ? ORDER BY issued_on, id",
         `${month}-01`,
         `${month}-31`,
       );
@@ -1744,7 +1990,7 @@ export default {
             email: read('email'),
             rating: Number(read('rating')),
             text: read('text', 6000),
-            photos: form.getAll('photos').filter((file): file is File => file instanceof File && file.size > 0),
+            photos: photosFrom(form),
           }),
         );
       } catch (error) {
@@ -1752,10 +1998,40 @@ export default {
       }
       return go(`${back}?reviewed=1#reviews`);
     });
+    api.addRoute('guarantee', async ({ url, user, request }) => {
+      const headers = { 'x-content-type-options': 'nosniff' };
+      if (!url.searchParams.has('product'))
+        return new Response(new Uint8Array(await noticePicture(url.searchParams.get('language') ?? '')), {
+          headers: { ...headers, 'content-type': 'image/webp', 'cache-control': 'public, max-age=604800' },
+        });
+      const id = Number(url.searchParams.get('product')) || 0;
+      const fields = (await shownProduct(id)) ? await meta(id) : {};
+      const durable = durabilityOf(fields, (await shownItems(id, fields))[0]?.sku);
+      return durable
+        ? new Response(await durabilitySvg(durable, url.searchParams.has('short')), {
+            headers: {
+              ...headers,
+              'content-type': 'image/svg+xml',
+              'cache-control': user ? 'private, max-age=60' : 'public, max-age=86400',
+              'content-security-policy': "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox",
+            },
+          })
+        : errorResponse(404, { request });
+    });
     api.addRoute('photo', async ({ url, user, request }) => {
       const name = url.searchParams.get('name') ?? '';
+      const own = caseOfLink(url.searchParams.get('confirm') ?? '');
+      const staff = can(user, 'shop_orders') ? Number(url.searchParams.get('case')) || 0 : 0;
+      if (own || staff) {
+        const picture = casePhoto(await findCase(own || staff), name);
+        return picture
+          ? new Response(new Uint8Array(picture), {
+              headers: { 'content-type': 'image/webp', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' },
+            })
+          : errorResponse(404, { request });
+      }
       const bytes =
-        /^[a-f0-9]{32}\.webp$/.test(name) &&
+        isPhoto(name) &&
         (can(user, 'shop_orders') ||
           (await all("SELECT id FROM {shop_reviews} WHERE status = 'approved' AND photos LIKE ?", `%${name}%`)).length)
           ? readPhoto(name)
@@ -1772,8 +2048,7 @@ export default {
     });
     api.addRoute('report', async ({ url, user, request }) => {
       const [from, to] = [url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''];
-      if (!can(user, 'shop_reports') || ![from, to].every((day) => /^\d{4}-\d\d-\d\d$/.test(day)) || from > to)
-        return errorResponse(404, { request });
+      if (!can(user, 'shop_reports') || ![from, to].every(isDay) || from > to) return errorResponse(404, { request });
       return new Response(await reportSheet(from, to), {
         headers: {
           'content-type': 'text/csv; charset=utf-8',
@@ -1781,6 +2056,53 @@ export default {
           'cache-control': 'private, no-store',
         },
       });
+    });
+    const csv = (text: string, name: string): Response =>
+      new Response(text, {
+        headers: {
+          'content-type': 'text/csv; charset=utf-8',
+          'content-disposition': `attachment; filename="${name}-${today()}.csv"`,
+          'cache-control': 'private, no-store',
+        },
+      });
+    /** The orders of the list as a sheet, with the same filters. */
+    api.addRoute('orders.csv', async ({ url, user, request }) =>
+      can(user, 'shop_orders') ? csv(await ordersSheet(url.searchParams), 'zamowienia') : errorResponse(404, { request }),
+    );
+    /** The stock, the prices for groups and for a number of pieces, and the protocol of a counting. */
+    api.addRoute('stock.csv', async ({ user, request }) =>
+      can(user, 'shop_stock') ? csv(await stockSheet(), 'stan') : errorResponse(404, { request }),
+    );
+    api.addRoute('tiers.csv', async ({ url, user, request }) =>
+      can(user, 'shop_stock')
+        ? csv(await tierSheet(settings(), url.searchParams.get('group') ?? '*', url.searchParams.has('all')), 'ceny')
+        : errorResponse(404, { request }),
+    );
+    api.addRoute('counting.csv', async ({ url, user, request }) => {
+      const id = Number(url.searchParams.get('id')) || 0;
+      return can(user, 'shop_stock') && (await findCounting(id))
+        ? csv(await countingSheet(id), 'inwentaryzacja')
+        : errorResponse(404, { request });
+    });
+    /** Things that fit what a person is typing into an order in the panel. */
+    api.addRoute('goods', async ({ url, user, request }) =>
+      can(user, 'shop_orders')
+        ? Response.json(await findGoods(url.searchParams.get('q') ?? ''), { headers: { 'cache-control': 'private, no-store' } })
+        : errorResponse(404, { request }),
+    );
+    /** Labels of many orders in one file. A label the carrier does not give is named in a list inside. */
+    api.addRoute('labels', async ({ url, user, request }) => {
+      if (!can(user, 'shop_orders')) return errorResponse(404, { request });
+      const file = await labelsOf(url.searchParams.getAll('ids[]').map(Number).filter(Number.isInteger).slice(0, 100));
+      return file
+        ? new Response(new Uint8Array(file), {
+            headers: {
+              'content-type': 'application/zip',
+              'content-disposition': `attachment; filename="etykiety-${today()}.zip"`,
+              'cache-control': 'private, no-store',
+            },
+          })
+        : errorResponse(404, { request, title: t('Te zamówienia nie mają jeszcze etykiet.') });
     });
     /** Keeps the address of somebody who wants to be reminded, or forgets it. */
     api.addRoute('remind', async ({ request, user }) => {
@@ -1845,6 +2167,46 @@ export default {
     api.addAction('shop:order' as `${string}:${string}`, async (order: Order) => {
       if (order.status === 'held') await askConsent(order);
     });
+    /** Says how long the certificate of KSeF still works; without a valid one no invoice gets its number. */
+    const watchCertificate = (): { days: number; text: string } => {
+      const [first] = certificateDays(settings());
+      const name = first?.name ?? '';
+      const days = first?.days ?? 999;
+      const source =
+        days > 30
+          ? ''
+          : days < 0
+            ? 'Certyfikat KSeF {name} stracił ważność. Pobierz nowy i wklej go w ustawieniach.'
+            : 'Certyfikat KSeF {name} straci ważność za {days} dni. Pobierz nowy i wklej go w ustawieniach.';
+      const text = source && t(source, { name, days }, mainLanguage());
+      api.notice(
+        source
+          ? {
+              type: days < 7 ? 'error' : 'warning',
+              text: source,
+              values: { name, days },
+              link: { screen: 'settings', label: 'Ustawienia' },
+            }
+          : null,
+      );
+      return { days, text };
+    };
+    watchCertificate();
+    api
+      .schedule('certificates', 'Sprawdzanie, do kiedy ważny jest certyfikat KSeF', async () => {
+        const { days, text } = watchCertificate();
+        const to = settings().notify || option('admin_email');
+        if (text && to && [30, 14, 7, 1, -1].includes(days))
+          await sendMail({
+            to,
+            subject: t('Certyfikat KSeF wymaga wymiany', {}, mainLanguage()),
+            html: `<p>${escapeHtml(text)}</p>`,
+          }).catch((error) => console.error('[shop]', error.message));
+        return text ? 1 : 0;
+      })
+      .dailyAt('07:00');
+    api.schedule('gifts', 'Wysyłanie kart podarunkowych na wybrany dzień', () => sendGifts()).cron('10 7-21 * * *');
+    api.schedule('transfers', 'Przypomnienia o przelewach', remindTransfers).hourlyAt(20);
     api.schedule('debts', 'Przypomnienia o terminie płatności firm', remindDebts).dailyAt('09:00');
     api.schedule('lots', 'Zdejmowanie przeterminowanych partii', expireLots).dailyAt('00:20');
     api
@@ -1873,9 +2235,15 @@ export default {
       })
       .dailyAt('10:15');
     const looked = new Map<string, { until: number; list: Promise<unknown> }>();
-    api.addRoute('points', async ({ url }) => {
+    // One address for two things: a form spends points of the customer, a question asks for points of collection.
+    api.addRoute('points', async (context) => {
+      const { request, user, url } = context;
+      if (request.method === 'POST') {
+        const on = (await request.formData()).has('on');
+        return go(backTo(context), await changeCart(request, user, (data) => ({ ...data, points: on || undefined })));
+      }
       const [by, query] = [url.searchParams.get('by') ?? '', (url.searchParams.get('q') ?? '').trim().toLowerCase().slice(0, 60)];
-      if (!['inpost', 'orlen'].includes(by) || !(settings().shipping ?? []).some((way: any) => way?.carrier === by))
+      if (!['inpost', 'orlen', 'dpd', 'dhl', 'post'].includes(by) || !(settings().shipping ?? []).some((way: any) => way?.carrier === by))
         return Response.json([], { status: 404 });
       const key = `${by}:${query}`;
       if ((looked.get(key)?.until ?? 0) < Date.now()) {
@@ -1912,7 +2280,12 @@ export default {
     api.schedule('labels', 'Usuwanie starych etykiet', pruneLabels).dailyAt('04:40');
     api.schedule('ksef', 'Wysyłanie faktur do KSeF', () => workKsef(3)).everyMinute();
     api.schedule('expire', 'Anulowanie nieopłaconych zamówień', expireUnpaid).everyMinute();
-    api.schedule('payments', 'Pytanie operatorów o niezakończone płatności', () => refreshPayments()).everyMinutes(10);
+    api
+      .schedule('payments', 'Pytanie operatorów o niezakończone płatności i zwroty', async () => {
+        await refreshPayments();
+        await refreshRefunds();
+      })
+      .everyMinutes(10);
     api
       .schedule('ways', 'Pobieranie listy rat i płatności odroczonych', refreshWays)
       .hourlyAt(10)
@@ -1929,6 +2302,7 @@ export default {
       })
       .dailyAt('07:30');
     api.schedule('carts', 'Usuwanie porzuconych koszyków', pruneCarts).dailyAt('04:30');
+    api.schedule('tiers', 'Usuwanie cen produktów, których już nie ma', pruneTiers).dailyAt('04:40');
     // Orders are documents of the shop and have to stay, so they only leave the person's account and basket.
     api.addFilter('personal.export', async (data, email) => ({
       ...data,

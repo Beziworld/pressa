@@ -1,7 +1,10 @@
 import { allows, canDelete, canEdit } from './access.ts';
 import { demandChecklist } from './checklist.ts';
+import { cleanRules } from './closed.ts';
+import { copyPost } from './copies.ts';
+import { now } from './db.ts';
 import { readFields } from './fields.ts';
-import { t } from './i18n.ts';
+import { mainLanguage, siteLanguages, t } from './i18n.ts';
 import {
   deletePost,
   findPost,
@@ -17,13 +20,32 @@ import {
 import { addJob, handleJob, MORE } from './queue.ts';
 import { offerUndo, type Step } from './undo.ts';
 import { knownFields } from './views.ts';
+import { activeTheme } from './themes.ts';
 import { valueAt } from './type-fields.ts';
+import { contentType, isPublicType } from './types.ts';
 import { findUser, type User } from './users.ts';
 
 /** One operation on many entries. Every one of them goes through the same save as in the editor, with the rights of the person. */
 export interface Change {
   type: string;
-  what: 'publish' | 'draft' | 'pending' | 'private' | 'trash' | 'restore' | 'delete' | 'author' | 'term-add' | 'term-remove' | 'field';
+  what:
+    | 'publish'
+    | 'draft'
+    | 'pending'
+    | 'private'
+    | 'trash'
+    | 'restore'
+    | 'delete'
+    | 'author'
+    | 'term-add'
+    | 'term-remove'
+    | 'field'
+    | 'language'
+    | 'template'
+    | 'date'
+    | 'access'
+    | 'copy'
+    | 'copy-languages';
   /** Taxonomy or path of a field. */ name?: string;
   value?: unknown;
 }
@@ -41,10 +63,16 @@ export const LABELS = (): Record<string, string> => ({
   'term-add': t('Dodano kategorię lub tag'),
   'term-remove': t('Usunięto kategorię lub tag'),
   field: t('Zmieniono pole'),
+  language: t('Zmieniono język'),
+  template: t('Zmieniono szablon'),
+  date: t('Zmieniono datę'),
+  access: t('Zmieniono dostęp'),
+  copy: t('Skopiowano'),
+  'copy-languages': t('Skopiowano ze wszystkimi językami'),
 });
 
 /** Changes one entry and tells how to go back; null when there was nothing to do. */
-async function one(user: User, post: Post, change: Change): Promise<Step | null> {
+async function one(user: User, post: Post, change: Change): Promise<Step | Step[] | null> {
   const { what, name = '', value } = change;
   if (what === 'delete') {
     if (post.status !== 'trash' || !canDelete(user, post)) return null;
@@ -62,12 +90,39 @@ async function one(user: User, post: Post, change: Change): Promise<Step | null>
     await trashPost(post.id);
     return { what: 'trash', id: post.id };
   }
+  if (what === 'copy' || what === 'copy-languages')
+    return (await copyPost(post, user, what === 'copy-languages')).map((copy) => ({ what: 'made', id: copy.id, version: copy.version }));
   let input: PostInput;
   let before: PostInput;
   if (what === 'author') {
     if (!allows(user, 'others', post.type)) throw new Error('Nie masz prawa zmieniać autora.');
     if (post.author_id === Number(value)) return null;
     [input, before] = [{ author_id: Number(value) }, { author_id: post.author_id }];
+  } else if (what === 'language') {
+    if (!siteLanguages().includes(String(value))) throw new Error('Tego języka nie ma w ustawieniach witryny.');
+    if ((post.language || mainLanguage()) === value) return null;
+    [input, before] = [{ language: String(value) }, { language: post.language }];
+  } else if (what === 'template') {
+    const template = String(value ?? '');
+    if (!contentType(post.type)?.supports.includes('template')) throw new Error('Ten typ treści nie ma szablonów.');
+    if (template && !Object.hasOwn(activeTheme().pageTemplates ?? {}, template)) throw new Error('Motyw nie ma tego szablonu.');
+    if ((post.template ?? '') === template) return null;
+    [input, before] = [{ template }, { template: post.template ?? '' }];
+  } else if (what === 'date') {
+    const at = String(value ?? '');
+    if (Number.isNaN(Date.parse(at))) throw new Error('Podaj poprawną datę.');
+    if (post.published_at === at) return null;
+    if (['publish', 'future', 'private'].includes(post.status) && !allows(user, 'publish', post.type))
+      throw new Error('Nie masz prawa publikować.');
+    // A page people read must not vanish, and a planned one must not come out by a slip of the calendar.
+    if (post.status === 'publish' && at > now()) throw new Error('Opublikowana treść nie może mieć daty w przyszłości.');
+    if (post.status === 'future' && at <= now()) throw new Error('Podaj datę w przyszłości.');
+    [input, before] = [{ published_at: at }, { published_at: post.published_at }];
+  } else if (what === 'access') {
+    if (!isPublicType(post.type)) throw new Error('Tej treści nie widać na stronie, więc nie ma czego ograniczać.');
+    const closed = cleanRules(value);
+    if (post.closed === closed) return null;
+    [input, before] = [{ closed }, { closed: post.closed }];
   } else if (what === 'term-add' || what === 'term-remove') {
     const now = (await postTerms(post.id, name)).map((term) => term.id);
     const next = what === 'term-add' ? [...new Set([...now, Number(value)])] : now.filter((id) => id !== Number(value));
@@ -99,6 +154,7 @@ export interface Done {
   count: number;
   steps: Step[];
   wrong: string[];
+  /** Groups of language versions already copied, so ticking two versions does not copy both twice. */ groups?: number[];
 }
 export async function changeMany(
   user: User,
@@ -110,9 +166,11 @@ export async function changeMany(
   for (; from.at < ids.length && Date.now() < until; from.at++) {
     const post = await findPost(ids[from.at]);
     if (!post || post.type !== change.type || !canEdit(user, post)) continue;
+    if (change.what === 'copy-languages' && post.translation && from.groups?.includes(post.translation)) continue;
     try {
       const step = await one(user, post, change);
-      if (step) from.steps.push(step);
+      if (step) from.steps.push(...[step].flat());
+      if (change.what === 'copy-languages' && post.translation) (from.groups ??= []).push(post.translation);
       if (step || change.what === 'delete') from.count++;
     } catch (error) {
       if ('code' in (error as object)) throw error;

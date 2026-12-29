@@ -411,6 +411,42 @@ kbd {
   padding-top: 6px;
   border-top: 1px solid var(--line);
 }
+.launch > summary {
+  cursor: pointer;
+}
+.launch > div {
+  width: min(320px, calc(100vw - 32px));
+}
+.drop.launch > div button.primary {
+  justify-content: center;
+  background: var(--fill);
+  color: #fff;
+}
+.drop.launch > div button.primary:hover {
+  background: var(--fill-deep);
+}
+.inline.own-name {
+  flex-wrap: nowrap;
+}
+.own-name svg {
+  flex: none;
+}
+.own-menu {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: var(--small);
+  text-decoration: none;
+}
+.own-menu:hover,
+.own-menu[aria-current] {
+  background: var(--hover);
+  color: var(--text);
+}
 .avatar {
   display: grid;
   flex: none;
@@ -447,6 +483,9 @@ kbd {
 }
 .page-head h1 {
   overflow-wrap: anywhere;
+}
+.page-head:has(> .page-actions > form:only-child) {
+  flex-wrap: nowrap;
 }
 .page-intro {
   max-width: 72ch;
@@ -505,13 +544,16 @@ kbd {
   :root[data-side='narrow'] .shell {
     --wide: 60px;
   }
-  :root[data-side='narrow'] :is(.brand span, .sidebar li a > span, .nav-group > summary > span) {
+  :root[data-side='narrow'] :is(.brand span, .sidebar li a > span, .own-menu > span, .nav-group > summary > span) {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+  :root[data-side='narrow'] .own-menu {
+    justify-content: center;
   }
   :root[data-side='narrow'] .sidebar li ul {
     display: none;
@@ -926,6 +968,12 @@ textarea.code {
   background: currentcolor;
   content: '';
 }
+form.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
 .notice :is(a, .plain) {
   color: inherit;
 }
@@ -1045,6 +1093,19 @@ textarea.code {
 .panel > p + form {
   margin-top: 14px;
 }
+/* Parts of a form keep their distance also when no part of it gives them one */
+:is(.panel, .panel > form) > :is(p, .fields, .inline, .table-wrap) + :is(.fields, .inline, .table-wrap),
+:is(.panel, .panel > form) > form + p,
+.panel > .inline + form {
+  margin-top: 14px;
+}
+/* A hidden value between a sentence and the fields takes no place of its own */
+:is(.panel, .panel > form) > p:has(+ input[type='hidden']) {
+  margin-bottom: 14px;
+}
+:is(.panel, .panel > form) > .fields:not(.rows) + .fields:not(.rows) {
+  margin-top: 18px;
+}
 .panel-head {
   display: flex;
   align-items: center;
@@ -1080,6 +1141,13 @@ textarea.code {
   align-items: center;
   gap: 8px;
 }
+/* A list with a long choice in it would push a phone screen sideways. */
+.view-bar > .inline,
+.inline > .inline,
+.inline select {
+  min-width: 0;
+  max-width: 100%;
+}
 /* Fields with their names above stand on one line with the button next to them. */
 .inline:has(> * > :is(input:not([type='checkbox'], [type='radio'], [type='hidden']), select)) {
   align-items: end;
@@ -1095,6 +1163,38 @@ textarea.code {
 }
 .panel > pre {
   overflow-x: auto;
+}
+.routes > details {
+  border-top: 1px solid var(--line);
+}
+.routes > details:first-child {
+  border-top: 0;
+}
+.routes summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.routes summary > [lang] {
+  flex: 1 1 260px;
+  color: var(--muted);
+}
+.routes details > .stack {
+  padding: 6px 0 20px;
+}
+.routes h3 {
+  margin-bottom: 8px;
+}
+.routes pre {
+  overflow: auto;
+  max-height: 420px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--round);
+  background: var(--hover);
 }
 .form-foot {
   display: flex;
@@ -1141,6 +1241,12 @@ form.panel[data-guard] > .form-foot {
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
+.panel.fields > h2 {
+  margin-bottom: 0;
+}
+.panel.fields > h2 + p {
+  margin-top: -10px;
+}
 .label {
   display: block;
   margin-bottom: 6px;
@@ -1178,6 +1284,23 @@ form.panel[data-guard] > .form-foot {
 .fields.rows > * > .label {
   grid-column: 1;
   margin: 7px 0 0;
+}
+.fields.rows > :has(> small) > .label {
+  grid-row: 1 / span 2;
+}
+/* A name in two lines does not make its field taller */
+.fields.rows > * > :is(input, select, button) {
+  align-self: start;
+}
+.fields.rows > label.check {
+  display: flex;
+  gap: 9px;
+  width: auto;
+  margin: 0;
+}
+.fields.rows > .form-foot {
+  display: flex;
+  margin-top: 0;
 }
 .fields.rows > * > small {
   margin-top: 3px;
@@ -1691,6 +1814,13 @@ label.check input {
 .shell > main > .filters + * {
   margin-top: 14px;
 }
+.inline.filters {
+  justify-content: flex-start;
+  column-gap: 10px;
+}
+.inline.filters > .muted:last-child {
+  margin-left: auto;
+}
 .filters > p.muted {
   flex: 1;
   min-width: min(320px, 100%);
@@ -1743,11 +1873,62 @@ label.check input {
 .tabs a:focus-visible {
   outline-offset: -2px;
 }
+.pager-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-top: 16px;
+}
+.pager-rows {
+  color: var(--muted);
+  font-size: var(--small);
+}
+.pager-rows select {
+  width: auto;
+}
+.pin.pinned svg {
+  fill: currentcolor;
+}
+main > dialog:not(.palette) {
+  margin: auto;
+}
+.quick {
+  width: min(620px, calc(100vw - 32px));
+}
+.quick-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+.quick-terms legend {
+  padding: 0;
+}
+.quick-terms {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.quick-terms .term-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 6px;
+  max-height: 180px;
+  overflow: auto;
+}
+.drop.up > div {
+  top: auto;
+  right: auto;
+  bottom: calc(100% + 6px);
+  left: 0;
+  padding: 14px;
+}
 .pager {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: 16px;
   color: var(--muted);
   font-size: var(--small);
 }
@@ -1878,6 +2059,11 @@ form:has(input[name='ids[]']:checked) > .bulk-bar {
 }
 .plain-list li > :is(b, .num, .status, .score, small, form) {
   flex: none;
+}
+/* A requirement written as a state is a sentence and takes as many lines as it needs. */
+.plain-list li > .status:first-child {
+  flex: 0 1 auto;
+  white-space: normal;
 }
 .plain-list li > code {
   overflow-wrap: anywhere;
@@ -2493,6 +2679,37 @@ html.embedded .customizer form {
 .fold[open] > summary::after {
   rotate: 225deg;
 }
+.changed-here {
+  justify-self: start;
+  width: fit-content;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 560;
+}
+.changed-here::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.changed-here:hover {
+  background: none;
+  text-decoration: underline;
+}
+.changed-count {
+  white-space: nowrap;
+  margin-inline: auto 10px;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 560;
+}
 .fold > summary:hover {
   color: var(--accent);
 }
@@ -2870,6 +3087,17 @@ fieldset.bare {
   position: relative;
   min-width: 0;
 }
+.tile-mark {
+  position: absolute;
+  inset-inline-end: 9px;
+  top: 9px;
+  z-index: 1;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--text);
+  font-weight: 620;
+}
 .tile > input[type='checkbox'] {
   position: absolute;
   left: 9px;
@@ -3091,6 +3319,9 @@ del {
   .fields.rows > * > :is(*, .label) {
     grid-column: 1;
   }
+  .fields.rows > :has(> small) > .label {
+    grid-row: auto;
+  }
   .fields.rows > * > .label {
     margin: 0 0 2px;
   }
@@ -3109,6 +3340,11 @@ del {
 @media (max-width: 700px) {
   :root {
     --gap: 16px;
+  }
+  /* A long name of a button takes two lines instead of making the screen wider */
+  main :is(button, .button):not(.tile, .icon-only) {
+    max-width: 100%;
+    white-space: normal;
   }
   h1 {
     font-size: 23px;
@@ -3510,7 +3746,7 @@ del {
 .bulk-bar {
   flex-wrap: wrap;
 }
-.bulk-bar :is(select, input) {
+.bulk-bar :is(select, input:not([type='checkbox'])) {
   width: auto;
   max-width: 260px;
 }
@@ -3631,6 +3867,27 @@ del {
   --accent-soft: light-dark(#dbe2ff, #14205c);
   --fill: light-dark(#0019a8, #2f4bdc);
   --fill-deep: light-dark(#000f6b, #2239b4);
+}
+/* The same colours when the system asks for more contrast and nothing else has been chosen in the panel. */
+@media (prefers-contrast: more) {
+  :root:not([data-theme]) {
+    --side: light-dark(#ffffff, #000000);
+    --bg: light-dark(#ffffff, #000000);
+    --sunken: light-dark(#ffffff, #000000);
+    --panel: light-dark(#ffffff, #000000);
+    --raised: light-dark(#ffffff, #000000);
+    --hover: light-dark(#e4e9ff, #1c2a5e);
+    --line: light-dark(#5a5f6b, #a9b0bf);
+    --edge: light-dark(#000000, #ffffff);
+    --field: light-dark(#000000, #ffffff);
+    --text: light-dark(#000000, #ffffff);
+    --muted: light-dark(#2b2f38, #e0e4ec);
+    --accent: light-dark(#0019a8, #b9c6ff);
+    --accent-deep: light-dark(#000f6b, #dfe5ff);
+    --accent-soft: light-dark(#dbe2ff, #14205c);
+    --fill: light-dark(#0019a8, #2f4bdc);
+    --fill-deep: light-dark(#000f6b, #2239b4);
+  }
 }
 :root[data-text='large'] {
   --small: 14.5px;
@@ -3807,7 +4064,20 @@ del {
 .beside .strings textarea {
   width: 100%;
 }
+.beside.many .strings :is(th, td) {
+  width: 300px;
+}
+.beside.many .strings {
+  min-width: 900px;
+}
+.beside.many th small {
+  display: block;
+  font-weight: 400;
+}
 @media (max-width: 700px) {
+  .beside.many .strings {
+    min-width: 0;
+  }
   .beside .strings :is(tbody, tr, td) {
     display: block;
     width: auto;
@@ -4133,4 +4403,41 @@ del {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* How far a key goes */
+.key-level {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.key-level label {
+  align-items: flex-start;
+}
+.key-level small {
+  display: block;
+}
+details > .key-level {
+  margin-top: 10px;
+}
+.filters label:has(> input[type='date']) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.filters label > input[type='date'] {
+  width: auto;
+}
+
+/* A list of people with a search field of its own */
+.people-choice {
+  display: grid;
+  gap: 6px;
+}
+.inline > .people-choice,
+.bulk-bar > .people-choice {
+  display: inline-flex;
+}
+.people-choice:has(> select[hidden]) {
+  display: none;
 }

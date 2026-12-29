@@ -31,7 +31,7 @@ const DROPPED = new Set([
   'textarea',
   'select',
 ]);
-const MARKS = ['strong', 'em', 'u', 's'];
+const MARKS = ['strong', 'em', 'u', 's', 'sup', 'sub'];
 
 /** Google puts links behind an address of its own. */
 function address(href: string): string {
@@ -64,6 +64,8 @@ export function cleanOffice(source: string): Pasted {
       ...((/text-decoration(?:-line)?:[^;]*underline/.test(style) || tag.name === 'u') && !on.has('a') ? ['u'] : []),
       ...(/text-decoration(?:-line)?:[^;]*line-through/.test(style) || ['s', 'strike', 'del'].includes(tag.name) ? ['s'] : []),
     ];
+    const raised = /(?<![\w-])vertical-align:(super|sub)\b/.exec(style)?.[1] ?? (['sup', 'sub'].includes(tag.name) ? tag.name : '');
+    if (raised && !on.has('a') && !on.has('sup') && !on.has('sub')) found.push(raised === 'sub' ? 'sub' : 'sup');
     return found.filter((name) => !on.has(name));
   }
   function runs(nodes: Nodes, marks: string[] = [], href = ''): Run[] {

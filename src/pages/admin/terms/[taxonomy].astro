@@ -1,11 +1,13 @@
 ---
-import { all, get } from '@/core/db';
-import { offerUndo } from '@/core/undo';
+import { offerUndo, termStep } from '@/core/undo';
 import Empty from '@/admin/Empty.astro';
+import Pager from '@/admin/Pager.astro';
+import { rowsOf } from '@/admin/rows';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
 import { isMultilingual, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
 import { deleteTerm, findTerm, saveTerm, termLink, terms, translations } from '@/core/posts';
+import { mergeTerms } from '@/core/term-merge';
 import { taxonomy } from '@/core/types';
 import { can } from '@/core/users';
 import { json } from '@/core/db';
@@ -22,10 +24,30 @@ const { response, notice, values } = await handle(Astro, {
     await saveTerm({ taxonomy: kind.name, name: String(input.name ?? ''), slug: String(input.slug ?? ''), description: String(input.description ?? ''), parent_id: Number(input.parent_id) || null, ...(isMultilingual() ? { language: siteLanguages().includes(input.language) ? input.language : mainLanguage(), translates: Number(input.translates) || null } : {}), ...(can(Astro.locals.user, 'manage_seo') ? { seo: { title: String(input.seo_title ?? '').trim().slice(0, 300), description: String(input.seo_description ?? '').trim().slice(0, 500), noindex: input.seo_noindex === '1' } } : {}) }, editing?.id);
     return { to: here, text: t('Zapisano.') };
   },
-  delete: async (_, form) => { const term = await findTerm(Number(form.get('id'))); if (term?.taxonomy !== kind.name) return { to: here }; const row = await get('SELECT * FROM {terms} WHERE id = ?', term.id); const posts = (await all('SELECT post_id FROM {term_links} WHERE term_id = ?', term.id)).map((item) => item.post_id as number); await deleteTerm(term.id); return { to: here, text: t('Usunięto: {name}.', { name: term.name }), undo: await offerUndo(Astro.locals.user!.id, t('Usunięto: {name}.', { name: term.name }), [{ what: 'term', row: row!, posts }]) }; },
+  merge: async (_, form) => {
+    const into = await findTerm(Number(form.get('into')));
+    if (into?.taxonomy !== kind.name) throw new Error('Wybierz pozycję, która zostanie.');
+    const steps = await mergeTerms(form.getAll('ids[]').map(Number), into.id);
+    const text = t('Połączone z „{name}”: {count}.', { name: into.name, count: steps.filter((step) => step.what === 'term').length });
+    return { to: here, text, undo: await offerUndo(Astro.locals.user!.id, text, steps) };
+  },
+  delete: async (_, form) => { const term = await findTerm(Number(form.get('id'))); if (term?.taxonomy !== kind.name) return { to: here }; const step = await termStep(term.id); await deleteTerm(term.id); return { to: here, text: t('Usunięto: {name}.', { name: term.name }), undo: await offerUndo(Astro.locals.user!.id, t('Usunięto: {name}.', { name: term.name }), step ? [step] : []) }; },
 });
 if (response) return response;
 const list = await terms(kind.name);
+const PER_PAGE = rowsOf(Astro.locals.user!.id, 50);
+const params = Astro.url.searchParams;
+const search = (params.get('q') ?? '').trim();
+const order = params.get('sort') === 'posts' ? 'posts' : 'name';
+const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/ł/gi, 'l').toLowerCase();
+const matching = list.filter((term) => !search || plain(`${term.name} ${term.slug}`).includes(plain(search)));
+if (order === 'posts') matching.sort((a, b) => b.posts! - a.posts!);
+const pages = Math.ceil(matching.length / PER_PAGE);
+const page = Math.min(Math.max(1, Number(params.get('page')) || 1), pages || 1);
+const rows = matching.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+const link = (values: Record<string, string | number>): string => { const next = new URLSearchParams(params); next.delete('edit'); for (const [name, value] of Object.entries(values)) if (value === '') next.delete(name); else next.set(name, String(value)); return `?${next}`; };
+// The longest lists offer the busiest ones; the rest is found by searching first.
+const targets = list.length > 1000 ? [...new Set([...rows, ...[...list].sort((a, b) => b.posts! - a.posts!).slice(0, 1000)])] : list;
 const shown = values ?? editing;
 const seo = json<TermSeo>(editing?.seo, {});
 const partner = editing ? (await translations(editing)).find((term) => term.id !== editing.id && term.language === mainLanguage()) : undefined;
@@ -48,9 +70,14 @@ const partner = editing ? (await translations(editing)).find((term) => term.id !
       <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz')}</button>{editing && <a href={here}>{t('Anuluj')}</a>}</div>
     </form>
     {list.length ? (
-      <div class="table-wrap"><table class="list"><thead><tr><th>{t('Nazwa')}</th><th>{t('Treści')}</th><th></th></tr></thead><tbody>
-        {list.map((term) => <tr><td><a href={`?edit=${term.id}`}>{term.name}</a>{isMultilingual() && <small> {(term.language || mainLanguage()).toUpperCase()}</small>}<br /><small>{termLink(term)}</small></td><td class="num">{term.posts}</td><td><form method="post"><input type="hidden" name="id" value={term.id} /><button class="plain danger" name="_action" value="delete" data-confirm-text={t('Usunąć „{name}”? Treści zostaną.', { name: term.name })}>{t('Usuń')}</button></form></td></tr>)}
-      </tbody></table></div>
+      <div>
+      <form class="inline filters"><input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><select name="sort" aria-label={t('Kolejność')}><option value="">{t('Według nazwy')}</option><option value="posts" selected={order === 'posts'}>{t('Najczęściej używane')}</option></select><button>{t('Szukaj')}</button><small class="muted">{t('Pozycje: {count}', { count: matching.length })}</small></form>
+      {rows.length ? <div class="table-wrap"><table class="list"><thead><tr>{list.length > 1 && <th class="check"></th>}<th>{t('Nazwa')}</th><th>{t('Treści')}</th><th></th></tr></thead><tbody>
+        {rows.map((term) => <tr>{list.length > 1 && <td class="check"><input type="checkbox" form="merge" name="ids[]" value={term.id} aria-label={t('Zaznacz: {title}', { title: term.name })} /></td>}<td><a href={`?edit=${term.id}`}>{term.name}</a>{isMultilingual() && <small> {(term.language || mainLanguage()).toUpperCase()}</small>}<br /><small>{termLink(term)}</small></td><td class="num">{term.posts}</td><td><form method="post"><input type="hidden" name="id" value={term.id} /><button class="plain danger" name="_action" value="delete" data-confirm-text={t('Usunąć „{name}”? Treści zostaną.', { name: term.name })}>{t('Usuń')}</button></form></td></tr>)}
+      </tbody></table></div> : <Empty icon="search" text={t('Nic nie pasuje do tych filtrów.')}><a class="button" href={here}>{t('Wyczyść filtry')}</a></Empty>}
+      <Pager page={page} pages={pages} link={(to) => link({ page: to })} rows={PER_PAGE} total={matching.length} />
+      {list.length > 1 && <form method="post" id="merge" class="form-foot bulk-bar"><label class="inline">{t('Scal zaznaczone z')} <select name="into" required><option value="">{t('Wybierz')}</option>{targets.map((term) => <option value={term.id}>{term.name}{isMultilingual() ? ` (${(term.language || mainLanguage()).toUpperCase()})` : ''}</option>)}</select></label><button name="_action" value="merge" data-confirm-text={t('Scalić zaznaczone? Ich treści przejdą do wybranej pozycji, a stare adresy będą do niej prowadzić.')}>{t('Scal')}</button></form>}
+      </div>
     ) : <Empty icon="tag" text={t('Nic tu jeszcze nie ma. Dodaj pierwszą pozycję w formularzu.')} />}
   </div>
 </Layout>

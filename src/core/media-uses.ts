@@ -2,14 +2,14 @@ import { all, get, json } from './db.ts';
 import { entryFields } from './entry-fields.ts';
 import type { Field } from './fields.ts';
 import { t } from './i18n.ts';
-import type { Media, MediaQuery } from './media.ts';
+import { MEDIA_SORTS, mediaFilter, type Media, type MediaQuery } from './media.ts';
 import { option, optionNames } from './options.ts';
 import { findPlugin, settingsFields } from './plugins.ts';
 import { relink } from './references.ts';
 import { seoFieldList } from './seo/settings.ts';
 import { findTheme, optionFields } from './themes.ts';
 import { blocks } from './transfer.ts';
-import { widgetType } from './widgets.ts';
+import { widgetFields } from './widgets.ts';
 
 /** A place that shows a file: an entry, a term, an account or a part of the settings. */
 export interface Use {
@@ -96,12 +96,14 @@ export async function mediaUses(only?: Media): Promise<Map<number, Use[]>> {
   for (const menu of await all<Row>('SELECT id, name, items FROM {menus}'))
     read(menu.items, { label: menu.name, url: `/admin/menus?id=${menu.id}`, detail: t('Menu') });
 
+  for (const media of await all<Row>('SELECT id, name, title, dark_id FROM {media} WHERE dark_id IS NOT NULL AND trashed_at IS NULL'))
+    add(Number(media.dark_id), { label: media.title || media.name, url: `/admin/media/${media.id}`, detail: t('Wersja na ciemne tło') });
+
   const settings = (detail: string, label: string, url: string): Use => ({ label, url, detail });
   add(Number(option('site_icon')) || undefined, settings(t('Ustawienia'), t('Ikona witryny'), '/admin/settings/general'));
   await fields(seoFieldList(), option('seo'), settings(t('Ustawienia'), 'SEO', '/admin/seo/settings'));
   for (const list of Object.values(option('widgets')))
-    for (const item of list)
-      await fields(widgetType(item.type)?.fields ?? [], item.settings, settings(t('Wygląd'), t('Widgety'), '/admin/widgets'));
+    for (const item of list) await fields(widgetFields(item.type), item.settings, settings(t('Wygląd'), t('Widgety'), '/admin/widgets'));
   for (const name of optionNames()) {
     const value = option<any>(name, null);
     const theme = name.startsWith('theme_') ? findTheme(name.slice(6)) : undefined;
@@ -123,20 +125,16 @@ export async function mediaUses(only?: Media): Promise<Map<number, Use[]>> {
 }
 export const usesOf = async (media: Media): Promise<Use[]> => (await mediaUses(media)).get(media.id) ?? [];
 /** Files outside of the trash that nothing shows. */
-export async function unusedMedia({ search = '', kind = '', page = 1, perPage = 40 }: MediaQuery = {}): Promise<{
+export async function unusedMedia(query: MediaQuery = {}): Promise<{
   items: Media[];
   pages: number;
   total: number;
 }> {
+  const { sort = 'new', page = 1, perPage = 40 } = query;
   const used = await mediaUses();
-  const like = `%${search}%`;
+  const [match, params] = mediaFilter(query);
   const ids = (
-    await all<{ id: number }>(
-      'SELECT id FROM {media} WHERE trashed_at IS NULL AND (name LIKE ? OR title LIKE ?) AND mime LIKE ? ORDER BY id DESC',
-      like,
-      like,
-      `${kind}%`,
-    )
+    await all<{ id: number }>(`SELECT id FROM {media} WHERE trashed_at IS NULL AND ${match} ORDER BY ${MEDIA_SORTS[sort]}`, ...params)
   )
     .map((row) => Number(row.id))
     .filter((id) => !used.has(id));

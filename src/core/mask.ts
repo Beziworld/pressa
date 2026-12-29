@@ -103,7 +103,8 @@ export async function maskPeople(): Promise<number> {
       .filter(([, role]) => role.caps.length > 0)
       .map(([name]) => name),
   );
-  const users = await all('SELECT id, email, role FROM {users}');
+  // People who only sign texts have nothing here but what the site shows to everybody.
+  const users = await all('SELECT id, email, role FROM {users} WHERE no_account = 0');
   const hide = masker(new Set(users.filter((user) => working.has(user.role)).map((user) => String(user.email).toLowerCase())));
   let count = 0;
   for (const user of users)

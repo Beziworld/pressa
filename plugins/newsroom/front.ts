@@ -27,9 +27,19 @@ export interface Front {
   by: string;
   sections: Section[];
 }
+/** An arrangement being worked on, which visitors do not see. It has the number of the one it is going to replace, or a new one. */
+export interface Draft {
+  id: string;
+  /** Empty: from the moment it is published. */ from: string;
+  by: string;
+  at: string;
+  sections: Section[];
+}
 export const OPTION = 'nr_fronts';
+export const DRAFTS = 'nr_drafts';
 export const LOOKS: Look[] = ['lead', 'grid', 'list', 'line'];
 export const frontsOf = (): Front[] => [...option<Front[]>(OPTION, [])].sort((a, b) => a.from.localeCompare(b.from));
+export const draftsOf = (): Draft[] => [...option<Draft[]>(DRAFTS, [])].sort((a, b) => a.at.localeCompare(b.at));
 export const frontAt = (at: string): Front | null =>
   frontsOf()
     .filter((front) => front.from <= at)
@@ -109,7 +119,7 @@ async function item(post: Post, look: Look, level: number): Promise<string> {
       : '';
   return `<li>${picture}<div><h${level}><a href="${url}">${await titleHtml(post)}</a></h${level}>${look === 'lead' || look === 'grid' ? `<p>${escapeHtml(await excerpt(post, look === 'lead' ? 40 : 20))}</p>` : ''}<small>${escapeHtml(formatDate(post.published_at ?? post.created_at, look === 'line' ? { timeStyle: 'short' } : { dateStyle: 'medium' }))}</small></div></li>`;
 }
-export async function frontHtml(front: Front | null, at: string): Promise<string> {
+export async function frontHtml(front: Pick<Front, 'sections'> | null, at: string): Promise<string> {
   const sections = front?.sections ?? FIRST;
   const lists = await fill(sections, at);
   const parts = await Promise.all(

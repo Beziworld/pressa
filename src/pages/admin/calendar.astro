@@ -1,12 +1,15 @@
 ---
 import '@/admin/calendar.css';
 import { language, t } from '@/core/i18n';
+import { spanOf } from '@/admin/months';
+import SpanNav from '@/admin/SpanNav.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, fromLocalDate, handle, localDate } from '@/admin/page';
 import { allows, canCreate, canEdit, editable } from '@/core/access';
 import { all } from '@/core/db';
 import { option } from '@/core/options';
 import { findPlan, movePlan } from '@/core/planned';
+import { mayRelease, openReleases } from '@/core/releases';
 import { findPost, formatDate, savePost, STATUS, type Post } from '@/core/posts';
 import { contentType, contentTypes, isPublicType } from '@/core/types';
 import { icon } from '@/icons';
@@ -44,14 +47,9 @@ const { response, notice } = await handle(Astro, {
 if (response) return response;
 
 const today = localDate(new Date().toISOString(), zone).slice(0, 10);
-const asked = Astro.url.searchParams.get('m') ?? '';
-const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : today.slice(0, 7);
-const first = new Date(`${month}-01T12:00:00Z`);
-const shift = (by: number): string => new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + by, 1, 12)).toISOString().slice(0, 7);
-// Weeks begin on Monday, and the grid has as many of them as the month needs.
-const lead = (first.getUTCDay() + 6) % 7;
-const length = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-const days = Array.from({ length: Math.ceil((lead + length) / 7) * 7 }, (_, index) => new Date(first.getTime() + (index - lead) * 864e5).toISOString().slice(0, 10));
+const span = spanOf(Astro.url.searchParams, today);
+const { days, month } = span;
+const link = (values: Record<string, string>): string => `?${new URLSearchParams(Object.entries(values).filter(([, value]) => value))}`;
 const [from, to] = [fromLocalDate(`${days[0]}T00:00`, zone)!, fromLocalDate(`${days.at(-1)}T23:59`, zone)!];
 
 const open = editable(user, 'p');
@@ -70,22 +68,23 @@ const items: Item[] = [
 const byDay = new Map<string, Item[]>();
 for (const item of items) { const day = localDate(item.at, zone).slice(0, 10); byDay.set(day, [...(byDay.get(day) ?? []), item]); }
 for (const list of byDay.values()) list.sort((a, b) => a.at.localeCompare(b.at));
+const outgoing = mayRelease(user) ? (await openReleases()).flatMap((item) => (item.due_at ? [{ id: item.id, name: item.name, at: localDate(item.due_at, zone) }] : [])) : [];
 const what = (item: Item): string => (item.kind === 'plan' ? t('Zaplanowane zmiany') : item.kind === 'end' ? t('Wycofanie') : STATUS[item.post.status]);
 const look = (item: Item): string => (item.kind === 'post' ? item.post.status : item.kind);
 const words = (day: string, format: Intl.DateTimeFormatOptions): string => new Date(`${day}T12:00:00Z`).toLocaleDateString(language(), { ...format, timeZone: 'UTC' });
 const several = types.length > 1;
+const starters = types.filter((type) => shown.includes(type.name)).sort((a, b) => Number(b.name === 'post') - Number(a.name === 'post'));
 ---
 <Layout title={t('Kalendarz')} notice={notice} intro={t('Przeciągnij treść na inny dzień albo użyj przycisku z zegarem. Godzina się nie zmieni.')}>
-  <div class="filters">
-    <h2>{words(`${month}-01`, { month: 'long', year: 'numeric' })}</h2>
-    <nav class="inline" aria-label={t('Miesiąc')}><a class="button" href={`?m=${shift(-1)}`}>{t('Poprzedni')}</a><a class="button" href="?">{t('Dzisiaj')}</a><a class="button" href={`?m=${shift(1)}`}>{t('Następny')}</a></nav>
-  </div>
+  <SpanNav span={span} link={link} />
   <div class="calendar" data-calendar>
     <div class="cal-head" aria-hidden="true">{days.slice(0, 7).map((day) => <span>{words(day, { weekday: 'short' })}</span>)}</div>
-    <ol class="cal-grid">
+    <ol class:list={['cal-grid', { 'is-week': span.week }]}>
       {days.map((day) => (
-        <li data-day={day} class:list={['cal-day', { outside: !day.startsWith(month), today: day === today, idle: !byDay.has(day) }]}>
+        <li data-day={day} class:list={['cal-day', { outside: !!month && !day.startsWith(month), today: day === today, idle: !byDay.has(day) && !outgoing.some((item) => item.at.startsWith(day)) }]}>
           <time datetime={day} aria-label={words(day, { weekday: 'long', day: 'numeric', month: 'long' })}><span class="cal-number">{Number(day.slice(8))}</span><span class="cal-long">{words(day, { weekday: 'long', day: 'numeric', month: 'long' })}</span></time>
+          {starters.length > 0 && <a class="cal-add" href={`/admin/content/${starters[0].name}/new?date=${day}`} data-add={day} aria-label={t('Dodaj w tym dniu: {day}', { day: words(day, { day: 'numeric', month: 'long' }) })} data-tip={t('Dodaj w tym dniu')} set:html={icon('plus', 15)} />}
+          {outgoing.filter((item) => item.at.startsWith(day)).map((item) => <div class="cal-item plan"><a href={`/admin/releases?id=${item.id}`} draggable="false"><small>{item.at.slice(11, 16)} {t('Wydanie')}</small>{item.name}</a></div>)}
           {byDay.get(day)?.map((item) => (
             <div class={`cal-item ${look(item)}`} draggable={item.movable ? 'true' : undefined} data-id={item.post.id} data-kind={item.kind} data-revision={item.revision}>
               <a href={`/admin/content/${item.post.type}/${item.post.id}`} draggable="false"><small>{localDate(item.at, zone).slice(11, 16)} {what(item)}{several && `, ${contentType(item.post.type)?.singular.toLowerCase()}`}</small>{item.post.title || t('(bez tytułu)')}</a>
@@ -100,6 +99,7 @@ const several = types.length > 1;
     <div class={`cal-item ${post.status}`} draggable="true" data-id={post.id} data-kind="post"><a href={`/admin/content/${post.type}/${post.id}`} draggable="false"><small>{STATUS[post.status]}{several && `, ${contentType(post.type)?.singular.toLowerCase()}`}</small>{post.title || t('(bez tytułu)')}</a><button type="button" class="plain icon-only" data-move aria-label={t('Ustal termin: {title}', { title: post.title || t('(bez tytułu)') })} set:html={icon('clock', 15)} /></div>
   ))}</div></section>}
   <dialog id="move" aria-labelledby="move-title"><form method="post" class="fields"><h2 id="move-title">{t('Przenieś na inny dzień')}</h2><p data-name></p><input type="hidden" name="id" /><input type="hidden" name="kind" /><input type="hidden" name="revision" /><div><label class="label" for="day">{t('Dzień')}</label><input id="day" type="date" name="day" required /></div><div class="form-foot"><button class="primary" name="_action" value="move">{t('Przenieś')}</button><button type="button" data-close>{t('Anuluj')}</button></div></form></dialog>
+  {starters.length > 1 && <dialog id="add" aria-labelledby="add-title"><h2 id="add-title">{t('Co dodać w tym dniu?')}</h2><p data-day-name></p><div class="cal-kinds">{starters.map((type) => <a class="button" data-kind-url href={`/admin/content/${type.name}/new`}>{type.singular}</a>)}</div><div class="form-foot"><button type="button" data-close>{t('Anuluj')}</button></div></dialog>}
 </Layout>
 <script>
   const dialog = document.querySelector<HTMLDialogElement>('#move')!;
@@ -118,6 +118,20 @@ const several = types.length > 1;
     dialog.showModal();
   });
   dialog.querySelector('[data-close]')!.addEventListener('click', () => dialog.close());
+
+  const choice = document.querySelector<HTMLDialogElement>('#add');
+  if (choice) {
+    document.querySelectorAll<HTMLAnchorElement>('[data-add]').forEach((button) =>
+      button.addEventListener('click', (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        choice.querySelector('[data-day-name]')!.textContent = button.closest('[data-day]')!.querySelector('.cal-long')!.textContent;
+        choice.querySelectorAll<HTMLAnchorElement>('[data-kind-url]').forEach((link) => { const to = new URL(link.href); to.searchParams.set('date', button.dataset.add!); link.href = to.href; });
+        choice.showModal();
+      }),
+    );
+    choice.querySelector('[data-close]')!.addEventListener('click', () => choice.close());
+  }
 
   let dragged: HTMLElement | null = null;
   document.addEventListener('dragstart', (event) => {

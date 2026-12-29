@@ -16,7 +16,7 @@ import { sendMail } from '@/core/mail';
 import { option } from '@/core/options';
 import { siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
-import { findInvoice, hydrateInvoice, mailInvoice, sellerOf, type Invoice } from './invoices';
+import { findInvoice, hydrateInvoice, mailInvoice, mailOffline, sellerOf, verifyUrl, type Invoice } from './invoices';
 
 type Settings = Record<string, any>;
 const HOSTS: Record<string, string> = {
@@ -101,15 +101,19 @@ function pemBody(text: string, kind: RegExp): { type: string; der: Buffer } | nu
   const found = new RegExp(`-----BEGIN (${kind.source})-----([\\s\\S]+?)-----END \\1-----`).exec(text);
   return found ? { type: found[1], der: Buffer.from(found[2].replace(/\s/g, ''), 'base64') } : null;
 }
-export function readCertificate(settings: Settings): { certificate: X509Certificate; key: KeyObject } {
-  const cert = pemBody(String(settings.ksef_cert ?? ''), /CERTIFICATE/);
-  const own = pemBody(secret(settings.ksef_key), /ENCRYPTED PRIVATE KEY|PRIVATE KEY/);
+/** `ksef_offline` is the other certificate, which only marks invoices handed over before KSeF has them. */
+export function readCertificate(
+  settings: Settings,
+  name: 'ksef' | 'ksef_offline' = 'ksef',
+): { certificate: X509Certificate; key: KeyObject } {
+  const cert = pemBody(String(settings[`${name}_cert`] ?? ''), /CERTIFICATE/);
+  const own = pemBody(secret(settings[`${name}_key`]), /ENCRYPTED PRIVATE KEY|PRIVATE KEY/);
   if (!cert || !own) throw new KsefError(t('Wklej certyfikat KSeF i jego klucz razem z wierszami BEGIN i END.'));
   let pair: { certificate: X509Certificate; key: KeyObject };
   try {
     pair = {
       certificate: new X509Certificate(cert.der),
-      key: createPrivateKey({ key: own.der, format: 'der', type: 'pkcs8', passphrase: secret(settings.ksef_password) || undefined }),
+      key: createPrivateKey({ key: own.der, format: 'der', type: 'pkcs8', passphrase: secret(settings[`${name}_password`]) || undefined }),
     };
   } catch {
     throw new KsefError(t('Nie można otworzyć klucza certyfikatu KSeF. Sprawdź hasło.'));
@@ -117,6 +121,60 @@ export function readCertificate(settings: Settings): { certificate: X509Certific
   if (!pair.certificate.checkPrivateKey(pair.key)) throw new KsefError(t('Ten klucz nie pasuje do certyfikatu KSeF.'));
   if (Date.parse(pair.certificate.validTo) < Date.now()) throw new KsefError(t('Certyfikat KSeF stracił ważność.'));
   return pair;
+}
+/**
+ * Whether the buyer may get an invoice that has no number yet. It happens only after sending has failed
+ * and with a certificate for it, because such a picture must carry both codes and be declared as offline.
+ */
+export function isOffline(invoice: Invoice): boolean {
+  if (invoice.ksef_number || !['waiting', 'sending', 'sent'].includes(invoice.ksef_status)) return false;
+  const settings = option<Settings>('plugin_shop', {});
+  if (!settings.ksef_offline_cert) return false;
+  return !!invoice.data.handed || (invoice.ksef_status === 'waiting' && invoice.ksef_tries > 0);
+}
+/** The second code of an offline invoice: it proves who issued it before KSeF knows the invoice. */
+export function certificateUrl(invoice: Invoice): string {
+  const { certificate, key } = readCertificate(option<Settings>('plugin_shop', {}), 'ksef_offline');
+  const nip = invoice.data.seller.nip;
+  const path = `${new URL(verifyUrl(invoice)).host}/certificate/Nip/${nip}/${nip}/${certificate.serialNumber}/${invoice.hash}`;
+  const signature = signWith(
+    'sha256',
+    Buffer.from(path),
+    key.asymmetricKeyType === 'ec'
+      ? { key, dsaEncoding: 'ieee-p1363' }
+      : { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: constants.RSA_PSS_SALTLEN_DIGEST },
+  );
+  return `https://${path}/${signature.toString('base64url')}`;
+}
+/** Writes down that the picture without a number has left, so KSeF hears that the invoice was issued offline. */
+export async function handOver(invoice: Invoice): Promise<boolean> {
+  if (invoice.data.handed) return true;
+  const data = { ...invoice.data, handed: now() };
+  return !!(
+    await run(
+      "UPDATE {shop_invoices} SET data = ? WHERE id = ? AND ksef_status = 'waiting' AND ksef_number = ''",
+      JSON.stringify(data),
+      invoice.id,
+    )
+  ).changes;
+}
+/** Days to the end of the certificates in use, the shortest first. */
+export function certificateDays(settings: Settings): { name: string; days: number }[] {
+  if (!(String(settings.ksef) in HOSTS)) return [];
+  return [
+    ...(settings.ksef_by === 'certificate' ? [{ name: t('do logowania'), text: settings.ksef_cert }] : []),
+    { name: t('do faktur offline'), text: settings.ksef_offline_cert },
+  ]
+    .flatMap(({ name, text }) => {
+      const found = pemBody(String(text ?? ''), /CERTIFICATE/);
+      if (!found) return [];
+      try {
+        return [{ name, days: Math.floor((Date.parse(new X509Certificate(found.der).validTo) - Date.now()) / 864e5) }];
+      } catch {
+        return [];
+      }
+    })
+    .sort((a, b) => a.days - b.days);
 }
 const DS = 'http://www.w3.org/2000/09/xmldsig#';
 const XADES = 'http://uri.etsi.org/01903/v1.3.2#';
@@ -221,7 +279,10 @@ async function later(invoice: Invoice, error: Error): Promise<void> {
     new Date(Date.now() + Math.min(60, 2 ** tries) * 6e4).toISOString(),
     invoice.id,
   );
-  if (tries === (error instanceof KsefError ? 1 : 6))
+  const long = tries === (error instanceof KsefError ? 1 : 6);
+  const now_ = long ? await findInvoice(invoice.id) : null;
+  if (now_ && isOffline(now_) && (await handOver(now_))) await mailOffline(now_);
+  if (long)
     await tellOwner(
       t('Faktura {number} nie doszła do KSeF', { number: invoice.number }, mainLanguage()),
       invoice,
@@ -313,6 +374,7 @@ async function send(invoices: Invoice[], env: string, token: string): Promise<vo
           encryptedInvoiceHash: sha(hidden),
           encryptedInvoiceSize: hidden.length,
           encryptedInvoiceContent: hidden.toString('base64'),
+          ...(invoice.data.handed ? { offlineMode: true } : {}),
         },
       });
       await run(

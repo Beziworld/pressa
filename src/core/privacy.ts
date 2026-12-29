@@ -15,7 +15,10 @@ export const checkEmail = (value: unknown): string => {
 
 /** Everything the site keeps about a person, found by the email address. Plugins add their part with the `personal.export` filter. */
 export async function exportPerson(email: string): Promise<Record<string, unknown>> {
-  const [user] = await all('SELECT id, login, email, name, bio, role, created_at FROM {users} WHERE LOWER(email) = ?', email);
+  const [user] = await all(
+    'SELECT id, login, email, name, bio, job, links, language, role, created_at FROM {users} WHERE LOWER(email) = ?',
+    email,
+  );
   const data = {
     account: user ?? null,
     content: user ? await all('SELECT id, type, title, status, created_at FROM {posts} WHERE author_id = ?', user.id) : [],

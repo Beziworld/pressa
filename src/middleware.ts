@@ -9,6 +9,7 @@ import { isDemo } from '@/core/demo';
 import { domainOf, inward, languageOfHost } from '@/core/domains';
 import { mayEnter } from '@/core/door';
 import { errorResponse } from '@/core/error-page';
+import { Frozen, strictly, watchWrites } from '@/core/freeze';
 import { numberOfFault, watchFaults } from '@/core/faults';
 import { GUEST_COOKIE, guestUser, isGuestPass, isOpenToGuest } from '@/core/guest';
 import { health, watchLeaving } from '@/core/health';
@@ -18,14 +19,16 @@ import { closed, isShared } from '@/core/litespeed';
 import { isLanguage, languageOfBrowser, mainLanguage, PANEL, SOURCE, splitPath, withLanguage } from '@/core/i18n';
 import { pack } from '@/core/pack';
 import { withoutPlugins } from '@/core/permissions';
-import { isForeignRoute } from '@/core/plugins';
+import { isForeignRoute, pluginRoute } from '@/core/plugins';
 import { DEV_COOKIE, newProfile, profiled } from '@/core/profile';
 import { isWatcher, metrics, noteAnswer } from '@/core/pulse';
 import { siteUrl } from '@/core/render';
+import { isPrivate, timingOf } from '@/core/server-timing';
 import { noteVisit } from '@/core/rest';
 import { noteCost as noteCost_, noteKnown, noteRequest, stopFor, stopPage, wakeShield } from '@/core/shield';
 import { COPY_PATH, copyState, isLetIn, visitCopy } from '@/core/test-copy';
 import { can, sessionUser } from '@/core/users';
+import { duringRelease, LOOK_COOKIE, releaseSeen } from '@/core/releases';
 import { duringVisit } from '@/core/visit';
 import type { APIContext, MiddlewareHandler, MiddlewareNext } from 'astro';
 import { defineMiddleware } from 'astro:middleware';
@@ -33,8 +36,9 @@ import { addBar, complete, rebase, secure, settle } from '@/steps/finish';
 import { addressOf, isAmbiguous, isStaff, OPEN, sameOrigin, SIGNED, UNREADABLE } from '@/steps/rules';
 import { outagePage } from '@/steps/outage';
 import { serve } from '@/steps/serve';
-import { demoStop, guestStop, turnedAway, unblock } from '@/steps/stops';
+import { demoStop, frozenAnswer, frozenStop, guestStop, turnedAway, unblock } from '@/steps/stops';
 
+watchWrites();
 export const onRequest = defineMiddleware(async (context, next) => {
   const begun = performance.now();
   const response = closed(await pack(context.request, await rebase(context.request, await answer(context, next))));
@@ -170,7 +174,9 @@ const handle: MiddlewareHandler = async (context, next) => {
         .filter((slug) => /^[\w-]{1,60}$/.test(slug))
         .slice(0, 50)
     : [];
-  const profile = cookies.get(DEV_COOKIE)?.value === '1' && can(locals.user, 'manage_plugins') ? newProfile() : null;
+  const bar = cookies.get(DEV_COOKIE)?.value === '1' && can(locals.user, 'manage_plugins');
+  const timed = can(locals.user, '*');
+  const profile = bar || timed ? newProfile() : null;
   return profiled(profile, () =>
     withoutPlugins(off, () =>
       duringVisit({ request, url, user: locals.user, address: locals.address }, () =>
@@ -180,9 +186,31 @@ const handle: MiddlewareHandler = async (context, next) => {
           noteCost_(shieldTime + performance.now() - started);
           if (locals.user && isWriter(locals.user))
             void noteKnown(locals.address).catch((error) => console.error('[shield]', error.message));
+          // Only pages are shown as after a release; programs and the editor always get what is stored.
+          const release =
+            !admin && locals.user && ['GET', 'HEAD'].includes(request.method) && !/^\/(api|pressa|uploads)(\/|$)/.test(path)
+              ? await releaseSeen(locals.user, cookies.get(LOOK_COOKIE)?.value)
+              : null;
+          if (release) locals.release = { id: release.id, name: release.name };
+          // Programs that only read, and what plugins do on their own addresses, may write nothing but notes while changes are frozen.
+          const reading =
+            path.startsWith('/api/graphql') ||
+            path.startsWith('/api/mcp') ||
+            (request.method === 'GET' && path.startsWith('/pressa/') && !!pluginRoute(path.slice(8)));
+          const answered = async (): Promise<Response> => {
+            const stopped = frozenStop(context, path);
+            if (stopped) return stopped;
+            const work = (): Promise<Response> => serve(context, go, url, path, admin, place.path, visitor);
+            try {
+              return await (reading ? strictly(work) : work());
+            } catch (error) {
+              if (error instanceof Frozen) return frozenAnswer(context, path);
+              throw error;
+            }
+          };
           const page = await settle(
             await complete(
-              visitor?.refuse ? turnedAway(visitor.refuse) : await serve(context, go, url, path, admin, place.path, visitor),
+              visitor?.refuse ? turnedAway(visitor.refuse) : await (release ? duringRelease(release, answered) : answered()),
               admin,
             ),
             admin,
@@ -190,7 +218,9 @@ const handle: MiddlewareHandler = async (context, next) => {
             path,
           );
           if (visitor) noteCost(visitor, performance.now() - started, page.status === 429 || !!visitor.refuse);
-          const response = profile && page.headers.get('content-type')?.startsWith('text/html') ? await addBar(page, profile) : page;
+          const response = profile && bar && page.headers.get('content-type')?.startsWith('text/html') ? await addBar(page, profile) : page;
+          if (profile && timed && isPrivate(response) && !isShared(response) && !response.headers.has(CACHE_TAG))
+            response.headers.set('Server-Timing', timingOf(profile));
           if (!locals.user && !SIGNED.includes(path))
             void noteRequest(request, path, locals.address, response.status).catch((error) => console.error('[shield]', error.message));
           // The browser itself reports a page that the web server may hand out again.

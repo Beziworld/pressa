@@ -1,4 +1,4 @@
-import { all, get, insert, run } from '@/core/db';
+import { all, count, get, insert, run } from '@/core/db';
 import { t } from '@/core/i18n';
 import { fullLines, type CartData, type FullLine } from './cart';
 import { today } from './catalog';
@@ -18,13 +18,16 @@ export interface Promo {
   from: string;
   to: string;
   limit: number;
+  /** How many times one customer may use the code. */ each: number;
   category: number;
+  /** Products it covers; an empty list covers all of them. */ products: number[];
 }
 export interface Thing {
   total: number;
   price: number;
   quantity: number;
   categories: number[];
+  product?: number;
 }
 const day = (value: unknown): string => (/^\d{4}-\d\d-\d\d$/.test(String(value ?? '')) ? String(value) : '');
 export const cleanCode = (value: unknown): string =>
@@ -52,7 +55,9 @@ export function promosOf(settings: Settings): Promo[] {
         from: day(row.from),
         to: day(row.to),
         limit: Math.max(0, Math.trunc(Number(row.limit) || 0)),
+        each: Math.max(0, Math.trunc(Number(row.limit_each) || 0)),
         category: Number(row.category) || 0,
+        products: [row.products ?? []].flat().map(Number).filter(Boolean),
       },
     ];
   });
@@ -60,7 +65,11 @@ export function promosOf(settings: Settings): Promo[] {
 const isOn = (promo: Promo, date: string): boolean => (!promo.from || promo.from <= date) && (!promo.to || promo.to >= date);
 /** What a promotion takes off each line. The parts add up to the whole, and no line goes below zero. */
 export function takeOff(promo: Promo, things: Thing[]): number[] {
-  const inside = things.map((thing) => !promo.category || thing.categories.includes(promo.category));
+  const inside = things.map(
+    (thing) =>
+      (!promo.category || thing.categories.includes(promo.category)) &&
+      (!promo.products?.length || promo.products.includes(thing.product ?? 0)),
+  );
   const amounts = things.map((thing, index) => (inside[index] ? thing.total : 0));
   const sum = amounts.reduce((all, amount) => all + amount, 0);
   if (sum <= 0 || things.reduce((all, thing) => all + thing.total, 0) < promo.min) return things.map(() => 0);
@@ -83,11 +92,12 @@ export interface Discounts {
   freeShipping: boolean;
   /** Code that counts, to be used up with the order. */ code: string;
   limit: number;
+  each: number;
   problem: string;
 }
 /** The best promotion that works by itself, and then the code on what is left. */
 export function discountsFor(promos: Promo[], things: Thing[], code: string, date: string, used: (code: string) => number): Discounts {
-  const result: Discounts = { off: things.map(() => 0), names: [], freeShipping: false, code: '', limit: 0, problem: '' };
+  const result: Discounts = { off: things.map(() => 0), names: [], freeShipping: false, code: '', limit: 0, each: 0, problem: '' };
   const total = things.reduce((all, thing) => all + thing.total, 0);
   const own = promos.filter((promo) => !promo.code && isOn(promo, date) && total >= promo.min);
   const best = own
@@ -116,6 +126,7 @@ export function discountsFor(promos: Promo[], things: Thing[], code: string, dat
     freeShipping: result.freeShipping || promo.kind === 'shipping',
     code,
     limit: promo.limit,
+    each: promo.each ?? 0,
   };
 }
 
@@ -135,6 +146,7 @@ export interface Quote {
   freeShipping: boolean;
   code: string;
   limit: number;
+  each: number;
   problem: string;
 }
 /** Everything a basket costs now, without the delivery. */
@@ -172,6 +184,7 @@ export async function quoteCart(data: CartData, settings: Settings, userId: numb
     total: isCard(line) ? 0 : line.total,
     price: line.price.now,
     quantity: line.quantity,
+    product: line.post.id,
     categories: links.filter((link) => Number(link.post_id) === line.post.id).map((link) => Number(link.term_id)),
   }));
   const { off, ...rest } = discountsFor(promos, things, code, today(), (name) => uses.get(name) ?? 0);
@@ -216,6 +229,17 @@ export async function quoteCart(data: CartData, settings: Settings, userId: numb
 export async function takeCode(code: string, limit: number): Promise<boolean> {
   const more = limit ? ' AND used < ?' : '';
   return (await run(`UPDATE {shop_codes} SET used = used + 1 WHERE code = ?${more}`, code, ...(limit ? [limit] : []))).changes > 0;
+}
+/** Tells whether a customer has used a code up. An order that was cancelled gives its use back. */
+export async function usedUp(code: string, each: number, email: string, userId: number | null): Promise<boolean> {
+  if (!each) return false;
+  const uses = await count(
+    `SELECT COUNT(*) FROM {shop_orders} WHERE code = ? AND status != 'cancelled' AND (email = ?${userId ? ' OR user_id = ?' : ''})`,
+    code,
+    email,
+    ...(userId ? [userId] : []),
+  );
+  return uses >= each;
 }
 /** A row has to be there before the order, so that taking the code is one step for every database. */
 export async function prepareCode(code: string): Promise<void> {

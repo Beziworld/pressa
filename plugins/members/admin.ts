@@ -1,5 +1,5 @@
 import { all, get, insert, now, run } from '@/core/db';
-import { mainLanguage, t } from '@/core/i18n';
+import { labels, mainLanguage, t } from '@/core/i18n';
 import type { PluginApi } from '@/core/plugins';
 import { findPost, formatDate, type Post } from '@/core/posts';
 import { can, findUser, type User } from '@/core/users';
@@ -7,7 +7,10 @@ import { escapeHtml } from '@/core/util';
 import { today } from '../shop/catalog';
 import { EVERY, type Every } from '../shop/custom';
 import { money } from '../shop/money';
-import { checkWork, fileOf, keepFile, lessonsOf, progressOf, WORK_STATUS, type Work } from './course';
+import { mailingsHtml } from '../shared/letters';
+import { checkWork, fileOf, keepFile, WORK_STATUS, type Work } from './course';
+import { letters, readState, sendTest, STATES, studentsOf, writeTo, type Group, type State } from './groups';
+import { numbersScreen } from './numbers';
 import {
   ACCESS_STATUS,
   addSeat,
@@ -27,6 +30,13 @@ import {
 import { tell } from './money';
 
 const e = escapeHtml;
+const STATE_NAMES: Record<State, string> = labels({
+  all: 'Wszyscy',
+  new: 'Nie zaczęli',
+  going: 'W trakcie',
+  stuck: 'Utknęli',
+  done: 'Ukończyli',
+});
 const when = (at: string | null): string => (at ? formatDate(at, { dateStyle: 'medium' }) : '-');
 const things = (type: string): Promise<Post[]> =>
   all<Post>(
@@ -81,7 +91,7 @@ async function codesScreen(): Promise<string> {
     <form method="post" class="panel"><h2>${t('Nowe kody')}</h2><div class="fields"><div><label class="label" for="c_what">${t('Do czego')}</label>${await choices('c_what')}</div>${field('c_count', t('Ile kodów'), 'count', 'type="number" min="1" max="500" required', '1')}${field('c_most', t('Ile razy każdy zadziała (0: bez limitu)'), 'most', 'type="number" min="0" required', '1')}${field('c_days', t('Na ile dni daje dostęp (0: bez końca)'), 'days', 'type="number" min="0" required', '0')}${field('c_ends', t('Kod ważny do'), 'ends', 'type="date"')}${field('c_own', t('Własna treść kodu'), 'own', 'maxlength="40"')}${field('c_label', t('Opis dla Ciebie'), 'label', 'maxlength="200"')}</div><div class="form-foot"><button name="_action" value="make" class="primary">${t('Utwórz')}</button></div></form>`;
 }
 /** Courses a teacher answers for; whoever manages plugins sees all of them. */
-async function taught(user: User): Promise<Post[]> {
+export async function taught(user: User): Promise<Post[]> {
   const courses = await things(COURSE);
   return can(user, 'manage_plugins')
     ? courses
@@ -110,28 +120,35 @@ async function studentsScreen(params: URLSearchParams, user: User): Promise<stri
       : `<div class="panel empty">${t('Wszystko sprawdzone.')}</div>`
   }`;
   if (!course) return `${pick}${queue}`;
-  const lessons = await lessonsOf(course.id);
-  const people = await all<{ id: number; name: string; email: string }>(
-    'SELECT DISTINCT u.id, u.name, u.email FROM {users} u WHERE u.id IN (SELECT user_id FROM {mb_progress} WHERE course_id = ?) OR u.id IN (SELECT user_id FROM {mb_access} WHERE kind = ? AND ref = ? AND status <> ?) ORDER BY u.name LIMIT 500',
-    course.id,
-    COURSE,
-    course.id,
-    'waiting',
+  const { people, lessons } = await studentsOf(course.id);
+  const state = readState(params.get('state'));
+  const search = (params.get('q') ?? '').trim().toLowerCase();
+  const shown = people.filter(
+    (one) => (state === 'all' || one.state === state) && (!search || `${one.name} ${one.email}`.toLowerCase().includes(search)),
   );
-  const rows = await Promise.all(
-    people.map(async (person) => {
-      const progress = await progressOf(person.id, course.id);
-      const done = lessons.filter((lesson) => progress.get(lesson.post.id)?.done_at).length;
-      const scores = [...progress.values()].flatMap((row) => (row.score === null ? [] : [Number(row.score)]));
-      const last =
-        [...progress.values()]
-          .map((row) => row.updated_at)
-          .sort()
-          .at(-1) ?? null;
-      return `<tr><td>${e(person.name)}<br><small class="muted">${e(person.email)}</small></td><td><progress max="${Math.max(1, lessons.length)}" value="${done}"></progress> ${done} / ${lessons.length}</td><td class="num">${scores.length ? `${Math.round(scores.reduce((sum, one) => sum + one, 0) / scores.length)}%` : '-'}</td><td>${when(last)}</td></tr>`;
-    }),
-  );
-  return `${pick}${queue}<h2>${t('Uczestnicy')}</h2>${rows.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Kto')}</th><th>${t('Lekcje')}</th><th>${t('Testy')}</th><th>${t('Ostatnio')}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : `<div class="panel empty">${t('Nikt jeszcze nie zaczął tego kursu.')}</div>`}`;
+  const link = (to: State): string => e(`?${new URLSearchParams({ course: String(course.id), ...(to === 'all' ? {} : { state: to }) })}`);
+  const count = (one: State): number => (one === 'all' ? people.length : people.filter((person) => person.state === one).length);
+  const rows = shown
+    .slice(0, 500)
+    .map(
+      (one) =>
+        `<tr><td>${e(one.name)}<br><small class="muted">${e(one.email)}</small></td><td><progress max="${Math.max(1, lessons.length)}" value="${one.done}"></progress> ${one.done} / ${lessons.length}</td><td class="num">${one.score === null ? '-' : `${one.score}%`}</td><td>${when(one.last)}<br><small class="muted">${e(STATE_NAMES[one.state])}</small></td></tr>`,
+    );
+  return `${pick}${queue}<h2>${t('Uczestnicy')}</h2>${
+    people.length
+      ? `<nav class="tabs">${STATES.map((one) => `<a href="${link(one)}"${one === state ? ' aria-current="page"' : ''}>${e(STATE_NAMES[one])} (${count(one)})</a>`).join('')}</nav><form method="get" class="inline"><input type="hidden" name="course" value="${course.id}">${state === 'all' ? '' : `<input type="hidden" name="state" value="${state}">`}<input type="search" name="q" value="${e(search)}" placeholder="${t('Nazwisko lub e-mail')}" aria-label="${t('Szukaj')}"><button>${t('Pokaż')}</button> <a class="button" href="/pressa/members/students?course=${course.id}">${t('Pobierz CSV')}</a></form>${
+          rows.length
+            ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Kto')}</th><th>${t('Lekcje')}</th><th>${t('Testy')}</th><th>${t('Ostatnio')}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`
+            : `<div class="panel empty">${t('Nikogo tu nie ma.')}</div>`
+        }<h2>${t('Lekcje')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Lekcja')}</th><th>${t('Ukończyło')}</th></tr></thead><tbody>${lessons.map((one) => `<tr><td>${e(one.title)}</td><td class="num">${one.done} / ${people.length}<div class="progress" aria-hidden="true"><i style="width:${Math.min(100, Math.round((one.done / people.length) * 100))}%"></i></div></td></tr>`).join('')}</tbody></table></div>
+        <form method="post" class="panel"><h2>${t('Napisz do uczestników')}</h2><input type="hidden" name="what" value="${COURSE}:${course.id}">${messageFields()}<div class="form-foot"><button name="_action" value="test">${t('Wyślij próbnie do mnie')}</button><button class="primary" name="_action" value="write" data-confirm-text="${t('Wysłać wiadomość do wybranych osób?')}">${t('Wyślij')}</button></div></form>`
+      : `<div class="panel empty">${t('Nikt jeszcze nie zaczął tego kursu.')}</div>`
+  }`;
+}
+const messageFields = (): string =>
+  `<div class="fields"><div><label class="label" for="l_state">${t('Do kogo')}</label><select id="l_state" name="state">${STATES.map((one) => `<option value="${one}">${e(STATE_NAMES[one])}</option>`).join('')}</select></div>${field('l_subject', t('Temat'), 'subject', 'required maxlength="150"')}<div><label class="label" for="l_words">${t('Treść')}</label><textarea id="l_words" name="words" rows="8" required maxlength="20000"></textarea></div></div><p class="muted">${t('Pisz o planie albo kursie. Pusta linia zaczyna nowy akapit, a pod treścią dodamy odnośnik do rezygnacji z wiadomości.')}</p>`;
+async function lettersScreen(): Promise<string> {
+  return `<form method="post" class="panel"><h2>${t('Nowa wiadomość')}</h2><div class="fields"><div><label class="label" for="l_what">${t('Kto ma dostęp do')}</label>${(await choices('l_what')).replace(' required>', `><option value="">${t('Czegokolwiek')}</option>`)}</div></div>${messageFields()}<p class="muted">${t('Wybór „Nie zaczęli”, „W trakcie”, „Utknęli” i „Ukończyli” działa przy kursie.')}</p><div class="form-foot"><button name="_action" value="test">${t('Wyślij próbnie do mnie')}</button><button class="primary" name="_action" value="write" data-confirm-text="${t('Wysłać wiadomość do wybranych osób?')}">${t('Wyślij')}</button></div></form>${mailingsHtml(await letters.list())}`;
 }
 async function filesScreen(): Promise<string> {
   const rows = await all<{ id: number; name: string; bytes: number; created_at: string; who: string | null; plan: string | null }>(
@@ -173,6 +190,23 @@ export function addScreens(api: PluginApi, invite: (email: string) => Promise<Us
         await tell(person, 'Zadanie do poprawy: {title}', 'Prowadzący napisał, co poprawić. Zobacz to w lekcji.', { title: lesson.title });
       return WORK_STATUS[status];
     };
+  const groupOf = async (form: FormData): Promise<Group> => {
+    const group = { what: read(form, 'what'), state: readState(form.get('state')) };
+    if (group.what) await what(form);
+    if (group.state !== 'all' && !group.what.startsWith(`${COURSE}:`))
+      throw new Error('Postępy ma tylko kurs. Wybierz kurs albo wszystkich.');
+    return group;
+  };
+  const writeGroup = async (group: Group, form: FormData): Promise<string> => {
+    const count = await writeTo(group, read(form, 'subject', 150), read(form, 'words', 20_000));
+    return t('Wiadomość wyjdzie w ciągu kilku minut. Odbiorcy: {count}.', { count });
+  };
+  const test = async (form: FormData, { user }: { user: User }): Promise<string> => {
+    const [subject, words] = [read(form, 'subject', 150), read(form, 'words', 20_000)];
+    if (!subject || !words) throw new Error('Wpisz temat i treść.');
+    await sendTest(subject, words, user.email);
+    return 'Próbna wiadomość wysłana na Twój adres.';
+  };
   api.addScreen({
     slug: 'members',
     label: 'Członkowie',
@@ -236,7 +270,41 @@ export function addScreens(api: PluginApi, invite: (email: string) => Promise<Us
     capability: 'teach',
     group: 'people',
     render: ({ params, user }) => studentsScreen(params, user),
-    actions: { good: check('good'), again: check('again') },
+    actions: {
+      good: check('good'),
+      again: check('again'),
+      test,
+      write: async (form, { user }) => {
+        const group = await groupOf(form);
+        if (!(await taught(user)).some((course) => `${COURSE}:${course.id}` === group.what))
+          throw new Error('Wybierz kurs, który prowadzisz.');
+        return writeGroup(group, form);
+      },
+    },
+  });
+  api.addScreen({
+    slug: 'letters',
+    label: 'Wiadomości do członków',
+    icon: 'mail',
+    capability: 'members',
+    group: 'people',
+    render: () => lettersScreen(),
+    actions: {
+      test,
+      write: async (form) => writeGroup(await groupOf(form), form),
+      stop: async (form) => {
+        await letters.stop(Number(form.get('id')));
+        return 'Wysyłanie zatrzymane.';
+      },
+    },
+  });
+  api.addScreen({
+    slug: 'numbers',
+    label: 'Przychody i odejścia',
+    icon: 'gauge',
+    capability: 'members',
+    group: 'people',
+    render: () => numbersScreen(),
   });
   api.addScreen({
     slug: 'codes',

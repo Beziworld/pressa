@@ -46,6 +46,66 @@ export async function takeLots(itemId: number, quantity: number, places: string[
 export const giveToLot = async (lot: number, quantity: number): Promise<void> => {
   if (lot) await run('UPDATE {shop_lots} SET quantity = quantity + ? WHERE id = ?', quantity, lot);
 };
+/**
+ * Gives pieces of an order back, to the lots they were taken from, inside of a transaction. Without
+ * `wanted` everything still outside comes back. What has come back before never comes back again, and
+ * pieces of a batch past its date return to the batch only, because nobody may sell them.
+ */
+export async function returnPieces(
+  orderId: number,
+  reason: 'back' | 'returned',
+  userId: number | null,
+  at: string,
+  wanted?: Map<number, number>,
+): Promise<void> {
+  const sums = (
+    await all<{ item_id: number; lot_id: number | null; pieces: number }>(
+      'SELECT item_id, lot_id, -SUM(change_by) AS pieces FROM {shop_moves} WHERE order_id = ? GROUP BY item_id, lot_id ORDER BY item_id, lot_id',
+      orderId,
+    )
+  ).map((row) => ({ item: Number(row.item_id), lot: Number(row.lot_id) || 0, pieces: Number(row.pieces) }));
+  const moved = new Set(sums.map(({ item }) => item));
+  const steps: { item: number; lot: number; pieces: number }[] = [];
+  for (const item of [...moved].sort((a, b) => a - b)) {
+    const rows = sums.filter((row) => row.item === item);
+    let left = Math.min(
+      wanted ? (wanted.get(item) ?? 0) : Infinity,
+      Math.max(
+        0,
+        rows.reduce((sum, row) => sum + row.pieces, 0),
+      ),
+    );
+    for (const row of rows) {
+      const pieces = Math.min(left, row.pieces);
+      if (pieces <= 0) continue;
+      steps.push({ ...row, pieces });
+      left -= pieces;
+    }
+  }
+  // Pieces that nobody counted when they were sold are on no list of moves, but they lie on the shelf now.
+  for (const [item, pieces] of [...(wanted ?? [])].sort(([a], [b]) => a - b)) if (!moved.has(item)) steps.push({ item, lot: 0, pieces });
+  for (const { item, lot, pieces } of steps) {
+    // Pieces nobody counts any more have nowhere to come back to.
+    if (!(await run('UPDATE {shop_items} SET stock = stock + ? WHERE id = ? AND stock IS NOT NULL', pieces, item)).changes) continue;
+    await giveToLot(lot, pieces);
+    const note = async (change: number, why: string, order: number | null): Promise<void> => {
+      await insert('shop_moves', {
+        item_id: item,
+        lot_id: lot || null,
+        change_by: change,
+        after_stock: Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock),
+        reason: why,
+        order_id: order,
+        user_id: userId,
+        created_at: at,
+      });
+    };
+    await note(pieces, reason, orderId);
+    if (!lot || !(await get('SELECT 1 AS found FROM {shop_lots} WHERE id = ? AND expired = 1', lot))) continue;
+    await run('UPDATE {shop_items} SET stock = CASE WHEN stock > ? THEN stock - ? ELSE 0 END WHERE id = ?', pieces, pieces, item);
+    await note(-pieces, 'expired', null);
+  }
+}
 /** Pieces for sale that lie in no lot yet. */
 export async function looseOf(itemId: number): Promise<number> {
   const row = await get<{ stock: number | null; lots: number }>(
@@ -64,6 +124,7 @@ export async function changeLot(
     expires: string;
     quantity: number;
     /** New goods, and not a part of those counted already. */ delivery?: boolean;
+    /** Why the number changes, for the history. */ reason?: string;
   },
   userId: number | null,
 ): Promise<void> {
@@ -114,7 +175,7 @@ export async function changeLot(
       lot_id: id,
       change_by: inside,
       after_stock: Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', input.itemId))!.stock),
-      reason: old ? 'hand' : 'delivery',
+      reason: input.reason ?? (old ? 'hand' : 'delivery'),
       order_id: null,
       user_id: userId,
       created_at: now(),

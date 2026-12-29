@@ -20,7 +20,7 @@ import { all, get, run } from '../src/core/db.ts';
 import { addFilter, removeOwner } from '../src/core/hooks.ts';
 import type { Message } from '../src/core/mail.ts';
 import { encrypt, setOption } from '../src/core/options.ts';
-import { stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
+import { pluginRoute, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
 import { meta, savePost, trashPost } from '../src/core/posts.ts';
 import { freshSite } from './setup.ts';
 
@@ -253,4 +253,88 @@ it('takes the money with the card kept by the operator, or asks the customer to 
   await due(today(new Date(Date.now() - 864e5)));
   await renewSubscriptions();
   expect([(await later())[1].status, sent.at(-1)!.subject.includes('czeka na płatność')]).toEqual(['new', true]);
+});
+const post = async (fields: Record<string, string>): Promise<string> => {
+  const url = new URL('http://localhost:4321/pressa/shop/subscription');
+  const body = new FormData();
+  for (const [name, value] of Object.entries(fields)) body.set(name, value);
+  const response = await pluginRoute('shop/subscription')!({
+    request: new Request(url, { method: 'POST', body }),
+    url,
+    user: null,
+    address: '10.0.0.5',
+    sure: false,
+  });
+  return response.headers.get('location')!;
+};
+it('lets the customer change the address and the rhythm', async () => {
+  await first('cod', 'w2');
+  const mark = linkMark(1);
+  const address = {
+    subscription: mark,
+    wish: 'address',
+    name: 'Jan Nowak',
+    street: 'Nowa 5',
+    postcode: '30-001',
+    city: 'Kraków',
+    phone: '600 100 200',
+  };
+  expect(await post({ ...address, postcode: '3' })).toContain('said=data');
+  expect(await post({ ...address, city: '' })).toContain('said=data');
+  expect(await post({ ...address, subscription: mark.replace('1.', '2.') })).toBe('/');
+  expect((await findSubscription(1))!.data.order.address.city).toBe('W');
+  expect(await post(address)).toContain('said=ok');
+  expect(await post({ subscription: mark, wish: 'every', every: 'y1' })).toContain('said=no');
+  expect(await post({ subscription: mark, wish: 'every', every: 'm1' })).toContain('said=ok');
+  const one = (await findSubscription(1))!;
+  expect([one.every, one.next_on, one.told_on, one.data.lines[0].custom![0]]).toEqual([
+    'm1',
+    nextDay(today(), 'm1'),
+    '',
+    { label: 'Dostawa cykliczna', value: 'Co miesiąc', price: 0, key: 'every', code: 'm1' },
+  ]);
+  const page = await subscriptionHtml(mark, '');
+  expect(page).toContain('value="Nowa 5"');
+  await due();
+  expect(await renewSubscriptions()).toBe(1);
+  expect((await later())[0].data.address).toEqual({
+    name: 'Jan Nowak',
+    street: 'Nowa 5',
+    postcode: '30-001',
+    city: 'Kraków',
+    country: 'PL',
+  });
+});
+it('takes a new card for the next deliveries and pays with it', async () => {
+  const calls: { path: string; body: Record<string, string> }[] = [];
+  let session: object = { id: 'cs_9', status: 'open' };
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+    const { pathname } = new URL(input);
+    calls.push({ path: `${init.method} ${pathname}`, body: Object.fromEntries((init.body as URLSearchParams | undefined) ?? []) });
+    if (pathname.endsWith('/sessions')) return Response.json({ id: 'cs_9', url: 'https://checkout.stripe.com/c' });
+    if (pathname.endsWith('/cs_9')) return Response.json(session);
+    if (pathname.endsWith('/seti_1')) return Response.json({ id: 'seti_1', status: 'succeeded', payment_method: 'pm_new' });
+    return Response.json({ id: 'pi_3', status: 'succeeded', amount: 10000, amount_received: 10000, currency: 'pln' });
+  });
+  // The first order was paid at the door, so no card is known yet.
+  await first('cod');
+  const mark = linkMark(1);
+  expect(await post({ subscription: mark, wish: 'card' })).toBe('https://checkout.stripe.com/c');
+  expect(calls[0].body).toMatchObject({ mode: 'setup', customer_creation: 'always', customer_email: 'ola@example.com' });
+  expect(calls[0].body.success_url).toContain('said=card');
+  expect(await subscriptionHtml(mark, 'card')).toContain('nie jest jeszcze potwierdzona');
+  expect((await findSubscription(1))!.data.payment).toBe('cod');
+  session = { id: 'cs_9', status: 'complete', setup_intent: 'seti_1', customer: 'cus_9' };
+  // The customer closed the browser too early; the card is found when the next delivery comes.
+  await due();
+  expect(await renewSubscriptions()).toBe(1);
+  const { data } = (await findSubscription(1))!;
+  expect([data.card, data.payment, data.asking]).toEqual([{ customer: 'cus_9', method: 'pm_new' }, 'stripe', undefined]);
+  expect(calls.at(-1)).toMatchObject({
+    path: 'POST /v1/payment_intents',
+    body: { customer: 'cus_9', payment_method: 'pm_new', amount: '10000' },
+  });
+  expect((await later())[0].status).toBe('paid');
+  await changeSubscription((await findSubscription(1))!, 'end');
+  expect(await post({ subscription: mark, wish: 'card' })).toContain('said=no');
 });

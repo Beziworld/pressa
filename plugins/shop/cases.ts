@@ -1,11 +1,14 @@
 import { answersOf } from './custom';
 import { all, get, insert, json, now, run, transaction } from '@/core/db';
+import { doAction } from '@/core/hooks';
 import { labels, mainLanguage, t, withLanguage } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
 import { option } from '@/core/options';
 import { meta } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
+import { returnPieces } from './lots';
+import { photoStore } from './photos';
 import { findOrder, linesOf, type Order, type OrderLine } from './orders';
 
 export type CaseKind = 'withdrawal' | 'return' | 'complaint';
@@ -38,6 +41,19 @@ export interface CaseData {
   wants: string;
   language: string;
   answer?: string;
+  /** Pictures of a complaint. */ photos?: string[];
+  /** A return reported on a marketplace, which talks to the customer itself. */
+  market?: {
+    name: string;
+    id: string;
+    number: string;
+    items: { offer: string; quantity: number }[];
+    parcels: string[];
+    /** Account for returning money that did not go through the marketplace. */ account?: string;
+    refunded?: boolean;
+    /** The refusal was made there, so it is not sent back. */ refused?: boolean;
+    tries?: number;
+  };
   /** Set when the period for withdrawing may have passed; a person decides. */ late?: boolean;
 }
 export interface Case {
@@ -51,6 +67,11 @@ export interface Case {
   created_at: string;
   updated_at: string;
 }
+const pictures = photoStore('shop-cases');
+export const { store: storeCasePhotos, drop: dropCasePhotos } = pictures;
+/** A picture of one case. Nobody gets one that belongs elsewhere, even under its right name. */
+export const casePhoto = (item: Case | null, name: string): Buffer | null =>
+  item?.data.photos?.includes(name) ? pictures.read(name) : null;
 const hydrate = (row: any): Case => ({ ...row, data: json(row.data, {}) });
 export const findCase = async (id: number): Promise<Case | null> => {
   const row = await get('SELECT * FROM {shop_cases} WHERE id = ?', id);
@@ -140,24 +161,25 @@ export async function sendCase(id: number, link: string): Promise<Case | null> {
   const order = (await findOrder(item.order_id))!;
   await insert('shop_events', { order_id: order.id, kind: 'case', text: `${item.kind}:${id}`, user_id: null, created_at: at });
   const code = item.data.language || mainLanguage();
-  await withLanguage(code, true, async () => {
-    const when = new Date(at).toLocaleString(code, { dateStyle: 'long', timeStyle: 'medium', timeZone: option('timezone') });
-    const row = (name: string, value: string): string =>
-      value ? `<p><strong>${escapeHtml(name)}</strong><br>${escapeHtml(value).replace(/\n/g, '<br>')}</p>` : '';
-    const next =
-      item.kind === 'withdrawal'
-        ? t(
-            'Odeślij towar w ciągu 14 dni od dziś. Pieniądze zwrócimy najpóźniej 14 dni od otrzymania tego oświadczenia, ale możemy poczekać z tym na towar albo dowód jego nadania.',
-          )
-        : item.kind === 'complaint'
-          ? t('Odpowiemy w ciągu 14 dni.')
-          : t('Napiszemy, gdy rozpatrzymy zwrot.');
-    await sendMail({
-      to: item.data.email,
-      subject: t('{kind}, zamówienie {number}', { kind: CASE_KIND[item.kind], number: order.number }),
-      html: `<p>${escapeHtml(t('Potwierdzamy, że otrzymaliśmy Twoje zgłoszenie.'))}</p>${row(t('Rodzaj'), CASE_KIND[item.kind])}${row(t('Zamówienie'), order.number)}${row(t('Imię i nazwisko'), item.data.name)}${row(t('Otrzymano'), when)}<p><strong>${escapeHtml(t('Produkty'))}</strong></p>${list(item)}${row(t('Oczekiwanie'), item.data.wants ? WANTS[item.data.wants] : '')}${row(t('Treść'), item.data.reason)}<p>${escapeHtml(next)}</p>${link ? `<p><a href="${escapeHtml(link)}">${escapeHtml(t('Zobacz zamówienie'))}</a></p>` : ''}`,
-    }).catch((error) => console.error('[shop]', error.message));
-  });
+  if (!item.data.market)
+    await withLanguage(code, true, async () => {
+      const when = new Date(at).toLocaleString(code, { dateStyle: 'long', timeStyle: 'medium', timeZone: option('timezone') });
+      const row = (name: string, value: string): string =>
+        value ? `<p><strong>${escapeHtml(name)}</strong><br>${escapeHtml(value).replace(/\n/g, '<br>')}</p>` : '';
+      const next =
+        item.kind === 'withdrawal'
+          ? t(
+              'Odeślij towar w ciągu 14 dni od dziś. Pieniądze zwrócimy najpóźniej 14 dni od otrzymania tego oświadczenia, ale możemy poczekać z tym na towar albo dowód jego nadania.',
+            )
+          : item.kind === 'complaint'
+            ? t('Odpowiemy w ciągu 14 dni.')
+            : t('Napiszemy, gdy rozpatrzymy zwrot.');
+      await sendMail({
+        to: item.data.email,
+        subject: t('{kind}, zamówienie {number}', { kind: CASE_KIND[item.kind], number: order.number }),
+        html: `<p>${escapeHtml(t('Potwierdzamy, że otrzymaliśmy Twoje zgłoszenie.'))}</p>${row(t('Rodzaj'), CASE_KIND[item.kind])}${row(t('Zamówienie'), order.number)}${row(t('Imię i nazwisko'), item.data.name)}${row(t('Otrzymano'), when)}<p><strong>${escapeHtml(t('Produkty'))}</strong></p>${list(item)}${row(t('Oczekiwanie'), item.data.wants ? WANTS[item.data.wants] : '')}${row(t('Treść'), item.data.reason)}${row(t('Zdjęcia'), item.data.photos?.length ? String(item.data.photos.length) : '')}<p>${escapeHtml(next)}</p>${link ? `<p><a href="${escapeHtml(link)}">${escapeHtml(t('Zobacz zamówienie'))}</a></p>` : ''}`,
+      }).catch((error) => console.error('[shop]', error.message));
+    });
   const to = option<Record<string, any>>('plugin_shop', {}).notify || option('admin_email');
   if (to)
     await withLanguage(mainLanguage(), true, () =>
@@ -165,7 +187,7 @@ export async function sendCase(id: number, link: string): Promise<Case | null> {
         to,
         replyTo: item.data.email,
         subject: t('{kind}, zamówienie {number}', { kind: CASE_KIND[item.kind], number: order.number }),
-        html: `${list(item)}<p>${escapeHtml(item.data.reason)}</p><p><a href="${siteUrl(`/admin/x/shop/cases?id=${id}`)}">${escapeHtml(t('Otwórz w panelu'))}</a></p>`,
+        html: `${list(item)}<p>${escapeHtml(item.data.reason)}</p>${item.data.photos?.length ? `<p>${escapeHtml(t('Zdjęcia'))}: ${item.data.photos.length}</p>` : ''}<p><a href="${siteUrl(`/admin/x/shop/cases?id=${id}`)}">${escapeHtml(t('Otwórz w panelu'))}</a></p>`,
       }),
     ).catch((error) => console.error('[shop]', error.message));
   return item;
@@ -203,7 +225,8 @@ export async function answerCase(item: Case, status: CaseStatus, answer: string,
     user_id: userId,
     created_at: now(),
   });
-  if (status === 'closed') return;
+  await doAction('shop:case' as `${string}:${string}`, { ...item, status, data }, item.status);
+  if (status === 'closed' || item.data.market) return;
   const order = (await findOrder(item.order_id))!;
   await withLanguage(item.data.language || mainLanguage(), true, () =>
     sendMail({
@@ -230,18 +253,7 @@ export async function restock(item: Case, userId: number | null): Promise<void> 
         pieces.set(part.item, (pieces.get(part.item) ?? 0) + part.quantity * quantity);
       if (row?.item_id && row.counted) pieces.set(Number(row.item_id), (pieces.get(Number(row.item_id)) ?? 0) + quantity);
     }
-    for (const [id, quantity] of [...pieces].sort(([a], [b]) => a - b)) {
-      if (!(await run('UPDATE {shop_items} SET stock = stock + ? WHERE id = ? AND stock IS NOT NULL', quantity, id)).changes) continue;
-      await insert('shop_moves', {
-        item_id: id,
-        change_by: quantity,
-        after_stock: Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', id))!.stock),
-        reason: 'returned',
-        order_id: item.order_id,
-        user_id: userId,
-        created_at: now(),
-      });
-    }
+    await returnPieces(item.order_id, 'returned', userId, now(), pieces);
   });
 }
 /** How much is to be given back. A withdrawal from the whole order returns the delivery as well. */
@@ -257,7 +269,10 @@ export async function owed(item: Case, order: Order): Promise<{ goods: number; s
 }
 /** Removes what nobody confirmed, and reminds about cases that are due within three days. */
 export async function watchCases(): Promise<number> {
-  await run("DELETE FROM {shop_cases} WHERE status = 'draft' AND created_at < ?", new Date(Date.now() - 864e5).toISOString());
+  const old = new Date(Date.now() - 864e5).toISOString();
+  for (const row of await all("SELECT * FROM {shop_cases} WHERE status = 'draft' AND created_at < ?", old))
+    if ((await run("DELETE FROM {shop_cases} WHERE id = ? AND status = 'draft'", row.id)).changes)
+      dropCasePhotos(hydrate(row).data.photos ?? []);
   const near = (
     await all("SELECT * FROM {shop_cases} WHERE status = 'open' AND sent_at < ?", new Date(Date.now() - (DAYS - 3) * 864e5).toISOString())
   ).map(hydrate);

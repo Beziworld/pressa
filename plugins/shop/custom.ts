@@ -5,13 +5,14 @@ import path from 'node:path';
 import { all, dataDir, json } from '@/core/db';
 import { labels, t } from '@/core/i18n';
 import { escapeHtml } from '@/core/util';
+import { today } from './catalog';
 import { toCents } from './money';
 
 /** A question about a product, such as the text of an engraving. */
 export interface Question {
   key: string;
   label: string;
-  type: 'text' | 'textarea' | 'select' | 'email' | 'file';
+  type: 'text' | 'textarea' | 'select' | 'email' | 'date' | 'file';
   required: boolean;
   price: number;
   most: number;
@@ -72,9 +73,24 @@ export function questionsOf(fields: Record<string, any>): Question[] {
       most: 190,
       options: [],
     },
+    {
+      key: 'day',
+      label: t('Kiedy wysłać kartę (puste: od razu)'),
+      type: 'date',
+      required: false,
+      price: 0,
+      most: 10,
+      options: [],
+    },
     { key: 'wish', label: t('Życzenia'), type: 'textarea', required: false, price: 0, most: 500, options: [] },
   ];
 }
+/** A day from today up to a year ahead. */
+export const isComing = (value: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  !Number.isNaN(Date.parse(value)) &&
+  value >= today() &&
+  value <= today(new Date(Date.now() + 366 * 864e5));
 const folder = (): string => {
   const place = dataDir('uploads', 'private', 'shop-custom');
   if (!existsSync(place)) mkdirSync(place, { recursive: true, mode: 0o700 });
@@ -125,6 +141,7 @@ export async function readAnswers(questions: Question[], form: FormData, rhythms
     if (
       value.length > most ||
       (type === 'select' && !options.includes(value)) ||
+      (type === 'date' && !isComing(value)) ||
       (type === 'email' && !/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(value))
     )
       throw new Error('Popraw pola przy produkcie.');

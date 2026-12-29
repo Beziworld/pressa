@@ -1,8 +1,7 @@
-import { spawn, type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { effortOf, launch, ROOM, runnerName, weightOf, type Cage, type Line } from './cage.ts';
 import { RUNNER } from './runner.ts';
 
 /** What a plugin has announced while it started. Each entry with a `key` leads to a function on its side. */
@@ -20,6 +19,14 @@ export interface Things {
   taxonomies: any[];
   capabilities: any[];
   postActions: { name: string; label: string; key: string }[];
+  /* A plugin packed by an earlier version of the kit does not have what is below. */
+  widgets?: { type: string; label: string; fields?: any[]; key: string }[];
+  tiles?: { name: string; label: string; column?: 'main' | 'side'; capability?: string; key: string }[];
+  live?: { name: string; key: string }[];
+  tools?: (Record<string, any> & { name: string; key: string })[];
+  events?: { key: string }[];
+  channels?: { name: string; key: string }[];
+  commands?: { name: string; label: string; words?: string; icon?: string; capability?: string; url?: string; key: string }[];
 }
 export interface Announced {
   about: Record<string, any>;
@@ -40,12 +47,15 @@ export interface BoxOptions {
   log?: (text: string) => void;
   /** Megabytes of memory. */ memory?: number;
   startTime?: number;
+  /** The wall the process stands behind; without it only the permission model of Node. */ cage?: () => Promise<Cage>;
 }
 
 const LARGEST = 12 * 1048576;
+/** Seconds a plugin may keep one processor busy without a break. */
+const BUSY = 300;
 /** A plugin in a process of its own. It starts with the first call and is started again after a fall. */
 export class Box {
-  private child: ChildProcess | null = null;
+  private child: Line | null = null;
   private starting: Promise<Announced> | null = null;
   private turn = 0;
   private readonly calls = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
@@ -64,40 +74,22 @@ export class Box {
       throw error;
     }));
   }
-  private launch(): Promise<Announced> {
+  private async launch(): Promise<Announced> {
     const { folder, entry = 'plugin.mjs', runners, memory = 128, startTime = 10_000 } = this.options;
+    const cage = (await this.options.cage?.()) ?? 'node';
+    if (this.closed) throw new Error('Wtyczka jest wyłączona.');
     mkdirSync(runners, { recursive: true });
-    const runner = path.join(runners, `runner-${createHash('sha256').update(RUNNER).digest('hex').slice(0, 16)}.mjs`);
+    const runner = path.join(runners, runnerName(RUNNER));
     if (!existsSync(runner)) writeFileSync(runner, RUNNER);
     // The permission model compares real paths, so links in the way are followed first.
     const [place, program] = [realpathSync(folder), realpathSync(runner)];
-    const child = spawn(
-      process.execPath,
-      [
-        '--permission',
-        `--allow-fs-read=${place}${path.sep}*`,
-        `--allow-fs-read=${program}`,
-        `--max-old-space-size=${memory}`,
-        '--no-warnings',
-        '--no-addons',
-        program,
-        pathToFileURL(path.join(place, entry)).href,
-      ],
-      {
-        // Windows does not let a folder go while a process stands in it, so the plugin stands elsewhere.
-        cwd: path.dirname(program),
-        stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-        serialization: 'json',
-        windowsHide: true,
-        env: process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {},
-      },
-    );
+    const child = launch(cage, { place, program, memory, entry: pathToFileURL(path.join(place, entry)).href });
     this.child = child;
     const say = (text: string): void => this.options.log?.(text.slice(0, 4000));
     child.stdout?.on('data', (data) => say(String(data).trimEnd()));
     child.stderr?.on('data', (data) => say(String(data).trimEnd()));
     child.unref();
-    (child.channel as { unref?: () => void } | null)?.unref?.();
+    this.watch(child, memory + ROOM);
     return new Promise((resolve, reject) => {
       const late = setTimeout(() => {
         reject(new Error('Wtyczka nie uruchomiła się na czas.'));
@@ -137,6 +129,23 @@ export class Box {
       });
     });
   }
+  /** The limit of Node covers objects only, so the whole process is looked at from outside, and so is the time it takes. */
+  private watch(child: Line, most: number): void {
+    if (!child.pid || weightOf(child.pid) === null) return;
+    let calm = { at: Date.now(), used: effortOf(child.pid) ?? 0 };
+    let last = calm;
+    const timer = setInterval(() => {
+      if (this.child !== child) return clearInterval(timer);
+      const at = { at: Date.now(), used: effortOf(child.pid!) ?? 0 };
+      if (at.used - last.used < ((at.at - last.at) / 1000) * 0.8) calm = at;
+      last = at;
+      const heavy = (weightOf(child.pid!) ?? 0) > most;
+      if (!heavy && at.at - calm.at < BUSY * 1000) return;
+      this.options.log?.(heavy ? `memory over ${most} MB, stopped` : `processor busy for ${BUSY} s, stopped`);
+      this.end(child, true);
+    }, 3000);
+    timer.unref();
+  }
   private finish(id: number, message: any): void {
     const call = this.calls.get(id);
     if (!call) return;
@@ -146,7 +155,7 @@ export class Box {
     else call.resolve(message.value);
   }
   /** Forgets a process and refuses everything it still owed. */
-  private end(child: ChildProcess, fell: boolean): void {
+  private end(child: Line, fell: boolean): void {
     if (this.child !== child) return;
     this.child = null;
     this.starting = null;

@@ -9,6 +9,12 @@
 - [Site report](/admin/report): a monthly summary for the site owner.
 - [Panel connection](/admin/hub): one panel for several sites, with the Sites plugin.
 
+When a task does not start on time or a scheduled post does not appear, the Dashboard and Site health warn you. You also get an email about a late post.
+
+## Changing the address
+
+When you change the address on the Address and server screen, you can send the new sign-in address to all accounts at once. Everybody gets the message in their own language.
+
 ## Changing your hosting
 
 1. Unpack Pressa on the new server and open the site.

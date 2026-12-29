@@ -1,10 +1,11 @@
 ---
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
-import { catalogUrl, readCatalog, takePackage, type Catalog } from '@/core/catalog';
+import { catalogUrl, readCatalog, signedCatalog, takePackage, type Catalog } from '@/core/catalog';
 import { t } from '@/core/i18n';
-import { setOption } from '@/core/options';
-import { installed, installPackage, propose, type Proposal } from '@/core/packages';
+import { option, setOption } from '@/core/options';
+import { demandAge, waitOf, waitOfFile, waitText } from '@/core/package-age';
+import { cageReport, cageText, installed, installPackage, isClosedOnly, propose, type Proposal } from '@/core/packages';
 import { togglePlugin, isActive } from '@/core/plugins';
 import { keepUpload, takeUpload } from '@/core/transfer';
 import { can } from '@/core/users';
@@ -19,27 +20,34 @@ const { response, notice } = await handle(Astro, {
   install: async (_, form) => {
     const data = takeUpload(String(form.get('token')));
     const { manifest, from } = propose(data);
+    await demandAge(data, manifest.slug, manifest.version, form.get('early') === '1');
     await installPackage(data, { agreedKey: String(form.get('key') ?? ''), agreedNeeds: form.get('needs') === '1' });
     if (!from && form.get('start') === '1' && !isActive(manifest.slug)) await togglePlugin(manifest.slug, true);
     return { to: '/admin/plugins', text: from ? t('{name}: jest już wersja {version}.', { name: manifest.name, version: manifest.version }) : t('Zainstalowana: {name}.', { name: manifest.name }) };
   },
+  closed: async (_, form) => { const on = form.get('on') === '1'; await setOption('packages_closed', on); return { text: on ? t('Wtyczki z paczek będą działać tylko zamknięte przez system.') : t('Wtyczki z paczek mogą działać także bez zamknięcia przez system.') }; },
+  wait: async (_, form) => { const days = Number(form.get('days') || 0); if (!Number.isInteger(days) || days < 0 || days > 90) throw new Error('Podaj liczbę dni od 0 do 90.'); await setOption('package_wait', days); return { text: t('Ustawienia zapisane.') }; },
   source: async (_, form) => { const url = String(form.get('url') ?? '').trim(); if (url && !/^https:\/\//.test(url)) throw new Error('Podaj adres zaczynający się od https.'); await setOption('catalog_url', url); return { text: t('Adres katalogu zapisany.') }; },
 });
 if (response) return response;
 let catalog: Catalog | null = null;
 let trouble = '';
 if (!ask) try { catalog = await readCatalog(Astro.url.searchParams.has('fresh')); } catch (error) { trouble = (error as Error).message; }
+const cage = cageText(await cageReport());
 const query = (Astro.url.searchParams.get('q') ?? '').toLowerCase();
 const here = installed();
 const list = (catalog?.plugins ?? []).filter((item) => !query || `${item.name} ${item.description} ${item.author}`.toLowerCase().includes(query));
 const question = ask as { proposal: Proposal; token: string } | null;
+const early = question && !question.proposal.problem ? await waitOfFile(takeUpload(question.token), question.proposal.manifest.slug, question.proposal.manifest.version) : null;
+const signed = catalog ? await signedCatalog() : null;
 ---
-<Layout title={t('Dodaj wtyczkę')} notice={question ? null : notice} back={{ label: t('Wtyczki'), url: '/admin/plugins' }} intro={t('Taka wtyczka działa w osobnym procesie, bez dostępu do dysku i bazy, a o resztę musi prosić. Chroni to przed błędami i nadmiarem uprawnień, ale nie przed celowo złośliwym kodem, więc instaluj wtyczki autorów, którym ufasz.')}>
+<Layout title={t('Dodaj wtyczkę')} notice={question ? null : notice} back={{ label: t('Wtyczki'), url: '/admin/plugins' }} intro={t('Taka wtyczka działa w osobnym procesie, bez dostępu do dysku i bazy, a o resztę musi prosić. Jak mocno ten serwer ją zamyka, widać przy wtyczce na liście. Instaluj wtyczki autorów, którym ufasz.')}>
   {question ? (
     <form method="post" class="panel fields">
       <h2>{question.proposal.manifest.name} <small>{question.proposal.manifest.version}</small></h2>
       <p>{question.proposal.manifest.description}</p>
       <p class="muted">{t('Autor: {author}. Klucz: {key}', { author: question.proposal.manifest.author, key: question.proposal.key })}</p>
+      <p class={`notice ${cage.tone === 'ok' ? 'ok' : 'warning'}`}>{cage.text}</p>
       {question.proposal.problem ? <p class="notice error">{question.proposal.problem}</p> : <>
         {question.proposal.from && <p>{t('Masz teraz wersję {version}. Zostanie pod ręką, gdyby nowa zawiodła.', { version: question.proposal.from })}</p>}
         <div><b>{t('Będzie mogła:')}</b>{question.proposal.needs.length ? <ul class="plain-list">{question.proposal.needs.map((need) => <li><span>{need}</span>{question.proposal.addedNeeds.includes(need) && <span class="status pending">{t('nowe')}</span>}</li>)}</ul> : <p>{t('Czytać opublikowane treści i trzymać własne dane. Nic więcej.')}</p>}</div>
@@ -47,20 +55,22 @@ const question = ask as { proposal: Proposal; token: string } | null;
         {question.proposal.newKey && <label class="toggle tick"><input type="checkbox" name="key" value={question.proposal.key} required />{t('Ufam nowemu właścicielowi')}</label>}
         {question.proposal.addedNeeds.length > 0 && <label class="toggle tick"><input type="checkbox" name="needs" value="1" required />{t('Zgadzam się na nowe uprawnienia')}</label>}
         {!question.proposal.from && <label class="toggle"><input type="checkbox" name="start" value="1" checked />{t('Włącz od razu')}</label>}
+        {early && <><p class="notice warning"><span>{waitText(early)} {t('Świeże wersje bywają podrzucone po włamaniu do autora, a wychodzi to zwykle po paru dniach.')}</span></p><label class="toggle tick"><input type="checkbox" name="early" value="1" required />{t('Nie chcę czekać')}</label></>}
         <input type="hidden" name="token" value={question.token} />
       </>}
       <div class="form-foot">{!question.proposal.problem && <button class="primary" name="_action" value="install">{question.proposal.from ? t('Zaktualizuj') : t('Zainstaluj')}</button>}<a class="button" href="/admin/plugins/install">{t('Anuluj')}</a></div>
     </form>
   ) : <>
-    <form class="filters"><input type="search" name="q" value={query} placeholder={t('Szukaj wtyczki')} aria-label={t('Szukaj wtyczki')} /><button>{t('Szukaj')}</button></form>
+    <form class="inline filters"><input type="search" name="q" value={query} placeholder={t('Szukaj wtyczki')} aria-label={t('Szukaj wtyczki')} /><button>{t('Szukaj')}</button></form>
     {trouble && <p class="notice warning">{trouble}</p>}
-    {list.length > 0 && <div class="cards">{list.map((item) => { const mine = here[item.slug]; const works = fits(VERSION, item.pressa); return (
+    {list.length > 0 && <div class="cards">{list.map((item) => { const mine = here[item.slug]; const works = fits(VERSION, item.pressa); const wait = works && (!mine || newer(item.version, mine.manifest.version)) ? waitOf(item, signed) : null; return (
       <article class="card"><div>
         <h2>{item.name} <small>{item.version}</small></h2><small>{item.author}</small><p>{item.description}</p>
         {item.needs.length > 0 && <small>{t('Potrzebuje: {list}.', { list: item.needs.join(', ') })}</small>}
         <ul class="steps-way">{([['security', t('Bezpieczeństwo')], ['speed', t('Szybkość')], ['accessibility', t('Dostępność cyfrowa')]] as const).map(([key, label]) => <li><span class:list={['status', item.marks[key] >= 90 ? 'ok' : item.marks[key] >= 60 ? 'pending' : 'error']}>{label}: {item.marks[key]}</span></li>)}</ul>
         {item.marks.remarks.length > 0 && <details><summary>{t('Uwagi z testu')}</summary><ul>{item.marks.remarks.map((text) => <li>{text}</li>)}</ul></details>}
-        <div class="form-foot">{!works ? <small class="danger">{t('Wymaga Pressy {range}', { range: item.pressa })}</small> : mine && !newer(item.version, mine.manifest.version) ? <span class="status ok">{t('Zainstalowana')}</span> : <form method="post"><input type="hidden" name="slug" value={item.slug} /><button class="primary" name="_action" value="take">{mine ? t('Zaktualizuj') : t('Zainstaluj')}</button></form>}{item.homepage && <a class="button" href={item.homepage} target="_blank" rel="noopener">{t('O wtyczce')}</a>}</div>
+        {wait && <p><span class="status pending">{t('Świeża wersja')}</span> <small>{waitText(wait)}</small></p>}
+        <div class="form-foot">{!works ? <small class="danger">{t('Wymaga Pressy {range}', { range: item.pressa })}</small> : mine && !newer(item.version, mine.manifest.version) ? <span class="status ok">{t('Zainstalowana')}</span> : <form method="post"><input type="hidden" name="slug" value={item.slug} /><button class={wait ? undefined : 'primary'} name="_action" value="take">{wait ? t('Zobacz mimo to') : mine ? t('Zaktualizuj') : t('Zainstaluj')}</button></form>}{item.homepage && <a class="button" href={item.homepage} target="_blank" rel="noopener">{t('O wtyczce')}</a>}</div>
       </div></article>
     ); })}</div>}
     {catalog && !list.length && <div class="panel empty">{query ? t('Nic nie pasuje do tych filtrów.') : t('Katalog jest jeszcze pusty.')}</div>}
@@ -68,5 +78,12 @@ const question = ask as { proposal: Proposal; token: string } | null;
       <form method="post" enctype="multipart/form-data" class="panel fields"><h2>{t('Z pliku')}</h2><p class="muted">{t('Plik .pressa od autora wtyczki. Najpierw pokażemy, czego chce.')}</p><input type="file" name="file" accept=".pressa" required aria-label={t('Plik wtyczki')} /><div class="form-foot"><button class="primary" name="_action" value="file">{t('Wczytaj')}</button></div></form>
       <form method="post" class="panel fields"><h2>{t('Adres katalogu')}</h2><p class="muted">{t('Możesz wskazać własny katalog, na przykład swojej agencji. Puste: publiczny katalog Pressy.')}</p><input type="url" name="url" value={catalogUrl().includes('Beziworld/pressa') ? '' : catalogUrl()} placeholder="https://" aria-label={t('Adres katalogu')} /><div class="form-foot"><button name="_action" value="source">{t('Zapisz')}</button></div></form>
     </div>
+    <form method="post" class="panel fields" id="wait"><h2>{t('Świeże wersje')}</h2><p class="muted">{t('Gdy ktoś włamie się do autora wtyczki albo motywu, zła wersja zwykle wychodzi na jaw w ciągu kilku dni. O nowej wersji powiemy od razu, ale zainstalujesz ją przed czasem dopiero po potwierdzeniu. Poprawki bezpieczeństwa nie czekają. Wiek bierzemy z podpisanego katalogu Pressy.')}</p>
+      <label class="label" for="wait-days">{t('Ile dni czekać z nową wersją')}</label><input id="wait-days" type="number" name="days" min="0" max="90" value={option('package_wait')} /><small class="muted">{t('0: nie czekaj.')}</small>
+      <div class="form-foot"><button name="_action" value="wait">{t('Zapisz')}</button></div></form>
+    <form method="post" class="panel fields" id="closed"><h2>{t('Zamknięcie wtyczek')} <span class={`status ${cage.tone}`}>{cage.short}</span></h2><p>{cage.text}</p>
+      <label class="toggle"><input type="checkbox" name="on" value="1" checked={isClosedOnly()} />{t('Nie uruchamiaj wtyczek z paczek bez zamknięcia przez system')}</label>
+      {isClosedOnly() && cage.tone !== 'ok' && <p class="notice warning">{t('Na tym serwerze wtyczki z paczek teraz nie działają. Jak włączyć zamknięcie przez system, opisuje dokumentacja instalacji.')}</p>}
+      <div class="form-foot"><button name="_action" value="closed">{t('Zapisz')}</button></div></form>
   </>}
 </Layout>

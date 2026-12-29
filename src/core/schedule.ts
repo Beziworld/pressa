@@ -1,4 +1,5 @@
 import { all, get, insert, isOutage, now, run, surely } from './db.ts';
+import { Frozen, isFrozen, thawedAt } from './freeze.ts';
 import { mainLanguage, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
@@ -132,6 +133,12 @@ export class Task {
     this.limit = minutes;
     return this;
   }
+  /** Runs also while changes are frozen, because it changes nothing people see. Others wait and run once afterwards. */
+  steady = false;
+  whenFrozen(): this {
+    this.steady = true;
+    return this;
+  }
 
   /**
    * Clock against which the expression is read. Tasks tied to an hour follow the time zone of the
@@ -209,7 +216,7 @@ export async function runDue(date = new Date()): Promise<string[]> {
         await insert('schedule', { name: task.name, slot, output: '' }).catch(() => undefined);
         return '';
       }
-      if (isPaused(task.name)) return '';
+      if (isPaused(task.name) || (isFrozen() && !task.steady)) return '';
       // A clock that ran ahead and was put back would silence the task until that time comes. Clock time of a zone goes back by an hour every autumn, which is nothing unusual.
       const ahead = (Date.parse(`${state.slot}Z`) - Date.parse(`${slot}Z`)) / 6e4;
       if (ahead > gapOf(task, slot) + (task.expression.split(/\s+/)[1] === '*' ? 0 : 60))
@@ -217,7 +224,8 @@ export async function runDue(date = new Date()): Promise<string[]> {
       if (ahead >= 0) return '';
       const gone = (task.time(date).getTime() - Date.parse(`${state.slot}Z`)) / 6e4 - gapOf(task, state.slot);
       if (!(await execute(task, slot))) return '';
-      if (gone >= MISSED) {
+      // A task that waited for the end of the freezing came late on purpose.
+      if (gone >= MISSED && (task.steady || thawedAt() < stamp(new Date(date.getTime() - LATE * 6e4)))) {
         missed.push(t(task.label, {}, mainLanguage()));
         if (state.started_at && state.started_at > since) since = state.started_at;
       }
@@ -237,7 +245,9 @@ const lateBy = (task: Task, date: Date): number => (task.time(date).getTime() - 
 export async function lateTasks(date = new Date()): Promise<Task[]> {
   if (isResting(date)) return [];
   const states = await taskStates();
+  const waiting = isFrozen() || thawedAt() > new Date(date.getTime() - LATE * 6e4).toISOString();
   return tasks().filter((task) => {
+    if (waiting && !task.steady) return false;
     const state = states.get(task.name);
     if (
       !state ||
@@ -269,6 +279,7 @@ async function tellLate(names: string[], since: string): Promise<void> {
 export async function runNow(name: string): Promise<TaskState> {
   const task = registry().get(name);
   if (!task) throw new Error('Nie ma takiego zadania.');
+  if (isFrozen() && !task.steady) throw new Frozen();
   if (!(await get('SELECT 1 AS found FROM {schedule} WHERE name = ?', name)))
     await insert('schedule', { name, slot: task.previous(), output: '' });
   if (!(await execute(task))) throw new Error('To zadanie właśnie trwa albo jego warunek nie jest spełniony.');

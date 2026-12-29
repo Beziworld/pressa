@@ -3,20 +3,25 @@ import { finishText } from './finish-text.ts';
 import { embedSource } from './embed.ts';
 import { laterFrames } from './frames.ts';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { hasMarkdown } from './markdown.ts';
 import { flowAround, renderBlocks } from './blocks.ts';
 import { mayRead, openFiles, openPart, wallHtml } from './closed.ts';
 import { applyFilters, type PageContext } from './hooks.ts';
-import { currentVisit } from './visit.ts';
+import { currentVisit, duringVisit } from './visit.ts';
 import type { User } from './users.ts';
 import { findMedia, finishPictures, mediaUrl, withCredits } from './media.ts';
 import { localPath, own, part, t } from './i18n.ts';
 import { encryptionKey, isTest, option, siteAddress } from './options.ts';
+import { listFeedPath, listTitle } from './feed.ts';
 import { languageLinks, type LanguageLink } from './query.ts';
+import { pageTouches } from './page-touches.ts';
 import { permalink, type Post } from './posts.ts';
 import { seoHead } from './seo/head.ts';
 import { doShortcodes } from './shortcodes.ts';
+import { trustScripts } from './site-scripts.ts';
 import { escapeHtml, forVisitors } from './util.ts';
 import { requestBase } from './base.ts';
+import { shownNow } from './when.ts';
 
 export const siteUrl = (path = ''): string => siteAddress() + path;
 /** Whether search engines are asked to stay away from the whole site. */
@@ -31,6 +36,9 @@ export function visitedUrl(request: Request): string {
 
 /** Body of an entry with shortcodes and plugin filters applied. */
 export async function contentHtml(post: Post, user: User | null = currentVisit()?.user ?? null): Promise<string> {
+  const visit = currentVisit();
+  // Blocks and their conditions look at the visit, so a text made for somebody else is made as during a visit of that person.
+  if (visit && (visit.user?.id ?? 0) !== (user?.id ?? 0)) return duringVisit({ ...visit, user }, () => contentHtml(post, user));
   const make = async (text: string): Promise<string> =>
     withCredits(finishText(await doShortcodes(await renderBlocks(await prepareText(text), post), post)));
   const note = await usedNote(post);
@@ -42,7 +50,7 @@ export async function contentHtml(post: Post, user: User | null = currentVisit()
 }
 /** Touches meant for a browser that shows a page of this site; feeds, letters and other programs get the plain text. */
 const dress = async (html: string): Promise<string> =>
-  currentVisit()?.page ? evenHeadings(laterFrames(await finishPictures(html))) : html;
+  currentVisit()?.page ? evenHeadings(laterFrames(await pageTouches(await finishPictures(html)))) : html;
 /**
  * Tells programs that read a page aloud the true level of a heading when the text skips one. The
  * title of the page comes first, so a text that begins with a third level is announced as the second.
@@ -66,7 +74,7 @@ export function evenHeadings(html: string): string {
 export const titleHtml = (post: Post): Promise<string> => applyFilters('title', escapeHtml(post.title || t('(bez tytułu)')), post);
 
 /** Text of an entry before its blocks are filled in. */
-export const prepareText = async (html: string): Promise<string> => flowAround(await expandEmbeds(forVisitors(html)));
+export const prepareText = async (html: string): Promise<string> => flowAround(await expandEmbeds(shownNow(forVisitors(html))));
 
 /** A paragraph holding only a YouTube or Vimeo address becomes a player. */
 async function expandEmbeds(html: string): Promise<string> {
@@ -101,13 +109,18 @@ export async function headHtml(context: PageContext): Promise<string> {
     `<title>${escapeHtml(await applyFilters('document.title', seo.title, context))}</title>`,
     canonical && `<link rel="canonical" href="${escapeHtml(canonical)}">`,
     `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(site)}" href="${localPath('/feed')}">`,
+    listFeedPath(query) &&
+      `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(listTitle(query))}" href="${escapeHtml(listFeedPath(query))}">`,
+    query.post && canonical && !seo.robots.includes('noindex') && (await hasMarkdown(query.post))
+      ? `<link rel="alternate" type="text/markdown" href="${escapeHtml(await permalink(query.post))}?format=markdown">`
+      : '',
     ...(seo.robots.includes('noindex') || !canonical ? [] : alternates(await languageLinks(query))),
     seo.robots.length > 0 && `<meta name="robots" content="${seo.robots.join(', ')}">`,
     `<link rel="icon" href="${escapeHtml(icon ? mediaUrl(icon, 'thumbnail') : '/favicon.svg')}">`,
     '<meta name="generator" content="Pressa">',
     seo.html,
   ];
-  return applyFilters('head', parts.filter(Boolean).join('\n'), context);
+  return trustScripts(await applyFilters('head', parts.filter(Boolean).join('\n'), context));
 }
 /** Addresses of the other language versions, for search engines. */
 function alternates(links: LanguageLink[]): string[] {
@@ -118,8 +131,8 @@ function alternates(links: LanguageLink[]): string[] {
     `<link rel="alternate" hreflang="x-default" href="${escapeHtml(siteUrl(exact[0].url))}">`,
   ];
 }
-export const bodyStartHtml = (context: PageContext): Promise<string> => applyFilters('body.start', '', context);
-export const footerHtml = (context: PageContext): Promise<string> => applyFilters('footer', '', context);
+export const bodyStartHtml = async (context: PageContext): Promise<string> => trustScripts(await applyFilters('body.start', '', context));
+export const footerHtml = async (context: PageContext): Promise<string> => trustScripts(await applyFilters('footer', '', context));
 
 /** Signed values for cookies and preview links; they cannot be forged without the application key. */
 export const sign = (value: string): string => createHmac('sha256', encryptionKey()).update(value).digest('base64url');

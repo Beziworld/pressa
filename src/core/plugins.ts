@@ -1,7 +1,7 @@
 import { registerLivePart, removeLiveParts } from './live-parts.ts';
 import type { TableDefinition } from '../box/package.ts';
 import { isOutdated, isPackaged, packagedPlugins, stopBox } from './packages.ts';
-import { syncTables, tableApi, type TableApi } from './own-tables.ts';
+import { lacksTables, syncTables, tableApi, type TableApi } from './own-tables.ts';
 import { partFields } from './parts.ts';
 import { registerBlock, removeBlocks, type Block } from './blocks.ts';
 import { all, count, dataDir, insert, json, now, run } from './db.ts';
@@ -28,7 +28,7 @@ import { addJob, handleJob, removeJobs, type JobRun } from './queue.ts';
 import { registerTool, removeTools, type Tool } from './mcp.ts';
 import { addShortcode, removeShortcodes, type Shortcode } from './shortcodes.ts';
 import { registerTaxonomy, registerType, type ContentType, type Taxonomy, PART } from './types.ts';
-import { registerCapability, removeCapabilities, type Capability, type CapabilityInfo } from './roles.ts';
+import { registerCapability, removeCapabilities, type Capability, type CapabilityInfo, type KnownCapability } from './roles.ts';
 import { forgetOverrides } from './overrides.ts';
 import { asOwner, declareNeeds, demand, forgetNeeds, guardNetwork, isMuted, noteUse, type Needs } from './permissions.ts';
 export { overridden } from './overrides.ts';
@@ -49,16 +49,18 @@ export interface ScreenContext {
   params: URLSearchParams;
 }
 export type ScreenGroup = 'content' | 'shop' | 'look' | 'reach' | 'people' | 'extend' | 'system';
+export type ScreenAnswer = string | void | { text?: string; to?: string };
 /** A panel screen of a plugin. `render` returns HTML and escapes what it prints. */
 export interface Screen {
   slug: string;
   label: string;
   icon?: string;
-  capability?: Capability;
+  capability?: KnownCapability;
   /** Part of the menu where people would look for the screen; `extend` when it is left out. */
   group?: ScreenGroup;
   render: (context: ScreenContext) => string | Promise<string>;
-  actions?: Record<string, (form: FormData, context: ScreenContext) => string | void | Promise<string | void>>;
+  /** An action returns what to say, or also where to go next, such as to the thing it has just made. */
+  actions?: Record<string, (form: FormData, context: ScreenContext) => ScreenAnswer | Promise<ScreenAnswer>>;
   /** Names of actions that ask for the password again. */
   guarded?: string[];
 }
@@ -66,7 +68,18 @@ export interface Screen {
 export interface PostAction {
   name: string;
   label: string;
+  /** Types of entries it is offered for; every type when left out. */ types?: string[];
   run: (post: Post, user: User) => Promise<string>;
+}
+/** Something to do from anywhere in the panel, found by its words with Ctrl+K. It opens `url` or carries out `run`. */
+export interface PluginCommand {
+  name: string;
+  label: string;
+  /** Other words people may use for it. */ words?: string;
+  icon?: string;
+  capability?: KnownCapability;
+  url?: string;
+  run?: (user: User) => ScreenAnswer | Promise<ScreenAnswer>;
 }
 export interface Plugin {
   slug: string;
@@ -78,6 +91,10 @@ export interface Plugin {
   needs?: Needs;
   /** Talks to other systems on behalf of the live site, so it rests in a test copy. */
   liveOnly?: boolean;
+  /** Addresses of other servers whose scripts the plugin puts on the site. A function gets the saved settings. */
+  scripts?: string[] | ((settings: Record<string, any>) => string[]);
+  /** Says that scripts on its screens carry the key from `panelScript`, so the panel keeps its protection while the plugin runs. */
+  keepsPolicy?: boolean;
   /** What the plugin takes care of: `backup`, `consent`, `mail`, `login`, `seo`, `cache`, `analytics` or a name of its own. Two active plugins with the same entry are pointed out to the owner. */
   provides?: string[];
   settings?: { title: string; help?: string; fields: Field[] }[];
@@ -99,7 +116,7 @@ export interface Tile {
   name: string;
   label: string;
   /** Column at the start; people can change it. */ column?: 'main' | 'side';
-  capability?: string;
+  capability?: KnownCapability;
   render: (context: { user: User }) => string | Promise<string>;
 }
 export interface PluginApi {
@@ -135,6 +152,7 @@ export interface PluginApi {
     run: (context: RequestContext) => Response | Promise<Response>,
     options?: {
       /** Other servers may send data here, such as reports of a payment operator. The route has to check their signature itself, and it never learns who is signed in. */ foreign?: boolean;
+      /** The route works also while changes are frozen, because it keeps only notes of the site, such as a consent or a visit. */ whenFrozen?: boolean;
     },
   ) => void;
   addType: (type: ContentType) => void;
@@ -142,6 +160,8 @@ export interface PluginApi {
   /** Extra fields in the entry editor, stored as custom fields. */
   addPostFields: (title: string, fields: Field[], where?: { types?: string[]; template?: string }) => void;
   addPostAction: (action: PostAction) => void;
+  /** A command in the search of the panel. Operations on an entry are offered there by themselves when the entry is open. */
+  addCommand: (command: PluginCommand) => void;
   /** Texts from the settings that visitors see, offered on the translation screen. */
   addStrings: (source: () => string[]) => void;
   /** A permission of the plugin, offered on the role screen. */
@@ -151,7 +171,11 @@ export interface PluginApi {
   /** A periodic task; the frequency is set on the result, as in `api.schedule('prune', 'Porządki', run).dailyAt('03:00')`. */
   schedule: (name: string, label: string, run: () => unknown) => Task;
   /** Says how a kind of long work is done. The work is started with `addJob` and goes on after a restart of the server. */
-  handleJob: (kind: string, run: JobRun) => void;
+  handleJob: (
+    kind: string,
+    run: JobRun,
+    options?: { /** Goes on while changes are frozen, because it changes nothing people see. */ whenFrozen?: boolean },
+  ) => void;
   addJob: (kind: string, label: string, data?: unknown, user?: number | null) => Promise<number>;
   /** Says how messages of a kind reach another system. Throw `Refused` from `@/core/outbox` when trying again cannot help. */
   addChannel: (name: string, send: import('./outbox.ts').Send) => void;
@@ -183,9 +207,11 @@ interface Registry {
   routes: Map<string, (context: RequestContext) => Response | Promise<Response>>;
   boxes: { title: string; fields: Field[]; where: { types?: string[]; template?: string }; owner: string }[];
   postActions: Map<string, PostAction>;
+  commands: Map<string, PluginCommand>;
   started: Set<string>;
   problems: Map<string, string>;
   foreign: Set<string>;
+  steady: Set<string>;
 }
 const store = globalThis as unknown as { __pressaPlugins?: Registry };
 const registry = (): Registry =>
@@ -195,9 +221,11 @@ const registry = (): Registry =>
     routes: new Map(),
     boxes: [],
     postActions: new Map(),
+    commands: new Map(),
     started: new Set(),
     problems: new Map(),
     foreign: new Set(),
+    steady: new Set(),
   });
 
 // Command line tools load the core without the bundler, where there are no plugins.
@@ -225,8 +253,11 @@ export const savePluginSettings = (slug: string, input: Record<string, any>): Pr
 export const dashboardTiles = (): (Tile & { plugin: string })[] => [...registry().tiles.values()].filter((tile) => !isMuted(tile.plugin));
 export const screens = (): (Screen & { plugin: string })[] => [...registry().screens.values()].filter((screen) => !isMuted(screen.plugin));
 export const postActions = (): [string, PostAction][] => [...registry().postActions].filter(([key]) => !isMuted(key.split('/')[0]));
+export const pluginCommands = (): [string, PluginCommand][] => [...registry().commands].filter(([key]) => !isMuted(key.split('/')[0]));
 /** Whether a plugin takes data from other servers at an address. */
 export const isForeignRoute = (path: string): boolean => path.startsWith('/pressa/') && registry().foreign.has(path.slice(8));
+/** Whether a route, given without `/pressa/`, works while changes are frozen. */
+export const isSteadyRoute = (key: string): boolean => registry().steady.has(key);
 /** The route of an address; one registered as `play/*` answers everything below `play/`. */
 export const pluginRoute = (key: string) =>
   isMuted(key.split('/')[0]) ? undefined : (registry().routes.get(key) ?? registry().routes.get(`${key.slice(0, key.lastIndexOf('/'))}/*`));
@@ -288,8 +319,10 @@ export function apiFor(slug: string): PluginApi {
     removeFilter: (name, run) => removeFilter(name, run),
     doAction,
     applyFilters,
-    addRoute: (path, run, { foreign = false } = {}) => {
+    addRoute: (path, run, { foreign = false, whenFrozen = false } = {}) => {
       const name = `${slug}/${path}`;
+      if (whenFrozen) registry().steady.add(name);
+      else registry().steady.delete(name);
       if (foreign) registry().foreign.add(name);
       else registry().foreign.delete(name);
       registry().routes.set(name, (context) => {
@@ -308,6 +341,18 @@ export function apiFor(slug: string): PluginApi {
           return asOwner(slug, () => action.run(post, user));
         },
       }),
+    addCommand: (command) => {
+      const { run } = command;
+      registry().commands.set(`${slug}/${command.name}`, {
+        ...command,
+        ...(run && {
+          run: (user) => {
+            noteUse(slug);
+            return asOwner(slug, () => run(user));
+          },
+        }),
+      });
+    },
     addStrings: (source) => addStrings(slug, source),
     addCapability: (item) => registerCapability(item, slug),
     notice: (notice) => setNotice(slug, notice),
@@ -315,9 +360,9 @@ export function apiFor(slug: string): PluginApi {
       demand('schedule', slug);
       return addTask(name, label, run, slug);
     },
-    handleJob: (kind, run) => {
+    handleJob: (kind, run, { whenFrozen = false } = {}) => {
       demand('schedule', slug);
-      handleJob(kind, run, slug);
+      handleJob(kind, run, slug, whenFrozen);
     },
     addChannel: (name, run) => addChannel(name, run, slug),
     send: (channel, label, data) => send(channel, label, data, slug),
@@ -387,31 +432,32 @@ export function stopPlugin(slug: string): void {
   removeStrings(slug);
   removeTools(slug);
   setNotice(slug, null);
-  const { screens: screenMap, tiles, routes, postActions: actions, started } = registry();
-  for (const map of [screenMap, tiles, routes, actions] as Map<string, unknown>[])
+  const { screens: screenMap, tiles, routes, postActions: actions, commands, started } = registry();
+  for (const map of [screenMap, tiles, routes, actions, commands] as Map<string, unknown>[])
     for (const key of map.keys()) if (key.startsWith(`${slug}/`)) map.delete(key);
   registry().boxes = registry().boxes.filter((box) => box.owner !== slug);
-  for (const name of registry().foreign) if (name.startsWith(`${slug}/`)) registry().foreign.delete(name);
+  for (const list of [registry().foreign, registry().steady]) for (const name of list) if (name.startsWith(`${slug}/`)) list.delete(name);
   started.delete(slug);
   registry().problems.delete(slug);
   forgetNeeds(slug);
   forgetOverrides(slug);
 }
 const OURS = 'Beziworld Custom Development';
-let asked = { list: '', foreign: false };
-/** Whether a plugin that does not come with Pressa runs inside of this process. Packages have processes of their own. */
-export function hasForeignPlugins(): boolean {
+let asked: { list: string; foreign: string[] } = { list: '', foreign: [] };
+/** Names of running plugins from elsewhere that work inside of this process and do not say that their screens keep to the rule about scripts. Packages have processes of their own. */
+export function foreignPlugins(): string[] {
   const list = option('active_plugins').join();
   if (asked.list !== list)
     asked = {
       list,
-      foreign: option('active_plugins').some((slug) => {
+      foreign: option('active_plugins').flatMap((slug) => {
         const plugin = findPlugin(slug);
-        return !!plugin && !isPackaged(slug) && plugin.author !== OURS;
+        return plugin && !isPackaged(slug) && !plugin.keepsPolicy && plugin.author !== OURS ? [plugin.name] : [];
       }),
     };
   return asked.foreign;
 }
+export const hasForeignPlugins = (): boolean => foreignPlugins().length > 0;
 /** Brings running plugins in line with the saved list; called on every request, so it must stay cheap. */
 export function syncPlugins(): void {
   guardNetwork();
@@ -430,6 +476,26 @@ export function syncPlugins(): void {
       stopPlugin(slug);
       started.add(slug);
       registry().problems.set(slug, String((error as Error)?.message ?? error).slice(0, 300));
+    }
+  }
+}
+const refused = new Set<string>();
+/**
+ * Makes tables that running plugins of the installation need and do not have: after an update of
+ * the site nobody switches them on again, and a restored backup may come from an earlier version.
+ * One that cannot be made is tried once in a process, so a fault does not slow down every page.
+ */
+export async function updateTables(): Promise<void> {
+  if (isSafe()) return;
+  for (const slug of option('active_plugins')) {
+    const tables = findPlugin(slug)?.tables;
+    if (!tables || isPackaged(slug) || refused.has(slug) || !lacksTables(slug, tables)) continue;
+    try {
+      await syncTables(slug, tables);
+    } catch (error) {
+      // Another process of the same site may have made them a moment ago.
+      refused.add(slug);
+      console.error(`[plugin] ${slug}: tables`, (error as Error).message);
     }
   }
 }

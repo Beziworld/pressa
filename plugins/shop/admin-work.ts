@@ -11,12 +11,12 @@ import { shelvesOf } from './lots';
 import { isPicked, pickLines, pickList, pickPiece, setPicked, waitingOrders } from './packing';
 import { applyPrices, pastChanges, planPrices, undoPrices, type PriceChange } from './prices';
 import { newChange } from './invoices';
-import { report } from './reports';
+import { isDay, report } from './reports';
 import { makeVoucher } from './vouchers';
 
 const cash = (cents: number): string => escapeHtml(money(cents));
 const when = (value: string): string => formatDate(value, { dateStyle: 'medium', timeStyle: 'short' });
-const DAY = /^\d{4}-\d\d-\d\d$/;
+const DAY = { test: isDay };
 
 function changeFrom(read: (name: string) => string): PriceChange | null {
   const how = (['percent', 'amount', 'set', 'clear'] as const).find((one) => one === read('how'));
@@ -269,7 +269,7 @@ export function addWorkScreens(api: PluginApi): void {
         (page - 1) * 50,
       );
       const pages = Math.ceil(total / 50);
-      return `<form method="post" class="panel"><h2>${t('Nowa karta')}</h2><input type="hidden" name="key" value="hand:${newChange()}"><div class="inline"><label>${t('Kwota (zł)')} <input name="amount" required inputmode="decimal" size="8"></label> <label>${t('Dni ważności, 0: bez terminu')} <input type="number" name="days" value="365" min="0" style="width:6em"></label> <label>${t('Notatka')} <input name="note" maxlength="300"></label> <button name="_action" value="make" class="primary">${t('Utwórz')}</button></div></form>${rows.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Kod')}</th><th>${t('Kwota')}</th><th>${t('Zostało')}</th><th>${t('Ważna do')}</th><th>${t('Skąd')}</th><th></th></tr></thead><tbody>${rows.map((row) => `<tr><td><code>${escapeHtml(row.code)}</code></td><td class="num">${cash(Number(row.amount))}</td><td class="num"><strong>${cash(Number(row.balance))}</strong></td><td class="num">${escapeHtml(row.expires_on || '-')}</td><td>${row.order_id ? `<a href="/admin/x/shop/orders?id=${row.order_id}">${escapeHtml(row.number)}</a>` : escapeHtml(row.note || t('ręcznie'))}</td><td>${Number(row.balance) ? `<form method="post"><input type="hidden" name="id" value="${row.id}"><button name="_action" value="close" data-confirm-text="${t('Wyłączyć tę kartę? Pieniądze z niej przepadną.')}">${t('Wyłącz')}</button></form>` : ''}</td></tr>`).join('')}</tbody></table></div>${pages > 1 ? `<nav class="pager" aria-label="${t('Strony')}">${page > 1 ? `<a href="?page=${page - 1}">${t('Poprzednia')}</a>` : ''}<span>${t('Strona {page} z {pages}', { page, pages })}</span>${page < pages ? `<a href="?page=${page + 1}">${t('Następna')}</a>` : ''}</nav>` : ''}` : `<div class="panel empty">${t('Nie ma jeszcze kart.')}</div>`}`;
+      return `<form method="post" class="panel"><h2>${t('Nowa karta')}</h2><input type="hidden" name="key" value="hand:${newChange()}"><div class="inline"><label>${t('Kwota (zł)')} <input name="amount" required inputmode="decimal" size="8"></label> <label>${t('Dni ważności, 0: bez terminu')} <input type="number" name="days" value="365" min="0"></label> <label>${t('Notatka')} <input name="note" maxlength="300"></label> <button name="_action" value="make" class="primary">${t('Utwórz')}</button></div></form>${rows.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Kod')}</th><th>${t('Kwota')}</th><th>${t('Zostało')}</th><th>${t('Ważna do')}</th><th>${t('Skąd')}</th><th></th></tr></thead><tbody>${rows.map((row) => `<tr><td><code>${escapeHtml(row.code)}</code></td><td class="num">${cash(Number(row.amount))}</td><td class="num"><strong>${cash(Number(row.balance))}</strong></td><td class="num">${escapeHtml(row.expires_on || '-')}</td><td>${row.order_id ? `<a href="/admin/x/shop/orders?id=${row.order_id}">${escapeHtml(row.number)}</a>` : escapeHtml(row.note || t('ręcznie'))}</td><td>${Number(row.balance) ? `<form method="post"><input type="hidden" name="id" value="${row.id}"><button name="_action" value="close" data-confirm-text="${t('Wyłączyć tę kartę? Pieniądze z niej przepadną.')}">${t('Wyłącz')}</button></form>` : ''}</td></tr>`).join('')}</tbody></table></div>${pages > 1 ? `<nav class="pager" aria-label="${t('Strony')}">${page > 1 ? `<a href="?page=${page - 1}">${t('Poprzednia')}</a>` : ''}<span>${t('Strona {page} z {pages}', { page, pages })}</span>${page < pages ? `<a href="?page=${page + 1}">${t('Następna')}</a>` : ''}</nav>` : ''}` : `<div class="panel empty">${t('Nie ma jeszcze kart.')}</div>`}`;
     },
   });
   api.addScreen({

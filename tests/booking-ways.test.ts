@@ -91,16 +91,13 @@ async function send(route: string, fields: Record<string, string>): Promise<URL>
   });
   return new URL(response.headers.get('location')!, url);
 }
-const settle = (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 60);
-  });
 
 it('takes a booking from the form of a page and says plainly what is wrong', async () => {
   const post = await entry('service', { bk_minutes: 60 });
   const start = at(soon(5), '10:00');
   const page = await send('book', { post: String(post.id), start });
-  await settle();
+  // Letters go out after the answer, and a busy machine needs longer for them.
+  await vi.waitFor(() => expect(sent).toHaveLength(2), 10_000);
   const [one] = await bookingsWhere('id > 0');
   expect([page.searchParams.get('booking'), one.status, one.email]).toEqual([markOf(one.id), 'confirmed', 'ola@example.com']);
   expect(sent.map((message) => [message.to, message.subject])).toEqual([
@@ -141,7 +138,7 @@ it('asks for a deposit, keeps the time for the order and gives the money back in
   await moveOrder(order, 'paid', null);
   expect((await findBooking(one.id))!.status).toBe('confirmed');
   await send('change', { booking: markOf(one.id), do: 'cancel' });
-  await settle();
+  await vi.waitFor(() => expect(sent.some((message) => /Zwracamy 50,00/.test(message.html.replace(/&nbsp;|\s/g, ' ')))).toBe(true), 10_000);
   expect([
     (await findBooking(one.id))!.data.refund?.replace(/\s/g, ' '),
     sent.some((message) => /Zwracamy 50,00/.test(message.html.replace(/&nbsp;|\s/g, ' '))),
@@ -167,7 +164,7 @@ it('offers a freed place to the first who waits', async () => {
   await send('book', { post: String(post.id), start, people: '1', queue: '1', email: 'ewa@example.com' });
   const [first, second] = await bookingsWhere('id > 0 ORDER BY id');
   await send('change', { booking: markOf(first.id), do: 'cancel' });
-  await settle();
+  await vi.waitFor(() => expect(sent.map((message) => message.subject)).toContain('Zwolniło się miejsce: Masaż'), 10_000);
   expect([(await findBooking(second.id))!.status, sent.map((message) => message.subject).includes('Zwolniło się miejsce: Masaż')]).toEqual([
     'held',
     true,

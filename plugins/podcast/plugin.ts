@@ -1,23 +1,28 @@
 import { mayRead } from '@/core/closed';
-import { all, json, run } from '@/core/db';
+import { all, get, json, run } from '@/core/db';
 import { errorResponse } from '@/core/error-page';
 import { localFile } from '@/core/file-store';
 import { labels, language, mainLanguage, t } from '@/core/i18n';
 import { findMedia, mediaUrl, timedUrl, updateMedia, type Media } from '@/core/media';
 import type { Plugin, RequestContext } from '@/core/plugins';
-import { findPost, formatDate, meta, permalink, setMeta, savePost, type Post } from '@/core/posts';
-import { siteUrl } from '@/core/render';
+import { findPost, formatDate, meta, setMeta, savePost, type Post } from '@/core/posts';
 import { findUser, type User } from '@/core/users';
 import { escapeHtml } from '@/core/util';
-import { currentVisit } from '@/core/visit';
+import { jobList } from '@/admin/jobs';
+import { option } from '@/core/options';
+import { isBusy, listJobs, MORE } from '@/core/queue';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { CATEGORIES, check, coverJpeg, EPISODE, feedUrl, feedXml, personOf, showsOf } from './feed';
+import { CATEGORIES, check, coverJpeg, EPISODE, feedUrl, feedXml, MOVES, movesOf, personOf, renewKey, showsOf, type Show } from './feed';
 import { copiesOf, copyOf, dropCopies, hasTool, makeCopies, posterFile, sendFile } from './film';
 import { episodeHtml, findEpisode, listHtml, privateHtml } from './pages';
-import { notePlay, playSums } from './plays';
+import { addShow, fetchFeed, leaveFor, moveEpisodes, saveMove, type Moving } from './move';
+import { dayNow, notePlay, playSums } from './plays';
 import css from './podcast.css?raw';
 import { secondsOf } from './sound';
 import { canListen, transcribe } from './speech';
+import { addDays } from '../booking/time';
+import { isOwnPage } from '../shared/entry';
 
 const go = (to: string): Response => new Response(null, { status: 302, headers: { Location: to, 'Cache-Control': 'private, no-store' } });
 const idIn = (url: URL): number => Number(/\/(\d{1,9})(?:-\d+)?\.\w+$/.exec(url.pathname)?.[1]) || 0;
@@ -30,7 +35,7 @@ export default {
   description:
     'Kanał podcastu dla Spotify i Apple, odcinki z rozdziałami i zapisem rozmowy, odcinki dla wspierających oraz filmy w kilku jakościach.',
   needs: { schedule: true, files: true, network: ['*'] },
-  options: ['pc_salt'],
+  options: ['pc_salt', MOVES],
   settings: [
     {
       title: 'Podcasty',
@@ -174,13 +179,9 @@ export default {
         ? `${html}<div hidden data-plugin="podcast" data-pc-bar data-name="${escapeHtml(t('Odtwarzacz podcastu'))}" data-play="${escapeHtml(t('Odtwórz'))}" data-pause="${escapeHtml(t('Pauza'))}" data-close="${escapeHtml(t('Zamknij'))}"></div>`
         : html,
     );
-    const isOwn = async (post: Post): Promise<boolean> => {
-      const visit = currentVisit();
-      return !!visit && decodeURI(new URL(siteUrl(await permalink(post))).pathname) === decodeURI(visit.url.pathname);
-    };
     api.addFilter(
       'content',
-      async (html, post) => (post?.type === EPISODE && !post.password && (await isOwn(post)) ? `${await episodeHtml(post)}${html}` : html),
+      async (html, post) => (post?.type === EPISODE && (await isOwnPage(post)) ? `${await episodeHtml(post)}${html}` : html),
       50,
     );
 
@@ -275,7 +276,7 @@ export default {
 
     /* Addresses for programs */
     const person = async (key: string, user: User | null): Promise<User | null> => {
-      const id = personOf(key);
+      const id = await personOf(key);
       const found = id ? await findUser(id) : null;
       return found && !found.disabled ? found : user;
     };
@@ -298,13 +299,35 @@ export default {
       const key = url.searchParams.get('key') ?? '';
       const listener = key ? await person(key, null) : null;
       if (!show || (key && !listener)) return errorResponse(404, { request });
-      return new Response(await feedXml(show, listener, listener ? key : ''), {
-        headers: {
-          'content-type': 'application/rss+xml; charset=utf-8',
-          'cache-control': key ? 'private, no-store' : 'public, max-age=300',
-          ...(key ? { 'x-robots-tag': 'noindex' } : {}),
-        },
-      });
+      const away = movesOf()[show.slug]?.to;
+      // Programs remember a lasting change of address, and people with an address of their own stay here.
+      if (away && !key) return new Response(null, { status: 301, headers: { Location: away, 'cache-control': 'public, max-age=300' } });
+      const body = await feedXml(show, listener, listener ? key : '');
+      const etag = `"${createHash('sha1').update(body).digest('base64url')}"`;
+      const headers = {
+        etag,
+        'cache-control': key ? 'private, no-store' : 'public, max-age=300',
+        ...(key ? { 'x-robots-tag': 'noindex' } : {}),
+      };
+      // A server in front may mark the same body as a weak copy.
+      const known = (request.headers.get('if-none-match') ?? '').split(',').map((mark) => mark.trim().replace(/^W\//, ''));
+      return known.includes(etag)
+        ? new Response(null, { status: 304, headers })
+        : new Response(body, { headers: { ...headers, 'content-type': 'application/rss+xml; charset=utf-8' } });
+    });
+    api.addRoute('key', async ({ request, user, url }) => {
+      if (request.method !== 'POST' || !user) return go('/admin/login');
+      await renewKey(user.id);
+      const from = request.headers.get('referer') ?? '';
+      return go(URL.canParse(from) && new URL(from).host === url.host ? new URL(from).pathname : '/');
+    });
+    api.handleJob('move', async ({ data, state, until, report }) => {
+      const given = data as { slug: string; address: string; author: number; status: 'publish' | 'draft' };
+      if (!(await moveEpisodes(given, state as Moving, until, report))) return MORE;
+      const { made = 0, problems = [] } = state as Moving;
+      await api.records.prune('moved', new Date(Date.now() + 1000).toISOString());
+      await api.records.add('moved', { ...given, made, problems });
+      return t('Przeniesione odcinki: {count}.', { count: made });
     });
     api.addRoute('chapters/*', async (context) => {
       const { found, open } = await episodeFor(context);
@@ -373,6 +396,23 @@ export default {
       render: ({ show }) => privateHtml(String(show ?? '')),
     });
 
+    const chosen = (form: FormData): Show => {
+      const show = showsOf().find((one) => one.slug === form.get('show'));
+      if (!show) throw new Error('Nie ma takiego podcastu.');
+      return show;
+    };
+    /** Forms that send a podcast to another place, or keep it here. */
+    const awayHtml = (show: Show): string => {
+      const move = movesOf()[show.slug] ?? {};
+      const hidden = `<input type="hidden" name="show" value="${escapeHtml(show.slug)}">`;
+      return `<details${move.to || move.open ? ' open' : ''}><summary>${t('Przenieś do innego miejsca')}</summary>${
+        move.to
+          ? `<p class="notice warning">${escapeHtml(t('Ten kanał odsyła programy pod adres {address}.', { address: move.to }))}</p><form method="post">${hidden}<div class="form-foot"><button name="_action" value="stay">${t('Zostaw podcast tutaj')}</button></div></form>`
+          : `<ol><li>${t('Zdejmij blokadę i podaj adres kanału nowemu dostawcy. Pobierze z niego odcinki.')}</li><li>${t('Wklej tu adres nowego kanału. Sprawdzimy, czy odcinki tam są, i odeślemy tam programy ze słuchaczami.')}</li><li>${t('Nie wyłączaj tej strony jeszcze przez co najmniej cztery tygodnie. Adresy dla wspierających zostają tutaj.')}</li></ol>
+          <form method="post">${hidden}<input type="hidden" name="open" value="${move.open ? 0 : 1}"><div class="form-foot"><button name="_action" value="lock">${move.open ? t('Włącz blokadę') : t('Zdejmij blokadę')}</button></div></form>
+          <form method="post">${hidden}<div class="fields rows"><div><label class="label" for="pc-to-${show.slug}">${t('Adres nowego kanału')}</label><input id="pc-to-${show.slug}" name="to" type="url" required placeholder="https://example.com/feed.xml"></div></div><div class="form-foot"><button name="_action" value="leave" data-confirm-text="${t('Odesłać programy pod nowy adres?')}" data-busy>${t('Odeślij słuchaczy')}</button></div></form>`
+      }</details>`;
+    };
     api.addScreen({
       slug: 'shows',
       label: 'Podcasty',
@@ -380,6 +420,63 @@ export default {
       capability: 'manage_plugins',
       group: 'content',
       actions: {
+        move: async (form, { user }) => {
+          const address = String(form.get('address') ?? '').trim();
+          if (await isBusy('podcast/move')) throw new Error('Poprzedni podcast jest jeszcze przenoszony.');
+          const old = await fetchFeed(address);
+          if (old.locked)
+            throw new Error(
+              'Ten kanał jest zablokowany przed przenoszeniem. Zdejmij blokadę u dotychczasowego dostawcy i spróbuj ponownie.',
+            );
+          const [limit, largest] = [option('upload_max_mb'), Math.ceil(Math.max(...old.episodes.map((one) => one.bytes)) / 1048576)];
+          if (largest > limit)
+            throw new Error(
+              t(
+                'Największe nagranie ma {size} MB, a biblioteka przyjmuje pliki do {limit} MB. Podnieś limit w Ustawieniach, w części Media.',
+                {
+                  size: largest,
+                  limit,
+                },
+              ),
+            );
+          const slug = await addShow(old, address, String(form.get('slug') ?? ''), user.id);
+          await api.addJob(
+            'move',
+            t('Przenoszenie podcastu: {name}', { name: old.name }, mainLanguage()),
+            { slug, address, author: user.id, status: form.get('status') === 'draft' ? 'draft' : 'publish' },
+            user.id,
+          );
+          return t('Podcast jest w ustawieniach. Odcinki pobieramy w tle: {count}.', { count: old.episodes.length });
+        },
+        lock: async (form) => {
+          const show = chosen(form);
+          const open = form.get('open') === '1';
+          await saveMove(show.slug, { ...movesOf()[show.slug], open });
+          return open ? t('Blokada zdjęta. Nowy dostawca może teraz pobrać ten podcast.') : t('Blokada włączona.');
+        },
+        leave: async (form) => {
+          const absent = await leaveFor(chosen(form), String(form.get('to') ?? '').trim());
+          return absent
+            ? t('Programy przejdą na nowy adres. Odcinków, których tam brakuje: {count}.', { count: absent })
+            : t('Programy przejdą na nowy adres. Nie wyłączaj tej strony jeszcze przez co najmniej cztery tygodnie.');
+        },
+        stay: async (form) => {
+          const show = chosen(form);
+          const { to: _, ...move } = movesOf()[show.slug] ?? {};
+          await saveMove(show.slug, move);
+          return 'Kanał znów działa pod tym adresem.';
+        },
+        revoke: async (form) => {
+          const name = String(form.get('person') ?? '')
+            .trim()
+            .toLowerCase();
+          const person = name
+            ? await get('SELECT id, name FROM {users} WHERE LOWER(login) = ? OR LOWER(email) = ?', name, name)
+            : undefined;
+          if (!person) throw new Error('Nie ma konta o takim loginie ani adresie e-mail.');
+          await renewKey(person.id);
+          return t('Dotychczasowy adres przestał działać: {name}.', { name: person.name });
+        },
         speech: async (form) => {
           const post = await findPost(Number(form.get('id')));
           if (!post || post.type !== EPISODE) throw new Error('Nie ma takiego odcinka.');
@@ -420,7 +517,9 @@ export default {
                   (note) =>
                     `<li><span>${escapeHtml(note.text)}</span><span class="status ${note.good ? 'ok' : 'bad'}">${note.good ? t('Dobrze') : t('Popraw')}</span></li>`,
                 )
-                .join('')}</ul><p class="muted">${t('Zgłoś ten adres w Spotify for Creators i w Apple Podcasts Connect.')}</p></section>`;
+                .join(
+                  '',
+                )}</ul><p class="muted">${t('Zgłoś ten adres w Spotify for Creators i w Apple Podcasts Connect.')}</p>${awayHtml(show)}</section>`;
             }),
           )
         ).join('');
@@ -429,7 +528,16 @@ export default {
           EPISODE,
         );
         const plays = new Map(sums.episodes.map((row) => [row.id, row]));
-        return `${shows.length ? '' : `<div class="panel empty">${t('Dodaj pierwszy podcast w ustawieniach wtyczki.')}<br><a class="button" href="/admin/plugins/podcast">${t('Ustawienia')}</a></div>`}
+        const moved = (await api.records.list<{ slug: string; made: number; problems: string[] }>('moved', { perPage: 1 }))[0]?.data;
+        const jobs = jobList((await listJobs('podcast', 10)).filter((job) => job.kind === 'podcast/move').slice(0, 2));
+        const troubles = moved?.problems.length
+          ? `<section class="panel"><h2>${t('Nie udało się przenieść')}</h2><ul class="plain-list">${moved.problems.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul><p class="muted">${t('Usuń przyczynę i przenieś ten sam adres jeszcze raz. Pobierzemy tylko brakujące odcinki.')}</p></section>`
+          : '';
+        const bringing = `<form method="post" class="panel"><h2>${t('Przenieś tu podcast')}</h2><p class="muted">${t('Podaj adres kanału RSS. Pobierzemy opis, okładkę i wszystkie odcinki z nagraniami, a słuchacze nie dostaną ich drugi raz. Przenoś tylko własne podcasty.')}</p><div class="fields rows"><div><label class="label" for="pc-address">${t('Adres kanału RSS')}</label><input id="pc-address" name="address" type="url" required placeholder="https://example.com/feed.xml"></div><div><label class="label" for="pc-slug">${t('Nazwa w adresie')}</label><input id="pc-slug" name="slug" maxlength="50" placeholder="moj-podcast"></div><div><label class="label" for="pc-status">${t('Odcinki będą')}</label><select id="pc-status" name="status"><option value="publish">${t('Opublikowane')}</option><option value="draft">${t('Szkicami')}</option></select></div></div><p class="muted">${t('Gdy wszystko będzie na miejscu, ustaw u dotychczasowego dostawcy przekierowanie 301 na nowy adres i zostaw je na co najmniej cztery tygodnie.')}</p><div class="form-foot"><button name="_action" value="move" data-busy>${t('Przenieś')}</button></div></form>`;
+        const closing = shows.length
+          ? `<form method="post" class="panel"><h2>${t('Prywatne adresy')}</h2><p class="muted">${t('Gdy adres kanału jednej osoby trafił do innych, unieważnij go. Ta osoba znajdzie nowy na stronie z blokiem „Kanał dla wspierających”.')}</p><div class="fields rows"><div><label class="label" for="pc-person">${t('Login albo e-mail')}</label><input id="pc-person" name="person" required autocomplete="off"></div></div><div class="form-foot"><button name="_action" value="revoke" data-confirm-text="${t('Unieważnić adres tej osoby?')}">${t('Unieważnij')}</button></div></form>`
+          : '';
+        return `${jobs}${shows.length ? '' : `<div class="panel empty">${t('Dodaj pierwszy podcast w ustawieniach wtyczki.')}<br><a class="button" href="/admin/plugins/podcast">${t('Ustawienia')}</a></div>`}
           <nav class="tabs" aria-label="${t('Okres')}">${[7, 30, 90, 365].map((count) => `<a href="?days=${count}"${count === days ? ' aria-current="page"' : ''}>${t('{count} dni', { count })}</a>`).join('')}</nav>
           <section class="panel"><h2>${t('Odsłuchania: {count}', { count: number(sums.total) })}</h2><p class="muted">${t('Jedna osoba liczy się raz na odcinek i dzień. Nie zapisujemy adresów ani niczego o słuchaczach.')}</p>${
             sums.total
@@ -443,7 +551,7 @@ export default {
                   )}</svg><ul class="plain-list">${sums.apps.map((app) => `<li><span>${escapeHtml({ web: t('Przeglądarka'), other: t('Inne programy') }[app.name] ?? app.name)}</span><b>${number(app.plays)}</b></li>`).join('')}</ul>`
               : ''
           }</section>
-          ${episodes.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Odcinek')}</th><th>${t('Odsłuchania')}</th><th>${t('Ten tydzień')}</th><th>${t('Zapis rozmowy')}</th></tr></thead><tbody>${episodes.map((post) => `<tr><td><a href="/admin/content/${EPISODE}/${post.id}">${escapeHtml(post.title)}</a></td><td class="num">${number(plays.get(post.id)?.plays ?? 0)}</td><td class="num">${number(plays.get(post.id)?.week ?? 0)}</td><td>${json<string>(post.words, '') ? `<span class="status ok">${t('Jest')}</span>` : canListen() ? `<form method="post"><input type="hidden" name="id" value="${post.id}"><button name="_action" value="speech">${t('Zleć')}</button></form>` : `<span class="status off">${t('Brak')}</span>`}</td></tr>`).join('')}</tbody></table></div>` : ''}${checks}
+          ${episodes.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Odcinek')}</th><th>${t('Odsłuchania')}</th><th>${t('Ten tydzień')}</th><th>${t('Zapis rozmowy')}</th></tr></thead><tbody>${episodes.map((post) => `<tr><td><a href="/admin/content/${EPISODE}/${post.id}">${escapeHtml(post.title)}</a></td><td class="num">${number(plays.get(post.id)?.plays ?? 0)}</td><td class="num">${number(plays.get(post.id)?.week ?? 0)}</td><td>${json<string>(post.words, '') ? `<span class="status ok">${t('Jest')}</span>` : canListen() ? `<form method="post"><input type="hidden" name="id" value="${post.id}"><button name="_action" value="speech">${t('Zleć')}</button></form>` : `<span class="status off">${t('Brak')}</span>`}</td></tr>`).join('')}</tbody></table></div>` : ''}${checks}${troubles}${bringing}${closing}
           ${settings().films ? `<form method="post" class="panel"><h2>${t('Filmy')}</h2><p class="muted">${(await hasTool()) ? t('Mniejsze wersje nowych filmów powstają same.') : t('Na serwerze nie ma programu FFmpeg, więc mniejsze wersje nie powstaną.')}</p><div class="form-foot"><button name="_action" value="films">${t('Przygotuj starsze filmy')}</button></div></form>` : ''}`;
       },
     });
@@ -451,8 +559,7 @@ export default {
       .schedule(
         'plays',
         'Usuwanie starych sum odsłuchań',
-        async () =>
-          (await run('DELETE FROM {pc_plays} WHERE day < ?', new Date(Date.now() - 3 * 365 * 864e5).toISOString().slice(0, 10))).changes,
+        async () => (await run('DELETE FROM {pc_plays} WHERE day < ?', addDays(dayNow(), -3 * 365))).changes,
       )
       .monthlyOn(4, '04:20');
   },

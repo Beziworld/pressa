@@ -1,3 +1,4 @@
+import { canEdit } from './access.ts';
 import { all, get, json, type Row } from './db.ts';
 import { entryFields } from './entry-fields.ts';
 import { isLanguage, mainLanguage, siteLanguages } from './i18n.ts';
@@ -204,6 +205,39 @@ export async function saveVersion(source: Post, code: string, translated: Readon
   );
   await markCurrent(post, source);
   return { post, kept };
+}
+export interface Column {
+  code: string;
+  /** Version of the translation the person has seen, null when there was none. */
+  against: number | null;
+  /** One text for each sentence of the original, in their order. */
+  texts: string[];
+}
+/** Saves several languages of one entry at once and gives the codes of those that have changed. */
+export async function saveVersions(source: Post, columns: Column[], user: User): Promise<string[]> {
+  const ready = await Promise.all(
+    columns.map(async ({ code, against, texts }) => {
+      const pair = await pairOf(source, code);
+      const lines = texts.map((text) => text.replace(/\r\n/g, '\n').trim());
+      return { code, against, pair, lines, changed: pair.segments.some((segment, index) => (lines[index] ?? '') !== segment.target) };
+    }),
+  );
+  const changed = ready.filter((column) => column.changed);
+  // Everything is checked before the first language is written, so a refusal leaves nothing half done.
+  for (const { against, pair } of changed) {
+    if ((pair.target?.version ?? null) !== against)
+      throw new Error('Ktoś zmienił to tłumaczenie w tym czasie. Skopiuj swoje zdania i odśwież stronę.');
+    if (pair.target && !canEdit(user, pair.target)) throw new Error('Nie masz uprawnień do tej operacji.');
+    if (pair.loose) throw new Error('Tłumaczenie ma inny układ niż oryginał. Popraw je w edytorze.');
+  }
+  for (const { code, pair, lines } of changed)
+    await saveVersion(
+      source,
+      code,
+      new Map(pair.segments.flatMap((segment, index) => (lines[index] ? [[segment.source, lines[index]] as const] : []))),
+      user,
+    );
+  return changed.map((column) => column.code);
 }
 const hasText = (value: unknown): boolean =>
   typeof value === 'string' ? hasWords(value) : !!value && typeof value === 'object' && Object.values(value).some(hasText);

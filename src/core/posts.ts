@@ -42,6 +42,7 @@ import { remembered } from './memo.ts';
 import { option, siteAddress } from './options.ts';
 import { contentType, contentTypes, taxonomies, taxonomy } from './types.ts';
 import { cleanHtml, forVisitors, localLinks, plain, slugify, trimWords } from './util.ts';
+import { openText } from './when.ts';
 import { noteWriters, writersOf, type Word } from './writers.ts';
 
 export type Status = 'draft' | 'pending' | 'revise' | 'publish' | 'future' | 'private' | 'trash';
@@ -120,7 +121,19 @@ export async function setMeta(postId: number, name: string, value: unknown): Pro
 }
 
 /** First path segments the application serves itself, so content may not take them. */
-export const RESERVED = ['admin', 'uploads', 'api', 'feed', 'pressa', 'sitemap-xml', 'robots-txt', 'llms-txt', ...RESERVED_PARTS];
+export const RESERVED = [
+  'admin',
+  'uploads',
+  'api',
+  'feed',
+  'pressa',
+  'sitemap-xml',
+  'robots-txt',
+  'llms-txt',
+  'ads-txt',
+  'security-txt',
+  ...RESERVED_PARTS,
+];
 
 /** Condition for the language of a row; rows without one belong to the main language. */
 export const inLanguage = (column: string, code: string): [string, string[]] =>
@@ -544,7 +557,7 @@ export async function publishDue(): Promise<number> {
 export interface QueryArgs {
   type?: string | string[];
   status?: Status | Status[];
-  term?: number;
+  /** A term with everything below it; of several, an entry needs only one. */ term?: number | number[];
   termSlug?: string;
   taxonomy?: string;
   author?: number;
@@ -604,11 +617,12 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
     args.termSlug && args.taxonomy
       ? ((await get('SELECT id FROM {terms} WHERE taxonomy = ? AND slug = ?', args.taxonomy, args.termSlug))?.id ?? -1)
       : args.term;
-  if (term) {
+  if (Array.isArray(term) ? term.length : term) {
+    const roots = [term!].flat();
     const tree = (
       await all(
-        'WITH RECURSIVE tree AS (SELECT id FROM {terms} WHERE id = ? UNION SELECT t.id FROM {terms} t JOIN tree ON t.parent_id = tree.id) SELECT id FROM tree',
-        term,
+        `WITH RECURSIVE tree AS (SELECT id FROM {terms} WHERE id IN (${roots.map(() => '?').join(', ')}) UNION SELECT t.id FROM {terms} t JOIN tree ON t.parent_id = tree.id) SELECT id FROM tree`,
+        ...roots,
       )
     ).map((row) => Number(row.id));
     const list = tree.length ? tree : [-1];
@@ -616,9 +630,11 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
     // A small group is quicker to list, and a large one is quicker to check while the newest entries are read.
     const counts = tree.length ? await termCounts() : null;
     const large = list.reduce((sum, id) => sum + (counts?.get(id) ?? 0), 0) > 3000;
+    // MySQL turns EXISTS into a join that reads the whole group first, and leaves a count as it is written.
+    const [before, after] = (await dialect()) === 'mysql' ? ['(SELECT COUNT(*)', ' > 0'] : ['EXISTS (SELECT 1', ''];
     where.push(
       large
-        ? `EXISTS (SELECT 1 FROM {term_links} l WHERE l.post_id = p.id AND l.term_id IN (${marks}))`
+        ? `${before} FROM {term_links} l WHERE l.post_id = p.id AND l.term_id IN (${marks}))${after}`
         : `p.id IN (SELECT post_id FROM {term_links} WHERE term_id IN (${marks}))`,
     );
     params.push(...list);
@@ -664,7 +680,7 @@ export async function queryPosts(wanted: QueryArgs = {}): Promise<QueryResult> {
     const like = `%${word.replace(/[%_!]/g, '!$&')}%`;
     // A match in the text of a protected entry would reveal it word by word.
     where.push(
-      "(p.title LIKE ? ESCAPE '!' OR (COALESCE(p.password, '') = '' AND p.closed = '' AND (p.content LIKE ? ESCAPE '!' OR p.excerpt LIKE ? ESCAPE '!')))",
+      "(p.title LIKE ? ESCAPE '!' OR (COALESCE(p.password, '') = '' AND p.closed = '' AND ((p.content LIKE ? ESCAPE '!' AND p.content NOT LIKE '%data-when=%') OR p.excerpt LIKE ? ESCAPE '!')))",
     );
     params.push(like, like, like);
   }
@@ -870,7 +886,7 @@ export const excerpt = (post: Post, words = 34): Promise<string> =>
         ? post.excerpt
         : post.closed && !openPart(post.content)
           ? t('Treść dla osób z dostępem.')
-          : trimWords(plain((post.closed ? openPart(post.content) : post.content).replace(/\[[^\]]+\]/g, ' ')), words),
+          : trimWords(plain(openText(post.closed ? openPart(post.content) : post.content).replace(/\[[^\]]+\]/g, ' ')), words),
     post,
   );
 export const formatDate = (value: string | null, options?: Intl.DateTimeFormatOptions): string =>

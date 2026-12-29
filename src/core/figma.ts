@@ -1,5 +1,6 @@
 import { isColor } from './colors.ts';
 import { typefaces } from './fonts.ts';
+import { dataOf, isData, type Data } from './util.ts';
 
 /** Colours and typefaces of a project, read from a file with tokens or straight from Figma. */
 export interface Design {
@@ -10,9 +11,13 @@ const two = (value: number): string =>
   Math.round(Math.min(1, Math.max(0, value)) * 255)
     .toString(16)
     .padStart(2, '0');
+/** Objects of a list; anything else in it is left out. */
+const listOf = (value: unknown): Data[] => (Array.isArray(value) ? value.filter(isData) : []);
+/** Kinds of styles that carry a colour or a typeface. */
+const SHOWN = ['FILL', 'TEXT'];
 const DARK = /dark|night|ciemn|noc|dunkel/i;
 /** A colour as hex, from the many ways in which tokens write it. */
-function toHex(value: any): string {
+function toHex(value: unknown): string {
   if (typeof value === 'string') {
     const text = value.trim();
     if (/^#[0-9a-f]{8}$/i.test(text)) return text.slice(0, 7).toLowerCase();
@@ -34,13 +39,14 @@ function toHex(value: any): string {
     }
     return '';
   }
-  if (typeof value?.hex === 'string') return toHex(value.hex);
-  if (Array.isArray(value?.components) && /^srgb$|^display-p3$/.test(value.colorSpace ?? 'srgb'))
-    return `#${value.components
+  const { hex, components, colorSpace, r, g, b } = dataOf(value);
+  if (typeof hex === 'string') return toHex(hex);
+  if (Array.isArray(components) && /^srgb$|^display-p3$/.test(String(colorSpace ?? 'srgb')))
+    return `#${components
       .slice(0, 3)
       .map((one: number) => two(Number(one) || 0))
       .join('')}`;
-  return typeof value?.r === 'number' ? `#${two(value.r)}${two(value.g)}${two(value.b)}` : '';
+  return typeof r === 'number' ? `#${two(r)}${two(Number(g) || 0)}${two(Number(b) || 0)}` : '';
 }
 const WEIGHTS: Record<string, number> = {
   thin: 100,
@@ -53,7 +59,7 @@ const WEIGHTS: Record<string, number> = {
   extrabold: 800,
   black: 900,
 };
-const weightOf = (value: any): number =>
+const weightOf = (value: unknown): number =>
   Number(value) ||
   WEIGHTS[
     String(value ?? '')
@@ -64,44 +70,50 @@ const weightOf = (value: any): number =>
 
 /** Reads tokens of the common format, of Tokens Studio, and variables as the API of Figma gives them. */
 export function readTokens(text: string): Design {
-  let data: any;
+  let data: Data;
   try {
-    data = JSON.parse(text.replace(/^\uFEFF/, ''));
+    data = dataOf(JSON.parse(text.replace(/^\uFEFF/, '')));
   } catch {
     throw new Error('To nie jest plik JSON z kolorami. Wyeksportuj z Figmy zmienne albo tokeny.');
   }
   const design: Design = { colors: [], fonts: [] };
-  const variables = data?.meta?.variables ?? data?.variables;
-  if (variables && typeof variables === 'object' && !Array.isArray(variables)) {
-    const collections = data?.meta?.variableCollections ?? data?.variableCollections ?? {};
-    for (const item of Object.values<any>(variables)) {
-      if (!item || typeof item !== 'object' || !item.valuesByMode) continue;
-      const modes = new Map<string, string>(
-        (collections[item.variableCollectionId]?.modes ?? []).map((mode: any) => [mode.modeId, String(mode.name)]),
+  const meta = dataOf(data.meta);
+  const variables = meta.variables ?? data.variables;
+  if (isData(variables)) {
+    const collections = dataOf(meta.variableCollections ?? data.variableCollections);
+    for (const item of Object.values(variables)) {
+      if (!isData(item) || !isData(item.valuesByMode)) continue;
+      const name = String(item.name);
+      const modes = new Map(
+        listOf(dataOf(collections[String(item.variableCollectionId)]).modes).map(
+          (mode) => [String(mode.modeId), String(mode.name)] as const,
+        ),
       );
-      for (const [mode, start] of Object.entries<any>(item.valuesByMode)) {
+      for (const [mode, start] of Object.entries(item.valuesByMode)) {
         let value = start;
         // One variable may point at another, and that one at the next.
-        for (let step = 0; step < 10 && value?.type === 'VARIABLE_ALIAS'; step++) {
-          const next = variables[value.id];
-          value = next && (next.valuesByMode[mode] ?? Object.values(next.valuesByMode)[0]);
+        for (let step = 0; step < 10; step++) {
+          const { type, id } = dataOf(value);
+          if (type !== 'VARIABLE_ALIAS') break;
+          const values = dataOf(dataOf(variables[String(id)]).valuesByMode);
+          value = values[mode] ?? Object.values(values)[0];
         }
         if (item.resolvedType === 'COLOR' && toHex(value))
           design.colors.push({
-            name: String(item.name),
+            name,
             hex: toHex(value),
-            dark: DARK.test(modes.get(mode) ?? '') || DARK.test(item.name),
+            dark: DARK.test(modes.get(mode) ?? '') || DARK.test(name),
           });
-        if (item.resolvedType === 'STRING' && /font|family|krój|typeface/i.test(item.name) && typeof value === 'string')
-          design.fonts.push({ name: String(item.name), family: value, weight: 400 });
+        if (item.resolvedType === 'STRING' && /font|family|krój|typeface/i.test(name) && typeof value === 'string')
+          design.fonts.push({ name, family: value, weight: 400 });
       }
     }
     return checked(design);
   }
-  const all = new Map<string, any>();
-  const visit = (node: any, path: string[], type: string, depth: number): void => {
-    if (!node || typeof node !== 'object' || depth > 12) return;
-    const kind = node.$type ?? (typeof node.type === 'string' ? node.type : type);
+  const all = new Map<string, { kind: string; value: unknown }>();
+  const visit = (node: unknown, path: string[], type: string, depth: number): void => {
+    if (!isData(node) || depth > 12) return;
+    const kind = typeof node.$type === 'string' ? node.$type : typeof node.type === 'string' ? node.type : type;
     const value = node.$value ?? (Object.hasOwn(node, 'value') ? node.value : undefined);
     if (value !== undefined) {
       all.set(path.join('.'), { kind, value });
@@ -111,7 +123,7 @@ export function readTokens(text: string): Design {
   };
   visit(data, [], '', 0);
   const names = [...all.keys()];
-  const follow = (value: any): any => {
+  const follow = (value: unknown): unknown => {
     for (let step = 0; step < 10; step++) {
       const link = typeof value === 'string' && /^\{([^}]+)\}$/.exec(value.trim());
       if (!link) return value;
@@ -124,7 +136,7 @@ export function readTokens(text: string): Design {
   for (const [name, { kind, value: raw }] of all) {
     const value = follow(raw);
     if ((kind === 'color' || !kind) && toHex(value)) design.colors.push({ name, hex: toHex(value), dark: DARK.test(name) });
-    else if (kind === 'typography' && value && typeof value === 'object') {
+    else if (kind === 'typography' && isData(value)) {
       const family = follow(value.fontFamily);
       design.fonts.push({
         name,
@@ -151,7 +163,7 @@ function checked(design: Design): Design {
   return { colors, fonts };
 }
 
-const ask = async (path: string, token: string): Promise<any> => {
+const ask = async (path: string, token: string): Promise<Data> => {
   const response = await fetch(`https://api.figma.com/v1/${path}`, {
     headers: { 'X-Figma-Token': token },
     signal: AbortSignal.timeout(30_000),
@@ -162,7 +174,7 @@ const ask = async (path: string, token: string): Promise<any> => {
     throw new Error('Figma nie przyjęła tokenu. Sprawdź, czy ma dostęp do tego pliku.');
   if (response.status === 404) throw new Error('Figma nie zna takiego pliku.');
   if (!response.ok) throw new Error('Figma nie odpowiada. Spróbuj ponownie za chwilę.');
-  return response.json();
+  return dataOf(await response.json());
 };
 /** Reads styles that the owner of a file has published in it, and its variables where the plan of Figma allows it. */
 export async function readFigma(link: string, token: string): Promise<Design> {
@@ -181,27 +193,28 @@ export async function readFigma(link: string, token: string): Promise<Design> {
       /* A file without variables still has styles. */
     }
   const file = await ask(`files/${key}?depth=1`, token.trim());
-  const styles = Object.entries<any>(file.styles ?? {})
-    .filter(([, style]) => ['FILL', 'TEXT'].includes(style.styleType))
+  const styles = Object.entries(dataOf(file.styles))
+    .map(([id, style]) => ({ id, name: String(dataOf(style).name), kind: String(dataOf(style).styleType) }))
+    .filter((style) => SHOWN.includes(style.kind))
     .slice(0, 200);
   const published = styles.length
     ? []
-    : ((await ask(`files/${key}/styles`, token.trim())).meta?.styles ?? [])
-        .filter((style: any) => ['FILL', 'TEXT'].includes(style.style_type))
+    : listOf(dataOf((await ask(`files/${key}/styles`, token.trim())).meta).styles)
+        .map((style) => ({ id: String(style.node_id), name: String(style.name), kind: String(style.style_type) }))
+        .filter((style) => SHOWN.includes(style.kind))
         .slice(0, 200);
-  const list = [
-    ...styles.map(([id, style]) => ({ id, name: String(style.name), kind: style.styleType })),
-    ...published.map((style: any) => ({ id: style.node_id, name: String(style.name), kind: style.style_type })),
-  ];
+  const list = [...styles, ...published];
   for (let start = 0; start < list.length; start += 50) {
     const part = list.slice(start, start + 50);
-    const { nodes = {} } = await ask(`files/${key}/nodes?ids=${encodeURIComponent(part.map((item) => item.id).join(','))}`, token.trim());
+    const answer = await ask(`files/${key}/nodes?ids=${encodeURIComponent(part.map((item) => item.id).join(','))}`, token.trim());
+    const nodes = dataOf(answer.nodes);
     for (const { id, name, kind } of part) {
-      const node = nodes[id]?.document;
-      const fill = kind === 'FILL' && node?.fills?.find((item: any) => item.type === 'SOLID');
+      const node = dataOf(dataOf(nodes[id]).document);
+      const style = dataOf(node.style);
+      const fill = kind === 'FILL' && listOf(node.fills).find((item) => item.type === 'SOLID');
       if (fill) design.colors.push({ name, hex: toHex(fill.color), dark: DARK.test(name) });
-      if (kind === 'TEXT' && node?.style?.fontFamily)
-        design.fonts.push({ name, family: String(node.style.fontFamily), weight: Number(node.style.fontWeight) || 400 });
+      if (kind === 'TEXT' && style.fontFamily)
+        design.fonts.push({ name, family: String(style.fontFamily), weight: Number(style.fontWeight) || 400 });
     }
   }
   return checked(design);

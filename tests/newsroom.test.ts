@@ -1,12 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { barNow, BAR, fill, frontAt, frontHtml, OPTION, partsOf, type Front, type Section } from '../plugins/newsroom/front.ts';
+import {
+  barNow,
+  BAR,
+  draftsOf,
+  fill,
+  frontAt,
+  frontHtml,
+  frontsOf,
+  OPTION,
+  partsOf,
+  type Front,
+  type Section,
+} from '../plugins/newsroom/front.ts';
 import { addNote, changeNote, changesSince, dropNote, liveHtml, notesOf } from '../plugins/newsroom/live.ts';
 import { billsFor, feeOf, RATES, signsOf } from '../plugins/newsroom/pay.ts';
 import { issuePdf, piecesOf } from '../plugins/newsroom/print.ts';
 import { keepCoAuthors } from '../src/core/authors.ts';
 import { setOption } from '../src/core/options.ts';
 import { pdfText } from '../src/core/pdf.ts';
-import { pluginRoute, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
+import { pluginRoute, screens, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
 import { permalink, savePost, saveTerm, type Post } from '../src/core/posts.ts';
 import { resolve } from '../src/core/query.ts';
 import { contentHtml, headHtml, titleHtml } from '../src/core/render.ts';
@@ -248,4 +260,126 @@ it('gives aggregators whole texts of one section', async () => {
     feed.includes('href="https://example.com/inne/"'),
     (await ask('?category=nic')).status,
   ]).toEqual([true, false, false, true, 404]);
+});
+
+const screen = (slug: string) => screens().find((item) => item.plugin === 'newsroom' && item.slug === slug)!;
+const context = (query = '', user = ola) => {
+  const url = new URL(`https://example.com/admin/x/newsroom/screen${query}`);
+  return { url, user, params: url.searchParams };
+};
+const press = async (slug: string, action: string, fields: Record<string, string>): Promise<unknown> => {
+  const form = new FormData();
+  for (const [name, value] of Object.entries(fields)) form.set(name, value);
+  return screen(slug).actions![action](form, context());
+};
+const visitFront = (query: string, user: User | null): Promise<string> => {
+  const url = new URL(`https://example.com/${query}`);
+  return duringVisit({ request: new Request(url), url, user, address: '' }, () =>
+    contentHtml({
+      id: 0,
+      type: 'page',
+      content: '<div class="block-dynamic" data-block="newsroom-front" data-attrs="{}"></div>',
+    } as unknown as Post),
+  );
+};
+
+describe('an unfinished arrangement', () => {
+  const rows = (names: string[]): Record<string, string> =>
+    Object.fromEntries([
+      ['count', String(names.length)],
+      ...names.flatMap((name, index) => [
+        [`s_${index}_name`, name],
+        [`s_${index}_count`, '1'],
+      ]),
+    ]);
+  it('stays in a draft until somebody publishes it', async () => {
+    await text('Pierwszy');
+    await text('Drugi');
+    const id = 'aaaaaaaaaa';
+    await press('front', 'save', { id, ...rows(['Stara']) });
+    expect(frontsOf()).toHaveLength(1);
+    await press('front', 'add', { id, ...rows(['Stara']) });
+    await press('front', 'up-1', { id, ...rows(['Stara', 'Nowa']) });
+    expect(frontsOf()[0].sections.map((item) => item.name)).toEqual(['Stara']);
+    expect(draftsOf()[0].sections.map((item) => item.name)).toEqual(['Nowa', 'Stara']);
+    expect(await screen('front').render(context())).toContain('nr_draft');
+
+    expect(await visitFront(`?nr_draft=${id}`, ola)).toContain('Nowa');
+    expect(await visitFront(`?nr_draft=${id}`, jan)).not.toContain('Nowa');
+    expect(await visitFront(`?nr_draft=${id}`, null)).not.toContain('Nowa');
+
+    await press('front', 'save', { id, ...rows(['Nowa', 'Stara']) });
+    expect(frontsOf()[0].sections.map((item) => item.name)).toEqual(['Nowa', 'Stara']);
+    expect(draftsOf()).toEqual([]);
+  });
+
+  it('of tomorrow is a separate one, and may be thrown away', async () => {
+    const id = 'bbbbbbbbbb';
+    await press('front', 'draft', { id, from: '2031-05-01T08:00', ...rows(['Jutro']) });
+    expect(frontsOf()).toEqual([]);
+    expect(await screen('front').render(context())).toContain('value="2031-05-01T08:00"');
+    await press('front', 'discard', { id });
+    expect(draftsOf()).toEqual([]);
+    await expect(press('front', 'drop-0', { id, ...rows(['Jedna']) })).rejects.toThrow('co najmniej jedną część');
+  });
+
+  it('finds a text of any age for a place', async () => {
+    const old = await text('Z archiwum', { published_at: '2009-01-02T10:00:00.000Z' });
+    await press('front', 'draft', { id: 'cccccccccc', ...rows(['A']), s_0_pin_0: String(old.id) });
+    const html = await screen('front').render(context());
+    expect(html).toContain('data-pick="posts"');
+    expect(html).toContain('Z archiwum');
+    expect(draftsOf()[0].sections[0].pins).toEqual([old.id]);
+  });
+});
+
+describe('a month of pay', () => {
+  const rate = { usual: { kind: 'text' as const, amount: 10000 }, people: {} };
+  it('begins and ends at midnight of the clocks of the site', async () => {
+    await setOption(RATES, rate);
+    await text('Pierwszy marca', { published_at: '2026-02-28T23:30:00.000Z' });
+    await text('Pierwszy kwietnia', { published_at: '2026-03-31T22:30:00.000Z' });
+    const march = (await billsFor('2026-03')).flatMap((bill) => bill.lines.map((line) => line.post.title));
+    expect(march).toEqual(['Pierwszy marca']);
+    const url = new URL('https://example.com/pressa/newsroom/pay?month=2026-03');
+    const csv = await (await pluginRoute('newsroom/pay')!({ request: new Request(url), url, user: ola, address: '', sure: true })).text();
+    expect(csv).toContain('2026-03-01');
+  });
+
+  it('offers a rate to everybody who writes', async () => {
+    expect(await screen('pay').render(context())).toContain(`name="u${jan.id}_amount"`);
+  });
+
+  it('stays as it was after it has been closed', async () => {
+    await setOption(RATES, rate);
+    const post = await text('Tekst', { published_at: '2026-03-10T10:00:00.000Z' });
+    await press('pay', 'close', { month: '2026-03' });
+    await expect(press('pay', 'close', { month: '2026-03' })).rejects.toThrow('już zamknięty');
+    await savePost({ meta: { nr_fee: '500' } }, post.id);
+    await text('Dopisany', { published_at: '2026-03-11T10:00:00.000Z' });
+    const url = new URL('https://example.com/pressa/newsroom/pay?month=2026-03');
+    const csv = async (): Promise<string> =>
+      (await pluginRoute('newsroom/pay')!({ request: new Request(url), url, user: ola, address: '', sure: true })).text();
+    expect(await csv()).toContain('100,00');
+    expect(await csv()).not.toContain('Dopisany');
+    const html = await screen('pay').render(context('?month=2026-03'));
+    expect(html).toContain('Miesiąc zamknięty');
+    expect(html).toMatch(/600,00/);
+    await press('pay', 'open', { month: '2026-03' });
+    expect(await csv()).toContain('Dopisany');
+    await expect(press('pay', 'close', { month: '2099-01' })).rejects.toThrow('jeszcze trwa');
+    await expect(press('pay', 'close', { month: '2025-01' })).rejects.toThrow('nie ma czego');
+    await expect(press('pay', 'close', { month: 'x' })).rejects.toThrow('Wybierz miesiąc');
+  });
+});
+
+it('gives the feed of a category even when a tag has the same address', async () => {
+  const tag = await saveTerm({ taxonomy: 'tag', name: 'Sport', slug: 'sport' });
+  const category = await saveTerm({ taxonomy: 'category', name: 'Sport', slug: 'sport' });
+  await text('Oznaczony', { terms: { tag: [tag] } });
+  await text('Z działu', { terms: { category: [category] } });
+  const url = new URL('https://example.com/pressa/newsroom/feed?category=sport');
+  const feed = await (await pluginRoute('newsroom/feed')!({ request: new Request(url), url, user: null, address: '', sure: false })).text();
+  expect(feed).toContain('Z działu');
+  expect(feed).not.toContain('Oznaczony');
 });

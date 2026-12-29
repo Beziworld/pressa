@@ -1,3 +1,4 @@
+import { isAsIf } from './db.ts';
 import { option, optionMap } from './options.ts';
 
 /**
@@ -15,7 +16,7 @@ const MOST = 500;
 const LONG = 12;
 export async function remembered<T>(key: string, work: () => Promise<T>): Promise<T> {
   // Without anybody who notes changes, for example in tools of the command line, every answer is fresh.
-  if (!store.__pressaWatching || !optionMap().size) return work();
+  if (!store.__pressaWatching || !optionMap().size || isAsIf()) return work();
   const version = option('content_version', '');
   let memo = store.__pressaMemo;
   if (memo?.version !== version || memo.found.size > MOST) memo = store.__pressaMemo = { version, found: new Map() };
@@ -39,7 +40,7 @@ const textMark = (): string =>
     .join(' ');
 /** Like `remembered`, for answers that also depend on the texts of entries, which change without a new version of everything. */
 export async function rememberedText<T>(key: string, work: () => Promise<T>): Promise<T> {
-  if (!store.__pressaWatching || !optionMap().size) return work();
+  if (!store.__pressaWatching || !optionMap().size || isAsIf()) return work();
   const texts = (store.__pressaTexts ??= new Map());
   const mark = `${option('content_version', '')} ${textMark()}`;
   const known = texts.get(key);

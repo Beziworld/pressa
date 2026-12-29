@@ -3,11 +3,18 @@ import { SIGN_NAMES, SIGNS } from '@/core/reactions';
 import { bare } from '@/core/door';
 import type { Field } from '@/core/fields';
 import { LANGUAGES, siteLanguages, t } from '@/core/i18n';
-import { option } from '@/core/options';
+import { option, siteAddress } from '@/core/options';
+import { inFolder } from '@/core/public-files';
 import { siteUrl } from '@/core/render';
 import { isSensitive, outranks, roles as allRoles } from '@/core/roles';
 import { contentTypes, PATTERN } from '@/core/types';
 import type { User } from '@/core/users';
+
+/** Programs look for some files only in the root of a domain, where a site in a folder cannot put them by itself. */
+const rootNote = (file: string): string =>
+  inFolder()
+    ? ` ${t('Witryna działa w podkatalogu, a programy szukają tego pliku pod adresem {root}. Skopiuj go tam z {own} po każdej zmianie.', { root: `${new URL(siteAddress()).origin}${file}`, own: siteUrl(file) })}`
+    : '';
 
 /** Sections of the settings with their fields, for an account at an address. The screen shows them and the search of the panel looks through them. */
 export function settingsSections(
@@ -55,6 +62,13 @@ export function settingsSections(
           options: { full: t('poniedziałek, 21 grudnia 2026'), long: '21 grudnia 2026', medium: '21 gru 2026', short: '21.12.2026' },
         },
         { name: 'registration_open', label: t('Każdy może założyć konto'), type: 'toggle' },
+        {
+          name: 'registration_confirm',
+          label: t('Nowe konto wymaga potwierdzenia adresu'),
+          type: 'toggle',
+          help: t('Konto powstaje dopiero po otwarciu odnośnika z wiadomości. Potrzebna jest działająca poczta.'),
+          when: { field: 'registration_open', is: ['1'] },
+        },
         {
           name: 'default_role',
           label: t('Rola nowych kont'),
@@ -256,6 +270,13 @@ export function settingsSections(
           placeholder: 'kolor, rozmiar',
           help: t('Nazwy techniczne pól, najwyżej sześć. Wyniki zawsze można zawęzić do rodzaju treści, kategorii i roku.'),
         },
+        {
+          name: 'search_synonyms',
+          label: t('Słowa, które znaczą to samo'),
+          type: 'textarea',
+          placeholder: 'auto, samochód, pojazd\ntelefon, komórka, smartfon',
+          help: t('Każda grupa w osobnym wierszu, słowa po przecinku. Kto zapyta o jedno, znajdzie też treści z pozostałymi.'),
+        },
         { name: 'search_suggest', label: t('Podpowiadaj wyniki w trakcie pisania'), type: 'toggle' },
         { name: 'discourage_search', label: t('Proś wyszukiwarki, aby nie indeksowały witryny'), type: 'toggle' },
       ],
@@ -408,6 +429,19 @@ export function settingsSections(
       fields: [
         { name: 'comments_enabled', label: t('Komentarze włączone'), type: 'toggle' },
         { name: 'comments_moderation', label: t('Każdy komentarz wymaga zatwierdzenia'), type: 'toggle' },
+        {
+          name: 'comments_ai',
+          label: t('Ocena komentarzy przez AI'),
+          type: 'select',
+          options: {
+            '': t('Wyłączona'),
+            hint: t('Tylko podpowiedź dla moderatora'),
+            hold: t('Podejrzane czekają na decyzję człowieka'),
+          },
+          help: t(
+            'Działa z usługą wybraną w sekcji Sztuczna inteligencja i liczy się do jej limitu. Wysyłamy samą treść komentarza, bez podpisu, e-maila i adresu IP. Niczego nie usuwa ani nie publikuje. Gdy usługa nie odpowie, zostaje zwykły filtr. Po włączeniu popraw politykę prywatności.',
+          ),
+        },
         { name: 'comments_notify', label: t('Powiadamiaj e-mailem o nowych komentarzach'), type: 'toggle' },
         {
           name: 'comments_close_days',
@@ -616,7 +650,7 @@ export function settingsSections(
           type: 'select',
           options: { '': t('Wyłączone'), ...PROVIDERS },
           help: t(
-            'Teksty wysyłamy dopiero wtedy, gdy ktoś naciśnie przycisk. Wynik jest zawsze propozycją. Przy własnym modelu nic nie opuszcza Twojego serwera.',
+            'Teksty wysyłamy dopiero wtedy, gdy ktoś naciśnie przycisk. Tylko ocena komentarzy, jeśli ją włączysz w sekcji Dyskusja, działa sama. Wynik jest zawsze propozycją. Przy własnym modelu nic nie opuszcza Twojego serwera.',
           ),
         },
         {
@@ -708,6 +742,14 @@ export function settingsSections(
           ),
         },
         {
+          name: 'web_tools',
+          label: t('Pozwól asystentowi w przeglądarce gościa przeszukać witrynę'),
+          type: 'toggle',
+          help: t(
+            'Asystent pyta wtedy wyszukiwarkę witryny, zamiast klikać po stronach. Znajdzie tylko to, co widzi każdy gość. Działa w przeglądarkach z WebMCP, na razie w próbnej wersji. Potrzebna jest też zgoda na asystentów powyżej.',
+          ),
+        },
+        {
           name: 'bots_limit',
           label: t('Najwięcej stron na minutę dla jednego bota'),
           type: 'number',
@@ -717,6 +759,52 @@ export function settingsSections(
           help: t(
             'Ludzi i prawdziwych wyszukiwarek nie ograniczamy. Pozostałe programy dostają też najwyżej dziesiątą część czasu serwera. 0: bez limitu.',
           ),
+        },
+      ],
+    },
+    files: {
+      title: t('Pliki dla programów'),
+      fields: [
+        {
+          name: 'ads_txt',
+          label: t('Sprzedawcy reklam (ads.txt)'),
+          type: 'textarea',
+          placeholder: 'google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0',
+          help: `${t('Każdy sprzedawca w osobnym wierszu, tak jak podaje go sieć reklamowa. Puste: pliku nie ma.')}${rootNote('/ads.txt')}`,
+        },
+        {
+          name: 'security_contact',
+          label: t('Kontakt w sprawie luk w zabezpieczeniach (security.txt)'),
+          type: 'textarea',
+          placeholder: 'security@example.com\nhttps://example.com/kontakt/',
+          help: `${t('E-mail, telefon albo adres strony, każdy w osobnym wierszu. Zacznij od najważniejszego. Każdy może go przeczytać. Puste: pliku nie ma.')}${rootNote('/.well-known/security.txt')}`,
+        },
+        {
+          name: 'security_expires',
+          label: t('Plik security.txt jest ważny do'),
+          type: 'date',
+          help: t('Najlepiej nie dłużej niż rok. Przypomnimy o przedłużeniu 30 dni wcześniej.'),
+        },
+        {
+          name: 'security_policy',
+          label: t('Zasady zgłaszania luk'),
+          type: 'url',
+          placeholder: 'https://',
+          help: t('Adres strony, na której piszesz, co wolno sprawdzać i kiedy odpowiesz. Nieobowiązkowe.'),
+        },
+        {
+          name: 'security_key',
+          label: t('Klucz do szyfrowania zgłoszeń'),
+          type: 'url',
+          placeholder: 'https://',
+          help: t('Adres klucza OpenPGP. Nieobowiązkowe.'),
+        },
+        {
+          name: 'security_thanks',
+          label: t('Strona z podziękowaniami'),
+          type: 'url',
+          placeholder: 'https://',
+          help: t('Lista osób, które zgłosiły luki. Nieobowiązkowe.'),
         },
       ],
     },
@@ -735,6 +823,15 @@ export function settingsSections(
           name: 'cache_warm',
           label: t('Przygotowuj najczęściej odwiedzane strony po zmianie'),
           type: 'toggle',
+          when: { field: 'cache_pages', is: ['1'] },
+        },
+        {
+          name: 'links_ahead',
+          label: t('Wczytuj stronę, zanim ktoś kliknie odnośnik'),
+          type: 'toggle',
+          help: t(
+            'Gdy kursor zatrzyma się na odnośniku, przeglądarka pobierze gotową stronę i otworzy ją od razu. Koszyka, kasy i panelu to nie dotyczy. Działa w Chrome i Edge.',
+          ),
           when: { field: 'cache_pages', is: ['1'] },
         },
         {

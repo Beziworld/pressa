@@ -23,6 +23,13 @@ const start = (language: string): Promise<number> =>
   install({ site_title: 'X', login: 'boss', email: 'boss@example.com', password: 'long-enough-1', language });
 
 describe('a new site', () => {
+  it('begins in a language without addresses of its own with the English ones', async () => {
+    await start('cs');
+    expect(mainLanguage()).toBe('cs');
+    expect(option('category_base')).toBe('kategorie');
+    expect(baseSlug('produkt')).toBe('product');
+    expect(baseSlug('produkt', 'de')).toBe('produkt');
+  });
   it('begins in the language chosen in the installer', async () => {
     await start('en');
     expect(mainLanguage()).toBe('en');
@@ -50,7 +57,7 @@ describe('a new site', () => {
 });
 it('reads the language a browser asks for', () => {
   expect(languageOfBrowser('de-AT,de;q=0.9,en;q=0.8')).toBe('de');
-  expect(languageOfBrowser('fr-FR,fr;q=0.9,en;q=0.4,pl;q=0.7')).toBe('pl');
-  expect(languageOfBrowser('fr')).toBeUndefined();
+  expect(languageOfBrowser('pt-PT,pt;q=0.9,en;q=0.4,pl;q=0.7')).toBe('pl');
+  expect(languageOfBrowser('pt')).toBeUndefined();
   expect(languageOfBrowser(null)).toBeUndefined();
 });

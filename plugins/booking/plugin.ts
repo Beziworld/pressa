@@ -4,17 +4,26 @@ import { errorResponse } from '@/core/error-page';
 import { isLanguage, labels, mainLanguage, t, withLanguage } from '@/core/i18n';
 import { option } from '@/core/options';
 import type { Plugin, RequestContext } from '@/core/plugins';
-import { findPost, permalink, savePost, translationOf } from '@/core/posts';
+import { findPost, permalink, savePost, translationOf, type Post } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { can } from '@/core/users';
 import { currentVisit } from '@/core/visit';
 import { isNip } from '../shop/money';
 import type { Order } from '../shop/orders';
 import { addScreens } from './admin';
+import { addTools } from './tools';
 import { Taken } from './holds';
 import { calendar, type CalendarItem } from './ics';
+import { roomItems, readRooms, roomOf, sweepHolds } from './blocks';
+import { BadCode, codeFor, deliverPasses, dropPasses } from './codes';
+import { watchMany } from './many';
+import { TABLES } from './tables';
+import { ticketPdf } from './ticket';
+import { money } from '../shop/money';
+import { bookingsCsv } from './occupancy';
 import {
   about,
+  answersOf,
   book,
   bookingOf,
   bookingsWhere,
@@ -25,6 +34,8 @@ import {
   freeUntil,
   moveVisit,
   offerPlaces,
+  questionsOf,
+  quote,
   refreshDates,
   SERVICE,
   setStatus,
@@ -34,9 +45,10 @@ import {
   type Status,
 } from './model';
 import { followPayment, payFor, refundFor, waysFor } from './money';
-import { feedOf, finishJoin, syncCalendars } from './outside';
+import { feedOf, finishJoin, sendNow, syncCalendars } from './outside';
 import { bookingHtml, boxHtml, eventsHtml, itemOf, roomHtml } from './pages';
 import { linkOf, remind, tellMade, tellMoved, tellStatus, usePath } from './tell';
+import { underTypes } from '../shared/entry';
 import css from './booking.css?raw';
 
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
@@ -78,7 +90,37 @@ const PERKS = labels({
   pets: 'Zwierzęta mile widziane',
   access: 'Bez barier',
 });
+const QUESTIONS = {
+  name: 'bk_questions',
+  label: 'Pytania przy rezerwacji',
+  type: 'repeater' as const,
+  button: 'Dodaj pytanie',
+  max: 20,
+  help: 'Na przykład numer rejestracyjny auta albo rasa psa. Odpowiedzi zobaczysz przy rezerwacji i w wiadomości.',
+  fields: [
+    { name: 'label', label: 'Pytanie', type: 'text' as const, required: true },
+    {
+      name: 'type',
+      label: 'Odpowiedź',
+      type: 'select' as const,
+      default: 'text',
+      options: labels({ text: 'Krótki tekst', textarea: 'Dłuższy tekst', select: 'Wybór z listy', checkbox: 'Pole do zaznaczenia' }),
+    },
+    { name: 'options', label: 'Odpowiedzi do wyboru, każda w osobnej linii', type: 'textarea' as const },
+    { name: 'required', label: 'Wymagane', type: 'toggle' as const },
+  ],
+};
 const WEEK = labels({ 1: 'Poniedziałek', 2: 'Wtorek', 3: 'Środa', 4: 'Czwartek', 5: 'Piątek', 6: 'Sobota', 7: 'Niedziela' });
+
+const quoted = (post: Post, read: (name: string) => string, code: string): Promise<{ price: number; due: number }> =>
+  quote(post, {
+    start: read('start'),
+    until: read('until'),
+    ticket: read('ticket'),
+    people: Number(read('people')) || 1,
+    weeks: Number(read('weeks')) || 1,
+    code,
+  });
 
 export default {
   slug: 'booking',
@@ -87,6 +129,7 @@ export default {
   author: 'Beziworld Custom Development',
   description: 'Kalendarz wydarzeń z biletami, rezerwacja wizyt i noclegów.',
   needs: { mail: true, schedule: true, network: ['*'] },
+  tables: TABLES,
   settings: [
     {
       title: 'Rezerwacje',
@@ -126,15 +169,23 @@ export default {
     },
     {
       title: 'SMS',
-      help: 'Wysyłamy przez SMSAPI. Koszt wiadomości ponosisz u nich.',
+      help: 'Wysyłamy przez wybraną firmę. Koszt wiadomości ponosisz u niej.',
       fields: [
         { name: 'sms', label: 'Wysyłaj SMS-y', type: 'toggle' },
-        { name: 'sms_token', label: 'Token API z panelu SMSAPI', type: 'secret', when: { field: 'sms', is: ['1'] } },
+        {
+          name: 'sms_by',
+          label: 'Firma',
+          type: 'select',
+          default: 'smsapi',
+          options: { smsapi: 'SMSAPI', serwersms: 'SerwerSMS' },
+          when: { field: 'sms', is: ['1'] },
+        },
+        { name: 'sms_token', label: 'Token API z panelu tej firmy', type: 'secret', when: { field: 'sms', is: ['1'] } },
         {
           name: 'sms_from',
           label: 'Nazwa nadawcy',
           type: 'text',
-          help: 'Zatwierdzona w SMSAPI. Pusta: nadawca domyślny.',
+          help: 'Zatwierdzona w tej firmie. Pusta: nadawca domyślny.',
           when: { field: 'sms', is: ['1'] },
         },
       ],
@@ -210,7 +261,11 @@ export default {
           label: 'Którego dnia miesiąca',
           type: 'select',
           default: 'date',
-          options: labels({ date: 'Tego samego dnia, na przykład 15.', weekday: 'Tego samego dnia tygodnia, na przykład w drugi wtorek' }),
+          options: labels({
+            date: 'Tego samego dnia, na przykład 15.',
+            weekday: 'Tego samego dnia tygodnia, na przykład w drugi wtorek',
+            last: 'Ostatniego takiego dnia tygodnia, na przykład w ostatni piątek',
+          }),
           when: { field: 'bk_repeat', is: ['month'] },
         },
         { name: 'bk_until', label: 'Powtarzaj do dnia', type: 'date', when: { field: 'bk_repeat', is: ['day', 'week', 'month', 'year'] } },
@@ -228,7 +283,7 @@ export default {
           label: 'Dni bez wydarzenia',
           type: 'textarea',
           placeholder: '2027-05-01',
-          when: { field: 'bk_repeat', is: ['day', 'week', 'month', 'year'] },
+          help: 'Trafiają tu też terminy odwołane w panelu.',
         },
         { name: 'bk_extra', label: 'Dodatkowe dni', type: 'textarea', placeholder: '2027-05-08' },
         { name: 'bk_place', label: 'Miejsce', type: 'text' },
@@ -261,6 +316,7 @@ export default {
         PAY,
         DEPOSIT,
         free(24),
+        QUESTIONS,
         {
           name: 'bk_program',
           label: 'Program',
@@ -311,6 +367,28 @@ export default {
         { name: 'bk_ahead', label: 'Najwcześniej (dni przed)', type: 'number', default: 60, min: 1, max: 730 },
         { name: 'bk_repeats', label: 'Ile tygodni z rzędu można zarezerwować', type: 'number', default: 1, min: 1, max: 52 },
         { name: 'bk_move', label: 'Klient może sam zmienić termin', type: 'toggle', default: true },
+        {
+          name: 'bk_meet',
+          label: 'Spotkanie online',
+          type: 'select',
+          default: '',
+          options: labels({
+            '': 'Nie',
+            google: 'Google Meet, link tworzy kalendarz pracownika',
+            outlook: 'Microsoft Teams, link tworzy kalendarz pracownika',
+            link: 'Stały link, ten sam dla wszystkich',
+          }),
+          help: 'Meet i Teams działają, gdy pracownik ma połączony kalendarz Google albo Outlook. Teams wymaga konta firmowego Microsoft 365.',
+        },
+        {
+          name: 'bk_online',
+          inner: true,
+          label: 'Link do spotkania online',
+          type: 'url',
+          help: 'Zobaczą go tylko zapisani.',
+          when: { field: 'bk_meet', is: ['link'] },
+        },
+        QUESTIONS,
         PAY,
         DEPOSIT,
         free(24),
@@ -344,11 +422,29 @@ export default {
         { name: 'bk_arrive', label: 'Przyjazd od', type: 'time', default: '15:00' },
         { name: 'bk_leave', label: 'Wyjazd do', type: 'time', default: '11:00' },
         { name: 'bk_ahead', label: 'Najwcześniej (dni przed)', type: 'number', default: 365, min: 1, max: 1095 },
+        QUESTIONS,
         PAY,
         DEPOSIT,
         free(72),
       ],
       { types: [STAY] },
+    );
+    api.addPostFields(
+      'Karnet na rezerwacje',
+      [
+        {
+          name: 'bk_pass',
+          label: 'Liczba wejść',
+          type: 'number',
+          default: 0,
+          min: 0,
+          max: 1000,
+          help: 'Po opłaceniu zamówienia klient dostanie e-mailem kod, którym zapłaci za tyle wizyt. 0: to nie jest karnet.',
+        },
+        { name: 'bk_pass_days', label: 'Ważny przez (dni)', type: 'number', default: 0, min: 0, max: 3650, help: '0: bez terminu.' },
+        { name: 'bk_pass_for', label: 'Na które usługi', type: 'relationship', postType: SERVICE, help: 'Puste: na wszystkie.' },
+      ],
+      { types: ['product'] },
     );
 
     const pathOf = async (code: string): Promise<string> => {
@@ -422,11 +518,12 @@ export default {
     );
     api.addFilter('head', (html) => `${html}<style>${css}</style>`);
     // Free times change without any change of the content, so these pages are made anew for everybody.
-    api.addFilter('cache.page', (keep, url) => keep && !/\/(wydarzenia|uslugi|noclegi)\//.test(`${decodeURI(url.pathname)}/`));
+    api.addFilter('cache.page', (keep, url) => keep && !underTypes(url, ['wydarzenia', 'uslugi', 'noclegi']));
 
     const go = (to: string): Response => new Response(null, { status: 303, headers: { Location: to, 'Cache-Control': 'no-store' } });
     const codeOf = (error: unknown): string => {
       const text = (error as Error).message;
+      if (error instanceof BadCode) return 'code';
       return error instanceof Taken
         ? text.includes('miejsc')
           ? 'full'
@@ -461,6 +558,8 @@ export default {
         if (judge('booking', read) !== 'human') return fail('slow');
         if (!read('name') || !EMAIL.test(read('email')) || (read('nip') && !isNip(read('nip').replace(/[\s-]/g, '')))) return fail('data');
         if (!/^[\w-]{20,40}$/.test(read('key')) || !read('start')) return fail('time');
+        const answers = answersOf(questionsOf((await about(post)).fields), read);
+        if (!answers) return fail('answers');
         const visitor = visitorKey('booking', address);
         if ((await api.records.count('try', { ref: visitor, since: new Date(Date.now() - 6e5).toISOString() })) >= 15) return fail('many');
         await api.records.add('try', {}, visitor);
@@ -477,12 +576,14 @@ export default {
             ticket: read('ticket'),
             weeks: Number(read('weeks')) || 1,
             queue: !!read('queue'),
+            code: read('code', 60),
             name: read('name'),
             email: read('email').toLowerCase(),
             phone: read('phone', 40),
             data: {
               note: read('note', 1000),
               language: code,
+              answers,
               address: {
                 street: read('street'),
                 postcode: read('postcode', 20),
@@ -502,6 +603,71 @@ export default {
           for (const one of bookings) if (!one.order_id) await setStatus(one, 'cancelled', 'shop');
           return fail(codeOf(error));
         }
+      });
+    });
+    api.addRoute('price', async ({ url, user, address }) => {
+      const read = (name: string): string => (url.searchParams.get(name) ?? '').trim().slice(0, 200);
+      const give = (text: string, due = 0, status = 200): Response =>
+        Response.json({ text, due }, { status, headers: { 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex' } });
+      const language = isLanguage(read('language')) ? read('language') : mainLanguage();
+      return withLanguage(language, true, async () => {
+        const post = await findPost(Number(read('post')));
+        if (!post || ![EVENT, SERVICE, STAY].includes(post.type) || post.status !== 'publish' || (post.password && !user))
+          return give('', 0, 404);
+        const visitor = visitorKey('booking-code', address);
+        if (read('code')) {
+          // Asking for prices must not be a way to guess codes of other people.
+          if ((await api.records.count('code', { ref: visitor, since: new Date(Date.now() - 6e5).toISOString() })) >= 30)
+            return give(t('Za dużo prób. Spróbuj ponownie za kilka minut.'));
+          try {
+            await codeFor(read('code'), (await about(post)).post.id);
+          } catch (error) {
+            await api.records.add('code', {}, visitor);
+            return give(t((error as Error).message), (await quoted(post, read, '')).due);
+          }
+        }
+        const { price, due } = await quoted(post, read, read('code'));
+        const say = (cents: number): string => money(cents, 'PLN', language);
+        const pays = (await waysFor(due)).length > 0;
+        return give(
+          !price
+            ? read('code')
+              ? t('Do zapłaty: 0 zł.')
+              : t('Bezpłatnie.')
+            : !pays
+              ? t('Do zapłaty na miejscu: {amount}.', { amount: say(price) })
+              : due < price
+                ? t('Teraz płacisz: {amount}. Na miejscu: {rest}.', { amount: say(due), rest: say(price - due) })
+                : t('Teraz płacisz: {amount}.', { amount: say(due) }),
+          pays ? due : 0,
+        );
+      });
+    });
+    api.addRoute('ticket.pdf', async ({ url, request }) => {
+      const one = await bookingOf(url.searchParams.get('booking') ?? '');
+      if (one?.kind !== 'event' || one.status !== 'confirmed') return errorResponse(404, { request });
+      return withLanguage(
+        one.data.language || mainLanguage(),
+        true,
+        async () =>
+          new Response(new Uint8Array(await ticketPdf(one)), {
+            headers: {
+              'content-type': 'application/pdf',
+              'content-disposition': `attachment; filename="bilet-${one.id}.pdf"`,
+              'cache-control': 'private, no-store',
+              'x-robots-tag': 'noindex',
+            },
+          }),
+      );
+    });
+    api.addRoute('export.csv', async ({ url, user, request }) => {
+      if (!can(user, 'bookings')) return errorResponse(404, { request });
+      return new Response(`\uFEFF${await bookingsCsv(url.searchParams)}`, {
+        headers: {
+          'content-type': 'text/csv; charset=utf-8',
+          'content-disposition': 'attachment; filename="rezerwacje.csv"',
+          'cache-control': 'private, no-store',
+        },
       });
     });
     api.addRoute('change', async ({ request }) => {
@@ -557,12 +723,18 @@ export default {
             start: one.start_at,
             end: one.end_at,
             title: one.data.title,
-            place: event ? [event.place, event.address].filter(Boolean).join(', ') : option('site_title'),
+            place: event ? [event.place, event.address].filter(Boolean).join(', ') : one.data.meet || option('site_title'),
             url: await linkOf(one),
             changed: one.updated_at,
             cancelled: one.status === 'cancelled',
           },
         ]);
+      }
+      const room = url.searchParams.get('room');
+      if (room) {
+        const found = roomOf(room);
+        if (!found) return errorResponse(404, { request });
+        return give(option('site_title'), await roomItems(found.post, found.unit, t('Zajęte', {}, mainLanguage())));
       }
       const feed = url.searchParams.get('feed');
       if (feed) {
@@ -580,7 +752,15 @@ export default {
             start: one.start_at,
             end: one.end_at,
             title: `${one.data.title}: ${one.name}`,
-            about: [one.phone, one.email, one.data.note].filter(Boolean).join('\n'),
+            about: [
+              one.phone,
+              one.email,
+              one.data.meet,
+              ...(one.data.answers ?? []).map(({ label, value }) => `${label}: ${value}`),
+              one.data.note,
+            ]
+              .filter(Boolean)
+              .join('\n'),
             changed: one.updated_at,
           })),
         );
@@ -641,8 +821,16 @@ export default {
     const quietly = (work: Promise<unknown>): void => {
       void work.catch((error) => console.error('[booking]', error));
     };
-    on('shop:status', (order: Order) => followPayment(order));
-    on('booking:made', (one: Booking) => quietly(tellMade(one)));
+    on('shop:status', async (order: Order) => {
+      await followPayment(order);
+      if (['paid', 'packing', 'sent', 'done'].includes(order.status)) await deliverPasses(order);
+      else if (order.status === 'refunded' || order.status === 'cancelled') await dropPasses(order.id);
+    });
+    on('booking:status', (one: Booking) => (one.status === 'confirmed' ? quietly(sendNow(one)) : undefined));
+    on('booking:made', (one: Booking) => {
+      quietly(tellMade(one));
+      if (one.status === 'confirmed') quietly(sendNow(one));
+    });
     on('booking:moved', (one: Booking) => quietly(tellMoved(one)));
     on('booking:status', async (one: Booking, before: Status, reason: string) => {
       let back = '';
@@ -650,6 +838,7 @@ export default {
         one.status === 'cancelled' &&
         before === 'confirmed' &&
         one.order_id &&
+        reason !== 'refunded' &&
         (reason === 'customer' ? Date.now() < freeUntil(one) : one.data.refund === 'refund')
       ) {
         back = await refundFor(one);
@@ -665,7 +854,9 @@ export default {
     api
       .schedule('dates', 'Terminy wydarzeń na kolejne miesiące', async () => {
         await api.records.prune('try', new Date(Date.now() - 864e5).toISOString());
-        await run('DELETE FROM {bk_holds} WHERE outside IS NOT NULL AND outside NOT IN (SELECT id FROM {bk_calendars})');
+        await api.records.prune('code', new Date(Date.now() - 864e5).toISOString());
+        await run('DELETE FROM {bk_holds} WHERE outside > 0 AND outside NOT IN (SELECT id FROM {bk_calendars})');
+        await sweepHolds();
         return refreshDates();
       })
       .dailyAt('02:20');
@@ -673,7 +864,13 @@ export default {
       .schedule('calendars', 'Kalendarze Google, Outlook i ICS', syncCalendars)
       .everyMinutes(5)
       .when(async () => (await count('SELECT COUNT(*) FROM {bk_calendars}')) > 0);
+    api
+      .schedule('rooms', 'Kalendarze noclegów z innych serwisów', readRooms)
+      .everyMinutes(15)
+      .when(async () => (await count('SELECT COUNT(*) FROM {x_booking_rooms}')) > 0);
+    watchMany(api);
     addScreens(api);
+    addTools(api);
     api.addFilter('personal.export', async (data, email) => ({
       ...data,
       bookings: await all(
@@ -686,7 +883,8 @@ export default {
       for (const one of await bookingsWhere("LOWER(email) = ? AND start_at > ? AND status <> 'cancelled'", email, now()))
         await setStatus(one, 'cancelled', 'customer');
       removed(
-        (await run("UPDATE {bk_bookings} SET name = '-', email = '', phone = '', data = '{}' WHERE LOWER(email) = ?", email)).changes,
+        (await run("UPDATE {bk_bookings} SET name = '-', email = '', phone = '', data = '{}' WHERE LOWER(email) = ?", email)).changes +
+          (await run("UPDATE {x_booking_codes} SET email = '' WHERE email = ?", email.toLowerCase())).changes,
       );
     });
   },

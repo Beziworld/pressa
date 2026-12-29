@@ -117,7 +117,7 @@ export async function fetchOutside(
   }
   throw new Error('za dużo przekierowań');
 }
-interface Outgoing {
+export interface Outgoing {
   method?: string;
   headers?: Record<string, string>;
   body?: Buffer;

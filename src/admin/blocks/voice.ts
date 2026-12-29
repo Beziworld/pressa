@@ -1,3 +1,4 @@
+import { fill } from '../trusted.ts';
 import type { Editor } from '@tiptap/core';
 import { icon } from '@/icons';
 import { t } from '../t';
@@ -24,6 +25,18 @@ const TAGS: Record<string, string> = {
   it: 'it-IT',
 };
 const tagOf = (code: string): string => TAGS[code] ?? code;
+/** Longer names go first, because a shorter one may be a part of them. */
+const signs = (...[paragraph, comma, stop, question, exclamation, colon]: string[]): [RegExp, string][] =>
+  (
+    [
+      [paragraph, '\n'],
+      [question, '?'],
+      [exclamation, '!'],
+      [colon, ':'],
+      [comma, ','],
+      [stop, '.'],
+    ] as const
+  ).map(([name, sign]) => [new RegExp(`\\s*(?<!\\p{L})${name}(?!\\p{L})${sign === '\n' ? '\\s*' : ''}`, 'giu'), sign]);
 /** Spoken names of signs, said at the end of a phrase or alone. */
 const SIGNS: Record<string, [RegExp, string][]> = {
   pl: [
@@ -50,6 +63,12 @@ const SIGNS: Record<string, [RegExp, string][]> = {
     [/\s*\bausrufezeichen\b/gi, '!'],
     [/\s*\bdoppelpunkt\b/gi, ':'],
   ],
+  // \b knows only Latin letters without accents, so the ends of other words are found by what is not a letter.
+  uk: signs('новий абзац', 'кома', 'крапка', 'знак питання', 'знак оклику', 'двокрапка'),
+  cs: signs('nový odstavec', 'čárka', 'tečka', 'otazník', 'vykřičník', 'dvojtečka'),
+  fr: signs('nouveau paragraphe', 'virgule', 'point', "point d['’]interrogation", "point d['’]exclamation", 'deux[ -]points'),
+  es: signs('nuevo párrafo', 'coma', 'punto', 'signo de interrogación', 'signo de exclamación', 'dos puntos'),
+  it: signs('nuovo paragrafo', 'virgola', 'punto', 'punto interrogativo', 'punto esclamativo', 'due punti'),
 };
 export function spokenText(said: string, code: string, before: string): string {
   let text = said.trim();
@@ -72,7 +91,7 @@ export function startVoice(editor: Editor, { language, toast }: { language: () =
   let reading = false;
   const show = (text: string, name = ''): void => {
     bar.hidden = !text;
-    words.innerHTML = name ? icon(name, 16) : '';
+    fill(words, name ? icon(name, 16) : '');
     words.append(text);
   };
   const end = (): void => {

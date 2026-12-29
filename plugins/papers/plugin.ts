@@ -75,8 +75,9 @@ export default {
       ],
       render: async (attributes) => {
         const day = today(option('timezone'));
+        const only = Number(attributes.group);
         const all = await Promise.all(
-          (await entries(PAPER)).map(async (item) => ({
+          (await entries(PAPER, 2000, only ? { term: only } : {})).map(async (item) => ({
             ...item,
             groups: (await postTerms(item.post.id, GROUP)).map((term) => Number(term.id)),
             old: isDay(item.values.pa_until) && item.values.pa_until < day,
@@ -89,8 +90,8 @@ export default {
         const list = async (items: typeof all): Promise<string> =>
           `<ul class="kit-files">${(await Promise.all(items.sort((a, b) => String(b.values.pa_day ?? '').localeCompare(String(a.values.pa_day ?? ''))).map(line))).join('')}</ul>`;
         const shown = all.filter((item) => attributes.old || !item.old);
-        const only = Number(attributes.group);
-        if (only) return list(shown.filter((item) => item.groups.includes(only)));
+        if (!shown.length) return `<p>${say('Nie ma tu jeszcze dokumentów.')}</p>`;
+        if (only) return list(shown);
         const groups = await Promise.all(
           (await terms(GROUP)).map(async (term) => {
             const items = shown.filter((item) => item.groups.includes(Number(term.id)));
@@ -98,7 +99,7 @@ export default {
           }),
         );
         const loose = shown.filter((item) => !item.groups.length);
-        return groups.join('') + (loose.length ? await list(loose) : '') || `<p>${say('Nie ma tu jeszcze dokumentów.')}</p>`;
+        return groups.join('') + (loose.length ? await list(loose) : '');
       },
     });
   },

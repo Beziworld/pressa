@@ -12,17 +12,11 @@ Finished pages handed out by LiteSpeed and Cloudflare, an editor that works on w
 
 ## 1.2.0
 
-- Themes installed in the panel without building Pressa again, and a wider set of functions for plugins installed the same way.
-- Plugins closed off by the operating system where the server allows it, and a plain note of how well each one is contained.
-- Protection against injected scripts that is on by default for new sites and does not need `unsafe-inline`.
-- An editor with styles of hover and focus, shared patterns with their own content, and a view of what was changed where.
-- The current version of MCP with OAuth, tools for the shop and bookings, and more of the content writable through REST and GraphQL.
-- More in the plugins that already exist: the shop, the newsletter, consents, webhooks, the company directory and backups.
+Themes installed in the panel without building Pressa again, plugins closed off by the operating system where the server allows it, the panel in eight languages, sign-in for AI assistants with OAuth, and much more in the shop, the newsletter, forms, consents, bookings and copies. The [changelog](CHANGELOG.md) has the whole list.
 
 ## What comes next
 
-- The panel in Ukrainian, Czech, French, Spanish and Italian.
-- Newer main versions of the libraries that Pressa is built on.
+- Plugins closed off also on shared hosting, where the operating system gives no way to do it. A prototype on QuickJS in WebAssembly works; it has to be tried on real accounts first.
 - Tests by people who use screen readers every day, and fixes of what they find.
 - Translations of the panel corrected by people who speak the language.
 - Trials on accounts of popular hosting companies, with instructions for each.

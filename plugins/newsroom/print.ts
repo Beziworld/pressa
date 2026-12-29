@@ -9,6 +9,7 @@ import { option } from '@/core/options';
 import { formatDate, meta, permalink, type Post } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { plain } from '@/core/util';
+import { openText } from '@/core/when';
 import { fonts } from '@/core/pdf-font';
 
 interface Piece {
@@ -133,7 +134,7 @@ export async function issuePdf(
       }
       y = top;
     };
-    for (const piece of piecesOf(post.content)) {
+    for (const piece of piecesOf(openText(post.content))) {
       doc
         .font(piece.kind === 'h' ? 'bold' : 'regular')
         .fontSize(piece.kind === 'h' ? 12 : 10)

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { chart } from '../plugins/stats/admin.ts';
 import { askedFor, bringSearch, finishJoin, isJoined, joinUrl } from '../plugins/stats/google.ts';
 import { importHistory, readDay } from '../plugins/stats/history.ts';
-import { monthly } from '../plugins/stats/plugin.ts';
+import { monthly } from '../plugins/stats/letters.ts';
 import { certainty, funnel, nextDay, pathsAround, report, testResult, versionFor } from '../plugins/stats/report.ts';
 import { closeDays, dayOf, flush, goal, liveCount, note, whoIs } from '../plugins/stats/store.ts';
 import { botName, campaignOf, deviceOf, sourceOf } from '../plugins/stats/visit.ts';

@@ -1,5 +1,65 @@
 # Themes
 
+There are two ways to make a theme:
+
+| | In a package | In the code |
+| --- | --- | --- |
+| Holds | settings, colours, typefaces, styles, layouts made of blocks | the same, and templates in Astro and `setup` |
+| Needs a build | no, it is installed in the panel | yes |
+| Good for | a look you give to other sites | a site with templates of its own |
+
+## Themes installed in the panel
+
+The quickest way needs no files. Set colours and typefaces in **Customize**, lay out the header, cards or the page of a post in **Parts of the site**, then choose **Themes → Download the look as a theme**. The file holds colours, sizes, typefaces with their files, published parts and their pictures. The logo, texts and addresses of the site stay behind.
+
+To write one by hand:
+
+```bash
+npm run pressa theme:new my-look
+npm run pressa theme:pack my-look
+npm run pressa theme:install my-look/dist/my-look-1.0.0.pressa -- --yes
+```
+
+```
+my-look/
+  theme.json        description, settings, palette, typefaces, layouts
+  style.css         styles of the site, after those of the parent
+  editor.css        styles of the editor, optional
+  screenshot.webp   picture for the Themes screen
+  fonts/ images/    files used by styles and layouts
+  layouts/card.html content of the layout for the place `card`
+  .pressa-key       your key; keep a copy and never publish it
+```
+
+```json
+{
+  "format": 1, "slug": "my-look", "name": "My look", "version": "1.0.0", "author": "Me",
+  "description": "Shown on the Themes screen.", "pressa": ">=1.2 <2", "parent": "paper",
+  "palette": { "light": { "bg": "#fffaf2" }, "dark": { "bg": "#17110c" } },
+  "defaults": { "accent": "#8a3b12", "look_head": "display" },
+  "fonts": [{ "key": "display", "name": "Display", "kind": "serif", "files": [{ "file": "fonts/display.woff2", "from": 400, "to": 700, "italic": false }] }],
+  "options": [{ "title": "Cards", "fields": [
+    { "name": "card_line", "label": "Border", "type": "range", "default": 1, "min": 0, "max": 6, "css": "--card-line", "unit": "px" },
+    { "name": "card_shape", "label": "Shape", "type": "select", "default": "soft", "options": { "soft": "Soft", "sharp": "Sharp" }, "mark": true }
+  ] }],
+  "layouts": [{ "place": "card", "title": "Card" }]
+}
+```
+
+- `parent` is a theme of the build: `one`, `paper`, `studio`, `class`, `market`, `practice`, `stage` or `table`, or none. A theme without a parent gets the templates but not a single style.
+- `defaults` sets starting values of its own settings, of those every theme has and of those of the parent.
+- A field with `css` becomes a CSS variable; with `mark` it stands on the page as `data-theme-card-shape="soft"`.
+- `layouts` are for `header`, `footer`, `list`, `single`, `card` and `lost`; `where` limits one to `front`, `posts`, `pages` or `lists`. A part made by the owner of the site always comes first. A picture of the theme has the address `/theme-files/images/name.webp`.
+- Styles and layouts may use only files from the package. `@import` and addresses of other servers are refused, so a theme cannot learn who visits the site.
+
+Before the installation the panel lists what is wrong: weak contrast, heavy styles, fonts and pictures, typefaces without Polish letters, unknown blocks, a hidden focus outline. Then the theme can be seen with the content of the site before visitors get it. A new version of the theme in use waits in the same way. The previous version and the previous theme are one button away.
+
+A new version waits a few days before it is offered, the same as [a plugin](plugins.md#waiting-with-fresh-versions).
+
+To put a theme on the public list, see [the catalogue](../catalog/README.md#submit-a-theme).
+
+## Themes in the code
+
 A theme is a folder in `themes/` with `theme.ts`, `style.css`, `editor.css` and `templates/`. Start with a copy or a child theme:
 
 ```bash
@@ -71,9 +131,28 @@ A link to `#okno-12` opens the window whose number is 12. The number stands at t
 
 A menu item with "Wide panel with columns" gets the class `has-panel` on its `li`; pictures and notes stand inside of links.
 
+### Styles of the owner
+
+**Customize → Own CSS** holds styles written by the owner of a site. They come after the styles of the theme, show in the preview while they are written, and every version can be brought back. A bracket or a quotation without an end is pointed out with its line, because a browser drops everything after it.
+
+### Small helpers
+
+- `closestTo(path)` gives published entries with addresses similar to one that leads nowhere, for the page 404.
+- `creditHtml(id)` gives the line about the author of a picture and about the part of AI in it. Print it wherever your theme shows a picture without its caption, such as a cover.
+- `query.type.description` is the introduction of a list of a type; pass it through `own()` so it can be translated.
+
 ## Tailwind and Astro components
 
 A theme is made of Astro files, so everything Astro knows works in it: components with their own `<style>` and `<script>`, and packages of components from npm. Styles of a component stay with it.
+
+Scripts of components need nothing more. A script written straight into the markup (`is:inline`) is stopped by the full protection against foreign scripts, unless it goes through the function that tells the browser its hash:
+
+```astro
+---
+import { siteScript } from '@/core/site-scripts';
+---
+<Fragment set:html={siteScript(`document.documentElement.dataset.ready = '1'`)} />
+```
 
 Tailwind is switched on by the style sheet of the theme. There is nothing to configure:
 

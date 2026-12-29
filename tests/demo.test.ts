@@ -43,6 +43,7 @@ it('lets people write and closes everything that reaches further', () => {
   for (const address of [
     '/admin/plugins',
     '/admin/plugins/install',
+    '/admin/themes/install',
     '/admin/users',
     '/admin/users/1',
     '/admin/roles/editor',

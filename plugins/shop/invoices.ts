@@ -7,14 +7,15 @@ import { sign, signedEquals, siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
 import { today } from './catalog';
 import { fa3 } from './fa3';
-import { isNip } from './money';
+import { isNip, RATES } from './money';
 import { addNote, linesOf, patiently, shippingRate, type Order } from './orders';
 
-export type InvoiceKind = 'invoice' | 'correction' | 'receipt';
+export type InvoiceKind = 'invoice' | 'correction' | 'receipt' | 'proforma';
 export const INVOICE_KIND: Record<InvoiceKind, string> = labels({
   invoice: 'Faktura',
   correction: 'Faktura korygująca',
   receipt: 'Potwierdzenie sprzedaży',
+  proforma: 'Faktura proforma',
 });
 export type KsefStatus = '' | 'waiting' | 'sending' | 'sent' | 'done' | 'failed';
 export const KSEF_STATUS: Record<KsefStatus, string> = labels({
@@ -58,6 +59,8 @@ export interface InvoiceData {
   soldOn: string;
   paidOn: string;
   payment: string;
+  /** Last day for paying. */ due?: string;
+  /** Where to send a transfer. */ account?: string;
   /** Legal ground for selling without VAT. */
   exemption: string;
   note: string;
@@ -65,6 +68,7 @@ export interface InvoiceData {
   before?: InvoiceLine[];
   buyerBefore?: Buyer;
   reason?: string;
+  /** When the buyer got the picture without a KSeF number. */ handed?: string;
 }
 export interface Invoice {
   id: number;
@@ -113,7 +117,12 @@ export const canInvoice = (settings: Settings): boolean => {
   const seller = sellerOf(settings);
   return !!seller.name && isNip(seller.nip) && !!seller.street && !!seller.city;
 };
-const PATTERN: Record<InvoiceKind, string> = { invoice: 'FV/{nr}/{rok}', correction: 'KOR/{nr}/{rok}', receipt: 'PS/{nr}/{rok}' };
+const PATTERN: Record<InvoiceKind, string> = {
+  invoice: 'FV/{nr}/{rok}',
+  correction: 'KOR/{nr}/{rok}',
+  receipt: 'PS/{nr}/{rok}',
+  proforma: 'PRO/{nr}/{rok}',
+};
 /** Pattern of numbers for a day. The year and the place for the number are always there, or numbers would repeat. */
 export function patternFor(kind: InvoiceKind, own: unknown, day: string): string {
   const text = String(own ?? '')
@@ -134,7 +143,8 @@ export const buyerOf = (order: Order): Buyer => {
 };
 /** Where a document goes. Invoices for consumers go to KSeF only when the shop wants it, as the law leaves it open. */
 function ksefFor(kind: InvoiceKind, buyer: Buyer, settings: Settings, parent?: Invoice): string {
-  if (kind === 'receipt' || !settings.ksef || settings.ksef === 'off') return '';
+  // A proforma is only an offer to pay, so KSeF never sees it.
+  if (kind === 'receipt' || kind === 'proforma' || !settings.ksef || settings.ksef === 'off') return '';
   return buyer.nip || settings.ksef_people || parent?.ksef_number ? String(settings.ksef) : '';
 }
 export const hashOf = (xml: string): string => createHash('sha256').update(xml).digest('base64url');
@@ -171,7 +181,7 @@ async function write(
         await run('UPDATE {shop_series} SET last = last + 1 WHERE name = ?', series);
         const number = series.replace('{nr}', String((await get('SELECT last FROM {shop_series} WHERE name = ?', series))!.last));
         const xml =
-          kind === 'receipt'
+          kind === 'receipt' || kind === 'proforma'
             ? null
             : fa3({
                 number,
@@ -236,7 +246,7 @@ export function checkBuyer(buyer: Buyer): Buyer {
 /** Issues an invoice or a receipt for an order; for an order that has one already gives that one. */
 export async function issue(
   order: Order,
-  kind: 'invoice' | 'receipt',
+  kind: 'invoice' | 'receipt' | 'proforma',
   userId: number | null,
   buyer = buyerOf(order),
 ): Promise<{ invoice: Invoice; fresh: boolean }> {
@@ -270,7 +280,7 @@ export async function issue(
       total: Number(order.shipping_total),
       rate: order.data.shippingRate ?? shippingRate(),
     });
-  if (lines.some((line) => line.rate === 'zw') && !String(settings.exemption ?? '').trim() && kind === 'invoice')
+  if (lines.some((line) => line.rate === 'zw') && !String(settings.exemption ?? '').trim() && kind !== 'receipt')
     throw new Error('Wpisz w ustawieniach podstawę prawną zwolnienia z VAT.');
   const sent = await get<{ created_at: string }>(
     "SELECT created_at FROM {shop_events} WHERE order_id = ? AND kind = 'status' AND (text = 'sent' OR text = 'done') ORDER BY id LIMIT 1",
@@ -287,6 +297,7 @@ export async function issue(
     soldOn: sent ? today(new Date(sent.created_at)) : '',
     paidOn: order.paid_at ? today(new Date(order.paid_at)) : '',
     payment: order.data.paymentName,
+    ...(order.payment === 'transfer' && !order.paid_at ? { account: String(settings.account ?? '').trim() } : {}),
     exemption: String(settings.exemption ?? '').trim(),
     note: String(settings.invoice_note ?? '').trim(),
   };
@@ -300,6 +311,64 @@ export async function issue(
       created_at: now(),
     });
   return done;
+}
+
+export interface Loose {
+  kind: 'invoice' | 'proforma';
+  buyer: Buyer;
+  email: string;
+  lines: { name: string; quantity: number; price: number; rate: string }[];
+  payment: string;
+  soldOn: string;
+  due: string;
+  paidOn: string;
+  note: string;
+  /** Guards against the same form sent twice. */ key: string;
+}
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const isDay = (value: string): boolean => DAY.test(value) && !Number.isNaN(Date.parse(value));
+/** Issues a document for something sold outside the shop, so no order stands behind it. */
+export async function issueLoose(input: Loose, userId: number): Promise<{ invoice: Invoice; fresh: boolean }> {
+  const settings = settingsOf();
+  if (!canInvoice(settings)) throw new Error('Uzupełnij dane sprzedawcy w ustawieniach sklepu.');
+  if (!/^[\w-]{8,40}$/.test(input.key)) throw new Error('Formularz stracił ważność. Otwórz go jeszcze raz.');
+  const email = input.email.trim().toLowerCase();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Podaj poprawny adres e-mail.');
+  for (const day of [input.soldOn, input.due, input.paidOn]) if (day && !isDay(day)) throw new Error('Podaj poprawną datę.');
+  if (input.paidOn > today()) throw new Error('Data zapłaty nie może być z przyszłości.');
+  const lines = input.lines.map(({ name, quantity, price, rate }): InvoiceLine => {
+    const clean = name.replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (!clean) throw new Error('Podaj nazwę każdej pozycji.');
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100_000) throw new Error('Liczba musi być całkowita i większa od zera.');
+    if (!Number.isInteger(price) || price < 1 || price * quantity > 1e11) throw new Error('Wpisz poprawną kwotę.');
+    if (!(RATES as string[]).includes(rate)) throw new Error('Wybierz stawkę VAT.');
+    return { name: clean, sku: '', quantity, price, discount: 0, total: price * quantity, rate: settings.seller_exempt ? 'zw' : rate };
+  });
+  if (!lines.length) throw new Error('Dodaj przynajmniej jedną pozycję.');
+  if (lines.some((line) => line.rate === 'zw') && !String(settings.exemption ?? '').trim())
+    throw new Error('Wpisz w ustawieniach podstawę prawną zwolnienia z VAT.');
+  return write(
+    input.kind,
+    `loose:${input.kind}:${input.key}`,
+    {
+      seller: sellerOf(settings),
+      buyer: checkBuyer(input.buyer),
+      lines,
+      currency: 'PLN',
+      language: mainLanguage(),
+      email,
+      order: '',
+      soldOn: input.kind === 'invoice' ? input.soldOn : '',
+      paidOn: input.kind === 'invoice' ? input.paidOn : '',
+      payment: input.payment.trim().slice(0, 100),
+      due: input.paidOn ? '' : input.due,
+      account: input.paidOn ? '' : String(settings.account ?? '').trim(),
+      exemption: String(settings.exemption ?? '').trim(),
+      note: [input.note.trim().slice(0, 1000), String(settings.invoice_note ?? '').trim()].filter(Boolean).join('\n'),
+    },
+    null,
+    userId,
+  );
 }
 
 export interface Change {
@@ -370,6 +439,7 @@ export async function repair(invoice: Invoice, buyer: Buyer): Promise<void> {
     seller: parent ? invoice.data.seller : sellerOf(settings),
     buyer: checkBuyer(parent ? { ...buyer, nip: invoice.data.buyer.nip } : buyer),
     exemption: String(settings.exemption ?? '').trim() || invoice.data.exemption,
+    handed: undefined,
   };
   const day = today();
   const xml = fa3({
@@ -393,6 +463,11 @@ export async function repair(invoice: Invoice, buyer: Buyer): Promise<void> {
   );
 }
 
+/** What the buyer reads above the link; a document without an order must not mention one. */
+const readyText = ({ number, data }: Invoice): string =>
+  data.order
+    ? t('Dokument {number} do zamówienia {order} jest gotowy.', { number, order: data.order })
+    : t('Dokument {number} jest gotowy.', { number });
 export const newChange = (): string => randomBytes(12).toString('hex');
 /** Address of the document for its buyer; the signature stands in for signing in. */
 export const invoiceUrl = (id: number, form = 'pdf'): string =>
@@ -419,7 +494,18 @@ export async function mailInvoice(id: number, again = false): Promise<void> {
     sendMail({
       to: invoice.data.email,
       subject: `${INVOICE_KIND[invoice.kind]} ${invoice.number}`,
-      html: `<p>${escapeHtml(t('Dokument {number} do zamówienia {order} jest gotowy.', { number: invoice.number, order: invoice.data.order }))}</p><p><a href="${escapeHtml(invoiceUrl(id))}">${escapeHtml(t('Pobierz PDF'))}</a></p>${invoice.ksef_number ? `<p>${escapeHtml(t('Numer w KSeF: {number}', { number: invoice.ksef_number }))}</p>` : ''}`,
+      html: `<p>${escapeHtml(readyText(invoice))}</p><p><a href="${escapeHtml(invoiceUrl(id))}">${escapeHtml(t('Pobierz PDF'))}</a></p>${invoice.ksef_number ? `<p>${escapeHtml(t('Numer w KSeF: {number}', { number: invoice.ksef_number }))}</p>` : ''}`,
+    }),
+  ).catch((error) => console.error('[shop]', error.message));
+}
+/** Sends the picture marked as offline while KSeF does not answer; the one with the number comes later as usual. */
+export async function mailOffline(invoice: Invoice): Promise<void> {
+  if (!invoice.data.email) return;
+  await withLanguage(invoice.data.language, true, () =>
+    sendMail({
+      to: invoice.data.email,
+      subject: `${INVOICE_KIND[invoice.kind]} ${invoice.number}`,
+      html: `<p>${escapeHtml(readyText(invoice))}</p><p>${escapeHtml(t('KSeF teraz nie odpowiada, dlatego faktura ma oznaczenie OFFLINE. Gdy dostanie numer, wyślemy ją jeszcze raz.'))}</p><p><a href="${escapeHtml(invoiceUrl(invoice.id))}">${escapeHtml(t('Pobierz PDF'))}</a></p>`,
     }),
   ).catch((error) => console.error('[shop]', error.message));
 }

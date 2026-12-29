@@ -1,6 +1,6 @@
 import type { OrderStatus } from '../shop/orders';
-import type { NewOrder, NewProduct, NewVariant, Page, Source } from './model';
-import { rateOf, words } from './model';
+import type { NewCategory, NewCode, NewOrder, NewProduct, NewVariant, Page, Source } from './model';
+import { rateOf, STRANGE, words } from './model';
 import type { Ask } from './woo';
 
 const PER = 50;
@@ -68,7 +68,70 @@ export function presta(ask: Ask, base: string, settings: { rates: Record<string,
     }
     return states.get(String(id)) ?? 'done';
   };
+  const yes = (value: unknown): boolean => String(value ?? '0') === '1';
   return {
+    categories: async (number): Promise<Page<NewCategory>> => {
+      const { rows: found, more } = await rows('categories', number);
+      return {
+        more,
+        items: (
+          await Promise.all(
+            found.map(async (row) => ({
+              key: `presta:${row.id}`,
+              names: await pathOf(row.id),
+              slug: said(row.link_rewrite),
+              text: words(said(row.description)),
+              paths: said(row.link_rewrite) ? [`/${row.id}-${said(row.link_rewrite)}`] : [],
+            })),
+          )
+        ).filter((one) => one.names.length),
+      };
+    },
+    codes: async (number): Promise<Page<NewCode>> => {
+      const { rows: found, more } = await rows('cart_rules', number);
+      return {
+        more,
+        // A rule without a code works by itself and is not a code.
+        items: found
+          .filter((row) => String(row.code ?? '').trim() && yes(row.active))
+          .map((row) => {
+            const [percent, amount] = [Number(row.reduction_percent) || 0, Number(row.reduction_amount) || 0];
+            const product = Number(row.reduction_product) || 0;
+            const gift = Number(row.gift_product) > 0;
+            const one = percent > 0 || amount > 0;
+            return {
+              key: `presta:${row.id}`,
+              code: String(row.code),
+              name: said(row.name),
+              kind: percent > 0 ? ('percent' as const) : amount > 0 ? ('amount' as const) : ('shipping' as const),
+              value: String(percent || amount),
+              min: Number(row.minimum_amount) > 0 ? String(row.minimum_amount) : '',
+              from: when(row.date_from).slice(0, 10),
+              to: when(row.date_to).slice(0, 10),
+              // Here the number says how many uses are left, and each order takes one off.
+              limit: Number(row.quantity) || 0,
+              each: Number(row.quantity_per_user) || 0,
+              used: 0,
+              category: null,
+              products: product > 0 ? [`presta:${product}`] : [],
+              strange:
+                gift || product < 0 || (one && yes(row.free_shipping)) || (!one && !yes(row.free_shipping))
+                  ? STRANGE.kind
+                  : Number(row.id_customer) > 0 || yes(row.group_restriction)
+                    ? STRANGE.people
+                    : yes(row.country_restriction) ||
+                        yes(row.carrier_restriction) ||
+                        yes(row.product_restriction) ||
+                        yes(row.reduction_exclude_special) ||
+                        Number(row.quantity) < 1
+                      ? STRANGE.rules
+                      : (amount > 0 && !yes(row.reduction_tax)) || (Number(row.minimum_amount) > 0 && !yes(row.minimum_amount_tax))
+                        ? STRANGE.net
+                        : '',
+            };
+          }),
+      };
+    },
     products: async (number): Promise<Page<NewProduct>> => {
       const { rows: products, more } = await rows('products', number);
       const items: NewProduct[] = [];

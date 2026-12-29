@@ -18,6 +18,9 @@ export const REASONS: Record<string, string> = labels({
   delivery: 'Dostawa',
   expired: 'Minęła data ważności',
   outside: 'System magazynowy',
+  sheet: 'Arkusz CSV',
+  count: 'Inwentaryzacja',
+  import: 'Stan ze starego sklepu',
 });
 /** One thing that can be put into a basket: a product, or one of its variants. */
 export interface Item {
@@ -192,12 +195,6 @@ export function lowestBefore(history: { price: number; since: string }[], fallba
     .map((row) => row.price);
   return counted.length ? Math.min(...counted) : fallback;
 }
-export const lowestPrice = async (item: Item): Promise<number> =>
-  lowestBefore(
-    await all<{ price: number; since: string }>('SELECT price, since FROM {shop_prices} WHERE item_id = ? ORDER BY id', item.id),
-    item.price,
-  );
-
 export interface Move {
   id: number;
   item_id: number;
@@ -209,10 +206,19 @@ export interface Move {
   created_at: string;
 }
 /** Sets the number of pieces by hand and notes who did it. */
-export async function setStock(id: number, stock: number | null, reason: string, userId: number | null): Promise<void> {
+export async function setStock(
+  id: number,
+  stock: number | null,
+  reason: string,
+  userId: number | null,
+  /** `seen` is the number the decision was made on; `quiet` leaves finished pages to whoever changes many things at once. */
+  { seen, quiet }: { seen?: number | null; quiet?: boolean } = {},
+): Promise<void> {
   await transaction(async () => {
     const item = await findItem(id);
-    if (!item || item.stock === stock) return;
+    if (!item) return;
+    if (seen !== undefined && item.stock !== seen) throw new Error('Stan zmienił się w międzyczasie. Otwórz ekran ponownie.');
+    if (item.stock === stock) return;
     // Something may have been sold since the person looked, so the change is refused when the number is no longer the one they saw.
     const same = item.stock === null ? 'stock IS NULL' : 'stock = ?';
     if (
@@ -232,7 +238,7 @@ export async function setStock(id: number, stock: number | null, reason: string,
   }).catch((error) => {
     throw isCrossed(error) ? new Error('Stan zmienił się w międzyczasie. Otwórz ekran ponownie.') : error;
   });
-  await touchContent();
+  if (!quiet) await touchContent();
 }
 
 /** Everything needed to show or sell an item. */
@@ -242,16 +248,29 @@ export interface Offer {
   fields: Record<string, any>;
   price: Price;
   /** Things inside of a set, whose stock goes down with it. */ parts?: Part[];
+  /** Pieces of each of those things, in the same order. */ shelves?: (number | null)[];
 }
-const aboutPost = async (id: number): Promise<{ title: string; bundle: boolean } | null> => {
-  const post = await findPost(id);
-  return post?.type === TYPE && post.status !== 'trash' ? { title: post.title, bundle: (await meta(id)).shop_kind === 'bundle' } : null;
-};
+/** Where products are read from; a list of many reads them together. */
+interface Reads {
+  items: typeof itemsOf;
+  post: typeof findPost;
+  meta: typeof meta;
+}
+// Called through functions, as these modules may still be loading when this line runs.
+const PLAIN: Reads = { items: (postId) => itemsOf(postId), post: (id) => findPost(id), meta: (id) => meta(id) };
+const aboutPost =
+  (reads: Reads) =>
+  async (id: number): Promise<{ title: string; bundle: boolean } | null> => {
+    const post = await reads.post(id);
+    return post?.type === TYPE && post.status !== 'trash'
+      ? { title: post.title, bundle: (await reads.meta(id)).shop_kind === 'bundle' }
+      : null;
+  };
 /** Things on sale as people should see them: a set has as many pieces as can be put together. */
-export async function shownItems(postId: number, fields: Record<string, any>): Promise<Item[]> {
-  const items = await itemsOf(postId);
+export async function shownItems(postId: number, fields: Record<string, any>, reads = PLAIN): Promise<Item[]> {
+  const items = await reads.items(postId);
   if (fields.shop_kind !== 'bundle') return items;
-  const { parts, items: inside, whole } = await partsOf(fields, aboutPost);
+  const { parts, items: inside, whole } = await partsOf(fields, aboutPost(reads), reads.items);
   return whole ? items.map((item) => ({ ...item, stock: setsLeft(parts, inside) })) : [];
 }
 export async function offerOf(itemId: number): Promise<Offer | null> {
@@ -260,8 +279,17 @@ export async function offerOf(itemId: number): Promise<Offer | null> {
   if (!item?.active || post?.type !== TYPE || post.status !== 'publish' || post.password) return null;
   const fields = await meta(post.id);
   if (fields.shop_kind !== 'bundle') return { item, post, fields, price: priceOf(item) };
-  const { parts, items, whole } = await partsOf(fields, aboutPost);
-  return whole ? { item: { ...item, stock: setsLeft(parts, items) }, post, fields, price: priceOf(item), parts } : null;
+  const { parts, items, whole } = await partsOf(fields, aboutPost(PLAIN));
+  return whole
+    ? {
+        item: { ...item, stock: setsLeft(parts, items) },
+        post,
+        fields,
+        price: priceOf(item),
+        parts,
+        shelves: items.map((one) => one.stock),
+      }
+    : null;
 }
 export const needsShipping = (fields: Record<string, any>): boolean => !['digital', 'service', 'voucher'].includes(fields.shop_kind);
 export const settingsOf = (): Record<string, any> => option('plugin_shop', {});

@@ -1,15 +1,30 @@
 import { randomBytes } from 'node:crypto';
-import { count, get } from '@/core/db';
+import { all, count, get, now } from '@/core/db';
 import { secret } from '@/core/fields';
 import { mainLanguage, t, withLanguage } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
 import { answerByMail } from '@/core/notes';
-import { option } from '@/core/options';
+import { option, setOption } from '@/core/options';
 import { sign, siteUrl } from '@/core/render';
 import { guess } from '@/core/spam';
 import { can, findUser } from '@/core/users';
 import { escapeHtml } from '@/core/util';
-import { addEntry, findTicket, idFromTag, keepFile, markOf, openTicket, settingsOf, tagOf, type Kept, type Ticket } from './model';
+import {
+  addEntry,
+  currentTicket,
+  dropKept,
+  EXTRA,
+  findTicket,
+  idFromTag,
+  keepFile,
+  markOf,
+  noteExtra,
+  openTicket,
+  settingsOf,
+  tagOf,
+  type Kept,
+  type Ticket,
+} from './model';
 
 /** Line above which a customer answers. Everything under it is an old message. */
 const LINE = '--- ✂ ---';
@@ -58,6 +73,53 @@ export async function tellOpened(ticket: Ticket): Promise<void> {
   );
   await tellStaff(ticket, t('Nowe zgłoszenie: {subject}', { subject: ticket.subject }, mainLanguage()));
 }
+/** One letter about everything that has just been given to a person. */
+export async function tellGiven(userId: number, tickets: Ticket[]): Promise<void> {
+  const keeper = await findUser(userId);
+  if (!keeper?.email || !tickets.length) return;
+  const say = (text: string, values = {}): string => t(text, values, mainLanguage());
+  await sendMail({
+    to: keeper.email,
+    subject:
+      tickets.length === 1
+        ? say('Zgłoszenie dla Ciebie: {subject}', { subject: tickets[0].subject })
+        : say('Zgłoszenia dla Ciebie: {count}', { count: tickets.length }),
+    html: `<ul>${tickets.map((ticket) => `<li><a href="${siteUrl(`/admin/x/support/tickets?id=${ticket.id}`)}">#${ticket.id} ${escapeHtml(ticket.subject)}</a></li>`).join('')}</ul>`,
+  }).catch((error) => console.error('[support]', error.message));
+}
+/** Says that something waits among held requests, once for each of them. Returns how many are new. */
+export async function tellHeld(): Promise<number> {
+  const last = option<number>('support_held', 0);
+  const row = await get<{ n: number; top: number | null }>(
+    "SELECT COUNT(*) AS n, MAX(id) AS top FROM {hd_tickets} WHERE status = 'spam' AND id > ? AND created_at > ?",
+    last,
+    new Date(Date.now() - 2 * 864e5).toISOString(),
+  );
+  const waiting = Number(row?.n ?? 0);
+  if (!waiting) return 0;
+  await setOption('support_held', Number(row!.top));
+  const to = settingsOf().notify || option('admin_email');
+  const say = (text: string): string => t(text, { count: waiting }, mainLanguage());
+  if (to)
+    await sendMail({
+      to,
+      subject: say('Zgłoszenia zatrzymane jako spam: {count}'),
+      html: `<p>${escapeHtml(say('Sprawdź, czy nie ma wśród nich prawdziwych. Po 30 dniach znikną.'))}</p>${link(siteUrl('/admin/x/support/tickets?status=spam'), say('Otwórz w panelu'))}`,
+    }).catch((error) => console.error('[support]', error.message));
+  return waiting;
+}
+/** Reminds of requests whose time for an answer has passed, once for each. */
+export async function tellLate(): Promise<number> {
+  const late = await all<Ticket>(
+    `SELECT k.* FROM {hd_tickets} k ${EXTRA} WHERE k.status IN ('new', 'open') AND x.due_at < ? AND x.warned = 0 ORDER BY k.id LIMIT 50`,
+    now(),
+  );
+  for (const ticket of late) {
+    await noteExtra(ticket.id, { warned: 1 });
+    await tellStaff(ticket, t('Minął termin odpowiedzi: {subject}', { subject: ticket.subject }, mainLanguage()));
+  }
+  return late.length;
+}
 export async function tellStaff(ticket: Ticket, subject: string): Promise<void> {
   const keeper = ticket.assignee_id ? await findUser(ticket.assignee_id) : null;
   const to = keeper?.email || settingsOf().notify || option('admin_email');
@@ -68,13 +130,13 @@ export async function tellStaff(ticket: Ticket, subject: string): Promise<void> 
       html: `<p>${escapeHtml(ticket.name)}, ${escapeHtml(ticket.email)}</p>${link(siteUrl(`/admin/x/support/tickets?id=${ticket.id}`), t('Otwórz w panelu', {}, mainLanguage()))}`,
     }).catch((error) => console.error('[support]', error.message));
 }
-export async function tellAnswer(ticket: Ticket, text: string, author: string, files: Kept[]): Promise<void> {
+export async function tellAnswer(ticket: Ticket, text: string, author: string, files: Kept[], closed = false): Promise<void> {
   await withLanguage(ticket.language || mainLanguage(), true, async () =>
     letter(
       ticket,
       ticket.email,
       `Re: ${ticket.subject}`,
-      `<p>${htmlOf(text)}</p><p>${escapeHtml(author)}</p>${files.length ? `<p>${escapeHtml(t('Załączniki są na stronie zgłoszenia: {count}.', { count: files.length }))}</p>` : ''}${link(await ticketUrl(ticket), t('Zobacz zgłoszenie'))}`,
+      `<p>${htmlOf(text)}</p><p>${escapeHtml(author)}</p>${files.length ? `<p>${escapeHtml(t('Załączniki są na stronie zgłoszenia: {count}.', { count: files.length }))}</p>` : ''}${link(await ticketUrl(ticket), closed && settingsOf().ask_rating ? t('Oceń naszą pomoc') : t('Zobacz zgłoszenie'))}`,
     ),
   );
 }
@@ -146,7 +208,7 @@ export async function receive(mail: Incoming): Promise<Outcome> {
   const files = (await Promise.all(mail.files.slice(0, 10).map((file) => keepFile(file.name, file.bytes)))).filter(
     (file): file is Kept => !!file,
   );
-  const ticket = await findTicket(idFromTag(mail.subject) || fromOwnId(mail.references));
+  const ticket = await currentTicket(await findTicket(idFromTag(mail.subject) || fromOwnId(mail.references)));
   const name = (mail.from.name || address.split('@')[0]).slice(0, 190);
   if (ticket) {
     const user = await get('SELECT id FROM {users} WHERE LOWER(email) = ?', address);
@@ -177,10 +239,13 @@ export async function receive(mail: Incoming): Promise<Outcome> {
       address,
       new Date(Date.now() - 864e5).toISOString(),
     )) >= A_DAY
-  )
+  ) {
+    dropKept(files);
     return 'ignored';
+  }
   const chance = await guess({ author: name, email: address, text: `${mail.subject}\n${text}` });
-  const spam = (chance ?? 0) > 0.9 || /^yes/i.test(mail.headers['x-spam-flag'] ?? '') || /^yes/i.test(mail.headers['x-spam-status'] ?? '');
+  const learned = (chance ?? 0) > 0.9;
+  const spam = learned || /^yes/i.test(mail.headers['x-spam-flag'] ?? '') || /^yes/i.test(mail.headers['x-spam-status'] ?? '');
   const { ticket: made, fresh } = await openTicket({
     key: `mail:${outside ?? randomBytes(12).toString('hex')}`.slice(0, 80),
     subject: mail.subject.replace(/^(\s*(re|fwd?|odp|pd|aw|wg)\s*:)+/i, '').trim() || t('Bez tematu', {}, mainLanguage()),
@@ -189,6 +254,7 @@ export async function receive(mail: Incoming): Promise<Outcome> {
     language: mainLanguage(),
     origin: 'mail',
     spam,
+    reasons: [learned ? 'learned' : t('Serwer pocztowy oznaczył ją jako spam', {}, mainLanguage())],
     text,
     files,
     outside,

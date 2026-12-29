@@ -201,7 +201,7 @@ function download_node($data)
 {
     $problem = '';
     if (!fetch_node($data, $problem)) {
-        stop_with(say('Nie udało się pobrać Node.js', 'Node.js could not be downloaded'), say('Odśwież stronę, aby spróbować ponownie, albo włącz Node.js 24 w panelu hostingu. Bez dostępu do internetu użyj paczki z Node.js w środku.', 'Refresh the page to try again, or enable Node.js 24 in the panel of the hosting. Without access to the internet use the package that includes Node.js.'), $problem);
+        stop_with(say('Nie udało się pobrać Node.js', 'Node.js could not be downloaded'), say('Odśwież stronę, aby spróbować ponownie, albo włącz Node.js 24 lub nowszy w panelu hostingu. Bez dostępu do internetu użyj paczki z Node.js w środku.', 'Refresh the page to try again, or enable Node.js 24 or newer in the panel of the hosting. Without access to the internet use the package that includes Node.js.'), $problem);
     }
 }
 /** Fetches the build of Node.js named in the package and checks it against the digest stored there. */

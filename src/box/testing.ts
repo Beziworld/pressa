@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { BoxPost, BoxRow } from './api.ts';
+import type { BoxComment, BoxMedia, BoxPost, BoxRow, BoxTerm } from './api.ts';
 import { Box } from './box.ts';
 import { mergeHtml } from './merge-html.ts';
 import { build } from './pack.ts';
@@ -17,6 +17,12 @@ export interface FakeSite {
   mail: { to: string; subject: string; html: string }[];
   files: Record<string, Buffer>;
   jobs: { kind: string; label: string; data: any }[];
+  terms: BoxTerm[];
+  /** Categories of entries, by the number of the entry. */ links: Record<number, number[]>;
+  media: BoxMedia[];
+  comments: BoxComment[];
+  notice: { type: string; text: string } | null;
+  sent: { channel: string; label: string; data: any }[];
   language: string;
   /** Answers to requests over the network, by the address or its beginning. */ network: Record<
     string,
@@ -34,6 +40,12 @@ export interface TestedPlugin {
   send: (slug: string, action: string, form: Record<string, string>) => Promise<string | null>;
   route: (path: string, init?: { method?: string; body?: string; headers?: Record<string, string>; query?: string }) => Promise<Response>;
   task: (name: string) => Promise<unknown>;
+  widget: (type: string, settings?: Record<string, unknown>, path?: string) => Promise<string>;
+  tile: (name: string) => Promise<string>;
+  live: (name: string, argument?: string, visit?: { signedIn?: boolean; path?: string }) => Promise<string>;
+  tool: (name: string, args?: Record<string, unknown>) => Promise<any>;
+  event: (name: string, data?: Record<string, unknown>) => Promise<void>;
+  channel: (name: string, data: unknown) => Promise<any>;
   stop: () => Promise<void>;
 }
 const match = (row: BoxRow, where: Record<string, any> = {}): boolean =>
@@ -78,6 +90,12 @@ export async function startPlugin(folder: string, start: Partial<FakeSite> = {})
     mail: [],
     files: {},
     jobs: [],
+    terms: [],
+    links: {},
+    media: [],
+    comments: [],
+    notice: null,
+    sent: [],
     language: 'pl',
     network: {},
     ...start,
@@ -90,7 +108,8 @@ export async function startPlugin(folder: string, start: Partial<FakeSite> = {})
   );
   site.settings = { ...defaults, ...site.settings };
   let turn = 0;
-  const demand = (kind: 'mail' | 'files' | 'accounts' | 'content' | 'schedule'): void => {
+  const next = (list: { id: number }[]): number => Math.max(0, ...list.map((item) => item.id)) + 1;
+  const demand = (kind: 'mail' | 'files' | 'accounts' | 'content' | 'schedule' | 'media' | 'comments'): void => {
     if (!needs[kind]) throw new Error(`Wtyczka nie zadeklarowała needs.${kind}.`);
   };
   const rows = (name: string): BoxRow[] => {
@@ -114,6 +133,101 @@ export async function startPlugin(folder: string, start: Partial<FakeSite> = {})
     },
     'job.report': () => null,
     'site.changed': () => undefined,
+    notice: (notice) => {
+      site.notice = notice;
+    },
+    send: (channel, label, data) => site.sent.push({ channel, label, data }),
+    'terms.list': (taxonomy) => site.terms.filter((item) => item.taxonomy === taxonomy),
+    'terms.of': (post) => site.terms.filter((item) => site.links[post]?.includes(item.id)),
+    'terms.save': (data, id) => {
+      demand('content');
+      const found = site.terms.find((item) => item.id === id);
+      if (found) return Object.assign(found, data);
+      const term: BoxTerm = {
+        id: next(site.terms),
+        taxonomy: 'category',
+        name: '',
+        slug: '',
+        description: '',
+        parent_id: null,
+        language: 'pl',
+        posts: null,
+        url: 'https://example.com/',
+        ...data,
+      };
+      site.terms.push(term);
+      return term;
+    },
+    'terms.assign': (post, taxonomy, ids) => {
+      demand('content');
+      const others = (site.links[post] ?? []).filter((id) => site.terms.find((item) => item.id === id)?.taxonomy !== taxonomy);
+      site.links[post] = [...others, ...ids];
+    },
+    'terms.remove': (id) => {
+      demand('content');
+      site.terms = site.terms.filter((item) => item.id !== id);
+    },
+    'media.list': (query) => {
+      const items = site.media.filter((item) => item.mime.startsWith(query?.kind ?? '') && item.name.includes(query?.search ?? ''));
+      return { items, total: items.length, pages: 1 };
+    },
+    'media.get': (id) => site.media.find((item) => item.id === id) ?? null,
+    'media.add': (name, data, about) => {
+      demand('media');
+      const id = next(site.media);
+      const file: BoxMedia = {
+        id,
+        name,
+        mime: /\.(png|jpe?g|webp)$/i.test(name) ? 'image/png' : 'application/octet-stream',
+        bytes: Buffer.from(data, 'base64').length,
+        width: null,
+        height: null,
+        alt: '',
+        title: name,
+        caption: '',
+        created_at: new Date().toISOString(),
+        url: `https://example.com/uploads/${id}/${name}`,
+        small: null,
+        ...about,
+      };
+      site.media.push(file);
+      return file;
+    },
+    'media.update': (id, data) => {
+      demand('media');
+      const found = site.media.find((item) => item.id === id);
+      if (!found) throw new Error('Nie znaleziono pliku.');
+      return Object.assign(found, data);
+    },
+    'comments.list': (query) => {
+      const status = query?.status ?? 'approved';
+      if (status !== 'approved') demand('comments');
+      const items = site.comments.filter((item) => item.status === status && (!query?.post || item.post_id === query.post));
+      return { items, total: items.length, pages: 1 };
+    },
+    'comments.add': (data) => {
+      demand('comments');
+      const comment: BoxComment = {
+        id: next(site.comments),
+        post_id: data.post_id,
+        parent_id: data.parent_id ?? null,
+        author: data.author,
+        content: data.content,
+        status: 'pending',
+        created_at: new Date().toISOString(),
+      };
+      site.comments.push(comment);
+      return comment;
+    },
+    'comments.status': (id, status) => {
+      demand('comments');
+      const found = site.comments.find((item) => item.id === id);
+      if (found) found.status = status;
+    },
+    'comments.remove': (id) => {
+      demand('comments');
+      site.comments = site.comments.filter((item) => item.id !== id);
+    },
     'records.add': (kind, data, ref) => {
       const id = ++turn;
       site.records.push({ id, kind, ref: ref ?? '', data, created_at: new Date().toISOString() });
@@ -299,6 +413,30 @@ export async function startPlugin(folder: string, start: Partial<FakeSite> = {})
         headers: answer.headers,
       });
     },
+    widget: (type, settings = {}, address = '/') => {
+      const found = things.widgets?.find((item) => item.type === type);
+      const given = Object.fromEntries(
+        (found?.fields ?? []).filter((field: any) => field.default !== undefined).map((field: any) => [field.name, field.default]),
+      );
+      return clean(call(found?.key, `widget ${type}`, [{ ...given, ...settings }, address]));
+    },
+    tile: (name) => clean(call(things.tiles?.find((item) => item.name === name)?.key, `kafelek ${name}`, [{ user }])),
+    live: (name, argument = '', { signedIn = false, path: address = '/' } = {}) =>
+      clean(
+        call(things.live?.find((item) => item.name === name)?.key, `część ${name}`, [
+          { user: signedIn ? user : null, path: address },
+          argument,
+        ]),
+      ),
+    tool: async (name, args = {}) => {
+      if (!needs.tools) throw new Error('Wtyczka nie zadeklarowała needs.tools.');
+      return call(things.tools?.find((item) => item.name === name)?.key, `narzędzie ${name}`, [args, { user }]);
+    },
+    event: async (name, data = {}) => {
+      if (!needs.events?.includes(name)) throw new Error(`Wtyczka nie zadeklarowała zdarzenia ${name}.`);
+      for (const { key } of things.events ?? []) await call(key, `zdarzenie ${name}`, [name, data]);
+    },
+    channel: (name, data) => call(things.channels?.find((item) => item.name === name)?.key, `kanał ${name}`, [data]),
     task: (name) => call(things.tasks.find((item) => item.name === name)?.key, `zadanie ${name}`, []),
     stop: async () => {
       await box.stop();

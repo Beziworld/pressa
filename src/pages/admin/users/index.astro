@@ -1,18 +1,36 @@
 ---
 import { t } from '@/core/i18n';
 import Layout from '@/admin/Layout.astro';
+import Pager from '@/admin/Pager.astro';
+import { rowsOf } from '@/admin/rows';
+import Empty from '@/admin/Empty.astro';
 import { denied } from '@/admin/page';
 import { all } from '@/core/db';
 import { formatDate } from '@/core/posts';
-import { roleLabel } from '@/core/roles';
-import { can, listUsers } from '@/core/users';
+import { roleLabel, roles } from '@/core/roles';
+import { can, queryUsers } from '@/core/users';
 if (!can(Astro.locals.user, 'manage_users')) return denied();
-const users = await listUsers();
+const params = Astro.url.searchParams;
+const [search, role, state, sort] = ['q', 'role', 'state', 'sort'].map((name) => params.get(name) ?? '');
+const page = Math.max(1, Number(params.get('page')) || 1);
+const { users, total, pages } = await queryUsers({ search, role, state, sort, page, perPage: rowsOf(Astro.locals.user!.id, 50) });
+const link = (to: number): string => { const next = new URLSearchParams(params); next.set('page', String(to)); return `?${next}`; };
+const day = (value: string): string => formatDate(value, { dateStyle: 'medium' });
 const totals = await all('SELECT author_id, COUNT(*) AS total FROM {posts} WHERE status = \'publish\' GROUP BY author_id');
 ---
 <Layout title={t('Użytkownicy')}>
+  <a slot="actions" class="button" href="/admin/users/new?pen=1">{t('Dodaj autora bez konta')}</a>
   <a slot="actions" class="button primary" href="/admin/users/new">{t('Dodaj użytkownika')}</a>
-  <div class="table-wrap"><table class="list"><thead><tr><th>{t('Użytkownik')}</th><th>{t('E-mail')}</th><th>{t('Rola')}</th><th>{t('2FA')}</th><th>{t('Treści')}</th><th>{t('Od')}</th></tr></thead><tbody>
-    {users.map((user) => <tr><td><div class="title-cell"><span class="avatar" aria-hidden="true">{user.name.slice(0, 1).toUpperCase()}</span><div><a href={`/admin/users/${user.id}`}>{user.name}</a><br /><small>{user.login}</small>{!!user.disabled && <><br /><span class="status bad">{t('Konto wyłączone')}</span></>}{!!user.external && <><br /><small>{t('Konto firmowe')}</small></>}</div></div></td><td>{user.email}</td><td>{roleLabel(user.role)}</td><td><span class:list={['status', { ok: user.two_factor }]}>{user.two_factor ? t('Włączone') : t('Wyłączone')}</span></td><td>{totals.find((row) => row.author_id === user.id)?.total ?? 0}</td><td class="num">{formatDate(user.created_at, { dateStyle: 'medium' })}</td></tr>)}
-  </tbody></table></div>
+  <form class="inline filters">
+    <input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Imię, login albo e-mail')} />
+    <select name="role" aria-label={t('Rola')} data-auto><option value="">{t('Każda rola')}</option>{Object.keys(roles()).map((key) => <option value={key} selected={role === key}>{roleLabel(key)}</option>)}</select>
+    <select name="state" aria-label={t('Stan konta')} data-auto><option value="">{t('Każde konto')}</option>{[['invited', t('Czeka na ustawienie hasła')], ['plain', t('Bez 2FA')], ['disabled', t('Konto wyłączone')], ['pen', t('Autor bez konta')]].map(([key, label]) => <option value={key} selected={state === key}>{label}</option>)}</select>
+    <select name="sort" aria-label={t('Kolejność')} data-auto><option value="">{t('Według nazwy')}</option><option value="seen" selected={sort === 'seen'}>{t('Ostatnio na stronie')}</option><option value="new" selected={sort === 'new'}>{t('Od najnowszych')}</option></select>
+    <button data-auto-go>{t('Szukaj')}</button><small class="muted">{t('Konta: {count}', { count: total })}</small>
+  </form>
+  {users.length ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Użytkownik')}</th><th>{t('E-mail')}</th><th>{t('Rola')}</th><th>{t('2FA')}</th><th>{t('Treści')}</th><th>{t('Ostatnio')}</th><th>{t('Od')}</th></tr></thead><tbody>
+    {users.map((user) => <tr><td><div class="title-cell"><span class="avatar" aria-hidden="true">{user.name.slice(0, 1).toUpperCase()}</span><div><a href={`/admin/users/${user.id}`}>{user.name}</a>{user.no_account ? <><br /><small>{t('Autor bez konta')}</small></> : <><br /><small>{user.login}</small></>}{!!user.disabled && !user.no_account && <><br /><span class="status bad">{t('Konto wyłączone')}</span></>}{user.invited_at && !user.disabled && <><br /><span class="status pending">{t('Zaproszenie wysłane')}</span></>}{!!user.external && <><br /><small>{t('Konto firmowe')}</small></>}</div></div></td>{user.no_account ? <><td></td><td></td><td></td></> : <><td>{user.email}</td><td>{roleLabel(user.role)}</td><td><span class:list={['status', { ok: user.two_factor }]}>{user.two_factor ? t('Włączone') : t('Wyłączone')}</span></td></>}<td>{totals.find((row) => row.author_id === user.id)?.total ?? 0}</td><td class="num">{user.no_account ? '' : user.seen_at ? day(user.seen_at) : <span class="muted">{t('Nigdy')}</span>}</td><td class="num">{day(user.created_at)}</td></tr>)}
+  </tbody></table></div> : <Empty icon="search" text={t('Nic nie pasuje do tych filtrów.')}><a class="button" href="/admin/users">{t('Wyczyść filtry')}</a></Empty>}
+  <Pager page={page} pages={pages} link={link} rows={rowsOf(Astro.locals.user!.id, 50)} total={total} />
 </Layout>
+<script>import '@/admin/entry-views';</script>

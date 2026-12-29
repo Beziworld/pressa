@@ -18,14 +18,26 @@ Under **Advanced** there is key content, the primary category (used in breadcrum
 | Tab | What for |
 | --- | --- |
 | Overview | scores of all entries, what is missing, key content that needs links or an update |
-| Bulk editor | phrases, titles and descriptions of many entries at once |
+| Bulk editor | phrases, titles and descriptions of many entries at once, also only of those without one |
 | Phrases and traffic | entries that lose readers, entries that compete for one phrase, people brought by AI assistants |
 | Links | entries nothing leads to, links that lead nowhere, also to other sites, and a drawing of links between texts |
 | Structured data | what a page tells search engines, with errors in plain words |
-| Redirects | 301, 302, 307 and 410, a star for whole branches, addresses that visitors did not find |
+| Redirects | 301, 302, 307, 410 (gone) and 451 (unavailable for legal reasons), stars for whole branches and patterns, a list in CSV, addresses that visitors did not find |
 | Settings | templates of titles and descriptions, verification codes, sharing, automation |
 
 When the address of a published entry changes, a redirect is made for it and for the pages below it. Chains are shortened and circles removed. After a published entry goes to the trash, you are asked where its address should lead.
+
+A star at the end of the old address, `/shop/*`, covers everything below it. A star elsewhere, as in `/shop/*/item-*`, stands for a part between slashes. The new address takes these parts as `$1`, `$2`, or stars in turn: `/offer/$2/`. An address without stars goes first, then the longest pattern.
+
+**List in a CSV file** loads and saves redirects with the columns `source`, `target` and `code`. Sheets from other programs with columns such as *Source URL* work too. A bad row is listed and the rest is saved.
+
+## What people look for on the site
+
+**Searches** lists questions, first those without an answer. Next to each one you can pin a result or start a draft with this title and focus phrase. In **Settings → Reading** give words that mean the same, one group in a line: `car, automobile, vehicle`. A question about one of them finds the others too, below entries with the very word.
+
+## Feeds
+
+`/feed` holds the newest posts. Every category, tag, author and list of a content type has a feed of its own at its address with `/feed` at the end, for example `/category/sport/feed`.
 
 Templates use variables: `%title%`, `%site%`, `%tagline%`, `%sep%`, `%page%`, `%category%`, `%author%`, `%date%`, `%year%`, `%excerpt%`, `%description%`. A separator next to an empty value disappears. Categories and tags have a title, a description and `noindex` of their own.
 
@@ -65,7 +77,20 @@ import { Breadcrumbs } from '@/theme';
 - `/sitemap-news.xml` lists entries of the last two days for Google News, when you turn it on in the settings.
 - `/sitemap.xml` lists entries with their images and films, and leaves out those with `noindex` or another canonical address.
 - Rules for bots of AI companies are in **Settings → Bots**. See [bots](ai.md).
-- `/llms.txt` is a short guide for AI assistants: key content, pages and the newest entries with their descriptions.
+- `/llms.txt` is a short guide for AI assistants: key content, pages and the newest entries with their descriptions. Each page is also available [as Markdown](ai.md).
 - **IndexNow** tells Bing, Seznam, Yandex and Naver about changes at once. It is off until you turn it on, and never works in a test environment.
+
+## Files for other programs
+
+**Settings → Files for programs** holds two files other programs look for at a fixed address. An empty one answers `404`, and both work while the site is closed for maintenance.
+
+| Address | What goes there |
+| --- | --- |
+| `/ads.txt` | who may sell advertising on the site, one line for each firm: domain, account number, `DIRECT` or `RESELLER`. A wrong line is refused with its number |
+| `/.well-known/security.txt` | where to report a hole, as [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116) describes. A contact and an expiry date are required; keep the date within a year |
+
+Thirty days before `security.txt` expires, and after it has, the panel and the daily letter say so.
+
+Programs ask for both in the root of the domain. When Pressa works in a subfolder, it serves them there only if the server passes these addresses on; otherwise put copies of the files into the root by hand. The settings show the addresses.
 
 Plugins and themes can still change the result with the filters `document.title`, `head`, `sitemap` and `robots`. To use another SEO plugin, switch off **Add SEO tags to pages**.

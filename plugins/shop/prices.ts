@@ -12,6 +12,7 @@ export interface PriceChange {
   round: 'none' | '99' | '00';
   from: string;
   to: string;
+  /** Narrows the change to one product, or to one variant of it. */ only?: { post: number; variant: string };
 }
 /** One price of a product or a variant before and after. `place` is the number of the variant, or -1 for the product. */
 export interface PriceStep {
@@ -39,6 +40,7 @@ function changed(change: PriceChange, regular: number | null): number | null {
   return next <= 0 ? null : rounded(next, change.round);
 }
 async function chosen(change: PriceChange): Promise<number[]> {
+  if (change.only) return [change.only.post];
   const parts = ["p.type = ? AND p.status != 'trash'"];
   const params: (string | number)[] = [TYPE];
   if (change.category) {
@@ -82,7 +84,7 @@ export async function planPrices(change: PriceChange): Promise<PriceStep[]> {
         if (toCents(row?.price) !== null) step(place, String(row.name ?? ''), row.price, row.sale_price);
       });
   }
-  return steps;
+  return change.only ? steps.filter((step) => step.variant.trim().slice(0, 200) === change.only!.variant) : steps;
 }
 /** Writes prices of one product; only those still at the expected value, so nobody's later correction is lost. */
 async function write(post: number, steps: PriceStep[], back: boolean, dates?: { from: string; to: string }): Promise<number> {
@@ -123,10 +125,10 @@ export async function applyPrices(change: PriceChange, label: string, userId: nu
     created_at: now(),
   });
   let done = 0;
+  // The days of a promotion belong to the whole product, so a change of one variant leaves them to the others.
+  const dated = change.field === 'sale' && change.how !== 'clear' && !change.only?.variant;
   for (const [post, list] of grouped(steps))
-    done += await transaction(() =>
-      write(post, list, false, change.field === 'sale' && change.how !== 'clear' ? { from: change.from, to: change.to } : undefined),
-    );
+    done += await transaction(() => write(post, list, false, dated ? { from: change.from, to: change.to } : undefined));
   return { id, done };
 }
 export async function undoPrices(id: number): Promise<{ done: number; left: number }> {

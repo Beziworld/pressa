@@ -17,8 +17,9 @@ export { default as Pagination } from './components/Pagination.astro';
 export { default as SearchFilters } from './components/SearchFilters.astro';
 export { default as Widgets } from './components/Widgets.astro';
 export { authorsOf, linksOf } from './core/authors.ts';
+export { closestTo } from './core/closest.ts';
 export { commentCount } from './core/comments.ts';
-export { imageTag, findMedia, mediaUrl } from './core/media.ts';
+export { creditHtml, imageTag, findMedia, mediaUrl } from './core/media.ts';
 export { authorPath, homePath, language, localPath, own, searchPath, siteLanguages, t } from './core/i18n.ts';
 export { applyFilters } from './core/hooks.ts';
 export { languageLinks } from './core/query.ts';
@@ -41,7 +42,7 @@ export {
   type Term,
 } from './core/posts.ts';
 export { contentHtml, siteUrl, titleHtml } from './core/render.ts';
-export { styleSheets, type Theme } from './core/themes.ts';
+export { styleSheets, themeMarks, type Theme } from './core/themes.ts';
 export { findUser } from './core/users.ts';
 export { plain } from './core/util.ts';
 

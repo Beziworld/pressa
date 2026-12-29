@@ -1,3 +1,4 @@
+import { decodeText } from '@/core/csv';
 import { all, get, insert, now, run } from '@/core/db';
 import { language, t } from '@/core/i18n';
 import { option } from '@/core/options';
@@ -5,6 +6,7 @@ import type { PluginApi } from '@/core/plugins';
 import { formatDate, type Post } from '@/core/posts';
 import { escapeHtml as e } from '@/core/util';
 import { iso, local, moment } from '../booking/time';
+import { mailingsHtml } from '../shared/letters';
 import { today } from '../shop/catalog';
 import { EVERY, type Every } from '../shop/custom';
 import { money, toCents } from '../shop/money';
@@ -32,7 +34,9 @@ import {
   type Shift,
   type Signup,
 } from './model';
-import { everyText, paperUrl, prolong, receive, yearUrl } from './money';
+import { matchTransfers, readStatement, savedRows, takeTransfers, type Row } from './bank';
+import { letters, peopleFor, sendTest, startMailing } from './mailing';
+import { everyText, paperUrl, prolong, receive, takeBack, yearUrl } from './money';
 
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const sum = (cents: number): string => e(money(cents, 'PLN', language()));
@@ -87,6 +91,9 @@ async function giftsScreen(params: URLSearchParams): Promise<string> {
     giftOf,
   );
   const names = new Map((await campaigns()).map((one) => [one.id, one.title]));
+  const years = (await all('SELECT DISTINCT year FROM {gv_gifts} WHERE year IS NOT NULL ORDER BY year DESC')).map((row) =>
+    Number(row.year),
+  );
   const link = (to: number): string =>
     `?${new URLSearchParams(Object.entries({ status: chosen, q: search, post: post ? String(post) : '', page: String(to) }).filter(([, value]) => value))}`;
   const list = rows
@@ -95,7 +102,8 @@ async function giftsScreen(params: URLSearchParams): Promise<string> {
       (gift) =>
         `<tr><td>${e(gift.name)}<br><small class="muted">${e(gift.email)}</small></td><td>${gift.kind === 'fee' ? e(t('Składka członkowska')) : e(names.get(gift.post_id ?? 0) ?? t('Cele statutowe'))}${gift.message ? `<br><small>${e(gift.message)}</small>` : ''}</td><td class="num">${sum(gift.amount)}</td><td>${status({ paid: 'ok', waiting: 'pending', cancelled: 'off', refunded: 'bad' }[gift.status], GIFT_STATUS[gift.status])}<br><small>${e(gift.way)}</small></td><td class="num">${day(gift.paid_on ?? gift.created_at)}${gift.receipt ? `<br><small>${e(gift.receipt)}</small>` : ''}</td><td class="actions">${gift.status === 'paid' ? `<a href="${e(paperUrl(gift))}">PDF</a>` : ''}${gift.order_id ? ` <a href="/admin/x/shop/orders?id=${gift.order_id}">${t('Płatność')}</a>` : ` <form method="post"><input type="hidden" name="id" value="${gift.id}"><button class="plain danger" name="_action" value="drop" data-confirm-text="${e(t('Usunąć tę wpłatę?'))}">${t('Usuń')}</button></form>`}${gift.message || gift.shown ? ` <form method="post"><input type="hidden" name="id" value="${gift.id}"><button class="plain" name="_action" value="hide">${t('Ukryj podpis')}</button></form>` : ''}</td></tr>`,
     );
-  return `${tabs('status', chosen, [['', t('Wszystkie')], ...(Object.entries(GIFT_STATUS) as [string, string][])])}<form method="get" class="inline">${chosen ? `<input type="hidden" name="status" value="${chosen}">` : ''}<input type="search" name="q" value="${e(search)}" aria-label="${t('Szukaj')}" placeholder="${t('Imię, e-mail albo numer')}"><button>${t('Szukaj')}</button> <a class="button" href="/pressa/giving/csv?${new URLSearchParams({ year: String(new Date().getFullYear()) })}">${t('Pobierz CSV z tego roku')}</a></form>
+  return `${tabs('status', chosen, [['', t('Wszystkie')], ...(Object.entries(GIFT_STATUS) as [string, string][])])}<form method="get" class="inline">${chosen ? `<input type="hidden" name="status" value="${chosen}">` : ''}<input type="search" name="q" value="${e(search)}" aria-label="${t('Szukaj')}" placeholder="${t('Imię, e-mail albo numer')}"><button>${t('Szukaj')}</button></form>
+    ${years.length ? `<form method="get" action="/pressa/giving/csv" class="inline"><label for="g_year">${t('Wpłaty z roku')}</label><select id="g_year" name="year">${years.map((one) => `<option>${one}</option>`).join('')}<option value="all">${t('Wszystkie lata')}</option></select><button>${t('Pobierz CSV')}</button></form>` : ''}
     ${list.length ? table(['Kto', 'Na co', 'Kwota', 'Stan', 'Data', ''], list) : empty('Nie ma tu jeszcze wpłat.')}${page > 1 || rows.length > 50 ? `<nav class="pager">${page > 1 ? `<a class="button" href="${e(link(page - 1))}">${t('Nowsze')}</a>` : ''}${rows.length > 50 ? `<a class="button" href="${e(link(page + 1))}">${t('Starsze')}</a>` : ''}</nav>` : ''}
     <details class="panel"><summary>${t('Dopisz wpłatę spoza strony')}</summary><form method="post"><div class="fields rows">${text('g_name', 'Imię i nazwisko', 'name', 'required')}${text('g_email', 'E-mail', 'email', 'type="email"')}${text('g_amount', 'Kwota (zł)', 'amount', 'required inputmode="decimal"')}${text('g_day', 'Data wpłaty', 'day', `type="date" required max="${today()}"`, today())}${choice(
       'g_way',
@@ -133,6 +141,56 @@ async function donorsScreen(params: URLSearchParams): Promise<string> {
           )
         : empty('Darczyńcy pojawią się tu po pierwszej wpłacie.')
     }`;
+}
+const wayOf = (row: Row): string => (row.guess.kind === 'gift' || row.guess.kind === 'fee' ? `${row.guess.kind}:${row.guess.id}` : '');
+/** The last read statement waits for decisions; nothing is written down before the person presses the button. */
+async function bankScreen(api: PluginApi): Promise<string> {
+  const [saved] = await api.records.list('statement', { since: new Date(Date.now() - 864e5).toISOString(), perPage: 1 });
+  const rows = saved ? await matchTransfers(await savedRows(saved.id)) : [];
+  const waiting = rows.filter((row) => row.guess.kind !== 'known');
+  const posts = await campaigns();
+  const names = new Map<string, string>();
+  for (const row of rows) {
+    if (row.guess.kind === 'gift')
+      names.set(wayOf(row), t('Obiecana wpłata: {name}', { name: (await findGift(row.guess.id))?.name ?? '' }));
+    if (row.guess.kind === 'fee') names.set(wayOf(row), t('Składka: {name}', { name: (await findMember(row.guess.id))?.name ?? '' }));
+  }
+  const options = (row: Row): string =>
+    [
+      ...(names.has(wayOf(row)) ? [[wayOf(row), names.get(wayOf(row))!]] : []),
+      ['', t('Pomiń')],
+      ['new:0', t('Nowa wpłata: cele statutowe')],
+      ...posts.map((post) => [`new:${post.id}`, t('Nowa wpłata: {name}', { name: post.title })]),
+    ]
+      .map(([value, label]) => `<option value="${e(value)}">${e(label)}</option>`)
+      .join('');
+  const upload = `<form method="post" enctype="multipart/form-data" class="panel"><h2>${t('Wczytaj wyciąg')}</h2><p class="muted">${t('Pobierz z banku historię konta jako CSV albo MT940. Wpłaty z numerem zamówienia w tytule i składki rozpoznamy, a o reszcie zdecydujesz.')}</p><div class="fields rows">${field('b_file', 'Plik z banku', '<input type="file" id="b_file" name="file" accept=".csv,.txt,.sta,.mt940,.940,text/csv,text/plain" required>')}</div><div class="form-foot"><button class="${waiting.length ? '' : 'primary'}" name="_action" value="read">${t('Wczytaj')}</button></div></form>`;
+  if (!saved) return upload;
+  const known = rows.length - waiting.length;
+  return `<form method="post"><input type="hidden" name="statement" value="${saved.id}"><p>${t('Wpływy w pliku: {count}.', { count: rows.length })}${known ? ` ${t('Zapisane już wcześniej: {count}.', { count: known })}` : ''}</p>${
+    waiting.length
+      ? `${table(
+          ['Data', 'Od kogo', 'Tytuł', 'Kwota', 'Co z nią zrobić'],
+          waiting.map(
+            (row) =>
+              `<tr><td class="num">${day(row.day)}</td><td>${e(row.from)}</td><td>${e(row.title)}</td><td class="num">${sum(row.amount)}</td><td><select name="${row.key}" aria-label="${e(t('Co zrobić z wpłatą: {title}', { title: row.title }))}">${options(row)}</select></td></tr>`,
+          ),
+        )}<div class="form-foot"><button class="primary" name="_action" value="take">${t('Zapisz wybrane')}</button><button name="_action" value="close">${t('Zamknij wyciąg')}</button></div>`
+      : `<div class="form-foot"><button class="primary" name="_action" value="close">${t('Zamknij wyciąg')}</button></div>`
+  }</form>${upload}`;
+}
+const audienceOf = (post: unknown, since: unknown, regular: unknown): Parameters<typeof peopleFor>[0] => ({
+  post: Number(post) || 0,
+  since: /^\d{4}-\d\d-\d\d$/.test(String(since ?? '')) && !Number.isNaN(Date.parse(String(since))) ? String(since) : '',
+  regular: !!regular,
+});
+async function lettersScreen(params: URLSearchParams, asks: boolean): Promise<string> {
+  const audience = audienceOf(params.get('post'), params.get('since'), params.get('regular'));
+  const people = await peopleFor(audience);
+  return `${asks ? '' : `<div class="notice warning"><p>${t('Formularz wpłaty nie pyta o zgodę na kontakt. Wpisz jej treść w ustawieniach Darowizn, w części Dane osobowe.')}</p></div>`}
+    <form method="get" class="panel"><h2>${t('Do kogo')}</h2><div class="fields rows">${await campaignChoice('l_post', audience.post || '', t('Darczyńcy wszystkich zbiórek'))}${text('l_since', 'Kto wpłacał od dnia', 'since', 'type="date"', audience.since)}<label class="check"><input type="checkbox" name="regular" value="1"${audience.regular ? ' checked' : ''}> ${t('Tylko wpłacający cyklicznie')}</label></div><div class="form-foot"><button>${t('Policz')}</button></div></form>
+    <form method="post" class="panel"><h2>${t('Nowa wiadomość')}</h2><p>${t('Osoby, które zgodziły się na wiadomości: {count}.', { count: people.length })}</p><input type="hidden" name="post" value="${audience.post || ''}"><input type="hidden" name="since" value="${e(audience.since)}"><input type="hidden" name="regular" value="${audience.regular ? 1 : ''}"><div class="fields">${text('l_subject', 'Temat', 'subject', 'required maxlength="150"')}${field('l_words', 'Treść', `<textarea id="l_words" name="words" rows="10" required maxlength="20000"></textarea>`)}</div><p class="muted">${t('Pusta linia zaczyna nowy akapit. Pod treścią dodamy odnośnik, którym każdy sam cofnie zgodę.')}</p><div class="form-foot"><button name="_action" value="test">${t('Wyślij próbnie do mnie')}</button><button class="primary" name="_action" value="send"${people.length ? ` data-confirm-text="${e(t('Wysłać wiadomość do tylu osób: {count}?', { count: people.length }))}"` : ' disabled'}>${t('Wyślij')}</button></div></form>
+${mailingsHtml(await letters.list())}`;
 }
 async function costsScreen(params: URLSearchParams): Promise<string> {
   const [post, year] = [Number(params.get('post')) || null, /^\d{4}$/.test(params.get('year') ?? '') ? params.get('year')! : ''];
@@ -292,8 +350,10 @@ export function addScreens(api: PluginApi, tellHelper: (helper: Helper, what: 'g
         return 'Podpis ukryty.';
       },
       drop: async (form) => {
-        if (!(await run('DELETE FROM {gv_gifts} WHERE id = ? AND order_id IS NULL', Number(form.get('id')))).changes)
+        const gift = await findGift(Number(form.get('id')));
+        if (!gift || !(await run('DELETE FROM {gv_gifts} WHERE id = ? AND order_id IS NULL', gift.id)).changes)
           throw new Error('Tej wpłaty nie można usunąć, bo ma płatność w sklepie.');
+        if (gift.status === 'paid') await takeBack(gift);
         return 'Wpłata usunięta.';
       },
     },
@@ -305,6 +365,64 @@ export function addScreens(api: PluginApi, tellHelper: (helper: Helper, what: 'g
     capability: 'giving',
     group: 'people',
     render: ({ params }) => donorsScreen(params),
+  });
+  api.addScreen({
+    slug: 'bank',
+    label: 'Wyciąg z banku',
+    icon: 'transfer',
+    capability: 'giving',
+    group: 'content',
+    render: () => bankScreen(api),
+    actions: {
+      read: async (form) => {
+        const file = form.get('file');
+        if (!(file instanceof File) || !file.size || file.size > 10e6) throw new Error('Wybierz plik z banku, najwyżej 10 MB.');
+        const rows = readStatement(decodeText(Buffer.from(await file.arrayBuffer())));
+        for (const old of await api.records.list('statement', { perPage: 20 })) await api.records.remove(old.id);
+        await api.records.add('statement', rows);
+        return 'Wyciąg wczytany. Sprawdź wpłaty i zapisz wybrane.';
+      },
+      take: async (form) => {
+        const rows = await matchTransfers(await savedRows(Number(form.get('statement'))));
+        if (!rows.length) throw new Error('Tego wyciągu już nie ma. Wczytaj plik jeszcze raz.');
+        const taken = await takeTransfers(rows, new Map(rows.map((row) => [row.key, String(form.get(row.key) ?? '')])), (key) =>
+          api.records.add('transfer', {}, key),
+        );
+        return t('Zapisane wpłaty: {count}.', { count: taken });
+      },
+      close: async (form) => {
+        await api.records.remove(Number(form.get('statement')));
+        return 'Wyciąg zamknięty.';
+      },
+    },
+  });
+  api.addScreen({
+    slug: 'letters',
+    label: 'Wiadomości do darczyńców',
+    icon: 'mail',
+    capability: 'giving',
+    group: 'people',
+    render: ({ params }) => lettersScreen(params, !!String(api.settings().contact ?? '').trim()),
+    actions: {
+      send: async (form) => {
+        const count = await startMailing(
+          read(form, 'subject', 150),
+          read(form, 'words', 20000),
+          audienceOf(form.get('post'), form.get('since'), form.get('regular')),
+        );
+        return t('Wiadomość wyjdzie w ciągu kilku minut. Odbiorcy: {count}.', { count });
+      },
+      test: async (form, { user }) => {
+        const [subject, words] = [read(form, 'subject', 150), read(form, 'words', 20000)];
+        if (!subject || !words) throw new Error('Wpisz temat i treść.');
+        await sendTest(subject, words, user.email);
+        return 'Próbna wiadomość wysłana na Twój adres.';
+      },
+      stop: async (form) => {
+        await letters.stop(Number(form.get('id')));
+        return 'Wysyłanie zatrzymane.';
+      },
+    },
   });
   api.addScreen({
     slug: 'costs',
@@ -478,7 +596,7 @@ export function addScreens(api: PluginApi, tellHelper: (helper: Helper, what: 'g
           created_at: now(),
         });
         await receive((await findGift(id))!, today());
-        await prolong(member.id);
+        await prolong(member.id, id);
         return 'Składka zapisana.';
       },
     },

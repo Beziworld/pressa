@@ -13,9 +13,18 @@ export type Step =
   | { what: 'post'; id: number; /** Version right after the operation. */ version: number; before: PostInput }
   | { what: 'trash'; id: number }
   | { what: 'untrash'; id: number }
+  | { what: 'made'; id: number; /** Version of the copy; one that somebody has worked on since stays. */ version: number }
   | { what: 'media'; id: number }
   | { what: 'menu'; id: number; name: string; items: MenuItem[]; /** Items after the operation. */ after: MenuItem[] }
   | { what: 'term'; row: Record<string, string | number | null>; posts: number[] }
+  | {
+      what: 'merged';
+      id: number;
+      into: number;
+      /** Entries it has given to the term that stayed. */ added: number[];
+      below: number[];
+      from: string;
+    }
   | { what: 'option'; name: string; value: unknown; /** The value after the operation. */ after: unknown }
   | { what: 'comment'; id: number; status: string; after: string };
 export interface Undo {
@@ -64,8 +73,16 @@ export async function listUndo(userId: number): Promise<Undo[]> {
     return { id: row.id, label, at: row.created_at, count: steps.length };
   });
 }
+/** What brings a term back together with its entries. To be read before the term goes. */
+export async function termStep(id: number): Promise<Step | undefined> {
+  const row = await get('SELECT * FROM {terms} WHERE id = ?', id);
+  if (!row) return undefined;
+  const posts = (await all('SELECT post_id FROM {term_links} WHERE term_id = ?', id)).map((item) => item.post_id as number);
+  return { what: 'term', row, posts };
+}
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-async function goBack(step: Step, userId: number): Promise<boolean> {
+/** Takes one step back; false when somebody has changed the same thing since. */
+export async function goBack(step: Step, userId: number): Promise<boolean> {
   if (step.what === 'post') {
     const post = await findPost(step.id);
     if (!post || post.version !== step.version || post.status === 'trash') return false;
@@ -105,6 +122,13 @@ async function goBack(step: Step, userId: number): Promise<boolean> {
     );
     for (const post of step.posts)
       if (await findPost(post)) await run('INSERT INTO {term_links} (post_id, term_id) VALUES (?, ?)', post, id).catch(() => undefined);
+    return true;
+  }
+  if (step.what === 'merged') return (await import('./term-merge.ts')).unmerge(step);
+  if (step.what === 'made') {
+    const post = await findPost(step.id);
+    if (!post || post.status === 'trash' || post.version !== step.version) return false;
+    await trashPost(step.id);
     return true;
   }
   if (step.what === 'untrash') {

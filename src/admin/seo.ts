@@ -1,3 +1,5 @@
+import { partsOf } from './blocks/when-text';
+import { fill as put } from './trusted.ts';
 import { analyse, DESCRIPTION, gradeOf, TITLE_WIDTH, titleWidth, type Check, type Grade, type Result } from '@/core/seo/analysis';
 import { checkAccess } from '@/core/seo/access';
 import { at } from './base';
@@ -58,10 +60,16 @@ export function startSeo(
   /** The text as visitors would get it now: suggestions that still wait do not count. */
   const visible = (): string => {
     const html = area?.value ?? '';
-    if (!html.includes('data-suggest')) return html;
+    if (!/data-(suggest|when)/.test(html)) return html;
     const holder = document.createElement('template');
-    holder.innerHTML = html;
+    put(holder, html);
     holder.content.querySelectorAll('[data-suggest^="added"]').forEach((node) => node.remove());
+    // Search engines read what a guest gets now. The clock of this computer is close enough for a preview.
+    const now = new Date().toLocaleString('sv-SE').slice(0, 16).replace(' ', 'T');
+    for (const block of holder.content.querySelectorAll<HTMLElement>('[data-when]')) {
+      const { who, from, until } = partsOf(block.dataset.when ?? '');
+      if (who === 'members' || (from && now < from) || (until && now >= until)) block.remove();
+    }
     return holder.innerHTML;
   };
   const heading = desk.querySelector<HTMLTextAreaElement>('#post-title')!;

@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { createBackup, guard, isGuard, listBackups } from './archive.ts';
 import { exportConfig, importConfig } from './config.ts';
 import { count, dialect } from './db.ts';
+import { Frozen, isFrozen } from './freeze.ts';
 import { t } from './i18n.ts';
 import { fileReport, isTampered } from './integrity.ts';
 import { mailTrouble } from './mail.ts';
@@ -98,7 +99,7 @@ export async function siteStatus(): Promise<SiteStatus> {
     late: (await lateTasks()).map((task) => t(task.label)).slice(0, 10),
     backup: backup ? { created: backup.created, size: backup.size } : null,
     posts: await count("SELECT COUNT(*) FROM {posts} WHERE status = 'publish'"),
-    users: await count('SELECT COUNT(*) FROM {users}'),
+    users: await count('SELECT COUNT(*) FROM {users} WHERE no_account = 0'),
     database: await dialect(),
     plugins: option('active_plugins'),
     theme: option('theme'),
@@ -106,6 +107,7 @@ export async function siteStatus(): Promise<SiteStatus> {
 }
 /** What the panel may ask for. Each answer is plain data. */
 export async function answerHub(action: string, data: any): Promise<unknown> {
+  if (isFrozen() && !['status', 'check', 'backup', 'config-get'].includes(action)) throw new Frozen();
   switch (action) {
     case 'status':
       return siteStatus();

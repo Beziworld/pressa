@@ -5,20 +5,37 @@ import { denied, handle } from '@/admin/page';
 import { t } from '@/core/i18n';
 import { formatDate } from '@/core/posts';
 import { allowedScripts, allowScript, isGuarded, refuseScript, wantedScripts, withdrawScript } from '@/core/scripts';
+import { option, setOption } from '@/core/options';
+import { pluginServers } from '@/core/site-scripts';
 import { can } from '@/core/users';
 const user = Astro.locals.user!;
 if (!can(user, '*')) return denied();
+/** Switches between no rule, a rule on trial and the full one. */
+const change = async (guard: boolean, trial: boolean): Promise<void> => { await setOption('scripts_guard', guard); await setOption('scripts_own', guard); await setOption('scripts_watch', trial); };
 const { response, notice } = await handle(Astro, {
+  trial: async () => { await setOption('scripts_watch', true); return { text: t('Próba trwa. Przeglądarki gości zgłaszają, co by się zatrzymało, a strona działa jak dotąd.') }; },
+  full: async () => { await change(true, false); return { text: t('Pełna ochrona działa.') }; },
+  off: async () => { await change(false, false); return { text: t('Ochrona wyłączona. Działa każdy skrypt.') }; },
   allow: async (_, form) => { await allowScript(String(form.get('key')), user.name); return { text: t('Skrypt może działać.') }; },
   refuse: async (_, form) => { await refuseScript(String(form.get('key'))); return { text: t('Usunięte z listy. Skrypt nadal nie działa.') }; },
   withdraw: async (_, form) => { await withdrawScript(String(form.get('key'))); return { text: t('Zgoda cofnięta.') }; },
 });
 if (response) return response;
 const [wanted, allowed] = [wantedScripts(), allowedScripts()];
+const mode = isGuarded() ? (option('scripts_own') ? 'full' : 'servers') : option('scripts_watch') ? 'trial' : 'off';
+const servers = pluginServers();
+const MODES = {
+  off: [t('Wyłączona'), t('Przeglądarka uruchomi każdy skrypt, także wstrzyknięty w treść strony. Zacznij od próby: niczego nie zatrzymuje, a pokaże, co wymaga zgody.')],
+  trial: [t('Próba'), t('Strona działa jak dotąd. Poniżej zbiera się lista tego, co pełna ochrona by zatrzymała. Po kilku dniach zgódź się na potrzebne serwery i włącz ochronę.')],
+  servers: [t('Tylko serwery'), t('Zatrzymujemy skrypty z obcych serwerów, ale nie te wpisane wprost w stronę. Sprawdź próbą, czy możesz włączyć pełną ochronę.')],
+  full: [t('Pełna'), t('Działają tylko skrypty witryny, włączonych wtyczek i serwerów, na które jest zgoda. Skrypt wstrzyknięty w treść się nie uruchomi.')],
+} as const;
 ---
 <Layout title={t('Skrypty na stronie')} notice={notice} intro={t('Skrypt z obcego serwera widzi wszystko, co robi gość na stronie. Zgódź się tylko na te, które znasz.')}>
-  {!isGuarded() && <p class="notice warning">{t('Zgody są wyłączone, więc działa każdy skrypt.')} <a class="button" href="/admin/settings/security">{t('Włącz')}</a></p>}
+  <section class="panel"><h2>{t('Ochrona')}: {MODES[mode][0]}{mode === 'servers' && option('scripts_watch') ? `, ${t('Próba')}` : ''}</h2><p class="muted">{MODES[mode][1]}</p>
+    {servers.length > 0 && <p>{t('Włączone wtyczki używają skryptów z:')} {servers.map((server, index) => <>{index > 0 && ', '}<code>{new URL(server).hostname}</code></>)}</p>}
+    <form method="post" class="form-foot">{mode !== 'full' && !option('scripts_watch') && <button class="primary" name="_action" value="trial">{t('Zacznij próbę')}</button>}{mode !== 'full' && <button class={option('scripts_watch') ? 'primary' : ''} name="_action" value="full">{t('Włącz pełną ochronę')}</button>}{(mode !== 'off') && <button class="plain danger" name="_action" value="off">{mode === 'trial' ? t('Zakończ próbę') : t('Wyłącz')}</button>}</form></section>
   <h2>{t('Czekają na zgodę')}</h2>
-  {wanted.length ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Skrypt')}</th><th>{t('Gdzie')}</th><th>{t('Kiedy')}</th><th></th></tr></thead><tbody>{wanted.map((item) => <tr><td>{item.kind === 'server' ? <code>{item.key}</code> : <code style="overflow-wrap:anywhere">{item.about}</code>}</td><td>{item.page}</td><td>{formatDate(item.at, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="inline"><input type="hidden" name="key" value={item.key} /><button class="primary" name="_action" value="allow">{t('Zgoda')}</button><button name="_action" value="refuse">{t('Usuń z listy')}</button></form></td></tr>)}</tbody></table></div> : <Empty icon="check" text={t('Nic nie czeka.')} />}
+  {wanted.length ? <div class="table-wrap"><table class="list"><thead><tr><th>{t('Skrypt')}</th><th>{t('Gdzie')}</th><th>{t('Kiedy')}</th><th></th></tr></thead><tbody>{wanted.map((item) => <tr><td>{item.kind === 'server' ? <code>{item.key}</code> : <code style="overflow-wrap:anywhere">{item.about}</code>}</td><td>{item.page}</td><td>{formatDate(item.at, { dateStyle: 'medium', timeStyle: 'short' })}</td><td><form method="post" class="inline"><input type="hidden" name="key" value={item.key} />{item.kind !== 'inline' && <button class="primary" name="_action" value="allow">{t('Zgoda')}</button>}<button name="_action" value="refuse">{t('Usuń z listy')}</button></form></td></tr>)}</tbody></table></div> : <Empty icon="check" text={t('Nic nie czeka.')} />}
   {allowed.length > 0 && <><h2>{t('Zgody')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>{t('Skrypt')}</th><th>{t('Kto się zgodził')}</th><th>{t('Kiedy')}</th><th></th></tr></thead><tbody>{allowed.map((item) => <tr><td><code style="overflow-wrap:anywhere">{item.key.startsWith('code:') ? item.about : item.key}</code></td><td>{item.by}</td><td>{formatDate(item.at, { dateStyle: 'medium' })}</td><td><form method="post"><input type="hidden" name="key" value={item.key} /><button class="plain danger" name="_action" value="withdraw">{t('Cofnij')}</button></form></td></tr>)}</tbody></table></div></>}
 </Layout>

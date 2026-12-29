@@ -1,19 +1,20 @@
 import { run } from '@/core/db';
 import { errorResponse } from '@/core/error-page';
-import { language, mainLanguage, t, withLanguage } from '@/core/i18n';
-import { sendMail } from '@/core/mail';
+import { language, mainLanguage, t } from '@/core/i18n';
 import { option } from '@/core/options';
 import type { Plugin } from '@/core/plugins';
-import { siteUrl } from '@/core/render';
+import { siteScript } from '@/core/site-scripts';
 import { tokenUser } from '@/core/tokens';
 import { can } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
 import type { Order } from '../shop/orders';
-import { addScreens, spanOf, testsOf } from './admin';
+import { addScreens, filterOf, spanOf } from './admin';
+import { addTools } from './tools';
 import { bringPast, bringSearch, finishJoin, isJoined, searchFor } from './google';
-import { assistants, daysIn, nextDay, report, versionFor } from './report';
-import { add, closeDays, dayOf, flush, forgetPosts, goal, liveCount, note, type Part } from './store';
+import { monthly, watchDrop, weekly } from './letters';
+import { assistants, nextDay, report, versionFor } from './report';
+import { add, closeDays, dayOf, flush, forgetPosts, goal, liveCount, note, testsOf, type Part } from './store';
 import { botName, deviceOf } from './visit';
 
 export default {
@@ -39,7 +40,39 @@ export default {
           help: 'Potem zostają same sumy dni. Ze szczegółów liczymy ścieżki i testy.',
         },
         { name: 'staff', label: 'Licz też osoby, które piszą w panelu', type: 'toggle' },
+        {
+          name: 'contacts',
+          label: 'Licz kliknięcia w telefon i e-mail',
+          type: 'toggle',
+          default: true,
+          help: 'Zobaczysz je wśród celów. Strona dostaje do tego mały skrypt, a w przeglądarce nic nie zostaje.',
+        },
+      ],
+    },
+    {
+      title: 'Wiadomości dla Ciebie',
+      fields: [
+        {
+          name: 'weekly',
+          label: 'Podsumowanie tygodnia na adres',
+          type: 'email',
+          help: 'Przychodzi w poniedziałek. Puste: bez podsumowania.',
+        },
         { name: 'monthly', label: 'Podsumowanie miesiąca na adres', type: 'email', help: 'Puste: bez podsumowania.' },
+        {
+          name: 'drop',
+          label: 'Ostrzeż mnie, gdy odwiedziny spadną',
+          type: 'toggle',
+          help: 'Porównujemy wczoraj z takim samym dniem czterech poprzednich tygodni. Przy mniej niż 20 osobach dziennie nie ostrzegamy.',
+        },
+        { name: 'drop_by', label: 'O ile (%)', type: 'number', default: 50, min: 10, max: 95, when: { field: 'drop', is: ['1'] } },
+        {
+          name: 'drop_to',
+          label: 'Ostrzeżenie na adres',
+          type: 'email',
+          help: 'Puste: adres administratora.',
+          when: { field: 'drop', is: ['1'] },
+        },
       ],
     },
     {
@@ -104,7 +137,7 @@ export default {
       ],
     },
   ],
-  options: ['stats_salt', 'stats_google', 'stats_search_months'],
+  options: ['stats_salt', 'stats_google', 'stats_search_months', 'stats_alarm'],
   register(api) {
     api.addCapability({ name: 'stats', label: 'Statystyki', help: 'Odwiedziny całej witryny.' });
     const quietly = (work: Promise<unknown>): void => {
@@ -125,6 +158,23 @@ export default {
     on('newsletter:joined', () => quietly(goal(inSite('Zapis na newsletter'), currentVisit())));
     api.addAction('comment.created', () => quietly(goal(inSite('Komentarz'), currentVisit())));
 
+    // Numbers and addresses are not sent, only that somebody has used one.
+    api.addFilter('head', (html) =>
+      api.settings().contacts === false
+        ? html
+        : `${html}${siteScript(`addEventListener('click',(e)=>{const a=e.target.closest&&e.target.closest('a[href^="tel:"],a[href^="mailto:"]');if(a&&navigator.sendBeacon)navigator.sendBeacon((document.documentElement.dataset.base||'')+'/pressa/stats/contact',a.protocol==='tel:'?'tel':'mail')},{passive:true})`)}`,
+    );
+    api.addRoute(
+      'contact',
+      async ({ request, url, user, address }) => {
+        if (request.method !== 'POST') return errorResponse(404, { request });
+        const kind = (await request.text()).slice(0, 10);
+        if (api.settings().contacts !== false && ['tel', 'mail'].includes(kind) && !botName(request.headers))
+          quietly(goal(inSite(kind === 'tel' ? 'Kliknięcie w telefon' : 'Kliknięcie w e-mail'), { request, url, user, address }));
+        return new Response(null, { status: 204 });
+      },
+      { whenFrozen: true },
+    );
     api.addBlock({
       name: 'stats-test',
       label: 'Test A/B',
@@ -191,7 +241,7 @@ export default {
     api.addRoute('data', async ({ request, url, user }) => {
       if (!(await mayLook(request, user))) return errorResponse(404, { request });
       const { from, to } = spanOf(url.searchParams);
-      const data = await report(from, to);
+      const data = await report(from, to, filterOf(url.searchParams));
       if (url.searchParams.get('as') !== 'csv')
         return Response.json(
           {
@@ -249,6 +299,14 @@ export default {
       .dailyAt('05:15')
       .when(isJoined);
     api
+      .schedule('week', 'Podsumowanie tygodnia', () => weekly(String(api.settings().weekly)))
+      .weeklyOn(1, '08:00')
+      .when(() => !!api.settings().weekly);
+    api
+      .schedule('drop', 'Ostrzeżenie o spadku odwiedzin', watchDrop)
+      .dailyAt('07:30')
+      .when(() => !!api.settings().drop);
+    api
       .schedule('month', 'Podsumowanie miesiąca', () => monthly(String(api.settings().monthly)))
       .monthlyOn(1, '08:00')
       .when(() => !!api.settings().monthly);
@@ -271,6 +329,7 @@ export default {
     );
     api.addFilter('seo.assistants', async (_, { from, to }) => assistants(from, to));
     addScreens(api);
+    addTools(api);
     // Nothing here leads to a person, so there is nothing to give or to remove when somebody asks.
     api.addAction('plugin.deactivated', async (slug) => {
       if (slug === 'stats') {
@@ -280,35 +339,3 @@ export default {
     });
   },
 } satisfies Plugin;
-
-/** Numbers of the last month next to the one before, in a message that can be read without opening the panel. */
-export async function monthly(to: string): Promise<string> {
-  const end = nextDay(`${dayOf().slice(0, 7)}-01`, -1);
-  const from = `${end.slice(0, 7)}-01`;
-  const before = nextDay(from, -1);
-  await closeDays();
-  const [now, then] = [await report(from, end), await report(`${before.slice(0, 7)}-01`, before)];
-  return withLanguage(mainLanguage(), true, async () => {
-    const number = (value: number): string => value.toLocaleString(language());
-    // Months differ in length, so they are compared by the day.
-    const perDay = (value: number, days: number): number => value / days;
-    const change = (a: number, b: number): string => {
-      const old = perDay(b, daysIn(`${before.slice(0, 7)}-01`, before));
-      return b ? ` (${perDay(a, now.days.length) >= old ? '+' : ''}${Math.round(((perDay(a, now.days.length) - old) / old) * 100)}%)` : '';
-    };
-    const list = (title: string, rows: { name: string; people: number }[]): string =>
-      rows.length
-        ? `<h2>${escapeHtml(title)}</h2><ol>${rows
-            .slice(0, 5)
-            .map((row) => `<li>${escapeHtml(row.name || t('Bezpośrednio lub nieznane'))}: ${number(row.people)}</li>`)
-            .join('')}</ol>`
-        : '';
-    const month = new Date(`${from}T12:00:00Z`).toLocaleDateString(language(), { month: 'long', year: 'numeric', timeZone: 'UTC' });
-    await sendMail({
-      to,
-      subject: t('Statystyki, {month}: {site}', { month, site: option('site_title') }),
-      html: `<p>${escapeHtml(t('Osoby'))}: <strong>${number(now.people)}</strong>${change(now.people, then.people)}<br>${escapeHtml(t('Odsłony'))}: <strong>${number(now.views)}</strong>${change(now.views, then.views)}</p>${list(t('Najczęściej czytane'), now.parts.page)}${list(t('Źródła'), now.parts.source)}${list(t('Cele'), now.parts.goal)}<p><a href="${siteUrl(`/admin/x/stats/stats?from=${from}&to=${end}`)}">${escapeHtml(t('Zobacz wszystko'))}</a></p>`,
-    });
-    return to;
-  });
-}

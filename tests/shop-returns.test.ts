@@ -59,7 +59,9 @@ const promo = (more: Partial<Promo>): Promo => ({
   from: '',
   to: '',
   limit: 0,
+  each: 0,
   category: 0,
+  products: [],
   ...more,
 });
 const thing = (price: number, quantity = 1, categories: number[] = []): Thing => ({ price, quantity, total: price * quantity, categories });

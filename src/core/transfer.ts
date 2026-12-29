@@ -48,6 +48,7 @@ interface MediaData {
   alt: string;
   title: string;
   caption: string;
+  /** Identifier of the picture for dark pages. */ dark?: string;
 }
 interface PostData {
   uuid: string;
@@ -115,6 +116,9 @@ const versionsOf = async (table: 'posts' | 'terms', row: Post | Term): Promise<s
 const UPLOAD = /\/uploads\/(\d{4}\/\d{2}\/[\w.-]+)/g;
 
 /** Makes a package from entries; those in the trash are left out. */
+/** Identifier of the picture shown on dark pages in the place of another one. */
+const darkOf = async (uuid: string): Promise<string> =>
+  (await get('SELECT d.uuid FROM {media} m JOIN {media} d ON d.id = m.dark_id WHERE m.uuid = ?', uuid))?.uuid ?? '';
 export async function exportContent(ids: number[]): Promise<Buffer> {
   const posts: PostData[] = [];
   // Shared patterns go along, because without them their places would stay empty.
@@ -154,6 +158,10 @@ export async function exportContent(ids: number[]): Promise<Buffer> {
       terms: links.map((term) => term.uuid),
       uses: [],
     });
+    for (const mark of [...trail.seen].filter((item) => item.startsWith('media:'))) {
+      const dark = await darkOf(mark.slice(6));
+      if (dark) trail.seen.add(`media:${dark}`);
+    }
     posts.at(-1)!.uses = [...trail.seen].filter((mark) => /^(term|media):/.test(mark)).sort();
   }
   if (!posts.length) throw new Error('Wybierz co najmniej jedną treść.');
@@ -193,7 +201,17 @@ export async function exportContent(ids: number[]): Promise<Buffer> {
     site: siteUrl(),
     since: option('cloned_at', ''),
     terms,
-    media: media.map(({ uuid, file, name, alt, title, caption }) => ({ uuid, file, name, alt, title, caption })),
+    media: await Promise.all(
+      media.map(async ({ uuid, file, name, alt, title, caption }) => ({
+        uuid,
+        file,
+        name,
+        alt,
+        title,
+        caption,
+        dark: (await darkOf(uuid)) || undefined,
+      })),
+    ),
     posts,
   };
   return gzipSync(
@@ -319,6 +337,12 @@ export async function importContent(archive: Buffer, actor: number, replace = fa
             report.files++;
           }
           if (here) addresses.set(item.file, here.file);
+        }
+        // Only files that have just come get their pair, so a choice made here is never changed.
+        for (const item of content.media) {
+          if (!item.dark || !stored.includes(addresses.get(item.file) ?? '')) continue;
+          const dark = await get('SELECT id FROM {media} WHERE uuid = ?', item.dark);
+          if (dark) await run('UPDATE {media} SET dark_id = ? WHERE uuid = ?', dark.id, item.uuid);
         }
         // Every entry exists before any is filled in, because they may point at each other.
         for (const post of posts) {

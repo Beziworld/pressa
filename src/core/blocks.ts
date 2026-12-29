@@ -13,9 +13,11 @@ import { seoSettings } from './seo/settings.ts';
 import { imageTag } from './media.ts';
 import { noteOverride } from './overrides.ts';
 import { isMuted, noteUse, timed } from './permissions.ts';
-import { busyTerms, excerpt, formatDate, permalink, queryPosts, termLink, type Post } from './posts.ts';
+import { excerpt, formatDate, permalink, queryPosts, type Post } from './posts.ts';
 import { doShortcodes } from './shortcodes.ts';
 import { visiblePattern } from './patterns.ts';
+import { fillSlots } from './slots.ts';
+import { list, SHARED, termFields, termItems } from './site-lists.ts';
 import { contentType, taxonomies, PATTERN } from './types.ts';
 import { cleanHtml, escapeHtml, safeUrl } from './util.ts';
 
@@ -79,12 +81,12 @@ function serviceOf(address: string): string {
 
 /** Patterns being rendered now, so one that contains itself ends instead of going round for ever. */
 const nesting = new AsyncLocalStorage<number[]>();
-async function renderPattern(id: number, page: Post | null): Promise<string> {
+async function renderPattern(id: number, words: unknown, page: Post | null): Promise<string> {
   const open = nesting.getStore() ?? [];
   const post = await visiblePattern(id, page?.language || language());
   if (!post || open.includes(post.id) || open.length > 5) return '';
   const { prepareText } = await import('./render.ts');
-  return nesting.run([...open, post.id], async () => renderBlocks(await prepareText(post.content), page));
+  return nesting.run([...open, post.id], async () => renderBlocks(await prepareText(fillSlots(post.content, words)), page));
 }
 
 export const BUILTIN: Block[] = [
@@ -105,8 +107,22 @@ export const BUILTIN: Block[] = [
     category: 'layout',
     description: 'Fragment używany w wielu miejscach. Zmiana wzoru zmienia je wszystkie.',
     keywords: 'szablon wielokrotny',
-    fields: [{ name: 'id', label: 'Wzór', type: 'post', postType: PATTERN }],
-    render: (attributes, post) => renderPattern(Number(attributes.id) || 0, post),
+    fields: [
+      { name: 'id', label: 'Wzór', type: 'post', postType: PATTERN },
+      {
+        name: 'words',
+        label: 'Treść w tym miejscu',
+        type: 'repeater',
+        fields: [
+          { name: 'slot', label: 'Miejsce', type: 'code' },
+          { name: 'text', label: 'Tekst', type: 'textarea' },
+          { name: 'href', label: 'Adres', type: 'url' },
+          { name: 'src', label: 'Obraz', type: 'url' },
+          { name: 'alt', label: 'Opis obrazu', type: 'text' },
+        ],
+      },
+    ],
+    render: (attributes, post) => renderPattern(Number(attributes.id) || 0, attributes.words, post),
   },
   {
     name: 'posts',
@@ -149,22 +165,10 @@ export const BUILTIN: Block[] = [
     category: 'dynamic',
     description: 'Odnośniki do kategorii albo tagów.',
     keywords: 'taksonomia',
-    fields: [
-      { name: 'taxonomy', label: 'Taksonomia', type: 'text', default: 'category', help: 'Nazwa techniczna, np. category albo tag.' },
-      { name: 'count', label: 'Liczba wpisów', type: 'toggle' },
-      {
-        name: 'limit',
-        label: 'Najwyżej',
-        type: 'number',
-        default: 20,
-        min: 1,
-        max: 500,
-        help: 'Gdy jest ich więcej, zostaną te z największą liczbą wpisów.',
-      },
-    ],
+    fields: termFields(),
     render: async (attributes) =>
       taxonomies().some((item) => item.name === attributes.taxonomy)
-        ? `<ul class="block-terms">${(await busyTerms(attributes.taxonomy, attributes.limit)).map((term) => `<li><a href="${escapeHtml(termLink(term))}">${escapeHtml(term.name)}</a>${attributes.count ? ` (${term.posts})` : ''}</li>`).join('')}</ul>`
+        ? `<ul class="block-terms">${(await termItems(attributes)).map((item) => `<li>${item}</li>`).join('')}</ul>`
         : '',
   },
   {
@@ -206,8 +210,15 @@ export const BUILTIN: Block[] = [
         name: 'links',
         label: 'Adresy profili',
         type: 'textarea',
-        help: 'Jeden w wierszu. Nazwę serwisu rozpoznamy, a własną dopiszesz po spacji.',
-        placeholder: 'https://www.linkedin.com/company/firma',
+        help: 'Nazwę serwisu rozpoznamy, a własną możesz dopisać.',
+        lines: {
+          format: 'space',
+          button: 'Dodaj profil',
+          fields: [
+            { name: 'url', label: 'Adres', type: 'text', placeholder: 'https://www.linkedin.com/company/firma' },
+            { name: 'label', label: 'Nazwa', type: 'text' },
+          ],
+        },
       },
     ],
     render: ({ links }) => {
@@ -273,24 +284,13 @@ export const BUILTIN: Block[] = [
   ...(['archives', 'comments'] as const).map((name): Block => ({
     name,
     category: 'dynamic',
+    label: SHARED[name].label,
+    fields: SHARED[name].fields(),
     ...(name === 'archives'
-      ? {
-          label: 'Archiwum miesięczne',
-          icon: 'calendar',
-          description: 'Odnośniki do wpisów z kolejnych miesięcy.',
-          keywords: 'miesiące daty',
-          fields: [{ name: 'limit', label: 'Liczba miesięcy', type: 'number', default: 12, min: 1, max: 120 }],
-        }
-      : {
-          label: 'Ostatnie komentarze',
-          icon: 'comments',
-          description: 'Kto i co ostatnio skomentował.',
-          keywords: 'dyskusja',
-          fields: [{ name: 'count', label: 'Liczba komentarzy', type: 'number', default: 5, min: 1, max: 20 }],
-        }),
-    // The widget of the same name prints the list. Widgets are loaded late, because they use blocks as well.
+      ? { icon: 'calendar', description: 'Odnośniki do wpisów z kolejnych miesięcy.', keywords: 'miesiące daty' }
+      : { icon: 'comments', description: 'Kto i co ostatnio skomentował.', keywords: 'dyskusja' }),
     render: async (settings) => {
-      const html = await (await import('./widgets.ts')).widgetType(name)!.render(settings, '/');
+      const html = list(await SHARED[name].items(settings));
       return html && `<div class="block-list">${html}</div>`;
     },
   })),

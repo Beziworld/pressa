@@ -11,6 +11,7 @@ export interface Part {
 export async function partsOf(
   fields: Record<string, any>,
   nameOf: (postId: number) => Promise<{ title: string; bundle: boolean } | null>,
+  itemsFor: typeof itemsOf = itemsOf,
 ): Promise<{ parts: Part[]; items: Item[]; whole: boolean }> {
   const parts: Part[] = [];
   const items: Item[] = [];
@@ -18,7 +19,7 @@ export async function partsOf(
   for (const row of Array.isArray(fields.shop_bundle) ? fields.shop_bundle.slice(0, 30) : []) {
     const post = Number(row?.product) || 0;
     const about = post ? await nameOf(post) : null;
-    const list = about && !about.bundle ? await itemsOf(post) : [];
+    const list = about && !about.bundle ? await itemsFor(post) : [];
     const code = slugify(String(row?.variant ?? ''));
     const item = code ? list.find((one) => one.code === code) : list.length === 1 ? list[0] : undefined;
     // A set with something missing must not be sold as if it was complete.

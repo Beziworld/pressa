@@ -16,6 +16,7 @@ import { mainLanguage, t } from '@/core/i18n';
 import { isTest, option, setOption } from '@/core/options';
 import { findPost, formatDate, meta, permalink, queryPosts, setMeta, type Post } from '@/core/posts';
 import { cleanPath, CODES, deleteRedirects, forgetMissing, listMissing, listRedirects, saveRedirect } from '@/core/redirects';
+import { bringRedirects } from '@/core/redirects-csv';
 import { isHidden } from '@/core/render';
 import { analysePost, rateMissing, scoresOf } from '@/core/seo';
 import { gradeOf } from '@/core/seo/analysis';
@@ -39,6 +40,7 @@ const search = (searchParams.get('q') ?? '').trim();
 const ai = isReady() && can(user, 'use_ai');
 const editing = Number(searchParams.get('edit')) || 0;
 const problems: string[] = [];
+const refused: string[] = [];
 let ideas: Record<string, { title: string; description: string }> | null = null;
 /** Results shown in the answer to the request that has asked for them. */
 const found: { joinings: Joining[] | null; pages: { path: string; title: string; bad: number; kinds: string[] }[] | null } = { joinings: null, pages: null };
@@ -85,6 +87,14 @@ const { response, notice, values } = await handle(Astro, {
   },
   'redirect-save': async (input) => { await saveRedirect({ source: String(input.source ?? ''), target: String(input.target ?? ''), code: Number(input.code) }, editing || undefined); return { to: '/admin/seo/redirects', text: t('Przekierowanie zapisane.') }; },
   'redirect-delete': async (input) => { const ids = [input.ids ?? []].flat().map(Number).filter(Boolean); if (!ids.length) throw new Error('Zaznacz co najmniej jedną pozycję.'); await deleteRedirects(ids); return { text: t('Usunięte przekierowania: {length}.', { length: ids.length }) }; },
+  'redirect-bring': async (_, form) => {
+    const file = form.get('sheet');
+    if (!(file instanceof File) || !file.size) throw new Error('Wybierz plik.');
+    if (file.size > 5e6) throw new Error('Plik jest za duży.');
+    const report = await bringRedirects(Buffer.from(await file.arrayBuffer()));
+    refused.push(...report.refused);
+    return { ok: !report.refused.length, text: t('Dodane: {made}, zmienione: {changed}, bez zmian: {same}, pominięte: {refused}.', { ...report, refused: report.refused.length }) };
+  },
   forget: async (input) => { await forgetMissing(input.path ? String(input.path) : undefined); return { text: t('Lista wyczyszczona.') }; },
   reindex: async () => ({ text: t('Sprawdzone treści: {count}.', { count: await reindexLinks() }) }),
   outer: async (input) => { const state = await checkAgain(Number(input.id)); return { text: state === 'bad' ? t('Ten odnośnik nadal nie działa.') : t('Odnośnik działa.') }; },
@@ -100,7 +110,7 @@ const { response, notice, values } = await handle(Astro, {
   },
   rate: async () => { let total = 0; for (let done = await rateMissing(); done; done = await rateMissing()) { total += done; if (total >= 1000) break; } return { text: t('Ocenione treści: {total}.', { total }) }; },
 });
-if (response && !ideas && !found.joinings && !found.pages) return response;
+if (response && !ideas && !refused.length && !found.joinings && !found.pages) return response;
 const proposals: Record<string, { title: string; description: string }> = ideas ?? {};
 const types = contentTypes().filter((type) => type.supports.includes('editor'));
 const names = types.map((type) => type.name);
@@ -124,8 +134,11 @@ const health = [
 ];
 
 /* Bulk editor */
+const LACKS: Record<string, [label: string, name: string]> = { description: [t('Bez opisu'), 'seo_description'], focus: [t('Bez frazy głównej'), 'seo_focus'], title: [t('Bez tytułu SEO'), 'seo_title'] };
+const lacks = Object.hasOwn(LACKS, searchParams.get('show') ?? '') ? searchParams.get('show')! : '';
+const without = (name: string) => ({ sql: `NOT EXISTS (SELECT 1 FROM {post_meta} m WHERE m.post_id = p.id AND m.name = ? AND m.value NOT IN ('""', 'null', ''))`, params: [name] });
 const chosen = names.includes(searchParams.get('type') ?? '') ? searchParams.get('type')! : names[0];
-const listed = section === 'bulk' ? await queryPosts({ type: chosen, status: ['publish', 'future', 'draft', 'pending', 'revise'], search, page, perPage: 25, language: null, order: 'updated' }) : { posts: [] as Post[], pages: 0, total: 0, page: 1 };
+const listed = section === 'bulk' ? await queryPosts({ type: chosen, status: ['publish', 'future', 'draft', 'pending', 'revise'], search, page, perPage: 25, language: null, order: 'updated', ...(lacks ? { only: [without(LACKS[lacks][1])] } : {}) }) : { posts: [] as Post[], pages: 0, total: 0, page: 1 };
 const scores = await scoresOf(listed.posts.map((post) => post.id));
 const rows = await Promise.all(listed.posts.filter((post) => canEdit(user, post)).map(async (post) => ({ post, fields: await meta(post.id), url: await permalink(post) })));
 const missing = rows.filter(({ post, fields }) => !fields.seo_description && !proposals[post.id]).slice(0, 10);
@@ -146,7 +159,7 @@ const current = editing ? redirects.items.find((item) => item.id === editing) ??
 const form = { source: values?.source ?? current?.source ?? searchParams.get('from') ?? '', target: values?.target ?? current?.target ?? '', code: String(values?.code ?? current?.code ?? 301) };
 const gone = section === 'redirects' ? (await Promise.all((await all<Post>("SELECT * FROM {posts} WHERE status = 'trash' AND published_at IS NOT NULL ORDER BY updated_at DESC LIMIT 30")).map(async (post) => ({ post, path: cleanPath(await permalink(post)) })))) : [];
 const covered = new Set(section === 'redirects' && gone.length ? (await all(`SELECT source FROM {redirects} WHERE source IN (${gone.map(() => '?').join(', ')})`, ...gone.map((item) => item.path))).map((row) => String(row.source)) : []);
-const KINDS: Record<string, string> = { 301: t('Stałe (301)'), 302: t('Tymczasowe (302)'), 307: t('Tymczasowe z zachowaniem metody (307)'), 410: t('Treść usunięta na stałe (410)') };
+const KINDS: Record<string, string> = { 301: t('Stałe (301)'), 302: t('Tymczasowe (302)'), 307: t('Tymczasowe z zachowaniem metody (307)'), 410: t('Treść usunięta na stałe (410)'), 451: t('Niedostępna z powodów prawnych (451)') };
 const uncovered = gone.filter((item) => !covered.has(item.path)).slice(0, 10);
 const unrated = section === 'overview' ? rated.filter((row) => row.reading === null).length : 0;
 ---
@@ -157,7 +170,7 @@ const unrated = section === 'overview' ? rated.filter((row) => row.reading === n
     <div class="two">
       {(['seo', 'reading'] as const).map((name) => { const totals = spread(name); return <section class="panel"><h2>{name === 'seo' ? t('Wyszukiwarki') : t('Czytelność')}</h2><div class="grade-bar" aria-hidden="true">{GRADES.map(([grade]) => totals[grade] > 0 && <i class={grade} style={`flex:${totals[grade]}`} />)}</div><ul class="plain-list">{GRADES.map(([grade, label]) => <li><span class={`score ${grade}`}>{label}</span><b>{totals[grade]}</b></li>)}</ul></section>; })}
       <section class="panel"><h2>{t('Do uzupełnienia')}</h2><ul class="plain-list">
-        <li><span>{t('Bez frazy głównej')}</span><b>{rated.filter((row) => !filled(row.focus)).length}</b></li><li><span>{t('Bez własnego opisu')}</span><b>{rated.filter((row) => !filled(row.description)).length}</b></li><li><span>{t('Ukryte przed wyszukiwarkami')}</span><b>{rated.filter((row) => row.noindex === 'true').length}</b></li>
+        <li><a href="/admin/seo/bulk?show=focus">{t('Bez frazy głównej')}</a><b>{rated.filter((row) => !filled(row.focus)).length}</b></li><li><a href="/admin/seo/bulk?show=description">{t('Bez własnego opisu')}</a><b>{rated.filter((row) => !filled(row.description)).length}</b></li><li><span>{t('Ukryte przed wyszukiwarkami')}</span><b>{rated.filter((row) => row.noindex === 'true').length}</b></li>
       </ul><div class="form-foot"><a class="button" href="/admin/seo/bulk">{t('Uzupełnij zbiorczo')}</a>{unrated > 0 && <form method="post"><button name="_action" value="rate">{t('Oceń wszystkie')}</button></form>}</div></section>
       <section class="panel"><h2>{t('Stan')}</h2><ul class="plain-list">{health.map((item) => <li><span>{item.label}{!item.good && <><br /><small>{item.hint}</small></>}</span><span class:list={['status', item.good ? 'ok' : 'pending']}>{item.value}</span></li>)}</ul></section>
     </div>
@@ -168,7 +181,7 @@ const unrated = section === 'overview' ? rated.filter((row) => row.reading === n
   </>}
 
   {section === 'bulk' && <>
-    <div class="filters"><nav class="tabs" aria-label={t('Rodzaj')}>{types.map((type) => <a href={link({ type: type.name, page: '' })} aria-current={type.name === chosen ? 'page' : undefined}>{type.label}</a>)}</nav><form class="inline"><input type="hidden" name="type" value={chosen} /><input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Szukaj')}</button></form></div>
+    <div class="filters"><nav class="tabs" aria-label={t('Rodzaj')}>{types.map((type) => <a href={link({ type: type.name, page: '' })} aria-current={type.name === chosen ? 'page' : undefined}>{type.label}</a>)}</nav><form class="inline"><input type="hidden" name="type" value={chosen} /><select name="show" aria-label={t('Pokaż')}><option value="">{t('Wszystkie treści')}</option>{Object.entries(LACKS).map(([name, [label]]) => <option value={name} selected={name === lacks}>{label}</option>)}</select><input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Szukaj')}</button></form></div>
     {ideas && <p class="notice ok">{t('Propozycje są w polach. Przeczytaj je i zapisz.')} {problems.join(' ')}</p>}
     {ai && missing.length > 0 && <form method="post" id="propose">{missing.map(({ post }) => <input type="hidden" name="missing" value={post.id} />)}</form>}
     {rows.length ? <form method="post" data-guard>
@@ -200,7 +213,9 @@ const unrated = section === 'overview' ? rated.filter((row) => row.reading === n
     <form method="post" class="panel"><h2>{current ? t('Zmień przekierowanie') : t('Dodaj przekierowanie')}</h2><div class="redirect-form">
       <div><label class="label" for="source">{t('Stary adres')}</label><input id="source" name="source" value={form.source} placeholder="/stary-adres" required aria-describedby="redirect-help" /></div><div><label class="label" for="target">{t('Nowy adres')}</label><input id="target" name="target" value={form.target} placeholder="/nowy-adres/" /></div>
       <div><label class="label" for="code">{t('Rodzaj')}</label><select id="code" name="code">{Object.keys(CODES).map((code) => <option value={code} selected={code === form.code}>{KINDS[code]}</option>)}</select></div><button class="primary" name="_action" value="redirect-save">{t('Zapisz')}</button></div>
-      <p class="muted" id="redirect-help">{t('Gwiazdka na końcu starego adresu obejmuje wszystkie adresy pod nim, a gwiazdka w nowym wstawia dalszą część.')}</p></form>
+      <p class="muted" id="redirect-help">{t('Gwiazdka na końcu starego adresu obejmuje wszystkie adresy pod nim, a gwiazdka w nowym wstawia dalszą część. Gwiazdka w środku zastępuje część adresu między ukośnikami. Części wstawisz też po kolei jako $1, $2.')} {t('Przy rodzaju 410 i 451 nowy adres zostaw pusty.')}</p></form>
+    {refused.length > 0 && <section class="notice error"><div><p>{t('Pominięte wiersze: {count}', { count: refused.length })}</p><ul>{refused.slice(0, 50).map((text) => <li>{text}</li>)}</ul></div></section>}
+    <details class="panel"><summary>{t('Lista w pliku CSV')}</summary><p class="muted">{t('Kolumny: source, target, code. Przekierowania o tym samym starym adresie zmienimy, pozostałych nie usuniemy.')}</p><form method="post" enctype="multipart/form-data" class="actions"><input type="file" name="sheet" accept=".csv,text/csv" required aria-label={t('Plik CSV z przekierowaniami')} /><button name="_action" value="redirect-bring" data-busy>{t('Wczytaj')}</button>{redirects.total > 0 && <a class="button" href="/admin/seo/redirects.csv" download>{t('Pobierz CSV')}</a>}</form></details>
     {uncovered.length > 0 && <section class="panel"><h2>{t('Usunięte treści bez przekierowania')}</h2><ul class="plain-list">{uncovered.map((item) => <li><span>{item.post.title}<br /><small>{item.path}</small></span><a href={`/admin/seo/redirects?from=${encodeURIComponent(item.path)}`}>{t('Przekieruj')}</a></li>)}</ul></section>}
     <div class="filters"><h2>{t('Przekierowania: {total}', { total: redirects.total })}</h2><form class="inline"><input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Szukaj')} /><button>{t('Szukaj')}</button></form></div>
     {redirects.items.length ? <form method="post"><div class="table-wrap"><table class="list"><thead><tr><th class="check"><input type="checkbox" data-check-all aria-label={t('Zaznacz wszystkie')} /></th><th>{t('Stary adres')}</th><th>{t('Nowy adres')}</th><th>{t('Rodzaj')}</th><th>{t('Użycia')}</th></tr></thead><tbody>{redirects.items.map((item) => <tr><td class="check"><input type="checkbox" name="ids[]" value={item.id} aria-label={t('Zaznacz: {title}', { title: item.source })} /></td><td><a href={`?edit=${item.id}`}><code>{item.source}</code></a>{!!item.auto && <><br /><small>{t('dodane po zmianie adresu')}</small></>}</td><td><code>{item.target}</code></td><td>{item.code}</td><td class="num">{item.hits}{item.used_at && <><br /><small>{formatDate(item.used_at, { dateStyle: 'medium' })}</small></>}</td></tr>)}</tbody></table></div>

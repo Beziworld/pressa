@@ -2,7 +2,7 @@ import { json } from './db.ts';
 import { t } from './i18n.ts';
 
 /** The setup of a site by the name of a file, without the ending. */
-export type ConfigFiles = Record<string, any>;
+export type ConfigFiles = Record<string, unknown>;
 export const CONFIG_FILES = ['settings', 'content', 'menus', 'widgets', 'roles', 'plugins', 'theme', 'texts', 'seo', 'redirects'] as const;
 export interface Change {
   file: string;

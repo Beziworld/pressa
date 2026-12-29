@@ -28,6 +28,8 @@ const site: Field[] = [
   { name: 'login', label: t('Login administratora'), type: 'text', required: true, default: 'admin' },
   { name: 'email', label: 'E-mail', type: 'email', required: true, help: t('Na ten adres przyjdą powiadomienia i odzyskiwanie hasła.') },
   { name: 'account_password', label: t('Hasło'), type: 'secret', required: true, help: t('Co najmniej 10 znaków.') },
+  { name: 'copies_password', label: t('Hasło do kopii zapasowych'), type: 'secret', help: t('Nieobowiązkowe, co najmniej 12 znaków. Z hasłem kopie są zaszyfrowane od pierwszej. Zapisz je poza serwerem: bez niego nikt nie otworzy kopii, także my. Możesz je ustawić później w Kopiach zapasowych.') },
+  { name: 'copies_again', label: t('Powtórz hasło do kopii'), type: 'secret' },
   { name: 'samples', label: t('Dodaj przykładowe wpisy, strony i menu'), type: 'toggle', default: true },
   { name: 'hidden', label: t('Proś wyszukiwarki, aby nie indeksowały witryny'), type: 'toggle' },
 ];
@@ -51,7 +53,8 @@ const { response, notice, values } = await handle(Astro, {
     return { to: '/admin/login', text: t('Strona przeniesiona z {address}. Zaloguj się tak jak tam.', { address: from }) };
   },
   site: async (input) => {
-    const id = await install({ site_title: String(input.site_title ?? ''), login: String(input.login ?? ''), email: String(input.email ?? ''), password: String(input.account_password ?? ''), samples: input.samples === '1', hidden: input.hidden === '1', url: visitedUrl(Astro.request), language: PANEL.includes(String(input.language)) ? String(input.language) : language() });
+    if (String(input.copies_password ?? '').trim() !== String(input.copies_again ?? '').trim()) throw new Error('Hasła do kopii nie są takie same.');
+    const id = await install({ site_title: String(input.site_title ?? ''), login: String(input.login ?? ''), email: String(input.email ?? ''), password: String(input.account_password ?? ''), samples: input.samples === '1', hidden: input.hidden === '1', copies_password: String(input.copies_password ?? '').trim(), url: visitedUrl(Astro.request), language: PANEL.includes(String(input.language)) ? String(input.language) : language() });
     Astro.cookies.set('pressa_session', await startSession(id), { path: '/', httpOnly: true, sameSite: 'lax', secure: siteUrl().startsWith('https:'), maxAge: 14 * 86400 });
     return { to: '/admin', text: t('Witryna jest gotowa.') };
   },

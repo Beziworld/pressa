@@ -31,6 +31,23 @@ export interface Plan {
 export interface PlanData {
   input: PostInput;
   tags: Record<string, string>;
+  /** Number of the release the changes go live with; then they have no day of their own. */ release?: number;
+}
+/** Date of changes that go live together with a release. */
+export const HELD = '9999-12-30T00:00:00.000Z';
+/** Changes that wait for a release, or for all of them. */
+export async function plansHeld(
+  release?: number,
+): Promise<(PlanData & { post_id: number; version: number; revision: string; user_id: number })[]> {
+  return (await all('SELECT post_id, user_id, version, revision, data FROM {planned_changes} WHERE due_at = ? ORDER BY post_id', HELD))
+    .map((row) => ({
+      ...json<PlanData>(row.data, { input: {}, tags: {} }),
+      post_id: Number(row.post_id),
+      user_id: Number(row.user_id),
+      version: Number(row.version),
+      revision: String(row.revision),
+    }))
+    .filter((plan) => release === undefined || plan.release === release);
 }
 export async function findPlan(postId: number): Promise<Plan | null> {
   const row = await get(
@@ -64,7 +81,13 @@ export async function dropPlan(postId: number, revision: string): Promise<void> 
 }
 
 /** Keeps changes for later. `opened` is the revision of the plan being corrected; without it there may be no plan yet. */
-export async function planChanges(user: User, post: Post, { input, tags }: PlanData, due: string | null, opened?: string): Promise<void> {
+export async function planChanges(
+  user: User,
+  post: Post,
+  { input, tags, release }: PlanData,
+  due: string | null,
+  opened?: string,
+): Promise<void> {
   if (post.status !== 'publish' || !allows(user, 'publish', post.type)) throw new Error('Zaplanować można zmiany opublikowanej treści.');
   if (!due || due <= now()) throw new Error('Podaj datę w przyszłości.');
   if (input.content !== undefined)
@@ -75,7 +98,7 @@ export async function planChanges(user: User, post: Post, { input, tags }: PlanD
     user_id: user.id,
     version: post.version,
     revision: randomUUID(),
-    data: JSON.stringify({ input: changes, tags }),
+    data: JSON.stringify({ input: changes, tags, ...(due === HELD ? { release } : {}) }),
     due_at: due,
     error: '',
     created_at: now(),
@@ -119,6 +142,13 @@ export async function movePlan(postId: number, revision: string, due: string): P
     throw new Error(CHANGED);
 }
 
+/** The entry as the plan would have it, joined with what others have changed since the plan was made. */
+export async function planJoined(post: Post, { input, tags }: PlanData, version: number): Promise<PostInput> {
+  const wanted = { ...input };
+  for (const [name, names] of Object.entries(tags))
+    wanted.terms = { ...wanted.terms, [name]: await termIds(name, names.split(','), wanted.language || post.language || undefined) };
+  return reconcile(wanted, post, version);
+}
 /** Brings in everything whose time has come. What cannot be brought in stays, and its author learns why. */
 export async function applyPlans(): Promise<number> {
   let done = 0;
@@ -139,10 +169,7 @@ export async function applyPlans(): Promise<number> {
           if (post?.status !== 'publish') throw new Error('Ta treść nie jest już opublikowana.');
           if (!user || !canEdit(user, post) || !allows(user, 'publish', post.type))
             throw new Error('Osoba, która zaplanowała zmiany, nie ma już do nich prawa.');
-          const { input, tags } = plan.data;
-          for (const [name, names] of Object.entries(tags))
-            input.terms = { ...input.terms, [name]: await termIds(name, names.split(','), input.language || post.language || undefined) };
-          const joined = await reconcile(input, post, plan.version);
+          const joined = await planJoined(post, plan.data, plan.version);
           await duringApproval(() => savePost(joined, post.id, user.id, post.version));
           return true;
         })

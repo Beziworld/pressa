@@ -15,6 +15,6 @@ const people = reportAddresses();
   <a slot="actions" class="button" href="/admin/settings/panel#f-report_to">{t('Adresy i wstęp')}</a>
   <form class="inline"><input type="month" name="month" value={period.from.slice(0, 7)} aria-label={t('Miesiąc')} /><button>{t('Pokaż')}</button></form>
   <h2>{monthName(period)}</h2>
-  <div class="two">{[...new Set(rows.map((row) => row.group))].map((group) => <section class="panel"><h3>{group}</h3><table class="list"><tbody>{rows.filter((row) => row.group === group).map((row) => <tr><td>{row.label}</td><td class="num">{row.good === undefined ? row.value : <span class:list={['status', row.good ? 'ok' : 'error']}>{row.value}</span>}</td></tr>)}</tbody></table></section>)}</div>
+  <div class="two">{[...new Set(rows.map((row) => row.group))].map((group) => <section class="panel"><h2>{group}</h2><div class="table-wrap"><table class="list"><tbody>{rows.filter((row) => row.group === group).map((row) => <tr><td>{row.label}</td><td class="num">{row.good === undefined ? row.value : <span class:list={['status', row.good ? 'ok' : 'error']}>{row.value}</span>}</td></tr>)}</tbody></table></div></section>)}</div>
   <form method="post"><p class="muted">{people.length ? t('Raport za ostatni miesiąc dostaną: {people}.', { people: people.join(', ') }) : t('Nikt nie dostaje jeszcze raportu.')}</p>{people.length > 0 && <button name="_action" value="send">{t('Wyślij teraz')}</button>}</form>
 </Layout>

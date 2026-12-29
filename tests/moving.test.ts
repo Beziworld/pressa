@@ -623,7 +623,7 @@ describe('other systems', () => {
     expect(report).toMatchObject({ posts: 2, comments: 1, types: 2, problems: [] });
     const post = await bySlug('pierwszy');
     expect([post.title, post.excerpt, post.published_at]).toEqual(['Pierwszy – wpis', 'Skrót', '2026-03-01T08:00:00.000Z']);
-    expect(await meta(post.id)).toMatchObject({ seo_title: 'SEO', seo_description: 'Opis', seo_noindex: true, cena: '5' });
+    expect(await meta(post.id)).toMatchObject({ seo_title: 'SEO', seo_description: 'Opis', seo_noindex: true, cena: 5 });
     expect((await postTerms(post.id, 'category')).map((term) => term.name)).toEqual(['News & co']);
     expect(contentType('oferta')?.slug).toBe('oferty');
     expect(report.pairs).toContainEqual(['https://wp.example/pierwszy/', '/pierwszy/']);

@@ -38,7 +38,31 @@ Two installations with different keys on the same tables send the same messages 
 
 ## Mail
 
-A server without the program `sendmail` cannot send letters by itself. **Site health** says so, and every letter stays marked as not sent in the mail log. Switch on the SMTP plugin to send through a mailbox.
+A server without the program `sendmail` cannot send letters by itself. **Site health** says so, and every letter stays marked as not sent in the mail log. Switch on the SMTP plugin to send through a mailbox. It can have a **spare service**: when the first one does not answer or refuses the key, letters go through the spare one, and the first is tried again after five minutes. The panel says when this happens.
+
+## Tasks and publications that are late
+
+The dashboard and the screen **Site health** warn when a task of the site has not run at its time, and when a scheduled entry or a planned change is more than 15 minutes late. The address from `admin_email` gets one message for each such date. The message is sent by a task as well, so when all tasks stand still only the screens can tell; then restart the application or check the cron.
+
+Nothing counts as late while changes are frozen or in quiet time.
+
+## Freezing changes
+
+**System → Tools → Freeze changes** stops everything that would change what people see: saving in the panel, forms, comments and orders of visitors, REST, GraphQL, MCP, actions of plugins, scheduled publications and tasks. The site and the panel can still be read. Use it for the last copy before a move, or when content has to stay as it is. From the command line:
+
+```bash
+npm run pressa freeze on -- --note "We are moving to a new server"
+npm run pressa freeze off
+```
+
+| Still works | Waits or is refused |
+| --- | --- |
+| signing in and out, passwords, sessions | content, comments, forms, orders, accounts, settings |
+| backups, exports, reports for comparison | tasks that change content; each runs once after the end |
+| statistics, consents, the log, faults | leaving a newsletter, which answers 503 like any other form |
+| messages that were already in the outbox | notifications of payments: 503, so that the operator repeats them |
+
+A refused request gets `503` with `Retry-After` and `Cache-Control: no-store`. The tables of content refuse a write as well, so a plugin that takes another way fails and changes nothing. An end is optional; after it changes work again by themselves. The switch belongs to one installation: it is not exported with the settings, and a site restored from a backup is not frozen.
 
 ## For monitoring
 

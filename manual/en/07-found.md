@@ -16,6 +16,8 @@ The [Accessibility](/admin/accessibility) screen finds barriers for people who a
 
 On the [Bots and AI](/admin/bots) screen you see which programs read the site and how much server time they use, and you decide which of them to block.
 
+Advertising networks and security researchers look for the files `ads.txt` and `security.txt`. Fill them in under Files for programs in the settings.
+
 ## Several languages
 
 Add languages in Settings. The [Language versions](/admin/multilingual) screen shows what is translated and what is out of date. You translate sentence by sentence, side by side with the original, on your own or with the help of AI. The texts of the theme and plugins are on the [Translations](/admin/translations) screen.

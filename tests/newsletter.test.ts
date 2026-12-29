@@ -22,7 +22,7 @@ import { setOption } from '../src/core/options.ts';
 import { pluginRoute, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
 import { savePost, type Post } from '../src/core/posts.ts';
 import { sign } from '../src/core/render.ts';
-import { freshSite } from './setup.ts';
+import { freshSite, settle } from './setup.ts';
 
 const sent: Message[] = [];
 let answer: (message: Message) => void = () => undefined;
@@ -103,10 +103,6 @@ const join = (email: string, more = {}): Promise<{ to: string }> => {
   const stamp = String(Date.now() - 60_000);
   return call('join', { fields: { stamp, check: sign(`newsletter:${stamp}`), email, agree: '1', lists: '1', language: 'pl', ...more } });
 };
-const settle = (): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, 30);
-  });
 
 it('signs people up only after they confirm, and tells strangers nothing', async () => {
   expect((await join('Ola@Example.com')).to).toContain('list=sent');

@@ -11,6 +11,7 @@ import { unreadNews } from '@/core/news';
 import { isSafe, isTest, option } from '@/core/options';
 import { contentTypes } from '@/core/types';
 import { isDemo, minutesLeft } from '@/core/demo';
+import { frozenText, isFrozen } from '@/core/freeze';
 import { applyFilters } from '@/core/hooks';
 import { fileReport, isTampered } from '@/core/integrity';
 import { riskyActions } from '@/core/sure';
@@ -29,6 +30,9 @@ import { roleLabel } from '@/core/roles';
 import { can } from '@/core/users';
 import { icon } from '@/icons';
 import { lookOf } from './look';
+import { isBeforeLaunch, launchSteps } from './launch';
+import { ownMenu } from './own-menu';
+import { pinnedGroup, pinsOf, pinUrl } from './pins';
 import { FOLDS, isCurrent, isUnfolded, navigation, wayBack } from './nav';
 import { sureLeft, takeNotice, type Notice } from './page';
 import Help from './Help.astro';
@@ -36,6 +40,7 @@ import Looks from './Looks.astro';
 import Tour from './Tour.astro';
 import { partSize } from '@/core/upload-parts';
 import Texts from './Texts.astro';
+import Palette from './Palette.astro';
 import Picker from './Picker.astro';
 /** `intro` says in a sentence what the screen is for; `back` replaces the way back found in the menu. */
 interface Props { title: string; notice?: Notice | null; intro?: string; back?: { label: string; url: string } }
@@ -44,6 +49,12 @@ const user = Astro.locals.user!;
 const unread = isWriter(user) && user.id > 0 ? await unreadNews(user.id) : 0;
 const path = Astro.url.pathname.replace(/\/$/, '');
 const groups = await navigation(user);
+const own = ownMenu(user.id, groups);
+const shownGroups = [...own.groups.slice(0, 1), ...pinnedGroup(user.id, groups), ...own.groups.slice(1)];
+const launch = isBeforeLaunch(user) ? await launchSteps(user) : null;
+const here = pinUrl(Astro.url);
+const isPinned = pinsOf(user.id).some((pin) => pin.url === here);
+const pinnable = user.id > 0 && path !== '/admin' && !/\/new$/.test(path);
 const look = lookOf(Astro.cookies);
 const trouble = can(user, 'manage_options') && path !== '/admin/mail' ? await mailTrouble() : '';
 const late = can(user, 'manage_options') && path !== '/admin/schedule' ? await lateTasks() : [];
@@ -76,6 +87,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
       <button class="finder" type="button" data-palette><Fragment set:html={icon('search', 16)} /><span>{t('Szukaj treści i ekranów')}</span><kbd>Ctrl K</kbd></button>
       {isTest() && <span class="status pending">{t('Środowisko testowe')}</span>}
       {isDemo() && <span class="status pending" title={t('Wtedy wszystko wróci do początku.')}>{t('Demo, reset za {count} min', { count: minutesLeft() })}</span>}
+      {launch && <details class="drop launch"><summary class="status pending">{t('Przed startem')}</summary><div><p><b>{launch.every((step) => step.done) ? t('Wszystko gotowe') : t('Sprawdź przed startem')}</b>{t('Wyszukiwarki jeszcze nie pokazują tej witryny.')}</p>{launch.map((step) => <a href={step.url}><Fragment set:html={icon(step.done ? 'check' : 'right', 17)} /><span>{step.label}</span><span class="sr-only">{step.done ? t('Zrobione') : t('Do zrobienia')}</span></a>)}<form method="post" action="/admin/command"><input type="hidden" name="id" value="index-on" /><input type="hidden" name="back" value={path + Astro.url.search} /><button class="primary">{t('Uruchom witrynę')}</button></form></div></details>}
       {isWriter(user) && <a class="button icon-only bell" href="/admin/news" aria-label={unread ? t('Powiadomienia, nowe: {count}', { count: unread }) : t('Powiadomienia')} data-tip={t('Powiadomienia')}><Fragment set:html={icon('bell')} />{unread > 0 && <b class="badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</b>}</a>}
       <button class="icon-only" type="button" data-help aria-expanded="false" aria-controls="help" aria-label={t('Pomoc')} data-tip={t('Pomoc')} set:html={icon('help')} />
       <a class="button icon-only hide-small" href="/" target="_blank" aria-label={t('Otwórz stronę')} data-tip={t('Otwórz stronę')} set:html={icon('external')} />
@@ -89,12 +101,12 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
     <nav class="sidebar" id="nav" aria-label={t('Panel')}>
       <button class="nav-close icon-only" type="button" aria-label={t('Zamknij menu')} set:html={icon('close', 18)} />
       <a class="brand" href="/admin"><img src={await panelLogo()} alt="" /><span>{option('site_title')}</span></a>
-      {groups.map((group) => {
+      {shownGroups.map((group) => {
         const list = (
           <ul>
             {group.items.map((item) => (
               <li>
-                <a href={item.url} aria-current={isCurrent(item, path) ? 'page' : undefined}><Fragment set:html={icon(item.icon, 17)} /><span>{item.label}</span>{!!item.badge && <b class="badge">{item.badge}</b>}</a>
+                <a href={item.url} aria-current={(group.name === 'pinned' ? item.url === here : isCurrent(item, path)) ? 'page' : undefined}><Fragment set:html={icon(item.icon, 17)} /><span>{item.label}</span>{!!item.badge && <b class="badge">{item.badge}</b>}</a>
                 {!!item.children?.length && (isCurrent(item, path) || item.children.some((child) => isCurrent(child, path))) && (
                   <ul>{item.children.map((child) => <li><a href={child.url} aria-current={isCurrent(child, path) ? 'page' : undefined}>{child.label}</a></li>)}</ul>
                 )}
@@ -107,6 +119,8 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
           ? <details class="nav-group" data-nav={group.name ?? group.label} open={isUnfolded(group, path, folds)}><summary><span>{group.label}</span>{waiting > 0 && <b class="badge">{waiting}</b>}</summary>{list}</details>
           : <div class="nav-group">{list}</div>;
       })}
+      {own.hidden.length > 0 && <ul hidden>{own.hidden.map((item) => <li><a href={item.url}><Fragment set:html={icon(item.icon, 17)} /><span>{item.label}</span></a></li>)}</ul>}
+      {user.id > 0 && <a class="own-menu" href="/admin/my-menu" aria-current={path === '/admin/my-menu' ? 'page' : undefined}><Fragment set:html={icon('sliders', 16)} /><span>{t('Ułóż menu')}</span></a>}
     </nav>
     <script is:inline nonce={scriptKey()}>
       /* Every screen is a new page, so the menu goes back to where it was before anything is drawn. */
@@ -123,9 +137,10 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
       }
     </script>
     <main id="main">
-      <div class="page-head"><div>{back && <a class="trail" href={back.url}><Fragment set:html={icon('back', 15)} />{back.label}</a>}<h1>{title}</h1>{intro && <p class="page-intro">{intro}</p>}</div><div class="page-actions"><slot name="actions" /></div></div>
+      <div class="page-head"><div>{back && <a class="trail" href={back.url}><Fragment set:html={icon('back', 15)} />{back.label}</a>}<h1>{title}</h1>{intro && <p class="page-intro">{intro}</p>}</div><div class="page-actions"><slot name="actions" />{pinnable && <form method="post" action="/admin/pins"><input type="hidden" name="url" value={here} /><input type="hidden" name="label" value={title} /><input type="hidden" name="back" value={path + Astro.url.search} /><button class:list={['icon-only', 'pin', { pinned: isPinned }]} aria-label={isPinned ? t('Odepnij od menu') : t('Przypnij do menu')} data-tip={isPinned ? t('Odepnij od menu') : t('Przypnij do menu')} set:html={icon('star', 16)} /></form>}</div></div>
       {user.role === GUEST && <div class="notice" role="status"><span><b>{t('Oglądasz panel jako gość.')}</b> {t('Klikaj śmiało, nic się nie zapisze.')}</span><a class="button" href="/admin/guest?leave">{t('Zakończ')}</a></div>}
       {isSafe() && <div class="notice warning" role="status"><span><b>{t('Tryb awaryjny.')}</b> {t('Wtyczki nie działają, a witryna używa prostego motywu. Wyłącz to, co ją zepsuło, i wróć do zwykłej pracy.')}</span>{can(user, 'manage_options') && <a class="button" href="/admin/tools#safe">{t('Ustawienia trybu')}</a>}</div>}
+      {isFrozen() && <div class="notice warning" role="status"><span>{frozenText()}</span>{can(user, 'manage_options') && <a class="button" href="/admin/tools#freeze">{t('Ustawienia')}</a>}</div>}
       {can(user, 'manage_options') && path !== '/admin/updates' && knownFlaws().length > 0 && <div class="notice error" role="status"><span><b>{t('Ta wersja Pressy ma znaną lukę.')}</b> {updateOffers().fix ? t('Poprawka już jest.') : t('Poprawki jeszcze nie ma, sprawdź zalecenia.')}</span><a class="button" href="/admin/updates">{t('Zobacz')}</a></div>}
       {can(user, 'manage_options') && isTampered(fileReport()) && <div class="notice error" role="status"><span><b>{t('Pliki aplikacji różnią się od wydania.')}</b> {t('Jeśli to nie Ty je zmieniasz, ktoś mógł włamać się na serwer.')}</span>{path !== '/admin/tools' && <a class="button" href="/admin/tools#files">{t('Zobacz')}</a>}</div>}
       {mutedPlugins().length > 0 && <div class="notice warning" role="status"><span><b>{t('Tylko dla Ciebie nie działają:')}</b> {mutedPlugins().map((slug) => t(findPlugin(slug)?.name ?? slug)).join(', ')}</span><form method="post" action="/admin/plugins"><button name="_action" value="unmute">{t('Włącz u mnie')}</button></form></div>}
@@ -145,7 +160,7 @@ const creatable = [...contentTypes().filter((type) => canCreate(user, type.name)
         for (const row of table.tBodies[0]?.rows ?? []) [...row.cells].forEach((cell, index) => { if (names[index]) cell.dataset.label = names[index]; });
       }
     </script>
-    <dialog id="palette" class="palette" aria-label={t('Szukaj')}><input type="search" placeholder={t('Szukaj treści i ekranów')} aria-label={t('Szukaj treści i ekranów')} /><div></div><footer aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd>{t('wybór')}</span><span><kbd>Enter</kbd>{t('otwórz')}</span><span><kbd>Esc</kbd>{t('zamknij')}</span></footer></dialog>
+    <Palette />
     <Help />
     <Tour />
     <Texts />

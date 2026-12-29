@@ -107,7 +107,7 @@ The panel has a light and a dark mode, works on a phone, and speaks English, Pol
 - Signed updates. The signature is checked before any file changes, a backup comes first, and the previous version returns if the new one does not start.
 - Two-factor sign-in, passkeys, a list of devices, rules for each role and a sealed activity log.
 - Company accounts with OpenID Connect, SAML and SCIM. See [Company accounts](docs/company.md) and [Protection](docs/protection.md).
-- Plugins say what they need, and the core refuses mail and network connections nobody declared. This is an agreement kept by the core, not a sandbox.
+- Plugins say what they need, and the core refuses mail and network connections nobody declared. For plugins in the code of the site this is an agreement, not a sandbox. Those installed in the panel run in a closed process, and the server closes them in once more where it can.
 
 ### Speed
 
@@ -257,7 +257,7 @@ The [changelog](CHANGELOG.md) says what each version brought, in English, Polish
 | Branch | What it holds |
 | --- | --- |
 | `master` | always the newest stable release |
-| `1.0.x`, `1.1.x` | one line of versions and its fixes |
+| `1.0.x`, `1.1.x`, `1.2.x` | one line of versions and its fixes |
 | `dev` | work on the next version |
 
 `1.0.4` to `1.0.5` is a fix and changes nothing in how you work. `1.0` to `1.1` is a new version, and the panel never moves to it without you. See [Releases and branches](docs/releasing.md).
@@ -290,6 +290,7 @@ The [changelog](CHANGELOG.md) says what each version brought, in English, Polish
 - [Public institutions: BIP and contrast](docs/bip.md)
 - [Company accounts: SSO, SCIM and the log](docs/company.md)
 - [Comments, reactions and authors](docs/discussion.md)
+- [Library, menus, widgets and people](docs/media.md)
 - [Artificial intelligence and bots](docs/ai.md)
 - [REST, GraphQL and MCP](docs/api.md) and [every request](docs/reference-api.md)
 - [Sites made with other programs](docs/headless.md)

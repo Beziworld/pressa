@@ -45,6 +45,8 @@ export async function* chunks(source: AsyncIterable<Buffer>, size: number): Asyn
   if (length) yield Buffer.concat(waiting);
 }
 
+/** Length of a sealed file, known before it is sealed. */
+export const sealedSize = (size: number): number => HEAD + size + SEAL * Math.max(1, Math.ceil(size / PIECE));
 /** Random beginning of a sealed file. Kept only to seal the very same content once more, after a transfer that broke off. */
 export const freshSeal = (): Buffer => randomBytes(16 + 7);
 export async function* seal(source: AsyncIterable<Buffer>, password: string, begin = freshSeal()): AsyncGenerator<Buffer> {

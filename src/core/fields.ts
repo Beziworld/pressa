@@ -1,7 +1,8 @@
 import { labels } from './i18n.ts';
 import { all, get, json } from './db.ts';
+import type { Lines } from './field-lines.ts';
 import { decrypt, encrypt } from './options.ts';
-import { cleanHtml, safeUrl } from './util.ts';
+import { cleanHtml, ROW, safeUrl } from './util.ts';
 
 export const FIELD_LABELS = labels({
   text: 'Tekst',
@@ -55,6 +56,8 @@ export interface Field {
   fields?: Field[];
   layouts?: Layout[];
   button?: string;
+  /** For a longer text with one thing in a line: the block editor shows every line as fields of its own. */
+  lines?: Lines;
   /** Kind of library files, such as `audio/`, that the block editor offers next to an address. */
   pick?: string;
   /** For people who edit the entry only: the API never gives it to others. */
@@ -72,9 +75,15 @@ export interface Field {
   device?: 'tablet' | 'phone';
   /** In a block with a list of entries: what the choices come from; they depend on the chosen type of content. */
   from?: 'filters' | 'shown' | 'sorts';
+  /** Keeps a choice that is not on the list now, such as a group of a plugin that is turned off, instead of taking the first one. */
+  keep?: boolean;
   /** For a computed field: a formula made of names of other fields, as in `formula.ts`. */
   formula?: string;
   /** Printed after the value. */ unit?: string;
+  /** In settings of a theme: CSS variable that gets the value with its unit, for styles of the page and of the editor. */
+  css?: string;
+  /** In settings of a theme: the value stands on the page as `data-theme-<name>`, so styles can ask about it. */
+  mark?: boolean;
   /** For a relation: name of the field on the other side, which is kept in step with this one. */
   mirror?: string;
   /** No other entry of the same type may have this value. */
@@ -183,7 +192,7 @@ function readField(field: Field, value: any, previous: any): any {
       return /^#[0-9a-f]{3,8}$/i.test(text(value)) ? text(value) : field.optional ? '' : (field.default ?? '');
     case 'select':
     case 'radio':
-      return field.options && !field.from && !(text(value) in field.options) ? (field.default ?? '') : text(value);
+      return field.options && !field.from && !field.keep && !(text(value) in field.options) ? (field.default ?? '') : text(value);
     case 'checkbox':
       return (Array.isArray(value) ? value : value ? [value] : []).filter((item) => !field.options || item in field.options);
     case 'wysiwyg':
@@ -215,11 +224,11 @@ function readField(field: Field, value: any, previous: any): any {
     case 'repeater':
       return rows(value)
         .slice(0, field.max ?? 500)
-        .map((row, index) => readFields(field.fields ?? [], row, previous?.[index]));
+        .map((row, index) => readFields(field.fields ?? [], row, previous?.[row[ROW] ?? index]));
     case 'flexible':
       return rows(value).flatMap((row, index) => {
         const layout = field.layouts?.find((item) => item.name === row._layout);
-        return layout ? [{ _layout: layout.name, ...readFields(layout.fields, row, previous?.[index]) }] : [];
+        return layout ? [{ _layout: layout.name, ...readFields(layout.fields, row, previous?.[row[ROW] ?? index]) }] : [];
       });
     default:
       return text(value);

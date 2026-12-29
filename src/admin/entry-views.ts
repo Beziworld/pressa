@@ -1,7 +1,7 @@
 /** The list of entries as a table, a board or a calendar: filters, operations and moving with a mouse. Each move has a button as well. */
 document.querySelectorAll<HTMLSelectElement>('[data-auto]').forEach((select) => {
   select.addEventListener('change', () => select.form!.requestSubmit());
-  select.form!.querySelector<HTMLElement>('[data-auto-go]')!.hidden = true;
+  select.form!.querySelector<HTMLElement>('[data-auto-go]')?.setAttribute('hidden', '');
 });
 
 document.querySelectorAll<HTMLFormElement>('.view-more form').forEach((form) => {
@@ -37,6 +37,47 @@ if (operation) {
   };
   operation.form!.addEventListener('change', show);
   show();
+}
+
+const quick = document.querySelector<HTMLDialogElement>('#quick');
+if (quick) {
+  const form = quick.querySelector('form')!;
+  const more = form.querySelector<HTMLAnchorElement>('[data-quick-more]')!;
+  const list = more.href.replace(/\/$/, '');
+  interface Quick {
+    id: number;
+    language: string;
+    terms: Record<string, (string | number)[]>;
+    [name: string]: unknown;
+  }
+  document.addEventListener('click', (event) => {
+    const button = (event.target as Element).closest<HTMLElement>('[data-quick]');
+    if (!button) return;
+    const entry = JSON.parse(button.dataset.quick!) as Quick;
+    form.reset();
+    form.querySelector('.people-choice input')?.dispatchEvent(new Event('input'));
+    for (const name of ['id', 'version', 'title', 'slug', 'status', 'published_at', 'author_id']) {
+      const input = form.querySelector<HTMLInputElement | HTMLSelectElement>(`[name=${name}]`);
+      if (input) input.value = String(entry[name] ?? '').slice(0, name === 'published_at' ? 16 : undefined);
+    }
+    for (const name of ['sticky', 'comments_open']) {
+      const input = form.querySelector<HTMLInputElement>(`[name=${name}]`);
+      if (input) input.checked = !!entry[name];
+    }
+    for (const [name, chosen] of Object.entries(entry.terms)) {
+      const line = form.querySelector<HTMLInputElement>(`[name="terms[${name}]"]`);
+      if (line) line.value = chosen.join(', ');
+      form.querySelectorAll<HTMLInputElement>(`[name="terms[${name}][]"]`).forEach((box) => {
+        box.checked = chosen.map(String).includes(box.value);
+        const label = box.closest('label')!;
+        // Categories of other languages would only confuse, except for one the entry already has.
+        label.hidden = !!label.dataset.language && label.dataset.language !== entry.language && !box.checked;
+      });
+    }
+    more.href = `${list}/${entry.id}`;
+    quick.showModal();
+  });
+  quick.querySelector('[data-close]')!.addEventListener('click', () => quick.close());
 }
 
 const dialog = document.querySelector<HTMLDialogElement>('#place');

@@ -6,6 +6,9 @@ const uses: Record<string, () => Promise<{ start: (element: HTMLElement) => void
   listing: () => import('./use/listing'),
   map: () => import('./use/map'),
   hours: () => import('./use/hours'),
+  zoom: () => import('./use/zoom'),
+  copy: () => import('./use/copy'),
+  share: () => import('./use/share'),
   table: () => import('./use/table'),
   slider: () => import('./use/slider'),
   compare: () => import('./use/compare'),
@@ -15,14 +18,16 @@ const uses: Record<string, () => Promise<{ start: (element: HTMLElement) => void
   quiz: () => import('./use/quiz'),
   frame: () => import('./use/frame'),
   live: () => import('./use/live'),
+  countdown: () => import('./use/countdown'),
+  hotspots: () => import('./use/hotspots'),
 };
 const started = new WeakSet<Element>();
 export function startBlocks(root: ParentNode = document): void {
   for (const element of root.querySelectorAll<HTMLElement>('[data-use]')) {
-    const load = uses[element.dataset.use!];
-    if (!load || started.has(element)) continue;
+    if (started.has(element)) continue;
     started.add(element);
-    void load().then(({ start }) => start(element));
+    // A block may need more than one, such as a row of pictures that also open large.
+    for (const name of element.dataset.use!.split(' ')) void uses[name]?.().then(({ start }) => start(element));
   }
 }
 startBlocks();

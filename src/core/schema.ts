@@ -2015,5 +2015,37 @@ export function schema(dialect: Dialect): Step[][] {
       // The front page and archives in their own order, so a far page of them is read and not sorted.
       index('posts_front', 'posts', 'type, status, sticky, published_at, id, language'),
     ],
+    [
+      // How far a key goes, in which parts of the site, and the way an application renews its own.
+      'ALTER TABLE {api_tokens} ADD COLUMN drafts INTEGER NOT NULL DEFAULT 0',
+      `ALTER TABLE {api_tokens} ADD COLUMN areas ${mysql ? short : 'TEXT'} NOT NULL DEFAULT ''`,
+      `ALTER TABLE {api_tokens} ADD COLUMN client ${mysql ? 'VARCHAR(500)' : 'TEXT'} NOT NULL DEFAULT ''`,
+      `ALTER TABLE {api_tokens} ADD COLUMN refresh ${key} NULL`,
+      `ALTER TABLE {api_tokens} ADD COLUMN refresh_before ${key} NULL`,
+      `ALTER TABLE {api_tokens} ADD COLUMN refresh_until ${date} NULL`,
+      index('api_tokens_refresh', 'api_tokens', 'refresh'),
+    ],
+    [
+      // Whether a program has made or changed the file.
+      `ALTER TABLE {media} ADD COLUMN ai ${key} NULL`,
+    ],
+    [
+      // When somebody was last here, and since when an invited person has not set a password yet.
+      `ALTER TABLE {users} ADD COLUMN seen_at ${date} NULL`,
+      `ALTER TABLE {users} ADD COLUMN invited_at ${date} NULL`,
+    ],
+    [
+      // Entries from the newest, in the exact order lists ask for, with everything these lists read before they choose.
+      index('posts_dated', 'posts', 'type, status, published_at, id, language, sticky, created_at'),
+      `DROP INDEX {posts_order}${mysql ? ' ON {posts}' : ''}`,
+    ],
+    [
+      // The picture shown in the place of another one on dark pages.
+      `ALTER TABLE {media} ADD COLUMN dark_id ${ref} NULL`,
+    ],
+    [
+      // Somebody who signs texts and cannot sign in.
+      'ALTER TABLE {users} ADD COLUMN no_account INTEGER NOT NULL DEFAULT 0',
+    ],
   ];
 }

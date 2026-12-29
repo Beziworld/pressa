@@ -1,3 +1,4 @@
+import { siteScript } from './site-scripts.ts';
 import { botOf } from './bots.ts';
 import { doAction } from './hooks.ts';
 import { countHit } from './page-cache.ts';
@@ -10,7 +11,9 @@ import { sign, signedEquals, siteUrl } from './render.ts';
  */
 export function seenScript(path: string): string {
   const data = JSON.stringify({ path, check: sign(`seen:${path}`) }).replace(/</g, '\\u003c');
-  return `<script>(()=>{const d=${data};const f=()=>navigator.sendBeacon&&navigator.sendBeacon((document.documentElement.dataset.base||'')+'/pressa/seen',JSON.stringify({...d,query:location.search,from:document.referrer}));document.prerendering?document.addEventListener('prerenderingchange',f,{once:true}):f()})()</script>`;
+  return siteScript(
+    `(()=>{const d=${data};const f=()=>navigator.sendBeacon&&navigator.sendBeacon((document.documentElement.dataset.base||'')+'/pressa/seen',JSON.stringify({...d,query:location.search,from:document.referrer}));document.prerendering?document.addEventListener('prerenderingchange',f,{once:true}):f()})()`,
+  );
 }
 /** Passes a visit on as if the application had served the page itself. */
 export async function noteSeen(data: any, request: Request, address: string): Promise<boolean> {

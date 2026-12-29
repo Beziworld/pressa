@@ -4,11 +4,12 @@ import { rulesOf } from '@/core/closed';
 import { language, mainLanguage, t } from '@/core/i18n';
 import { findMedia, timedUrl } from '@/core/media';
 import { option } from '@/core/options';
-import { findPost, permalink, queryPosts, translationOf, type Post } from '@/core/posts';
+import { findPost, findTerm, permalink, queryPosts, translationOf, type Post } from '@/core/posts';
 import { sign, signedEquals } from '@/core/render';
 import type { User } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { cookieOf, currentVisit } from '@/core/visit';
+import { againButton, repeatable } from '../shop/again';
 import { today } from '../shop/catalog';
 import { EVERY } from '../shop/custom';
 import { INVOICE_KIND, invoiceUrl, type InvoiceKind } from '../shop/invoices';
@@ -86,6 +87,25 @@ export async function plansHtml(only: number[] = []): Promise<string> {
     }),
   );
   return cards.some(Boolean) ? `<ul class="mb-plans">${cards.join('')}</ul>` : `<p>${say('Nie ma jeszcze żadnego planu.')}</p>`;
+}
+/** Courses side by side, all of them or those of one category with the categories below it. */
+export async function coursesHtml(category: number, count: number): Promise<string> {
+  const term = category ? await findTerm(category) : undefined;
+  const shown = term && language() !== mainLanguage() ? ((await translationOf(term, language())) ?? term) : term;
+  const { posts } = await queryPosts({
+    total: false,
+    type: COURSE,
+    perPage: Math.min(48, Math.max(1, count)),
+    ...(shown ? { taxonomy: 'course_category', termSlug: shown.slug } : {}),
+  });
+  const cards = await Promise.all(
+    posts.map(async (post) => {
+      const course = courseOf((await about(post)).fields);
+      const price = course.price ? cash(course.price) : course.plans.length ? say('w planie') : cash(0);
+      return `<li class="mb-plan"><h3><a href="${escapeHtml(await permalink(post))}">${escapeHtml(post.title)}</a></h3>${course.closed ? `<p class="mb-note">${say('Zapisy na ten kurs są zamknięte.')}</p>` : `<p class="mb-price">${price}</p>`}${post.excerpt ? `<p>${escapeHtml(post.excerpt)}</p>` : ''}</li>`;
+    }),
+  );
+  return cards.length ? `<ul class="mb-plans">${cards.join('')}</ul>` : `<p>${say('Nie ma tu jeszcze żadnego kursu.')}</p>`;
 }
 async function planHtml(post: Post, fields: Record<string, any>): Promise<string> {
   const plan = planOf(fields);
@@ -302,6 +322,7 @@ export async function accountHtml(): Promise<string> {
     'SELECT id, number, status, total, currency, created_at FROM {shop_orders} WHERE user_id = ? ORDER BY id DESC LIMIT 100',
     user.id,
   );
+  const again = await repeatable(orders.map((one) => Number(one.id)));
   const papers = orders.length
     ? await all<{ id: number; order_id: number; kind: InvoiceKind; number: string }>(
         `SELECT id, order_id, kind, number FROM {shop_invoices} WHERE order_id IN (${orders.map(() => '?').join(', ')}) ORDER BY id`,
@@ -315,7 +336,7 @@ export async function accountHtml(): Promise<string> {
       ? `<table class="mb-table"><thead><tr><th>${say('Numer')}</th><th>${say('Data')}</th><th>${say('Kwota')}</th><th>${say('Dokumenty')}</th></tr></thead><tbody>${orders
           .map(
             (one) =>
-              `<tr><td>${escapeHtml(one.number)}<br><small>${escapeHtml(ORDER_STATUS[one.status])}</small></td><td>${day(one.created_at)}</td><td>${escapeHtml(money(Number(one.total), one.currency, language()))}</td><td>${papers
+              `<tr><td>${escapeHtml(one.number)}<br><small>${escapeHtml(ORDER_STATUS[one.status])}</small>${again.has(Number(one.id)) ? againButton('id', one.id) : ''}</td><td>${day(one.created_at)}</td><td>${escapeHtml(money(Number(one.total), one.currency, language()))}</td><td>${papers
                 .filter((paper) => Number(paper.order_id) === Number(one.id))
                 .map(
                   (paper) =>

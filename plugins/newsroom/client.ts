@@ -1,6 +1,7 @@
 /** Brings new notes of a live report. They wait behind a button while somebody is reading further down. */
 export {};
 const EVERY = 20_000;
+const base = document.documentElement.dataset.base ?? '';
 for (const box of document.querySelectorAll<HTMLElement>('[data-nr-live]')) {
   const list = box.querySelector('ol')!;
   const button = box.querySelector<HTMLButtonElement>('.nr-state button');
@@ -26,7 +27,7 @@ for (const box of document.querySelectorAll<HTMLElement>('[data-nr-live]')) {
   const ask = async (): Promise<void> => {
     if (document.hidden) return;
     const answer = await fetch(
-      `/pressa/newsroom/live?post=${box.dataset.nrLive}&since=${encodeURIComponent(last)}&language=${document.documentElement.lang}`,
+      `${base}/pressa/newsroom/live?post=${box.dataset.nrLive}&since=${encodeURIComponent(last)}&language=${document.documentElement.lang}`,
     ).catch(() => null);
     if (!answer?.ok) return;
     const {
@@ -63,7 +64,7 @@ for (const box of document.querySelectorAll<HTMLElement>('[data-nr-live]')) {
     const before = list.querySelector('li:last-child time')?.getAttribute('datetime') ?? '';
     more.disabled = true;
     const answer = await fetch(
-      `/pressa/newsroom/live?post=${box.dataset.nrLive}&before=${encodeURIComponent(before)}&language=${document.documentElement.lang}`,
+      `${base}/pressa/newsroom/live?post=${box.dataset.nrLive}&before=${encodeURIComponent(before)}&language=${document.documentElement.lang}`,
     ).catch(() => null);
     const { notes = [] } = answer?.ok ? ((await answer.json()) as { notes: { html: string }[] }) : {};
     for (const note of notes) list.append(make(note.html));

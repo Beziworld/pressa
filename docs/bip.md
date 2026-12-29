@@ -19,7 +19,17 @@ The plugin **Biuletyn Informacji Publicznej** makes the bulletin that Polish ins
 | Archive | an old entry leaves the menu and keeps its address and history |
 | Daily backup | the screen **BIP** warns when the last copy is older than a change |
 
+The whole register can be downloaded as a CSV file from its page, from an entry and from the screen **BIP**. It names only what is public.
+
 The screen **BIP** lists what is missing. It cannot tell whether the content is complete.
+
+## Requests for information
+
+Switch on **Przyjmuj wnioski przez stronę** and put the block **Wniosek o informację publiczną** on a page. The form does not ask why somebody needs the information, because the act forbids demanding it (Article 2).
+
+Requests wait on the screen **Wnioski BIP** with the day to answer by: 14 days from the request. The office gets an e-mail about every request and a reminder when the day is near. When you need more time, move the day there: the person gets the reason and the new day, at most two months from the request (Article 13). An answer goes by e-mail, or by post when there is no e-mail address.
+
+A refusal needs a formal decision (Article 16). Issue it outside the panel, and record only the result here. Fees, attachments that need a signature and deliveries through ePUAP or e-Doręczenia are also outside the panel.
 
 ## Contrast and text size
 

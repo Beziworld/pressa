@@ -124,7 +124,7 @@ export const pruneOutbox = async (): Promise<number> =>
 export const findSending = (id: number): Promise<Sending | undefined> => get<Sending>(`SELECT ${COLUMNS} FROM {outbox} WHERE id = ?`, id);
 
 /** Asks another system and turns a bad answer into an error that says whether to try again. */
-export async function call(url: string, init: RequestInit = {}, limit = 15_000): Promise<any> {
+export async function call(url: string, init: RequestInit = {}, limit = 15_000, seen?: (response: Response) => void): Promise<any> {
   let response: Response;
   try {
     response = await fetch(url, {
@@ -135,6 +135,7 @@ export async function call(url: string, init: RequestInit = {}, limit = 15_000):
   } catch (error) {
     throw new Error(`${new URL(url).host}: ${(error as { cause?: { code?: string } }).cause?.code ?? (error as Error).message}`);
   }
+  seen?.(response);
   const text = await response.text().catch(() => '');
   if (response.ok) {
     try {

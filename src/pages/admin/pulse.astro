@@ -5,13 +5,18 @@ import { denied, handle } from '@/admin/page';
 import { createBackup } from '@/core/archive';
 import { checkDatabase, kindName, repairDatabase, type Finding } from '@/core/db-check';
 import { dbConfig, get } from '@/core/db';
-import { databaseVersion, programWorries, SUPPORT, supportOf } from '@/core/environment';
+import { databaseVersion, isLeaky, programWorries, SUPPORT, supportOf } from '@/core/environment';
 import { language, t } from '@/core/i18n';
 import { encrypt, option, setOption } from '@/core/options';
 import { formatDate } from '@/core/posts';
 import { missingMailer } from '@/core/mail';
 import { examine, flushPulse, hours, type Hour } from '@/core/pulse';
+import { overdue } from '@/core/overdue';
+import { lateTasks } from '@/core/schedule';
+import { policyWarning } from '@/core/panel-scripts';
 import { siteUrl } from '@/core/render';
+import { cageReport, cageText, installed } from '@/core/packages';
+import { isActive } from '@/core/plugins';
 import { twinWarnings } from '@/core/twins';
 import { can } from '@/core/users';
 
@@ -29,6 +34,7 @@ await flushPulse();
 const week = Date.now() - 7 * 864e5;
 const rows = await hours(new Date(week).toISOString());
 const parts = await examine();
+const [late, behind] = [await lateTasks(), await overdue()];
 const mailer = await missingMailer();
 const serious = [...twinWarnings(), ...(mailer ? [mailer] : [])];
 const NAMES: Record<string, string> = { database: t('Baza danych'), files: t('Zapis plików'), disk: t('Miejsce na dysku'), tasks: t('Zadania w tle'), mail: t('Poczta') };
@@ -36,6 +42,9 @@ const driver = dbConfig()?.driver ?? 'sqlite';
 const said = await get(driver === 'sqlite' ? 'SELECT sqlite_version() AS v' : driver === 'postgres' ? 'SHOW server_version' : 'SELECT VERSION() AS v').catch(() => undefined);
 const database = databaseVersion(driver, String(Object.values(said ?? { v: '' })[0]));
 const programs = [supportOf('node', process.versions.node), supportOf(database.kind, database.version), ...(process.env.PRESSA_PHP ? [supportOf('php', process.env.PRESSA_PHP)] : [])];
+/** Packaged plugins that work here; how well they are closed in matters only then. */
+const boxed = Object.keys(installed()).some(isActive);
+const cage = boxed ? cageText(await cageReport()) : null;
 const day = (value: string): string => formatDate(value, { dateStyle: 'long' });
 /** One column for each hour of the week, with hours without visits left empty. */
 const byHour = new Map<string, Hour[]>();
@@ -55,9 +64,14 @@ const worst = slots.filter((slot) => slot.faults).sort((a, b) => b.faults - a.fa
 ---
 <Layout title={t('Zdrowie strony')} notice={notice} intro={t('Ostatnie 7 dni. Odpowiedzi: {requests}, w tym błędy: {faults}.', { requests: number(total.requests), faults: number(total.faults) })}>
   {serious.map((text) => <p class="notice error">{text}</p>)}
+  {policyWarning() && <p class="notice warning">{policyWarning()} <a href="/admin/plugins">{t('Wtyczki')}</a></p>}
   {programWorries(programs, day).map((text) => <p class="notice warning">{text}</p>)}
+  {boxed && isLeaky(process.versions.node) && <p class="notice warning">{t('Node.js {version} ma znane sposoby ominięcia zabezpieczeń, które zamykają wtyczki z paczek. Zmień go na 24.24, 26.15 albo nowszy.', { version: process.versions.node })}</p>}
   <section class="panel"><h2>{t('Teraz')}</h2><ul class="plain-list">{parts.map((part) => <li><span>{NAMES[part.name]}{part.note && part.name !== 'tasks' && part.name !== 'mail' && <><br /><small>{part.note}</small></>}</span><span class={`status ${part.ok ? 'ok' : 'bad'}`}>{part.ok ? t('Działa') : t('Nie działa')}</span></li>)}
-    {programs.map((item) => <li><span>{item.name} {item.version}{item.until && <><br /><small>{t('poprawki bezpieczeństwa do {date}', { date: day(item.until) })}</small></>}</span><span class={`status ${{ ok: 'ok', soon: 'pending', over: 'bad', unknown: '' }[item.support]}`}>{t(SUPPORT[item.support])}</span></li>)}</ul></section>
+    {programs.map((item) => <li><span>{item.name} {item.version}{item.until && <><br /><small>{t('poprawki bezpieczeństwa do {date}', { date: day(item.until) })}</small></>}</span><span class={`status ${{ ok: 'ok', soon: 'pending', over: 'bad', unknown: '' }[item.support]}`}>{t(SUPPORT[item.support])}</span></li>)}
+    {cage && <li><span>{t('Wtyczki z paczek')}<br /><small>{cage.text}</small></span><span class={`status ${cage.tone}`}>{cage.short}</span></li>}</ul></section>
+  {late.length > 0 && <section class="panel"><h2>{t('Zadania, które nie ruszyły')}</h2><p class="muted">{t('Bez nich nie ukażą się zaplanowane treści i nie wyjdą wiadomości. Jeśli stoją wszystkie, uruchom ponownie Pressę na serwerze.')}</p><ul class="plain-list">{late.map((task) => <li><span>{t(task.label)}</span><span class="status bad">{t('Spóźnione')}</span></li>)}</ul><div class="form-foot"><a class="button" href="/admin/schedule">{t('Zobacz zadania')}</a></div></section>}
+  {behind.length > 0 && <section class="panel" id="overdue"><h2>{t('Publikacje po terminie')}</h2><p class="muted">{t('Otwórz treść i opublikuj ją ręcznie albo wybierz nową datę.')}</p><ul class="plain-list">{behind.map((item) => <li><span><a href={`/admin/content/${item.type}/${item.id}`}>{item.title || t('(bez tytułu)')}</a>{item.reason && <><br /><small>{t(item.reason)}</small></>}</span><span class="status bad">{formatDate(item.due, { dateStyle: 'medium', timeStyle: 'short' })}</span></li>)}</ul></section>}
   {plots.map((plot) => <section class="panel pulse"><h2>{plot.name}</h2>
     {plot.values.some((value) => value !== null) ? <><svg viewBox={`0 0 ${W} ${H + 24}`} role="img" aria-label={t('{name}, najwięcej: {top}', { name: plot.name, top: `${number(plot.top)}${plot.unit}` })}>
       {[0, 0.5, 1].map((part) => <><line x1="0" x2={W} y1={8 + (H - 8) * (1 - part)} y2={8 + (H - 8) * (1 - part)} class="grid" /><text x={W} y={4 + (H - 8) * (1 - part)} text-anchor="end">{part ? `${number(plot.top * part, plot.top < 4 ? 1 : 0)}${plot.unit}` : ''}</text></>)}

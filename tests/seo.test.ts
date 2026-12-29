@@ -6,7 +6,7 @@ import { get, insert, run } from '../src/core/db.ts';
 import { holdActions } from '../src/core/hooks.ts';
 import { encrypt, setOption } from '../src/core/options.ts';
 import { guardNetwork } from '../src/core/permissions.ts';
-import { formFiles, parseForm } from '../src/core/util.ts';
+import { dataOf, formFiles, parseForm } from '../src/core/util.ts';
 import { field, permalink, publishDue, savePost, saveTerm, trashPost, type Post } from '../src/core/posts.ts';
 import { resolve } from '../src/core/query.ts';
 import { cleanPath, findRedirect, listMissing, listRedirects, noteMissing, replaceRedirects, saveRedirect } from '../src/core/redirects.ts';
@@ -411,7 +411,7 @@ describe('after the review', () => {
   });
   it('reads settings written by an earlier version', async () => {
     const { settings } = await exportConfig();
-    expect(await compareConfig({ settings: { ...settings, ai_provider: '', ai_url: '', ai_model: '' } })).toEqual([]);
+    expect(await compareConfig({ settings: { ...dataOf(settings), ai_provider: '', ai_url: '', ai_model: '' } })).toEqual([]);
   });
   it('takes numbered names from hostings that take forms apart', () => {
     const form = new FormData();
@@ -457,4 +457,17 @@ it('asks for ideas within the limit', async () => {
   answer.mockRestore();
   expect(await get('SELECT COUNT(*) AS n FROM {ai_usage}')).toMatchObject({ n: 1 });
   await run('DELETE FROM {ai_usage}');
+});
+
+it('leads from the former address of categories to the new one, and the other way round after it is taken back', async () => {
+  await setOption('category_base', 'dzialy');
+  expect(await findRedirect('/kategoria/porady/')).toBeNull();
+  await setOption('category_base', 'kategoria');
+  await replaceRedirects([]);
+  await saveTerm({ taxonomy: 'category', name: 'Porady' });
+  await setOption('category_base', 'dzialy');
+  expect(await findRedirect('/kategoria/porady/')).toMatchObject({ location: '/dzialy/porady' });
+  await setOption('category_base', 'kategoria');
+  expect(await findRedirect('/kategoria/porady/')).toBeNull();
+  expect(await findRedirect('/dzialy/porady/')).toMatchObject({ location: '/kategoria/porady' });
 });

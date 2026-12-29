@@ -91,14 +91,14 @@ export async function listHtml(slug: string, count: number, season: number): Pro
   return `<section class="pc"><div class="pc-show">${show.cover ? await imageTag(show.cover, { size: 'medium', sizes: '180px', alt: '' }) : ''}<div><h2>${escapeHtml(show.name)}</h2><p>${escapeHtml(show.about ?? '').replace(/\n/g, '<br>')}</p>${await linksHtml(show)}</div></div><ol class="pc-list">${items.join('')}</ol></section>`;
 }
 /** The address a supporter pastes into a program for podcasts. Only its owner sees it. */
-export function privateHtml(slug: string): string {
+export async function privateHtml(slug: string): Promise<string> {
   const user = currentVisit()?.user;
   const show = showsOf().find((one) => one.slug === slug) ?? showsOf()[0];
   if (!show) return '';
   if (!user)
     return `<section class="pc"><p>${say('Zaloguj się, aby dostać własny adres kanału z odcinkami dla wspierających.')}</p><p><a class="button" href="/admin/login">${say('Zaloguj się')}</a></p></section>`;
-  const url = feedUrl(show, personKey(user));
-  return `<section class="pc" data-plugin="podcast"><h2>${say('Twój kanał')}</h2><p>${say('Wklej ten adres w programie do podcastów. Nie przekazuj go nikomu, bo otwiera odcinki tylko dla Ciebie.')}</p><p><input class="pc-address" readonly value="${escapeHtml(url)}" aria-label="${say('Adres kanału')}"></p><p><a class="button" href="${escapeHtml(url.replace(/^https?:/, 'podcast:'))}">${say('Otwórz w programie')}</a></p></section>`;
+  const url = feedUrl(show, await personKey(user));
+  return `<section class="pc" data-plugin="podcast"><h2>${say('Twój kanał')}</h2><p>${say('Wklej ten adres w programie do podcastów. Nie przekazuj go nikomu, bo otwiera odcinki tylko dla Ciebie.')}</p><p><input class="pc-address" readonly value="${escapeHtml(url)}" aria-label="${say('Adres kanału')}"></p><p><a class="button" href="${escapeHtml(url.replace(/^https?:/, 'podcast:'))}">${say('Otwórz w programie')}</a></p><form method="post" action="/pressa/podcast/key"><p class="pc-note">${say('Ktoś poznał Twój adres? Zmień go. Dotychczasowy przestanie działać, a nowy wkleisz w programie jeszcze raz.')}</p><p><button class="ghost">${say('Zmień adres')}</button></p></form></section>`;
 }
 export const findEpisode = async (id: number): Promise<Episode | null> => {
   const post = await findPost(id);

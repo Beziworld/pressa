@@ -1,12 +1,21 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { check } from './check.ts';
 import { build, pack } from './pack.ts';
 import { fingerprint, makeKeys, open, publicOf, SLUG } from './package.ts';
+import { packTheme } from './theme-package.ts';
 
 /** Commands for authors of plugins. The same functions stand behind `npm run pressa plugin:…` and behind the separate kit. */
-const work = (): string => path.join(tmpdir(), 'pressa-kit');
+/** Every command works in a new folder of its own: nobody else can foresee its name, put files there or be in the way. */
+async function inWork<T>(job: (work: string) => Promise<T>): Promise<T> {
+  const work = mkdtempSync(path.join(tmpdir(), 'pressa-kit-'));
+  try {
+    return await job(work);
+  } finally {
+    rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
 const KEY = '.pressa-key';
 /** The key of the author: from the variable PRESSA_KEY, as in a workflow, or from the file next to the plugin. */
 export function keyOf(folder: string): string {
@@ -28,21 +37,69 @@ export function newKey(folder: string): string {
 }
 export async function packPlugin(folder: string, out = ''): Promise<{ file: string; key: string }> {
   const key = keyOf(folder);
-  const { data, manifest } = await pack(folder, key, work());
+  const { data, manifest } = await inWork((work) => pack(folder, key, work));
   const file = out || path.join(folder, 'dist', `${manifest.slug}-${manifest.version}.pressa`);
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, data);
   return { file, key: fingerprint(publicOf(key)) };
 }
+export function packThemeTo(folder: string, out = ''): { file: string; key: string } {
+  const key = keyOf(folder);
+  const { data, manifest } = packTheme(folder, key);
+  const file = out || path.join(folder, 'dist', `${manifest.slug}-${manifest.version}.pressa`);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, data);
+  return { file, key: fingerprint(publicOf(key)) };
+}
+/** Begins a theme without code: a description, styles, one layout and a key. */
+export function newTheme(folder: string, parent: string): { slug: string; key: string } {
+  const slug = path.basename(path.resolve(folder));
+  if (!SLUG.test(slug)) throw new Error('Nazwa katalogu może mieć małe litery, cyfry i myślniki.');
+  if (existsSync(path.join(folder, 'theme.json'))) throw new Error('W tym katalogu jest już motyw.');
+  mkdirSync(path.join(folder, 'layouts'), { recursive: true });
+  const about = {
+    format: 1,
+    slug,
+    name: slug[0].toUpperCase() + slug.slice(1).replaceAll('-', ' '),
+    version: '1.0.0',
+    author: 'Autor',
+    description: 'Opis widoczny na ekranie Motywy.',
+    pressa: '>=1.2 <2',
+    ...(parent && parent !== 'none' ? { parent } : {}),
+    palette: { light: { bg: '#ffffff', band: '#f3f4f7' }, dark: { bg: '#10131b', band: '#1a1f2b' } },
+    defaults: { accent: '#0a6b4d', look_button: 'soft' },
+    options: [
+      {
+        title: 'Karty',
+        fields: [{ name: 'card_line', label: 'Grubość ramki', type: 'range', default: 1, min: 0, max: 6, css: '--card-line', unit: 'px' }],
+      },
+    ],
+    layouts: [{ place: 'card', title: 'Karta wpisu' }],
+  };
+  writeFileSync(path.join(folder, 'theme.json'), `${JSON.stringify(about, null, 2)}\n`);
+  writeFileSync(
+    path.join(folder, 'style.css'),
+    '.part-card {\n  padding: 20px;\n  border: var(--card-line) solid var(--line);\n  border-radius: var(--radius);\n}\n',
+  );
+  const block = (name: string, settings = {}): string =>
+    `<div class="block-dynamic" data-block="${name}" data-attrs="${JSON.stringify(settings).replaceAll('"', '&quot;')}"></div>`;
+  writeFileSync(
+    path.join(folder, 'layouts', 'card.html'),
+    `${[block('entry-image', { link: true }), block('entry-title', { link: true, level: '3' }), block('entry-excerpt')].join('\n')}\n`,
+  );
+  return { slug, key: newKey(folder) };
+}
 /** Checks a folder with a plugin or a finished file. */
-export async function checkPlugin(target: string): Promise<{ text: string; good: boolean; report: Awaited<ReturnType<typeof check>> }> {
-  const found = target.endsWith('.pressa') ? open(readFileSync(target)) : { ...(await build(target, work())), key: '', publicKey: '' };
-  const place = path.join(work(), `check-${process.pid}-${Date.now()}`);
+export const checkPlugin = (target: string): Promise<{ text: string; good: boolean; report: Awaited<ReturnType<typeof check>> }> =>
+  inWork((work) => checkIn(target, work));
+async function checkIn(target: string, work: string): ReturnType<typeof checkPlugin> {
+  const found = target.endsWith('.pressa') ? open(readFileSync(target)) : { ...(await build(target, work)), key: '', publicKey: '' };
+  const place = path.join(work, `check-${process.pid}-${Date.now()}`);
   for (const [name, data] of found.files) {
     mkdirSync(path.dirname(path.join(place, name)), { recursive: true });
     writeFileSync(path.join(place, name), data);
   }
-  const report = await check(found, place, work());
+  const report = await check(found, place, work);
   const { manifest } = found;
   return {
     report,
@@ -59,7 +116,7 @@ export async function checkPlugin(target: string): Promise<{ text: string; good:
 }
 /** Collects texts of a plugin that people see into files of languages, and says how many wait for a translation. */
 export async function collectStrings(folder: string, languages: string[]): Promise<string[]> {
-  const { files, manifest } = await build(folder, work());
+  const { files, manifest } = await inWork((work) => build(folder, work));
   const texts = new Set<string>();
   for (const [, , text] of files
     .get('plugin.mjs')!
@@ -144,7 +201,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
       - run: npm ci
       - run: npm test
       - run: npm run check

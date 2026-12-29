@@ -45,17 +45,18 @@ export interface Pickup {
   day: string;
   from: string;
   to: string;
-  parcels: { outside: string; tracking: string; weight: number }[];
+  parcels: { outside: string; tracking: string; weight: number; abroad?: boolean }[];
   sender: Party;
 }
 export interface Carrier {
   id: string;
   name: string;
+  /** Whether its connection also takes parcels to other countries of the Union. */ abroad?: boolean;
   /** What it takes: to a door, to a point or both. */
   kinds: ('door' | 'point')[];
   ready: (settings: Settings) => boolean;
   create: (settings: Settings, sending: Sending) => Promise<Made>;
-  label?: (settings: Settings, made: { outside: string; tracking: string }) => Promise<Buffer>;
+  label?: (settings: Settings, made: { outside: string; tracking: string; abroad?: boolean }) => Promise<Buffer>;
   hear?: (settings: Settings, made: { outside: string; tracking: string }) => Promise<Heard>;
   /** Asks a courier to come. Gives the number of the order. */
   collect?: (settings: Settings, pickup: Pickup) => Promise<string>;
@@ -73,6 +74,16 @@ export const phoneOf = (value: string): string => {
   const digits = value.replace(/\D/g, '');
   return digits.length > 9 && /^(00)?48/.test(digits) ? digits.replace(/^(00)?48/, '') : digits;
 };
+/** A number with its country in front of it when the parcel leaves Poland. */
+const phoneTo = (one: Party): string =>
+  one.country === 'PL'
+    ? phoneOf(one.phone)
+    : one.phone
+        .replace(/[^\d+]/g, '')
+        .replace(/^00/, '+')
+        .replace(/(?!^)\+/g, '');
+/** Polish codes go without the dash; elsewhere letters are a part of them. */
+const zipOf = (one: Party): string => one.postcode.replace(one.country === 'PL' ? /\D/g : /[^\dA-Z]/gi, '');
 const decimal = (cents: number): string => (cents / 100).toFixed(2);
 const live = (settings: Settings, name: string): boolean => settings[`${name}_mode`] === 'live';
 /** A test copy of a site must never order a real parcel. */
@@ -226,20 +237,36 @@ const dpdParty = (one: Party, fid?: unknown): string[] => [
   el('email', box(one.email, 100)),
   el('fid', fid as string),
   el('name', box(one.name, 100)),
-  el('phone', phoneOf(one.phone)),
-  el('postalCode', one.postcode.replace(/\D/g, '')),
+  el('phone', phoneTo(one)),
+  el('postalCode', zipOf(one)),
 ];
 const dpdSaid = (one: any): string =>
   [one, ...list(one?.Parcels?.Parcel)]
     .flatMap((part) => list(part?.ValidationDetails?.ValidationInfo))
     .map((info) => [info.FieldNames, info.Info].filter(Boolean).join(': '))
     .join('; ');
+/** Codes of the events that DPD describes as the end of the way, a wait for the receiver or a way back. */
+const DPD_DONE = /^(1901\d\d|1902\d\d|5013(00|04|40)|51190[123]|60010[34]|70190[12])$/;
+const DPD_BACK = /^(23040[38]|5006(1[0-7]|24|29|3[03579]|4[279]|61|8[45]))$/;
+const DPD_NOTE = /^(1703|5117|2403|2503)/;
+/** The state after everything that has happened. A parcel that turned back stays so, also when the shop has got it. */
+function stateOf<T>(
+  events: T[],
+  code: (one: T) => string,
+  { back, done, waits, ready }: { back: RegExp; done: RegExp; waits: RegExp; ready: RegExp },
+): ParcelState {
+  if (events.some((one) => back.test(code(one)))) return 'returned';
+  if (events.some((one) => done.test(code(one)))) return 'delivered';
+  const last = code(events.at(-1)!);
+  return waits.test(last) ? 'waiting' : ready.test(last) ? 'ready' : 'moving';
+}
 const dpd: Carrier = {
   id: 'dpd',
   name: 'DPD',
-  kinds: ['door'],
+  abroad: true,
+  kinds: ['door', 'point'],
   ready: (settings) => !!(settings.dpd_login && settings.dpd_fid && secret(settings.dpd_password)) && allowed(settings, 'dpd'),
-  create: async (settings, { sender, receiver, weight, sides, cod, insurance, reference }) => {
+  create: async (settings, { sender, receiver, point, weight, sides, cod, insurance, reference }) => {
     const answer = await dpdCall(settings, 'generatePackagesNumbersV9', [
       el('openUMLFeV11', [
         el('packages', [
@@ -257,6 +284,7 @@ const dpd: Carrier = {
           el('services', [
             ...(cod ? [el('cod', [el('amount', decimal(cod)), el('currency', 'PLN')])] : []),
             ...(insurance ? [el('declaredValue', [el('amount', decimal(insurance)), el('currency', 'PLN')])] : []),
+            ...(point ? [el('dpdPickup', [el('pudo', point)])] : []),
           ]),
         ]),
       ]),
@@ -269,17 +297,38 @@ const dpd: Carrier = {
       throw new Refused(t('{name} odmawia: {reason}', { name: 'DPD', reason: dpdSaid(parcel) || String(answer.return?.Status ?? '') }));
     return { outside: String(answer.return.SessionId), tracking: String(waybill) };
   },
-  label: async (settings, { outside }) => {
+  label: async (settings, { outside, abroad }) => {
     const answer = await dpdCall(settings, 'generateSpedLabelsV4', [
       el('dpdServicesParamsV1', [
         el('policy', 'STOP_ON_FIRST_ERROR'),
-        el('session', [el('sessionId', outside), el('sessionType', 'DOMESTIC')]),
+        el('session', [el('sessionId', outside), el('sessionType', abroad ? 'INTERNATIONAL' : 'DOMESTIC')]),
       ]),
       el('outputDocFormatV1', 'PDF'),
       el('outputDocPageFormatV1', settings.label_size === 'A4' ? 'A4' : 'LBL_PRINTER'),
       el('outputLabelType', 'BIC3'),
     ]);
     return pdf(answer.return?.documentData, 'DPD');
+  },
+  hear: async (settings, { tracking }) => {
+    const answer = await soap({
+      name: 'DPD',
+      url: 'https://dpdinfoservices.dpd.com.pl/DPDInfoServicesObjEventsService/DPDInfoServicesObjEvents',
+      body: `<e:getEventsForWaybillV1 xmlns:e="http://events.dpdinfoservices.dpd.com.pl/">${[el('waybill', tracking), el('eventsSelectType', 'ALL'), el('language', 'PL'), el('authDataV1', [el('login', settings.dpd_login), el('password', secret(settings.dpd_password))])].join('')}</e:getEventsForWaybillV1>`,
+    });
+    const events = list(answer.return?.eventsList)
+      .filter((one) => one.businessCode && !DPD_NOTE.test(one.businessCode))
+      .sort((a, b) => String(a.eventTime).localeCompare(String(b.eventTime)));
+    return events.length
+      ? {
+          state: stateOf(events, (one) => String(one.businessCode), {
+            back: DPD_BACK,
+            done: DPD_DONE,
+            waits: /^(511201|502300)$/,
+            ready: /^030103$/,
+          }),
+          text: String(events.at(-1).description ?? ''),
+        }
+      : { state: null, text: '' };
   },
   collect: async (settings, { day, from, to, parcels, sender }) => {
     const weights = parcels.map((one) => one.weight / 1000);
@@ -291,7 +340,8 @@ const dpd: Carrier = {
     const answer = await dpdCall(settings, 'packagesPickupCallV4', [
       el('dpdPickupParamsV3', [
         el('operationType', 'INSERT'),
-        el('orderType', 'DOMESTIC'),
+        // One courier takes everything, so a single Polish parcel makes it an ordinary call.
+        el('orderType', parcels.every((one) => one.abroad) ? 'INTERNATIONAL' : 'DOMESTIC'),
         el('pickupCallSimplifiedDetails', [
           el('packagesParams', [
             el('dox', false),
@@ -352,13 +402,13 @@ const dhlCall = (settings: Settings, method: string, inside: string[]): Promise<
 };
 const dhlPlace = (one: Party): string[] => [
   el('name', box(one.company || one.name, 60)),
-  el('postalCode', one.postcode.replace(/\D/g, '')),
+  el('postalCode', zipOf(one)),
   el('city', box(one.city, 17)),
   el('street', box(one.street || one.city, 35)),
   el('houseNumber', box(one.house || '-', 10)),
   el('apartmentNumber', box(one.flat, 10)),
   el('contactPerson', box(one.name, 50)),
-  el('contactPhone', phoneOf(one.phone)),
+  el('contactPhone', phoneTo(one)),
   el('contactEmail', one.email),
 ];
 const PLACE = 'apartmentNumber contactPerson contactPhone contactEmail';
@@ -372,12 +422,22 @@ const DHL: Record<string, ParcelState> = {
   EDWP: 'ready',
   ZWN: 'returned',
 };
+/** Points near a postcode. DHL has no list of all of them. */
+export const dhlPoints = async (settings: Settings, postcode: string): Promise<any[]> =>
+  list(
+    (
+      await dhlCall(settings, 'getNearestServicepointsAll', [
+        el('structure', [el('postcode', postcode.replace(/\D/g, '')), '<city xsi:nil="true"/>', el('radius', 15)]),
+      ])
+    ).getNearestServicepointsAllResult?.points?.item,
+  ).filter((one) => typeof one === 'object');
 const dhl: Carrier = {
   id: 'dhl',
   name: 'DHL',
-  kinds: ['door'],
+  abroad: true,
+  kinds: ['door', 'point'],
   ready: (settings) => !!(settings.dhl_login && settings.dhl_account && secret(settings.dhl_password)) && allowed(settings, 'dhl'),
-  create: async (settings, { sender, receiver, weight, sides, cod, insurance, reference }) => {
+  create: async (settings, { sender, receiver, point, weight, sides, cod, insurance, reference }) => {
     // Cash on delivery is only taken together with insurance of at least the same amount.
     const cover = Math.max(insurance, cod);
     const answer = await dhlCall(settings, 'createShipments', [
@@ -388,7 +448,8 @@ const dhl: Carrier = {
             el('shipper', whole(`nip ${PLACE}`, dhlPlace(sender))),
             el(
               'receiver',
-              whole(`isPackstation isPostfiliale postnummer addressType ${PLACE}`, [
+              whole(`isPackstation isPostfiliale postnummer ${PLACE}`, [
+                el('addressType', receiver.company ? 'B' : 'C'),
                 el('country', receiver.country),
                 ...dhlPlace(receiver),
               ]),
@@ -420,7 +481,8 @@ const dhl: Carrier = {
               whole(
                 'deliveryEvening deliveryOnSaturday pickupOnSaturday collectOnDelivery collectOnDeliveryValue collectOnDeliveryForm collectOnDeliveryReference insurance insuranceValue returnOnDelivery returnOnDeliveryReference proofOfDelivery selfCollect predeliveryInformation deliveryToNeighbour preaviso additionalService eRodemail ageVer vip',
                 [
-                  el('product', 'AH'),
+                  // Connect is the service for other countries of the Union.
+                  el('product', point ? 'SP' : receiver.country === 'PL' ? 'AH' : 'EK'),
                   ...(cod
                     ? [
                         el('collectOnDelivery', true),
@@ -436,6 +498,7 @@ const dhl: Carrier = {
             el('skipRestrictionCheck', true),
             el('content', box(reference, 30)),
             el('reference', box(reference, 200)),
+            ...(point ? [el('servicePointAccountNumber', point)] : []),
           ]),
         ),
       ]),
@@ -585,18 +648,22 @@ const postCall = (settings: Settings, method: string, inside: string): Promise<a
   });
 const postPlace = (name: string, one: Party): string =>
   `<${name}${attributes({ nazwa: box(one.company || one.name, 60), nazwa2: one.company ? box(one.name, 60) : undefined, ulica: box(one.street || one.city, 35), numerDomu: box(one.house || '-', 11), numerLokalu: box(one.flat, 11), miejscowosc: box(one.city, 63), kodPocztowy: one.postcode.replace(/\D/g, ''), kraj: 'Polska', email: box(one.email, 50), mobile: phoneOf(one.phone) })}/>`;
+/** Post offices, shops and lockers of one voivodeship that give parcels out. */
+export const postPoints = async (settings: Settings, region: string): Promise<any[]> =>
+  list((await postCall(settings, 'getPlacowkiPocztowe', el('idWojewodztwo', region))).placowka).filter((one) => typeof one === 'object');
+const WSSE = 'http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss';
 const post: Carrier = {
   id: 'post',
   name: 'Pocztex',
-  kinds: ['door'],
+  kinds: ['door', 'point'],
   ready: (settings) => !!(settings.post_login && secret(settings.post_password)) && allowed(settings, 'post'),
-  create: async (settings, { sender, receiver, weight, size, cod, insurance, reference, account }) => {
+  create: async (settings, { sender, receiver, point, weight, size, cod, insurance, reference, account }) => {
     const guid = crypto.randomUUID().replace(/-/g, '').toUpperCase();
     if (cod && account.length !== 26) throw new Refused(t('Do pobrania przez Pocztę wpisz w ustawieniach dostawy numer konta, 26 cyfr.'));
     const answer = await postCall(
       settings,
       'addShipment',
-      `<przesylki xsi:type="p:pocztex2021KurierType"${attributes({ guid, opis: box(reference, 100) })}>${postPlace('adres', receiver)}${postPlace('nadawca', sender)}${cod ? `<pobranie${attributes({ sposobPobrania: 'RACHUNEK_BANKOWY', kwotaPobrania: cod, nrb: account, tytulem: box(reference, 30) })}/>` : ''}${insurance ? `<ubezpieczenie${attributes({ rodzaj: 'STANDARD', kwota: insurance, akceptacjaOWU: 'true' })}/>` : ''}${el('masa', Math.max(1, Math.round(weight)))}${el('format', size)}${el('numerPrzesylkiKlienta', box(reference, 25))}</przesylki>`,
+      `<przesylki xsi:type="p:pocztex2021KurierType"${attributes({ guid, opis: box(reference, 100) })}>${postPlace('adres', receiver)}${postPlace('nadawca', sender)}${cod ? `<pobranie${attributes({ sposobPobrania: 'RACHUNEK_BANKOWY', kwotaPobrania: cod, nrb: account, tytulem: box(reference, 30) })}/>` : ''}${insurance ? `<ubezpieczenie${attributes({ rodzaj: 'STANDARD', kwota: insurance, akceptacjaOWU: 'true' })}/>` : ''}${el('masa', Math.max(1, Math.round(weight)))}${el('format', size)}${el('numerPrzesylkiKlienta', box(reference, 25))}${point ? `<punktOdbioru${attributes({ id: point })}/>` : ''}</przesylki>`,
     );
     const [said] = list(answer.retval);
     const wrong = list(said?.error)
@@ -619,6 +686,30 @@ const post: Carrier = {
       )[0]?.print,
       'Poczta Polska',
     ),
+  hear: async (_settings, { tracking }) => {
+    // The Post gives this login in its documentation to everybody who asks about single parcels.
+    const answer = await soap({
+      name: 'Poczta Polska',
+      url: 'https://tt.poczta-polska.pl/Sledzenie/services/Sledzenie',
+      action: 'urn:sprawdzPrzesylke',
+      head: `<w:Security soapenv:mustUnderstand="1" xmlns:w="${WSSE}-wssecurity-secext-1.0.xsd"><w:UsernameToken><w:Username>sledzeniepp</w:Username><w:Password Type="${WSSE}-username-token-profile-1.0#PasswordText">PPSA</w:Password></w:UsernameToken></w:Security>`,
+      body: `<t:sprawdzPrzesylke xmlns:t="http://sledzenie.pocztapolska.pl">${el('t:numer', tracking)}</t:sprawdzPrzesylke>`,
+    });
+    const events = list(answer.return?.danePrzesylki?.zdarzenia?.zdarzenie)
+      .filter((one) => typeof one.kod === 'string' && !/^P_(W(EMAIL|SMS|PUSH|VOICE|FAX|SEM|SSMS)|PO[OZ][ES]|UKEPO)/.test(one.kod))
+      .sort((a, b) => String(a.czas).localeCompare(String(b.czas)));
+    return events.length
+      ? {
+          state: stateOf(events, (one) => one.kod, {
+            back: /^(E|P_NDZK?|P_ZDUN|P_ZZPZ|P_CZDKN)$/,
+            done: /^P_(D|DS|OWP|OWU|OWUK|S|WUPD)$/,
+            waits: /^P_(A|PA|DDP|POW[ES])$/,
+            ready: /^(EN_PP|P_REJ_KN1?)$/,
+          }),
+          text: String(events.at(-1).nazwa ?? ''),
+        }
+      : { state: null, text: '' };
+  },
   // Parcels wait in a buffer until they are handed over, which is what makes the Post expect them.
   collect: async (settings) => {
     const answer = await postCall(settings, 'sendEnvelope', settings.post_office ? el('urzadNadania', settings.post_office) : '');

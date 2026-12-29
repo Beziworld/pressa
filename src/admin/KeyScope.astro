@@ -1,0 +1,22 @@
+---
+import { t } from '@/core/i18n';
+import { AREAS, LEVELS, type Level } from '@/core/key-scope';
+/** How far a key goes and in which parts of the site. */
+interface Props { level: Level }
+const { level } = Astro.props;
+const HELP: Record<Level, string> = {
+  read: t('Zobaczy to, co Ty, i niczego nie zmieni.'),
+  draft: t('Przygotuje szkice, wpisy do sprawdzenia i propozycje zmian. Niczego, co widzą goście, sam nie zmieni.'),
+  write: t('Opublikuje, zmieni i usunie wszystko, na co pozwala Twoja rola.'),
+};
+---
+<div class="wide"><span class="label" id="key-level">{t('Na co pozwalasz')}</span>
+  <div class="choices key-level" role="radiogroup" aria-labelledby="key-level">
+    {(Object.keys(LEVELS) as Level[]).map((name) => <label><input type="radio" name="level" value={name} checked={name === level} required /><span>{LEVELS[name]}<small class="muted">{HELP[name]}</small></span></label>)}
+  </div>
+</div>
+<div class="wide"><span class="label" id="key-areas">{t('Części witryny')}</span>
+  <details><summary>{t('Wszystkie. Kliknij, aby wybrać tylko niektóre.')}</summary>
+    <div class="choices key-level" role="group" aria-labelledby="key-areas">{Object.entries(AREAS).map(([name, label]) => <label><input type="checkbox" name="areas[]" value={name} /><span>{label}</span></label>)}</div>
+  </details>
+</div>

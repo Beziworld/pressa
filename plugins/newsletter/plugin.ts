@@ -1,18 +1,41 @@
+import { existsSync } from 'node:fs';
+import { readFile, rm } from 'node:fs/promises';
+import path from 'node:path';
 import { judge, visitorKey } from '@/core/antispam';
 import { all, get, now, run } from '@/core/db';
 import { errorResponse } from '@/core/error-page';
 import { isLanguage, labels, mainLanguage, t, withLanguage } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
+import { findMedia, mediaUrl } from '@/core/media';
 import { option } from '@/core/options';
 import type { Plugin } from '@/core/plugins';
 import { findPost, permalink, savePost, translationOf } from '@/core/posts';
+import { JobStop, MORE } from '@/core/queue';
 import { signedEquals, siteUrl } from '@/core/render';
+import { sureAddress } from '@/core/sure';
 import { can } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { addScreens } from './admin';
-import { deliver, digest, findIssue, hit, readHit, takeReport, TYPE, usePath, welcome } from './issues';
+import { deliver, digest, digestLists, findIssue, follow, hit, LEFT, readHit, takeReport, TYPE, usePath, welcome } from './issues';
 import { consentText, formHtml, plainPage, settingsHtml } from './pages';
-import { confirm, EMAIL, findPerson, leave, listsOf, markOf, readMark, setLists, signUp, STATUS, type Person, type Status } from './people';
+import { listNames, noteLists } from './lists';
+import {
+  confirm,
+  EMAIL,
+  findPerson,
+  importRows,
+  leave,
+  lists,
+  listsOf,
+  markOf,
+  peopleRows,
+  readMark,
+  setLists,
+  signUp,
+  STATUS,
+  type Person,
+  type Status,
+} from './people';
 import { readReports } from './reports';
 import css from './newsletter.css?raw';
 
@@ -23,7 +46,8 @@ export default {
   version: '1.0.0',
   author: 'Beziworld Custom Development',
   description: 'Listy do czytelników pisane w edytorze, z zapisem po potwierdzeniu i wypisem jednym kliknięciem.',
-  needs: { mail: true, schedule: true },
+  needs: { mail: true, schedule: true, files: true },
+  options: ['newsletter_lists'],
   settings: [
     {
       title: 'Listy',
@@ -56,7 +80,40 @@ export default {
           default: true,
           help: 'Liczymy sumy, bez nazwisk. Po nazwisku tylko u osób, które się na to zgodzą w swoich ustawieniach.',
         },
+        {
+          name: 'utm',
+          label: 'Oznaczaj linki do tej strony (UTM)',
+          type: 'toggle',
+          default: true,
+          help: 'Statystyki i Google Analytics pokażą wtedy, ile osób przyszło z którego listu.',
+        },
         { name: 'notify', label: 'Powiadomienia dla Ciebie', type: 'email', help: 'Puste: adres administratora.' },
+      ],
+    },
+    {
+      title: 'Materiał za zapis',
+      help: 'Osoba dostanie plik po potwierdzeniu zapisu: na stronie i w osobnej wiadomości. Kto już jest na liście, dostanie samą wiadomość.',
+      fields: [
+        {
+          name: 'gifts',
+          label: 'Pliki',
+          type: 'repeater',
+          button: 'Dodaj plik',
+          max: 30,
+          fields: [
+            {
+              name: 'list',
+              label: 'Za zapis na listę',
+              type: 'select',
+              required: true,
+              get options() {
+                return listNames();
+              },
+            },
+            { name: 'title', label: 'Nazwa', type: 'text', required: true, placeholder: 'Poradnik w PDF' },
+            { name: 'file', label: 'Plik', type: 'file', required: true },
+          ],
+        },
       ],
     },
     {
@@ -89,9 +146,19 @@ export default {
         { name: 'digest_time', label: 'Godzina', type: 'time', default: '09:00', when: { field: 'digest', is: ['day', 'week', 'month'] } },
         {
           name: 'digest_lists',
-          label: 'Numery list',
-          type: 'text',
-          help: 'Oddzielone przecinkami. Puste: pierwsza lista.',
+          label: 'Do kogo',
+          type: 'checkbox',
+          get options() {
+            return listNames();
+          },
+          help: 'Bez wyboru: pierwsza lista.',
+          when: { field: 'digest', is: ['day', 'week', 'month'] },
+        },
+        {
+          name: 'digest_best',
+          label: 'Do każdego o porze, w której czyta',
+          type: 'toggle',
+          help: 'Dotyczy osób, które zgodziły się na liczenie po nazwisku. Reszta dostanie list o wybranej godzinie.',
           when: { field: 'digest', is: ['day', 'week', 'month'] },
         },
         {
@@ -106,6 +173,18 @@ export default {
   ],
   register(api) {
     const settings = (): Record<string, any> => api.settings();
+    api.addAction('site.ready', async () => {
+      await noteLists();
+      // Lists of the summary used to be numbers in one line.
+      const { digest_lists: written } = settings();
+      if (typeof written !== 'string') return;
+      const known = listNames();
+      await api.saveSettings({
+        digest_lists: digestLists(written)
+          .map(String)
+          .filter((id) => id in known),
+      });
+    });
     api.addType({
       name: TYPE,
       label: t('Listy'),
@@ -128,6 +207,7 @@ export default {
         const { insert } = await import('@/core/db');
         await insert('nl_lists', { name: t('Newsletter', {}, mainLanguage()), about: '', open: 1, created_at: now() });
       }
+      await noteLists();
       if (await findPost(settings().page)) return;
       const post = await savePost({
         type: 'page',
@@ -150,6 +230,15 @@ export default {
         { name: 'text', label: 'Zachęta', type: 'textarea' },
         { name: 'button', label: 'Przycisk', type: 'text', placeholder: 'Zapisz się' },
         { name: 'name', label: 'Pytaj o imię', type: 'toggle' },
+        {
+          name: 'lists',
+          label: 'Na które listy',
+          type: 'checkbox',
+          get options() {
+            return listNames();
+          },
+          help: 'Bez wyboru: wszystkie, na które można się zapisać.',
+        },
       ],
       render: (attributes) => formHtml(attributes),
     });
@@ -179,6 +268,24 @@ export default {
           html: `<p>${escapeHtml(t('Ktoś wpisał ten adres w formularzu newslettera. Jeśli to Ty, potwierdź zapis. Jeśli nie, zignoruj tę wiadomość, a nic więcej nie wyślemy.'))}</p><p><a href="${escapeHtml(link)}">${escapeHtml(t('Potwierdzam zapis'))}</a></p>`,
         }),
       );
+    };
+    /** Files promised for joining these lists. */
+    const giftsOf = async (ids: number[]): Promise<{ title: string; url: string }[]> => {
+      const rows = (Array.isArray(settings().gifts) ? settings().gifts : []).filter((row: any) => ids.includes(Number(row.list)));
+      const files = await Promise.all(rows.map(async (row: any) => ({ title: t(String(row.title)), file: await findMedia(row.file) })));
+      return files.flatMap(({ title, file }) => (file ? [{ title, url: siteUrl(mediaUrl(file)) }] : []));
+    };
+    const sendGifts = async (person: Person, ids: number[]): Promise<void> => {
+      await withLanguage(person.language || mainLanguage(), true, async () => {
+        const gifts = await giftsOf(ids);
+        if (gifts.length)
+          await sendMail({
+            to: person.email,
+            private: true,
+            subject: t('Twój plik: {title}', { title: gifts.map((one) => one.title).join(', ') }),
+            html: `<p>${escapeHtml(t('Dziękujemy za zapis. Oto obiecany materiał.'))}</p>${gifts.map((one) => `<p><a href="${escapeHtml(one.url)}">${escapeHtml(one.title)}</a></p>`).join('')}`,
+          });
+      });
     };
     api.addRoute('join', async ({ request, address }) => {
       if (request.method !== 'POST') return go('/');
@@ -212,14 +319,39 @@ export default {
         consent: await withLanguage(code, true, async () => consentText()),
       });
       // The answer is the same for everybody, so nobody learns whether an address is on the list.
+      // Files for somebody who is there already go only to their own box, so the page still says nothing.
       if (due) void ask(person).catch((error) => console.error('[newsletter]', error.message));
+      else if (person.status === 'active') {
+        const ref = `${person.id}:${new Date().toISOString().slice(0, 10)}`;
+        if (!(await api.records.count('gift', { ref }))) {
+          await api.records.add('gift', {}, ref);
+          void sendGifts(person, wanted).catch((error) => console.error('[newsletter]', error.message));
+        }
+      }
       return say('sent');
     });
+    /** A sign-up that came with another form. It is confirmed by a link, like every other. */
+    api.addAction(
+      'newsletter:wish',
+      async (wish: { email: string; name?: string; list?: number; language: string; source: string; consent: string }) => {
+        const known = (await lists()).map((one) => Number(one.id));
+        const list = known.includes(Number(wish.list)) ? Number(wish.list) : known[0];
+        if (!list || !wish.consent || !EMAIL.test(wish.email)) return;
+        const { person, ask: due } = await signUp({ ...wish, name: wish.name ?? '', lists: [list] });
+        if (due) void ask(person).catch((error) => console.error('[newsletter]', error.message));
+      },
+    );
+    /** Signs a person out and notes for the letter that did it, once for each person. */
+    const leaveAfter = async (person: Person, letter: string): Promise<void> => {
+      await leave(person.id);
+      const mark = readHit(letter);
+      if (person.status === 'active' && mark?.link === LEFT && (await findIssue(mark.issue))) await hit(mark);
+    };
     /** A page that changes something only after its form is sent; see `plainPage`. */
     const twoSteps = (
       name: string,
-      first: (person: Person | undefined, mark: string) => Response,
-      second: (person: Person | undefined, mark: string) => Promise<Response>,
+      first: (person: Person | undefined, mark: string, letter: string) => Response,
+      second: (person: Person | undefined, mark: string, letter: string) => Promise<Response>,
     ): void =>
       api.addRoute(
         name,
@@ -239,8 +371,9 @@ export default {
           const id = readMark(mark);
           if (!id) return plainPage(t('Ten link nie działa'), t('Sprawdź, czy skopiowano go w całości.'), null, [], 404);
           const person = await findPerson(id);
+          const letter = url.searchParams.get('i') ?? '';
           return withLanguage(person?.language || mainLanguage(), true, async () =>
-            request.method === 'POST' ? second(person, mark) : first(person, mark),
+            request.method === 'POST' ? second(person, mark, letter) : first(person, mark, letter),
           );
         },
         { foreign: true },
@@ -255,25 +388,34 @@ export default {
         }),
       async (person, mark) => {
         if (!person) return plainPage(t('Ten link nie działa'), t('Zapisz się jeszcze raz.'), null, [], 404);
+        const mine = await listsOf(person.id);
         if (await confirm(person.id, hourNow())) {
-          await welcome(person.id, await listsOf(person.id));
+          await welcome(person.id, mine);
           await api.doAction('newsletter:joined', person.id);
+          void sendGifts(person, mine).catch((error) => console.error('[newsletter]', error.message));
         }
         return plainPage(
           t('Zapis potwierdzony'),
           t('Dziękujemy. Pierwszy list przyjdzie na adres {email}.', { email: person.email }),
           null,
-          [{ url: siteUrl(`${await pathOf(person.language)}?newsletter=${mark}`), label: t('Zmień, co dostaję') }],
+          [
+            ...(await giftsOf(mine)).map((one) => ({ url: one.url, label: t('Pobierz: {title}', { title: one.title }) })),
+            { url: siteUrl(`${await pathOf(person.language)}?newsletter=${mark}`), label: t('Zmień, co dostaję') },
+          ],
         );
       },
     );
     // Mail programs send a request here by themselves when somebody presses their own button for leaving.
     twoSteps(
       'leave',
-      (_, mark) =>
-        plainPage(t('Wypisujemy Cię'), t('Jeszcze chwila.'), { action: '/pressa/newsletter/leave', mark, button: t('Wypisz mnie') }),
-      async (person, mark) => {
-        if (person) await leave(person.id);
+      (_, mark, letter) =>
+        plainPage(t('Wypisujemy Cię'), t('Jeszcze chwila.'), {
+          action: `/pressa/newsletter/leave?i=${encodeURIComponent(letter)}`,
+          mark,
+          button: t('Wypisz mnie'),
+        }),
+      async (person, mark, letter) => {
+        if (person) await leaveAfter(person, letter);
         return plainPage(
           t('Nie wyślemy więcej listów'),
           t('Wypis działa od razu.'),
@@ -290,7 +432,7 @@ export default {
       const person = await findPerson(readMark(mark));
       if (!person) return go(await pathOf(mainLanguage()));
       const what = form.get('do');
-      if (what === 'leave') await leave(person.id);
+      if (what === 'leave') await leaveAfter(person, String(form.get('i') ?? ''));
       else if (what === 'back') {
         if (person.status !== 'bounced' && (await confirm(person.id, hourNow())))
           await run(
@@ -361,8 +503,13 @@ export default {
       },
       { foreign: true },
     );
-    api.addRoute('export', async ({ url, user, request }) => {
+    api.addRoute('export', async ({ url, user, request, sure }) => {
       if (!can(user, 'newsletter')) return errorResponse(404, { request });
+      if (!sure)
+        return new Response(null, {
+          status: 302,
+          headers: { Location: sureAddress(url.pathname + url.search), 'Cache-Control': 'private, no-store' },
+        });
       const [status, list] = [url.searchParams.get('status') ?? 'active', Number(url.searchParams.get('list')) || 0];
       const rows = await all<Person>(
         `SELECT * FROM {nl_people} WHERE status = ?${list ? ' AND id IN (SELECT person_id FROM {nl_links} WHERE list_id = ?)' : ''} ORDER BY id`,
@@ -406,6 +553,7 @@ export default {
     api
       .schedule('tidy', 'Porządki w newsletterze', async () => {
         await api.records.prune('try', new Date(Date.now() - 864e5).toISOString());
+        await api.records.prune('gift', new Date(Date.now() - 2 * 864e5).toISOString());
         // Whoever has not confirmed in a month did not want it, so nothing about them stays.
         return (
           await run(
@@ -416,6 +564,23 @@ export default {
         ).changes;
       })
       .dailyAt('03:10');
+    api.onEvent((event, data) => follow(event, data));
+    /** A long list takes minutes, so it is read in parts, and a restart of the server does not lose its place. */
+    api.handleJob('import', async ({ data, state, until, report }) => {
+      const file = path.join(api.dataDir('import'), path.basename(String(data.file)));
+      if (!existsSync(file)) throw new JobStop('Nie ma już pliku. Wczytaj go jeszcze raz.');
+      const rows = peopleRows(await readFile(file, 'utf8'));
+      const sum = (state.sum ??= { added: 0, updated: 0, skipped: 0, wrong: 0 });
+      for (state.at ??= 0; state.at < rows.length;) {
+        const part = await importRows(rows.slice(state.at, state.at + 200), data.options);
+        for (const name of Object.keys(part) as (keyof typeof part)[]) sum[name] += part[name];
+        state.at = Math.min(rows.length, state.at + 200);
+        await report(state.at, rows.length);
+        if (Date.now() > until && state.at < rows.length) return MORE;
+      }
+      await rm(file, { force: true });
+      return t('Dodane: {added}. Zmienione: {updated}. Pominięte, bo się wypisały: {skipped}. Błędne adresy: {wrong}.', sum);
+    });
     addScreens(api);
     api.addFilter('personal.export', async (data, email) => ({
       ...data,

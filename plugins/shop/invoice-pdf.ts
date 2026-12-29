@@ -4,6 +4,7 @@ import { encode } from 'uqr';
 import { t, withLanguage } from '@/core/i18n';
 import { fa3Sums } from './fa3';
 import { INVOICE_KIND, verifyUrl, type Buyer, type Invoice, type InvoiceLine } from './invoices';
+import { certificateUrl, isOffline } from './ksef';
 import { money } from './money';
 import { rateLabel } from './taxes';
 
@@ -150,10 +151,13 @@ async function draw(invoice: Invoice, parent: Invoice | null, regular: Buffer, b
   y += write(cash(invoice.total), 415, y, { width: 138, align: 'right', size: 14, font: 'bold' }) + 10;
   const notes = [
     data.payment && !data.before ? `${t('Sposób płatności')}: ${data.payment}` : '',
+    data.due && !data.paidOn && !data.before ? `${t('Termin płatności')}: ${data.due}` : '',
+    data.account && !data.paidOn && !data.before ? `${t('Dane do przelewu')}:\n${data.account}` : '',
     data.paidOn && !data.before ? `${t('Zapłacono')}: ${data.paidOn}` : '',
     data.exemption && [...data.lines, ...(data.before ?? [])].some((one) => one.rate === 'zw')
       ? `${t('Podstawa zwolnienia z VAT')}: ${data.exemption}`
       : '',
+    invoice.kind === 'proforma' ? t('Proforma nie jest fakturą VAT. Po wpłacie wystawimy fakturę.') : '',
     invoice.kind === 'receipt' ? t('Ten dokument potwierdza zakup. Nie jest paragonem fiskalnym ani fakturą.') : '',
     data.lines.some((one) => one.rate === 'wdt') ? t('Wewnątrzwspólnotowa dostawa towarów, stawka 0%.') : '',
     data.note,
@@ -164,8 +168,19 @@ async function draw(invoice: Invoice, parent: Invoice | null, regular: Buffer, b
       y += write(text, LEFT, y) + 3;
     }
 
-  const link = verifyUrl(invoice);
-  if (link) {
+  const first = verifyUrl(invoice);
+  const waits = !!first && !invoice.ksef_number;
+  const offline = waits && isOffline(invoice);
+  /** A picture without both codes must not reach the buyer, so it says that it only shows how the invoice looks. */
+  if (waits && !offline) {
+    room(40);
+    y += 12;
+    y += write(t('PODGLĄD. Ta faktura czeka na numer KSeF. Nie przekazuj jej jeszcze klientowi.'), LEFT, y, {
+      font: 'bold',
+      color: '#a4131f',
+    });
+  }
+  const code = (link: string, name: string, about: string): void => {
     room(130);
     y += 12;
     const { data: cells, size } = encode(link, { border: 2, ecc: 'M' });
@@ -177,8 +192,8 @@ async function draw(invoice: Invoice, parent: Invoice | null, regular: Buffer, b
       }),
     );
     doc.fill('#000000');
-    write(invoice.ksef_number || 'OFFLINE', LEFT + 116, y + 14, { width: 380, font: 'bold' });
-    write(t('Zeskanuj kod, aby sprawdzić tę fakturę w KSeF.'), LEFT + 116, y + 30, { width: 380, color: PALE });
+    write(name, LEFT + 116, y + 14, { width: 380, font: 'bold' });
+    write(about, LEFT + 116, y + 30, { width: 380, color: PALE });
     write(link, LEFT + 116, y + 46, { width: 380, size: 7, color: PALE });
     if (invoice.ksef_env !== 'prod')
       write(t('Środowisko testowe KSeF. Ten dokument nie ma mocy prawnej.'), LEFT + 116, y + 74, {
@@ -186,7 +201,10 @@ async function draw(invoice: Invoice, parent: Invoice | null, regular: Buffer, b
         font: 'bold',
         color: '#a4131f',
       });
-  }
+    y += 108;
+  };
+  if (invoice.ksef_number || offline) code(first, invoice.ksef_number || 'OFFLINE', t('Zeskanuj kod, aby sprawdzić tę fakturę w KSeF.'));
+  if (offline) code(certificateUrl(invoice), 'CERTYFIKAT', t('Zeskanuj kod, aby sprawdzić, kto wystawił tę fakturę.'));
   const { count: pages } = doc.bufferedPageRange();
   if (pages > 1)
     for (let page = 0; page < pages; page++) {

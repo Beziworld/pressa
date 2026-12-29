@@ -45,6 +45,18 @@ const HELP: [RegExp, () => Help][] = [
     }),
   ],
   [
+    /^\/admin\/releases$/,
+    () => ({
+      about: t('Wydanie zbiera treści, menu i części witryny, które mają się pojawić w tej samej chwili.'),
+      steps: [
+        t('Dodaj szkice, zmiany opublikowanych treści i menu.'),
+        t('Obejrzyj całą witrynę tak, jak będzie wyglądała po wydaniu. Goście jeszcze nic nie widzą.'),
+        t('Wydaj teraz albo ustal termin. Gdy coś stoi na przeszkodzie, nie wyjdzie nic.'),
+      ],
+      see: [[t('Kalendarz'), '/admin/calendar']],
+    }),
+  ],
+  [
     /^\/admin\/calendar$/,
     () => ({
       about: t('Widać tu, co i kiedy ukaże się na stronie.'),
@@ -378,10 +390,43 @@ const HELP: [RegExp, () => Help][] = [
     }),
   ],
   [
+    /^\/admin\/my-menu$/,
+    () => ({
+      about: t('Kolejność i widoczność ekranów w Twoim menu panelu.'),
+      steps: [
+        t('Strzałkami przesuń ekran w górę albo w dół.'),
+        t('Ukryj to, z czego nie korzystasz. Ukryty ekran dalej działa i znajdziesz go przez Ctrl+K.'),
+        t('Ekrany, do których często wracasz, przypnij pinezką obok tytułu.'),
+      ],
+    }),
+  ],
+  [
+    /^\/admin\/rest$/,
+    () => ({
+      about: t('Wszystko, o co program może poprosić witrynę przez REST API.'),
+      steps: [
+        t('Wybierz operację i skopiuj gotowe polecenie.'),
+        t('Operacje bez klucza wypróbujesz od razu na tym ekranie.'),
+        t('Klucz do pozostałych utworzysz na ekranie „Bezpieczeństwo konta”.'),
+      ],
+    }),
+  ],
+  [
+    /^\/admin\/keys$/,
+    () => ({
+      about: t('Wszystkie klucze API i aplikacje, które pracują z witryną w imieniu kont.'),
+      steps: [
+        t('Sprawdź, kto i kiedy ostatnio używał klucza.'),
+        t('Usuń klucze nieużywane, bez terminu i osób, które odeszły.'),
+        t('Własny klucz utworzysz na ekranie „Bezpieczeństwo konta”.'),
+      ],
+    }),
+  ],
+  [
     /^\/admin\/activity$/,
     () => ({
       about: t('Kto, co i kiedy zrobił w panelu.'),
-      steps: [t('Zawęź listę do osoby albo słowa.'), t('Czas przechowywania wpisów ustawisz w części „Przechowywanie danych”.')],
+      steps: [t('Zawęź listę do osoby, słowa albo dni.'), t('Czas przechowywania wpisów ustawisz w części „Przechowywanie danych”.')],
     }),
   ],
   [

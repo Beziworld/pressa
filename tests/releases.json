@@ -39,8 +39,16 @@
     "steps": 60,
     "seal": "2ba3c8734d31b1784fc2927710f3f23fdec37a1e72c39cc64cc5378510af8051"
   },
+  "1.0.4": {
+    "steps": 60,
+    "seal": "2ba3c8734d31b1784fc2927710f3f23fdec37a1e72c39cc64cc5378510af8051"
+  },
   "1.1.0": {
     "steps": 61,
     "seal": "fa66746021878a4641b2af2d90161febe56eefe219d430ce770d884c5f76aecf"
+  },
+  "1.2.0": {
+    "steps": 67,
+    "seal": "e73e82728c70f15fbf001d92bc94bbd08af0734356dbe1b6bb580f3c799c645d"
   }
 }

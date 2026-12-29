@@ -20,7 +20,7 @@ Unpack the zip into the web root and open the address. The first visit starts th
 Requirements:
 
 - PHP 7.4 or newer with `curl`; `pressa-setup.php` also needs `zlib` and `sodium`, and 128 MB of memory for PHP are enough for it. Every change of Pressa is tried on Apache with PHP 7.4 to 8.6,
-- a database: SQLite needs nothing more; MariaDB, MySQL or PostgreSQL need a database and a user from the hosting panel.
+- a database: SQLite needs nothing more; MariaDB, MySQL or PostgreSQL need a database and a user from the hosting panel. [Which database](speed.md#which-database) compares them.
 - 64-bit Linux, about 250 MB of disk space,
 - the main web folder (`public_html`) or any subfolder of it, such as `public_html/blog` for `example.com/blog`. In a subfolder Pressa adds the folder to its links itself and stores addresses without it, so the site can move later. When the hosting runs Node.js directly, set `BASE_PATH=/blog` for `pressa-app/server.mjs`.
 
@@ -46,7 +46,7 @@ The command line version of PHP rarely has these limits. The job starts the appl
 
 The data folder survives updates. Copy it together with the web root when you move the site.
 
-Themes and plugins are compiled into the application. A hosting package contains those from this repository. To add your own, install from the repository or build a package with `npm run package`.
+Themes and plugins kept in the code are compiled into the application, and a hosting package contains those from this repository. Signed packages (`.pressa`) with [plugins](first-plugin.md) and [themes](themes.md#themes-installed-in-the-panel) are installed in the panel and need no build. To add code of your own, install from the repository or build a package with `npm run package`.
 
 ## Server with Node.js
 
@@ -70,6 +70,27 @@ npm run pressa install -- --driver postgres --db-host 127.0.0.1 --db-name pressa
 docker build -t pressa .
 docker run -p 4321:4321 -e SITE_URL=http://localhost:4321 -v pressa:/data pressa
 ```
+
+`deploy/compose.yml` starts Pressa together with a second container for plugins installed in the panel. That container has no network and no data of the site.
+
+## Plugins closed in by the system
+
+A plugin installed in the panel always runs in a process of its own with the permission model of Node.js. A mistake in Node.js could let a hostile plugin out, so Pressa puts a second wall around it where the server allows. It tries the walls when the first plugin starts and takes the strongest one that holds:
+
+| Wall | What it needs |
+| --- | --- |
+| a container of its own | `PLUGIN_HOST` and `PACKAGES_DIR`, as in `deploy/compose.yml` |
+| `bwrap` | Linux with the package `bubblewrap` and user namespaces |
+| `unshare` | Linux with user namespaces; closes the network only, files stay with Node.js |
+| Node.js alone | nothing; the network is closed from Node.js 25 on |
+
+The trial starts a small program that tries to open a connection, read a file of somebody else and start another program. **Plugins → Add a plugin** and **Site health** show what came out of it. On the same screen you can forbid plugins without a wall made by the system.
+
+Ubuntu 24.04 closes user namespaces to ordinary programs. Allow them for `bwrap` with a profile of AppArmor, or use the container. Docker closes them as well, so inside of a container only the second container helps. Shared hosting usually leaves Node.js alone.
+
+Memory and processor are limited too. On a server where systemd takes orders from the account of the site (`loginctl enable-linger pressa`) the system holds the limits. Elsewhere on Linux Pressa measures the process itself, and ends one that takes too much memory or keeps a processor busy for five minutes.
+
+Use Node.js 24.24, 26.15 or newer. Older versions have known ways around the permission model, and **Site health** says so when a packaged plugin works on them.
 
 ## Several servers
 
@@ -162,6 +183,8 @@ Settings kept in git (see below) can reach the site by themselves. On the screen
 2. you look at the copy and at the list of differences,
 3. **Approve** puts exactly that commit on the site, after a backup.
 
+`packages/` may hold plugins and themes. A theme by an author the site knows is updated, a new one is installed and waits to be turned on.
+
 A plugin by an author the site does not know yet, or one that asks for new permissions, is never installed this way.
 
 ### History of settings
@@ -216,11 +239,15 @@ The file begins with the mark `PRESSA1`, which names the format and the cost of 
 
 ### Copies outside of the server
 
-A copy on the same disk is lost together with the server. In the settings of the plugin, choose a storage that speaks the S3 protocol or another server reached over SFTP, and enter its address, the access and a password for the copies.
+A copy on the same disk is lost together with the server. In the settings of the plugin, choose a storage that speaks the S3 protocol, another server reached over SFTP or a drive over WebDAV (Nextcloud, ownCloud, network drives), and enter its address, the access and a password for the copies.
 
 - Copies are encrypted before they leave the server (AES-256-GCM, key from scrypt). **Write the password down somewhere else.** Nobody can open a copy without it.
 - Give the key rights only to this bucket. For protection against somebody who takes over the site, leave out the right to delete, or switch on versioning or object lock in the storage. Old copies are then removed by a rule of the storage, not by Pressa.
 - Over SFTP the server is recognised by its key. **Check the connection** on the Backups screen first: it shows the fingerprint of that key without sending the password. Compare it with the one from the hosting and accept it. When the key changes, nothing is sent until you accept the new one. Signing in works with a password; keys of users are not supported yet.
+- Over WebDAV the folder from the address has to exist. Use `https`, and in Nextcloud a separate password for the application.
+- **A second place** gets every copy as well, so a failure of one company does not leave you without any. The password for the copies is the same.
+- **The database alone** can be copied every hour or every few hours. It takes little space, and restoring it leaves the files as they are. These copies have their own number to keep.
+- **When something is wrong with the copies** you get an e-mail, and chats and webhooks the event "Alarm": once for each problem, not every night.
 - Every site needs a folder of its own. Without one in the settings, Pressa makes a name from the domain and a random ending and shows it on the screen; write it down with the password.
 - A test copy of the site never writes to the storage.
 - **Block deletion for this many days** asks an S3 storage with Object Lock to refuse the removal of a copy until then, also to you and to anybody who has your key. Switch Object Lock on when you make the bucket.

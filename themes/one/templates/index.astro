@@ -5,7 +5,7 @@ import Entry from '../parts/Entry.astro';
 type Props = TemplateProps;
 const { query, context, options } = Astro.props;
 const { posts, total } = query.result;
-const intro = query.term?.description || query.author?.bio;
+const intro = query.term?.description || query.author?.bio || (query.page === 1 && own(query.type?.description ?? ''));
 const what = { term: query.taxonomy && own(query.taxonomy.singular), author: t('Autor'), date: t('Archiwum') }[query.kind as string];
 ---
 <Base context={context} options={options}>

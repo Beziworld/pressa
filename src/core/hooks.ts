@@ -50,6 +50,8 @@ export interface Actions {
   'user.login': [user: User, address: string];
   'user.login_failed': [login: string, address: string];
   'theme.switched': [slug: string];
+  /** A type of content or a taxonomy made in the panel has another technical name; everything the core keeps has followed. */
+  'type.renamed': [kind: 'type' | 'taxonomy', from: string, to: string];
   'update.installed': [version: string, previous: string];
   /** Removes what a plugin keeps about a person and reports how many items were removed. */
   'personal.erase': [email: string, removed: (count: number) => void];
@@ -85,6 +87,8 @@ export interface Filters {
     rows: { month: string; name: string; people: number; pages: { path: string; people: number }[] }[] | null,
     span: { from: string; to: string },
   ];
+  /** What an address shows, decided by a plugin before the site looks for it; null leaves the decision to the site. */
+  'page.query': [value: SiteQuery | null, url: URL];
   /** HTML between the heading of a list and its entries. */
   'list.before': [value: string, query: SiteQuery];
   /** Parts of the address that links to other pages of a list keep. */
@@ -110,6 +114,8 @@ export interface Filters {
   'seo.graph': [value: Record<string, unknown>[], post: Post | undefined, image: string];
   /** Address of a mailbox the site reads, so that people can answer remarks by an ordinary letter. */
   'mail.answers': [value: string];
+  /** Fields of an entry about to be written into its copy. A plugin takes out what must not repeat, such as a stock number. */
+  'post.copy': [meta: Record<string, any>, post: Post];
   /** Rules offered in the editor for entries meant for some people. */
   'access.rules': [value: { value: string; label: string }[]];
   /** Whether a person meets a rule of a closed entry that the core does not know. */
@@ -178,7 +184,8 @@ export async function doAction<K extends keyof Actions & string>(name: K, ...arg
   for (const listener of listeners().get(`a:${name}`) ?? []) {
     if (isMuted(listener.owner) && !GUARDS.includes(name)) continue;
     try {
-      noteUse(listener.owner);
+      // Every start and every change of any option reach those who listen, which says nothing about being useful.
+      if (name !== 'option.saved' && name !== 'site.ready') noteUse(listener.owner);
       await measured('hook', name, listener.owner, () => timed(listener.owner, () => listener.run(...(args as any[]))));
       noteCall(listener.owner, false);
     } catch (error) {

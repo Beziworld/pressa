@@ -1,3 +1,4 @@
+import { isJudging } from './comment-judge.ts';
 import { all, count, json } from './db.ts';
 import { mainLanguage, t } from './i18n.ts';
 import { option } from './options.ts';
@@ -37,7 +38,12 @@ export async function policyText(): Promise<string> {
       [
         say(
           'Gdy wysyłasz formularz, zapisujemy podane w nim odpowiedzi, żeby na nie odpowiedzieć. Usuwamy je po {days} dniach. Adres IP przechowujemy tylko jako skrót, który chroni przed nadużyciami.',
-          { days: pluginSettings('forms').keep_days ?? 365 },
+          {
+            days: Math.max(
+              pluginSettings('forms').keep_days ?? 365,
+              ...((pluginSettings('forms').forms ?? []) as { keep?: number | null }[]).map((form) => form.keep ?? 0),
+            ),
+          },
         ),
       ],
     ]);
@@ -53,7 +59,10 @@ export async function policyText(): Promise<string> {
           : []),
       ],
     ]);
-  if (option('registration_open') || (await count("SELECT COUNT(*) FROM {users} WHERE role NOT IN ('administrator')")) > 0)
+  if (
+    option('registration_open') ||
+    (await count("SELECT COUNT(*) FROM {users} WHERE role NOT IN ('administrator') AND no_account = 0")) > 0
+  )
     parts.push([
       say('Konta'),
       [
@@ -116,7 +125,14 @@ export async function policyText(): Promise<string> {
   if (option('ai_provider') && !option('ai_off'))
     parts.push([
       say('Sztuczna inteligencja'),
-      [say('Do tłumaczeń i opisów używamy zewnętrznej usługi AI. Trafiają do niej teksty witryny, a nie dane odwiedzających.')],
+      isJudging()
+        ? [
+            say('Do tłumaczeń i opisów używamy zewnętrznej usługi AI. Trafiają do niej teksty witryny.'),
+            say(
+              'Usługa AI pomaga też sprawdzać komentarze. Dostaje samą treść komentarza, bez imienia, adresu e-mail i adresu IP. O tym, co zostanie na stronie, decyduje człowiek.',
+            ),
+          ]
+        : [say('Do tłumaczeń i opisów używamy zewnętrznej usługi AI. Trafiają do niej teksty witryny, a nie dane odwiedzających.')],
     ]);
   parts.push([
     say('Twoje prawa'),

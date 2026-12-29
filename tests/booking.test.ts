@@ -20,7 +20,7 @@ import { all, count, insert, run } from '../src/core/db.ts';
 import { setOption } from '../src/core/options.ts';
 import { stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
 import { savePost, type Post } from '../src/core/posts.ts';
-import { freshSite } from './setup.ts';
+import { freshSite, settle } from './setup.ts';
 
 beforeEach(async () => {
   await freshSite();
@@ -41,9 +41,7 @@ const source = (kind: string, services: number[], more = {}): Promise<number> =>
   insert('bk_sources', { kind, name: kind, active: 1, data: JSON.stringify({ services, ...more }), created_at: iso(Date.now()) });
 /** Offers go out by themselves a moment after a place is given back. */
 const settled = async (): Promise<void> => {
-  await new Promise((resolve) => {
-    setTimeout(resolve, 50);
-  });
+  await settle();
   await offerPlaces();
 };
 let keys = 0;

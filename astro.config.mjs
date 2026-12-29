@@ -1,4 +1,5 @@
-import { existsSync, globSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
@@ -18,6 +19,33 @@ export default defineConfig({
   // The middleware compares the origin with the configured address, which also works behind a proxy.
   security: { checkOrigin: false },
   devToolbar: { enabled: false },
+  integrations: [
+    {
+      name: 'inline-scripts',
+      hooks: {
+        // Browsers run a script written into a page only by its hash, and only the build knows the ones it has written there.
+        'astro:build:ssr': ({ manifest }) => {
+          const hashes = manifest.inlinedScripts.map(([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`);
+          writeFileSync(new URL('./dist/server/inline-scripts.json', import.meta.url), JSON.stringify([...new Set(hashes)]));
+        },
+      },
+    },
+    {
+      name: 'languages',
+      hooks: {
+        // Texts of the application, themes and plugins in one file for each language, read when the language is first needed.
+        'astro:build:ssr': () => {
+          const words = {};
+          for (const pattern of ['src/lang/??.json', 'themes/*/lang/??.json', 'plugins/*/lang/??.json'])
+            for (const file of globSync(pattern).sort())
+              Object.assign((words[path.basename(file, '.json')] ??= {}), JSON.parse(readFileSync(file, 'utf8')));
+          const folder = new URL('./dist/server/lang/', import.meta.url);
+          mkdirSync(folder, { recursive: true });
+          for (const [code, texts] of Object.entries(words)) writeFileSync(new URL(`${code}.json`, folder), JSON.stringify(texts));
+        },
+      },
+    },
+  ],
   vite: {
     // Browsers run scripts of the panel only from files, and on the site two small ones save a request each.
     build: { assetsInlineLimit: (file) => (file.endsWith('.js') && !/(Foot|Windows)\.astro/.test(file) ? false : undefined) },

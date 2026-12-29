@@ -3,9 +3,9 @@
 The old site stays as it is, so you can try the move as many times as you like, for example on a [test copy](installation.md). Switch on the plugin **Import z innych systemów** and open **System → Import**.
 
 1. Choose where the content comes from and give the file or the address.
-2. Look at the preview. It says what will come, what will not, and saves nothing.
+2. Look at the preview. It says what will come, what will not, and saves nothing. Under **Zobacz gotowe strony przed importem** every entry opens in your theme the way it will look.
 3. Start the import. It runs in the background, and you can close the page.
-4. Read the report, assign the menus to places in the theme and look through the pages.
+4. Read the report, assign the menus to places in the theme and look through the pages. When something could not be brought, **Spróbuj jeszcze raz** repeats the import without sending the file, for a week.
 5. While the old site still works, press **Porównaj**. Every old address is opened next to its new page, and texts, pictures and redirects are compared.
 
 | From | How |
@@ -36,7 +36,7 @@ Add them in the second field; Pressa recognises what each of them is.
 | Pages made with Elementor, Divi 4 and WPBakery | blocks you can edit: columns, headings, texts, pictures, buttons, folded answers, tables of prices, films. Colours and spacing come from the theme. A widget without a counterpart leaves its words and is listed |
 | Forms of Elementor | the same, in their places |
 | Custom content types and taxonomies | made with the names and addresses of the old site, unless you switch that off |
-| Advanced Custom Fields | groups with their definitions, and values: rows, flexible content, galleries, relations, links, dates and places |
+| Advanced Custom Fields | groups with their definitions, and values: rows, flexible content, galleries, relations, links, dates and places. A working site gives values of groups that have **Show in REST API** on, without definitions, so the kinds of fields are worked out from the values. Add the file from **ACF, Tools, Export** to get the names as well |
 | Languages of Polylang | linked language versions; missing languages are added. WPML leaves its connections out of the export, so read a working site instead |
 | Categories, tags and custom taxonomies | the same, with their tree |
 | Menus | menus of the same names, with nesting |
@@ -53,8 +53,22 @@ Add them in the second field; Pressa recognises what each of them is.
 - Passwords. An author sets a new one with "forgotten password".
 - Widgets and settings, because the export file does not hold them.
 
-If a file could not be downloaded, import the same export file again: the picture is put into the entries that wait for it.
+If a file could not be downloaded, press **Spróbuj jeszcze raz** or import the same export file again: the picture is put into the entries that wait for it.
+
+## When the old site changes in the meantime
+
+Read the old site or its export file once more. The preview counts entries changed there since they came, and you choose:
+
+- **Zaktualizuj te, których nikt tu nie poprawiał** takes the new texts, pictures, categories and fields only where nobody has saved the entry here since the import. The others are listed in the report.
+- **Zaktualizuj wszystkie** takes all of them. The version from this site stays in the history of the entry.
+- **Zostaw tak, jak są** brings only new entries.
+
+Entries in the trash here stay there. Authors and comments of updated entries do not change. Entries brought by versions older than 1.2 have no mark of the last save, so they count as changed on both sites.
+
+## When the old site is slow or breaks off
+
+A fault for a moment is waited out. One that lasts stops the reading with a message instead of leaving entries out, and the next try goes on from the same page of the list. Answers are kept for a day at most. Kinds of content the old site refuses, and lists longer than one reading takes (5000 entries of a kind), are named in the preview.
 
 ## Large sites
 
-Downloads stop after about three minutes, because hostings cut longer requests off. The report then says how many files wait. Upload the same file again and the import continues; content is brought once all files are there.
+Hostings cut long requests off, so files come in parts of less than a minute each, one part after another without your help. Content is brought once all files are there. You may close the page; the bar on the screen shows how far the work has got.

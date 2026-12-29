@@ -40,6 +40,7 @@ export const safeHtml = (html: string, slug = ''): string =>
       'datalist',
     ],
     allowedAttributes: {
+      span: ['data-use', 'data-part', 'data-argument'],
       '*': COMMON,
       a: ['href', 'name', 'target', 'rel', 'download'],
       img: ['src', 'srcset', 'sizes', 'alt', 'width', 'height', 'loading', 'decoding'],
@@ -88,6 +89,14 @@ export const safeHtml = (html: string, slug = ''): string =>
     allowedSchemes: ['http', 'https', 'mailto', 'tel'],
     allowProtocolRelative: false,
     transformTags: {
+      // The only live parts a plugin may place are its own.
+      span: (tagName, { 'data-use': use, 'data-part': part, 'data-argument': argument, ...attribs }) => ({
+        tagName,
+        attribs:
+          use === 'live' && slug && part?.startsWith(`${slug}/`)
+            ? { ...attribs, 'data-use': use, 'data-part': part, ...(argument ? { 'data-argument': argument } : {}) }
+            : attribs,
+      }),
       form: (tagName, { action, ...attribs }) => ({
         tagName,
         attribs: slug && action?.startsWith(`/pressa/${slug}/`) && /^[\w/-]+$/.test(action) ? { ...attribs, action } : attribs,

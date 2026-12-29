@@ -6,10 +6,18 @@ import { trapHtml } from '@/core/antispam';
 import { examine } from '@/core/spam';
 import { applyFilters, doAction } from '@/core/hooks';
 import { option } from '@/core/options';
+import { askToConfirm, confirmSignup, signupOf } from '@/core/invites';
 import { saveUser } from '@/core/users';
 
 if (!option('registration_open')) return Astro.redirect('/admin/login');
+const role = option('default_role') === 'administrator' ? 'subscriber' : option('default_role');
+const token = Astro.url.searchParams.get('confirm') ?? '';
+const waiting = token ? await signupOf(token) : null;
 const { response, notice, values } = await handle(Astro, {
+  confirm: async () => {
+    await confirmSignup(token, role);
+    return { to: '/admin/login', text: t('Konto jest gotowe. Możesz się zalogować.') };
+  },
   register: async (input) => {
     const opinion = await examine({ purpose: 'account', read: (name) => String(input[name] ?? ''), address: Astro.locals.address, agent: Astro.request.headers.get('user-agent') ?? '', author: String(input.name ?? ''), email: String(input.email ?? ''), text: String(input.login ?? '') });
     // An account has no place to wait in, so the person learns at once that something is wrong.
@@ -18,15 +26,22 @@ const { response, notice, values } = await handle(Astro, {
     const blocked = await applyFilters('login.allowed', null, '', Astro.locals.address);
     if (blocked) throw new Error(blocked);
     await doAction('user.login_failed', '', Astro.locals.address);
-    const role = option('default_role') === 'administrator' ? 'subscriber' : option('default_role');
-    await saveUser({ login: String(input.login ?? ''), email: String(input.email ?? ''), name: String(input.name ?? ''), password: String(input.password ?? ''), role });
+    const person = { login: String(input.login ?? ''), email: String(input.email ?? ''), name: String(input.name ?? ''), password: String(input.password ?? '') };
+    if (option('registration_confirm')) {
+      await askToConfirm(person, role);
+      return { to: '/admin/login', text: t('Wysłaliśmy wiadomość. Otwórz z niej odnośnik, a konto będzie gotowe.') };
+    }
+    await saveUser({ ...person, role });
     return { to: '/admin/login', text: t('Konto jest gotowe. Możesz się zalogować.') };
   },
 });
 if (response) return response;
 ---
 <Gate title={t('Załóż konto')} notice={notice}>
-  <form method="post">
+  {token ? (
+    waiting ? <form method="post"><p>{t('Konto {login} z adresem {email} czeka na potwierdzenie.', { login: waiting.login, email: waiting.email })}</p><div class="form-foot"><button class="primary" name="_action" value="confirm">{t('Potwierdź i załóż konto')}</button></div></form>
+      : <p>{t('Odnośnik wygasł. Załóż konto jeszcze raz.')} <a href="/admin/register">{t('Załóż konto')}</a></p>
+  ) : <form method="post">
     <div class="fields">
       <div class="field"><label class="label" for="name">{t('Imię i nazwisko')}</label><input id="name" name="name" autocomplete="name" value={values?.name} /></div>
       <div class="field"><label class="label" for="login">{t('Login')}</label><input id="login" name="login" autocomplete="username" value={values?.login} required /></div>
@@ -35,6 +50,6 @@ if (response) return response;
       <Fragment set:html={trapHtml('account')} />
     </div>
     <div class="form-foot"><button class="primary" name="_action" value="register">{t('Załóż konto')}</button><a href="/admin/login">{t('Mam już konto')}</a></div>
-  </form>
+  </form>}
 </Gate>
 <script>import '../../components/proof';</script>

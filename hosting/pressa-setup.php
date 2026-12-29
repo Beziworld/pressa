@@ -115,7 +115,7 @@ function checks()
         $libc = run('ldd --version');
         if ($libc !== null && preg_match('/(\d+)\.(\d+)\s*$/m', strtok($libc, "\n"), $match) && stripos($libc, 'musl') === false) {
             $version = $match[1] . '.' . $match[2];
-            $add(version_compare($version, '2.28', '>='), true, say('Biblioteki systemu (glibc)', 'System libraries (glibc)'), $version, say('System jest za stary dla Node.js 24. Poproś hosting o nowszy serwer.', 'The system is too old for Node.js 24. Ask the hosting for a newer server.'));
+            $add(version_compare($version, '2.28', '>='), true, say('Biblioteki systemu (glibc)', 'System libraries (glibc)'), $version, say('System jest za stary dla Node.js. Poproś hosting o nowszy serwer.', 'The system is too old for Node.js. Ask the hosting for a newer server.'));
         }
         $node = '';
         foreach (array_merge(array_filter(array_reverse((array) optional('glob', '/opt/alt/alt-nodejs*/root/usr/bin/node'))), array_filter(array_reverse((array) optional('glob', '/opt/cpanel/ea-nodejs*/bin/node'))), array('node')) as $place) {

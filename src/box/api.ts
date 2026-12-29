@@ -18,6 +18,41 @@ export interface BoxPost {
   published_at: string | null;
   updated_at: string;
 }
+export interface BoxTerm {
+  id: number;
+  taxonomy: string;
+  name: string;
+  slug: string;
+  description: string;
+  parent_id: number | null;
+  language: string;
+  /** Published entries, on lists only. */ posts: number | null;
+  url: string;
+}
+export interface BoxMedia {
+  id: number;
+  name: string;
+  mime: string;
+  bytes: number;
+  width: number | null;
+  height: number | null;
+  alt: string;
+  title: string;
+  caption: string;
+  created_at: string;
+  url: string;
+  /** A smaller version of a picture. */ small: string | null;
+}
+export interface BoxComment {
+  id: number;
+  post_id: number;
+  parent_id: number | null;
+  author: string;
+  content: string;
+  status: 'approved' | 'pending' | 'spam' | 'trash';
+  created_at: string;
+  /** Only with `accounts`. */ email?: string;
+}
 export interface BoxUser {
   id: number;
   name: string;
@@ -97,6 +132,85 @@ export interface BoxApi {
   addTaxonomy: (item: Record<string, unknown>) => void;
   addCapability: (item: { name: string; label: string; help?: string }) => void;
   addPostAction: (action: { name: string; label: string; run: (post: BoxPost, user: BoxUser) => string | Promise<string> }) => void;
+  /** A command in the search of the panel (Ctrl+K). It opens `url` or carries out `run`, which returns what to say. */
+  addCommand: (command: {
+    name: string;
+    label: string;
+    words?: string;
+    icon?: string;
+    capability?: string;
+    url?: string;
+    run?: (user: BoxUser) => string | Promise<string>;
+  }) => void;
+  addWidget: (widget: {
+    type: string;
+    label: string;
+    fields?: Field[];
+    render: (settings: Record<string, any>, path: string) => Html;
+  }) => void;
+  /** A tile on the start screen of the panel. */
+  addTile: (tile: {
+    name: string;
+    label: string;
+    column?: 'main' | 'side';
+    capability?: string;
+    render: (context: { user: BoxUser }) => Html;
+  }) => void;
+  /** A small part of pages that differs from person to person. The page around it stays in the memory. */
+  addLivePart: (name: string, run: (visit: { user: BoxUser | null; path: string }, argument: string) => Html) => void;
+  /** The place of such a part, for HTML of blocks and shortcodes. `before` is shown until the part comes. */
+  livePart: (name: string, before?: string, argument?: string) => string;
+  /** A tool for AI assistants. Its name gets the slug of the plugin in front. Needs `tools`. */
+  addTool: (tool: {
+    name: string;
+    title: string;
+    description: string;
+    /** JSON Schema of the arguments. */ input?: { properties: Record<string, unknown>; required?: string[] };
+    writes?: boolean;
+    destructive?: boolean;
+    /** Permission a person must have to use it; `manage_options` when it is left out. */ capability?: string;
+    run: (args: Record<string, any>, context: { user: BoxUser | null }) => unknown;
+  }) => void;
+  /** A short message for people who manage plugins. Null removes it. */
+  notice: (
+    notice: { type: 'error' | 'warning' | 'success' | 'info'; text: string; link?: { screen: string; label: string } } | null,
+  ) => Promise<void>;
+  /** Hears of events named in `needs.events`, whichever plugin they come from. */
+  onEvent: (run: (event: string, data: Record<string, any>) => unknown) => void;
+  /** Says how messages of a kind reach another system. An error means another try later; return `{ refused: 'why' }` when trying again cannot help. */
+  addChannel: (name: string, run: (data: any) => unknown) => void;
+  /** Writes a message down and sends it, again and again for three days when the other side does not answer. */
+  send: (channel: string, label: string, data: unknown) => Promise<number>;
+  terms: {
+    list: (taxonomy: string, language?: string) => Promise<BoxTerm[]>;
+    /** Categories, tags and other terms of an entry. */ of: (post: number) => Promise<BoxTerm[]>;
+    /** Needs `content`. */ save: (data: Partial<BoxTerm>, id?: number) => Promise<BoxTerm>;
+    /** Needs `content`. */ assign: (post: number, taxonomy: string, ids: number[]) => Promise<void>;
+    /** Needs `content`. */ remove: (id: number) => Promise<void>;
+  };
+  media: {
+    list: (query?: { search?: string; kind?: string; page?: number; perPage?: number }) => Promise<{
+      items: BoxMedia[];
+      total: number;
+      pages: number;
+    }>;
+    get: (id: number) => Promise<BoxMedia | null>;
+    /** Up to 8 MB. Needs `media`. */
+    add: (name: string, data: string | Uint8Array, about?: { alt?: string; title?: string; caption?: string }) => Promise<BoxMedia>;
+    /** Needs `media`. */ update: (id: number, data: { alt?: string; title?: string; caption?: string }) => Promise<BoxMedia>;
+  };
+  comments: {
+    /** Approved ones below open entries; others need `comments`. */
+    list: (query?: { post?: number; status?: BoxComment['status']; page?: number; perPage?: number }) => Promise<{
+      items: BoxComment[];
+      total: number;
+      pages: number;
+    }>;
+    /** Passes the same checks as a comment of a visitor. Needs `comments`. */
+    add: (data: { post_id: number; author: string; email: string; content: string; parent_id?: number }) => Promise<BoxComment>;
+    /** Needs `comments`. */ setStatus: (id: number, status: BoxComment['status']) => Promise<void>;
+    /** Needs `comments`. */ remove: (id: number) => Promise<void>;
+  };
   posts: {
     list: (query?: {
       type?: string | string[];

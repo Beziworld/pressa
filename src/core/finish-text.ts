@@ -1,7 +1,7 @@
 import hljs from 'highlight.js/lib/common';
 import temml from 'temml';
 import { chartHtml, dataOf, type ChartKind } from './chart.ts';
-import { t } from './i18n.ts';
+import { PANEL, t } from './i18n.ts';
 import { decode } from './blocks.ts';
 import { escapeHtml, plain, slugify } from './util.ts';
 
@@ -36,6 +36,7 @@ export function finishText(source: string): string {
         ? whole
         : `${whole} data-use="${look}"${look === 'tabs' ? '' : ` data-words="${escapeHtml(JSON.stringify(look === 'slider' ? { before: t('Poprzednie zdjęcie'), after: t('Następne zdjęcie'), name: t('Karuzela zdjęć') } : { handle: t('Ile widać pierwszego zdjęcia') }))}"`}`;
     });
+  if (/class="(?:transcript|block-file)\b|<track\b|title="Film"/.test(html)) html = placeWords(html);
   if (html.includes('class="note"')) html = footnotes(html);
   if (html.includes(TOC)) html = contents(html);
   return kept.length
@@ -43,6 +44,27 @@ export function finishText(source: string): string {
         kept[Number(index)].replace(/\uE001(\d+)\uE001/g, (__, inner: string) => kept[Number(inner)]),
       )
     : html;
+}
+/**
+ * Words that the editor puts in by itself are stored in the language of the person who wrote.
+ * Readers get them in the language of the page; words typed by hand stay as they are.
+ */
+function placeWords(html: string): string {
+  const said = (text: string): boolean => PANEL.some((code) => t('Pobierz plik', undefined, code) === text);
+  return html
+    .replace(
+      /(<details class="transcript[^>]*>\s*<summary>)[^<]*(<\/summary>)/g,
+      (_, open: string, close: string) => `${open}${escapeHtml(t('Transkrypcja'))}${close}`,
+    )
+    .replace(/<track\b[^>]*>/g, (tag) =>
+      PANEL.some((code) => tag.includes(` label="${escapeHtml(t('Napisy', undefined, code))}"`))
+        ? tag.replace(/ label="[^"]*"/, ` label="${escapeHtml(t('Napisy'))}"`)
+        : tag,
+    )
+    .replace(/(<iframe\b[^>]* title=")Film"/g, (_, open: string) => `${open}${escapeHtml(t('Film'))}"`)
+    .replace(/(<div class="block-file[^>]*><a\b[^>]*>)([^<]*)(<\/a>)/g, (whole, open: string, text: string, close: string) =>
+      said(text) ? `${open}${escapeHtml(t('Pobierz plik'))}${close}` : whole,
+    );
 }
 const LANGUAGE = /\blanguage-([\w+#-]{1,20})/;
 function paint(whole: string, outer: string, inner: string, code: string): string {
