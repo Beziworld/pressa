@@ -19,7 +19,7 @@ import { meta, permalink, savePost, type Post } from '../src/core/posts.ts';
 import { contentHtml } from '../src/core/render.ts';
 import type { User } from '../src/core/users.ts';
 import { duringVisit } from '../src/core/visit.ts';
-import { account, freshSite } from './setup.ts';
+import { account, freshSite, settle } from './setup.ts';
 
 let boss: User;
 let cover: Media;
@@ -74,10 +74,6 @@ afterEach(async () => {
   await setOption('active_plugins', []);
   syncPlugins();
 });
-const settled = (): Promise<void> =>
-  new Promise((done) => {
-    setTimeout(done, 120);
-  });
 async function episode(title: string, more: { meta?: object; closed?: string; seconds?: number } = {}): Promise<Post> {
   const file = await storeFile(`${title}.mp3`, sound(more.seconds ?? 20), boss.id);
   const post = await savePost({
@@ -89,7 +85,7 @@ async function episode(title: string, more: { meta?: object; closed?: string; se
     ...(more.closed ? { closed: more.closed } : {}),
     meta: { pc_file: file.id, ...more.meta },
   });
-  await settled();
+  await settle();
   return post;
 }
 const call = async (

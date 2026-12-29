@@ -30,7 +30,7 @@ import { findPost, link, savePost, type Post } from '../src/core/posts.ts';
 import type { User } from '../src/core/users.ts';
 import { parseForm } from '../src/core/util.ts';
 import { duringVisit } from '../src/core/visit.ts';
-import { account, freshSite } from './setup.ts';
+import { account, freshSite, settle } from './setup.ts';
 
 const MINE = [
   'forms',
@@ -109,7 +109,6 @@ const act = async (plugin: string, slug: string, action: string, fields: Record<
   screenOf(plugin, slug).actions![action](formOf(fields), context('', user));
 const show = async (plugin: string, slug: string, query = '', user = boss): Promise<string> =>
   String(await screenOf(plugin, slug).render(context(query, user)));
-const settle = (): Promise<void> => new Promise((done) => void setTimeout(done, 40));
 const deliverOut = (): Promise<number> => runOutbox(Date.now() + 1000);
 const trap = (purpose: string): Record<string, string> => {
   const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 5000);

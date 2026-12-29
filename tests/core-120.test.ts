@@ -16,7 +16,7 @@ import { exportPerson } from '../src/core/privacy.ts';
 import { BUILTIN, blockTypes } from '../src/core/blocks.ts';
 import { widgetTypes } from '../src/core/widgets.ts';
 import { saveUser } from '../src/core/users.ts';
-import { account, freshSite } from './setup.ts';
+import { account, freshSite, settle } from './setup.ts';
 
 const sent: Message[] = [];
 const entry = async (title: string, values: Record<string, unknown> = {}): Promise<Post> =>
@@ -30,7 +30,7 @@ beforeEach(async () => {
 const settled = async (): Promise<void> => {
   const { flushOutbox } = (await import('../src/core/mail.ts')) as { flushOutbox?: () => Promise<void> };
   await flushOutbox?.();
-  await new Promise((done) => setTimeout(done, 50));
+  await settle();
 };
 
 it('keeps addresses and readable characters in the text version of a letter', () => {

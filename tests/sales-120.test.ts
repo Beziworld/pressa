@@ -133,6 +133,7 @@ it('lets a customer pay with points, and still finds points of pickup', async ()
   expect((await read()).points).toBeUndefined();
   expect((await send('shop/points', null, { query: '?by=inpost&q=krakow' })).status).toBe(404);
   await setOption('plugin_shop', { ...option('plugin_shop', {}), shipping: [{ name: 'P', kind: 'point', carrier: 'inpost' }] });
+  vi.stubGlobal('fetch', async () => Response.json({ items: [] }));
   const found = await send('shop/points', null, { query: '?by=inpost&q=krakow' });
   expect([found.status, found.body]).toEqual([200, '[]']);
 });
