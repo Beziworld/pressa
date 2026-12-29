@@ -30,6 +30,7 @@ jobs:
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
           echo "same=$([ "$found" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
   check:
+    name: tests (${{ matrix.node }})
     needs: seen
     if: needs.seen.outputs.same != 'true'
     runs-on: ubuntu-latest
@@ -255,6 +256,28 @@ jobs:
       - run: npm run build
       - name: Fit in the memory of a small server
         run: node --no-warnings scripts/memory.ts --limit ${{ matrix.system == 'windows-latest' && 320 || 256 }}
+  required:
+    # The rules of the repository wait for these names, whatever parts the work is split into and also when a round is skipped.
+    name: ${{ matrix.name }}
+    needs: [seen, check, postgres, mariadb]
+    if: always()
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: check (24), job: check }
+          - { name: check (26), job: check }
+          - { name: postgres, job: postgres }
+          - { name: mariadb, job: mariadb }
+    steps:
+      - name: Every part is green, or exactly these files have passed before
+        env:
+          RESULT: ${{ needs[matrix.job].result }}
+          SAME: ${{ needs.seen.outputs.same }}
+        run: |
+          echo "$RESULT, the same files have passed: $SAME"
+          [ "$RESULT" = success ] || { [ "$RESULT" = skipped ] && [ "$SAME" = true ]; }
   passed:
     # Speed is measured only in a pull request, so it may be left out. Everything else has to be green.
     needs: [seen, check, secrets, package, apache, postgres, mariadb, speed, browser, platforms]
