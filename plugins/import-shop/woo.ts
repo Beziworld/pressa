@@ -1,5 +1,6 @@
 import type { NewCategory, NewCode, NewOrder, NewProduct, NewReview, NewVariant, Page, Source } from './model';
 import { dayBefore, rateOf, STRANGE, words } from './model';
+import { today } from '../shop/catalog';
 import type { OrderStatus } from '../shop/orders';
 
 export type Ask = (path: string) => Promise<{ data: any; headers: Record<string, unknown> }>;
@@ -158,11 +159,12 @@ export function woo(ask: Ask, settings: { /** Whether prices in that shop are en
       for (const row of rows) {
         const rate = rateOfClass(row);
         const variants: NewVariant[] = [];
+        const days: { variant: NewVariant; from: string; to: string }[] = [];
         if (row.type === 'variable')
           for (let at = 1; at < 20; at++) {
             const { data } = await ask(`products/${row.id}/variations?per_page=100&page=${at}`);
-            for (const one of data)
-              variants.push({
+            for (const one of data) {
+              const variant: NewVariant = {
                 name:
                   (one.attributes ?? [])
                     .map((part: any) => String(part.option))
@@ -175,9 +177,25 @@ export function woo(ask: Ask, settings: { /** Whether prices in that shop are en
                 stock: one.manage_stock === true ? Number(one.stock_quantity) || 0 : one.stock_status === 'outofstock' ? 0 : null,
                 weight: grams(one.weight),
                 image: String(one.image?.src ?? ''),
-              });
+              };
+              variants.push(variant);
+              if (variant.sale) days.push({ variant, from: day(one.date_on_sale_from), to: day(one.date_on_sale_to) });
+            }
             if (data.length < 100) break;
           }
+        const uneven = days.some((one) => one.from !== days[0].from || one.to !== days[0].to);
+        const runs = ({ from, to }: { from: string; to: string }): boolean => from <= today() && (!to || to >= today());
+        // The days belong to the whole product here. When they differ, only what runs now is taken, until the first of them ends.
+        if (uneven) for (const one of days) if (!runs(one)) one.variant.sale = '';
+        const [from, to] = uneven
+          ? [
+              '',
+              days
+                .filter((one) => runs(one) && one.to)
+                .map((one) => one.to)
+                .sort()[0] ?? '',
+            ]
+          : [days[0]?.from ?? '', days[0]?.to ?? ''];
         const attributes: any[] = row.attributes ?? [];
         const brand = attributes.find((one) => /^(marka|brand|producent)$/i.test(one.name))?.options?.[0] ?? row.brands?.[0]?.name ?? '';
         items.push({
@@ -196,8 +214,9 @@ export function woo(ask: Ask, settings: { /** Whether prices in that shop are en
           rate,
           price: priced(row.regular_price || (row.type === 'variable' ? '' : row.price), rate),
           sale: priced(row.sale_price, rate),
-          saleFrom: day(row.date_on_sale_from),
-          saleTo: day(row.date_on_sale_to),
+          saleFrom: variants.length ? from : day(row.date_on_sale_from),
+          saleTo: variants.length ? to : day(row.date_on_sale_to),
+          uneven,
           stock: row.manage_stock ? Number(row.stock_quantity) || 0 : row.stock_status === 'outofstock' ? 0 : null,
           weight: grams(row.weight),
           features: attributes

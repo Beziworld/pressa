@@ -1,12 +1,14 @@
 import { labels, t } from '@/core/i18n';
 import type { Field } from '@/core/fields';
 import type { Plugin } from '@/core/plugins';
+import { mayRead } from '@/core/closed';
 import { option } from '@/core/options';
 import { errorResponse } from '@/core/error-page';
 import { byFact, whereFact, type FactTest } from '@/core/facts';
 import { findPost, meta, permalink, queryPosts, type Post } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
+import { currentVisit } from '@/core/visit';
 import { imageTag } from '@/core/media';
 import { calendar, type CalendarItem } from '../booking/ics';
 import { addDays, iso, local, moment } from '../booking/time';
@@ -410,6 +412,7 @@ export default {
       fields: [{ name: 'league', label: 'Tabela', type: 'post', postType: LEAGUE, required: true }],
       render: async (attributes) => {
         const league = (await findPost(Number(attributes.league) || null)) ?? (await entries(LEAGUE, 1))[0]?.post;
+        if (league && (league.password || !(await mayRead(league, currentVisit()?.user)))) return '';
         return league?.type === LEAGUE && league.status === 'publish'
           ? table(league.id, await meta(league.id))
           : `<p>${say('Wybierz tabelę w ustawieniach bloku.')}</p>`;

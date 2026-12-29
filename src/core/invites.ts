@@ -19,7 +19,7 @@ export const secretPassword = (): string => `${randomBytes(24).toString('base64u
 export async function inviteLink(user: User): Promise<string> {
   if (user.disabled) throw new Error('To konto jest wyłączone.');
   if (!user.invited_at) throw new Error('Ta osoba ma już hasło. Może je zmienić na ekranie logowania.');
-  const reset = await createReset(user.login, INVITE_DAYS * 24);
+  const reset = await createReset(user.id, INVITE_DAYS * 24);
   await run('UPDATE {users} SET invited_at = ? WHERE id = ?', now(), user.id);
   return siteUrl(`/admin/reset?token=${reset!.token}`);
 }
@@ -62,6 +62,8 @@ export async function askToConfirm(input: { login: string; email: string; name: 
   if (!/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(email)) throw new Error('Podaj poprawny adres e-mail.');
   const problem = await passwordFault(input.password, knownOf({ login, email, name }), role);
   if (problem) throw new Error(problem);
+  // Told about every such login, so the answer does not say whether the address belongs to somebody.
+  if (login.includes('@') && login.toLowerCase() !== email.toLowerCase()) throw new Error('Taki login jest już zajęty.');
   const site = option('site_title');
   const owner = await get('SELECT id FROM {users} WHERE LOWER(email) = ?', email.toLowerCase());
   if (!owner && (await get('SELECT id FROM {users} WHERE login = ?', login))) throw new Error('Taki login jest już zajęty.');

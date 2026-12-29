@@ -109,6 +109,7 @@ async function run({ key, args, context }) {
   return job(...args);
 }
 listen('message', (message) => {
+  if (message.ping) return void send({ pong: message.ping });
   if (message.answer) { const item = waiting.get(message.answer); waiting.delete(message.answer); if (item) message.error === undefined ? item.resolve(message.value) : item.reject(new Error(message.error)); return; }
   if (message.call) run(message).then((value) => send({ done: message.call, value: value === undefined ? null : plain(value) }), (error) => send({ done: message.call, error: String(error?.message ?? error).slice(0, 500) }));
 });

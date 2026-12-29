@@ -1,6 +1,6 @@
 import { all } from './db.ts';
 import { PANEL, SOURCE, mainLanguage, t } from './i18n.ts';
-import { sendMail } from './mail.ts';
+import { handOver } from './mail.ts';
 import { option } from './options.ts';
 import { addChannel, send } from './outbox.ts';
 import { siteUrl } from './render.ts';
@@ -23,7 +23,7 @@ addChannel('moved', async ({ id, from }: { id: number; from: string }) => {
   const code = PANEL.includes(person.language) ? person.language : PANEL.includes(mainLanguage()) ? mainLanguage() : SOURCE;
   const say = (text: string, values?: Record<string, string>): string => t(text, values, code);
   const address = siteUrl('/admin/login');
-  await sendMail({
+  await handOver({
     // It says where to sign in, so waiting for it in the panel makes no sense.
     direct: true,
     to: person.email,

@@ -598,6 +598,7 @@ export async function correctOrder(order: Order, input: Correction, userId: numb
         said.push(`${t('Dostawa', {}, mainLanguage())}: ${sum(order.shipping_total)} → ${sum(shipping)}`);
       if (total !== Number(order.total)) said.push(`${t('Razem', {}, mainLanguage())}: ${sum(order.total)} → ${sum(total)}`);
     }
+    const settled = contents && order.paid_at && order.data.settled === undefined ? await keptOf(order) : undefined;
     const data: OrderData = {
       ...order.data,
       address: input.address,
@@ -605,7 +606,7 @@ export async function correctOrder(order: Order, input: Correction, userId: numb
       phone: input.phone,
       company: input.company,
       nip: input.nip.replace(/[\s-]/g, ''),
-      ...(contents && order.paid_at && order.data.settled === undefined ? { settled: dueOf(order) } : {}),
+      ...(settled === undefined ? {} : { settled }),
     };
     const contact = JSON.stringify([
       order.email,
@@ -623,15 +624,39 @@ export async function correctOrder(order: Order, input: Correction, userId: numb
   if (net.size) await touchContent();
   return (await findOrder(order.id))!;
 }
+/** What is left of the payments online. A refund the operator has not answered yet does not count. */
+async function onlineOf(orderId: number): Promise<{ kept: number; back: number }> {
+  const row = await get<{ paid: number; back: number }>(
+    "SELECT COALESCE(SUM(amount), 0) AS paid, COALESCE(SUM(refunded), 0) AS back FROM {shop_payments} WHERE order_id = ? AND status = 'paid'",
+    orderId,
+  );
+  const open = await get<{ sum: number }>(
+    "SELECT COALESCE(SUM(r.amount), 0) AS sum FROM {shop_refunds} r JOIN {shop_payments} p ON p.id = r.payment_id WHERE p.order_id = ? AND r.status = 'waiting' AND r.note <> ''",
+    orderId,
+  );
+  const back = Number(row?.back ?? 0) - Number(open?.sum ?? 0);
+  return { kept: Number(row?.paid ?? 0) - back, back };
+}
+/** What the shop holds for a paid order whose content is about to change: all that was due, less the refunds since then. */
+async function keptOf(order: Order): Promise<number> {
+  const { kept, back } = await onlineOf(order.id);
+  if (order.data.squared !== undefined) return dueOf(order) + kept - order.data.squared;
+  return back ? kept : dueOf(order);
+}
 /** What the customer still owes after a correction, or, below zero, what should go back to them. */
 export const differenceOf = (order: Order): number => (order.data.settled === undefined ? 0 : dueOf(order) - order.data.settled);
 /** Notes that the difference was settled outside of the shop, or lowers what was paid by a refund. */
 export async function settleDifference(order: Order, refunded = 0): Promise<void> {
   if (order.data.settled === undefined) return;
   const left = order.data.settled - refunded;
+  const open = refunded && left !== dueOf(order);
   await run(
     'UPDATE {shop_orders} SET data = ?, updated_at = ? WHERE id = ?',
-    JSON.stringify({ ...order.data, settled: refunded && left !== dueOf(order) ? left : undefined }),
+    JSON.stringify({
+      ...order.data,
+      settled: open ? left : undefined,
+      squared: open ? order.data.squared : (await onlineOf(order.id)).kept,
+    }),
     now(),
     order.id,
   );
