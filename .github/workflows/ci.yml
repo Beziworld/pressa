@@ -5,8 +5,29 @@ on:
   pull_request:
 permissions:
   contents: read
+  actions: read
 jobs:
+  seen:
+    # The same files need no second round when they reach another branch.
+    runs-on: ubuntu-latest
+    outputs:
+      tree: ${{ steps.look.outputs.tree }}
+      same: ${{ steps.look.outputs.same }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Look for a run that has passed with exactly these files
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          # A mark left by a run of a fork proves nothing, so only marks of this repository count.
+          found=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=passed-$tree" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length' || echo 0)
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          echo "same=$([ "$found" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
   check:
+    needs: seen
+    if: needs.seen.outputs.same != 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -59,6 +80,8 @@ jobs:
       - name: No key or password in any version of any file
         run: node --no-warnings scripts/secrets.ts
   package:
+    needs: seen
+    if: needs.seen.outputs.same != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -103,7 +126,13 @@ jobs:
       - name: Install, use, kill and update the site on Apache
         run: node --no-warnings scripts/apache.ts --php ${{ matrix.php }} ${{ matrix.php == '8.6' && '--online' || '' }}
   postgres:
+    needs: seen
+    if: needs.seen.outputs.same != 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     services:
       postgres:
         image: postgres:17-alpine
@@ -118,19 +147,27 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      - run: npm test
+      - run: npm test -- --shard=${{ matrix.part }}/3
         env:
           TEST_POSTGRES: postgres://postgres:ci-only@127.0.0.1:5432
       - name: Two servers of one site
+        if: matrix.part == 1
         run: npm run build && node --no-warnings scripts/servers.ts
         env:
           TEST_POSTGRES: postgres://postgres:ci-only@127.0.0.1:5432
       - name: Take the database away from a running site
+        if: matrix.part == 1
         run: node --no-warnings scripts/hard-times.ts
         env:
           TEST_POSTGRES: postgres://postgres:ci-only@127.0.0.1:5432
   mariadb:
+    needs: seen
+    if: needs.seen.outputs.same != 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     services:
       mariadb:
         image: mariadb:11.8
@@ -145,15 +182,17 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      - run: npm test
+      - run: npm test -- --shard=${{ matrix.part }}/3
         env:
           TEST_MYSQL: mysql://root:ci-only@127.0.0.1:3306
       - name: Take the database away from a running site
+        if: matrix.part == 1
         run: npm run build && node --no-warnings scripts/hard-times.ts
         env:
           TEST_MYSQL: mysql://root:ci-only@127.0.0.1:3306
   speed:
-    if: github.event_name == 'pull_request'
+    needs: seen
+    if: github.event_name == 'pull_request' && needs.seen.outputs.same != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -177,6 +216,8 @@ jobs:
         working-directory: now
         run: node --no-warnings scripts/bench.ts --posts 5000 --against ../before --limit 25
   browser:
+    needs: seen
+    if: needs.seen.outputs.same != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -191,6 +232,8 @@ jobs:
       - name: Every screen of the panel
         run: node --no-warnings scripts/panel-tour.ts
   platforms:
+    needs: seen
+    if: needs.seen.outputs.same != 'true'
     # The package promises to run on servers with ARM processors and on Windows Server as well.
     strategy:
       fail-fast: false
@@ -208,3 +251,18 @@ jobs:
       - run: npm run build
       - name: Fit in the memory of a small server
         run: node --no-warnings scripts/memory.ts --limit ${{ matrix.system == 'windows-latest' && 320 || 256 }}
+  passed:
+    # Speed is measured only in a pull request, so it may be left out. Everything else has to be green.
+    needs: [seen, check, secrets, package, apache, postgres, mariadb, speed, browser, platforms]
+    if: >-
+      !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+      && needs.check.result == 'success' && needs.apache.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "$GITHUB_RUN_ID" > passed.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: passed-${{ needs.seen.outputs.tree }}
+          path: passed.txt
+          # News about libraries comes with time, so the mark does not last.
+          retention-days: 7
