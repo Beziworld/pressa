@@ -1,7 +1,7 @@
 import { judge } from '@/core/antispam';
 import { all, count, get, insert, now, run } from '@/core/db';
 import { isLanguage, mainLanguage, t, withLanguage } from '@/core/i18n';
-import { sendMail } from '@/core/mail';
+import { handOver, sendMail } from '@/core/mail';
 import { option } from '@/core/options';
 import type { PluginApi } from '@/core/plugins';
 import { findPost, permalink } from '@/core/posts';
@@ -74,7 +74,7 @@ export function addWatching(
   api.addChannel('outage', async ({ id, subject, html }: { id: number; subject: string; html: string }) => {
     const person = await get<Watcher>('SELECT * FROM {x_support_watchers} WHERE id = ? AND confirmed_at IS NOT NULL', id);
     if (person)
-      await sendMail({
+      await handOver({
         to: person.email,
         subject,
         html,

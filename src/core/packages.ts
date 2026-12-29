@@ -31,6 +31,9 @@ import { installedThemes, WAITING } from './theme-store.ts';
 import { VERSION } from './updates.ts';
 import type { Tool } from './mcp.ts';
 import { can, type User } from './users.ts';
+import { isShut, mayRead, openPart } from './closed.ts';
+import { currentVisit } from './visit.ts';
+import { openText, shownNow } from './when.ts';
 
 /**
  * Plugins installed in the panel from a signed file. Their code never runs inside of the
@@ -113,6 +116,17 @@ const seenPost = (post: Post): Record<string, unknown> => ({
   published_at: post.published_at,
   updated_at: post.updated_at,
 });
+/** The text of an entry for a plugin without the consent to content: what everybody may read. */
+const openContent = (post: Post): string => openText(isShut(post) ? (post.password ? '' : openPart(post.content)) : post.content);
+const knownPost = (post: Post, needs: PackageNeeds): Record<string, unknown> =>
+  seenPost(needs.content ? post : { ...post, content: openContent(post) });
+/** An entry for a plugin that adds something to a page: with the text its present visitor may read, because what the plugin prints goes to that visitor. */
+async function shownPost(post: Post): Promise<Record<string, unknown>> {
+  const { password, content } = post;
+  const whole = !password && (await mayRead(post, currentVisit()?.user));
+  return seenPost({ ...post, content: shownNow(whole ? content : password ? '' : openPart(content)) });
+}
+const isPost = (value: unknown): value is Post => isData(value) && 'uuid' in value && 'content' in value;
 const seenUser = (user: User | null): Record<string, unknown> | null => (user ? { id: user.id, name: user.name, role: user.role } : null);
 
 const WRITES = /^(records\.(add|remove|prune)|table\.(insert|update|remove)|files\.(write|remove))$/;
@@ -215,9 +229,10 @@ function answerer(slug: string, needs: () => PackageNeeds) {
         perPage: Math.min(100, Number(perPage) || 20),
         order,
         ...(status && status !== 'publish' ? { status } : {}),
+        open: !needs().content,
       } as QueryArgs);
       return {
-        items: found.posts.filter((post) => needs().content || (!post.password && !post.closed)).map(seenPost),
+        items: found.posts.map((post) => knownPost(post, needs())),
         total: found.total,
         pages: found.pages,
       };
@@ -226,7 +241,7 @@ function answerer(slug: string, needs: () => PackageNeeds) {
       const post = await findPost(Number(id));
       if (!post || !contentTypes().some((item) => item.name === post.type)) return null;
       if (!needs().content && (post.status !== 'publish' || post.password || post.closed)) return null;
-      return seenPost(post);
+      return knownPost(post, needs());
     },
     'posts.save': async (data, id) => {
       may('content');
@@ -423,9 +438,10 @@ function pluginOf(slug: string, { manifest }: Installed): Plugin {
       const later = (work: Promise<unknown>): void => void work.catch((error) => console.error(`[${slug}]`, error.message));
       for (const { name, key } of things.actions)
         if (Object.hasOwn(ACTIONS, name) || /^[a-z-]+:[a-z-]+$/.test(name))
-          api.addAction(name as keyof Actions & string, (...args: unknown[]) =>
-            later(call(slug, key, ACTIONS[name]?.(args, needs) ?? args.map(plainArgument), 10_000)),
-          );
+          api.addAction(name as keyof Actions & string, (...all: unknown[]) => {
+            const args = needs.content ? all : all.map((one) => (isPost(one) ? { ...one, content: openContent(one) } : one));
+            later(call(slug, key, ACTIONS[name]?.(args, needs) ?? args.map(plainArgument), 10_000));
+          });
       for (const { name, priority, key } of things.filters) {
         const shape = FILTERS[name];
         if (!shape || (shape.scripts && !needs.scripts) || (shape.content && !needs.content)) continue;
@@ -437,15 +453,9 @@ function pluginOf(slug: string, { manifest }: Installed): Plugin {
               key,
               [
                 value,
-                ...rest.map((one) =>
-                  !isData(one)
-                    ? plainArgument(one)
-                    : one.query
-                      ? page(one)
-                      : 'uuid' in one && 'content' in one
-                        ? seenPost(one as unknown as Post)
-                        : plainArgument(one),
-                ),
+                ...(await Promise.all(
+                  rest.map((one) => (isPost(one) ? shownPost(one) : isData(one) && one.query ? page(one) : plainArgument(one))),
+                )),
               ],
               1500,
             );
@@ -456,14 +466,14 @@ function pluginOf(slug: string, { manifest }: Installed): Plugin {
       }
       for (const { name, key } of things.shortcodes)
         api.addShortcode(name, async (attributes, content, post) =>
-          html(await call(slug, key, [attributes, content, post ? seenPost(post) : null], 3000)),
+          html(await call(slug, key, [attributes, content, post ? await shownPost(post) : null], 3000)),
         );
       for (const { key, ...block } of things.blocks)
         api.addBlock({
           ...block,
           fields: block.fields ?? [],
           render: async (attributes: Data, post: Post | null) =>
-            html(await call(slug, key, [attributes, post ? seenPost(post) : null], 3000)),
+            html(await call(slug, key, [attributes, post ? await shownPost(post) : null], 3000)),
         } as Parameters<typeof api.addBlock>[0]);
       for (const { key, actions, ...screen } of things.screens)
         api.addScreen({
@@ -517,7 +527,7 @@ function pluginOf(slug: string, { manifest }: Installed): Plugin {
           name,
           label,
           run: async (post, user) =>
-            String((await acting(slug, () => call(slug, key, [seenPost(post), seenUser(user)], 20_000))) ?? t('Gotowe.')),
+            String((await acting(slug, () => call(slug, key, [knownPost(post, needs), seenUser(user)], 20_000))) ?? t('Gotowe.')),
         });
       for (const { key, ...command } of things.commands ?? [])
         api.addCommand({

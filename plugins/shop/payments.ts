@@ -8,7 +8,9 @@ import { doAction } from '@/core/hooks';
 import { siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
+import { returnable } from './cases';
 import { gatewayOf, GATEWAYS, Refused, type Card, type Said, type Way } from './gateways';
+import { settleDifference } from './hand';
 import { money } from './money';
 import { addNote, dueOf, expireOrders, findOrder, moveOrder, NEXT, type Order, type Payment } from './orders';
 
@@ -185,7 +187,7 @@ export async function chargeAgain(order: Order, earlier: number, card?: Card): P
   }
 }
 
-async function tellOwner(order: Order, text: string): Promise<void> {
+export async function tellOwner(order: Order, text: string): Promise<void> {
   await addNote(order.id, text, null);
   const to = settingsOf().notify || option('admin_email');
   if (to)
@@ -349,10 +351,10 @@ export async function refundPayment(paymentId: number, amount: number, userId: n
     });
   });
   await addNote(row.order_id, t('Zlecono zwrot: {amount}.', { amount: money(amount, row.currency) }, mainLanguage()), userId);
-  return sendRefund(id);
+  return sendRefund(id, true);
 }
 /** Sends a refund to the operator. It can be sent again after a lost answer, because the same name never makes two refunds. */
-export async function sendRefund(id: number): Promise<RefundRow['status']> {
+export async function sendRefund(id: number, first = false): Promise<RefundRow['status']> {
   const refund = await get<RefundRow>('SELECT * FROM {shop_refunds} WHERE id = ?', id);
   const row = refund && (await get<PaymentRow>('SELECT * FROM {shop_payments} WHERE id = ?', refund.payment_id));
   if (!refund || !row || refund.status !== 'waiting') throw new Error('Tego zwrotu nie da się ponowić.');
@@ -360,12 +362,14 @@ export async function sendRefund(id: number): Promise<RefundRow['status']> {
   try {
     const { state, outside } = await gateway.refund(settingsOf(), row, refund.amount, refund.reference, notifyUrl(gateway.id));
     await run("UPDATE {shop_refunds} SET outside_id = ?, note = '' WHERE id = ?", outside, id);
-    if (state !== 'waiting') await endRefund(refund, row, state === 'paid');
+    // The money counts from the first good answer, so a refund whose answer got lost is counted here.
+    if (state !== 'waiting') await endRefund({ ...refund, note: '' }, row, state === 'paid');
     // Przelewy24 gives no answer here that the money has gone back, so an accepted order for it has to be enough.
     else if (row.operator === 'p24') {
       await tellReturned(refund, row);
       await markReturned(row);
     }
+    if (state !== 'failed' && (first || refund.note)) await countRefund(refund, row);
     return state === 'paid' ? 'done' : state === 'failed' ? 'failed' : 'waiting';
   } catch (error) {
     if (error instanceof Refused) {
@@ -418,12 +422,25 @@ async function endRefund(refund: RefundRow, row: PaymentRow, good: boolean, note
     // Money ordered at Przelewy24 was told about at once, because no answer from there is certain to come.
     if (row.operator !== 'p24') await tellReturned(refund, row);
     await markReturned(row);
+    // A report may bring the answer that got lost.
+    if (refund.note) await countRefund(refund, row);
   } else
     await tellOwner(
       (await findOrder(row.order_id))!,
       t('Operator odrzucił zwrot {amount}.', { amount: money(refund.amount, row.currency) }, mainLanguage()),
     );
 }
+/** Takes a refund off what is left to settle after a correction. */
+async function countRefund(refund: RefundRow, row: PaymentRow): Promise<void> {
+  const order = await findOrder(row.order_id);
+  if (order) await settleDifference(order, refund.amount);
+}
+/**
+ * Whether money that went back means that the order did as well. A gift card pays a part no operator
+ * knows about, so with one it takes a return of every piece.
+ */
+const comesBack = async (order: Order): Promise<boolean> =>
+  !order.voucher_total || order.status === 'refunded' || (await returnable(order)).every((line) => !line.left);
 /** Tells other plugins that money has gone back, also when it was only a part of it. */
 async function tellReturned(refund: RefundRow, row: PaymentRow): Promise<void> {
   const [order, fresh] = [await findOrder(row.order_id), await get<PaymentRow>('SELECT * FROM {shop_payments} WHERE id = ?', row.id)];
@@ -433,7 +450,7 @@ async function tellReturned(refund: RefundRow, row: PaymentRow): Promise<void> {
       currency: row.currency,
       operator: row.operator,
       reference: refund.reference,
-      whole: fresh.refunded >= fresh.amount,
+      whole: fresh.refunded >= fresh.amount && (await comesBack(order)),
     });
 }
 /** An order whose whole payment went back is refunded. */
@@ -443,8 +460,19 @@ async function markReturned(row: PaymentRow): Promise<void> {
     "SELECT COUNT(*) FROM {shop_payments} WHERE order_id = ? AND status = 'paid' AND refunded < amount",
     row.order_id,
   );
-  if (order && fresh && fresh.refunded >= fresh.amount && !others && NEXT[order.status].includes('refunded'))
+  if (!order || !fresh || fresh.refunded < fresh.amount || others || !NEXT[order.status].includes('refunded')) return;
+  if (await comesBack(order)) {
     await moveOrder(order, 'refunded', null);
+    return;
+  }
+  const text = t(
+    'Zwrócono całą wpłatę, a kwota z karty podarunkowej została w zamówieniu. Jeśli wraca całe zamówienie, zmień jego stan na „Zwrócone”.',
+    {},
+    mainLanguage(),
+  );
+  // Przelewy24 comes here twice: when it takes the refund and when it has sent the money.
+  if (!(await get("SELECT 1 AS found FROM {shop_events} WHERE order_id = ? AND kind = 'note' AND text = ?", order.id, text)))
+    await addNote(order.id, text, null);
 }
 async function settleRefund(operator: string, said: Said): Promise<void> {
   const refund = await get<RefundRow & { operator: string }>(

@@ -50,5 +50,9 @@
   "1.2.0": {
     "steps": 67,
     "seal": "e73e82728c70f15fbf001d92bc94bbd08af0734356dbe1b6bb580f3c799c645d"
+  },
+  "1.2.1": {
+    "steps": 67,
+    "seal": "e73e82728c70f15fbf001d92bc94bbd08af0734356dbe1b6bb580f3c799c645d"
   }
 }

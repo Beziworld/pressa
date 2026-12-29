@@ -411,7 +411,7 @@ export async function applyReleases(): Promise<number> {
     if (release.state !== 'planned' || release.error || !release.due_at || release.due_at > now()) continue;
     const user = await findUser(release.by);
     try {
-      if (!user) throw new Error('Osoba, która zaplanowała zmiany, nie ma już do nich prawa.');
+      if (!user || user.disabled) throw new Error('Osoba, która zaplanowała zmiany, nie ma już do nich prawa.');
       if (await together(() => goOut(user, release.id, true), 2)) done++;
     } catch (error) {
       if (isCrossed(error) || error instanceof StaleVersion) continue;

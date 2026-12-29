@@ -207,6 +207,7 @@ it('sells on Allegro from the same stock: joins, ties offers, brings orders, tel
       ],
     }),
     'PATCH api.allegro.pl/sale/product-offers/77': () => ({}),
+    'GET api.allegro.pl/sale/product-offers/77': () => ({ publication: { status: 'ENDED', endedBy: 'EMPTY_STOCK' } }),
     '/order/carriers': () => ({ carriers: [{ id: 'INPOST', name: 'InPost' }, { id: 'OTHER' }] }),
     '/order/checkout-forms/form-1/shipments': () => ({ shipments: [] }),
     'PUT api.allegro.pl/order/checkout-forms/form-1/fulfillment': () => ({}),

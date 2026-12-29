@@ -42,7 +42,7 @@ const { response, notice, values } = await handle(Astro, {
     // Said only to somebody who knows the password, so it tells strangers nothing about accounts.
     if (isCompanyOnly(user)) throw new Error('To konto loguje się przez firmę. Użyj przycisku pod formularzem.');
     if (await isPasswordOld(user)) {
-      const reset = await createReset(user.login);
+      const reset = await createReset(user.id);
       return { to: `/admin/reset?token=${reset!.token}`, text: t('Twoje hasło jest starsze, niż pozwalają zasady. Ustaw nowe.'), ok: false };
     }
     if (user.two_factor) {

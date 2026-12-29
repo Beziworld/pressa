@@ -5,15 +5,15 @@ import { option } from '@/core/options';
 import { isActive } from '@/core/plugins';
 import { findPost } from '@/core/posts';
 import { siteUrl } from '@/core/render';
-import { findUser, type User } from '@/core/users';
+import { digest, findUser, type User } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { today } from '../shop/catalog';
 import type { Every } from '../shop/custom';
 import { gatewayOf } from '../shop/gateways';
 import { money, toCents } from '../shop/money';
-import { dueOf, findOrder, fits, orderUrl, paymentsFor, placeOrder, type Order, type Payment } from '../shop/orders';
+import { dueOf, findOrder, fits, linesOf, orderUrl, paymentsFor, placeOrder, type Order, type Payment } from '../shop/orders';
 import { pageOf } from '../shop/pages';
-import { chargeAgain, startPayment } from '../shop/payments';
+import { chargeAgain, startPayment, tellOwner } from '../shop/payments';
 import { nextDay } from '../shop/subscriptions';
 import { about, courseOf, DAY, findAccess, GRACE, grant, PLAN, planOf, trimSeats, type Access, type Kind } from './model';
 
@@ -61,6 +61,7 @@ async function orderFor(
   amount: number,
   way: Payment,
   person: Person,
+  plan?: number,
 ): Promise<{ order: Order; token: string }> {
   const { address } = person;
   return placeOrder({
@@ -94,6 +95,7 @@ async function orderFor(
       extra: [],
       consents: [],
       access: access.id,
+      ...(plan ? { plan } : {}),
       ...(access.renew ? { keep: true } : {}),
     },
   });
@@ -186,12 +188,43 @@ async function dropExtraSeats(id: number, payer: User): Promise<void> {
     },
   );
 }
+const renewalKey = (access: Access): string => `renew:${access.id}:${access.until}`;
+/** Whether an order asks for the next period of the plan somebody has. */
+const isRenewal = async (order: Order, access: Access): Promise<boolean> =>
+  order.place_key === digest(renewalKey(access)) && (await linesOf(order.id))[0]?.name === access.source;
+/**
+ * The plan an order pays for. One that does not say it itself is known by its name: a renewal carries
+ * the name of the plan somebody has, anything else is for the plan chosen last.
+ */
+async function planIn(order: Order, access: Access): Promise<number | null> {
+  if (order.data.plan) return order.data.plan;
+  return (await isRenewal(order, access)) ? access.ref : access.next_ref;
+}
+/**
+ * Takes a payment for an order that no longer waits, because the person has chosen another plan since.
+ * It prolongs or changes the plan like any other, unless a newer order has been paid already.
+ */
+async function overtaken(order: Order, access: Access): Promise<boolean> {
+  // Both are written down at one moment only when the money comes, and not when the order goes back to this state.
+  if (order.status !== 'paid' || order.paid_at !== order.updated_at || access.order_id === order.id) return false;
+  if (order.id > (access.order_id ?? 0) && access.kind === PLAN && (order.data.plan || (await isRenewal(order, access)))) return true;
+  await tellOwner(
+    order,
+    t('Klient zapłacił za plan, który zastąpił już innym. Zwróć pieniądze albo umów się z klientem.', {}, mainLanguage()),
+  );
+  return false;
+}
 /** Goes with what happens to an order: opens, prolongs or closes. An order counts once, however often it is announced. */
 export async function followOrder(order: Order): Promise<void> {
   const access = order.data.access ? await findAccess(order.data.access) : undefined;
-  if (!access || access.last_order_id !== order.id) return;
+  if (!access) return;
+  const waited = access.last_order_id === order.id;
+  if (!waited && !(await overtaken(order, access))) return;
+  const plan = await planIn(order, access);
+  // A plan chosen after this order was made stays chosen, and an order for it goes on waiting.
+  const kept = access.next_ref && plan !== access.next_ref ? access.next_ref : null;
   if (['paid', 'packing', 'sent', 'done'].includes(order.status)) {
-    const change = access.next_ref ? await findPost(access.next_ref) : undefined;
+    const change = plan && plan !== access.ref ? await findPost(plan) : undefined;
     const next = change ? planOf((await about(change)).fields) : null;
     const every = next?.every ?? access.every;
     const course = access.kind === PLAN ? null : courseOf((await about((await findPost(access.ref))!)).fields);
@@ -202,17 +235,19 @@ export async function followOrder(order: Order): Promise<void> {
         : Date.now();
     const until = every ? after(from, every) : course?.days ? new Date(Date.now() + course.days * DAY).toISOString() : null;
     const { changes } = await run(
-      "UPDATE {mb_access} SET status = 'active', until = ?, ref = ?, price = ?, every = ?, seats = ?, source = ?, next_ref = NULL, last_order_id = NULL, order_id = ?, updated_at = ? WHERE id = ? AND last_order_id = ?",
+      "UPDATE {mb_access} SET status = 'active', until = ?, ref = ?, price = ?, every = ?, seats = ?, source = ?, next_ref = ?, last_order_id = ?, order_id = ?, updated_at = ? WHERE id = ? AND COALESCE(last_order_id, 0) = ?",
       until,
       change?.id ?? access.ref,
       next?.price ?? access.price,
       every,
       next?.seats ?? access.seats,
       change?.title ?? access.source,
+      kept,
+      kept && !waited ? access.last_order_id : null,
       order.id,
       now(),
       access.id,
-      order.id,
+      access.last_order_id ?? 0,
     );
     const user = changes ? await findUser(access.user_id) : null;
     if (user && change) await dropExtraSeats(access.id, user);
@@ -221,7 +256,8 @@ export async function followOrder(order: Order): Promise<void> {
   } else if (order.status === 'cancelled') {
     // An unpaid change leaves the plan as it was, and an unpaid beginning leaves nothing.
     await run(
-      "UPDATE {mb_access} SET status = CASE WHEN status = 'waiting' THEN 'ended' ELSE status END, last_order_id = NULL, next_ref = NULL, updated_at = ? WHERE id = ? AND last_order_id = ?",
+      "UPDATE {mb_access} SET status = CASE WHEN status = 'waiting' THEN 'ended' ELSE status END, last_order_id = NULL, next_ref = ?, updated_at = ? WHERE id = ? AND last_order_id = ?",
+      kept,
       now(),
       access.id,
       order.id,
@@ -291,7 +327,7 @@ export async function changePlan(access: Access, id: number, person: Person, way
   const amount = Math.max(0, next.price - leftOf(access));
   const way = (await waysFor(Math.max(1, amount))).find((one) => one.id === wayId);
   if (!way) throw new Error('Wybierz sposób płatności.');
-  const { order, token } = await orderFor(access, `change:${access.id}:${key}`, post.title, amount, way, person);
+  const { order, token } = await orderFor(access, `change:${access.id}:${key}`, post.title, amount, way, person, post.id);
   await run(
     'UPDATE {mb_access} SET next_ref = ?, last_order_id = ?, payment = ?, updated_at = ? WHERE id = ?',
     post.id,
@@ -357,7 +393,7 @@ export async function renewAccess(at = Date.now()): Promise<number> {
       const { order, token } = await withLanguage(before?.data.language ?? mainLanguage(), true, () =>
         orderFor(
           access,
-          `renew:${access.id}:${access.until}`,
+          renewalKey(access),
           title,
           price,
           { ...way, hold: Math.max(way.hold, (GRACE + 1) * 1440) },
@@ -372,6 +408,7 @@ export async function renewAccess(at = Date.now()): Promise<number> {
               nip: nip ?? '',
             },
           },
+          access.kind === PLAN ? (change?.id ?? access.ref) : undefined,
         ),
       );
       if (

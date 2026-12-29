@@ -93,15 +93,20 @@ async function sendOrder(settings: Settings, link: Link, again: boolean): Promis
     item: line.item_id,
     total: Number(line.total),
   }));
+  const cod = order.payment === 'cod' && !order.paid_at;
+  // The amount to collect is the sum of the prices there, so what a gift card has paid lowers each of them alike.
+  const whole = lines.reduce((sum, line) => sum + line.total, Number(order.shipping_total));
+  const collect = cod ? whole - Number(order.voucher_total) : whole;
+  const priceOf = (line: { total: number; quantity: number }): number =>
+    Math.floor((whole ? Math.floor((line.total * collect) / whole) : 0) / line.quantity);
   const products = lines.map(({ item, total, ...line }) => ({
     ...line,
     product_id: known.get(Number(item))?.outside ?? '',
-    price_brutto: Math.floor(total / line.quantity) / 100,
+    price_brutto: priceOf({ total, quantity: line.quantity }) / 100,
   }));
   // A price that does not divide evenly leaves some grosze, which go with the delivery so the sum stays true.
-  const rest = lines.reduce((sum, line) => sum + line.total - Math.floor(line.total / line.quantity) * line.quantity, 0);
+  const delivery = lines.reduce((left, line) => left - priceOf(line) * line.quantity, collect);
   const to = data.delivery ?? data.address;
-  const cod = order.payment === 'cod' && !order.paid_at;
   const made = await ask(settings, 'addOrder', {
     order_status_id: Number(settings.base_status) || 0,
     ...(Number(settings.base_source) ? { custom_source_id: Number(settings.base_source) } : {}),
@@ -112,14 +117,21 @@ async function sendOrder(settings: Settings, link: Link, again: boolean): Promis
     paid: !!order.paid_at || !dueOf(order),
     user_comments: cut(data.note, 510),
     admin_comments: cut(
-      order.voucher_total ? t('Zapłacono kartą podarunkową: {amount} zł.', { amount: (order.voucher_total / 100).toFixed(2) }) : '',
+      order.voucher_total
+        ? [
+            t('Zapłacono kartą podarunkową: {amount} zł.', { amount: (order.voucher_total / 100).toFixed(2) }),
+            cod ? t('Ceny są już o tę kwotę niższe.') : '',
+          ]
+            .filter(Boolean)
+            .join(' ')
+        : '',
       200,
     ),
     email: order.email,
     phone: data.phone,
     user_login: cut(data.market?.login ?? '', 30),
     delivery_method: cut(data.shippingName, 30),
-    delivery_price: (Number(order.shipping_total) + rest) / 100,
+    delivery_price: delivery / 100,
     delivery_fullname: cut(to.name, 156),
     delivery_company: data.delivery ? '' : cut(data.company, 156),
     delivery_address: cut(to.street, 156),

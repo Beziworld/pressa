@@ -135,7 +135,12 @@ export async function importXliff(
       result.skipped++;
       continue;
     }
-    const { segments } = await pairOf(post, file.language);
+    const { segments, target } = await pairOf(post, file.language);
+    // A version that is already there is an entry of its own, with its own author and rights.
+    if (target && !may(target)) {
+      result.skipped++;
+      continue;
+    }
     const memory = new Map(segments.filter((item) => item.state !== 'new').map((item) => [item.source, item.target]));
     for (const [from, to] of file.units) memory.set(from, to);
     const known = new Set(segments.map((item) => item.source));

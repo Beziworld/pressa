@@ -555,6 +555,14 @@ async function restoreData(data: Stored, copy?: { url: string }): Promise<void> 
       // Pages kept in memory show the content from before.
       // Copies made by older versions may hold published entries without a date.
       await run("UPDATE {posts} SET published_at = created_at WHERE published_at IS NULL AND status IN ('publish', 'future')");
+      if (!merged) {
+        // What the copy holds as not sent may have gone out after it was made. Nothing leaves twice without a person.
+        await run(
+          "UPDATE {mail_log} SET status = 'failed', error = ?, next_at = NULL WHERE status IN ('retry', 'sending')",
+          t('Wysyłanie zostało przerwane.'),
+        );
+        await setOption('restored_at', now());
+      }
       await setOption('content_version', now());
     });
   await restore().catch(async (error) => {

@@ -274,10 +274,16 @@ export const sendStock = (settings: Settings): Promise<number> =>
     'offer',
     Math.max(0, Number(settings.reserve) || 0),
     async ([link]) => {
-      // Allegro ends an offer without pieces by itself. One that has ended comes back only when the shop had ended it.
-      const back = settings.allegro_renew && link.known === 0 && link.stock > 0;
-      if (link.known === 0 && link.stock > 0 && !back) return [link.id];
-      await ask(settings, 'PATCH', `/sale/product-offers/${encodeURIComponent(link.outside_id)}`, {
+      const path = `/sale/product-offers/${encodeURIComponent(link.outside_id)}`;
+      let back = false;
+      if (link.known === 0 && link.stock > 0) {
+        if (!settings.allegro_renew) return [link.id];
+        // Allegro ends an offer without pieces by itself and says so. One ended for any other reason, also an unknown one, stays ended.
+        const { publication } = await ask(settings, 'GET', path);
+        back = publication?.status === 'ENDED' && publication.endedBy === 'EMPTY_STOCK';
+        if (publication?.status === 'ENDED' && !back) return [link.id];
+      }
+      await ask(settings, 'PATCH', path, {
         stock: { available: link.stock },
         ...(back ? { publication: { status: 'ACTIVE' } } : {}),
       });

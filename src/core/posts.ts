@@ -486,11 +486,26 @@ export async function trashPost(id: number): Promise<void> {
   await dropFacts(id);
   await doAction('post.trashed', post);
 }
-export async function restorePost(id: number): Promise<void> {
+/**
+ * Takes an entry out of the trash as a draft. With `asBefore` it gets back the state it had when it
+ * went there, and whoever listens to publications hears of one that is on the site again.
+ */
+export async function restorePost(id: number, asBefore = false): Promise<void> {
   const post = await findPost(id);
   if (post?.status !== 'trash') return;
-  await move(post, { status: 'draft', slug: await uniqueSlug(post.slug, post.type, id, post.parent_id, post.language || undefined) });
-  await writeFacts({ ...post, status: 'draft' }, await meta(id));
+  const status = asBefore ? await statusBefore(post) : 'draft';
+  await move(post, { status, slug: await uniqueSlug(post.slug, post.type, id, post.parent_id, post.language || undefined) });
+  await writeFacts({ ...post, status }, await meta(id));
+  if (status === 'draft') return;
+  const saved = (await findPost(id))!;
+  await doAction('post.saved', saved, post, undefined, ['status']);
+  if (saved.status === 'publish') await doAction('post.published', saved);
+}
+/** The state written down when an entry went to the trash; a draft when somebody has saved it since then. */
+async function statusBefore(post: Post): Promise<Status> {
+  const row = await get('SELECT settings FROM {revisions} WHERE post_id = ? AND version = ? ORDER BY id DESC', post.id, post.version - 1);
+  const { status } = json<{ status?: Status }>(row?.settings, {});
+  return status && status !== 'trash' && Object.hasOwn(STATUS, status) ? status : 'draft';
 }
 /**
  * Keeps the other side of two-way relations in step: an entry added here gets this one in its own
