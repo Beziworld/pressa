@@ -28,7 +28,9 @@ export async function overdue(date = new Date(), limit = 50): Promise<Overdue[]>
       limit,
     )),
     ...(await all(
-      "SELECT p.id, p.type, p.title, c.due_at AS due, c.error AS reason FROM {planned_changes} c JOIN {posts} p ON p.id = c.post_id WHERE c.due_at <= ? AND p.status <> 'trash' ORDER BY c.due_at LIMIT ?",
+      // The inner list makes the database begin with the few planned changes instead of all entries.
+      "SELECT p.id, p.type, p.title, c.due_at AS due, c.error AS reason FROM {planned_changes} c JOIN {posts} p ON p.id = c.post_id WHERE p.id IN (SELECT post_id FROM {planned_changes} WHERE due_at <= ?) AND c.due_at <= ? AND p.status <> 'trash' ORDER BY c.due_at LIMIT ?",
+      before,
       before,
       limit,
     )),
