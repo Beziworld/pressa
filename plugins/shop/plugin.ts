@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto';
 import { judge, visitorKey } from '@/core/antispam';
-import { all, run } from '@/core/db';
+import { all, count, run } from '@/core/db';
 import { errorResponse } from '@/core/error-page';
 import { isLanguage, labels, mainLanguage, t, withLanguage } from '@/core/i18n';
 import { plainPage } from '@/core/plain-page';
 import { sendMail } from '@/core/mail';
 import { findMedia, timedUrl } from '@/core/media';
-import { option } from '@/core/options';
+import { option, setOption } from '@/core/options';
 import { doAction } from '@/core/hooks';
-import type { Plugin, RequestContext } from '@/core/plugins';
-import type { Field } from '@/core/fields';
+import { isActive, type Plugin, type RequestContext } from '@/core/plugins';
+import { secret, type Field } from '@/core/fields';
 import { findPost, meta, permalink, savePost, type Post } from '@/core/posts';
 import { resolve } from '@/core/query';
 import { contentHtml, siteUrl } from '@/core/render';
@@ -59,7 +59,7 @@ import { cleanCode, quoteCart } from './discounts';
 import { findGoods, ordersSheet } from './hand';
 import { gatewayOf } from './gateways';
 import { durabilityOf, durabilitySvg, noticePicture } from './guarantee';
-import { findInvoice, issueFor, mayOpen } from './invoices';
+import { canInvoice, findInvoice, issueFor, mayOpen } from './invoices';
 import { FEEDS, feed, type Feed } from './feeds';
 import { isDay } from './reports';
 import { filtersHtml, isProductList, narrow, paramsOf, readChosen, withoutSecret } from './filters';
@@ -72,7 +72,7 @@ import { amountUnder, linesUnder, RATES_NOW, rateUnder, taxingOf } from './taxes
 import { shownProduct, tellWatchers, watchItem } from './wishes';
 import { findParcel, followParcels, labelOf, pruneLabels } from './parcels';
 import { findPoint, refreshPoints, searchPoints } from './points';
-import { certificateDays, handOver, isOffline, receiptOf, signIn, workKsef } from './ksef';
+import { certificateDays, handOver, isOffline, receiptOf, signIn, tokenDays, workKsef } from './ksef';
 import { expireUnpaid, onlinePayments, refreshPayments, refreshRefunds, refreshWays, settle, startPayment } from './payments';
 import { addPayoutScreen, bringPayouts } from './payouts';
 import { addStockScreens } from './admin-stock';
@@ -722,6 +722,13 @@ export default {
           type: 'select',
           default: 'off',
           options: { off: 'Wyłączone', test: 'Testowe', demo: 'Demo', prod: 'Produkcyjne' },
+        },
+        {
+          name: 'ksef_outside',
+          label: 'Faktury wysyła do KSeF inny program',
+          type: 'toggle',
+          help: 'Zaznacz, a panel przestanie przypominać o wyłączonym KSeF.',
+          when: { field: 'ksef', is: ['off'] },
         },
         {
           name: 'ksef_by',
@@ -2167,39 +2174,84 @@ export default {
     api.addAction('shop:order' as `${string}:${string}`, async (order: Order) => {
       if (order.status === 'held') await askConsent(order);
     });
-    /** Says how long the certificate of KSeF still works; without a valid one no invoice gets its number. */
-    const watchCertificate = (): { days: number; text: string } => {
-      const [first] = certificateDays(settings());
-      const name = first?.name ?? '';
-      const days = first?.days ?? 999;
-      const source =
-        days > 30
-          ? ''
-          : days < 0
-            ? 'Certyfikat KSeF {name} stracił ważność. Pobierz nowy i wklej go w ustawieniach.'
-            : 'Certyfikat KSeF {name} straci ważność za {days} dni. Pobierz nowy i wklej go w ustawieniach.';
-      const text = source && t(source, { name, days }, mainLanguage());
-      api.notice(
-        source
-          ? {
-              type: days < 7 ? 'error' : 'warning',
-              text: source,
-              values: { name, days },
-              link: { screen: 'settings', label: 'Ustawienia' },
-            }
-          : null,
-      );
-      return { days, text };
+    /** Whether the shop makes invoices for companies that nothing sends to KSeF. */
+    const missesKsef = async (): Promise<boolean> => {
+      const all = settings();
+      if ((all.ksef ?? 'off') !== 'off' || all.ksef_outside || !canInvoice(all)) return false;
+      // The accounting program sends the invoices it gets from the shop.
+      if (isActive('shop-office') && option<Record<string, any>>('plugin_shop-office', {}).books) return false;
+      return (all.invoices ?? 'off') !== 'off' || !!(await count("SELECT COUNT(*) FROM {shop_invoices} WHERE kind = 'invoice'"));
     };
-    watchCertificate();
+    let round = 0;
+    /** Says what stands between invoices and KSeF: a certificate or a token that ends, or KSeF switched off. */
+    const watchKsef = async (): Promise<{ days: number; text: string; subject: string }> => {
+      const mine = ++round;
+      const [certificate] = certificateDays(settings());
+      const token = tokenDays(settings(), option<string>('shop_ksef_token', '') || '');
+      const found = [
+        ...(certificate && certificate.days <= 30
+          ? [
+              {
+                days: certificate.days,
+                title: 'Certyfikat KSeF wymaga wymiany',
+                text:
+                  certificate.days < 0
+                    ? 'Certyfikat KSeF {name} stracił ważność. Pobierz nowy i wklej go w ustawieniach.'
+                    : 'Certyfikat KSeF {name} straci ważność za {days} dni. Pobierz nowy i wklej go w ustawieniach.',
+                values: { name: certificate.name, days: certificate.days } as Record<string, string | number>,
+              },
+            ]
+          : []),
+        // The day is an estimate, so the reminder ends when the token evidently still works.
+        ...(token !== null && token <= 30 && token >= -30
+          ? [
+              {
+                days: token,
+                title: 'Sprawdź ważność tokena KSeF',
+                text:
+                  token < 0
+                    ? 'Token KSeF mógł stracić ważność. Sprawdź to w Aplikacji Podatnika i w razie potrzeby wklej nowy.'
+                    : 'Token KSeF może przestać działać za {days} dni. Sprawdź to w Aplikacji Podatnika i w razie potrzeby wklej nowy.',
+                values: (token < 0 ? {} : { days: token }) as Record<string, string | number>,
+              },
+            ]
+          : []),
+      ].sort((a, b) => a.days - b.days);
+      const [first] = found;
+      const off = !first && (await missesKsef());
+      const link = { screen: 'settings', label: 'Ustawienia' };
+      // Settings saved in the meantime are looked at by a later round.
+      if (mine === round)
+        api.notice(
+          first
+            ? { type: first.days < 7 ? 'error' : 'warning', text: first.text, values: first.values, link }
+            : off
+              ? {
+                  type: 'warning',
+                  text: 'Od 1 stycznia 2027 faktury dla firm muszą być w KSeF, a sklep ich tam nie wysyła. Włącz KSeF albo zaznacz, że robi to inny program.',
+                  link,
+                }
+              : null,
+        );
+      return { days: first?.days ?? 999, text: first ? t(first.text, first.values, mainLanguage()) : '', subject: first?.title ?? '' };
+    };
+    const watchLater = (): void => void watchKsef().catch((error) => console.error('[shop]', error));
+    watchLater();
+    api.addAction('option.saved', async (name, value, before) => {
+      if (name !== 'plugin_shop' && name !== 'plugin_shop-office') return;
+      const tokenOf = (all: unknown): string => secret((all as Record<string, any> | null)?.ksef_token ?? '');
+      // The same token is encrypted anew at every saving, so what counts is the token itself.
+      if (name === 'plugin_shop' && tokenOf(value) && tokenOf(value) !== tokenOf(before)) await setOption('shop_ksef_token', today());
+      watchLater();
+    });
     api
       .schedule('certificates', 'Sprawdzanie, do kiedy ważny jest certyfikat KSeF', async () => {
-        const { days, text } = watchCertificate();
+        const { days, text, subject } = await watchKsef();
         const to = settings().notify || option('admin_email');
         if (text && to && [30, 14, 7, 1, -1].includes(days))
           await sendMail({
             to,
-            subject: t('Certyfikat KSeF wymaga wymiany', {}, mainLanguage()),
+            subject: t(subject, {}, mainLanguage()),
             html: `<p>${escapeHtml(text)}</p>`,
           }).catch((error) => console.error('[shop]', error.message));
         return text ? 1 : 0;

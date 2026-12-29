@@ -1,6 +1,8 @@
 import { all, count, get, insert, json, now, run } from '@/core/db';
 import { errorResponse } from '@/core/error-page';
 import { isLanguage, mainLanguage, t, withLanguage } from '@/core/i18n';
+import { isWaiting } from '@/core/mail';
+import { option } from '@/core/options';
 import { plainPage } from '@/core/plain-page';
 import type { Plugin, PluginApi } from '@/core/plugins';
 import { formatDate } from '@/core/posts';
@@ -109,6 +111,13 @@ export function letterQueue<A>(
     },
     send: async (most = 60) => {
       let sent = 0;
+      // Letters planned before the copy that was restored may have gone out after it was made.
+      const restored = option('restored_at', '');
+      if (restored)
+        await run(
+          `UPDATE ${LETTERS} SET status = 'failed' WHERE status IN ('waiting', 'sending') AND mailing_id IN (SELECT id FROM ${MAILINGS} WHERE created_at < ?)`,
+          restored,
+        );
       const mailings = new Map<number, Mailing<A>>();
       for (const row of await all<{ id: number; mailing_id: number; email: string; tries: number }>(
         `SELECT l.id, l.mailing_id, l.email, l.tries FROM ${LETTERS} l JOIN ${MAILINGS} m ON m.id = l.mailing_id WHERE l.status = 'waiting' AND m.status = 'sending' ORDER BY l.id LIMIT ?`,
@@ -132,6 +141,12 @@ export function letterQueue<A>(
           sent++;
         } catch (error) {
           console.error(`[${plugin}]`, (error as Error).message);
+          // The log of messages sends it again by itself. The others wait for a server that answers.
+          if (isWaiting(error)) {
+            await run(`UPDATE ${LETTERS} SET status = 'sent', sent_at = ? WHERE id = ?`, now(), row.id);
+            sent++;
+            break;
+          }
           const tries = Number(row.tries) + 1;
           await run(`UPDATE ${LETTERS} SET status = ?, tries = ? WHERE id = ?`, tries > 2 ? 'failed' : 'waiting', tries, row.id);
           break;

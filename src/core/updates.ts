@@ -1,7 +1,19 @@
 import { isDemo } from './demo.ts';
 import { PUBLIC_KEY } from './release-key.ts';
-import { createHash, createPublicKey, verify } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto';
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { hostname } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
@@ -396,15 +408,32 @@ export async function tryUpdate(version: string, report?: (done: number, total: 
   }
 }
 export const lastTrial = (): Trial | null => option<Trial | null>('update_trial', null);
+const BUSY = 2 * 36e5;
+const RUN = randomUUID();
+/** Whether the process that holds the lock is gone. A number may be given to another process, so the age counts as well. */
+function isLeft(lock: string): boolean {
+  try {
+    if (Date.now() - statSync(lock).mtimeMs > BUSY) return true;
+    const owner = JSON.parse(readFileSync(path.join(lock, 'owner.json'), 'utf8'));
+    if (owner.host !== hostname()) return false;
+    if (owner.pid === process.pid) return owner.run !== RUN;
+    process.kill(owner.pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH';
+  }
+}
 /** One change of files at a time. */
-async function alone<T>(work: () => Promise<T>): Promise<T> {
+export async function alone<T>(work: () => Promise<T>): Promise<T> {
   const lock = path.join(home(), 'updating');
+  if (existsSync(lock) && isLeft(lock)) rmSync(lock, { recursive: true, force: true });
   try {
     mkdirSync(lock);
   } catch {
     throw new Error('Aktualizacja już trwa.');
   }
   try {
+    writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, host: hostname(), run: RUN }));
     rmSync(path.join(home(), 'next'), { recursive: true, force: true });
     return await work();
   } finally {

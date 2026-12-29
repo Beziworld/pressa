@@ -185,8 +185,19 @@ const store = globalThis as unknown as {
   /** Tasks this process is doing, with their beginnings by a clock nobody can set. */ __pressaDoing?: Map<string, number>;
 };
 const registry = (): Map<string, Task> => (store.__pressaTasks ??= new Map());
+/** Names given while one file is being read. A file read again later may give all of them once more. */
+const given = new Set<string>();
+/** Two tasks of the site under one name would push one another out without a word, so the second gets a number and the log says so. */
+function ownName(name: string): string {
+  let free = name;
+  for (let turn = 2; given.has(free); turn++) free = `${name}-${turn}`;
+  if (free !== name) console.error(`[schedule] Two tasks are named "${name}", so the second one works as "${free}".`);
+  if (!given.size) queueMicrotask(() => given.clear());
+  given.add(free);
+  return free;
+}
 export function addTask(name: string, label: string, work: Work, owner = 'site'): Task {
-  const task = new Task(owner === 'site' ? name : `${owner}/${name}`, label, work, owner);
+  const task = new Task(owner === 'site' ? ownName(name) : `${owner}/${name}`, label, work, owner);
   registry().set(task.name, task);
   return task;
 }

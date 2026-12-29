@@ -16,6 +16,7 @@ import { sendMail } from '@/core/mail';
 import { option } from '@/core/options';
 import { siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
+import { today } from './catalog';
 import { findInvoice, hydrateInvoice, mailInvoice, mailOffline, sellerOf, verifyUrl, type Invoice } from './invoices';
 
 type Settings = Record<string, any>;
@@ -175,6 +176,17 @@ export function certificateDays(settings: Settings): { name: string; days: numbe
       }
     })
     .sort((a, b) => a.days - b.days);
+}
+const LAST_OLD = '2027-11-30';
+/**
+ * Days to the day a token may stop working, which is an estimate: KSeF does not say when a token was made,
+ * so the day it was put into the settings stands for it. Without that day it comes from before 2027.
+ */
+export function tokenDays(settings: Settings, saved: string): number | null {
+  if (!(String(settings.ksef) in HOSTS) || settings.ksef_by === 'certificate' || !settings.ksef_token) return null;
+  // Until the end of September 2027 the token may be of the old kind, good for 90 days. Later ones last a year at most.
+  const end = saved < '2027-01-01' ? Date.parse(LAST_OLD) : Date.parse(saved) + (saved <= '2027-09-30' ? 90 : 365) * 864e5;
+  return Math.round((end - Date.parse(today())) / 864e5);
 }
 const DS = 'http://www.w3.org/2000/09/xmldsig#';
 const XADES = 'http://uri.etsi.org/01903/v1.3.2#';
