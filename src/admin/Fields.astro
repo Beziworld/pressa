@@ -1,9 +1,9 @@
 ---
 import type { Field } from '@/core/fields';
 import FieldInput from './FieldInput.astro';
-interface Props { fields: Field[]; values?: Record<string, any>; prefix?: string; depth?: number; rows?: boolean }
-const { fields, values = {}, prefix = '', depth = 0, rows = false } = Astro.props;
+interface Props { fields: Field[]; values?: Record<string, any>; prefix?: string; depth?: number; rows?: boolean; /** Says which values differ from the start of the field and lets them go back. */ marks?: boolean }
+const { fields, values = {}, prefix = '', depth = 0, rows = false, marks = false } = Astro.props;
 ---
 <div class:list={['fields', { rows }]} data-fields>
-  {fields.map((field) => <FieldInput field={field} value={values?.[field.name] ?? field.default} name={prefix ? `${prefix}[${field.name}]` : field.name} depth={depth} />)}
+  {fields.map((field) => <FieldInput field={field} value={values?.[field.name] ?? field.default} name={prefix ? `${prefix}[${field.name}]` : field.name} depth={depth} marks={marks} />)}
 </div>

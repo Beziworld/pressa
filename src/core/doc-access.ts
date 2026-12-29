@@ -5,7 +5,7 @@ import { sendMail } from './mail.ts';
 import { findPost, type Post } from './posts.ts';
 import { siteUrl } from './render.ts';
 import { allTypes } from './types.ts';
-import { findUser, type User } from './users.ts';
+import { findUser, listUsers, type User } from './users.ts';
 import { escapeHtml } from './util.ts';
 
 /**
@@ -126,7 +126,9 @@ export async function askAccess(user: User, post: Post, role: DocRole, note: str
   await put(post, user.id, role, 'asked', note.trim().slice(0, 240), null);
   // Asking again changes the request but does not send another letter.
   if (before) return;
-  const owner = await findUser(post.author_id);
+  const author = await findUser(post.author_id);
+  // Somebody without an account cannot answer, so the question goes to whoever runs the site.
+  const owner = author?.no_account ? (await listUsers()).find((person) => person.role === 'administrator' && !person.disabled) : author;
   if (owner) {
     const say = voice(owner);
     await tell(

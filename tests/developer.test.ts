@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import ts from 'typescript';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createClient, type Entry } from '../clients/js/index.js';
 import { openapi, SHAPES } from '../src/core/api-description.ts';
@@ -12,6 +13,7 @@ import { all } from '../src/core/db.ts';
 import { keepDraft, placeOf, windowKey } from '../src/core/editing.ts';
 import { eventsAfter, watchEvents } from '../src/core/events.ts';
 import { previewAddress, previewPass } from '../src/core/headless.ts';
+import { EVENTS } from '../src/core/happenings.ts';
 import { applyFilters, addFilter } from '../src/core/hooks.ts';
 import { setOption } from '../src/core/options.ts';
 import { savePost, trashPost } from '../src/core/posts.ts';
@@ -196,6 +198,62 @@ it('shows words on a site made with another program while they are being written
   expect(seen.some((entry) => 'source' in entry)).toBe(false);
 });
 
+it('declares every method of the client and none that is missing', async () => {
+  const text = readFileSync('clients/js/index.d.ts', 'utf8');
+  const source = ts.createSourceFile('index.d.ts', text, ts.ScriptTarget.Latest, true);
+  expect((source as any).parseDiagnostics.map((fault: { messageText: unknown }) => fault.messageText)).toEqual([]);
+  const client = source.statements.find(
+    (item) => ts.isInterfaceDeclaration(item) && item.name.text === 'Client',
+  ) as ts.InterfaceDeclaration;
+  const declared = [...new Set(client.members.map((member) => (member.name as ts.Identifier).text))].sort();
+  expect(declared).toEqual(Object.keys(createClient({ url: 'https://example.com' })).sort());
+  const php = [...readFileSync('clients/php/src/Client.php', 'utf8').matchAll(/public function (\w+)\(/g)].map((found) => found[1]);
+  // A lasting connection is of no use to a script of PHP, so it only asks for events.
+  expect(declared.filter((name) => !php.includes(name))).toEqual(['onEvent', 'onPreview']);
+});
+
+it('changes terms, menus, comments, files and subscriptions through the client', async () => {
+  const boss = await account('boss', 'administrator');
+  const site = createClient({ url: address, key: await createToken(boss, 'test', true, 0) });
+  const term = await site.addTerm('category', { name: 'Nowa' });
+  fits(term, 'Term');
+  expect((await site.changeTerm('category', term.id, { name: 'Zmieniona' })).name).toBe('Zmieniona');
+  expect(await site.removeTerm('category', term.id)).toBeUndefined();
+  expect((await site.terms('category')).some((item) => item.id === term.id)).toBe(false);
+
+  const menu = await site.addMenu({ name: 'Górne', places: ['primary'], items: [{ kind: 'url', label: 'Start', url: '/' }] });
+  fits(menu, 'Menu');
+  expect((await site.menus()).map((item) => item.id)).toContain(menu.id);
+  const links = await site.navigation('primary');
+  fits(links, 'Link[]');
+  expect(links.map((link) => link.label)).toEqual(['Start']);
+  expect((await site.changeMenu(menu.id, { name: 'Główne' })).name).toBe('Główne');
+  expect((await site.menu(menu.id)).name).toBe('Główne');
+  await site.removeMenu(menu.id);
+  await expect(site.menu(menu.id)).rejects.toMatchObject({ status: 404 });
+
+  const post = await savePost({ title: 'Z uwagami', author_id: boss.id, status: 'publish' }, undefined, boss.id);
+  const comment = await site.comment({ entry: post.id, content: 'Pierwszy' });
+  fits(comment, 'Comment');
+  expect((await site.changeComment(comment.id, { content: 'Poprawiony' })).content).toBe('Poprawiony');
+  expect((await site.comments({ entry: post.id })).total).toBe(1);
+  await site.removeComment(comment.id);
+  expect((await site.comments({ entry: post.id })).total).toBe(0);
+
+  const file = await site.upload(new Blob([readFileSync('themes/one/screenshot.webp')]), { name: 'zdjecie.webp' });
+  expect((await site.describeMedia(file.id, { alt: 'Opis' })).alt).toBe('Opis');
+  await site.removeMedia(file.id);
+  expect((await site.media()).total).toBe(0);
+
+  const hook = await site.subscribe({ url: 'https://example.com/hook', event: 'post.published' });
+  fits(hook, 'HookSecret');
+  expect((await site.hooks()).map((item) => item.id)).toEqual([hook.id]);
+  const about = SHAPES.HookInput!.properties.event!.about;
+  expect([...about.matchAll(/`([^`]+)`/g)].map((found) => found[1])).toEqual(Object.keys(EVENTS));
+  await site.unsubscribe(hook.id);
+  expect(await site.hooks()).toEqual([]);
+});
+
 const php = spawnSync('php', ['-m'], { encoding: 'utf8' });
 it.skipIf(php.status !== 0 || !/^curl$/m.test(php.stdout))('gives the same through the client for PHP', async () => {
   const boss = await account('boss', 'administrator');
@@ -209,8 +267,18 @@ $site = new Pressa\\Client($argv[1], $argv[2]);
 $entry = $site->create('post', ['title' => 'Z PHP', 'content' => '<p>Zażółć</p>', 'status' => 'publish']);
 $changed = $site->update('post', $entry->id, ['title' => 'Z PHP 2', 'version' => $entry->version]);
 try { $site->update('post', $entry->id, ['title' => 'x', 'version' => $entry->version]); } catch (Pressa\\PressaException $error) { $refused = $error->getCode(); }
+$term = $site->addTerm('category', ['name' => 'Z PHP']);
+$term = $site->changeTerm('category', $term->id, ['name' => 'Po zmianie']);
+$menu = $site->addMenu(['name' => 'Menu', 'places' => ['primary'], 'items' => [['kind' => 'url', 'label' => 'Start', 'url' => '/']]]);
+$comment = $site->comment(['entry' => $entry->id, 'content' => 'Uwaga']);
+$hook = $site->subscribe('https://example.com/hook', 'post.published');
+$extra = [$term->name, $site->navigation('primary')[0]->label, count($site->menus()), $site->comments(['entry' => $entry->id])->total, count($site->hooks())];
+$site->removeTerm('category', $term->id);
+$site->removeMenu($menu->id);
+$site->removeComment($comment->id);
+$site->unsubscribe($hook->id);
 $file = $site->upload(${JSON.stringify(path.resolve('themes/one/screenshot.webp').replaceAll('\\', '/'))}, ['alt' => 'Opis']);
-echo json_encode(['title' => $changed->title, 'content' => $entry->content, 'author' => $entry->author->name, 'date' => $entry->published_at->format('Y') === date('Y'), 'refused' => $refused, 'alt' => $file->alt, 'all' => iterator_count($site->all('post')), 'missing' => $site->find('post', 9999), 'types' => count($site->site()->types) > 0, 'terms' => is_array($site->terms('category')), 'total' => $site->graphql('{ entries(type: "post") { total } }')['entries']['total'], 'last' => $site->eventsAfter()->last]);
+echo json_encode(['extra' => $extra, 'left' => count($site->hooks()), 'title' => $changed->title, 'content' => $entry->content, 'author' => $entry->author->name, 'date' => $entry->published_at->format('Y') === date('Y'), 'refused' => $refused, 'alt' => $file->alt, 'all' => iterator_count($site->all('post')), 'missing' => $site->find('post', 9999), 'types' => count($site->site()->types) > 0, 'terms' => is_array($site->terms('category')), 'total' => $site->graphql('{ entries(type: "post") { total } }')['entries']['total'], 'last' => $site->eventsAfter()->last]);
 `,
   );
   const output = await new Promise<string>((resolve, reject) => {
@@ -219,6 +287,8 @@ echo json_encode(['title' => $changed->title, 'content' => $entry->content, 'aut
     );
   });
   expect(JSON.parse(output)).toEqual({
+    extra: ['Po zmianie', 'Start', 1, 1, 1],
+    left: 0,
     title: 'Z PHP 2',
     content: expect.stringContaining('Zażółć'),
     author: boss.name,

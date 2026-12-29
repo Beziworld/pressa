@@ -6,7 +6,7 @@ import { formatDate } from '@/core/posts';
 import { contentType } from '@/core/types';
 import type { User } from '@/core/users';
 import { escapeHtml } from '@/core/util';
-import { awayIn, useCopy, type Settings } from './offsite.ts';
+import { awayIn, placeFor, useCopy, type Settings } from './offsite.ts';
 
 const PER_PAGE = 50;
 const states = (): Record<State, [string, string]> => ({
@@ -17,7 +17,7 @@ const states = (): Record<State, [string, string]> => ({
   same: ['publish', t('Bez zmian')],
 });
 const opened = <T>(settings: Settings, name: string, use: Parameters<typeof useCopy<T>>[2]): Promise<T> =>
-  awayIn(name) ? useCopy(settings, awayIn(name), use) : use(openBackup(name));
+  awayIn(name) ? useCopy(placeFor(settings, name), awayIn(name), use) : use(openBackup(name));
 /** Single things are taken with the present password alone, because every page and button here opens the copy anew. */
 const fault = (error: unknown): string =>
   `<p class="notice error" role="alert">${escapeHtml(t((error as Error).message))}</p><p class="muted">${t('Pojedyncze rzeczy przywrócisz tylko z kopii, którą otwiera obecne hasło. Kopię z dawnym hasłem przywróć w całości albo ustaw na chwilę tamto hasło.')}</p>`;

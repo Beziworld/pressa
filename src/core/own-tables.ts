@@ -73,6 +73,14 @@ export async function syncTables(slug: string, tables: Record<string, TableDefin
   await makeTables(wanted);
   await setOption('own_tables', { ...known(), ...wanted });
 }
+/** Whether a plugin asks for a table, a column or an index that the site has not made yet. */
+export const lacksTables = (slug: string, tables: Record<string, TableDefinition>): boolean =>
+  Object.entries(tables).some(([name, { columns, index = [] }]) => {
+    const have = known()[ownTable(slug, name)];
+    return (
+      !have || Object.keys(columns).some((column) => !(column in have.columns)) || index.some((column) => !have.index?.includes(column))
+    );
+  });
 export async function dropTables(slug: string): Promise<void> {
   const mine = ownTableNames().filter((name) => name.startsWith(ownTable(slug, '')));
   for (const name of mine) await run(`DROP TABLE IF EXISTS {${name}}`);

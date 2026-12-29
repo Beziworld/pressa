@@ -227,18 +227,24 @@ check(`${part} restores cut short: the site is the one from before or the one fr
   // Everything from the log of settings on is taken away, and the update has to bring it back.
   const steps = schema('sqlite');
   const first = steps.findIndex((step) => step.some((item) => typeof item === 'string' && item.includes('{option_log}')));
-  const made = steps
-    .slice(first)
-    .flat()
-    .map((item) => (typeof item === 'string' ? /^CREATE (?:UNIQUE )?(TABLE|INDEX) (?:IF NOT EXISTS )?\{(\w+)\}/.exec(item) : null));
-  if (made.includes(null)) throw new Error('This check can take back only new tables and indexes.');
+  const named = (text: string): string => text.replace(/\{(\w+)\}/g, `${prefix}$1`);
+  /** The statement that takes a change of the tables back. */
+  const undo = (item: unknown): string => {
+    const text = typeof item === 'string' ? item : '';
+    const made = /^CREATE (?:UNIQUE )?(TABLE|INDEX) (?:IF NOT EXISTS )?(\{\w+\})/.exec(text);
+    if (made) return named(`DROP ${made[1]} IF EXISTS ${made[2]}`);
+    const column = /^ALTER TABLE (\{\w+\}) ADD COLUMN (\w+) /.exec(text);
+    if (column) return named(`ALTER TABLE ${column[1]} DROP COLUMN ${column[2]}`);
+    const index = /^DROP INDEX (\{\w+\})/.exec(text)?.[1];
+    const again = steps
+      .flat()
+      .find((one) => index && typeof one === 'string' && /^CREATE (UNIQUE )?INDEX/.test(one) && one.includes(index));
+    if (typeof again === 'string') return named(again);
+    throw new Error(`This check cannot take back: ${text || 'a step made of code'}`);
+  };
+  const back = steps.slice(first).flat().reverse().map(undo);
   const older = new DatabaseSync(file);
-  older.exec(
-    `DELETE FROM ${prefix}schema_version WHERE version > ${first}; ${made
-      .reverse()
-      .map((item) => `DROP ${item![1]} IF EXISTS ${prefix}${item![2]};`)
-      .join(' ')}`,
-  );
+  older.exec(`DELETE FROM ${prefix}schema_version WHERE version > ${first}; ${back.join('; ')}`);
   older.close();
   let broken = '';
   for (let turn = 0; turn < 4; turn++) {

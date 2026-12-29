@@ -4,7 +4,7 @@ import { byDistance, byFact, whereFact, type FactTest } from './facts.ts';
 import type { Field } from './fields.ts';
 import { locate, type Spot } from './geocode.ts';
 import { applyFilters } from './hooks.ts';
-import { labels, t } from './i18n.ts';
+import { labels, language, t } from './i18n.ts';
 import { imageTag } from './media.ts';
 import {
   excerpt,
@@ -122,7 +122,7 @@ async function choicesOf(type: string, { path, field }: Known): Promise<[string,
       return [word, post?.status === 'publish' ? post.title : ''];
     }),
   );
-  return named.filter(([, label]) => label).sort((a, b) => a[1].localeCompare(b[1], 'pl'));
+  return named.filter(([, label]) => label).sort((a, b) => a[1].localeCompare(b[1], language()));
 }
 const chooser = (name: string, label: string, choices: [string, string][], chosen: string[]): string =>
   choices.length <= 6

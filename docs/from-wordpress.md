@@ -4,7 +4,7 @@ What you know, and what it is called here. To move a site, see [Moving from Word
 
 ## Three differences to know first
 
-1. **Nothing is loaded from a folder at run time.** Themes, and plugins kept in the code, are part of the build. Plugins for other people are signed packages installed in the panel, and run in a process of their own.
+1. **Nothing is loaded from a folder at run time.** Themes with their own templates, and plugins kept in the code, are part of the build. Plugins for other people are signed packages installed in the panel, and run in a process of their own. A theme can be such a package too, with styles, settings and layouts made of blocks, but without code.
 2. **Everything is asynchronous.** Database, filters and rendering return promises. `await` them.
 3. **There are no global variables.** A template gets `query`, `context` and `options`; there is no `$post` and no `the_post()`.
 

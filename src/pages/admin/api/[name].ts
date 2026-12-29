@@ -15,13 +15,14 @@ import { library, readyPages } from '@/core/library';
 import { exportActivity, record } from '@/core/activity';
 import { shareEntry, shareItems, stopSharing } from '@/core/share';
 import { beHere, isPlace, keepDraft, leave } from '@/core/editing';
-import { findAnything } from '@/admin/find';
+import { findAnything, openCommands } from '@/admin/find';
 import { noteItems } from '@/admin/note-items';
 import { addNote, assignNote, deleteNote, listNotes, markNote, marksOf, notesMark, resolveNote, returnPost, type Note } from '@/core/notes';
-import { findPost, formatDate, permalink, queryPosts, savePost, type Post } from '@/core/posts';
+import { findPost, formatDate, permalink, queryPosts, savePost, termLink, terms, type Post } from '@/core/posts';
 import { findTheme, activeTheme, optionFields } from '@/core/themes';
 import { plainPattern, visiblePattern } from '@/core/patterns';
-import { contentType, contentTypes, PATTERN } from '@/core/types';
+import { slotsOf } from '@/core/slots';
+import { contentType, contentTypes, PATTERN, taxonomies } from '@/core/types';
 import { describeImage, outline, REWRITES, rewrite, suggestMeta, summarise, type Rewrite } from '@/core/ai';
 import { addPart, received, takeWhole } from '@/core/upload-parts';
 import { readFile } from 'node:fs/promises';
@@ -79,13 +80,31 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
     const result = await listMedia({ search, kind, page, ...(folder ? { folder: Number(folder) || null } : {}) });
     return Response.json({ items: result.items.map(mediaItem), pages: result.pages });
   }
+  // Names of files and entries that a block keeps as numbers.
+  if (params.name === 'chosen') {
+    const ids = [...new Set((url.searchParams.get('ids') ?? '').split(',').map(Number))].filter((id) => id > 0).slice(0, 100);
+    if (kind === 'media') {
+      const files = await Promise.all(ids.map((id) => findMedia(id)));
+      return Response.json({ items: files.flatMap((media) => (media ? [mediaItem(media)] : [])) });
+    }
+    const posts = (await Promise.all(ids.map((id) => findPost(id)))).filter(
+      (post): post is Post =>
+        !!post && !!contentType(post.type) && post.status !== 'trash' && (post.status === 'publish' || canEdit(locals.user, post)),
+    );
+    return Response.json({ items: posts.map((post) => ({ id: post.id, label: post.title || t('(bez tytułu)') })) });
+  }
   if (params.name === 'part' && (can(locals.user, 'upload') || can(locals.user, 'manage_options')))
     try {
       return Response.json({ size: received(locals.user!.id, url.searchParams.get('id') ?? '') });
     } catch (error) {
       return refuse((error as Error).message, 422);
     }
-  if (params.name === 'find') return Response.json({ items: await findAnything(search, locals.user!, locals.address) });
+  if (params.name === 'find') {
+    const open = Number(url.searchParams.get('on')) || null;
+    return Response.json({
+      items: search ? await findAnything(search, locals.user!, locals.address, open) : await openCommands(locals.user!, open),
+    });
+  }
   if (params.name === 'library') {
     // A section made of a block that is not on this site would be empty.
     const known = new Set(blockTypes().map((block) => block.name));
@@ -110,7 +129,7 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
     const result = await queryPosts({
       type: contentType(kind) ? kind : contentTypes().map((type) => type.name),
       status: contentTypes().every((type) => allows(locals.user, 'others', type.name))
-        ? ['publish', 'draft', 'future', 'private']
+        ? ['publish', 'draft', 'pending', 'revise', 'future', 'private']
         : 'publish',
       search,
       page,
@@ -132,13 +151,28 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
       pages: result.pages,
     });
   }
+  if (params.name === 'terms') {
+    // Categories and tags a link may lead to; the address is the public one, so there is nothing to check per person.
+    const words = search.trim().toLowerCase();
+    if (words.length < 2) return Response.json({ items: [] });
+    const lists = await Promise.all(
+      taxonomies().map(async (item) => (await terms(item.name, null)).map((term) => ({ term, detail: t(item.singular) }))),
+    );
+    const found = lists.flat().filter(({ term }) => term.name.toLowerCase().includes(words));
+    return Response.json({
+      items: found.slice(0, 20).map(({ term, detail }) => ({ id: term.id, label: term.name, detail, link: termLink(term) })),
+    });
+  }
   if (params.name === 'patterns') {
     const code = url.searchParams.get('language') || undefined;
     const id = Number(url.searchParams.get('id'));
     const item = async (post: Post) => ({ id: post.id, label: post.title || t('(bez tytułu)'), html: await plainPattern(post, code) });
     if (id) {
       const post = await visiblePattern(id, code);
-      return Response.json({ items: post ? [await item(post)] : [], pages: 1 });
+      return Response.json({
+        items: post ? [{ ...(await item(post)), slots: slotsOf(forVisitors(post.content)) }] : [],
+        pages: 1,
+      });
     }
     const result = await queryPosts({ type: PATTERN, language: null, open: true, perPage: 20, page, order: 'title', search });
     return Response.json({ items: await Promise.all(result.posts.map(item)), pages: result.pages });
@@ -356,6 +390,17 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
       return refuse('Nieznana operacja.', 422);
     } catch (error) {
       return refuse((error as Error).message, 422);
+    }
+  }
+  // A place of a pattern as ordinary blocks, together with what was written in that place.
+  if (params.name === 'pattern-text') {
+    const code = String(form.get('language') ?? '') || undefined;
+    const post = await visiblePattern(Number(form.get('id')), code);
+    if (!post) return refuse('Tego wzoru nie ma w bibliotece.', 404);
+    try {
+      return Response.json({ html: await plainPattern(post, code, [], JSON.parse(String(form.get('words') ?? '[]')) ?? []) });
+    } catch {
+      return refuse('Nieprawidłowe dane.', 422);
     }
   }
   if (params.name === 'pattern') {

@@ -107,7 +107,7 @@ export function fa3(input: {
     ? ''
     : tag(
         'Platnosc',
-        `${data.paidOn ? tag('Zaplacono', 1) + tag('DataZaplaty', data.paidOn) : ''}${data.payment ? tag('PlatnoscInna', 1) + tag('OpisPlatnosci', text(data.payment)) : ''}`,
+        `${data.paidOn ? tag('Zaplacono', 1) + tag('DataZaplaty', data.paidOn) : ''}${data.due && !data.paidOn ? tag('TerminPlatnosci', tag('Termin', data.due)) : ''}${data.payment ? tag('PlatnoscInna', 1) + tag('OpisPlatnosci', text(data.payment)) : ''}`,
       );
   return `<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">${tag('Naglowek', `<KodFormularza kodSystemowy="FA (3)" wersjaSchemy="1-0E">FA</KodFormularza>${tag('WariantFormularza', 3)}${tag('DataWytworzeniaFa', `${input.made.toISOString().slice(0, 19)}Z`)}${tag('SystemInfo', 'Pressa')}`)}${tag(
     'Podmiot1',

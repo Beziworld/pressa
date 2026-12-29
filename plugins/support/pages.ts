@@ -6,12 +6,15 @@ import { formatDate, meta, permalink, postTerms, terms, type Post, type Term } f
 import { openPart } from '@/core/closed';
 import { searchPosts } from '@/core/search';
 import { meaning } from '@/core/seo/words';
+import { can, findUser } from '@/core/users';
 import { escapeHtml, plain } from '@/core/util';
+import { openText } from '@/core/when';
 import { currentVisit } from '@/core/visit';
 import {
   ARTICLE,
   CHANGE,
   entriesOf,
+  EXTRA,
   health,
   IMPACT,
   markOf,
@@ -78,7 +81,7 @@ export async function suggest(question: string, limit = 5): Promise<{ title: str
     (await related(question, limit)).map(async (post) => ({
       title: post.title,
       url: await permalink(post),
-      about: (post.excerpt || plain(post.closed ? openPart(post.content) : post.content)).slice(0, 140),
+      about: (post.excerpt || plain(openText(post.closed ? openPart(post.content) : post.content))).slice(0, 140),
     })),
   );
 }
@@ -161,7 +164,7 @@ export async function answer(question: string): Promise<Answer | null> {
   const posts = await related(question);
   // A closed part is not for everybody, so the assistant may not know it either.
   const known = posts
-    .map((post) => ({ id: post.id, title: post.title, text: plain(post.closed ? openPart(post.content) : post.content) }))
+    .map((post) => ({ id: post.id, title: post.title, text: plain(openText(post.closed ? openPart(post.content) : post.content)) }))
     .filter((item) => item.text.length > 40);
   const reply = await answerFrom(question, known, language());
   return (
@@ -196,12 +199,22 @@ const problem = (): string => {
 };
 const input = (name: string, label: string, rest = '', value = ''): string =>
   `<label>${say(label)}<input name="${name}" maxlength="190" value="${escapeHtml(value)}" ${rest}></label>`;
-export const topicsOf = (): string[] =>
-  String(settingsOf().topics ?? '')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .slice(0, 40);
+/** Topics a visitor may choose from, each with the person who takes it, when one is set. */
+export const topicRows = (): { name: string; keeper: number | null }[] => {
+  const { topics } = settingsOf();
+  const rows = Array.isArray(topics)
+    ? topics.map((row: any) => ({ name: String(row?.name ?? '').trim(), keeper: Number(row?.keeper) || null }))
+    : String(topics ?? '')
+        .split('\n')
+        .map((line) => ({ name: line.trim(), keeper: null }));
+  return rows.filter((row) => row.name).slice(0, 40);
+};
+export const topicsOf = (): string[] => topicRows().map((row) => row.name);
+/** Who takes requests about a topic; nobody once that person has left or lost the right. */
+export async function keeperOf(topic: string): Promise<number | null> {
+  const keeper = topicRows().find((row) => row.name === topic)?.keeper;
+  return keeper && can((await findUser(keeper)) ?? null, 'support') ? keeper : null;
+}
 export async function ticketsHtml(page: Post | null): Promise<string> {
   const mark = asked('ticket');
   if (mark) {
@@ -210,7 +223,10 @@ export async function ticketsHtml(page: Post | null): Promise<string> {
   }
   const user = currentVisit()?.user;
   const mine = user
-    ? await all<Ticket>("SELECT * FROM {hd_tickets} WHERE user_id = ? AND status <> 'spam' ORDER BY updated_at DESC LIMIT 50", user.id)
+    ? await all<Ticket>(
+        `SELECT k.* FROM {hd_tickets} k ${EXTRA} WHERE k.user_id = ? AND k.status <> 'spam' AND x.merged_into IS NULL ORDER BY k.updated_at DESC LIMIT 50`,
+        user.id,
+      )
     : [];
   const topics = topicsOf();
   return `<section class="hd" id="support">${asked('said') === 'sent' ? `<p class="hd-message is-ok" role="status">${say('Mamy Twoje zgłoszenie. Link do niego wysłaliśmy e-mailem.')}</p>` : ''}${problem()}
@@ -228,7 +244,7 @@ async function ticketHtml(ticket: Ticket, page: Post | null): Promise<string> {
   return `${asked('said') ? `<p class="hd-message is-ok" role="status">${say('Zapisane.')}</p>` : ''}${problem()}<h2>${escapeHtml(ticket.subject)}</h2><p>#${ticket.id}. ${say('Stan')}: <strong>${ticket.status === 'waiting' ? say('Czekamy na Twoją odpowiedź') : escapeHtml(STATUS[ticket.status])}</strong></p>
     <ol class="hd-talk">${entries.map((entry) => `<li class="is-${entry.kind}"><p><strong>${escapeHtml(entry.author)}</strong> <small>${moment(entry.created_at)}</small></p><div>${htmlOf(entry.text)}</div>${filesHtml(entry.files, entry.id, mark)}</li>`).join('')}</ol>
     <form class="hd-form" method="post" action="/pressa/support/reply" enctype="multipart/form-data" data-plugin="support"><label>${say('Twoja wiadomość')}<textarea name="text" rows="5" maxlength="20000" required></textarea></label><label>${say('Załączniki (do 5, każdy do 15 MB)')}<input type="file" name="files" multiple></label>${hidden}<button>${say('Wyślij')}</button></form>
-    ${ticket.status === 'solved' ? (ticket.rating === null ? `<form class="hd-vote" method="post" action="/pressa/support/rate" data-plugin="support">${hidden}<fieldset><legend>${say('Jak oceniasz naszą pomoc?')}</legend><button name="good" value="1">${say('Dobrze')}</button> <button name="good" value="0" class="ghost">${say('Słabo')}</button></fieldset></form>` : '') : `<form method="post" action="/pressa/support/close" data-plugin="support">${hidden}<button class="ghost">${say('Sprawa załatwiona')}</button></form>`}`;
+    ${ticket.status === 'solved' ? (ticket.rating === null ? `<form class="hd-vote" method="post" action="/pressa/support/rate" data-plugin="support">${hidden}<fieldset><legend>${say('Jak oceniasz naszą pomoc?')}</legend><label>${say('Chcesz coś dodać?')}<textarea name="opinion" rows="3" maxlength="1000"></textarea></label><button name="good" value="1">${say('Dobrze')}</button> <button name="good" value="0" class="ghost">${say('Słabo')}</button></fieldset></form>` : '') : `<form method="post" action="/pressa/support/close" data-plugin="support">${hidden}<button class="ghost">${say('Sprawa załatwiona')}</button></form>`}`;
 }
 
 /* State of services */
@@ -243,8 +259,11 @@ const incidentHtml = (one: Incident): string =>
     .reverse()
     .map((update) => `<li><small>${moment(update.at)}, ${escapeHtml(STATE[update.state])}</small><br>${htmlOf(t(update.text))}</li>`)
     .join('')}</ol></article>`;
-export async function statusHtml(): Promise<string> {
+export async function statusHtml(page: Post | null = null): Promise<string> {
   const { services, incidents } = await health();
+  const watch = settingsOf().watch
+    ? `<form class="hd-form" id="hd-watch" method="post" action="/pressa/support/watch" data-plugin="support">${asked('said') === 'watch' ? `<p class="hd-message is-ok" role="status">${say('Sprawdź pocztę i kliknij link w wiadomości, aby potwierdzić.')}</p>` : problem()}<div class="hd-search"><input type="email" name="email" required maxlength="190" autocomplete="email" placeholder="${say('E-mail')}" aria-label="${say('E-mail')}"><button>${say('Powiadom mnie o awariach')}</button></div>${trapHtml('support-watch')}<input type="hidden" name="page" value="${page?.id ?? 0}"><input type="hidden" name="language" value="${language()}"></form>`
+    : '';
   if (!services.length && !incidents.length)
     return currentVisit()?.user ? `<p class="hd-message">${say('Dodaj usługi w ustawieniach wtyczki.')}</p>` : '';
   const going = incidents.filter((one) => !one.ended_at && Date.parse(one.started_at) <= Date.now());
@@ -253,7 +272,7 @@ export async function statusHtml(): Promise<string> {
   const fine = services.every((service) => service.state === 'ok') && !going.length;
   return `<section class="hd hd-status"><p class="hd-message${fine ? ' is-ok' : ''}" role="status"><strong>${fine ? say('Wszystko działa.') : say('Mamy problem i nad nim pracujemy.')}</strong></p>${going.map(incidentHtml).join('')}
     <ul class="hd-services">${services.map((service) => `<li><p><strong>${escapeHtml(t(service.name))}</strong> <span class="is-${service.state === 'ok' ? 'good' : service.state === 'down' ? 'bad' : 'slow'}">${service.state === 'ok' ? say('Działa') : escapeHtml(IMPACT[service.state])}</span></p>${barHtml(service)}</li>`).join('')}</ul>
-    ${planned.length ? `<h2>${say('Zaplanowane')}</h2>${planned.map((one) => `<p>${moment(one.started_at)}</p>${incidentHtml(one)}`).join('')}` : ''}${past.length ? `<h2>${say('Ostatnie 30 dni')}</h2>${past.map(incidentHtml).join('')}` : ''}</section>`;
+    ${planned.length ? `<h2>${say('Zaplanowane')}</h2>${planned.map((one) => `<p>${moment(one.started_at)}</p>${incidentHtml(one)}`).join('')}` : ''}${past.length ? `<h2>${say('Ostatnie 30 dni')}</h2>${past.map(incidentHtml).join('')}` : ''}${watch}</section>`;
 }
 
 /* Changes of a product */

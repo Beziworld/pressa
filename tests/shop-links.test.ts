@@ -3,25 +3,28 @@ import { itemsOf, setStock, today } from '../plugins/shop/catalog.ts';
 import { correct, issue, sellerOf } from '../plugins/shop/invoices.ts';
 import { linkOf, linksOf, retryLinks } from '../plugins/shop/links.ts';
 import { findOrder, linesOf, moveOrder, setTracking, type Order } from '../plugins/shop/orders.ts';
-import { accountOf } from '../plugins/shop-office/books.ts';
-import { bringParcels, bringStock, matchItems, sendOrders, sendStock as sendBaseStock } from '../plugins/shop-office/base.ts';
+import { accountOf, BOOKS } from '../plugins/shop-office/books.ts';
+import { bringParcels, bringStock, matchItems, sendCancels, sendOrders, sendStock as sendBaseStock } from '../plugins/shop-office/base.ts';
 import { epp, inPolish } from '../plugins/shop-office/epp.ts';
 import * as allegro from '../plugins/shop-markets/allegro.ts';
 import * as amazon from '../plugins/shop-markets/amazon.ts';
-import { readKeys, saveKeys, takeOrder, type Sold } from '../plugins/shop-markets/market.ts';
+import { readKeys, saveKeys, takeOrder, tieByHand, type Sold } from '../plugins/shop-markets/market.ts';
+import { bringReturns, refundReturn, sendBills, sendRefusals } from '../plugins/shop-markets/returns.ts';
+import { answerCase, casesOf } from '../plugins/shop/cases.ts';
 import { all, get, run } from '../src/core/db.ts';
-import { addFilter, removeOwner } from '../src/core/hooks.ts';
+import { addAction, addFilter, removeOwner } from '../src/core/hooks.ts';
 import { encrypt, option, setOption } from '../src/core/options.ts';
-import { savePluginSettings, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
+import { savePluginSettings, screens, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
 import { savePost } from '../src/core/posts.ts';
 import { runNow } from '../src/core/schedule.ts';
-import { freshSite } from './setup.ts';
+import { account, freshSite } from './setup.ts';
 
 interface Call {
   method: string;
   url: URL;
   headers: Headers;
   body: any;
+  text: string;
 }
 let calls: Call[] = [];
 let mails = 0;
@@ -37,6 +40,7 @@ function serve(answers: Record<string, Answer>): void {
       method: request.method,
       url,
       headers: request.headers,
+      text,
       body: type.includes('json') ? JSON.parse(text) : text ? Object.fromEntries(new URLSearchParams(text)) : null,
     };
     calls.push(call);
@@ -173,6 +177,7 @@ const FORM = {
   summary: { totalToPay: { amount: '109.79', currency: 'PLN' } },
 };
 it('sells on Allegro from the same stock: joins, ties offers, brings orders, tells about stock and parcels', async () => {
+  await togglePlugin('shop-markets', true);
   const item = await product('K-1', 5);
   const settings = { allegro: true, allegro_id: 'app', allegro_secret: encrypt('s'), allegro_renew: true, reserve: 1 };
   let agreed = false;
@@ -294,6 +299,7 @@ it('withdraws an order cancelled on Allegro before it left, and tries again what
 
 const money = (amount: string): object => ({ amount, currencyCode: 'EUR' });
 it('sells on Amazon with amounts that always add up', async () => {
+  await togglePlugin('shop-markets', true);
   const item = await product('K-1', 5);
   await setOption('plugin_shop', { ...option<any>('plugin_shop', {}), oss: true, oss_rates: 'DE = 19' });
   const settings = {
@@ -607,4 +613,258 @@ it('writes files for Subiekt and an accounting office in their format', async ()
     '"23",23.0000,-100.0000,-23.0000,-123.0000',
   ]);
   expect([...inPolish('żé☃a')]).toEqual([0xbf, 0xe9, 63, 97]);
+});
+
+it('tells wFirma how each order was paid', async () => {
+  await product('K-1', null);
+  await setOption('plugin_shop-office', {
+    books: 'wfirma',
+    wfirma_access: encrypt('a'),
+    wfirma_secret: encrypt('b'),
+    wfirma_app: encrypt('c'),
+  });
+  serve({
+    'POST api2.wfirma.pl/invoices/add': () => ({ invoices: { 0: { invoice: { id: '9' } } }, status: { code: 'OK' } }),
+  });
+  const settings = option<any>('plugin_shop-office', {});
+  const said: string[] = [];
+  for (const payment of ['transfer', 'credit', 'cod', 'p24', 'stripe']) {
+    const order = await bought(1);
+    await run('UPDATE {shop_orders} SET payment = ? WHERE id = ?', payment, order.id);
+    const { invoice } = await issue((await findOrder(order.id))!, 'invoice', null);
+    await BOOKS.wfirma.send(settings, invoice, false, null);
+    said.push(calls.at(-1)!.body.invoices[0].invoice.paymentmethod);
+  }
+  expect(said).toEqual(['transfer', 'transfer', 'cod', 'transfer', 'payment_card']);
+});
+it('lets the owner choose the source of orders in BaseLinker', async () => {
+  serve({
+    'POST api.baselinker.com/connector.php': ({ body }) => ({
+      status: 'SUCCESS',
+      ...{
+        getOrderStatusList: { statuses: [{ id: 5, name: 'Nowe' }] },
+        getInventories: { inventories: [] },
+        getInventoryWarehouses: { warehouses: [] },
+        getOrderSources: { sources: { personal: { 0: 'Osobiście', 1621: 'Sklep Pressa' }, shop: { 8: 'Inny' } } },
+      }[body.method as string],
+    }),
+  });
+  await setOption('plugin_shop-office', { base: true, base_token: encrypt('t') });
+  await setOption('shop_office_since', {});
+  await togglePlugin('shop-office', true);
+  const screen = screens().find((one) => one.plugin === 'shop-office' && one.slug === 'office')!;
+  await (screen.actions as any).read(new FormData(), {});
+  const html = await screen.render({ params: new URLSearchParams(), user: null } as any);
+  expect([html.includes('Sklep Pressa'), html.includes('Inny')]).toEqual([true, false]);
+  const form = new FormData();
+  form.set('status', '5');
+  form.set('source', '1621');
+  await (screen.actions as any).choose(form, {});
+  expect(option<any>('shop_office_choice', {}).base_source).toBe('1621');
+});
+
+const joined = async (): Promise<void> => {
+  await setOption('admin_email', 'owner@example.com');
+  await saveKeys('allegro', { access: 'a', refresh: 'r', until: Date.now() + 1e6, event: '1' });
+};
+/** Brings the order of the form in, as a round of the schedule does. */
+async function fromAllegro(more: Record<string, Answer>): Promise<Order> {
+  await joined();
+  await togglePlugin('shop-markets', true);
+  serve({
+    '/order/events': ({ url }) => ({
+      events:
+        url.searchParams.get('from') === '1' ? [{ id: '2', type: 'READY_FOR_PROCESSING', order: { checkoutForm: { id: 'form-1' } } }] : [],
+    }),
+    '/order/checkout-forms/form-1': () => ({
+      ...FORM,
+      payment: { id: 'pay-1', type: 'ONLINE' },
+      lineItems: FORM.lineItems.map((line: any, index: number) => ({ ...line, id: `line-${index}` })),
+    }),
+    ...more,
+  });
+  await allegro.bringOrders({});
+  return (await findOrder(Number((await get<{ ref: number }>("SELECT ref FROM {shop_links} WHERE make_key = 'allegro:in:form-1'"))!.ref)))!;
+}
+it('tells the owner once that Allegro has ended the connection', async () => {
+  await joined();
+  await saveKeys('allegro', { access: 'a', refresh: 'r', until: 1, event: '7' });
+  await togglePlugin('shop-markets', true);
+  const alarms: any[] = [];
+  addAction('site:alarm', (one) => void alarms.push(one), 10, 'test');
+  serve({ 'POST allegro.pl/auth/oauth/token': () => 400 });
+  await expect(allegro.bringOrders({})).rejects.toThrow('Połącz konto jeszcze raz');
+  await expect(allegro.bringOrders({})).rejects.toThrow('Połącz sklep');
+  expect([mails, alarms.length, alarms[0].source, allegro.isJoined(), allegro.keysOf().event]).toEqual([1, 1, 'shop-markets', false, '7']);
+  await savePluginSettings('shop-markets', { allegro: true });
+  expect(
+    await screens()
+      .find((one) => one.slug === 'markets')!
+      .render({ params: new URLSearchParams() } as any),
+  ).toContain('zakończyło połączenie');
+});
+it('ties an offer by hand, and the choice wins over the code', async () => {
+  const [one, two] = [await product('K-1', 5), await product('K-2', 8)];
+  await joined();
+  await togglePlugin('shop-markets', true);
+  let offers: any[] = [
+    { id: '77', name: 'Kubek <b>', external: { id: 'K-1' }, stock: { available: 5 }, publication: { status: 'ACTIVE' } },
+    { id: '78', name: 'Bez kodu', stock: { available: 1 }, publication: { status: 'ACTIVE' } },
+  ];
+  serve({ '/sale/offers': () => ({ offers }), 'PATCH api.allegro.pl/sale/product-offers/': () => ({}) });
+  expect(await allegro.bringOffers({})).toBe(1);
+  const ties = async (): Promise<unknown[]> => (await linksOf('allegro', 'offer')).map((link) => [link.outside_id, link.ref]).sort();
+  const screen = screens().find((item) => item.slug === 'markets')!;
+  const show = async (query = ''): Promise<string> => (await screen.render({ params: new URLSearchParams(query) } as any)) as string;
+  expect([
+    (await show()).includes('Bez kodu'),
+    (await show()).includes('Kubek'),
+    (await show('offers=tied')).includes('Kubek &lt;b&gt;'),
+  ]).toEqual([true, false, true]);
+  const press = (action: string, fields: Record<string, string>): Promise<unknown> => {
+    const form = new FormData();
+    for (const [name, value] of Object.entries(fields)) form.set(name, value);
+    return Promise.resolve(screen.actions![action](form, {} as any));
+  };
+  const row = async (offer: string): Promise<string> =>
+    String((await get('SELECT id FROM {x_shop_markets_offers} WHERE offer = ?', offer))!.id);
+  await expect(press('tie', { id: await row('78'), item: 'nic takiego' })).rejects.toThrow('Wybierz');
+  await expect(tieByHand(999, one)).rejects.toThrow('oferty');
+  await press('tie', { id: await row('78'), item: `Kubek #${two}` });
+  await press('tie', { id: await row('77'), item: 'k-2' });
+  expect(await ties()).toEqual([
+    ['77', two],
+    ['78', two],
+  ]);
+  await allegro.sendStock({});
+  expect(calls.filter((call) => call.method === 'PATCH').map((call) => call.body.stock.available)).toEqual([8, 8]);
+  // The hourly look at the codes leaves it alone.
+  await allegro.bringOffers({});
+  expect(await ties()).toEqual([
+    ['77', two],
+    ['78', two],
+  ]);
+  await press('untie', { id: await row('77') });
+  await press('untie', { id: await row('78') });
+  expect(await ties()).toEqual([['77', one]]);
+  offers = offers.slice(0, 1);
+  await allegro.bringOffers({});
+  expect(await all('SELECT offer FROM {x_shop_markets_offers}')).toHaveLength(1);
+});
+it('takes returns from Allegro over, gives the money back there once and passes a refusal on', async () => {
+  await product('K-1', 5);
+  let returns: any[] = [];
+  const refunds: any[] = [];
+  let state = 'SUCCESS';
+  const order = await fromAllegro({
+    '/order/customer-returns': () => ({ count: returns.length, customerReturns: returns }),
+    'POST api.allegro.pl/order/customer-returns/back-2/rejection': () => ({}),
+    'POST api.allegro.pl/payments/refunds': ({ body }) => {
+      refunds.push(body);
+      return { id: 'ref', status: state, totalValue: { amount: '49.90', currency: 'PLN' } };
+    },
+  });
+  mails = 0;
+  const one = {
+    id: 'back-1',
+    orderId: 'form-1',
+    referenceNumber: '1234/Z',
+    status: 'DELIVERED',
+    items: [{ offerId: '77', name: 'Kubek z Allegro', quantity: 1, reason: { type: 'MISTAKE', userComment: 'Za <duży>' } }],
+    parcels: [{ waybill: 'AD1' }],
+  };
+  returns = [one, { ...one, id: 'other', orderId: 'unknown' }];
+  expect([await bringReturns({}), await bringReturns({})]).toEqual([1, 0]);
+  expect(calls.find((call) => call.url.pathname === '/order/customer-returns')!.headers.get('accept')).toContain('beta.v1');
+  const [item] = await casesOf(order.id);
+  expect([item.kind, item.status, item.data.lines[0].quantity, item.data.reason]).toEqual([
+    'return',
+    'open',
+    1,
+    'Zakup przez pomyłkę: Za <duży>',
+  ]);
+  // Only the owner hears about it; Allegro writes to the buyer itself.
+  expect(mails).toBe(1);
+  const boss = await account('boss', 'administrator');
+  const show = async (id: number): Promise<string> =>
+    (await screens()
+      .find((screen) => screen.slug === 'cases')!
+      .render({ params: new URLSearchParams({ id: String(id) }), user: boss } as any)) as string;
+  expect(await show(item.id)).toContain('Oddaj pieniądze na Allegro');
+  const back: any[] = [];
+  addAction('shop:refund' as never, ((_order: Order, what: any) => void back.push(what)) as never, 10, 'test');
+  state = 'VALIDATE_FAILED';
+  await expect(refundReturn({}, item, false, boss.id)).rejects.toThrow('odrzuciło');
+  state = 'SUCCESS';
+  await refundReturn({}, (await casesOf(order.id))[0], true, boss.id);
+  await expect(refundReturn({}, (await casesOf(order.id))[0], true, boss.id)).rejects.toThrow('już oddane');
+  expect(refunds).toHaveLength(2);
+  expect(refunds[1]).toMatchObject({
+    payment: { id: 'pay-1' },
+    order: { id: 'form-1' },
+    reason: 'REFUND',
+    lineItems: [{ id: 'line-0', type: 'QUANTITY', quantity: 1 }],
+  });
+  expect(refunds[1].commandId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
+  expect(refunds[0].commandId).not.toBe(refunds[1].commandId);
+  expect(back).toMatchObject([{ amount: 4990, operator: 'allegro', whole: false }]);
+  expect([(await casesOf(order.id))[0].status, (await findOrder(order.id))!.status]).toEqual(['accepted', order.status]);
+  returns = [{ ...one, id: 'back-2' }];
+  await bringReturns({});
+  const second = (await casesOf(order.id))[1];
+  await answerCase(second, 'rejected', 'Kubek jest stłuczony', boss.id);
+  expect([await sendRefusals({}), await sendRefusals({})]).toEqual([1, 0]);
+  expect(calls.at(-1)!.body).toEqual({ rejection: { code: 'REFUND_REJECTED', reason: 'Kubek jest stłuczony' } });
+  expect([await show(second.id).then((html) => html.includes('Oddaj pieniądze na Allegro')), mails]).toEqual([false, 2]);
+});
+it('adds invoices to orders on Allegro only after they are switched on', async () => {
+  await product('K-1', 5);
+  const files: string[] = [];
+  let lost = true;
+  let there: any[] = [];
+  const order = await fromAllegro({
+    'POST api.allegro.pl/order/form-1/billing-documents/files': ({ text }) => {
+      files.push(text);
+      there = [{ invoiceNumber: /name="invoiceNumber"\r\n\r\n(.*)\r\n/.exec(text)![1] }];
+      if (lost) {
+        lost = false;
+        return null;
+      }
+      return { id: 'i-1' };
+    },
+    'GET api.allegro.pl/order/checkout-forms/form-1/invoices': () => ({ invoices: there }),
+  });
+  await saveKeys('allegro', { ...allegro.keysOf(), bills: new Date(Date.now() + 5000).toISOString() });
+  const { invoice } = await issue(order, 'invoice', null);
+  expect(await sendBills({})).toBe(0);
+  await saveKeys('allegro', { ...allegro.keysOf(), bills: '2000' });
+  await sendBills({});
+  await again();
+  // The answer was lost, but the document is there, so it is not sent twice.
+  expect([await sendBills({}), files.length, there[0].invoiceNumber]).toEqual([1, 1, invoice.number]);
+  expect(files[0]).toContain('%PDF');
+  expect(files[0]).toContain('application/pdf');
+});
+it('passes cancellations, EAN and weight to BaseLinker', async () => {
+  const item = await product('K-1', 7);
+  await run('UPDATE {shop_items} SET ean = ?, weight = ? WHERE id = ?', '5901234123457', 350, item);
+  const asked: [string, any][] = [];
+  serve({
+    'POST api.baselinker.com/connector.php': ({ body }) => {
+      asked.push([body.method, JSON.parse(body.parameters)]);
+      return { status: 'SUCCESS', order_id: 900 + asked.length };
+    },
+  });
+  const settings = { base_token: encrypt('t'), base_status: '5' };
+  const [one, two] = [await bought(1), await bought(1)];
+  await sendOrders(settings, '2000');
+  expect(asked[0][1].products[0]).toMatchObject({ ean: '5901234123457', weight: 0.35 });
+  await moveOrder((await findOrder(one.id))!, 'cancelled', null);
+  await moveOrder((await findOrder(two.id))!, 'sent', null);
+  await moveOrder((await findOrder(two.id))!, 'refunded', null);
+  asked.length = 0;
+  expect(await sendCancels(settings)).toBe(0);
+  const chosen = { ...settings, base_cancel: '9' };
+  expect([await sendCancels(chosen), await sendCancels(chosen)]).toEqual([1, 0]);
+  expect(asked).toEqual([['setOrderStatus', { order_id: 901, status_id: 9 }]]);
 });

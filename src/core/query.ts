@@ -16,6 +16,7 @@ import {
   splitPath,
   t,
 } from './i18n.ts';
+import { applyFilters } from './hooks.ts';
 import { option } from './options.ts';
 import {
   findPost,
@@ -27,6 +28,7 @@ import {
   translationOf,
   translations,
   type Post,
+  type QueryArgs,
   type QueryResult,
   type Term,
 } from './posts.ts';
@@ -55,6 +57,11 @@ export interface SiteQuery {
   redirect?: string;
 }
 
+/** How the list of a type is arranged, as chosen in its settings. */
+const listOrder = ({ order, per_page }: ContentType): QueryArgs => ({
+  ...(per_page ? { perPage: Math.min(200, per_page) } : {}),
+  ...(order === 'title' || order === 'position' || order === 'updated' ? { order } : order === 'oldest' ? { direction: 'asc' } : {}),
+});
 const EMPTY: QueryResult = { posts: [], total: 0, pages: 0, page: 1 };
 const notFound = (path: string): SiteQuery => ({
   kind: '404',
@@ -78,6 +85,8 @@ export async function resolve(url: URL, staff = false): Promise<SiteQuery> {
   } catch {
     return notFound('/');
   }
+  const made = await applyFilters('page.query', null, url);
+  if (made) return made;
   let page = 1;
   if (segments.at(-2) === part('page') && /^[1-9]\d{0,5}$/.test(segments.at(-1)!)) {
     page = Number(segments.at(-1));
@@ -149,7 +158,13 @@ export async function resolve(url: URL, staff = false): Promise<SiteQuery> {
   // A page made under the address of a list takes its place, because somebody has arranged it on purpose.
   if (type && segments.length === 1 && type.archive !== false && !(await pageByPath(segments, staff)))
     return listing(
-      { kind: 'archive', title: own(type.label), path, type, result: await queryPosts({ type: type.name, page, main: true }) },
+      {
+        kind: 'archive',
+        title: own(type.label),
+        path,
+        type,
+        result: await queryPosts({ type: type.name, ...listOrder(type), page, main: true }),
+      },
       page,
     );
   if (type && segments.length === 2) {

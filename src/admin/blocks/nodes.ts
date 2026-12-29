@@ -1,9 +1,13 @@
+import { fill } from '../trusted.ts';
 import { Extension, Mark, mergeAttributes, Node, type NodeViewRendererProps } from '@tiptap/core';
 import { embedSource, frameSource } from '@/core/embed';
+import { linkManner, relWords } from '@/core/link-words';
 import { safeUrl } from '@/core/links';
+import { INKS_OWN } from '@/core/swatches';
 import { icon } from '@/icons';
 import { at } from '../base';
 import { t } from '../t';
+import { isLanguage } from './marks';
 
 export interface Media {
   id: number;
@@ -22,14 +26,15 @@ export const STYLES: Record<string, { prefix: string; values: string[] }> = {
   width: { prefix: 'is', values: ['wide', 'full'] },
   align: { prefix: 'align', values: ['center', 'right'] },
   size: { prefix: 'size', values: ['sm', 'lg', 'xl'] },
-  ink: { prefix: 'ink', values: ['muted', 'accent', 'light', 'dark'] },
-  bg: { prefix: 'bg', values: ['band', 'accent', 'dark', 'sun', 'coral', 'mint'] },
+  ink: { prefix: 'ink', values: ['muted', 'accent', 'light', 'dark', ...INKS_OWN] },
+  bg: { prefix: 'bg', values: ['band', 'accent', 'dark', 'sun', 'coral', 'mint', ...INKS_OWN] },
   pad: { prefix: 'pad', values: ['s', 'm', 'l'] },
   move: { prefix: 'move', values: ['fade', 'up', 'left', 'right', 'zoom'] },
 };
-const OWN = /^(is|align|size|ink|bg|pad|cols|ratio|dim|block|has|wrap|move|tablet|phone|wide)-|^(embed|is-current|ProseMirror.*)$/;
+const OWN =
+  /^(is|align|size|ink|bg|pad|cols|ratio|dim|block|has|wrap|move|tablet|phone|wide)-|^(embed|is-current|gap-(?:none|s|l)|ProseMirror.*)$/;
 /** What a block does differently on a tablet and a phone, such as `phone-align-center`, and where it is hidden. */
-export const DEVICE_CLASS = /^(?:(?:tablet|phone)-(?:hide|(?:align|size|ink|bg|pad|width|height|cols|first)-[a-z0-9]+)|wide-hide)$/;
+export const DEVICE_CLASS = /^(?:(?:tablet|phone)-(?:hide|(?:align|size|ink|bg|pad|width|height|cols|first|order)-[a-z0-9]+)|wide-hide)$/;
 const flag = (prefix: string, values: string[], fallback: string | null) => ({
   default: fallback,
   parseHTML: (element: HTMLElement) => values.find((value) => element.classList.contains(`${prefix}-${value}`)) ?? fallback,
@@ -41,6 +46,11 @@ const classed = (name: string, prefix: string, values: string[], fallback: strin
     renderHTML: (attributes: Record<string, any>) => (attributes[name] ? { class: `${prefix}-${attributes[name]}` } : {}),
   },
 });
+
+/** Proportions of columns, named after the widths they give. The first two are older than the others. */
+export const RATIOS = ['left', 'right', '3-1', '1-3', '3-2', '2-3', '1-2-1', '2-1-1', '1-1-2'];
+/** Pictures on a button: those before the words and those after them. */
+export const BUTTON_ICONS = ['arrow', 'external', 'download', 'phone', 'mail', 'calendar', 'cart', 'play'];
 
 export const BLOCKS = [
   'paragraph',
@@ -102,6 +112,25 @@ export const BlockStyles = Extension.create({
             default: null,
             parseHTML: (element) => [...element.classList].filter((item) => !OWN.test(item)).join(' ') || null,
             renderHTML: (attributes) => (attributes.extra ? { class: attributes.extra } : {}),
+          },
+          // For whom and when the block is shown; the server leaves it out for everybody else.
+          when: {
+            default: null,
+            keepOnSplit: false,
+            parseHTML: (element) => element.dataset.when || null,
+            renderHTML: (attributes) => (attributes.when ? { 'data-when': String(attributes.when) } : {}),
+          },
+        },
+      },
+      {
+        // A name makes the block of a shared pattern a place that every use may fill in for itself.
+        types: ['paragraph', 'heading', 'button', 'image'],
+        attributes: {
+          slot: {
+            default: null,
+            keepOnSplit: false,
+            parseHTML: (element) => element.dataset.slot || null,
+            renderHTML: (attributes) => (attributes.slot ? { 'data-slot': String(attributes.slot) } : {}),
           },
         },
       },
@@ -182,6 +211,15 @@ const img = (attributes: Record<string, any>): [string, Record<string, any>] => 
 ];
 /** Attributes may come from the browser of another person, so their shape is not taken for granted. */
 const pictures = (value: unknown): any[] => (Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : []);
+/** Languages of subtitles; the name of a language is written in that language. */
+export const languageName = (code: string): string => {
+  try {
+    const name = new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
+    return name.charAt(0).toLocaleUpperCase(code) + name.slice(1);
+  } catch {
+    return code;
+  }
+};
 const el = (tag: string, props: Record<string, any> = {}, ...children: (globalThis.Node | string)[]): HTMLElement => {
   const node = Object.assign(
     document.createElement(tag),
@@ -237,7 +275,7 @@ function chooser(
   const box = el('div', { className: 'chooser', contentEditable: 'false' });
   box.dataset.ui = '';
   const title = el('p');
-  title.innerHTML = icon(name, 22);
+  fill(title, icon(name, 22));
   title.append(label);
   box.append(title, button);
   return box;
@@ -294,6 +332,11 @@ export function blockNodes(tools: Tools) {
       addNodeView: () => view(options.view),
     });
   const plain = (fallback: any, read: (element: HTMLElement) => any) => ({ default: fallback, parseHTML: read, renderHTML: () => ({}) });
+  /** How the link of a block opens and what it says to search engines. */
+  const manner = (link: (element: HTMLElement) => Element | null) => ({
+    blank: plain(false, (element) => link(element)?.getAttribute('target') === '_blank'),
+    rel: plain('', (element) => relWords(link(element)?.getAttribute('rel'))),
+  });
 
   /** The words of a recording, for people who do not hear it and for search engines. */
   const spoken = plain('', (element) => [...element.querySelectorAll('.transcript p')].map((item) => item.textContent).join('\n\n'));
@@ -316,6 +359,8 @@ export function blockNodes(tools: Tools) {
       addAttributes: () => ({
         ...picture,
         href: plain(null, (element) => element.querySelector(':scope > a')?.getAttribute('href') ?? null),
+        ...manner((element) => element.querySelector(':scope > a')),
+        ...classed('zoom', 'has', ['zoom']),
         ...classed('shape', 'is', ['small', 'medium']),
         ...classed('wrap', 'wrap', ['left', 'right']),
       }),
@@ -331,7 +376,9 @@ export function blockNodes(tools: Tools) {
         [
           'figure',
           mergeAttributes({ class: 'block-image' }, HTMLAttributes),
-          ...(node.attrs.src ? [node.attrs.href ? ['a', { href: node.attrs.href }, img(node.attrs)] : img(node.attrs)] : []),
+          ...(node.attrs.src
+            ? [node.attrs.href ? ['a', { href: node.attrs.href, ...linkManner(node.attrs) }, img(node.attrs)] : img(node.attrs)]
+            : []),
           ['figcaption', 0],
         ] as any,
       addNodeView: () =>
@@ -358,7 +405,8 @@ export function blockNodes(tools: Tools) {
           })),
         ),
         ...classed('cols', 'cols', ['2', '3', '4'], '3'),
-        ...classed('look', 'is', ['slider', 'compare', 'logos']),
+        ...classed('look', 'is', ['slider', 'compare', 'logos', 'mosaic']),
+        ...classed('zoom', 'has', ['zoom']),
       },
       parse: [{ tag: 'div.block-gallery' }],
       html: (attributes, all) => [
@@ -391,7 +439,14 @@ export function blockNodes(tools: Tools) {
     atom('video', {
       attributes: {
         src: plain(null, (element) => element.querySelector('video')?.getAttribute('src') ?? null),
-        captions: plain(null, (element) => element.querySelector('track')?.getAttribute('src') ?? null),
+        poster: plain(null, (element) => element.querySelector('video')?.getAttribute('poster') || null),
+        loop: plain(false, (element) => element.querySelector('video')?.hasAttribute('loop') ?? false),
+        tracks: plain([], (element) =>
+          [...element.querySelectorAll('track')].map((track) => ({
+            src: track.getAttribute('src') ?? '',
+            lang: track.getAttribute('srclang') ?? '',
+          })),
+        ),
         transcript: spoken,
       },
       parse: [{ tag: 'figure.block-video' }],
@@ -402,10 +457,23 @@ export function blockNodes(tools: Tools) {
           ? [
               [
                 'video',
-                { src: attributes.src, controls: '', preload: 'metadata' },
-                ...(attributes.captions
-                  ? [['track', { kind: 'captions', src: String(attributes.captions), label: t('Napisy'), default: '' }]]
-                  : []),
+                {
+                  src: attributes.src,
+                  controls: '',
+                  preload: 'metadata',
+                  ...(attributes.poster ? { poster: String(attributes.poster) } : {}),
+                  ...(attributes.loop ? { loop: '' } : {}),
+                },
+                ...pictures(attributes.tracks).map((track, index) => [
+                  'track',
+                  {
+                    kind: 'captions',
+                    src: String(track.src ?? ''),
+                    ...(isLanguage(track.lang) ? { srclang: track.lang } : {}),
+                    label: isLanguage(track.lang) ? languageName(track.lang) : t('Napisy'),
+                    ...(index ? {} : { default: '' }),
+                  },
+                ]),
               ],
             ]
           : []),
@@ -416,7 +484,11 @@ export function blockNodes(tools: Tools) {
           'figure',
           { className: 'block-video' },
           props.node.attrs.src
-            ? el('video', { src: props.node.attrs.src, preload: 'metadata' })
+            ? el('video', {
+                src: props.node.attrs.src,
+                preload: 'metadata',
+                ...(props.node.attrs.poster ? { poster: at(String(props.node.attrs.poster)) } : {}),
+              })
             : chooser(props, 'video', t('Film z biblioteki'), () => one('video/')),
         ),
       }),
@@ -487,7 +559,8 @@ export function blockNodes(tools: Tools) {
       renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes({ class: 'block-column' }, HTMLAttributes), 0],
     }),
     container('columns', 'block-columns', 'div', 'column+', {
-      ...classed('ratio', 'ratio', ['left', 'right']),
+      ...classed('ratio', 'ratio', RATIOS),
+      ...classed('gap', 'gap', ['none', 's', 'l']),
       ...classed('middle', 'is', ['centered']),
     }),
     container('group', 'block-group', 'section'),
@@ -542,14 +615,16 @@ export function blockNodes(tools: Tools) {
       marks: '',
       addAttributes: () => ({
         href: plain('', (element) => element.getAttribute('href') ?? ''),
-        blank: plain(false, (element) => element.getAttribute('target') === '_blank'),
+        ...manner((element) => element),
         ...classed('look', 'is', ['outline']),
+        ...classed('fill', 'is', ['stretched']),
+        ...classed('icon', 'has-icon', BUTTON_ICONS),
       }),
       parseHTML: () => [{ tag: 'a.block-button', priority: 100 }],
       renderHTML: ({ node, HTMLAttributes }) => [
         'a',
         mergeAttributes(
-          { class: 'block-button', href: safeUrl(String(node.attrs.href ?? '')) || '#', ...(node.attrs.blank ? { target: '_blank' } : {}) },
+          { class: 'block-button', href: safeUrl(String(node.attrs.href ?? '')) || '#', ...linkManner(node.attrs) },
           HTMLAttributes,
         ),
         0,
@@ -616,13 +691,13 @@ export function blockNodes(tools: Tools) {
         const about = tools.describe(block);
         const body = el('div', { inert: true });
         const empty = el('p', { className: 'dynamic-empty' });
-        empty.innerHTML = icon(about.icon, 20);
+        fill(empty, icon(about.icon, 20));
         empty.append(about.label);
         body.append(empty);
         dom.append(body);
         void tools.preview(block, data).then((html) => {
           if (!html.trim()) return;
-          body.innerHTML = html;
+          fill(body, html);
           // Fields of a preview would take part in checking and sending the form of the entry.
           for (const field of body.querySelectorAll<HTMLInputElement>('input, select, textarea, button')) field.disabled = true;
         });

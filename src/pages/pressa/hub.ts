@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { record } from '@/core/activity';
 import { errorResponse } from '@/core/error-page';
+import { Frozen } from '@/core/freeze';
 import { answerHub, isFromHub } from '@/core/hub';
 
 const LIMIT = 5 * 1048576;
@@ -16,7 +17,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
       await record({ id: null, name: 'Panel witryn' }, `Panel witryn: ${action}.`, '/admin/hub', locals.address);
     return Response.json(answer, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    return Response.json({ message: (error as Error).message }, { status: 422 });
+    return Response.json({ message: (error as Error).message }, { status: error instanceof Frozen ? error.status : 422 });
   }
 };
 export const ALL: APIRoute = ({ request }) => errorResponse(404, { request });

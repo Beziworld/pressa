@@ -6,7 +6,7 @@
 
 ## Dostosuj
 
-Na ekranie [Dostosuj](/admin/customize) zmieniasz logo, kolory, czcionki i układ, a obok widzisz stronę. Kliknij element na podglądzie, żeby przejść do jego ustawień. Podgląd widzisz tylko Ty, dopóki nie zapiszesz. Kod QR otwiera go w telefonie. Do wcześniejszego wyglądu wrócisz z historii.
+Na ekranie [Dostosuj](/admin/customize) zmieniasz logo, kolory, czcionki i układ, a obok widzisz stronę. Kliknij element na podglądzie, żeby przejść do jego ustawień. Podgląd widzisz tylko Ty, dopóki nie zapiszesz. Kod QR otwiera go w telefonie. Do wcześniejszego wyglądu wrócisz z historii. Zmienione ustawienia mają kropkę i przycisk, który przywraca początek. Osobna część ustala, jak wyglądają przyciski, odnośniki i menu pod kursorem, przy wyborze klawiaturą i po naciśnięciu.
 
 ## Menu
 
@@ -23,3 +23,5 @@ Na ekranie [Menu](/admin/menus) dodajesz pozycje i wskazujesz miejsce: nagłówe
 ## Gotowe sekcje
 
 Własny układ bloków zapiszesz jako wzór i wstawisz w innej treści. Wzór zsynchronizowany zmienia się wszędzie naraz.
+
+We wzorze zsynchronizowanym możesz wskazać nagłówki, akapity, przyciski i obrazy, które w każdym miejscu będą inne. Włącz przy nich **Treść zmieniana w każdym miejscu**. Osoba, która wstawi wzór, dostanie na nie pola.

@@ -9,16 +9,18 @@ import { readFields, type Field } from '@/core/fields';
 import { option, setOption } from '@/core/options';
 import { activeTheme } from '@/core/themes';
 import { can } from '@/core/users';
-import { widgetTypes } from '@/core/widgets';
+import { menus } from '@/core/menus';
+import { widgetFields, widgetTypes } from '@/core/widgets';
 
 if (!can(Astro.locals.user, 'manage_themes')) return denied();
-const layouts = widgetTypes().map((widget) => ({ name: widget.type, label: widget.label, fields: widget.fields }));
+const lists = Object.fromEntries((await menus()).map((menu) => [String(menu.id), menu.name]));
+const layouts = widgetTypes().map((widget) => ({ name: widget.type, label: widget.label, fields: widgetFields(widget.type).map((field): Field => (widget.type === 'menu' && field.name === 'menu' ? { ...field, label: t('Menu'), type: 'select', options: lists } : field)) }));
 const areas: Field[] = Object.entries(activeTheme().areas ?? {}).map(([name, label]) => ({ name, label, type: 'flexible', layouts }));
 const { response, notice } = await handle(Astro, {
   save: async (input) => {
     const values = readFields(areas, input.areas);
     const before = optionsNow(['widgets']);
-    await setOption('widgets', { ...option('widgets'), ...Object.fromEntries(areas.map(({ name }) => [name, values[name].map(({ _layout, ...settings }: any) => ({ type: _layout, settings }))])) });
+    await setOption('widgets', { ...option('widgets'), ...Object.fromEntries(areas.map(({ name }) => [name, values[name].map(({ _layout, ...settings }: any) => ({ type: _layout, settings: _layout === 'menu' ? { ...settings, menu: Number(settings.menu) || null } : settings }))])) });
     return { text: t('Widgety zapisane.'), undo: await offerUndo(Astro.locals.user!.id, t('Widgety'), optionSteps(before)) };
   },
 });
@@ -28,7 +30,7 @@ const stored = option('widgets');
 <Layout title={t('Widgety')} notice={notice}>
   {areas.length ? (
     <form method="post" class="stack" data-guard>
-      <div class="two">{areas.map((area) => <section class="panel" data-fields><FieldInput field={area} name={`areas[${area.name}]`} value={(stored[area.name] ?? []).map((item) => ({ _layout: item.type, ...item.settings }))} depth={0} /></section>)}</div>
+      <div class="two">{areas.map((area) => <section class="panel" data-fields><FieldInput field={area} name={`areas[${area.name}]`} value={(stored[area.name] ?? []).map((item) => ({ _layout: item.type, ...item.settings, ...(item.type === 'menu' ? { menu: String(item.settings.menu ?? '') } : {}) }))} depth={0} /></section>)}</div>
       <div class="form-foot"><button class="primary">{t('Zapisz widgety')}</button></div>
     </form>
   ) : <Empty icon="widgets" text={t('Ten motyw nie ma miejsc na widgety.')} />}

@@ -8,6 +8,8 @@ export interface Plugin {
     description: string;
     needs?: Needs;
     liveOnly?: boolean;
+    scripts?: string[] | ((settings: Record<string, any>) => string[]);
+    keepsPolicy?: boolean;
     provides?: string[];
     settings?: {
         title: string;
@@ -38,6 +40,7 @@ export interface PluginApi {
     applyFilters: typeof applyFilters;
     addRoute: (path: string, run: (context: RequestContext) => Response | Promise<Response>, options?: {
         foreign?: boolean;
+        whenFrozen?: boolean;
     }) => void;
     addType: (type: ContentType) => void;
     addTaxonomy: (item: Taxonomy) => void;
@@ -46,11 +49,14 @@ export interface PluginApi {
         template?: string;
     }) => void;
     addPostAction: (action: PostAction) => void;
+    addCommand: (command: PluginCommand) => void;
     addStrings: (source: () => string[]) => void;
     addCapability: (item: CapabilityInfo) => void;
     notice: (notice: PluginNotice | null) => void;
     schedule: (name: string, label: string, run: () => unknown) => Task;
-    handleJob: (kind: string, run: JobRun) => void;
+    handleJob: (kind: string, run: JobRun, options?: {
+        whenFrozen?: boolean;
+    }) => void;
     addJob: (kind: string, label: string, data?: unknown, user?: number | null) => Promise<number>;
     addChannel: (name: string, send: import('./outbox.ts').Send) => void;
     send: (channel: string, label: string, data: unknown) => Promise<number>;
@@ -87,10 +93,10 @@ export interface Screen {
     slug: string;
     label: string;
     icon?: string;
-    capability?: Capability;
+    capability?: KnownCapability;
     group?: ScreenGroup;
     render: (context: ScreenContext) => string | Promise<string>;
-    actions?: Record<string, (form: FormData, context: ScreenContext) => string | void | Promise<string | void>>;
+    actions?: Record<string, (form: FormData, context: ScreenContext) => ScreenAnswer | Promise<ScreenAnswer>>;
     guarded?: string[];
 }
 
@@ -113,6 +119,7 @@ export interface RequestContext {
 export interface PostAction {
     name: string;
     label: string;
+    types?: string[];
     run: (post: Post, user: User) => Promise<string>;
 }
 
@@ -204,6 +211,11 @@ export interface Actions {
     ];
     'theme.switched': [
         slug: string
+    ];
+    'type.renamed': [
+        kind: 'type' | 'taxonomy',
+        from: string,
+        to: string
     ];
     'update.installed': [
         version: string,
@@ -303,6 +315,10 @@ export interface Filters {
             to: string;
         }
     ];
+    'page.query': [
+        value: SiteQuery | null,
+        url: URL
+    ];
     'list.before': [
         value: string,
         query: SiteQuery
@@ -383,6 +399,10 @@ export interface Filters {
     'mail.answers': [
         value: string
     ];
+    'post.copy': [
+        meta: Record<string, any>,
+        post: Post
+    ];
     'access.rules': [
         value: {
             value: string;
@@ -432,6 +452,7 @@ export interface Needs {
 export interface PluginNotice {
     type: 'error' | 'warning' | 'success' | 'info';
     text: string;
+    values?: Record<string, string | number>;
     link?: {
         screen: string;
         label: string;
@@ -455,6 +476,7 @@ export interface Field {
     fields?: Field[];
     layouts?: Layout[];
     button?: string;
+    lines?: Lines;
     pick?: string;
     inner?: boolean;
     roles?: string[];
@@ -464,8 +486,11 @@ export interface Field {
     devices?: boolean;
     device?: 'tablet' | 'phone';
     from?: 'filters' | 'shown' | 'sorts';
+    keep?: boolean;
     formula?: string;
     unit?: string;
+    css?: string;
+    mark?: boolean;
     mirror?: string;
     unique?: boolean;
     pattern?: string;
@@ -534,6 +559,12 @@ export interface ContentType {
     taxonomies: string[];
     builtin?: boolean;
     group?: 'content' | 'shop';
+    icon?: string;
+    description?: string;
+    per_page?: number;
+    order?: Order;
+    unlisted?: boolean;
+    was?: string[];
 }
 
 export interface Taxonomy {
@@ -544,6 +575,7 @@ export interface Taxonomy {
     hierarchical: boolean;
     builtin?: boolean;
     types?: string[] | 'texts';
+    was?: string[];
 }
 
 export interface Theme {
@@ -565,6 +597,9 @@ export interface Theme {
         dark?: Partial<Palette>;
     };
     look?: Record<string, any>;
+    defaults?: Record<string, any>;
+    layouts?: ThemeLayout[];
+    frame?: string;
     editor?: (options: Record<string, any>) => Record<string, string>;
     setup?: (api: PluginApi) => void;
 }
@@ -579,6 +614,8 @@ export interface Tool {
     };
     writes?: boolean;
     destructive?: boolean;
+    drafts?: boolean;
+    area?: Area;
     allowed?: (user: User) => boolean;
     run: (args: Record<string, any>, access: Access) => unknown | Promise<unknown>;
 }
@@ -717,6 +754,112 @@ export interface BoxApi {
         label: string;
         run: (post: BoxPost, user: BoxUser) => string | Promise<string>;
     }) => void;
+    addCommand: (command: {
+        name: string;
+        label: string;
+        words?: string;
+        icon?: string;
+        capability?: string;
+        url?: string;
+        run?: (user: BoxUser) => string | Promise<string>;
+    }) => void;
+    addWidget: (widget: {
+        type: string;
+        label: string;
+        fields?: Field[];
+        render: (settings: Record<string, any>, path: string) => Html;
+    }) => void;
+    addTile: (tile: {
+        name: string;
+        label: string;
+        column?: 'main' | 'side';
+        capability?: string;
+        render: (context: {
+            user: BoxUser;
+        }) => Html;
+    }) => void;
+    addLivePart: (name: string, run: (visit: {
+        user: BoxUser | null;
+        path: string;
+    }, argument: string) => Html) => void;
+    livePart: (name: string, before?: string, argument?: string) => string;
+    addTool: (tool: {
+        name: string;
+        title: string;
+        description: string;
+        input?: {
+            properties: Record<string, unknown>;
+            required?: string[];
+        };
+        writes?: boolean;
+        destructive?: boolean;
+        capability?: string;
+        run: (args: Record<string, any>, context: {
+            user: BoxUser | null;
+        }) => unknown;
+    }) => void;
+    notice: (notice: {
+        type: 'error' | 'warning' | 'success' | 'info';
+        text: string;
+        link?: {
+            screen: string;
+            label: string;
+        };
+    } | null) => Promise<void>;
+    onEvent: (run: (event: string, data: Record<string, any>) => unknown) => void;
+    addChannel: (name: string, run: (data: any) => unknown) => void;
+    send: (channel: string, label: string, data: unknown) => Promise<number>;
+    terms: {
+        list: (taxonomy: string, language?: string) => Promise<BoxTerm[]>;
+        of: (post: number) => Promise<BoxTerm[]>;
+        save: (data: Partial<BoxTerm>, id?: number) => Promise<BoxTerm>;
+        assign: (post: number, taxonomy: string, ids: number[]) => Promise<void>;
+        remove: (id: number) => Promise<void>;
+    };
+    media: {
+        list: (query?: {
+            search?: string;
+            kind?: string;
+            page?: number;
+            perPage?: number;
+        }) => Promise<{
+            items: BoxMedia[];
+            total: number;
+            pages: number;
+        }>;
+        get: (id: number) => Promise<BoxMedia | null>;
+        add: (name: string, data: string | Uint8Array, about?: {
+            alt?: string;
+            title?: string;
+            caption?: string;
+        }) => Promise<BoxMedia>;
+        update: (id: number, data: {
+            alt?: string;
+            title?: string;
+            caption?: string;
+        }) => Promise<BoxMedia>;
+    };
+    comments: {
+        list: (query?: {
+            post?: number;
+            status?: BoxComment['status'];
+            page?: number;
+            perPage?: number;
+        }) => Promise<{
+            items: BoxComment[];
+            total: number;
+            pages: number;
+        }>;
+        add: (data: {
+            post_id: number;
+            author: string;
+            email: string;
+            content: string;
+            parent_id?: number;
+        }) => Promise<BoxComment>;
+        setStatus: (id: number, status: BoxComment['status']) => Promise<void>;
+        remove: (id: number) => Promise<void>;
+    };
     posts: {
         list: (query?: {
             type?: string | string[];
@@ -803,6 +946,10 @@ export interface PackageNeeds {
     schedule?: boolean;
     accounts?: boolean;
     content?: boolean;
+    media?: boolean;
+    comments?: boolean;
+    events?: string[];
+    tools?: boolean;
     scripts?: boolean;
 }
 
@@ -815,7 +962,7 @@ export interface TableDefinition {
 
 {"method":"GET","path":"/","name":"site","key":"none","answer":"Site"}
 
-{"method":"GET","path":"/content/{type}","name":"list","key":"none","query":{"page":{"kind":"integer"},"per_page":{"kind":"integer"},"search":{"kind":"string"},"term":{"kind":"integer"},"author":{"kind":"integer"},"sort":{"kind":"string"},"order":{"kind":"string"},"language":{"kind":"string"},"status":{"kind":"string"}},"answer":"EntryList"}
+{"method":"GET","path":"/content/{type}","name":"list","key":"none","query":{"page":{"kind":"integer"},"per_page":{"kind":"integer"},"search":{"kind":"string"},"term":{"kind":"integer"},"terms":{"kind":"string"},"author":{"kind":"integer"},"sort":{"kind":"string"},"order":{"kind":"string"},"language":{"kind":"string"},"status":{"kind":"string"}},"answer":"EntryList"}
 
 {"method":"GET","path":"/content/{type}/{key}","name":"entry","key":"none","answer":"Entry"}
 
@@ -827,11 +974,41 @@ export interface TableDefinition {
 
 {"method":"GET","path":"/terms/{taxonomy}","name":"terms","key":"none","answer":"TermList"}
 
+{"method":"POST","path":"/terms/{taxonomy}","name":"addTerm","key":"write","body":"TermInput","answer":"Term","status":201}
+
+{"method":"PATCH","path":"/terms/{taxonomy}/{id}","name":"changeTerm","key":"write","body":"TermInput","answer":"Term"}
+
+{"method":"DELETE","path":"/terms/{taxonomy}/{id}","name":"removeTerm","key":"write","answer":"","status":204}
+
 {"method":"GET","path":"/authors","name":"authors","key":"none","answer":"AuthorList"}
 
 {"method":"GET","path":"/media","name":"media","key":"read","query":{"page":{"kind":"integer"},"per_page":{"kind":"integer"},"search":{"kind":"string"},"folder":{"kind":"integer"}},"answer":"MediaList"}
 
 {"method":"POST","path":"/media","name":"upload","key":"write","form":{"file":{"kind":"file"},"title":{"kind":"string","rare":true},"alt":{"kind":"string","rare":true},"folder":{"kind":"integer","rare":true}},"answer":"Media","status":201}
+
+{"method":"PATCH","path":"/media/{id}","name":"describeMedia","key":"write","body":"MediaInput","answer":"Media"}
+
+{"method":"DELETE","path":"/media/{id}","name":"removeMedia","key":"write","answer":"","status":204}
+
+{"method":"GET","path":"/navigation/{place}","name":"navigation","key":"none","query":{"language":{"kind":"string"}},"answer":"LinkList"}
+
+{"method":"GET","path":"/menus","name":"menus","key":"read","answer":"MenuList"}
+
+{"method":"GET","path":"/menus/{id}","name":"menu","key":"read","answer":"Menu"}
+
+{"method":"POST","path":"/menus","name":"addMenu","key":"write","body":"MenuInput","answer":"Menu","status":201}
+
+{"method":"PATCH","path":"/menus/{id}","name":"changeMenu","key":"write","body":"MenuInput","answer":"Menu"}
+
+{"method":"DELETE","path":"/menus/{id}","name":"removeMenu","key":"write","answer":"","status":204}
+
+{"method":"GET","path":"/comments","name":"comments","key":"none","query":{"page":{"kind":"integer"},"per_page":{"kind":"integer"},"entry":{"kind":"integer"},"status":{"kind":"string"}},"answer":"CommentList"}
+
+{"method":"POST","path":"/comments","name":"comment","key":"write","body":"CommentInput","answer":"Comment","status":201}
+
+{"method":"PATCH","path":"/comments/{id}","name":"changeComment","key":"write","body":"CommentChange","answer":"Comment"}
+
+{"method":"DELETE","path":"/comments/{id}","name":"removeComment","key":"write","answer":"","status":204}
 
 {"method":"GET","path":"/folders","name":"folders","key":"read","answer":"FolderList"}
 
@@ -857,7 +1034,7 @@ AuthorName id: integer, name: string
 
 Term id: integer, name: string, slug: string, description: string, parent: integer?, taxonomy: string, language: string, url: string
 
-Media id: integer, url: string, title: string, alt: string, type: string, width: integer?, height: integer?, folder: integer?
+Media id: integer, url: string, title: string, alt: string, type: string, width: integer?, height: integer?, folder: integer?, ai: string
 
 Folder id: integer, name: string, parent: integer?, files: integer
 
@@ -870,6 +1047,30 @@ EntryList items: Entry[], page: integer, pages: integer, total: integer
 MediaList items: Media[], page: integer, pages: integer, total: integer
 
 TermList items: Term[]
+
+TermInput name?: string, slug?: string, description?: string, parent?: integer?, language?: string, translates?: integer?
+
+MediaInput title?: string, alt?: string, caption?: string, credit?: string, license?: string, source_url?: string, folder?: integer?, ai?: string
+
+MenuItem kind: string, ref?: integer?, url?: string, label?: string, blank?: boolean, depth?: integer, wide?: boolean, image?: integer?, text?: string, who?: string
+
+Menu id: integer, name: string, places: string[], items: MenuItem[]
+
+MenuInput name?: string, places?: string[], items?: MenuItem[]
+
+MenuList items: Menu[]
+
+Link label: string, url: string, blank: boolean, text: string, children: Link[]
+
+LinkList items: Link[]
+
+Comment id: integer, entry: integer, parent: integer?, author: string, content: string, status: string, created_at: date, edited_at: date?, email?: string, url?: string
+
+CommentInput entry: integer, content: string, parent?: integer?
+
+CommentChange status?: string, content?: string
+
+CommentList items: Comment[], page: integer, pages: integer, total: integer
 
 AuthorList items: Author[]
 
@@ -915,6 +1116,8 @@ config:import [katalog=config] [--yes]
 
 db:check [--fix]
 
+freeze <on|off> [--note]
+
 install [--driver sqlite|mysql|postgres] [--title] [--login] [--email] [--password] [--language pl|en|de] [--empty]
 
 make:plugin <nazwa>
@@ -955,6 +1158,12 @@ sites:update [--group nazwa] [--version 1.0.1]
 
 strings
 
+theme:install <plik.pressa> [--yes]
+
+theme:new <katalog> [--parent one]
+
+theme:pack <katalog> [plik.pressa]
+
 unblock [adres]
 
 update [--check]
@@ -967,6 +1176,10 @@ user:password <login> [--password]
 
 # Webhooks
 
+alarm.raised
+
+booking.cancelled
+
 booking.made
 
 comment.created
@@ -975,7 +1188,11 @@ form.sent
 
 gift.paid
 
+newsletter.joined
+
 order.created
+
+order.refunded
 
 order.status
 
@@ -985,21 +1202,33 @@ post.removed
 
 post.updated
 
+stock.low
+
+user.created
+
 # MCP
 
 create_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"title":{"type":"string","description":"Title"},"content":{"type":"string","description":"Body as HTML: paragraphs, headings from h2, lists, tables, images."},"excerpt":{"type":"string","description":"Short summary"},"slug":{"type":"string","description":"Last part of the address"},"status":{"type":"string","enum":["draft","pending","revise","publish","private"],"description":"Without the right to publish, the entry waits for approval. revise gives it back to its author."},"published_at":{"type":"string","description":"ISO 8601 date; a future one schedules the entry"},"expires_at":{"type":"string","description":"ISO 8601 date when a published entry goes back to a draft"},"image":{"type":"integer","description":"Number of the featured image from search_media"},"parent":{"type":"integer","description":"Number of the parent page"},"terms":{"type":"object","description":"Numbers of terms by taxonomy, for example {\"category\": [1]}","additionalProperties":{"type":"array","items":{"type":"integer"}}},"fields":{"type":"object","description":"Custom fields by name"},"language":{"type":"string","description":"Language code"},"translates":{"type":"integer","description":"Number of the entry this one translates"}},"required":["type","title"]}
 
+create_term {"properties":{"taxonomy":{"type":"string","description":"For example category or tag"},"name":{"type":"string","description":"Name"},"slug":{"type":"string","description":"Last part of the address"},"description":{"type":"string","description":"Description shown on its page"},"parent":{"type":"integer","description":"Number of the parent, where terms form a tree"},"language":{"type":"string","description":"Language code"},"translates":{"type":"integer","description":"Number of the term this one translates"}},"required":["taxonomy","name"]}
+
+describe_media {"properties":{"id":{"type":"integer","description":"Number of the file from search_media"},"title":{"type":"string","description":"Title"},"alt":{"type":"string","description":"What the picture shows, for people who do not see it"},"caption":{"type":"string","description":"Caption shown under it"},"credit":{"type":"string","description":"Author"},"license":{"type":"string","description":"Licence"},"ai":{"type":"string","description":"made when a program has made the file, changed when it was changed with one, empty otherwise"},"folder":{"type":"integer","description":"Number of a folder"}},"required":["id"]}
+
 get_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"id":{"type":["integer","string"],"description":"Number or slug"}},"required":["type","id"]}
 
-list_comments {"properties":{"status":{"type":"string","enum":["pending","approved","spam","trash"]}}}
+list_comments {"properties":{"status":{"type":"string","enum":["pending","approved","spam","trash"]},"entry":{"type":"integer","description":"Number of an entry, to see only its discussion"},"page":{"type":"integer","description":"Page, from 1"}}}
 
 list_entries {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"search":{"type":"string","description":"Words to look for"},"status":{"type":"string","enum":["publish","draft","pending","revise","private","future","trash"]},"term":{"type":"integer","description":"Number of a category or tag"},"language":{"type":"string","description":"Language code"},"sort":{"type":"string","enum":["date","updated","title"]},"page":{"type":"integer","description":"Page, from 1"},"per_page":{"type":"integer","description":"Up to 50"}},"required":["type"]}
 
 list_media_folders {}
 
+list_menus {}
+
 list_terms {"properties":{"taxonomy":{"type":"string","description":"For example category or tag"}},"required":["taxonomy"]}
 
 moderate_comment {"properties":{"id":{"type":"integer","description":"Number of the comment"},"status":{"type":"string","enum":["pending","approved","spam","trash"]}},"required":["id","status"]}
+
+reply_comment {"properties":{"entry":{"type":"integer","description":"Number of the entry"},"parent":{"type":"integer","description":"Number of the comment to answer"},"content":{"type":"string","description":"Plain text"}},"required":["entry","content"]}
 
 search_media {"properties":{"search":{"type":"string","description":"Part of the name, title or description"},"folder":{"type":"integer","description":"Number of a folder from list_media_folders; 0 means files outside of folders"},"page":{"type":"integer","description":"Page, from 1"}}}
 
@@ -1009,7 +1238,13 @@ suggest_change {"properties":{"type":{"type":"string","description":"Content typ
 
 trash_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"id":{"type":"integer","description":"Number of the entry"}},"required":["type","id"]}
 
+trash_media {"properties":{"id":{"type":"integer","description":"Number of the file"}},"required":["id"]}
+
 update_entry {"properties":{"type":{"type":"string","description":"Content type, for example post or page. site_info lists them."},"id":{"type":"integer","description":"Number of the entry"},"version":{"type":"integer","description":"Version from get_entry that the change started from"},"title":{"type":"string","description":"Title"},"content":{"type":"string","description":"Body as HTML: paragraphs, headings from h2, lists, tables, images."},"excerpt":{"type":"string","description":"Short summary"},"slug":{"type":"string","description":"Last part of the address"},"status":{"type":"string","enum":["draft","pending","revise","publish","private"],"description":"Without the right to publish, the entry waits for approval. revise gives it back to its author."},"published_at":{"type":"string","description":"ISO 8601 date; a future one schedules the entry"},"expires_at":{"type":"string","description":"ISO 8601 date when a published entry goes back to a draft"},"image":{"type":"integer","description":"Number of the featured image from search_media"},"parent":{"type":"integer","description":"Number of the parent page"},"terms":{"type":"object","description":"Numbers of terms by taxonomy, for example {\"category\": [1]}","additionalProperties":{"type":"array","items":{"type":"integer"}}},"fields":{"type":"object","description":"Custom fields by name"}},"required":["type","id","version"]}
+
+update_menu {"properties":{"id":{"type":"integer","description":"Number of the menu"},"name":{"type":"string","description":"Name"},"items":{"type":"array","description":"All lines from the top. A line belongs to the nearest line above with a smaller depth.","items":{"type":"object","properties":{"kind":{"type":"string","enum":["post","term","url"]},"ref":{"type":"integer","description":"Number of the entry or the term"},"url":{"type":"string","description":"Address, for the kind url"},"label":{"type":"string","description":"Text; empty takes the title of the entry or the name of the term"},"depth":{"type":"integer","description":"Level from 0 to 3"},"blank":{"type":"boolean","description":"Open in a new tab"},"who":{"type":"string","description":"guests, members, or empty for everybody"}},"required":["kind"]}}},"required":["id","items"]}
+
+update_term {"properties":{"taxonomy":{"type":"string","description":"For example category or tag"},"id":{"type":"integer","description":"Number of the term"},"name":{"type":"string","description":"Name"},"slug":{"type":"string","description":"Last part of the address"},"description":{"type":"string","description":"Description shown on its page"},"parent":{"type":"integer","description":"Number of the parent, where terms form a tree"},"language":{"type":"string","description":"Language code"},"translates":{"type":"integer","description":"Number of the term this one translates"}},"required":["taxonomy","id"]}
 
 # GraphQL
 
@@ -1033,6 +1268,12 @@ type Query {
     page: Int
     per_page: Int
   ): MediaPage!
+
+  """Finished links of the menu that stands in a place of the theme."""
+  navigation(place: String!, language: String): [Link!]!
+  menus: [Menu!]!
+  menu(id: Int!): Menu!
+  comments(entry: Int, status: CommentStatus, page: Int, per_page: Int): CommentPage!
 }
 
 type Site {
@@ -1167,10 +1408,91 @@ type MediaPage {
   total: Int!
 }
 
+type Link {
+  label: String!
+  url: String!
+  blank: Boolean!
+  text: String!
+  children: [Link!]!
+}
+
+type Menu {
+  id: Int!
+  name: String!
+  places: [String!]!
+  items: [MenuItem!]!
+}
+
+type MenuItem {
+  kind: MenuItemKind!
+  ref: Int
+  url: String!
+  label: String!
+  blank: Boolean!
+  depth: Int!
+  wide: Boolean!
+  image: Int
+  text: String!
+  who: String!
+}
+
+enum MenuItemKind {
+  post
+  term
+  url
+}
+
+type CommentPage {
+  items: [Comment!]!
+  page: Int!
+  pages: Int!
+  total: Int!
+}
+
+type Comment {
+  id: Int!
+  entry: Int!
+  parent: Int
+  author: String!
+  content: String!
+  status: CommentStatus!
+  created_at: String!
+  edited_at: String
+
+  """Only for accounts that moderate."""
+  email: String
+
+  """Only for accounts that moderate."""
+  url: String
+}
+
+enum CommentStatus {
+  approved
+  pending
+  spam
+  trash
+}
+
 type Mutation {
   createEntry(type: String!, input: EntryInput!): Entry!
   updateEntry(type: String!, id: Int!, input: EntryInput!): Entry!
   deleteEntry(type: String!, id: Int!): Boolean!
+  createTerm(taxonomy: String!, input: TermInput!): Term!
+  updateTerm(taxonomy: String!, id: Int!, input: TermInput!): Term!
+  deleteTerm(taxonomy: String!, id: Int!): Boolean!
+
+  """
+  Adds a small file written in Base64. Larger ones go as a form to the REST API.
+  """
+  uploadMedia(name: String!, data: String!, title: String, alt: String, folder: Int): Media!
+  updateMedia(id: Int!, input: MediaInput!): Media!
+  deleteMedia(id: Int!): Boolean!
+  createMenu(input: MenuInput!): Menu!
+  updateMenu(id: Int!, input: MenuInput!): Menu!
+  deleteMenu(id: Int!): Boolean!
+  createComment(input: CommentInput!): Comment!
+  updateComment(id: Int!, input: CommentChange!): Comment!
+  deleteComment(id: Int!): Boolean!
 }
 
 input EntryInput {
@@ -1198,4 +1520,56 @@ input EntryInput {
   """Numbers of terms by taxonomy: {category: [1, 2]}."""
   terms: JSON
   fields: JSON
+}
+
+input TermInput {
+  name: String
+  slug: String
+  description: String
+  parent: Int
+  language: String
+  translates: Int
+}
+
+input MediaInput {
+  title: String
+  alt: String
+  caption: String
+  credit: String
+  license: String
+  source_url: String
+
+  """0 takes the file out of folders."""
+  folder: Int
+  ai: String
+}
+
+input MenuInput {
+  name: String
+  places: [String!]
+  items: [MenuItemInput!]
+}
+
+input MenuItemInput {
+  kind: MenuItemKind!
+  ref: Int
+  url: String
+  label: String
+  blank: Boolean
+  depth: Int
+  wide: Boolean
+  image: Int
+  text: String
+  who: String
+}
+
+input CommentInput {
+  entry: Int!
+  content: String!
+  parent: Int
+}
+
+input CommentChange {
+  status: CommentStatus
+  content: String
 }

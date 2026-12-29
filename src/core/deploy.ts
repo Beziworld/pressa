@@ -7,13 +7,16 @@ import { now } from './db.ts';
 import { t } from './i18n.ts';
 import { decrypt, option, setOption } from './options.ts';
 import { requestOutside } from './outside.ts';
+import { packageKind } from '../box/package.ts';
 import { installPackage, propose } from './packages.ts';
+import { installTheme, proposeTheme } from './theme-install.ts';
+import { installedThemes, stampOf } from './theme-store.ts';
 import { askCopy, copyState } from './test-copy.ts';
 
 /**
  * Setup of a site kept in a repository. A change there goes to the copy for tests first, and after
  * somebody has looked at it, to the site. The repository holds `config/*.json`, as the panel
- * downloads them, and `packages/*.pressa` with plugins.
+ * downloads them, and `packages/*.pressa` with plugins and themes.
  */
 export type Host = 'github' | 'gitlab' | 'gitea';
 export interface Deploy {
@@ -121,6 +124,14 @@ export async function applyFiles(files: DeployFiles): Promise<string[]> {
   const remarks: string[] = [];
   for (const { name, data } of files.packages) {
     const bytes = Buffer.from(data, 'base64');
+    if (packageKind(bytes) === 'theme') {
+      const theme = await proposeTheme(bytes);
+      if (installedThemes()[theme.manifest.slug]?.stamp === stampOf(bytes)) continue;
+      if (theme.newKey || theme.problem) remarks.push(theme.problem || t('Motyw {name} zainstaluj ręcznie: ma nowego autora.', { name }));
+      // The copy for tests has already shown it, so it does not wait to be seen once more.
+      else await installTheme(bytes, { atOnce: true });
+      continue;
+    }
     const proposal = propose(bytes);
     if (proposal.from === proposal.manifest.version) continue;
     if (proposal.newKey || proposal.addedNeeds.length || proposal.problem) {

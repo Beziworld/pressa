@@ -1,4 +1,6 @@
+import { badReason, badVersion, readBad, type BadVersion } from './bad-versions.ts';
 import { t } from './i18n.ts';
+import { tellOwner } from './plugin-guard.ts';
 import { option, setOption } from './options.ts';
 import { installed } from './packages.ts';
 import { fits, newer } from '../box/package.ts';
@@ -24,15 +26,27 @@ export interface CatalogEntry {
   hash: string;
   needs: string[];
   homepage?: string;
-  updated: string;
+  /** The first day this very file was in the catalogue. */ updated: string;
+  /** Set when the version closes a hole, so nobody should wait with it. */ security?: boolean;
   marks: Marks;
   languages?: string[];
+}
+/** A theme of the catalogue. One without a file is a part of a build and has only a page to read. */
+export interface CatalogTheme extends Partial<Pick<CatalogEntry, 'version' | 'pressa' | 'key' | 'url' | 'hash' | 'updated' | 'security'>> {
+  slug: string;
+  name: string;
+  description: string;
+  author: string;
+  homepage?: string;
+  parent?: string;
+  screenshot?: string;
 }
 export interface Catalog {
   format: 1;
   made: string;
   plugins: CatalogEntry[];
-  themes: { slug: string; name: string; description: string; author: string; homepage: string; screenshot?: string }[];
+  themes: CatalogTheme[];
+  /** Versions nobody should use. */ bad?: BadVersion[];
 }
 /** The public catalogue. Another one, such as that of an agency, can be named in the settings. */
 export const PUBLIC = 'https://raw.githubusercontent.com/Beziworld/pressa/catalog/index.json';
@@ -45,26 +59,68 @@ const load = async (url: string, limit: number): Promise<Buffer> => {
   if (data.length > limit) throw new Error('size');
   return data;
 };
+async function fetchCatalog(url: string): Promise<Catalog> {
+  const data = await load(url, 5 * 1048576);
+  if (url === PUBLIC && !isAuthentic(data, (await load(`${url}.sig`, 1024)).toString())) throw new Error('signature');
+  const value = JSON.parse(data.toString()) as Catalog;
+  if (value.format !== 1 || !Array.isArray(value.plugins)) throw new Error('format');
+  return value;
+}
+/**
+ * Reads the list of versions nobody should use and tells the owner about those that are here.
+ * Nothing is sent about the site and nothing is changed without a question. The signed list of the
+ * public catalogue counts also on a site with a catalogue of its own.
+ */
+export async function checkBadVersions(): Promise<string[]> {
+  const own = catalogUrl();
+  const list = [await readCatalog(true), ...(own === PUBLIC ? [] : [await fetchCatalog(PUBLIC).catch(() => null)])];
+  await setOption(
+    'packages_bad',
+    list.flatMap((catalog) => readBad(catalog?.bad)),
+  );
+  const told = option<string[]>('packages_bad_told', []);
+  const found: string[] = [];
+  for (const [slug, { manifest, key }] of Object.entries(installed())) {
+    const bad = badVersion(slug, manifest.version, key);
+    const id = `${slug} ${manifest.version}`;
+    if (!bad || told.includes(id)) continue;
+    const text = t('Wersja {version} wtyczki {name} jest na liście złych wersji: {reason}', {
+      name: manifest.name,
+      version: manifest.version,
+      reason: badReason(bad),
+    });
+    await tellOwner(slug, text);
+    found.push(id);
+  }
+  if (found.length) await setOption('packages_bad_told', [...told, ...found].slice(-200));
+  return found;
+}
 /** Reads the catalogue. The public one has to carry the signature of Pressa, so a stolen address cannot put another key next to a known plugin. */
 export async function readCatalog(fresh = false): Promise<Catalog> {
   const url = catalogUrl();
   if (!fresh && memory.value && memory.url === url && isWithin(memory.at, 36e5)) return memory.value;
   try {
-    const data = await load(url, 5 * 1048576);
-    if (url === PUBLIC && !isAuthentic(data, (await load(`${url}.sig`, 1024)).toString())) throw new Error('signature');
-    const value = JSON.parse(data.toString()) as Catalog;
-    if (value.format !== 1 || !Array.isArray(value.plugins)) throw new Error('format');
+    const value = await fetchCatalog(url);
     Object.assign(memory, { url, at: Date.now(), value });
     return value;
   } catch (error) {
-    throw new Error(t('Katalogu wtyczek nie da się teraz odczytać.'), { cause: error });
+    throw new Error(t('Katalogu nie da się teraz odczytać.'), { cause: error });
   }
 }
+let signedMemory: { at: number; value: Catalog } | null = null;
+/** The catalogue signed by Pressa, also on a site with one of its own; null when it cannot be read now. */
+export async function signedCatalog(): Promise<Catalog | null> {
+  if (catalogUrl() === PUBLIC) return readCatalog().catch(() => null);
+  if (signedMemory && isWithin(signedMemory.at, 36e5)) return signedMemory.value;
+  const value = await fetchCatalog(PUBLIC).catch(() => null);
+  if (value) signedMemory = { at: Date.now(), value };
+  return value;
+}
 /** The file of an entry, compared with the hash from the catalogue. */
-export async function takePackage(entry: CatalogEntry): Promise<Buffer> {
+export async function takePackage(entry: Pick<CatalogEntry, 'url' | 'hash'>): Promise<Buffer> {
   const { createHash } = await import('node:crypto');
   const data = await load(new URL(entry.url, catalogUrl()).href, 6 * 1048576).catch((error) => {
-    throw new Error(t('Nie udało się pobrać wtyczki.'), { cause: error });
+    throw new Error(t('Nie udało się pobrać pliku z katalogu.'), { cause: error });
   });
   if (createHash('sha256').update(data).digest('hex') !== entry.hash)
     throw new Error('Pobrany plik różni się od tego z katalogu. Nic nie zmieniono.');

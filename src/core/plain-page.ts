@@ -1,4 +1,5 @@
 import { directionOf, language } from './i18n.ts';
+import { hashOf } from './site-scripts.ts';
 import { escapeHtml } from './util.ts';
 
 /** A small page of the site itself, apart from its theme: for one question or one answer. */
@@ -23,7 +24,7 @@ blockquote{margin:0 0 12px;padding:2px 0 2px 12px;border-left:3px solid var(--so
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'private, no-store',
         'Referrer-Policy': 'same-origin',
-        'Content-Security-Policy': `default-src 'none'; img-src 'self'; font-src 'self'; frame-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'${script ? "; script-src 'unsafe-inline'" : ''}`,
+        'Content-Security-Policy': `default-src 'none'; img-src 'self'; font-src 'self'; frame-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'${script ? `; script-src ${hashOf(script)}` : ''}`,
         'X-Robots-Tag': 'noindex, nofollow',
       },
     },

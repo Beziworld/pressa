@@ -1,4 +1,5 @@
 import { watchBulk } from './bulk.ts';
+import { watchComments } from './comment-judge.ts';
 import { watchImports } from './csv-import.ts';
 import { watchSources } from './sources.ts';
 import { afterStuck, startWatchdog } from './watchdog.ts';
@@ -14,10 +15,11 @@ import { doAction } from './hooks.ts';
 import { isSafe, loadOptions, option } from './options.ts';
 import { renewAfterUpdate, watchContent } from './page-cache.ts';
 import { countVisit } from './permissions.ts';
-import { hasForeignPlugins, syncPlugins } from './plugins.ts';
+import { hasForeignPlugins, syncPlugins, updateTables } from './plugins.ts';
 import { repeatErasures } from './privacy.ts';
 import { runDue } from './schedule.ts';
 import { watchSearch } from './search.ts';
+import { watchMoments } from './moments.ts';
 import { startSeo } from './seo/index.ts';
 import { startTheme } from './themes.ts';
 import { leaveMark } from './twins.ts';
@@ -62,6 +64,7 @@ export async function prepare(): Promise<void> {
   watchParts();
   watchApprovals();
   watchSearch();
+  watchMoments();
   watchPublications();
   watchEvents();
   watchHappenings();
@@ -69,8 +72,10 @@ export async function prepare(): Promise<void> {
   watchImports();
   watchSources();
   watchBulk();
+  watchComments();
   startWatchdog(hasForeignPlugins);
   await afterStuck();
+  await updateTables();
   syncPlugins();
   await repeatErasures();
   const theme = `${option('theme')}${isSafe() ? ':safe' : ''}`;

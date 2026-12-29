@@ -190,6 +190,7 @@ export function startSharing(box: HTMLDialogElement, toast: (text: string, ok?: 
     box.showModal();
     void send({ action: 'people' });
   });
+  if (new URLSearchParams(location.search).get('share') === 'open') document.querySelector<HTMLElement>('[data-open-share]')?.click();
   draw(first);
   drawPeople(known);
 }

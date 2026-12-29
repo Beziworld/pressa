@@ -5,7 +5,8 @@ import { digest, type User } from '@/core/users';
 import { cookieOf } from '@/core/visit';
 import { offerOf, type Offer } from './catalog';
 import { everyOff, extraOf, lineKey, rhythmsOf, type Answer, type Every } from './custom';
-import { meetClient, priceNow } from './firms';
+import { currentClient, meetClient, priceNow } from './firms';
+import { loadedTiers, priceFor, tiersIn } from './tiers';
 
 export interface CartLine {
   item: number;
@@ -82,9 +83,13 @@ export async function openCart(request: Request, user: User | null): Promise<{ i
   return { id: own.id, data };
 }
 /** Changes the basket and returns the cookies the answer has to carry. */
-export async function changeCart(request: Request, user: User | null, change: (data: CartData) => CartData): Promise<string[]> {
+export async function changeCart(
+  request: Request,
+  user: User | null,
+  change: (data: CartData) => CartData | Promise<CartData>,
+): Promise<string[]> {
   const cart = await openCart(request, user);
-  const data = change(cart?.data ?? { lines: [] });
+  const data = await change(cart?.data ?? { lines: [] });
   const secure = siteUrl().startsWith('https:') ? '; Secure' : '';
   const life = `; Path=/; Max-Age=${DAYS * 86400}; SameSite=Lax${secure}`;
   const cookies = [`${COUNT}=${data.lines.reduce((sum, line) => sum + line.quantity, 0)}${life}`];
@@ -117,6 +122,14 @@ export async function fullLines(data: CartData, agreed?: Map<number, number>): P
   const lines: FullLine[] = [];
   // Pieces of one thing in several lines, also inside of sets, come from the same shelf.
   const taken = new Map<number, number>();
+  const client = currentClient();
+  const loaded = await loadedTiers(
+    data.lines.map((line) => line.item),
+    client,
+  );
+  // The same thing with different engravings is still bought in that number.
+  const pieces = new Map<number, number>();
+  for (const line of data.lines) pieces.set(line.item, (pieces.get(line.item) ?? 0) + line.quantity);
   for (const { item, quantity, custom: said } of data.lines) {
     const found = await offerOf(item);
     if (!found) continue;
@@ -125,14 +138,24 @@ export async function fullLines(data: CartData, agreed?: Map<number, number>): P
     const off = custom?.some((one) => one.key === 'every') ? everyOff(found.fields) : 0;
     const extra = extraOf(custom);
     const own = agreed?.get(item);
-    const price = own === undefined ? priceNow(found.item) : { now: own, regular: found.price.regular, onSale: false };
+    const tiers = own === undefined ? [...tiersIn(found.item, found.fields), ...(loaded.get(item) ?? [])] : [];
+    const price =
+      own === undefined
+        ? priceFor(priceNow(found.item, client), tiers, pieces.get(item)!)
+        : { now: own, regular: found.price.regular, onSale: false };
     const now_ = price.now - Math.round((price.now * off) / 100);
     const offer = {
       ...found,
       price: extra || off ? { ...price, now: now_ + extra, regular: (off ? now_ : price.regular) + extra } : price,
     };
-    const stock = offer.item.stock === null ? null : Math.max(0, offer.item.stock - (taken.get(item) ?? 0));
-    taken.set(item, (taken.get(item) ?? 0) + quantity);
+    const needs = offer.parts
+      ? offer.parts.map((part, index) => ({ ...part, stock: offer.shelves![index] }))
+      : [{ item, quantity: 1, stock: offer.item.stock }];
+    const limits = needs.flatMap((one) =>
+      one.stock === null ? [] : [Math.floor(Math.max(0, one.stock - (taken.get(one.item) ?? 0)) / one.quantity)],
+    );
+    const stock = limits.length ? Math.min(...limits) : null;
+    for (const one of needs) taken.set(one.item, (taken.get(one.item) ?? 0) + one.quantity * quantity);
     lines.push({
       ...offer,
       ...(custom?.length ? { custom } : {}),

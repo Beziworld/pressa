@@ -180,14 +180,46 @@ export interface Sum {
   people: number;
   value: number;
 }
+/** Narrows numbers down to people with something in common, for one screen at a time. */
+export interface Filter {
+  by: 'source' | 'campaign' | 'device' | 'country' | 'page' | 'file' | 'goal';
+  value: string;
+}
+const COLUMN: Record<Exclude<Filter['by'], 'source'>, [column: string, kind: Kind]> = {
+  campaign: ['campaign', 'view'],
+  device: ['device', 'view'],
+  country: ['country', 'view'],
+  page: ['path', 'view'],
+  file: ['path', 'file'],
+  goal: ['name', 'goal'],
+};
+/** First pages of people on a day; the first one says where a person came from. */
+const FIRST = "SELECT MIN(id) AS id FROM {st_events} WHERE day = ? AND kind = 'view' GROUP BY who";
+const LAST = "SELECT MAX(id) AS id FROM {st_events} WHERE day = ? AND kind = 'view' GROUP BY who";
+/** Condition for people of a day who fit the filter, with its values. */
+function peopleOf(day: string, filter?: Filter): { where: string; values: string[] } {
+  if (!filter) return { where: '', values: [] };
+  if (filter.by === 'source')
+    return {
+      where: `AND who IN (SELECT o.who FROM {st_events} o JOIN (${FIRST}) f ON f.id = o.id WHERE o.source = ?)`,
+      values: [day, filter.value],
+    };
+  const [column, kind] = COLUMN[filter.by];
+  return {
+    where: `AND who IN (SELECT o.who FROM {st_events} o WHERE o.day = ? AND o.kind = ? AND o.${column} = ?)`,
+    values: [day, kind, filter.value],
+  };
+}
 /** Every way of looking at a day, counted from its events. */
-export async function countDay(day: string): Promise<{ part: Part; sum: Sum }[]> {
+export async function countDay(day: string, filter?: Filter): Promise<{ part: Part; sum: Sum }[]> {
+  const people = peopleOf(day, filter);
   const found: { part: Part; sum: Sum }[] = [];
   const group = async (part: Part, column: string, kind: Kind, more = ''): Promise<void> => {
     for (const row of await all<{ name: string; views: number; people: number; value: number | null }>(
-      `SELECT ${column} AS name, COUNT(*) AS views, COUNT(DISTINCT who) AS people, SUM(value) AS value FROM {st_events} WHERE day = ? AND kind = ? ${more} GROUP BY ${column}`,
+      `SELECT ${column} AS name, COUNT(*) AS views, COUNT(DISTINCT who) AS people, SUM(value) AS value FROM {st_events} WHERE day = ? AND kind = ? ${more} ${people.where} GROUP BY ${column}`,
       day,
       kind,
+      ...people.values,
     ))
       found.push({
         part,
@@ -201,46 +233,31 @@ export async function countDay(day: string): Promise<{ part: Part; sum: Sum }[]>
   await group('campaign', 'campaign', 'view', "AND campaign <> ''");
   await group('goal', 'name', 'goal');
   await group('file', 'path', 'file');
-  await group('bot', 'name', 'bot');
+  // Programs are not people, so a filter that picks people leaves them out.
+  if (!filter) await group('bot', 'name', 'bot');
   const whole = await get<{ views: number; people: number }>(
-    "SELECT COUNT(*) AS views, COUNT(DISTINCT who) AS people FROM {st_events} WHERE day = ? AND kind = 'view'",
+    `SELECT COUNT(*) AS views, COUNT(DISTINCT who) AS people FROM {st_events} WHERE day = ? AND kind = 'view' ${people.where}`,
     day,
+    ...people.values,
   );
   found.push({ part: 'all', sum: { name: '', views: Number(whole!.views), people: Number(whole!.people), value: 0 } });
   // The first page of a person says where they came from, the last one where they left.
-  const [entries, exits, sources] = [new Map<string, number>(), new Map<string, number>(), new Map<string, number>()];
-  let single = 0;
-  for (const row of await all<{ first: number; last: number; n: number }>(
-    "SELECT MIN(id) AS first, MAX(id) AS last, COUNT(*) AS n FROM {st_events} WHERE day = ? AND kind = 'view' GROUP BY who",
-    day,
-  )) {
-    if (Number(row.n) === 1) single++;
-    entries.set(String(row.first), 1);
-    exits.set(String(row.last), 1);
-  }
-  const look = async (ids: string[], use: (row: { path: string; source: string }) => void): Promise<void> => {
-    for (let at = 0; at < ids.length; at += 500)
-      for (const row of await all<{ path: string; source: string }>(
-        `SELECT path, source FROM {st_events} WHERE id IN (${ids
-          .slice(at, at + 500)
-          .map(Number)
-          .join(', ')})`,
-      ))
-        use(row);
-  };
-  const bump = (map: Map<string, number>, name: string): void => void map.set(name, (map.get(name) ?? 0) + 1);
-  const [paths, ends] = [new Map<string, number>(), new Map<string, number>()];
-  await look([...entries.keys()], (row) => {
-    bump(paths, row.path);
-    bump(sources, row.source);
-  });
-  await look([...exits.keys()], (row) => bump(ends, row.path));
-  for (const [part, map] of [
-    ['entry', paths],
-    ['exit', ends],
-    ['source', sources],
+  for (const [part, column, edge] of [
+    ['entry', 'path', FIRST],
+    ['exit', 'path', LAST],
+    ['source', 'source', FIRST],
   ] as const)
-    for (const [name, people] of map) found.push({ part, sum: { name, views: people, people, value: 0 } });
+    for (const row of await all<{ name: string; people: number }>(
+      `SELECT v.${column} AS name, COUNT(*) AS people FROM {st_events} v JOIN (${edge}) f ON f.id = v.id WHERE 1 = 1 ${people.where} GROUP BY v.${column}`,
+      day,
+      ...people.values,
+    ))
+      found.push({ part, sum: { name: String(row.name), views: Number(row.people), people: Number(row.people), value: 0 } });
+  const single = await count(
+    `SELECT COUNT(*) FROM (SELECT who FROM {st_events} WHERE day = ? AND kind = 'view' ${people.where} GROUP BY who HAVING COUNT(*) = 1) x`,
+    day,
+    ...people.values,
+  );
   found.push({ part: 'single', sum: { name: '', views: single, people: single, value: 0 } });
   return found;
 }
@@ -262,6 +279,62 @@ export async function putSums(day: string, sums: { part: Part; sum: Sum }[], ori
       });
   });
 }
+export interface Test {
+  name: string;
+  aim: string;
+}
+export const testsOf = (): Test[] =>
+  (Array.isArray(settingsOf().tests) ? settingsOf().tests : [])
+    .filter((row: any) => row?.name && row?.aim)
+    .map((row: any) => ({ name: String(row.name).trim(), aim: String(row.aim).trim() }));
+/** People who saw a version of a test on a day, and those of them who then reached its aim. */
+export async function countTest({ name, aim }: Test, version: number, day: string): Promise<{ people: number; done: number }> {
+  const wanted = /^(?:cel|goal):\s*(.+)$/i.exec(aim)?.[1]?.trim();
+  return {
+    people: await count(
+      "SELECT COUNT(DISTINCT who) FROM {st_events} WHERE day = ? AND kind = 'test' AND name = ? AND value = ?",
+      day,
+      name,
+      version,
+    ),
+    done: await count(
+      `SELECT COUNT(DISTINCT s.who) FROM {st_events} s JOIN {st_events} g ON g.who = s.who AND g.day = s.day AND g.id > s.id WHERE s.day = ? AND s.kind = 'test' AND s.name = ? AND s.value = ? AND ${wanted ? "g.kind = 'goal' AND LOWER(g.name) = ?" : "g.kind = 'view' AND (g.path = ? OR g.path = ?)"}`,
+      day,
+      name,
+      version,
+      ...(wanted ? [wanted.toLowerCase()] : [aim, aim.endsWith('/') ? aim.slice(0, -1) : `${aim}/`]),
+    ),
+  };
+}
+/** Days with a test that have not been summed up yet. Details go away after a time, and a result must not go with them. */
+export const testDays = async (name: string): Promise<string[]> =>
+  (
+    await all<{ day: string }>(
+      "SELECT DISTINCT day FROM {st_events} WHERE kind = 'test' AND name = ? AND day NOT IN (SELECT day FROM {st_sums} WHERE part = 'test' AND name = ?)",
+      name,
+      `0:${name}`,
+    )
+  ).map((row) => row.day);
+async function keepTests(today: string): Promise<void> {
+  for (const test of testsOf())
+    for (const day of (await testDays(test.name)).filter((one) => one < today))
+      await transaction(async () => {
+        for (const version of [0, 1]) {
+          const { people, done } = await countTest(test, version, day);
+          const name = `${version}:${test.name}`;
+          await insert('st_sums', {
+            make_key: keyOf(day, 'test', name, 'test'),
+            day,
+            part: 'test',
+            name,
+            views: done,
+            people,
+            value: 0,
+            origin: 'test',
+          });
+        }
+      });
+}
 /** Turns finished days into sums and drops events older than the settings allow. */
 export async function closeDays(): Promise<number> {
   await flush();
@@ -271,6 +344,7 @@ export async function closeDays(): Promise<number> {
     today,
   );
   for (const { day } of days) await putSums(day, await countDay(day));
+  await keepTests(today);
   await run(
     'DELETE FROM {st_events} WHERE day < ?',
     dayOf(Date.now() - Math.min(400, Math.max(7, Number(settingsOf().keep) || 90)) * 864e5),

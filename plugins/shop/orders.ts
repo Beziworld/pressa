@@ -5,14 +5,15 @@ import { labels, mainLanguage, t, withLanguage } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
 import { option } from '@/core/options';
 import { touchContent } from '@/core/page-cache';
+import { meta } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { digest } from '@/core/users';
 import { escapeHtml } from '@/core/util';
-import { needsShipping } from './catalog';
+import { needsShipping, today } from './catalog';
 import type { FullLine } from './cart';
-import { giveCodeBack, prepareCode, takeCode } from './discounts';
+import { giveCodeBack, prepareCode, takeCode, usedUp } from './discounts';
 import { answersHtml, answersOf } from './custom';
-import { giveToLot, placesOf, takeLots } from './lots';
+import { placesOf, returnPieces, takeLots } from './lots';
 import { rateLabel, type Taxing } from './taxes';
 import { movePoints } from './loyalty';
 import { money, taxes, type Line } from './money';
@@ -89,6 +90,8 @@ export interface OrderData {
   market?: { name: string; id: string; login?: string };
   /** When the parcel was promised to come. */
   expected?: { from: string; to: string };
+  /** What the customer has paid, kept once the order was corrected, so that the difference can be seen. */
+  settled?: number;
 }
 export interface Order {
   id: number;
@@ -167,6 +170,7 @@ export interface Shipping {
   pickup: boolean;
   carrier: string;
   /** The customer chooses a point. */ point: boolean;
+  /** How much more has to be bought for this delivery to be free. */ lacks?: number;
   places: string;
   days: { from: number; to: number };
 }
@@ -241,6 +245,7 @@ export function shippingsFor(
         id: `${index}-${createHash('sha256').update(String(method.name)).digest('hex').slice(0, 8)}`,
         name: String(method.name),
         price: cart.free || (free !== null && cart.total >= free) ? 0 : base,
+        ...(base && !cart.free && free !== null && cart.total < free ? { lacks: free - cart.total } : {}),
         rate: String(method.rate || '23'),
         about: String(method.about ?? ''),
         cod: !!method.cod,
@@ -316,6 +321,8 @@ export interface Placing {
   currency: string;
   /** Code of a promotion to be used up. */ code?: string;
   limit?: number;
+  /** How many times one customer may use the code. */
+  each?: number;
   voucher?: { id: number; balance: number } | null;
   points?: number;
   firmId?: number | null;
@@ -422,6 +429,9 @@ export async function placeOrder(input: Placing): Promise<{ order: Order; token:
             short,
           );
         if (input.code && !(await takeCode(input.code, input.limit ?? 0))) throw new CodeGone(t('Ten kod został już wykorzystany.'));
+        // Taking the code holds its row, so two orders of one customer are counted one after the other.
+        if (input.code && (await usedUp(input.code, input.each ?? 0, input.email, input.userId)))
+          throw new CodeGone(t('Ten kod został już przez Ciebie wykorzystany. Usuń go z koszyka, żeby złożyć zamówienie.'));
         const made = await insert('shop_orders', {
           number: '',
           token: digest(token),
@@ -452,7 +462,7 @@ export async function placeOrder(input: Placing): Promise<{ order: Order; token:
           created_at: at,
           updated_at: at,
         });
-        await run('UPDATE {shop_orders} SET number = ? WHERE id = ?', `${at.slice(0, 4)}/${String(made).padStart(5, '0')}`, made);
+        await run('UPDATE {shop_orders} SET number = ? WHERE id = ?', `${today().slice(0, 4)}/${String(made).padStart(5, '0')}`, made);
         for (const line of input.lines)
           await insert('shop_lines', {
             order_id: made,
@@ -534,6 +544,40 @@ export async function placeOrder(input: Placing): Promise<{ order: Order; token:
     throw error;
   }
 }
+/**
+ * Takes more pieces for an order that is there already, inside of a transaction. Each item goes the
+ * same way as in a new order: the number is lowered only when there is enough, then the lots follow.
+ */
+export async function takeMore(
+  orderId: number,
+  wanted: Map<number, { quantity: number; name: string }>,
+  userId: number | null,
+  at: string,
+) {
+  const depots = placesOf(option('plugin_shop', {}));
+  const short: number[] = [];
+  const taken = [...wanted].filter(([, { quantity }]) => quantity > 0).sort(([a], [b]) => a - b);
+  for (const [item, { quantity }] of taken)
+    if (!(await run('UPDATE {shop_items} SET stock = stock - ? WHERE id = ? AND stock >= ?', quantity, item, quantity)).changes)
+      short.push(item);
+  if (short.length) throw new Error(t('Nie ma tylu sztuk: {names}.', { names: short.map((item) => wanted.get(item)!.name).join(', ') }));
+  for (const [item, { quantity }] of taken) {
+    let after = Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock) + quantity;
+    for (const part of await takeLots(item, quantity, depots)) {
+      after -= part.quantity;
+      await insert('shop_moves', {
+        item_id: item,
+        lot_id: part.lot || null,
+        change_by: -part.quantity,
+        after_stock: after,
+        reason: 'sale',
+        order_id: orderId,
+        user_id: userId,
+        created_at: at,
+      });
+    }
+  }
+}
 export const nameOf = (line: Pick<FullLine, 'post' | 'item'>): string =>
   line.item.name ? `${line.post.title}, ${line.item.name}` : line.post.title;
 
@@ -572,7 +616,7 @@ export async function moveOrder(order: Order, status: OrderStatus, userId: numbe
       );
       if (!changes) return false;
       if (status === 'cancelled') {
-        await giveBack(order.id, userId, at);
+        await returnPieces(order.id, 'back', userId, at);
         if (order.code) await giveCodeBack(order.code);
       }
       if (status === 'cancelled' || status === 'refunded') {
@@ -592,29 +636,6 @@ export async function moveOrder(order: Order, status: OrderStatus, userId: numbe
   if (moved && status === 'cancelled') await touchContent();
   if (moved) await doAction('shop:status', (await findOrder(order.id))!, order.status);
   return moved;
-}
-async function giveBack(orderId: number, userId: number | null, at: string): Promise<void> {
-  // What was taken off the shelves for the order, also for things inside of sets, less what has come back before.
-  const sums = await all<{ item_id: number; lot_id: number | null; pieces: number }>(
-    'SELECT item_id, lot_id, -SUM(change_by) AS pieces FROM {shop_moves} WHERE order_id = ? GROUP BY item_id, lot_id HAVING SUM(change_by) < 0 ORDER BY item_id, lot_id',
-    orderId,
-  );
-  for (const { item_id: item, lot_id: lot, pieces } of sums) {
-    // Pieces nobody counts any more have nowhere to come back to.
-    if (!(await run('UPDATE {shop_items} SET stock = stock + ? WHERE id = ? AND stock IS NOT NULL', Number(pieces), item)).changes)
-      continue;
-    await giveToLot(Number(lot) || 0, Number(pieces));
-    await insert('shop_moves', {
-      item_id: item,
-      lot_id: lot,
-      change_by: Number(pieces),
-      after_stock: Number((await get('SELECT stock FROM {shop_items} WHERE id = ?', item))!.stock),
-      reason: 'back',
-      order_id: orderId,
-      user_id: userId,
-      created_at: at,
-    });
-  }
 }
 /** Lets go of pieces kept for orders nobody paid for in time. */
 export async function expireOrders(): Promise<number> {
@@ -685,7 +706,8 @@ export async function announceOrder(order: Order, link: string, documents: strin
       html: `${orderTable(order, lines, mainLanguage())}<p><a href="${siteUrl(`/admin/x/shop/orders?id=${order.id}`)}">${escapeHtml(say('Otwórz w panelu', {}, mainLanguage()))}</a></p>`,
     }).catch((error) => console.error('[shop]', error.message));
 }
-const NEWS: Partial<Record<OrderStatus, string>> = labels({
+const NEWS: Partial<Record<OrderStatus | 'later', string>> = labels({
+  later: 'Przyjęliśmy zamówienie i już je przygotowujemy.',
   paid: 'Mamy Twoją płatność. Przygotowujemy zamówienie.',
   sent: 'Zamówienie jest w drodze.',
   cancelled: 'Zamówienie zostało anulowane.',
@@ -704,7 +726,9 @@ export const trackingHtml = (tracking: string): string =>
 export async function announceStatus(order: Order): Promise<void> {
   if (order.data.market || order.data.giving) return;
   const code = order.data.language || mainLanguage();
-  const own = String(option<Record<string, any>>('plugin_shop', {})[`text_${order.status}`] ?? '').trim();
+  // An order paid after the delivery goes on as well, but nobody may read that its money has come.
+  const later = order.status === 'paid' && !order.paid_at && dueOf(order) > 0;
+  const own = later ? '' : String(option<Record<string, any>>('plugin_shop', {})[`text_${order.status}`] ?? '').trim();
   // About packing and finishing people hear only when the shop has something to say.
   if (!own && !(order.status in NEWS)) return;
   // Names of states come in the language of the place, which here is the one of the customer and not of the panel.
@@ -712,7 +736,7 @@ export async function announceStatus(order: Order): Promise<void> {
     sendMail({
       to: order.email,
       subject: t('Zamówienie {number}: {status}', { number: order.number, status: ORDER_STATUS[order.status] }, code),
-      html: `<p>${escapeHtml(own ? t(own, {}, code) : NEWS[order.status]!).replace(/\n/g, '<br>')}</p>${order.status === 'sent' && order.data.tracking ? `<p>${escapeHtml(t('Śledzenie przesyłki:', {}, code))} ${trackingHtml(order.data.tracking)}</p>` : ''}`,
+      html: `<p>${escapeHtml(own ? t(own, {}, code) : NEWS[later ? 'later' : order.status]!).replace(/\n/g, '<br>')}</p>${order.status === 'sent' && order.data.tracking ? `<p>${escapeHtml(t('Śledzenie przesyłki:', {}, code))} ${trackingHtml(order.data.tracking)}</p>` : ''}`,
     }),
   ).catch((error) => console.error('[shop]', error.message));
 }
@@ -724,10 +748,34 @@ export const setTracking = async (order: Order, tracking: string): Promise<void>
     order.id,
   );
 };
+/** Marks of orders made by other plugins for something that is never sent. */
+export const ELSEWHERE = ['booking', 'access', 'giving', 'meal', 'highlight'] as const;
+/**
+ * What an order asks of the shop after the money has come: a parcel or an own collection, something a
+ * person has to do, or nothing at all. An order from a marketplace always leaves as a parcel.
+ */
+export async function workOf(order: Pick<Order, 'id' | 'shipping' | 'data'>): Promise<'parcel' | 'person' | 'nothing'> {
+  if (order.shipping || order.data.market) return 'parcel';
+  if (ELSEWHERE.some((name) => order.data[name])) return 'nothing';
+  let work: 'person' | 'nothing' = 'nothing';
+  for (const line of await linesOf(order.id)) {
+    if (!line.post_id) continue;
+    const fields = await meta(line.post_id);
+    if (needsShipping(fields)) return 'parcel';
+    if (fields.shop_kind === 'service') work = 'person';
+  }
+  return work;
+}
+/** Closes a paid order that leaves nothing to do, so that what waits for the end of an order, such as its invoice, comes as well. */
+export async function finishEmpty(order: Order): Promise<void> {
+  if (order.status !== 'paid' || !order.paid_at || (await workOf(order)) !== 'nothing') return;
+  const fresh = await findOrder(order.id);
+  if (fresh?.status === 'paid') await moveOrder(fresh, 'done', null);
+}
 /** Whether a sale has left so few pieces that finished pages would say something untrue. */
 export const runsLow = async (orderId: number): Promise<boolean> =>
   (await count(
-    'SELECT COUNT(*) FROM {shop_items} WHERE stock IS NOT NULL AND (stock <= 3 OR stock <= low_stock) AND id IN (SELECT item_id FROM {shop_lines} WHERE order_id = ?)',
+    'SELECT COUNT(*) FROM {shop_items} WHERE stock IS NOT NULL AND (stock <= 3 OR stock <= low_stock) AND id IN (SELECT item_id FROM {shop_moves} WHERE order_id = ?)',
     orderId,
   )) > 0;
 export const newKey = (): string => randomBytes(24).toString('base64url');

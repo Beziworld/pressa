@@ -7,19 +7,25 @@ import { pruneVoters } from '@/core/polls';
 import { pruneAssistant, pruneUndo } from '@/core/undo';
 import { readDue } from '@/core/sources';
 import { seekFacts } from '@/core/facts';
+import { pruneOauth } from '@/core/oauth';
 import { pruneEvents } from '@/core/events';
-import { bringTranslations } from '@/core/catalog';
+import { bringTranslations, checkBadVersions } from '@/core/catalog';
 import { installed } from '@/core/packages';
 import { reportAddresses, sendClientReport } from '@/core/client-report';
 import { pruneReactions } from '@/core/reactions';
+import { pruneJudgements } from '@/core/comment-judge';
 import { pruneReports } from '@/core/comments';
 import { checkExpiry } from '@/core/expiry';
+import { tellOverdue } from '@/core/overdue';
+import '@/core/moved';
 import { pruneOutbox, runOutbox } from '@/core/outbox';
 import { pruneFaults } from '@/core/faults';
 import { pruneBots } from '@/core/bots';
 import { pruneActivity, sealActivity, sendActivity } from '@/core/activity';
 import { pruneEditing } from '@/core/editing';
 import { applyPlans } from '@/core/planned';
+import { applyReleases } from '@/core/releases';
+import { passMoments } from '@/core/moments';
 import { publishChecked } from '@/core/checklist';
 import { withdrawDue } from '@/core/confirm';
 import { pruneJobs, runJobs } from '@/core/queue';
@@ -59,6 +65,7 @@ import { pruneRepeats } from '@/core/once';
 import { prunePulse } from '@/core/pulse';
 import { dailyUpdate, guardUpdate } from '@/core/updates';
 import { findUser, pruneAccess } from '@/core/users';
+import { pruneSignups } from '@/core/invites';
 import { listBackups } from '@/core/archive';
 import { pruneContacts, pruneErased, pruneRevisions } from '@/core/privacy';
 import { pruneVitals } from '@/core/vitals';
@@ -72,15 +79,20 @@ import { pruneVitals } from '@/core/vitals';
  */
 schedule.call('publish', 'Publikacja zaplanowanych treści', publishChecked).everyMinute();
 schedule.call('planned', 'Wprowadzanie zaplanowanych zmian', applyPlans).everyMinute();
+schedule.call('releases', 'Wydania zbiorcze', applyReleases).everyMinute();
+schedule.call('moments', 'Bloki pokazywane w swoim czasie', passMoments).everyMinute();
 schedule.call('withdraw', 'Wycofywanie treści po terminie', withdrawDue).everyMinute();
-schedule.call('jobs', 'Długie prace z kolejki', () => runJobs()).everyMinute();
+schedule
+  .call('jobs', 'Długie prace z kolejki', () => runJobs())
+  .everyMinute()
+  .whenFrozen();
 schedule
   .call('client-report', 'Raport dla właściciela strony', sendClientReport)
   .monthlyOn(2, '07:30')
   .when(() => reportAddresses().length > 0);
 schedule.call('facts', 'Porządkowanie pól do filtrowania', seekFacts).everyMinutes(5);
 schedule.call('guests', 'Zamykanie linków do oglądania panelu', prunePasses).hourly();
-schedule.call('pages', 'Usuwanie starych kopii stron', sweepPages).hourlyAt(25);
+schedule.call('pages', 'Usuwanie starych kopii stron', sweepPages).hourlyAt(25).whenFrozen();
 schedule.call('pictures', 'Pilnowanie miejsca na mniejsze wersje obrazów', () => sweepPictures()).nightly(65);
 schedule
   .call('weight', 'Ważenie stron', async () => t('Zważone strony: {count}.', { count: (await weighSite()).length }))
@@ -96,11 +108,18 @@ schedule
   .call('reactions', 'Zapominanie, kto reagował i zgłaszał komentarze', async () => {
     await pruneReactions();
     await pruneReports();
+    await pruneJudgements();
   })
   .nightly(102);
 schedule.call('undo', 'Usuwanie starych kroków do cofnięcia', pruneUndo).nightly(105);
 schedule.call('sources', 'Dane z innych programów', readDue).everyMinutes(10);
 schedule.call('api-events', 'Usuwanie starych zdarzeń API', pruneEvents).nightly(110);
+schedule
+  .call('plugin-bad', 'Lista złych wersji wtyczek', async () => {
+    await checkBadVersions();
+  })
+  .nightly(113)
+  .when(() => Object.keys(installed()).length > 0);
 schedule
   .call('plugin-texts', 'Tłumaczenia wtyczek z katalogu', bringTranslations)
   .nightly(115)
@@ -112,30 +131,45 @@ schedule
   .call('seal', 'Pieczętowanie dziennika zdarzeń', async () => {
     await sealActivity();
   })
-  .everyMinute();
+  .everyMinute()
+  .whenFrozen();
 schedule
   .call('activity-out', 'Wysyłanie dziennika zdarzeń do systemu firmy', async () => {
     await sendActivity();
   })
   .everyMinute()
-  .when(() => !!option('activity_url'));
+  .when(() => !!option('activity_url'))
+  .whenFrozen();
 schedule.call('activity', 'Porządkowanie dziennika zdarzeń', pruneActivity).nightly(10);
-schedule.call('outbox', 'Wysyłka do innych systemów', () => runOutbox()).everyMinute();
+schedule
+  .call('outbox', 'Wysyłka do innych systemów', () => runOutbox())
+  .everyMinute()
+  .whenFrozen();
 schedule.call('outbox-old', 'Usuwanie wiadomości, których nie dało się wysłać', pruneOutbox).nightly(24);
 schedule.call('faults', 'Usuwanie starych błędów z dziennika', pruneFaults).nightly(22);
 schedule
   .call('expiry', 'Sprawdzanie miejsca, certyfikatu i domeny', async () => {
     await checkExpiry();
   })
-  .dailyAt('07:10');
+  .dailyAt('07:10')
+  .whenFrozen();
+schedule
+  .call('overdue', 'Pilnowanie zaplanowanych publikacji', async () => {
+    await tellOverdue();
+  })
+  .hourlyAt(35);
 schedule.call('bots', 'Usuwanie starych danych o botach', pruneBots).nightly(20);
+schedule.call('oauth', 'Usuwanie wygasłych połączeń aplikacji', pruneOauth).nightly(13);
 schedule.call('assistant', 'Porządkowanie dziennika asystentów', pruneAssistant).nightly(12);
 schedule
   .call('updates', 'Sprawdzanie aktualizacji', dailyUpdate)
   .follow(() => `20 ${Math.min(23, Math.max(0, Math.trunc(Number(option('update_hour'))) || 0))} * * *`);
-schedule.call('files', 'Sprawdzanie plików aplikacji', async () => tellFiles(await watchFiles())).nightly(110);
-schedule.call('access', 'Usuwanie wygasłych sesji i linków', pruneAccess).hourlyAt(20);
-schedule.call('mail', 'Ponawianie nieudanych wiadomości', retryMail).everyMinutes(5);
+schedule
+  .call('files', 'Sprawdzanie plików aplikacji', async () => tellFiles(await watchFiles()))
+  .nightly(110)
+  .whenFrozen();
+schedule.call('access', 'Usuwanie wygasłych sesji i linków', async () => (await pruneAccess()) + (await pruneSignups())).hourlyAt(20);
+schedule.call('mail', 'Ponawianie nieudanych wiadomości', retryMail).everyMinutes(5).whenFrozen();
 schedule.call('mail-log', 'Porządkowanie dziennika poczty', pruneMail).nightly(25);
 schedule.call('spam', 'Usuwanie starego spamu', pruneSpam).nightly(30);
 schedule.call('parts', 'Usuwanie porzuconych części plików', () => pruneParts() + dropPieces()).nightly(85);
@@ -228,10 +262,15 @@ handleJob('translate', async ({ data, state, until, report }) => {
 handleJob('access', async ({ state, until, report }) =>
   (await scanAccess(state, until, report)) ? t('Sprawdzone strony: {count}.', { count: state.pages }) : MORE,
 );
-handleJob('edge', async ({ data }) => {
-  const count = await clearCopies(Array.isArray(data.paths) ? data.paths : null, Array.isArray(data.marks) ? data.marks : null);
-  return t('Wysłane prośby: {count}.', { count });
-});
+handleJob(
+  'edge',
+  async ({ data }) => {
+    const count = await clearCopies(Array.isArray(data.paths) ? data.paths : null, Array.isArray(data.marks) ? data.marks : null);
+    return t('Wysłane prośby: {count}.', { count });
+  },
+  'site',
+  true,
+);
 handleJob('update-trial', async ({ data, report }) => {
   const { error } = await tryUpdate(data.version, report);
   return error || t('Wynik jest na ekranie Aktualizacje.');

@@ -8,17 +8,21 @@ import {
   emptyTally,
   type Source,
   type Tally,
+  type Way,
 } from '../plugins/import-shop/model.ts';
+import { reviewsFrom } from '../plugins/import-shop/lists.ts';
+import { bringOne } from '../plugins/import-shop/plugin.ts';
 import { presta } from '../plugins/import-shop/presta.ts';
 import { readCsv, shopify } from '../plugins/import-shop/shopify.ts';
 import { woo, type Ask } from '../plugins/import-shop/woo.ts';
 import { itemsOf } from '../plugins/shop/catalog.ts';
+import { promosOf } from '../plugins/shop/discounts.ts';
 import { linesOf } from '../plugins/shop/orders.ts';
 import { all, get } from '../src/core/db.ts';
 import { addFilter, removeOwner } from '../src/core/hooks.ts';
-import { setOption } from '../src/core/options.ts';
+import { option, setOption } from '../src/core/options.ts';
 import { stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
-import { meta } from '../src/core/posts.ts';
+import { findPost, meta, savePost } from '../src/core/posts.ts';
 import { findRedirect } from '../src/core/redirects.ts';
 import { authenticate, saveUser } from '../src/core/users.ts';
 import { freshSite } from './setup.ts';
@@ -371,4 +375,206 @@ it('lets customers in with their old passwords and keeps nothing weak', async ()
   expect(after.map((row) => row.password.split('$')[0])).toEqual(['scrypt', 'scrypt', 'scrypt', 'scrypt']);
   expect((await authenticate('a@example.com', 'test12345'))?.name).toBe('a');
   expect(await authenticate('boss', 'test12345')).toBeNull();
+});
+const wooMore = (changes: Record<string, unknown> = {}): Ask =>
+  answers(
+    {
+      'products/categories': [
+        { id: 1, name: 'Dom &amp; ogród', parent: 0, slug: 'dom-i-ogrod', description: '' },
+        { id: 2, name: 'Kubki', parent: 1, slug: 'kubki-stare', description: '<p>Kubki z gliny.</p>' },
+      ],
+      'products/reviews': [
+        {
+          id: 1,
+          product_id: 10,
+          status: 'approved',
+          reviewer: 'Ola',
+          reviewer_email: 'Ola@Example.com',
+          review: '<p>Ładny</p><p>i <b>mocny</b></p>',
+          rating: 5,
+          verified: true,
+          date_created_gmt: '2024-02-03T04:05:06',
+        },
+        { id: 2, product_id: 10, status: 'hold', reviewer: 'Jan', reviewer_email: '', review: 'Czekam', rating: 2, verified: false },
+        { id: 3, product_id: 10, status: 'spam', reviewer: 'X', review: 'x', rating: 5 },
+        { id: 4, product_id: 10, status: 'approved', reviewer: 'Pytający', review: 'Kiedy będzie?', rating: 0 },
+        { id: 5, product_id: 99, status: 'approved', reviewer: 'Ewa', review: 'Zły numer', rating: 4 },
+      ],
+      'coupons?': [
+        {
+          id: 1,
+          code: 'zima10',
+          amount: '10.00',
+          discount_type: 'percent',
+          minimum_amount: '50.00',
+          usage_limit: 100,
+          usage_limit_per_user: 1,
+          usage_count: 7,
+          date_expires: '2999-01-02T00:00:00',
+          product_categories: [2],
+        },
+        { id: 2, code: 'tylkoola', amount: '50', discount_type: 'percent', email_restrictions: ['ola@example.com'] },
+        { id: 3, code: 'stary', amount: '5', discount_type: 'fixed_cart', date_expires: '2020-01-01T00:00:00' },
+        { id: 4, code: 'talerz5', amount: '5', discount_type: 'fixed_cart', product_ids: [10], minimum_amount: '0.00' },
+        { id: 5, code: 'gratis', amount: '0', discount_type: 'fixed_cart', free_shipping: true },
+      ],
+      'products?': wooProducts,
+      'products/11/variations': wooVariations,
+      ...changes,
+    },
+    { 'x-wp-totalpages': '1' },
+  );
+const wooProducts = (await wooAsk('products?')).data as Record<string, any>[];
+const wooVariations = (await wooAsk('products/11/variations')).data as Record<string, any>[];
+const STAGES = ['categories', 'products', 'reviews', 'codes'] as const;
+async function run(source: Source, way: Way = {}): Promise<Tally> {
+  const tally = emptyTally();
+  for (const stage of STAGES)
+    for (const item of (await source[stage]!(1)).items) await bringOne(stage, item, author, tally, { products: true, ...way });
+  return tally;
+}
+it('brings categories, reviews and codes, and keeps away codes whose conditions it does not know', async () => {
+  const tally = await run(woo(wooMore(), { gross: true }));
+  expect(tally).toMatchObject({ categories: 2, products: 2, reviews: 2, codes: 3 });
+  const terms = await all<any>("SELECT * FROM {terms} WHERE taxonomy = 'product_category' ORDER BY id");
+  expect(terms.map((row) => [row.slug, row.description])).toEqual([
+    ['dom-i-ogrod', ''],
+    ['kubki-stare', 'Kubki z gliny.'],
+  ]);
+  expect((await findRedirect('/product-category/dom-i-ogrod/kubki-stare/'))?.location).toContain('/kubki-stare/');
+  const reviews = await all<any>('SELECT * FROM {shop_reviews} ORDER BY id');
+  expect(reviews.map((row) => [row.author, row.email, row.rating, row.text, row.status, row.verified])).toEqual([
+    ['Ola', 'ola@example.com', 5, 'Ładny\ni mocny', 'approved', 1],
+    ['Jan', '', 2, 'Czekam', 'pending', 0],
+  ]);
+  expect(reviews[0].created_at).toBe('2024-02-03T04:05:06.000Z');
+  const promos = promosOf(option('plugin_shop', {}));
+  expect(
+    promos.map((promo) => [promo.code, promo.kind, promo.value, promo.min, promo.to, promo.limit, promo.each, promo.category]),
+  ).toEqual([
+    ['ZIMA10', 'percent', 10, 5000, '2999-01-01', 100, 1, terms[1].id],
+    ['TALERZ5', 'amount', 500, 0, '', 0, 0, 0],
+    ['GRATIS', 'shipping', 0, 0, '', 0, 0, 0],
+  ]);
+  expect(promos[1].products).toEqual([reviews[0].post_id]);
+  expect((await get<any>("SELECT used FROM {shop_codes} WHERE code = 'ZIMA10'"))?.used).toBe(7);
+  expect(tally.problems.join('\n')).toContain('TYLKOOLA');
+  expect(tally.problems.join('\n')).toContain('Ewa');
+  expect(mails).toBe(0);
+  expect(await run(woo(wooMore(), { gross: true }))).toMatchObject({ categories: 0, products: 0, reviews: 0, codes: 0, redirects: 0 });
+});
+it('writes nothing in a trial, and tells the same numbers and what to look at', async () => {
+  const counts = async (): Promise<number[]> =>
+    Promise.all(
+      ['posts', 'terms', 'users', 'shop_orders', 'shop_reviews', 'shop_codes', 'redirects', 'media'].map(async (name) =>
+        Number((await get<{ n: number }>(`SELECT COUNT(*) AS n FROM {${name}}`))!.n),
+      ),
+    );
+  const before = await counts();
+  const settings = JSON.stringify(option('plugin_shop', {}));
+  const source = woo(
+    wooMore({ 'products?': [...wooProducts, { ...wooProducts[0], id: 12, name: 'Bez ceny', regular_price: '', price: '' }] }),
+    {
+      gross: true,
+    },
+  );
+  const tally = await run(source, { trial: true });
+  expect(tally).toMatchObject({ categories: 2, products: 3, reviews: 3, codes: 3 });
+  expect(tally.sample[0]).toEqual({ title: 'Talerz', price: '100,00', stock: '7', category: 'Dom & ogród / Kubki' });
+  expect(tally.sample[1]).toMatchObject({ price: '15,00 / 25,00', stock: '4' });
+  expect(tally.problems.join('\n')).toContain('Bez ceny: brak ceny');
+  expect(await counts()).toEqual(before);
+  expect(JSON.stringify(option('plugin_shop', {}))).toBe(settings);
+});
+it('takes new prices and stock of products brought before, and leaves the rest as it is here', async () => {
+  await run(woo(wooMore(), { gross: true }));
+  const [plate, mug] = await all<{ id: number }>("SELECT id FROM {posts} WHERE type = 'product' ORDER BY id");
+  await savePost({ title: 'Talerz głęboki', meta: { shop_brand: 'Moja' } }, plate.id);
+  const changed = wooMore({
+    'products?': [{ ...wooProducts[0], name: 'Inna nazwa', regular_price: '120', sale_price: '99', stock_quantity: 3 }, wooProducts[1]],
+    'products/11/variations': [
+      { ...wooVariations[0], regular_price: '22', stock_quantity: 9 },
+      wooVariations[1],
+      { ...wooVariations[1], id: 23, sku: 'K-L', attributes: [{ name: 'Rozmiar', option: 'L' }] },
+    ],
+  });
+  const trial = await run(woo(changed, { gross: true }), { update: true, trial: true });
+  expect(trial).toMatchObject({ updated: 2, products: 0 });
+  expect((await itemsOf(plate.id))[0].price).toBe(10000);
+  const tally = await run(woo(changed, { gross: true }), { update: true });
+  expect(tally).toMatchObject({ updated: 2, products: 0 });
+  expect((await itemsOf(plate.id)).map((item) => [item.price, item.sale_price, item.stock])).toEqual([[12000, 9900, 3]]);
+  expect((await itemsOf(mug.id)).map((item) => [item.name, item.price, item.sale_price, item.stock])).toEqual([
+    ['S', 2200, 1500, 9],
+    ['M', 2500, null, 0],
+  ]);
+  expect((await findPost(plate.id))?.title).toBe('Talerz głęboki');
+  expect((await meta(plate.id)).shop_brand).toBe('Moja');
+  expect(tally.problems.join('\n')).toContain('nowy wariant „L”');
+  // The change stands in the history of the stock, and the price in the history for the lowest one of 30 days.
+  expect((await all<any>('SELECT reason, change_by FROM {shop_moves} ORDER BY id')).map((row) => [row.reason, row.change_by])).toEqual([
+    ['import', -4],
+    ['import', 5],
+  ]);
+  expect(await run(woo(changed, { gross: true }), { update: true })).toMatchObject({ updated: 0 });
+});
+it('reads codes and categories of a PrestaShop', async () => {
+  const text = (value: string) => [{ id: '1', value }];
+  const rule = { active: '1', date_from: '2024-01-01 00:00:00', date_to: '2999-12-31 00:00:00', quantity: '20', quantity_per_user: '1' };
+  const source = presta(
+    answers({
+      'categories?': {
+        categories: [
+          { id: 2, name: text('Home'), level_depth: '1', id_parent: '1', link_rewrite: text('home') },
+          { id: 7, name: text('Lampy'), level_depth: '2', id_parent: '2', link_rewrite: text('lampy'), description: text('<p>Jasne</p>') },
+        ],
+      },
+      'cart_rules?': {
+        cart_rules: [
+          { ...rule, id: 1, code: 'LATO', name: text('Lato'), reduction_percent: '15.00', reduction_amount: '0' },
+          { ...rule, id: 2, code: 'NETTO', name: text('N'), reduction_percent: '0', reduction_amount: '10', reduction_tax: '0' },
+          { ...rule, id: 3, code: '', name: text('Sam'), reduction_percent: '5' },
+          { ...rule, id: 4, code: 'PREZENT', name: text('P'), reduction_percent: '5', gift_product: '3' },
+          { ...rule, id: 5, code: 'OFF', name: text('O'), reduction_percent: '5', active: '0' },
+        ],
+      },
+    }),
+    'https://old.example',
+    { rates: {} },
+  );
+  const tally = emptyTally();
+  for (const stage of ['categories', 'codes'] as const)
+    for (const item of (await source[stage]!(1)).items) await bringOne(stage, item, author, tally, {});
+  expect(tally).toMatchObject({ categories: 1, codes: 1, redirects: 1 });
+  expect((await findRedirect('/7-lampy'))?.location).toContain('/lampy/');
+  expect(promosOf(option('plugin_shop', {})).map((promo) => [promo.code, promo.kind, promo.value, promo.limit])).toEqual([
+    ['LATO', 'percent', 15, 20],
+  ]);
+  expect(tally.problems).toHaveLength(2);
+});
+it('reads reviews and codes from files, matching products by number, code and address', async () => {
+  await run(woo(wooMore(), { gross: true }));
+  await all('DELETE FROM {shop_reviews}');
+  const file =
+    'title,body,rating,review_date,reviewer_name,reviewer_email,product_id,product_url,sku\n,Dobry,4.0,24/12/2024,Ala,ala@example.com,10,,\n,"Też, dobry",5/5,2024-05-06,Ela,,,https://old.example/product/talerz/?a=1,\n,Kod,3,,Iza,,,,T1\n,Nikt,3,,Kto,,77,,\n';
+  const tally = emptyTally();
+  const reviews = reviewsFrom(file, 'woo')!;
+  for (const review of [...reviews, ...reviews]) await bringOne('reviews', review, author, tally, {});
+  const rows = await all<any>('SELECT * FROM {shop_reviews} ORDER BY id');
+  expect(rows.map((row) => [row.author, row.rating, row.text, row.created_at.slice(0, 10)])).toEqual([
+    ['Ala', 4, 'Dobry', '2024-12-24'],
+    ['Ela', 5, 'Też, dobry', '2024-05-06'],
+    ['Iza', 3, 'Kod', expect.any(String)],
+  ]);
+  expect(new Set(rows.map((row) => row.post_id)).size).toBe(1);
+  expect(tally).toMatchObject({ reviews: 3, skipped: 3 });
+  expect(reviewsFrom('Handle,Title\na,b', 'shopify')).toBeNull();
+  const codes = shopify([
+    'Name,Value,Value Type,Type,Minimum Purchase Requirements,Times Used In Total,Usage Limit Per Code,Limit Use To One Per Customer,Status,Start,End\nWIOSNA,-15.0,percentage,,None,3,50,true,Active,2024-01-01 10:00:00 +0100,\nX2,-1,buy_x_get_y,,,0,,false,Active,,\nOLD,-5,percentage,,,0,,false,Expired,,\n',
+  ]);
+  const list = (await codes.codes!(1)).items;
+  expect(list.map((one) => [one.code, one.kind, one.value, one.limit, one.each, one.used, !!one.strange])).toEqual([
+    ['WIOSNA', 'percent', '15', 50, 1, 3, false],
+    ['X2', 'percent', '1', 0, 0, 0, true],
+  ]);
 });

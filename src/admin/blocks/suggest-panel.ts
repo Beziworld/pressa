@@ -53,7 +53,16 @@ export function startSuggesting(
     card.hidden = true;
     for (const note of (ids ?? all.map((item) => item.id)).flatMap(reasons))
       if (!note.resolved) void notes!.send('resolve', { id: note.id });
+    // From the list the next suggestion comes under the finger, and the list stays on the screen.
+    const place = [...list.children].findIndex((one) => one.contains(document.activeElement));
+    const word = document.activeElement?.textContent;
     editor.view.dispatch(settle(editor.state, accept, ids));
+    if (place >= 0) {
+      draw();
+      const next = list.children[Math.min(place, list.children.length - 1)];
+      const same = [...(next?.querySelectorAll('button') ?? [])].find((one) => one.textContent === word);
+      if (same) return same.focus();
+    }
     editor.commands.focus();
   };
   const when = (value: string): string =>

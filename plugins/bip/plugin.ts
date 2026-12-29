@@ -1,11 +1,14 @@
 import { listBackups } from '@/core/archive';
-import { labels, searchPath, t } from '@/core/i18n';
+import { labels, language, searchPath, t, withLanguage } from '@/core/i18n';
 import { findMedia, imageTag } from '@/core/media';
 import type { Plugin } from '@/core/plugins';
-import { field, formatDate, meta, permalink, savePost, setMeta, type Post } from '@/core/posts';
+import { field, findPost, formatDate, meta, permalink, savePost, setMeta, type Post } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { escapeHtml, safeUrl } from '@/core/util';
+import { csvLine } from '@/core/csv';
 import css from './bip.css?raw';
+import { styled as kit } from '../shared/entry';
+import { addRequests, REQUEST_TABLES } from './requests';
 import {
   entries,
   FIRST,
@@ -25,6 +28,8 @@ import {
 } from './model';
 
 const e = escapeHtml;
+/** Changes shown under one entry; the rest is counted and waits in the sheet. */
+const SHOWN = 50;
 const moment = (value: string): string => formatDate(value, { dateStyle: 'long', timeStyle: 'short' });
 const PARTS: Record<string, string> = labels({
   title: 'tytuł',
@@ -51,6 +56,8 @@ export default {
   version: '1.0.0',
   author: 'Beziworld Custom Development',
   description: 'Strona podmiotowa BIP: menu przedmiotowe, metryczki, rejestr zmian, archiwum i lista braków.',
+  needs: { schedule: true, mail: true },
+  tables: REQUEST_TABLES,
   settings: [
     {
       title: 'Podmiot',
@@ -89,6 +96,18 @@ export default {
             { name: 'email', label: 'E-mail', type: 'email' },
           ],
         },
+      ],
+    },
+    {
+      title: 'Wnioski o informację publiczną',
+      fields: [
+        {
+          name: 'ask',
+          label: 'Przyjmuj wnioski przez stronę',
+          type: 'toggle',
+          help: 'Formularz wstawisz blokiem „Wniosek o informację publiczną”. Wnioski i terminy odpowiedzi zobaczysz na ekranie Wnioski BIP.',
+        },
+        { name: 'ask_to', label: 'E-mail dla nowych wniosków', type: 'email', help: 'Pusty: adres administratora witryny.' },
       ],
     },
   ],
@@ -158,6 +177,59 @@ export default {
     const table = (rows: { data: Change; created_at: string }[], title = false): string =>
       `<div class="table-scroll" tabindex="0" role="region" aria-label="${e(t('Rejestr zmian'))}"><table><thead><tr><th scope="col">${t('Kiedy')}</th>${title ? `<th scope="col">${t('Informacja')}</th>` : ''}<th scope="col">${t('Co się zmieniło')}</th><th scope="col">${t('Kto')}</th></tr></thead><tbody>${rows.map((item) => row(item, title)).join('')}</tbody></table></div>`;
 
+    /** A link to the whole register as a sheet, with a word about it when the table shows only a part. */
+    const exportHtml = (part: boolean, query = ''): string =>
+      `<p>${part ? `${t('Tu są tylko najnowsze zmiany.')} ` : ''}<a href="/pressa/bip/rejestr-zmian.csv${query}" download>${t('Pobierz pełny rejestr zmian (CSV)')}</a></p>`;
+    api.addRoute('rejestr-zmian.csv', async ({ url }) => {
+      const id = url.searchParams.get('post');
+      const post = id === null ? null : await findPost(Number(id) || 0);
+      if (id !== null && (post?.type !== TYPE || post.status !== 'publish' || post.password || post.closed))
+        return new Response(null, { status: 404 });
+      const ref = post ? { ref: String(post.id) } : {};
+      const seen = new Set<number>();
+      const code = language();
+      const text = new TextEncoder();
+      let at = 1;
+      const line = (cells: string[]): Uint8Array => text.encode(csvLine(cells));
+      // The register of a large office has tens of thousands of rows, so it goes out in parts.
+      return new Response(
+        new ReadableStream({
+          start: (sheet) =>
+            sheet.enqueue(
+              text.encode(`\uFEFF${csvLine([t('Kiedy'), t('Informacja'), t('Co się stało'), t('Co się zmieniło'), t('Powód'), t('Kto')])}`),
+            ),
+          // Parts are asked for after the answer has begun, when the language of the visit is no longer known.
+          pull: (sheet) =>
+            withLanguage(code, true, async () => {
+              const rows = await api.records.list<Change>('change', { ...ref, page: at++, perPage: 500 });
+              // A change written down meanwhile moves the rest by a row, which must not be repeated.
+              for (const { id: number, data, created_at } of rows.filter((item) => item.data && !seen.has(item.id))) {
+                seen.add(number);
+                sheet.enqueue(
+                  line([
+                    moment(created_at),
+                    data.title,
+                    WHAT[data.what](),
+                    data.parts.map((part) => t(part)).join(', '),
+                    data.why,
+                    data.by,
+                  ]),
+                );
+              }
+              if (rows.length < 500) sheet.close();
+            }),
+        }),
+        {
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="rejestr-zmian${post ? `-${post.id}` : ''}.csv"`,
+            'Cache-Control': 'no-store',
+          },
+        },
+      );
+    });
+    kit(api);
+
     /* What visitors see */
     const mark = async (): Promise<string> => {
       const { logo } = api.settings();
@@ -173,7 +245,8 @@ export default {
       const values = await meta(post.id);
       const first = values[FIRST] as First | undefined;
       const { unit } = api.settings();
-      const changes = await api.records.list<Change>('change', { ref: String(post.id), perPage: 50 });
+      const changes = await api.records.list<Change>('change', { ref: String(post.id), perPage: SHOWN });
+      const total = changes.length < SHOWN ? changes.length : await api.records.count('change', { ref: String(post.id) });
       const last = changes[0];
       const lines: [string, string][] = [
         [t('Podmiot udostępniający'), values.bip_unit || unit],
@@ -190,7 +263,7 @@ export default {
         .map(([label, value]) => `<dt>${label}</dt><dd>${e(value)}</dd>`)
         .join(
           '',
-        )}</dl>${changes.length ? `<details><summary>${t('Rejestr zmian ({count})', { count: changes.length })}</summary>${table(changes)}</details>` : ''}</section>`;
+        )}</dl>${changes.length ? `<details><summary>${t('Rejestr zmian ({count})', { count: total })}</summary>${table(changes)}${exportHtml(total > changes.length, `?post=${post.id}`)}</details>` : ''}</section>`;
     }
     api.addFilter('content', async (html, post) => {
       if (post?.type !== TYPE) return html;
@@ -251,7 +324,9 @@ export default {
       fields: [{ name: 'count', label: 'Liczba zmian', type: 'number', default: 100, min: 10, max: 500 }],
       render: async (item) => {
         const rows = await api.records.list<Change>('change', { perPage: item.count });
-        return rows.length ? table(rows, true) : `<p>${t('Nie ma jeszcze żadnych zmian.')}</p>`;
+        return rows.length
+          ? `${table(rows, true)}${exportHtml(rows.length >= item.count && (await api.records.count('change')) > rows.length)}`
+          : `<p>${t('Nie ma jeszcze żadnych zmian.')}</p>`;
       },
     });
     api.addBlock({
@@ -341,6 +416,16 @@ export default {
           [slugs.has('bip-redakcja'), t('Strona redakcji'), '/admin/content/bip', t('Treści BIP')],
           [slugs.has('bip-nieudostepnione'), t('Jak uzyskać informacje, których tu nie ma'), '/admin/content/bip', t('Treści BIP')],
           [!wrong.length, t('Pełne metryczki wszystkich informacji'), '#gaps', t('Lista')],
+          ...(api.settings().ask
+            ? [
+                [!(await late()), t('Odpowiedzi na wnioski w terminie'), '/admin/x/bip/requests', t('Wnioski')] as [
+                  boolean,
+                  string,
+                  string,
+                  string,
+                ],
+              ]
+            : []),
           [copied, t('Kopia zapasowa nie później niż dobę po zmianie'), '/admin/plugins/backup', t('Kopie')],
         ];
         const changes = await api.records.list<Change>('change', { perPage: 30 });
@@ -358,8 +443,9 @@ export default {
                   .join('')}</ul></section>`
               : ''
           }
-          <section class="panel"><h2>${t('Ostatnie zmiany')}</h2>${changes.length ? table(changes, true).replace('<table>', '<table class="list">').replace('table-scroll', 'table-wrap') : `<p class="muted">${t('Nie ma jeszcze żadnych zmian.')}</p>`}</section>`;
+          <section class="panel"><h2>${t('Ostatnie zmiany')}</h2>${changes.length ? table(changes, true).replace('<table>', '<table class="list">').replace('table-scroll', 'table-wrap') + exportHtml(false) : `<p class="muted">${t('Nie ma jeszcze żadnych zmian.')}</p>`}</section>`;
       },
     });
+    const late = addRequests(api);
   },
 } satisfies Plugin;

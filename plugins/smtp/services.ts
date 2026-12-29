@@ -164,6 +164,10 @@ export async function sendByApi(name: string, message: Message, access: Access):
         reason: String(reason).slice(0, 300),
       }),
     ),
-    { responseCode: response.status === 429 || response.status >= 500 ? 450 : 550 },
+    {
+      responseCode: response.status === 429 || response.status >= 500 ? 450 : 550,
+      // A wrong key or an unpaid account is a trouble of the service, and not of this letter.
+      ...([401, 402, 403].includes(response.status) ? { access: true } : {}),
+    },
   );
 }

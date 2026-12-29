@@ -1,10 +1,11 @@
 import { searchManual } from '@/core/manual';
-import { findCommands } from '@/admin/commands';
+import { commandsFor, findCommands, type Command } from '@/admin/commands';
+import { entryCommands, ownCommands } from '@/admin/entry-commands';
 import { icon } from '@/icons';
 import { settingsSections } from '@/admin/settings-sections';
 import { t } from '@/core/i18n';
 import { listMedia } from '@/core/media';
-import { formatDate, STATUS } from '@/core/posts';
+import { findPost, formatDate, STATUS } from '@/core/posts';
 import { isActive, plugins, settingsFields } from '@/core/plugins';
 import { searchOwn } from '@/core/search';
 import { fold } from '@/core/seo/words';
@@ -16,10 +17,26 @@ export interface Finding {
   url: string;
   detail: string;
   icon?: string;
+  /** Something to do and not a place to go; it stands before the rest. */ order?: boolean;
   /** A command carried out at once. */ command?: string;
+  /** An element of the open screen that does the same. */ press?: string;
+}
+const orderRow = (command: Command): Finding => ({
+  label: command.label,
+  url: command.url ?? '',
+  detail: command.about ?? t('Polecenie'),
+  icon: icon(command.icon, 17),
+  order: true,
+  command: command.set || command.run ? command.id : undefined,
+  press: command.press,
+});
+/** What can be done with the open entry, before anything has been typed. */
+export async function openCommands(user: User, open: number | null): Promise<Finding[]> {
+  const post = await findPost(open);
+  return post ? (await entryCommands(user, post)).map(orderRow) : [];
 }
 /** Looks through everything an account may open in the panel: entries, files, accounts, and settings by their names. */
-export async function findAnything(question: string, user: User, address: string): Promise<Finding[]> {
+export async function findAnything(question: string, user: User, address: string, open: number | null = null): Promise<Finding[]> {
   const asked = fold(question).split(/\s+/).filter(Boolean);
   if (!asked.length || question.length < 2) return [];
   const fits = (...texts: (string | undefined)[]): boolean => {
@@ -69,13 +86,10 @@ export async function findAnything(question: string, user: User, address: string
         .slice(0, 4)
         .map((item) => ({ label: item.name, url: `/admin/users/${item.id}`, detail: t('Użytkownik') }))
     : [];
-  const orders = findCommands(question, user).map((command) => ({
-    label: command.label,
-    url: command.url ?? '',
-    detail: t('Polecenie'),
-    icon: icon(command.icon, 17),
-    ...(command.set ? { command: command.id } : {}),
-  }));
+  const post = await findPost(open);
+  const orders = findCommands(question, [...(post ? await entryCommands(user, post) : []), ...commandsFor(user), ...ownCommands(user)]).map(
+    orderRow,
+  );
   const pages = searchManual(question)
     .slice(0, 3)
     .map(({ chapter }) => ({

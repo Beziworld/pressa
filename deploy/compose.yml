@@ -10,13 +10,38 @@ services:
       # Set only when the proxy in front replaces the X-Forwarded-For header, as Coolify and Caddy do.
       TRUST_PROXY: ${TRUST_PROXY:-1}
       PRESSA_DRAIN: 10
+      # Plugins installed in the panel work in the container below.
+      PLUGIN_HOST: /plugin-host/orders.sock
+      PACKAGES_DIR: /plugins
     ports: ['127.0.0.1:${PORT:-4321}:4321']
-    volumes: ['data:/data']
+    volumes: ['data:/data', 'plugins:/plugins', 'plugin-host:/plugin-host']
+    depends_on: [plugins]
     stop_grace_period: 30s
     healthcheck:
       test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:4321/pressa/health').then((answer) => process.exit(answer.ok ? 0 : 1), () => process.exit(1))"]
       interval: 30s
       timeout: 5s
       start_period: 30s
+  # No network, no data of the site, and an account of its own for every plugin.
+  plugins:
+    build: ..
+    image: pressa-plugins
+    command: ['node', '--no-warnings', 'scripts/plugin-host.ts']
+    restart: unless-stopped
+    user: root
+    environment:
+      PLUGIN_HOST: /plugin-host/orders.sock
+      PACKAGES_DIR: /plugins
+    volumes: ['plugins:/plugins:ro', 'plugin-host:/plugin-host']
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, KILL, SETGID, SETUID]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 768m
+    cpus: 1
+    pids_limit: 256
 volumes:
   data:
+  plugins:
+  plugin-host:

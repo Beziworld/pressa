@@ -38,6 +38,12 @@ it('makes, checks and restores a backup and changes a password', async () => {
   await pressa(dir, 'restore', file, '--yes');
   await pressa(dir, 'safe', 'on');
   await pressa(dir, 'safe', 'off');
+  const note = () =>
+    new DatabaseSync(path.join(dir, 'pressa.db')).prepare("SELECT value FROM pr_options WHERE name = 'read_only_note'").get()?.value;
+  await pressa(dir, 'freeze', 'on', '--note', 'Przenosiny');
+  expect(note()).toBe('"Przenosiny"');
+  await pressa(dir, 'freeze', 'off');
+  expect(note()).toBe('""');
   await expect(pressa(dir, 'user:password', 'boss', '--password', 'Password123')).rejects.toThrow('łatwe');
 }, 60_000);
 it('encrypts copies with the password from the panel and opens them with it or with the one it is given', async () => {

@@ -22,7 +22,9 @@ for (const form of document.querySelectorAll<HTMLFormElement>('[data-hd-suggest]
         list.replaceChildren();
         return;
       }
-      void fetch(`/pressa/support/suggest?q=${encodeURIComponent(question)}&language=${document.documentElement.lang}`)
+      void fetch(
+        `${document.documentElement.dataset.base ?? ''}/pressa/support/suggest?q=${encodeURIComponent(question)}&language=${document.documentElement.lang}`,
+      )
         .then((answer) => (answer.ok ? answer.json() : { items: [] }))
         .then(({ items }: { items: { title: string; url: string }[] }) => {
           if (question !== last) return;

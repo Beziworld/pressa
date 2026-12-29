@@ -8,6 +8,9 @@
 .shop-note { margin: 0; color: var(--muted, inherit); font-size: 15px; }
 .shop-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
 .shop-gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius, 6px); }
+.shop-tiers { border-collapse: collapse; font-family: var(--sans, inherit); font-size: 15px; margin: 6px 0; }
+.shop-tiers caption { text-align: left; font-weight: 600; padding: 4px 0; }
+.shop-tiers :is(th, td) { padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line, #ccc); text-align: left; font-weight: 400; }
 .shop-facts { width: 100%; border-collapse: collapse; font-family: var(--sans, inherit); font-size: 16px; }
 .shop-facts :is(th, td) { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line, #ccc); text-align: left; vertical-align: top; }
 .shop-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 28px 22px; font-family: var(--sans, inherit); }
@@ -78,3 +81,10 @@
 .shop-bought { display: inline-block; padding: 1px 8px; border-radius: 1em; background: color-mix(in srgb, #0b6644 14%, transparent); font-size: 0.85em; font-weight: 600; }
 .shop-rate label { display: flex; gap: 10px; align-items: center; font-weight: 400; }
 .shop-rate input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent, currentcolor); }
+.shop-guarantee img { display: block; width: 100%; height: auto; background: #fff; }
+.shop-guarantee .block-details-body { max-width: 40rem; }
+.shop-garan { margin: 0 0 20px; }
+.shop-garan summary { width: min(320px, 100%); list-style: none; cursor: pointer; }
+.shop-garan summary::-webkit-details-marker { display: none; }
+.shop-garan img { display: block; width: 100%; height: auto; background: #fff; }
+.shop-garan > img { max-width: 460px; margin: 10px 0 0; }

@@ -3,12 +3,13 @@ import type { APIContext } from 'astro';
 import { patiently } from './patient';
 import { record } from '@/core/activity';
 import { errorResponse } from '@/core/error-page';
+import { frozenText, isActionOpen, isFrozen } from '@/core/freeze';
 import { t } from '@/core/i18n';
 import { handedForm } from '@/core/upload-parts';
 import { parseForm } from '@/core/util';
 import { siteUrl } from '@/core/render';
 import { riskyActions, SURE, SURE_LIFE, sureAddress, sureFor, sureMark } from '@/core/sure';
-import { can, startSession, type Capability } from '@/core/users';
+import { can, startSession, type KnownCapability } from '@/core/users';
 
 export interface Notice {
   ok: boolean;
@@ -56,6 +57,7 @@ export async function handle(
   const action = String(form.get('_action') ?? 'save');
   const values = parseForm(form);
   if (!Object.hasOwn(actions, action)) return { notice: { ok: false, text: t('Nieznana operacja.') }, values };
+  if (isFrozen() && !isActionOpen(page.url.pathname, action)) return { notice: { ok: false, text: frozenText() }, values };
   if (page.locals.user && riskyActions(page.url.pathname).includes(action) && !sureLeft(page)) {
     leaveNotice(page, { ok: false, text: t('Podaj hasło, a potem powtórz operację.') });
     return { response: page.redirect(sureAddress(page.url.pathname + page.url.search), 303) };
@@ -96,7 +98,7 @@ export async function handle(
   return { response: page.redirect(result.outcome.to ?? here, 303) };
 }
 
-export function requireCap(user: App.Locals['user'], ...capabilities: Capability[]): void {
+export function requireCap(user: App.Locals['user'], ...capabilities: KnownCapability[]): void {
   if (!capabilities.some((capability) => can(user, capability))) throw new Error('Nie masz uprawnień do tej operacji.');
 }
 export const cookieOptions = (page: Page) =>
@@ -120,11 +122,4 @@ export async function signIn(page: Page, userId: number, remember: boolean, prov
 export const denied = (): Response => errorResponse(403, { home: '/admin' });
 export const localDate = (value: string | null, timeZone: string): string =>
   value ? new Date(value).toLocaleString('sv-SE', { timeZone }).slice(0, 16).replace(' ', 'T') : '';
-/** Interprets a `datetime-local` value in the time zone of the site. */
-export function fromLocalDate(value: string, timeZone: string): string | null {
-  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value)) return null;
-  const guess = new Date(`${value.slice(0, 16)}:00Z`);
-  const shift = (date: Date) => Date.parse(`${date.toLocaleString('sv-SE', { timeZone }).replace(' ', 'T')}Z`) - date.getTime();
-  const first = new Date(guess.getTime() - shift(guess));
-  return new Date(guess.getTime() - shift(first)).toISOString();
-}
+export { fromLocalDate } from '@/core/when';

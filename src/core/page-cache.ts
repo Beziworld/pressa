@@ -9,6 +9,7 @@ import { hasLiteSpeed, sharedHeaders } from './litespeed.ts';
 import { option, optionMap, rememberOption, setOption } from './options.ts';
 import { touches } from './reads.ts';
 import { seenScript } from './seen.ts';
+import { admitScript } from './site-scripts.ts';
 import { PART } from './types.ts';
 
 /**
@@ -56,7 +57,7 @@ export const version = (): string => option('content_version', '');
 
 /** Options that never reach a page for visitors. */
 const PRIVATE =
-  /^(content_version|content_change_|cache_|edge_|update_|files_|customize_|look_versions_|scripts_|report_|hub_|packages_told|own_tables$|data_sources$|push_keys$|prefs_|geo_service$|notices_off_|schedule_off$|quiet_|weight_|a11y_|publish_|store_|media_store$|plugin_use$|ai_(?!label)|bots_|expiry_|faults_|move_|watch_|calm$|sso_|scim_|activity_|role_rules$|api_hooks$|webhook_inboxes$|nr_rates$|pc_salt$|deploy$|metrics_|test_copy$|shield_|stats_|indexnow_|(mail_log|activity|search|missing|draft|revision|contact)_days$|backup_|trash_days$|two_factor_roles$)/;
+  /^(content_version|content_change_|cache_|edge_|update_|files_|customize_|look_versions_|scripts_|report_|hub_|own_theme_key$|before_theme$|packages_told|packages_bad|own_tables$|data_sources$|push_keys$|prefs_|geo_service$|notices_off_|schedule_off$|quiet_|weight_|a11y_|publish_|store_|media_store$|plugin_use$|ai_(?!label)|bots_|expiry_|faults_|move_|watch_|calm$|sso_|scim_|activity_|role_rules$|api_hooks$|webhook_inboxes$|nr_rates$|pc_salt$|deploy$|metrics_|test_copy$|shield_|stats_|when_|indexnow_|(mail_log|activity|search|missing|draft|revision|contact)_days$|backup_|trash_days$|two_factor_roles$)/;
 
 /** Changes of single entries since the last change of everything, worked out once per request. */
 const known = new WeakMap<object, Map<string, string[]>>();
@@ -183,6 +184,8 @@ export async function pagePlace(request: Request, url: URL): Promise<Place> {
   if (import.meta.env?.DEV) return no('dev');
   if (!option('cache_pages')) return no('off');
   if (request.method !== 'GET' || request.headers.has('authorization')) return no('method');
+  // The same address may be asked for as Markdown, and one copy cannot serve both.
+  if (/\btext\/markdown\b/i.test(request.headers.get('accept') ?? '')) return no('markdown');
   const names = [...(request.headers.get('cookie') ?? '').matchAll(/(?:^|;\s*)([^=;]+)=/g)].map((match) => match[1]);
   const cookies = lines(option('cache_skip_cookies'));
   if (names.some((name) => name.startsWith('pressa_') || cookies.some((rule) => fits(rule, name)))) return no('cookie');
@@ -351,11 +354,12 @@ export async function keepPage(
   )
     return response;
   const text = await response.text();
-  const headers = [...response.headers] as [string, string][];
   const place = address || key.replace(/^[^/]*/, '');
   const end =
     (hasLiteSpeed() || hasCloudflare()) && response.headers.get('content-type')!.startsWith('text/html') ? text.lastIndexOf('</body>') : -1;
-  const body = end < 0 ? text : `${text.slice(0, end)}${seenScript(place)}${text.slice(end)}`;
+  const seen = end < 0 ? '' : seenScript(place);
+  const headers = admitScript([...response.headers] as [string, string][], seen.slice(8, -9));
+  const body = end < 0 ? text : `${text.slice(0, end)}${seen}${text.slice(end)}`;
   const page: Page = {
     key,
     path: place,

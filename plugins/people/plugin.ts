@@ -1,11 +1,14 @@
 import { language, t } from '@/core/i18n';
 import { imageTag } from '@/core/media';
+import { all } from '@/core/db';
+import { whereFact } from '@/core/facts';
 import type { Field } from '@/core/fields';
 import type { Plugin } from '@/core/plugins';
 import { findPost, meta, permalink, postTerms, queryPosts, terms } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
-import { around, describe, entries, facts, say, styled } from '../shared/entry';
+import { around, describe, facts, say, styled, withValues } from '../shared/entry';
+import { asked, askedPage, choiceField, narrowHtml, pagerHtml, withWords, wordsField } from '../shared/find';
 
 const PERSON = 'person';
 const GROUP = 'person_group';
@@ -28,6 +31,16 @@ const FIELDS: Field[] = [
   { name: 'pe_user', label: 'Konto autora', type: 'user', inner: true, help: 'Na stronie osoby pojawią się jej publikacje.' },
 ];
 const text = (value: unknown): string => String(value ?? '').trim();
+/** Languages that somebody on the site speaks. One field may hold several of them, divided by commas. */
+async function languages(): Promise<string[]> {
+  const rows = await all<{ word: string }>(
+    "SELECT DISTINCT f.word FROM {field_facts} f JOIN {posts} p ON p.id = f.post_id WHERE f.name = 'pe_langs' AND p.type = ? AND p.status = 'publish'",
+    PERSON,
+  );
+  const names = new Map(rows.flatMap(({ word }) => word.split(',')).map((name) => [name.trim().toLowerCase(), name.trim()]));
+  names.delete('');
+  return [...names.values()].sort((a, b) => a.localeCompare(b, language())).slice(0, 100);
+}
 
 export default {
   slug: 'people',
@@ -97,31 +110,71 @@ export default {
       fields: [
         { name: 'group', label: 'Zespół', type: 'term', taxonomy: GROUP, help: 'Pusty: wszyscy.' },
         { name: 'split', label: 'Podziel na zespoły', type: 'toggle' },
+        { name: 'find', label: 'Pokaż wyszukiwanie', type: 'toggle', help: 'Goście szukają po słowach, zespole i języku.' },
+        { name: 'count', label: 'Osób na stronie listy', type: 'number', default: 60, min: 6, max: 200 },
       ],
       render: async (attributes) => {
-        const all = await Promise.all(
-          (await entries(PERSON)).map(async (item) => ({
+        const only = Number(attributes.group);
+        const groups = await terms(GROUP);
+        const find = !!attributes.find;
+        const [words, team, tongue] = find ? [asked('szukaj'), Number(asked('zespol')) || 0, asked('jezyk')] : ['', 0, ''];
+        const { posts, total, pages, page } = await queryPosts({
+          type: PERSON,
+          open: true,
+          order: 'position',
+          direction: 'asc',
+          perPage: attributes.count || 60,
+          page: askedPage(),
+          ...(only || team ? { term: only || team } : {}),
+          only: [
+            ...withWords(words, ['pe_role', 'pe_scope', 'pe_number', 'pe_room']),
+            ...(tongue ? [whereFact('pe_langs', { has: tongue })] : []),
+          ],
+        });
+        const found = await Promise.all(
+          (await withValues(posts)).map(async (item) => ({
             ...item,
             groups: (await postTerms(item.post.id, GROUP)).map((term) => Number(term.id)),
           })),
         );
-        const card = async ({ post, values }: (typeof all)[number]): Promise<string> => {
+        const form = find
+          ? `${narrowHtml(
+              [
+                wordsField(),
+                only
+                  ? ''
+                  : choiceField(
+                      'zespol',
+                      'Zespół',
+                      groups.map((term) => [String(term.id), term.name]),
+                    ),
+                choiceField(
+                  'jezyk',
+                  'Język',
+                  (await languages()).map((name) => [name, name]),
+                ),
+              ],
+              ['szukaj', 'zespol', 'jezyk'],
+            )}<p role="status">${say('Osoby: {count}', { count: total })}</p>`
+          : '';
+        const card = async ({ post, values }: (typeof found)[number]): Promise<string> => {
           const href = escapeHtml(await permalink(post));
           return `<li class="pe-card">${post.featured_id ? `<a href="${href}" tabindex="-1" aria-hidden="true">${await imageTag(post.featured_id, { size: 'medium', sizes: '(min-width: 900px) 300px, 100vw', alt: '' })}</a>` : ''}<h3><a href="${href}">${escapeHtml(post.title)}</a></h3>${text(values.pe_role) ? `<p>${escapeHtml(text(values.pe_role))}</p>` : ''}${text(values.pe_scope) ? `<p><small>${escapeHtml(text(values.pe_scope))}</small></p>` : ''}</li>`;
         };
-        const list = async (items: typeof all): Promise<string> =>
+        const list = async (items: typeof found): Promise<string> =>
           `<ul class="kit-cards">${(await Promise.all(items.map(card))).join('')}</ul>`;
-        const only = Number(attributes.group);
-        if (only) return list(all.filter((item) => item.groups.includes(only)));
-        if (!attributes.split) return all.length ? list(all) : `<p>${say('Nie ma tu jeszcze żadnych osób.')}</p>`;
-        return (
-          await Promise.all(
-            (await terms(GROUP)).map(async (term) => {
-              const items = all.filter((item) => item.groups.includes(Number(term.id)));
-              return items.length ? `<h2>${escapeHtml(term.name)}</h2>${await list(items)}` : '';
-            }),
-          )
-        ).join('');
+        if (!found.length)
+          return `${form}<p>${words || team || tongue ? say('Nikt nie pasuje do tych warunków.') : say('Nie ma tu jeszcze żadnych osób.')}</p>`;
+        const more = pagerHtml(page, pages);
+        if (only || !attributes.split) return `${form}${await list(found)}${more}`;
+        const parts = await Promise.all(
+          groups.map(async (term) => {
+            const items = found.filter((item) => item.groups.includes(Number(term.id)));
+            return items.length ? `<h2>${escapeHtml(term.name)}</h2>${await list(items)}` : '';
+          }),
+        );
+        const loose = found.filter((item) => !item.groups.length);
+        return `${form}${parts.join('')}${loose.length ? `${parts.some(Boolean) ? `<h2>${say('Pozostali')}</h2>` : ''}${await list(loose)}` : ''}${more}`;
       },
     });
     api.addRoute('card', async ({ url }) => {

@@ -6,7 +6,7 @@ import { siteUrl } from '@/core/render';
 import { findUser } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
-import { priceOf, type Item, type Price } from './catalog';
+import { priceOf, today, type Item, type Price } from './catalog';
 import { money, percentOf } from './money';
 import { dueOf, type Order } from './orders';
 
@@ -133,8 +133,7 @@ export async function debtOf(firmId: number): Promise<number> {
 export async function creditLeft(firm: Firm): Promise<number> {
   return Math.max(0, firm.credit - (await debtOf(firm.id)));
 }
-export const payBy = (order: Order, days: number): string =>
-  new Date(Date.parse(order.created_at) + days * 864e5).toISOString().slice(0, 10);
+export const payBy = (order: Order, days: number): string => today(new Date(Date.parse(order.created_at) + days * 864e5));
 /** Orders on credit whose time has passed, the oldest first. */
 export async function overdue(): Promise<(Order & { firm_name: string; due_on: string })[]> {
   return (
@@ -143,13 +142,13 @@ export async function overdue(): Promise<(Order & { firm_name: string; due_on: s
     )
   )
     .map((row) => ({ ...row, due_on: payBy(row, Number(row.days)) }))
-    .filter((row) => row.due_on < new Date().toISOString().slice(0, 10));
+    .filter((row) => row.due_on < today());
 }
 /** Reminds firms of what they owe: on the first day after the time and then once a week. */
 export async function remindDebts(): Promise<number> {
   let sent = 0;
   for (const order of await overdue()) {
-    const late = Math.round((Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(order.due_on)) / 864e5);
+    const late = Math.round((Date.parse(today()) - Date.parse(order.due_on)) / 864e5);
     if (late % 7 !== 1) continue;
     const data = JSON.parse(String(order.data));
     const code = data.language || mainLanguage();

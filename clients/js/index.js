@@ -124,6 +124,9 @@ export function createClient({ url, key = '', timeout = 15_000, fetch: send = gl
     update: (type, id, input) => call('PATCH', `/v1/content/${part(type)}/${part(id)}`, { json: input }),
     remove: (type, id) => call('DELETE', `/v1/content/${part(type)}/${part(id)}`),
     terms: async (taxonomy) => (await call('GET', `/v1/terms/${part(taxonomy)}`)).items,
+    addTerm: (taxonomy, input) => call('POST', `/v1/terms/${part(taxonomy)}`, { json: input }),
+    changeTerm: (taxonomy, id, input) => call('PATCH', `/v1/terms/${part(taxonomy)}/${part(id)}`, { json: input }),
+    removeTerm: (taxonomy, id) => call('DELETE', `/v1/terms/${part(taxonomy)}/${part(id)}`),
     authors: async () => (await call('GET', '/v1/authors')).items,
     media: (query) => call('GET', '/v1/media', { query }),
     upload: (file, { name = file.name ?? 'file', ...values } = {}) => {
@@ -132,6 +135,21 @@ export function createClient({ url, key = '', timeout = 15_000, fetch: send = gl
       for (const [key, value] of Object.entries(values)) if (value !== undefined) form.set(key, String(value));
       return call('POST', '/v1/media', { form });
     },
+    describeMedia: (id, input) => call('PATCH', `/v1/media/${part(id)}`, { json: input }),
+    removeMedia: (id) => call('DELETE', `/v1/media/${part(id)}`),
+    navigation: async (place, query) => (await call('GET', `/v1/navigation/${part(place)}`, { query })).items,
+    menus: async () => (await call('GET', '/v1/menus')).items,
+    menu: (id) => call('GET', `/v1/menus/${part(id)}`),
+    addMenu: (input) => call('POST', '/v1/menus', { json: input }),
+    changeMenu: (id, input) => call('PATCH', `/v1/menus/${part(id)}`, { json: input }),
+    removeMenu: (id) => call('DELETE', `/v1/menus/${part(id)}`),
+    comments: (query) => call('GET', '/v1/comments', { query }),
+    comment: (input) => call('POST', '/v1/comments', { json: input }),
+    changeComment: (id, input) => call('PATCH', `/v1/comments/${part(id)}`, { json: input }),
+    removeComment: (id) => call('DELETE', `/v1/comments/${part(id)}`),
+    hooks: async () => (await call('GET', '/v1/hooks')).items,
+    subscribe: (input) => call('POST', '/v1/hooks', { json: input }),
+    unsubscribe: (id) => call('DELETE', `/v1/hooks/${part(id)}`),
     folders: async () => (await call('GET', '/v1/folders')).items,
     graphql: async (query, variables = {}) => {
       const { data, errors } = await call('POST', '/graphql', { json: { query, variables } });

@@ -36,6 +36,20 @@ export function noteCall(owner: string, failed: boolean, at = Date.now()): void 
 /** Leaves a word for the panel. Shown until somebody closes it. */
 export const tellOf = (slug: string, text: string): Promise<void> =>
   setOption('packages_told', { ...option<Record<string, string>>('packages_told', {}), [slug]: text });
+/** Leaves a word for the panel and writes to the owner as well. */
+export async function tellOwner(slug: string, text: string): Promise<void> {
+  await tellOf(slug, text);
+  const { sendMail } = await import('./mail.ts');
+  const { siteUrl } = await import('./render.ts');
+  const { escapeHtml } = await import('./util.ts');
+  if (option('admin_email'))
+    await sendMail({
+      topic: 'system',
+      to: option('admin_email'),
+      subject: `${text} ${option('site_title')}`,
+      html: `<p>${escapeHtml(text)}</p><p><a href="${siteUrl('/admin/plugins')}">${escapeHtml(t('Wtyczki'))}</a></p>`,
+    }).catch((error) => console.error('[mail]', error.message));
+}
 /** Switches a plugin off after its own faults. Its data and settings stay. */
 export async function putAside(slug: string, why: 'faults' | 'stuck' = 'faults'): Promise<void> {
   counts().delete(slug);
@@ -50,18 +64,8 @@ export async function putAside(slug: string, why: 'faults' | 'stuck' = 'faults')
     why === 'stuck'
       ? t('Wtyczka {name} zatrzymała stronę, więc jest wyłączona. Dane zostały.', { name })
       : t('Wtyczka {name} przewróciła się kilka razy z rzędu, więc jest wyłączona.', { name });
-  await tellOf(slug, text);
   (await import('./plugins.ts')).syncPlugins();
-  const { sendMail } = await import('./mail.ts');
-  const { siteUrl } = await import('./render.ts');
-  const { escapeHtml } = await import('./util.ts');
-  if (option('admin_email'))
-    await sendMail({
-      topic: 'system',
-      to: option('admin_email'),
-      subject: `${text} ${option('site_title')}`,
-      html: `<p>${escapeHtml(text)}</p><p><a href="${siteUrl('/admin/plugins')}">${escapeHtml(t('Wtyczki'))}</a></p>`,
-    }).catch((error) => console.error('[mail]', error.message));
+  await tellOwner(slug, text);
 }
 /** Gives a plugin a limited time. Its work may go on, but nobody waits for it any longer. */
 export async function inTime<T>(owner: string, work: T | Promise<T>): Promise<T> {

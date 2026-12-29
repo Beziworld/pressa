@@ -1,13 +1,15 @@
 import { writeWholeSync } from '@/core/whole-file';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
+import type { TableDefinition } from '@/box/package';
 import { all, count, dataDir, get, insert, json, now, run } from '@/core/db';
 import { checkContent, scanFile } from '@/core/file-check';
-import { labels } from '@/core/i18n';
+import { labels, t } from '@/core/i18n';
 import { MIME } from '@/core/media';
 import { option } from '@/core/options';
 import { sign, signedEquals } from '@/core/render';
+import { noteHeld } from '@/core/spam';
 
 export const ARTICLE = 'pomoc';
 export const CHANGE = 'zmiana';
@@ -23,6 +25,8 @@ export const STATUS: Record<Status, string> = labels({
   solved: 'Załatwione',
   spam: 'Spam',
 });
+/** Importance as the number kept with a request; the first two above zero are what a plain mark of urgency gave. */
+export const PRIORITY: Record<string, string> = labels({ '-1': 'Niski', '0': 'Zwykły', '1': 'Pilny', '2': 'Krytyczny' });
 export interface Ticket {
   id: number;
   make_key: string;
@@ -63,13 +67,137 @@ export const entryOf = (row: any): Entry => ({ ...row, files: json(row.files, []
 export const findTicket = async (id: number): Promise<Ticket | null> =>
   (await get<Ticket>('SELECT * FROM {hd_tickets} WHERE id = ?', id)) ?? null;
 export const entriesOf = async (ticket: number, notes: boolean): Promise<Entry[]> =>
-  (await all(`SELECT * FROM {hd_messages} WHERE ticket_id = ? ${notes ? '' : "AND kind <> 'note'"} ORDER BY id`, ticket)).map(entryOf);
+  (await all(`SELECT * FROM {hd_messages} WHERE ticket_id = ? ${notes ? '' : "AND kind <> 'note'"} ORDER BY created_at, id`, ticket)).map(
+    entryOf,
+  );
+
+/* What a request carries besides its row in the core table */
+export const TABLES: Record<string, TableDefinition> = {
+  extra: {
+    columns: {
+      ticket: 'int',
+      tags: 'text',
+      waiting_at: 'date',
+      due_at: 'date',
+      warned: 'bool',
+      untold: 'bool',
+      merged_into: 'int',
+      opinion: 'long',
+      rated_at: 'date',
+    },
+    index: ['ticket', 'due_at'],
+  },
+  watchers: {
+    columns: { email: 'text', language: 'text', confirmed_at: 'date', created_at: 'date' },
+    index: ['email'],
+  },
+  typing: { columns: { ticket: 'int', user_id: 'int', name: 'text', at: 'date' }, index: ['ticket'] },
+};
+export interface Extra {
+  tags: string[];
+  /** Since when the customer has been waiting. */ waiting_at: string | null;
+  due_at: string | null;
+  warned: boolean;
+  /** Held as spam before anybody heard about it. */ untold: boolean;
+  merged_into: number | null;
+  opinion: string;
+}
+/** The only row of a request in the table of extras, also when two processes made one at the same moment. */
+export const EXTRA = 'LEFT JOIN {x_support_extra} x ON x.id = (SELECT MIN(y.id) FROM {x_support_extra} y WHERE y.ticket = k.id)';
+export const tagsOf = (text: unknown): string[] =>
+  String(text ?? '')
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+/** Tags as they are kept: with a comma on both sides of each, so one can be found without its longer relatives. */
+export const tagText = (tags: string): string => {
+  const list = [...new Set(tagsOf(tags.toLowerCase().replace(/\s+/g, ' ')))].map((tag) => tag.slice(0, 40)).slice(0, 10);
+  return list.length ? `,${list.join(',')},` : '';
+};
+export async function extraOf(ticket: number): Promise<Extra> {
+  const row = await get('SELECT * FROM {x_support_extra} WHERE ticket = ? ORDER BY id LIMIT 1', ticket);
+  return {
+    tags: tagsOf(row?.tags),
+    waiting_at: row?.waiting_at ?? null,
+    due_at: row?.due_at ?? null,
+    warned: !!Number(row?.warned),
+    untold: !!Number(row?.untold),
+    merged_into: Number(row?.merged_into) || null,
+    opinion: row?.opinion ?? '',
+  };
+}
+export async function noteExtra(ticket: number, values: Record<string, string | number | null>): Promise<void> {
+  const { changes } = await run(
+    `UPDATE {x_support_extra} SET ${Object.keys(values)
+      .map((name) => `${name} = ?`)
+      .join(', ')} WHERE ticket = ?`,
+    ...Object.values(values),
+    ticket,
+  );
+  // MariaDB counts only rows that are different afterwards.
+  if (!changes && !(await get('SELECT id FROM {x_support_extra} WHERE ticket = ? LIMIT 1', ticket)))
+    await insert('x_support_extra', { ticket, ...values });
+}
+const isWeekend = (at: number): boolean =>
+  ['Sat', 'Sun'].includes(new Date(at).toLocaleDateString('en-GB', { weekday: 'short', timeZone: option('timezone') }));
+/** Until when somebody should answer; null when the owner has set no time for this importance. */
+export function dueFrom(since: string, urgent: number): string | null {
+  const settings = settingsOf();
+  const plain = Number(settings.answer_hours) || 0;
+  const pressing = Number(settings.answer_urgent) || plain;
+  const most = urgent >= 2 ? Number(settings.answer_critical) || pressing : urgent === 1 ? pressing : plain;
+  if (most <= 0) return null;
+  let at = Date.parse(since);
+  if (!settings.answer_weekdays) return new Date(at + most * 36e5).toISOString();
+  for (let left = Math.min(2000, most); left > 0; at += 36e5) if (!isWeekend(at)) left -= 1;
+  return new Date(at).toISOString();
+}
+/** Starts the clock of a request, or stops it once the customer has got an answer. */
+export async function setClock(ticket: Pick<Ticket, 'id' | 'urgent'>, since: string | null): Promise<void> {
+  await noteExtra(ticket.id, { waiting_at: since, due_at: since ? dueFrom(since, Number(ticket.urgent)) : null, warned: 0 });
+}
+/** The request that holds the talk now: one that was joined to another leads there. */
+export async function currentTicket(ticket: Ticket | null): Promise<Ticket | null> {
+  for (let step = 0; ticket && step < 20; step++) {
+    const { merged_into } = await extraOf(ticket.id);
+    if (!merged_into) return ticket;
+    ticket = await findTicket(merged_into);
+  }
+  return ticket;
+}
+/**
+ * Joins one request to another. Both have to belong to the same person, because everybody with a
+ * link to the request reads the whole talk. The empty one stays, so its links and letters still work.
+ */
+export async function mergeTickets(from: Ticket, into: Ticket): Promise<void> {
+  if (from.id === into.id) throw new Error('Wybierz dwa różne zgłoszenia.');
+  if (from.email.toLowerCase() !== into.email.toLowerCase())
+    throw new Error('Można połączyć tylko zgłoszenia tej samej osoby, bo widzi ona całą rozmowę.');
+  if (from.status === 'spam' || into.status === 'spam') throw new Error('Nie można łączyć zgłoszeń ze spamu.');
+  const [mine, other] = [await extraOf(from.id), await extraOf(into.id)];
+  if (mine.merged_into || other.merged_into) throw new Error('To zgłoszenie jest już połączone z innym.');
+  await noteExtra(from.id, { merged_into: into.id, waiting_at: null, due_at: null, warned: 0 });
+  await run('UPDATE {hd_messages} SET ticket_id = ? WHERE ticket_id = ?', into.id, from.id);
+  const [waits, urgent] = [['new', 'open'].includes(from.status), Math.max(Number(from.urgent), Number(into.urgent))];
+  await run("UPDATE {hd_tickets} SET status = 'solved', updated_at = ? WHERE id = ?", now(), from.id);
+  await run(
+    'UPDATE {hd_tickets} SET status = ?, urgent = ?, updated_at = ? WHERE id = ?',
+    waits && !['new', 'open'].includes(into.status) ? 'open' : into.status,
+    urgent,
+    now(),
+    into.id,
+  );
+  const tags = tagText([...other.tags, ...mine.tags].join(','));
+  if (tags) await noteExtra(into.id, { tags });
+  const since = [mine.waiting_at, other.waiting_at].filter((one): one is string => !!one).sort()[0];
+  if (since) await setClock({ id: into.id, urgent }, since);
+}
 
 /** The link of a customer. It opens this one request and nothing else. */
 export const markOf = (id: number): string => `${id}.${sign(`ticket:${id}`)}`;
 export const ticketBy = async (mark: string): Promise<Ticket | null> => {
   const [id, own = ''] = mark.split('.');
-  return signedEquals(`ticket:${id}`, own) ? findTicket(Number(id)) : null;
+  return signedEquals(`ticket:${id}`, own) ? currentTicket(await findTicket(Number(id))) : null;
 };
 /** Short sign for the subject of a letter. A person who guesses numbers does not get into other people's requests. */
 export const tagOf = (id: number): string =>
@@ -105,9 +233,33 @@ export async function keepFile(name: string, bytes: Buffer): Promise<Kept | null
 const OWN = /^[\da-f-]{36}\.\w{1,5}$/;
 export const readKept = (file: string): Buffer | null =>
   OWN.test(file) && existsSync(path.join(folder(), file)) ? readFileSync(path.join(folder(), file)) : null;
-const dropKept = (files: Kept[]): void => {
+export const dropKept = (files: Kept[]): void => {
   for (const { file } of files) if (OWN.test(file)) rmSync(path.join(folder(), file), { force: true });
 };
+/** Attachments sent with a form. A strict reader refuses all of them when one cannot be kept. */
+export async function filesFrom(form: FormData, strict = false): Promise<Kept[]> {
+  const given = form
+    .getAll('files')
+    .filter((file): file is File => file instanceof File && file.size > 0)
+    .slice(0, 5);
+  const kept = await Promise.all(given.map(async (file) => keepFile(file.name, Buffer.from(await file.arrayBuffer()))));
+  const good = kept.filter((file): file is Kept => !!file);
+  const bad = given.find((_, index) => !kept[index]);
+  if (!strict || !bad) return good;
+  dropKept(good);
+  throw new Error(t('Tego pliku nie można dodać: {name}', { name: bad.name }));
+}
+/** Removes files that no message knows. A break between saving a file and its message leaves one. */
+export async function sweepFiles(): Promise<number> {
+  const old = readdirSync(folder()).filter((file) => OWN.test(file) && Date.now() - statSync(path.join(folder(), file)).mtimeMs > 864e5);
+  if (!old.length) return 0;
+  const used = new Set(
+    (await all("SELECT files FROM {hd_messages} WHERE files <> '[]'")).flatMap((row) => json<Kept[]>(row.files, []).map((one) => one.file)),
+  );
+  const lost = old.filter((file) => !used.has(file)).map((file) => ({ name: file, file, bytes: 0 }));
+  dropKept(lost);
+  return lost.length;
+}
 
 export interface Opening {
   key: string;
@@ -116,6 +268,8 @@ export interface Opening {
   email: string;
   userId?: number | null;
   topic?: string;
+  keeper?: number | null;
+  /** Why it was held, in the words of the spam filter. */ reasons?: string[];
   language: string;
   origin: Ticket['origin'];
   urgent?: boolean;
@@ -127,8 +281,13 @@ export interface Opening {
 }
 /** Opens a request. The same key gives the same one, so a form sent twice makes no copy. */
 export async function openTicket(one: Opening): Promise<{ ticket: Ticket; fresh: boolean }> {
+  // Files come in before the request, so a second copy of it must not leave them behind.
+  const again = (ticket: Ticket): { ticket: Ticket; fresh: boolean } => {
+    dropKept(one.files ?? []);
+    return { ticket, fresh: false };
+  };
   const known = await get<Ticket>('SELECT * FROM {hd_tickets} WHERE make_key = ?', one.key);
-  if (known) return { ticket: known, fresh: false };
+  if (known) return again(known);
   try {
     const id = await insert('hd_tickets', {
       make_key: one.key,
@@ -138,7 +297,7 @@ export async function openTicket(one: Opening): Promise<{ ticket: Ticket; fresh:
       user_id: one.userId ?? null,
       status: one.spam ? 'spam' : 'new',
       urgent: Number(!!one.urgent),
-      assignee_id: null,
+      assignee_id: one.keeper ?? null,
       topic: (one.topic ?? '').slice(0, 190),
       language: one.language,
       origin: one.origin,
@@ -157,10 +316,16 @@ export async function openTicket(one: Opening): Promise<{ ticket: Ticket; fresh:
       outside_id: one.outside ?? null,
       created_at: now(),
     });
-    return { ticket: (await findTicket(id))!, fresh: true };
+    const ticket = (await findTicket(id))!;
+    if (one.spam) {
+      await noteExtra(id, { untold: 1 });
+      await noteHeld(`ticket:${id}`, one.reasons ?? []);
+    } else await setClock(ticket, now());
+    return { ticket, fresh: true };
   } catch (error) {
     const other = await get<Ticket>('SELECT * FROM {hd_tickets} WHERE make_key = ?', one.key);
-    if (other) return { ticket: other, fresh: false };
+    if (other) return again(other);
+    dropKept(one.files ?? []);
     throw error;
   }
 }
@@ -196,6 +361,9 @@ export async function addEntry(ticket: Ticket, one: Adding, next?: Status): Prom
     ...(one.kind === 'staff' ? [now(), one.userId ?? null] : []),
     ticket.id,
   );
+  // Several messages in a row wait since the first of them.
+  if (one.kind === 'staff') await setClock(ticket, null);
+  else if (status !== 'spam' && !(await extraOf(ticket.id)).waiting_at) await setClock(ticket, now());
   return id;
 }
 /** Questions nobody has come back to are closed, so the list shows what still has to be done. */
@@ -212,6 +380,7 @@ export async function closeOld(days: number): Promise<number> {
 export async function dropTicket(id: number): Promise<void> {
   for (const entry of await entriesOf(id, true)) dropKept(entry.files);
   await run('DELETE FROM {hd_tickets} WHERE id = ?', id);
+  await run('DELETE FROM {x_support_extra} WHERE ticket = ?', id);
 }
 export async function pruneSpam(): Promise<number> {
   const rows = await all(
@@ -269,7 +438,11 @@ export const servicesOf = (): Service[] =>
   (Array.isArray(settingsOf().services) ? settingsOf().services : [])
     .filter((row: any) => String(row?.name ?? '').trim())
     .map((row: any) => ({ name: String(row.name).trim().slice(0, 80), url: String(row.url ?? '').trim() }));
-export async function noteCheck(service: string, good: boolean, day = now().slice(0, 10)): Promise<void> {
+/** Writes a check down and says how many in a row have failed, before it and with it. */
+export async function noteCheck(service: string, good: boolean, day = now().slice(0, 10)): Promise<{ before: number; after: number }> {
+  const last = await get('SELECT failing FROM {hd_checks} WHERE service = ? ORDER BY day DESC LIMIT 1', service);
+  const before = Number(last?.failing ?? 0);
+  const result = { before, after: good ? 0 : before + 1 };
   const add = async (): Promise<number> =>
     (
       await run(
@@ -280,11 +453,11 @@ export async function noteCheck(service: string, good: boolean, day = now().slic
         day,
       )
     ).changes;
-  if (await add()) return;
+  if (await add()) return result;
   // A day begins with what the last one ended with, so a failure does not disappear at midnight.
-  const before = await get('SELECT failing FROM {hd_checks} WHERE service = ? ORDER BY day DESC LIMIT 1', service);
-  await insert('hd_checks', { service, day, good: 0, bad: 0, failing: Number(before?.failing ?? 0) }).catch(() => undefined);
+  await insert('hd_checks', { service, day, good: 0, bad: 0, failing: before }).catch(() => undefined);
   await add();
+  return result;
 }
 export interface Health {
   name: string;

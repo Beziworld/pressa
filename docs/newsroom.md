@@ -4,7 +4,9 @@ The plugin **Redakcja** is for newspapers and portals.
 
 ## Front page
 
-Put the block **Strona główna redakcji** on a page and make it the front page of the site. On the screen of the same name build it from parts. In each part some places hold texts you choose, and a rule fills the rest: a kind of content, a section, an order, an age. No text appears twice.
+Put the block **Strona główna redakcji** on a page and make it the front page of the site. On the screen of the same name build it from parts. In each part some places hold texts you choose, and a rule fills the rest: a kind of content, a section, an order, an age. No text appears twice. A place opens a search in the whole archive, so a text of any age can be put there.
+
+Parts you add, move or remove stay in a **draft** until you press **Opublikuj układ**. The draft waits for you or for somebody else from the office, and only people with the permission **Redakcja** can preview it.
 
 Give an arrangement a future date and it starts by itself. **Zobacz stronę z chwili** shows the front page as it will be then, with texts planned until that moment.
 
@@ -24,7 +26,9 @@ For a report switch on **Relacja na żywo** in an entry, then add notes on the s
 
 ## Pay
 
-**Wierszówki** counts signs of everything published in a month: for a page of 1800 signs, for 1000 signs or for a text. Authors may have rates of their own, and one text may have agreed pay. Several authors share it equally. The CSV file is for accounting.
+**Wierszówki** counts signs of everything published in a month: for a page of 1800 signs, for 1000 signs or for a text. Authors may have rates of their own, and one text may have agreed pay. Several authors share it equally. A month begins and ends at midnight of the clocks of the site.
+
+When the authors have been paid, press **Zamknij miesiąc**. The amounts stay as they are, also in the CSV file, although somebody later corrects a text or changes a rate. The screen says what would be different today, and you may open the month again. The CSV file is for accounting.
 
 ## Print
 

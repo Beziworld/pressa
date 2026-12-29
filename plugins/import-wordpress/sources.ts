@@ -1,8 +1,13 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { XMLParser } from 'fast-xml-parser';
 import { DomUtils, parseDocument } from 'htmlparser2';
+import { t } from '@/core/i18n';
 import { requestOutside } from '@/core/outside';
 import { JobStop } from '@/core/queue';
 import { plain, slugify } from '@/core/util';
+import type { OldGroup } from './acf';
+import { isMap } from './php';
+import { fieldsOf, filesIn, groupFor, rawValues, type Sample } from './rest-fields';
 
 /**
  * Other places content may come from. Each of them is read into the same shape as an export file
@@ -20,6 +25,7 @@ interface Entry {
   slug?: string;
   link: string;
   date?: string | null;
+  /** Last change on the old site, so that a later import knows what is new. */ modified?: string | null;
   status?: string;
   author?: string;
   parent?: string;
@@ -110,6 +116,7 @@ export class ChannelMaker {
       'excerpt:encoded': entry.excerpt ?? '',
       'wp:post_id': entry.id,
       'wp:post_date_gmt': stamp(entry.date),
+      'wp:post_modified_gmt': stamp(entry.modified),
       'wp:post_name': entry.slug || slugify(entry.title),
       'wp:status': entry.status ?? 'publish',
       'wp:post_parent': entry.parent ?? '0',
@@ -148,17 +155,58 @@ export interface Source {
   /** Largest number of entries, so that a try does not take the whole site. */ most?: number;
 }
 const WAIT = 25_000;
-async function ask(
-  address: string,
-  headers: Record<string, string> = {},
-): Promise<{ status: number; headers: Record<string, string>; text: string }> {
-  const answer = await requestOutside(address, {
-    headers: { Accept: '*/*', ...headers },
-    signal: AbortSignal.timeout(WAIT),
-    limit: 30 * 1048576,
-  });
-  return { status: answer.status, headers: answer.headers, text: answer.body.toString() };
+interface Answer {
+  status: number;
+  headers: Record<string, string>;
+  text: string;
 }
+/** Good answers of the old site kept for a while, so that work that was cut short goes on from the same place. */
+export interface Memory {
+  read: (address: string) => Answer | null;
+  keep: (address: string, answer: Answer) => void;
+}
+const memories = new AsyncLocalStorage<Memory>();
+/** Faults that often pass by themselves. */
+const PASSING = new Set([408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
+const TURNS = 3;
+const pause = (time: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, process.env.VITEST ? 0 : time);
+  });
+/** Asks the old site. A fault for a moment is waited out, and one that lasts stops the reading, so it never looks like a site with less in it. */
+async function ask(address: string, headers: Record<string, string> = {}, turns = TURNS): Promise<Answer> {
+  const memory = memories.getStore();
+  const known = memory?.read(address);
+  if (known) return known;
+  for (let turn = 1; ; turn++) {
+    let fault = '';
+    let wait = turn * 1500;
+    try {
+      const got = await requestOutside(address, {
+        headers: { Accept: '*/*', ...headers },
+        signal: AbortSignal.timeout(WAIT),
+        limit: 30 * 1048576,
+      });
+      const answer = { status: got.status, headers: got.headers, text: got.body.toString() };
+      if (!PASSING.has(answer.status)) {
+        if (answer.status === 200) memory?.keep(address, answer);
+        return answer;
+      }
+      fault = t('Stara strona odpowiada błędem {status}. Spróbuj ponownie za chwilę, zaczniemy od tego miejsca.', {
+        status: answer.status,
+      });
+      wait = Math.min(20, Number(answer.headers['retry-after']) || 0) * 1000 || wait;
+    } catch (error) {
+      fault = t('Stara strona nie odpowiada: {error}. Spróbuj ponownie za chwilę, zaczniemy od tego miejsca.', {
+        error: String((error as Error).message),
+      });
+    }
+    if (turn >= turns) throw new Error(fault);
+    await pause(wait);
+  }
+}
+/** The same for places a site may do without; silence means that they are not there. */
+const askOnce = (address: string): Promise<Answer | null> => ask(address, {}, 1).catch(() => null);
 async function json(
   address: string,
   headers: Record<string, string> = {},
@@ -193,12 +241,23 @@ async function wordpress({ address, user, key, most = 5000 }: Source, progress: 
   if (secret.Authorization && (await json(at('users/me', { context: 'edit' }), secret)).status !== 200)
     throw new JobStop('WordPress odrzucił login albo hasło aplikacji.');
   const context: Record<string, string> = secret.Authorization ? { context: 'edit' } : {};
-  const pages = async (path: string, query: Record<string, string | number> = {}, limit = Infinity): Promise<any[]> => {
+  const refused: string[] = [];
+  const cut: Record<string, number> = {};
+  /** A whole list. `name` is given for lists whose absence the person should know of. */
+  const pages = async (path: string, query: Record<string, string | number> = {}, limit = Infinity, name = ''): Promise<any[]> => {
     const list: any[] = [];
     for (let page = 1; list.length < limit; page++) {
       const { data, headers, status } = await json(at(path, { per_page: 100, page, ...context, ...query }), secret);
-      if (status !== 200 || !Array.isArray(data)) break;
+      // Entries may disappear while they are read, and then the last page is no longer there.
+      if (status === 400 && page > 1) break;
+      if (status !== 200 && page === 1) {
+        if (name) refused.push(name);
+        break;
+      }
+      if (status !== 200 || !Array.isArray(data)) throw new Error(t('Stara strona przerwała listę „{name}”.', { name: name || path }));
       list.push(...data);
+      const total = Number(headers['x-wp-total'] ?? 0);
+      if (name && total > limit) cut[name] = total;
       if (page >= Number(headers['x-wp-totalpages'] ?? 1)) break;
     }
     return list.slice(0, limit);
@@ -222,10 +281,22 @@ async function wordpress({ address, user, key, most = 5000 }: Source, progress: 
     (type) => type?.rest_base && !/^(attachment|nav_menu_item|wp_|product$|shop_)/.test(type.slug),
   );
   const pictures = new Map<number, { url: string; alt: string }>();
+  const restNames = new Map<string, string>(taxonomies.map((item) => [item?.rest_base, item?.slug]));
+  const groups: OldGroup[] = [];
   let done = 0;
   for (const type of types) {
-    const list = await pages(type.rest_base, secret.Authorization ? { status: 'publish,draft,pending,private,future' } : {}, most);
-    const wanted = [...new Set(list.map((entry) => entry.featured_media).filter((id) => id && !pictures.has(id)))];
+    const list = await pages(
+      type.rest_base,
+      secret.Authorization ? { status: 'publish,draft,pending,private,future' } : {},
+      most,
+      type.slug,
+    );
+    const samples = new Map<any, Sample>(list.map((entry) => [entry, sampleOf(entry, restNames)]));
+    const fields = fieldsOf([...samples.values()]);
+    if (fields.length) groups.push(groupFor(type.slug, fields));
+    const wanted = [
+      ...new Set([...list.map((entry) => entry.featured_media), ...filesIn([...samples.values()])].filter((id) => id && !pictures.has(id))),
+    ];
     for (let start = 0; start < wanted.length; start += 100)
       for (const item of await pages('media', { include: wanted.slice(start, start + 100).join(','), context: 'view' }))
         pictures.set(item.id, { url: item.source_url, alt: item.alt_text ?? '' });
@@ -243,11 +314,6 @@ async function wordpress({ address, user, key, most = 5000 }: Source, progress: 
       const language = String(entry.lang ?? entry.wpml_current_locale ?? '')
         .slice(0, 2)
         .toLowerCase();
-      const fields = Object.fromEntries(
-        Object.entries(entry.acf && typeof entry.acf === 'object' && !Array.isArray(entry.acf) ? entry.acf : {})
-          .filter(([, value]) => ['string', 'number'].includes(typeof value) && value !== '')
-          .map(([name, value]) => [name, String(value)]),
-      );
       maker.entry({
         id: String(entry.id),
         type: type.slug,
@@ -257,6 +323,7 @@ async function wordpress({ address, user, key, most = 5000 }: Source, progress: 
         slug: entry.slug,
         link: entry.link ?? '',
         date: entry.date_gmt,
+        modified: entry.modified_gmt,
         status: entry.status ?? 'publish',
         author: users.get(entry.author)?.slug,
         parent: String(entry.parent ?? 0),
@@ -268,7 +335,13 @@ async function wordpress({ address, user, key, most = 5000 }: Source, progress: 
         language,
         group: versions.length ? `t${Math.min(entry.id, ...versions)}` : '',
         meta: {
-          ...fields,
+          ...rawValues(fields, samples.get(entry)!.fields, {
+            file: (value) => {
+              const known = typeof value === 'string' ? { url: value, alt: '' } : pictures.get(value);
+              return known ? maker.file(known.url, known.alt) : '';
+            },
+            html: (text) => absolute(text, entry.link ?? base),
+          }),
           _yoast_wpseo_title:
             head.title && head.title !== `${plain(entry.title?.rendered ?? '')} - ${root.data.name}` ? plain(head.title) : '',
           _yoast_wpseo_metadesc: head.description ?? '',
@@ -315,7 +388,30 @@ async function wordpress({ address, user, key, most = 5000 }: Source, progress: 
           ),
         });
       }
+  if (groups.length) maker.channel['pressa:fields'] = groups;
+  if (refused.length) maker.channel['pressa:refused'] = refused;
+  if (Object.keys(cut).length) maker.channel['pressa:cut'] = cut;
   return maker.channel;
+}
+/** Fields of one entry with what they point at. */
+function sampleOf(entry: any, restNames: ReadonlyMap<string, string>): Sample {
+  const numbers = (rel: string): number[] =>
+    [entry._links?.[rel] ?? []].flat().flatMap((link: any) => {
+      const id = /\/(\d+)\/?(?:[?#].*)?$/.exec(String(link?.href ?? ''))?.[1];
+      return id ? [Number(id)] : [];
+    });
+  return {
+    fields: isMap(entry.acf) ? entry.acf : {},
+    files: new Set(numbers('acf:attachment')),
+    posts: new Set(numbers('acf:post')),
+    users: new Set(numbers('acf:user')),
+    terms: new Map(
+      [entry._links?.['acf:term'] ?? []].flat().flatMap((link: any): [number, string][] => {
+        const [, rest, id] = /\/([\w-]+)\/(\d+)\/?(?:[?#].*)?$/.exec(String(link?.href ?? '')) ?? [];
+        return id ? [[Number(id), restNames.get(rest) ?? rest]] : [];
+      }),
+    ),
+  };
 }
 
 /** Ghost gives one JSON file with all of its tables. Addresses of pictures there wait for the address of the site. */
@@ -362,6 +458,7 @@ export function ghost(source: string, address: string): Channel {
       slug: post.slug,
       link: `${base}/${post.slug}/`,
       date: post.published_at ?? post.created_at,
+      modified: post.updated_at,
       status: { published: 'publish', scheduled: 'future', draft: 'draft', sent: 'publish' }[post.status as string] ?? 'draft',
       author: people.get(writer)?.slug,
       image: post.feature_image ? new URL(whole(post.feature_image), base).href : '',
@@ -446,6 +543,7 @@ async function joomla({ address, key, most = 5000 }: Source, progress: Progress)
       slug: item.alias,
       link,
       date: item.publish_up ?? item.created,
+      modified: item.modified,
       status: Number(item.state) === 1 ? 'publish' : 'draft',
       sticky: !!Number(item.featured),
       image: cover ? new URL(cover, `${base}/`).href : '',
@@ -470,10 +568,12 @@ async function drupal({ address, user, key, most = 5000 }: Source, progress: Pro
   if (!kinds.length) throw new JobStop('Ta strona nie udostępnia JSON:API. Włącz w Drupalu moduł JSON:API.');
   const maker = new ChannelMaker(base);
   const seen = new Set<string>();
+  const refused: string[] = [];
   let done = 0;
   for (const kind of kinds) {
     const { data: probe } = await json(`${base}/jsonapi/node/${kind.slice(6)}?page[limit]=1`, headers);
     const relations = Object.keys(probe?.data?.[0]?.relationships ?? {}).filter((name) => name.startsWith('field_'));
+    let first = true;
     const include = [...relations.filter((name) => /image|photo|picture|media|tag|categor/.test(name))];
     for (
       let next: string | null =
@@ -481,7 +581,14 @@ async function drupal({ address, user, key, most = 5000 }: Source, progress: Pro
       next && done < most;
     ) {
       const { data, status }: { data: any; status: number } = await json(next, headers);
-      if (status !== 200 || !Array.isArray(data?.data)) break;
+      // The first page says whether a kind is open to us; a later one has no reason to be missing.
+      if (status !== 200 && first) {
+        refused.push(kind.slice(6));
+        break;
+      }
+      if (status !== 200 || !Array.isArray(data?.data))
+        throw new Error(t('Stara strona przerwała listę „{name}”.', { name: kind.slice(6) }));
+      first = false;
       const included = new Map<string, any>((data.included ?? []).map((item: any) => [`${item.type}:${item.id}`, item]));
       for (const node of data.data) {
         const facts = node.attributes;
@@ -517,6 +624,7 @@ async function drupal({ address, user, key, most = 5000 }: Source, progress: Pro
           slug: path.split('/').at(-1),
           link: base + path,
           date: facts.created,
+          modified: facts.changed,
           status: facts.status ? 'publish' : 'draft',
           sticky: !!facts.sticky,
           image: file?.attributes?.uri?.url ? new URL(file.attributes.uri.url, base).href : '',
@@ -530,6 +638,7 @@ async function drupal({ address, user, key, most = 5000 }: Source, progress: Pro
       await progress(done, done);
     }
   }
+  if (refused.length) maker.channel['pressa:refused'] = refused;
   return maker.channel;
 }
 
@@ -612,11 +721,11 @@ async function anySite({ address, most = 300 }: Source, progress: Progress): Pro
   const parser = new XMLParser({ parseTagValue: false });
   const found = new Set<string>();
   const maps = [new URL('/sitemap.xml', start).href];
-  const robots = await ask(new URL('/robots.txt', start).href).catch(() => null);
+  const robots = await askOnce(new URL('/robots.txt', start).href);
   for (const [, map] of robots?.status === 200 ? robots.text.matchAll(/^\s*sitemap:\s*(\S+)/gim) : [])
     if (URL.canParse(map)) maps.push(map);
   for (let index = 0; index < maps.length && index < 40; index++) {
-    const answer = await ask(maps[index]).catch(() => null);
+    const answer = await askOnce(maps[index]);
     if (answer?.status !== 200 || /<!DOCTYPE|<!ENTITY/i.test(answer.text.slice(0, 1000))) continue;
     let data: any = {};
     try {
@@ -638,8 +747,16 @@ async function anySite({ address, most = 300 }: Source, progress: Progress): Pro
   const maker = new ChannelMaker(start.origin, start.host);
   const list = [...found].slice(0, most);
   let done = 0;
+  const refused: string[] = [];
+  let silent = 0;
   for (const page of list) {
-    const answer = await ask(page).catch(() => null);
+    const answer = await ask(page).catch((error: Error) => {
+      // One broken page is a matter of that page; many in a row mean that the site has gone.
+      if (++silent >= 5) throw error;
+      return null;
+    });
+    if (answer) silent = 0;
+    if (answer?.status !== 200) refused.push(new URL(page).pathname);
     const entry = answer?.status === 200 && /html/.test(answer.headers['content-type'] ?? 'html') ? readPage(answer.text, page) : null;
     if (entry) maker.entry(entry);
     await progress(++done, list.length);
@@ -648,10 +765,14 @@ async function anySite({ address, most = 300 }: Source, progress: Progress): Pro
       setTimeout(resolve, process.env.VITEST ? 0 : 250);
     });
   }
+  if (refused.length) maker.channel['pressa:refused'] = refused;
+  if (found.size > most) maker.channel['pressa:cut'] = { [start.host]: found.size };
   return maker.channel;
 }
 
-export async function readSource(source: Source, progress: Progress = async () => undefined): Promise<Channel> {
+export const readSource = (source: Source, progress: Progress = async () => undefined, memory?: Memory): Promise<Channel> =>
+  memory ? memories.run(memory, () => readFrom(source, progress)) : readFrom(source, progress);
+async function readFrom(source: Source, progress: Progress): Promise<Channel> {
   if (!URL.canParse(source.address) || !/^https?:$/.test(new URL(source.address).protocol))
     throw new JobStop('Podaj pełny adres starej strony, na przykład https://example.com.');
   if (source.origin === 'wordpress') return wordpress(source, progress);

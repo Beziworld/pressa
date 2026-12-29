@@ -108,10 +108,10 @@ export const seoSections = (): { title: string; help?: string; fields: Field[] }
       { name: 'log_missing', label: 'Zapisuj nieznalezione adresy', type: 'toggle', default: true },
       {
         name: 'llms',
-        label: 'Udostępniaj plik llms.txt',
+        label: 'Udostępniaj plik llms.txt i wersje Markdown',
         type: 'toggle',
         default: true,
-        help: 'Krótki przewodnik po witrynie dla asystentów AI: najważniejsze strony i najnowsze wpisy z opisami.',
+        help: 'Krótki przewodnik po witrynie dla asystentów AI: najważniejsze strony i najnowsze wpisy z opisami. Każda strona dostaje też wersję Markdown pod adresem z dopiskiem ?format=markdown.',
       },
       {
         name: 'news',

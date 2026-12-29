@@ -3,7 +3,7 @@ import { mainLanguage, siteLanguages, splitPath, withLanguage } from '../i18n.ts
 import { option, siteAddress } from '../options.ts';
 import { findPost, permalink, type Post } from '../posts.ts';
 import { resolve } from '../query.ts';
-import { findRedirect, ownPath } from '../redirects.ts';
+import { findRedirect, isEnd, ownPath } from '../redirects.ts';
 import { contentType, contentTypes } from '../types.ts';
 import { canEdit } from '../access.ts';
 import type { User } from '../users.ts';
@@ -25,11 +25,11 @@ async function follow(address: string, hops = 0): Promise<{ id: number | null; b
   // Rules come first, as they do for visitors.
   const rule = /^\/(uploads|admin|api|pressa)(\/|$)/.test(url.pathname) ? null : await findRedirect(url.pathname);
   if (rule) {
-    if (rule.rule.code === 410 || hops > 9) return { id: null, broken: true };
+    if (isEnd(rule.rule.code) || hops > 9) return { id: null, broken: true };
     const inside = ownPath(rule.location, url.pathname);
     return inside === null ? { id: null, broken: false } : follow(inside === '/' ? '/' : `${encodeURI(inside)}/`, hops + 1);
   }
-  if (/^\/(uploads|admin|api|pressa|feed|sitemap\.xml|robots\.txt|llms\.txt)(\/|$)/.test(url.pathname))
+  if (/^\/(uploads|admin|api|pressa|feed|sitemap\.xml|robots\.txt|llms\.txt|ads\.txt|security\.txt|\.well-known)(\/|$)/.test(url.pathname))
     return {
       id: null,
       broken:

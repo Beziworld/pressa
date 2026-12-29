@@ -21,6 +21,7 @@ import {
   type GraphQLFieldConfigMap,
   type SelectionSetNode,
 } from 'graphql';
+import { frozenText, isFrozen } from './freeze.ts';
 import { t } from './i18n.ts';
 import type { Post } from './posts.ts';
 import {
@@ -38,9 +39,28 @@ import {
   Refusal,
   searchMedia,
   updateEntry,
+  uploadMedia,
   type Access,
   type ListInput,
 } from './service.ts';
+
+import {
+  changeComment,
+  createMenu,
+  createTerm,
+  describeMedia,
+  listDiscussion,
+  listMenus,
+  navigation,
+  readMenu,
+  removeComment,
+  removeMedia,
+  removeMenu,
+  removeTerm,
+  updateMenu,
+  updateTerm,
+  writeComment,
+} from './service-site.ts';
 
 const MAX_LENGTH = 20_000;
 const MAX_DEPTH = 10;
@@ -109,6 +129,52 @@ const choice = (label: string, values: string[]) =>
 const Status = choice('Status', ['publish', 'draft', 'pending', 'revise', 'private', 'future', 'trash']);
 const Sort = choice('Sort', ['date', 'updated', 'title', 'position']);
 const Order = choice('Order', ['asc', 'desc']);
+
+const flag = { type: GraphQLBoolean };
+const Moderation = choice('CommentStatus', ['approved', 'pending', 'spam', 'trash']);
+const Comment = new GraphQLObjectType({
+  name: 'Comment',
+  fields: {
+    id: count,
+    entry: count,
+    parent: integer,
+    author: name,
+    content: name,
+    status: { type: required(Moderation) },
+    created_at: name,
+    edited_at: text,
+    email: { type: GraphQLString, description: 'Only for accounts that moderate.' },
+    url: { type: GraphQLString, description: 'Only for accounts that moderate.' },
+  },
+});
+const CommentPage = new GraphQLObjectType({
+  name: 'CommentPage',
+  fields: { items: { type: list(Comment) }, page: count, pages: count, total: count },
+});
+const ItemKind = choice('MenuItemKind', ['post', 'term', 'url']);
+const MenuItem = new GraphQLObjectType({
+  name: 'MenuItem',
+  fields: {
+    kind: { type: required(ItemKind) },
+    ref: integer,
+    url: name,
+    label: name,
+    blank: { type: required(GraphQLBoolean) },
+    depth: count,
+    wide: { type: required(GraphQLBoolean) },
+    image: integer,
+    text: name,
+    who: name,
+  },
+});
+const Menu = new GraphQLObjectType({
+  name: 'Menu',
+  fields: { id: count, name, places: { type: list(GraphQLString) }, items: { type: list(MenuItem) } },
+});
+const Link: GraphQLObjectType = new GraphQLObjectType({
+  name: 'Link',
+  fields: () => ({ label: name, url: name, blank: { type: required(GraphQLBoolean) }, text: name, children: { type: list(Link) } }),
+});
 
 type Part = keyof ReturnType<typeof entryParts>;
 const part = (key: Part, type: any, description?: string) => ({
@@ -204,7 +270,7 @@ const query: GraphQLFieldConfigMap<unknown, Access> = {
     args: { taxonomy: name },
     resolve: (_, { taxonomy }, access) => {
       charge(access, 25);
-      return listTerms(taxonomy);
+      return listTerms(taxonomy, access);
     },
   },
   authors: {
@@ -234,6 +300,38 @@ const query: GraphQLFieldConfigMap<unknown, Access> = {
       return searchMedia(access, args);
     },
   },
+  navigation: {
+    type: list(Link),
+    description: 'Finished links of the menu that stands in a place of the theme.',
+    args: { place: name, language: text },
+    resolve: (_, { place, language }, access) => {
+      charge(access, 25);
+      return navigation(access, place, language ?? undefined);
+    },
+  },
+  menus: {
+    type: list(Menu),
+    resolve: (_, __, access) => {
+      charge(access, 25);
+      return listMenus(access);
+    },
+  },
+  menu: {
+    type: required(Menu),
+    args: { id: count },
+    resolve: (_, { id }, access) => {
+      charge(access, 5);
+      return readMenu(access, id);
+    },
+  },
+  comments: {
+    type: required(CommentPage),
+    args: { entry: integer, status: { type: Moderation }, page: integer, per_page: integer },
+    resolve: (_, args, access) => {
+      charge(access, 25);
+      return listDiscussion(access, Object.fromEntries(Object.entries(args).filter(([, value]) => value !== null)));
+    },
+  },
 };
 const EntryInput = new GraphQLInputObjectType({
   name: 'EntryInput',
@@ -258,6 +356,49 @@ const EntryInput = new GraphQLInputObjectType({
     fields: { type: Json },
   },
 });
+const input = (label: string, fields: Record<string, { type: any; description?: string }>) =>
+  ({ type: required(new GraphQLInputObjectType({ name: label, fields })) }) as const;
+const TermInput = input('TermInput', {
+  name: text,
+  slug: text,
+  description: text,
+  parent: integer,
+  language: text,
+  translates: integer,
+});
+const MediaInput = input('MediaInput', {
+  title: text,
+  alt: text,
+  caption: text,
+  credit: text,
+  license: text,
+  source_url: text,
+  folder: { type: GraphQLInt, description: '0 takes the file out of folders.' },
+  ai: text,
+});
+const MenuItemInput = new GraphQLInputObjectType({
+  name: 'MenuItemInput',
+  fields: {
+    kind: { type: required(ItemKind) },
+    ref: integer,
+    url: text,
+    label: text,
+    blank: flag,
+    depth: integer,
+    wide: flag,
+    image: integer,
+    text,
+    who: text,
+  },
+});
+const MenuInput = input('MenuInput', {
+  name: text,
+  places: { type: new GraphQLList(required(GraphQLString)) },
+  items: { type: new GraphQLList(required(MenuItemInput)) },
+});
+const CommentInput = input('CommentInput', { entry: count, content: name, parent: integer });
+const CommentChange = input('CommentChange', { status: { type: Moderation }, content: text });
+const done = { type: required(GraphQLBoolean) };
 const mutation: GraphQLFieldConfigMap<unknown, Access> = {
   createEntry: {
     type: required(Entry),
@@ -274,6 +415,86 @@ const mutation: GraphQLFieldConfigMap<unknown, Access> = {
     args: { type: name, id: count },
     resolve: async (_, args, access) => {
       await deleteEntry(access, args.type, args.id);
+      return true;
+    },
+  },
+  createTerm: {
+    type: required(Term),
+    args: { taxonomy: name, input: TermInput },
+    resolve: (_, args, access) => createTerm(access, args.taxonomy, { ...args.input }),
+  },
+  updateTerm: {
+    type: required(Term),
+    args: { taxonomy: name, id: count, input: TermInput },
+    resolve: (_, args, access) => updateTerm(access, args.taxonomy, args.id, { ...args.input }),
+  },
+  deleteTerm: {
+    ...done,
+    args: { taxonomy: name, id: count },
+    resolve: async (_, args, access) => {
+      await removeTerm(access, args.taxonomy, args.id);
+      return true;
+    },
+  },
+  uploadMedia: {
+    type: required(Media),
+    description: 'Adds a small file written in Base64. Larger ones go as a form to the REST API.',
+    args: { name, data: name, title: text, alt: text, folder: integer },
+    resolve: (_, args, access) => {
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(args.data)) throw new Refusal(422, t('Pole „{name}” ma nieprawidłową wartość.', { name: 'data' }));
+      return uploadMedia(access, args.name, Buffer.from(args.data, 'base64'), {
+        title: args.title ?? '',
+        alt: args.alt ?? '',
+        folder: args.folder ?? undefined,
+      });
+    },
+  },
+  updateMedia: {
+    type: required(Media),
+    args: { id: count, input: MediaInput },
+    resolve: (_, args, access) => describeMedia(access, args.id, { ...args.input }),
+  },
+  deleteMedia: {
+    ...done,
+    args: { id: count },
+    resolve: async (_, args, access) => {
+      await removeMedia(access, args.id);
+      return true;
+    },
+  },
+  createMenu: {
+    type: required(Menu),
+    args: { input: MenuInput },
+    resolve: (_, args, access) => createMenu(access, { ...args.input }),
+  },
+  updateMenu: {
+    type: required(Menu),
+    args: { id: count, input: MenuInput },
+    resolve: (_, args, access) => updateMenu(access, args.id, { ...args.input }),
+  },
+  deleteMenu: {
+    ...done,
+    args: { id: count },
+    resolve: async (_, args, access) => {
+      await removeMenu(access, args.id);
+      return true;
+    },
+  },
+  createComment: {
+    type: required(Comment),
+    args: { input: CommentInput },
+    resolve: (_, args, access) => writeComment(access, { ...args.input }),
+  },
+  updateComment: {
+    type: required(Comment),
+    args: { id: count, input: CommentChange },
+    resolve: (_, args, access) => changeComment(access, args.id, { ...args.input }),
+  },
+  deleteComment: {
+    ...done,
+    args: { id: count },
+    resolve: async (_, args, access) => {
+      await removeComment(access, args.id);
       return true;
     },
   },
@@ -343,6 +564,8 @@ export async function runGraphql(
   if (fields > MAX_FIELDS || depth > MAX_DEPTH) return refuse('Zapytanie jest zbyt rozbudowane. Podziel je na mniejsze.');
   if (reading && document.definitions.some((item) => item.kind === Kind.OPERATION_DEFINITION && item.operation !== 'query'))
     return refuse('Zmiany wysyłaj metodą POST.', 405);
+  if (isFrozen() && document.definitions.some((item) => item.kind === Kind.OPERATION_DEFINITION && item.operation !== 'query'))
+    return refuse(frozenText(), 503);
   const variables = input.variables && typeof input.variables === 'object' ? (input.variables as Record<string, unknown>) : undefined;
   const result = (await execute({
     schema,

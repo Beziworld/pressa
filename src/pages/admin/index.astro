@@ -9,6 +9,7 @@ import { offerUndo } from '@/core/undo';
 import { language, t } from '@/core/i18n';
 import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
+import { setupSteps } from '@/admin/launch';
 import { handle } from '@/admin/page';
 import { canCreate, editable } from '@/core/access';
 import { isGuard, listBackups } from '@/core/archive';
@@ -17,10 +18,12 @@ import { all, count, dbConfig } from '@/core/db';
 import { isTest, option } from '@/core/options';
 import { formatDate, savePost, STATUS, type Post } from '@/core/posts';
 import { availableUpdate, VERSION } from '@/core/updates';
-import { isActive, plugins, pluginSettings } from '@/core/plugins';
-import { activeTheme, themeOptions } from '@/core/themes';
+import { isActive, plugins } from '@/core/plugins';
+import { activeTheme } from '@/core/themes';
 import { contentType } from '@/core/types';
 import { waitingFor } from '@/core/notes';
+import { overdue } from '@/core/overdue';
+import { lateTasks } from '@/core/schedule';
 import { can } from '@/core/users';
 import { isHeavy, weights } from '@/core/weight';
 import { gradeOf, speedReport, type Metric } from '@/core/vitals';
@@ -57,13 +60,7 @@ const planned = writes ? [
 ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6) : [];
 const pending = can(user, 'moderate') ? (await listComments('pending', 1, 4)).items : [];
 const admin = can(user, 'manage_options');
-const steps = admin ? [
-  { label: t('Dodaj opis witryny'), done: !!option('tagline'), url: '/admin/settings/general' },
-  { label: t('Wgraj logo'), done: !!themeOptions().logo, url: '/admin/customize', needs: 'manage_themes' },
-  { label: t('Ułóż menu główne'), done: !!option('menu_locations').primary, url: '/admin/menus', needs: 'edit_menus' },
-  { label: t('Skonfiguruj pocztę'), done: !!process.env.SMTP_HOST || (isActive('smtp') && !!pluginSettings('smtp').host), url: '/admin/plugins/smtp', needs: 'manage_plugins' },
-  { label: t('Pozwól wyszukiwarkom indeksować'), done: !option('discourage_search'), url: '/admin/settings/reading' },
-].filter((step) => !step.needs || can(user, step.needs)) : [];
+const steps = admin ? [...setupSteps(user), { label: t('Pozwól wyszukiwarkom indeksować'), done: !option('discourage_search'), url: '/admin/settings/reading' }] : [];
 const waiting = await waitingFor(user);
 const mineToDo = [
   ...waiting.review.map((post) => ({ url: `/admin/content/${post.type}/${post.id}`, label: post.title || t('(bez tytułu)'), detail: t('Do przeglądu'), state: 'pending' })),
@@ -85,6 +82,7 @@ function lastCopy(): { value: string; state: string } {
 }
 const update = admin && availableUpdate();
 const faults = admin ? await freshFaults(option('faults_seen', '')) : 0;
+const [late, behind] = admin ? [await lateTasks(), await overdue()] : [[], []];
 /** What keeps the site going, each with the screen where it can be changed. */
 const health = admin ? [
   ...(can(user, isActive('backup') ? 'manage_backups' : 'manage_plugins') ? [{ label: t('Kopia zapasowa'), url: isActive('backup') ? '/admin/x/backup/list' : '/admin/plugins', ...lastCopy() }] : []),
@@ -93,7 +91,9 @@ const health = admin ? [
   { label: t('Dla odwiedzających'), url: '/admin/settings/maintenance', value: option('maintenance') ? t('Zamknięta') : t('Otwarta'), state: option('maintenance') ? 'pending' : 'ok' },
   { label: t('Motyw'), url: can(user, 'manage_themes') ? '/admin/themes' : '', value: activeTheme().name, state: '' }, { label: t('Włączone wtyczki'), url: can(user, 'manage_plugins') ? '/admin/plugins' : '', value: String(plugins().filter((plugin) => isActive(plugin.slug)).length), state: '' },
   ...(weights().length ? [{ label: t('Waga stron'), url: '/admin/speed', value: weights().some(isHeavy) ? t('Za ciężkie: {count}', { count: weights().filter(isHeavy).length }) : t('W normie'), state: weights().some(isHeavy) ? 'pending' : 'ok' }] : []),
-  { label: t('Dziennik błędów'), url: '/admin/faults', value: faults ? t('Nowe: {count}', { count: faults }) : t('Bez nowych'), state: faults ? 'pending' : 'ok' }, ...(worries().length ? [{ label: t('Coś się kończy'), url: '/admin/server', value: worries().map((item) => ({ disk: t('miejsce'), certificate: t('certyfikat'), domain: t('domena') })[item.what]).join(', '), state: 'bad' }] : []),
+  { label: t('Zadania w tle'), url: '/admin/schedule', value: late.length ? t('Spóźnione: {count}', { count: late.length }) : t('Działają'), state: late.length ? 'bad' : 'ok' },
+  ...(behind.length ? [{ label: t('Publikacje po terminie'), url: '/admin/pulse#overdue', value: String(behind.length), state: 'bad' }] : []),
+  { label: t('Dziennik błędów'), url: '/admin/faults', value: faults ? t('Nowe: {count}', { count: faults }) : t('Bez nowych'), state: faults ? 'pending' : 'ok' }, ...(worries().length ? [{ label: t('Coś się kończy'), url: '/admin/server', value: worries().map((item) => ({ disk: t('miejsce'), certificate: t('certyfikat'), domain: t('domena'), security: 'security.txt' })[item.what]).join(', '), state: 'bad' }] : []),
   { label: t('Baza danych'), url: '/admin/tools', value: { sqlite: 'SQLite', mysql: 'MariaDB / MySQL', postgres: 'PostgreSQL' }[dbConfig()?.driver ?? 'sqlite'], state: '' },
 ] : [];
 /** How long ago, in the largest unit that makes sense; the exact time is in the title of the element. */

@@ -1,4 +1,4 @@
-import { createDecipheriv, createHash, createVerify, constants, privateDecrypt, X509Certificate } from 'node:crypto';
+import { createDecipheriv, createHash, createVerify, constants, privateDecrypt, verify, X509Certificate } from 'node:crypto';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invoiceSheet } from '../plugins/shop/admin-invoices.ts';
@@ -10,24 +10,28 @@ import {
   correctionsOf,
   findInvoice,
   invoicesOf,
+  invoiceUrl,
   issue,
   issueFor,
+  issueLoose,
   linesNow,
   patternFor,
   repair,
   verifyUrl,
   type Invoice,
 } from '../plugins/shop/invoices.ts';
-import { signedRequest, workKsef } from '../plugins/shop/ksef.ts';
+import { certificateDays, certificateUrl, signedRequest, workKsef } from '../plugins/shop/ksef.ts';
 import { findOrder, moveOrder, placeOrder, type Order } from '../plugins/shop/orders.ts';
 import { all, get, run } from '../src/core/db.ts';
 import { addFilter, removeOwner } from '../src/core/hooks.ts';
 import type { Message } from '../src/core/mail.ts';
 import { encrypt, option, setOption } from '../src/core/options.ts';
-import { pluginRoute, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
+import { pluginRoute, screens, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
+import { noticesFor } from '../src/core/notices.ts';
 import { savePost } from '../src/core/posts.ts';
+import { runNow } from '../src/core/schedule.ts';
 import { CERTIFICATE, KEY } from './ksef-certificate.ts';
-import { freshSite } from './setup.ts';
+import { account, freshSite } from './setup.ts';
 
 const sent: Message[] = [];
 const SELLER = { seller_name: 'Sklep Testowy', seller_nip: '1111111111', seller_street: 'Długa 1', seller_city: '00-001 Warszawa' };
@@ -444,4 +448,190 @@ it('signs the request to sign in so that others can check it', () => {
       .update(xml.replace(/<ds:Signature .*<\/ds:Signature>/, ''))
       .digest('base64'),
   );
+});
+it('hands out an invoice without a number only as an offline one, with both codes', async () => {
+  await ksef();
+  const { state, got } = ministry(() => ({ code: 200 }));
+  const modes: unknown[] = [];
+  const inner = fetch;
+  vi.stubGlobal('fetch', async (address: string, init: RequestInit = {}) => {
+    if (address.endsWith('/sessions/online/S/invoices')) modes.push(JSON.parse(String(init.body)).offlineMode);
+    return inner(address, init);
+  });
+  const { invoice } = await issue(await buy([['10', 1]]), 'invoice', null);
+  const read = async (user: any = null): Promise<{ status: number; text: string }> => {
+    const url = new URL(invoiceUrl(invoice.id));
+    const response = await pluginRoute('shop/invoice')!({ request: new Request(url), url, user, address: '10.0.0.5', sure: false });
+    const { extractText } = await import('unpdf');
+    return {
+      status: response.status,
+      text:
+        response.headers.get('content-type') === 'application/pdf'
+          ? (await extractText(new Uint8Array(await response.arrayBuffer()), { mergePages: true })).text
+          : await response.text(),
+    };
+  };
+  state.down = true;
+  await workKsef(0);
+  // Without the certificate the buyer waits and the owner sees only a preview.
+  expect(await read()).toMatchObject({ status: 409, text: expect.stringContaining('czeka na numer') });
+  const owner = await read(await account('boss', 'administrator'));
+  expect([owner.text.includes('PODGLĄD'), owner.text.includes('OFFLINE')]).toEqual([true, false]);
+  const pem = (type: string, der: Buffer): string => `-----BEGIN ${type}-----\n${der.toString('base64')}\n-----END ${type}-----`;
+  await configure({
+    ksef_offline_cert: pem('CERTIFICATE', CERTIFICATE.raw),
+    ksef_offline_key: encrypt(pem('PRIVATE KEY', KEY.export({ format: 'der', type: 'pkcs8' }) as Buffer)),
+  });
+  const link = certificateUrl((await findInvoice(invoice.id))!);
+  const [, path, signature] = /^https:\/\/(.+)\/([\w-]+)$/.exec(link)!;
+  expect(path).toBe(`qr-test.ksef.mf.gov.pl/certificate/Nip/1111111111/1111111111/${CERTIFICATE.serialNumber}/${invoice.hash}`);
+  expect(
+    verify(
+      'sha256',
+      Buffer.from(path),
+      { key: CERTIFICATE.publicKey, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 },
+      Buffer.from(signature, 'base64url'),
+    ),
+  ).toBe(true);
+  const { text } = await read();
+  expect([text.includes('OFFLINE'), text.includes('CERTYFIKAT'), text.includes('PODGLĄD')]).toEqual([true, true, false]);
+  // A longer break sends the offline picture by itself, and the one with the number comes when KSeF is back.
+  for (let turn = 0; turn < 5; turn++) {
+    await run('UPDATE {shop_invoices} SET ksef_next = NULL');
+    await workKsef(0);
+  }
+  expect(sent.filter((message) => message.html.includes('OFFLINE')).length).toBe(1);
+  state.down = false;
+  await run('UPDATE {shop_invoices} SET ksef_next = NULL');
+  await workKsef(1);
+  expect([got.length, modes]).toEqual([1, [true]]);
+  const done = await read();
+  expect([done.text.includes('K-1'), done.text.includes('CERTYFIKAT')]).toEqual([true, false]);
+  expect(sent.filter((message) => message.html.includes('K-1')).length).toBe(1);
+});
+it('never hands out an invoice KSeF has refused', async () => {
+  await ksef();
+  ministry(() => ({ code: 430, description: 'Błąd' }));
+  const { invoice } = await issue(await buy([['10', 1]]), 'invoice', null);
+  await workKsef(0);
+  const url = new URL(invoiceUrl(invoice.id));
+  const response = await pluginRoute('shop/invoice')!({ request: new Request(url), url, user: null, address: '10.0.0.5', sure: false });
+  expect(response.status).toBe(409);
+});
+it('warns before the certificate for KSeF ends', async () => {
+  const pem = `-----BEGIN CERTIFICATE-----\n${CERTIFICATE.raw.toString('base64')}\n-----END CERTIFICATE-----`;
+  await configure({ ksef: 'test', ksef_by: 'certificate', ksef_cert: pem });
+  const user = await account('boss', 'administrator');
+  await runNow('shop/certificates');
+  expect(noticesFor(user).filter((one) => one.plugin === 'shop')).toEqual([]);
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(CERTIFICATE.validTo) - 13.5 * 864e5 - 5e3 });
+  try {
+    expect(certificateDays(option('plugin_shop', {}))[0].days).toBe(13);
+    vi.setSystemTime(Date.parse(CERTIFICATE.validTo) - 14.5 * 864e5);
+    await runNow('shop/certificates');
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(noticesFor(user).find((one) => one.plugin === 'shop')?.text).toContain('za 14 dni');
+  expect(sent.map((message) => message.subject)).toEqual(['Certyfikat KSeF wymaga wymiany']);
+});
+
+const LOOSE = {
+  kind: 'invoice' as const,
+  buyer: { name: 'Firma Jana', nip: '526-025-02-74', street: 'Polna 3', city: '00-003 Warszawa', country: 'PL' },
+  email: 'jan@example.com',
+  lines: [{ name: 'Montaż', quantity: 2, price: 12300, rate: '23' }],
+  payment: 'Przelew',
+  soldOn: '2027-01-02',
+  due: '2027-01-20',
+  paidOn: '',
+  note: '',
+  key: 'k'.repeat(24),
+};
+it('issues a proforma that never reaches KSeF or the accounting', async () => {
+  await configure({ ksef: 'test', account: 'Bank 11 2222' });
+  const order = await buy([['100', 1]]);
+  const { invoice } = await issue(order, 'proforma', null);
+  expect([invoice.number.slice(0, 4), invoice.xml, invoice.ksef_status, invoice.ksef_env]).toEqual(['PRO/', null, '', '']);
+  // The invoice comes later, next to the proforma, and takes the first number of its own series.
+  const real = await issue(order, 'invoice', null);
+  expect([real.fresh, real.invoice.number.slice(0, 5), real.invoice.ksef_status]).toEqual([true, 'FV/1/', 'waiting']);
+  expect((await issue(order, 'proforma', null)).invoice.id).toBe(invoice.id);
+  await expect(correct(invoice, { lines: [], buyer: invoice.data.buyer, reason: 'x', key: 'k' }, null)).rejects.toThrow('tylko fakturę');
+  const boss = await account('boss', 'administrator');
+  const month = invoice.issued_on.slice(0, 7);
+  const url = new URL(`http://localhost/x?month=${month}`);
+  const answer = await pluginRoute('shop/invoices')!({ request: new Request(url), url, user: boss, address: '10.0.0.5', sure: false });
+  const sheet = await answer.text();
+  expect(sheet).toContain(real.invoice.number);
+  expect(sheet).not.toContain('PRO/');
+  const { invoicePdf } = await import('../plugins/shop/invoice-pdf.ts');
+  const { extractText } = await import('unpdf');
+  const { text } = await extractText(new Uint8Array(await invoicePdf(invoice, null)), { mergePages: true });
+  expect(text).toContain('Proforma nie jest fakturą VAT');
+});
+it('issues an invoice for a sale outside the shop', async () => {
+  await configure({ ksef: 'test', account: 'Bank 11 2222' });
+  const boss = await account('boss', 'administrator');
+  const { invoice, fresh } = await issueLoose(LOOSE, boss.id);
+  expect([fresh, invoice.total, invoice.order_id, invoice.ksef_status, invoice.data.buyer.nip]).toEqual([
+    true,
+    24600,
+    null,
+    'waiting',
+    '5260250274',
+  ]);
+  const { Fa } = parsed(invoice);
+  expect(Fa.Platnosc).toEqual({ TerminPlatnosci: { Termin: '2027-01-20' }, PlatnoscInna: '1', OpisPlatnosci: 'Przelew' });
+  expect([Fa.P_13_1, Fa.P_14_1, Fa.P_15, Fa.DodatkowyOpis]).toEqual(['200.00', '46.00', '246.00', undefined]);
+  // The same form sent twice makes one document.
+  expect((await issueLoose(LOOSE, boss.id)).invoice.id).toBe(invoice.id);
+  const wrong = (more: object): Promise<unknown> => issueLoose({ ...LOOSE, key: 'other-key', ...more }, boss.id);
+  await expect(wrong({ lines: [] })).rejects.toThrow('pozycję');
+  await expect(wrong({ lines: [{ ...LOOSE.lines[0], quantity: 1.5 }] })).rejects.toThrow('Liczba');
+  await expect(wrong({ lines: [{ ...LOOSE.lines[0], price: 0 }] })).rejects.toThrow('kwotę');
+  await expect(wrong({ lines: [{ ...LOOSE.lines[0], rate: '99' }] })).rejects.toThrow('stawkę');
+  await expect(wrong({ buyer: { ...LOOSE.buyer, nip: '123' } })).rejects.toThrow('NIP');
+  await expect(wrong({ paidOn: '2999-01-01' })).rejects.toThrow('przyszłości');
+  await expect(wrong({ due: 'soon' })).rejects.toThrow('datę');
+  await expect(wrong({ key: '' })).rejects.toThrow('ważność');
+});
+it('makes an invoice from a proforma on the screen and sends the link', async () => {
+  const boss = await account('boss', 'administrator');
+  const screen = screens().find((one) => one.slug === 'invoices')!;
+  const params = new URLSearchParams('new=1&kind=proforma');
+  const context = { url: new URL('http://localhost/admin'), user: boss, params } as never;
+  const form = new FormData();
+  for (const [name, value] of Object.entries({
+    kind: 'proforma',
+    name: '<b>Jan</b>',
+    city: '00-003 Warszawa',
+    country: 'PL',
+    email: 'jan@example.com',
+    name_0: 'Montaż <x>',
+    quantity_0: '2',
+    price_0: '123,00',
+    rate_0: '23',
+    payment: 'Gotówka',
+    key: 'screen-key-1',
+  }))
+    form.set(name, value);
+  const bad = new FormData();
+  form.forEach((value, name) => bad.set(name, value));
+  bad.set('price_0', 'dużo');
+  await expect(screen.actions!.loose(bad, context)).rejects.toThrow('kwotę');
+  // What was typed is still there after the error.
+  expect(await screen.render(context)).toContain('value="Montaż &lt;x&gt;"');
+  const answer = (await screen.actions!.loose(form, context)) as { to: string };
+  const id = Number(answer.to.split('=').at(-1));
+  expect(sent.map((one) => [one.to, one.subject.slice(0, 20)])).toEqual([['jan@example.com', 'Faktura proforma PRO']]);
+  expect(sent[0].html).not.toContain('do zamówienia');
+  const show = (query: string): Promise<string> =>
+    Promise.resolve(screen.render({ url: new URL('http://localhost/admin'), user: boss, params: new URLSearchParams(query) } as never));
+  const page = await show(`id=${id}`);
+  expect(page).toContain(`?new=${id}`);
+  expect(page).not.toContain('<b>Jan</b>');
+  const next = await show(`new=${id}`);
+  expect(next).toContain('value="123,00"');
+  expect(next).toContain('<option value="invoice" selected>');
 });

@@ -14,7 +14,7 @@ import { encrypt, isTest, loadOptions, option, setOption } from '../src/core/opt
 import { findPost, meta, savePost, saveTerm, type Post } from '../src/core/posts.ts';
 import { exportContent, importContent, planImport } from '../src/core/transfer.ts';
 import type { User } from '../src/core/users.ts';
-import { localLinks } from '../src/core/util.ts';
+import { dataOf, localLinks } from '../src/core/util.ts';
 import { account, freshSite } from './setup.ts';
 
 let admin: User;
@@ -76,7 +76,7 @@ describe('settings as files', () => {
     ])
       await expect(importConfig(bad), JSON.stringify(bad)).rejects.toThrow();
     const broken = {
-      settings: { ...files.settings, site_title: 'After' },
+      settings: { ...dataOf(files.settings), site_title: 'After' },
       menus: { menus: [{ uuid: 'a'.repeat(5), name: 'x', items: [null] }], places: {} },
     };
     await expect(importConfig(broken)).rejects.toThrow();

@@ -32,7 +32,7 @@
 
 ## Ein Plugin von anderswo
 
-Sie installieren es aus einer Datei mit der Endung `.pressa` oder aus dem Katalog. Wir prüfen die Signatur des Autors und zeigen die Berechtigungen. Ein Plugin, das wiederholt abstürzt, wird deaktiviert, und Sie erhalten eine Nachricht.
+Sie installieren es aus einer Datei mit der Endung `.pressa` oder aus dem Katalog. Wir prüfen die Signatur des Autors und zeigen die Berechtigungen. Eine frische Version wartet zunächst 3 Tage, weil eine schädliche meist bis dahin auffällt. Sie können die Zahl ändern oder sofort installieren. Ein Plugin, das wiederholt abstürzt, wird deaktiviert, und Sie erhalten eine Nachricht.
 
 ## Eigene Arten von Inhalten
 

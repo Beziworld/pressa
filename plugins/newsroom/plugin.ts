@@ -1,5 +1,5 @@
 import { csvLine } from '@/core/csv';
-import { all, get } from '@/core/db';
+import { all } from '@/core/db';
 import { errorResponse } from '@/core/error-page';
 import { isLanguage, language, archivePath, localPath, mainLanguage, own, t, withLanguage } from '@/core/i18n';
 import { findMedia, mediaUrl } from '@/core/media';
@@ -8,15 +8,16 @@ import type { Plugin, RequestContext } from '@/core/plugins';
 import { authorsOf } from '@/core/authors';
 import { findPost, formatDate, mainTerm, meta, permalink, postTerms, termLink, type Post } from '@/core/posts';
 import { contentHtml, siteUrl } from '@/core/render';
-import { contentTypes } from '@/core/types';
+import { contentTypes, taxonomies } from '@/core/types';
 import { can } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
-import { iso, moment } from '../booking/time';
+import { isOwnPage } from '../shared/entry';
+import { iso, local, moment } from '../booking/time';
 import { addScreens } from './admin';
-import { BAR, barHtml, barNow, frontAt, frontHtml, frontsOf, partsOf, SERIES } from './front';
+import { BAR, barHtml, barNow, draftsOf, frontAt, frontHtml, frontsOf, partsOf, SERIES } from './front';
 import { changesSince, liveHtml, noteHtml, notesOf } from './live';
-import { billsFor } from './pay';
+import { billsFor, closedMonth } from './pay';
 import css from './newsroom.css?raw';
 import { issuePdf } from './print';
 
@@ -41,7 +42,7 @@ export default {
   description:
     'Dla gazet i portali: strona główna układana ręcznie, pilne wiadomości, relacje na żywo, serie, embargo, sprostowania, wierszówki i wydanie do druku.',
   needs: { schedule: true },
-  options: ['nr_fronts', 'nr_bar', 'nr_rates'],
+  options: ['nr_fronts', 'nr_drafts', 'nr_bar', 'nr_rates'],
   settings: [
     {
       title: 'Teksty',
@@ -145,10 +146,6 @@ export default {
       const kicker = String((await meta(post.id)).nr_kicker ?? '').trim();
       return kicker ? `<span class="nr-kicker">${escapeHtml(kicker)}</span> ${html}` : html;
     });
-    const isOwn = async (post: Post): Promise<boolean> => {
-      const visit = currentVisit();
-      return !!visit && decodeURI(new URL(siteUrl(await permalink(post))).pathname) === decodeURI(visit.url.pathname);
-    };
     api.addFilter(
       'content',
       async (html, post) => {
@@ -159,7 +156,7 @@ export default {
           post.status !== 'publish' && until > new Date().toISOString()
             ? `<p class="nr-notice is-loud"><strong>${say('Embargo do: {date}', { date: formatDate(until, { dateStyle: 'long', timeStyle: 'short' }) })}</strong><br>${say('Do tej chwili nie publikuj ani nie cytuj tego tekstu.')}</p>`
             : '';
-        if (post.status !== 'publish' || !(await isOwn(post))) return `${embargo}${html}`;
+        if (post.status !== 'publish' || !(await isOwnPage(post))) return `${embargo}${html}`;
         const years = Number(api.settings().old_years ?? 2);
         const age = Math.floor((Date.now() - Date.parse(post.published_at ?? post.created_at)) / (365.25 * 864e5));
         const old =
@@ -226,7 +223,9 @@ export default {
           /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(asked) && can(visit?.user, 'newsroom')
             ? iso(moment(asked, option('timezone')))
             : new Date().toISOString();
-        return frontHtml(frontAt(at), at);
+        const wanted = visit?.url.searchParams.get('nr_draft') ?? '';
+        const draft = wanted && can(visit?.user, 'newsroom') ? draftsOf().find((item) => item.id === wanted) : undefined;
+        return frontHtml(draft ?? frontAt(at), at);
       },
     });
     api.addBlock({
@@ -305,7 +304,20 @@ export default {
     /** Feed for aggregators: whole texts with pictures and their authors, for everything or for one section. */
     api.addRoute('feed', async ({ request, url }: RequestContext) => {
       const slug = url.searchParams.get('category') ?? '';
-      const term = slug ? await get('SELECT id, name FROM {terms} WHERE slug = ?', slug) : null;
+      // Categories, tags and series have addresses of their own, so the same word may stand in each of them; a section is a category first.
+      const known = taxonomies()
+        .filter((item) => contentTypes().some((type) => news().includes(type.name) && type.taxonomies.includes(item.name)))
+        .sort((a, b) => Number(b.name === 'category') - Number(a.name === 'category') || Number(b.hierarchical) - Number(a.hierarchical))
+        .map((item) => item.name);
+      const found = slug
+        ? await all<{ id: number; name: string; taxonomy: string }>(
+            `SELECT id, name, taxonomy FROM {terms} WHERE slug = ? AND language IN (?, '') AND taxonomy IN (${known.map(() => '?').join(', ')})`,
+            slug,
+            mainLanguage(),
+            ...known,
+          )
+        : [];
+      const term = found.sort((a, b) => known.indexOf(a.taxonomy) - known.indexOf(b.taxonomy))[0] ?? null;
       if (slug && !term) return errorResponse(404, { request });
       const names = news();
       const posts = await all<Post>(
@@ -333,12 +345,12 @@ export default {
     api.addRoute('pay', async ({ request, url, user }) => {
       const month = url.searchParams.get('month') ?? '';
       if (!can(user, 'newsroom_pay') || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return errorResponse(404, { request });
-      const lines = (await billsFor(month)).flatMap((bill) =>
+      const lines = ((await closedMonth(api, month))?.bills ?? (await billsFor(month))).flatMap((bill) =>
         bill.lines.map((line) =>
           csvLine([
             bill.name,
             line.post.title,
-            line.post.published_at!.slice(0, 10),
+            local(line.post.published_at!, option('timezone')).slice(0, 10),
             String(line.signs),
             (line.fee / 100).toFixed(2).replace('.', ','),
           ]),
@@ -358,7 +370,8 @@ export default {
       const found = (
         await Promise.all(
           url.searchParams
-            .getAll('post')
+            .getAll('ids[]')
+            .concat(url.searchParams.getAll('post'))
             .slice(0, 100)
             .map((id) => findPost(Number(id) || 0)),
         )

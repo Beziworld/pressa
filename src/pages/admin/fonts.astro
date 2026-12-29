@@ -20,7 +20,7 @@ const { response, notice } = await handle(Astro, {
 if (response) return response;
 const own = ownFonts();
 const faces = await fontFaces(own.map((font) => font.id));
-const kinds = { sans: t('Bezszeryfowy'), serif: t('Szeryfowy'), system: t('Z urządzenia czytelnika'), own: '' };
+const kinds = { sans: t('Bezszeryfowy'), serif: t('Szeryfowy'), system: t('Z urządzenia czytelnika'), own: '', theme: t('Z motywu') };
 ---
 <Layout title={t('Czcionki')} notice={notice} intro={t('Pliki leżą na Twoim serwerze, więc przeglądarka czytelnika nie pyta o nie Google.')}>
   <Fragment slot="head"><Fragment set:html={`<style>${faces}</style>`} />{typefaces().filter((face) => face.sheet).map((face) => <link rel="stylesheet" href={face.sheet} />)}</Fragment>

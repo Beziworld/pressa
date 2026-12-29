@@ -9,6 +9,12 @@
 - [Raport o stronie](/admin/report): zestawienie dla właściciela raz w miesiącu.
 - [Podłączenie do panelu](/admin/hub): jeden panel do kilku stron, z wtyczką Witryny.
 
+Gdy zadanie nie ruszy na czas albo zaplanowany wpis się nie ukaże, ostrzeże Cię Kokpit i Zdrowie strony. O spóźnionym wpisie dostaniesz też e-mail.
+
+## Zmiana adresu
+
+Gdy zmieniasz adres na ekranie Adres i serwer, możesz od razu wysłać wszystkim kontom nowy adres logowania. Każdy dostanie wiadomość w swoim języku.
+
 ## Zmiana hostingu
 
 1. Na nowym serwerze rozpakuj Pressę i otwórz stronę.

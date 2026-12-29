@@ -7,5 +7,7 @@ declare namespace App {
     /** Comment that was not accepted, shown again in the form. */
     draft?: string;
     preview?: Record<string, any>;
+    /** Release the site is shown with before it goes out. */
+    release?: { id: number; name: string };
   }
 }

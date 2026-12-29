@@ -7,6 +7,17 @@ import { decrypt, encrypt, option } from '@/core/options';
 import { sendMail } from '@/core/mail';
 import { escapeHtml } from '@/core/util';
 import { askService } from '../shop/links';
+import {
+  beginOutage,
+  certificates,
+  daysLeft,
+  endOutage,
+  forgetHealth,
+  noteCertificate,
+  noteLook,
+  pruneHealth,
+  type Certificate,
+} from './health';
 
 export interface Site {
   id: number;
@@ -20,18 +31,24 @@ export interface Site {
   down_since: string | null;
   problem: string;
   created_at: string;
+  certificate?: Certificate;
 }
-const hydrate = (row: any): Site => ({
+const hydrate = (row: any, certs: Map<number, Certificate>): Site => ({
   ...row,
+  certificate: certs.get(Number(row.id)),
   id: Number(row.id),
   fails: Number(row.fails),
   status: json<SiteStatus | null>(row.status, null),
 });
+const withCerts = async (rows: any[]): Promise<Site[]> => {
+  const certs = rows.length ? await certificates(rows.map((row) => Number(row.id))) : new Map<number, Certificate>();
+  return rows.map((row) => hydrate(row, certs));
+};
 export const sites = async (group = ''): Promise<Site[]> =>
-  (await all(`SELECT * FROM {hub_sites} ${group ? 'WHERE group_name = ?' : ''} ORDER BY name, id`, ...(group ? [group] : []))).map(hydrate);
+  withCerts(await all(`SELECT * FROM {hub_sites} ${group ? 'WHERE group_name = ?' : ''} ORDER BY name, id`, ...(group ? [group] : [])));
 export const findSite = async (id: number): Promise<Site | null> => {
   const row = await get('SELECT * FROM {hub_sites} WHERE id = ?', id);
-  return row ? hydrate(row) : null;
+  return row ? (await withCerts([row]))[0] : null;
 };
 export const groups = async (): Promise<string[]> =>
   (await all<{ name: string }>("SELECT DISTINCT group_name AS name FROM {hub_sites} WHERE group_name <> '' ORDER BY group_name")).map(
@@ -79,6 +96,7 @@ export async function dropSite(site: Site): Promise<void> {
   // The site forgets the secret as well; one that does not answer can be untied in its own panel.
   await ask(site, 'leave', undefined, 10_000).catch(() => undefined);
   await run('DELETE FROM {hub_sites} WHERE id = ?', site.id);
+  await forgetHealth(site.id);
 }
 /** Reads the state of a site and writes it down. */
 export async function refresh(site: Site, action: 'status' | 'check' = 'status'): Promise<SiteStatus> {
@@ -90,8 +108,12 @@ export async function refresh(site: Site, action: 'status' | 'check' = 'status')
 /** What is wrong with a site that works, in a few words each. */
 export function worries(site: Site, at = Date.now()): string[] {
   const { status } = site;
-  if (!status) return [];
+  const left = daysLeft(site.certificate, at);
+  const certificate =
+    left !== null && (left < 0 ? t('certyfikat wygasł') : t('certyfikat niedługo wygaśnie, dni do końca: {days}', { days: left }));
+  if (!status) return certificate ? [certificate] : [];
   return [
+    certificate,
     status.flaws > 0 && t('ma znaną lukę'),
     status.tampered && t('zmienione pliki aplikacji'),
     status.mail && t('poczta nie wychodzi'),
@@ -151,8 +173,15 @@ export async function tell(title: string, text: string, link = ''): Promise<void
   for (const one of results) if (one.status === 'rejected') console.error('[sites]', (one.reason as Error).message);
 }
 
-/** Whether the front page of a site opens. A page closed for maintenance on purpose counts as opening. */
-export async function isUp(site: Site): Promise<string> {
+/** Whether the front page of a site opens, as an empty text or what is wrong. A page closed for maintenance on purpose counts as opening. */
+export const isUp = async (site: Site): Promise<string> => (await visit(site)).problem;
+/** Opens the front page and measures the time to the first part of the answer. */
+export async function visit(site: Site): Promise<{ problem: string; ms: number }> {
+  const start = performance.now();
+  const problem = await openFront(site);
+  return { problem, ms: performance.now() - start };
+}
+async function openFront(site: Site): Promise<string> {
   try {
     const response = await fetch(`${site.url}/`, {
       signal: AbortSignal.timeout(20_000),
@@ -175,8 +204,10 @@ export async function watch(): Promise<string> {
   for (let start = 0; start < list.length; start += 10)
     await Promise.all(
       list.slice(start, start + 10).map(async (site) => {
-        const problem = await isUp(site);
+        const { problem, ms } = await visit(site);
+        await noteLook(site.id, problem, ms);
         if (!problem) {
+          if (site.down_since) await endOutage(site.id, site.problem, site.down_since);
           if (site.down_since)
             await tell(
               t('Działa znowu: {name}', { name: site.name }),
@@ -189,6 +220,7 @@ export async function watch(): Promise<string> {
         down++;
         const fails = site.fails + 1;
         await update('hub_sites', site.id, { fails, problem, ...(fails === TRIES ? { down_since: now() } : {}) });
+        if (fails === TRIES) await beginOutage(site.id, problem);
         if (fails === TRIES) await tell(t('Nie działa: {name}', { name: site.name }), t('Witryna {problem}.', { problem }), site.url);
       }),
     );
@@ -202,9 +234,20 @@ export async function refreshAll(): Promise<string> {
     await Promise.all(
       list.slice(start, start + 5).map(async (site) => {
         try {
+          // The certificate is read first, because it is seen also when the site itself does not answer the panel.
+          const certificate = (await noteCertificate(site.id, site.url)) ?? undefined;
+          const [had, has] = [daysLeft(site.certificate, Date.now() - 864e5), daysLeft(certificate)];
+          // The number of days changes daily, so a certificate is told of when the time for worry begins and when it is over.
+          if (has !== null && (had === null || (had >= 0 && has < 0)))
+            await tell(
+              t('Do sprawdzenia: {name}', { name: site.name }),
+              `${worries({ ...site, status: null, certificate }).join(', ')}.`,
+              site.url,
+            );
           const status = await refresh(site, 'check');
           good++;
-          const [before, after] = [worries(site), worries({ ...site, status })];
+          const plain = { ...site, certificate: undefined };
+          const [before, after] = [worries(plain), worries({ ...plain, status })];
           const fresh = after.filter((item) => !before.includes(item));
           if (fresh.length) await tell(t('Do sprawdzenia: {name}', { name: site.name }), `${fresh.join(', ')}.`, site.url);
         } catch (error) {
@@ -212,5 +255,6 @@ export async function refreshAll(): Promise<string> {
         }
       }),
     );
+  await pruneHealth();
   return `${good}/${list.length}`;
 }

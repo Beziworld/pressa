@@ -24,7 +24,12 @@ export function layoutOf(html: string): string {
     }
     const read = (key: string): string => new RegExp(`\\s${key}="([^"]*)"`).exec(rest)?.[1] ?? '';
     const looks = read('class').split(/\s+/).filter(Boolean).sort().join('.');
-    shape += `<${name}${looks && ` ${looks}`}${read('data-block') && ` ${read('data-block')} ${read('data-attrs')}`}>${name === 'hr' ? '</hr>' : ''}`;
+    const block = read('data-block');
+    const settings =
+      block === 'pattern'
+        ? `pattern-${/(?:&quot;|&#34;)id(?:&quot;|&#34;):\s*(\d+)/.exec(read('data-attrs'))?.[1] ?? ''}`
+        : read('data-attrs');
+    shape += `<${name}${looks && ` ${looks}`}${block && ` ${block} ${settings}`}>${name === 'hr' ? '</hr>' : ''}`;
   }
   for (let before = ''; before !== shape;) {
     before = shape;

@@ -1,5 +1,6 @@
 import { get } from './db.ts';
 import type { Field } from './fields.ts';
+import { dataOf, isData, type Data } from './util.ts';
 
 /**
  * Numbers of rows differ between installations, so links to entries, terms, files, menus and
@@ -32,8 +33,7 @@ export interface Trail {
   known?: Map<string, number>;
 }
 
-const isObject = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
-export const isSecret = (value: unknown): boolean => isObject(value) && value.$secret === true;
+export const isSecret = (value: unknown): boolean => isData(value) && value.$secret === true;
 export const isUuid = (value: unknown): value is string =>
   typeof value === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 
@@ -45,7 +45,7 @@ export async function refOf(kind: Kind, id: unknown, trail: Trail = {}): Promise
 }
 /** Number of the row a reference points at here. */
 export async function idOf(kind: Kind, ref: unknown, trail: Trail = {}): Promise<number | null> {
-  const mark = isObject(ref) ? ref[`$${kind}`] : undefined;
+  const mark = isData(ref) ? ref[`$${kind}`] : undefined;
   if (typeof mark !== 'string' || !mark) return null;
   const [table, key] = TABLE[kind];
   const id = trail.known?.get(`${kind}:${mark}`) ?? (await get(`SELECT id FROM {${table}} WHERE ${key} = ?`, mark))?.id ?? null;
@@ -54,27 +54,27 @@ export async function idOf(kind: Kind, ref: unknown, trail: Trail = {}): Promise
 }
 
 /** Encrypted values never leave, even from settings that no installed plugin declares. */
-const hide = (value: any): any =>
+const hide = (value: unknown): unknown =>
   typeof value === 'string' && value.startsWith('enc:')
     ? SECRET
     : Array.isArray(value)
       ? value.map(hide)
-      : isObject(value)
+      : isData(value)
         ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, hide(item)]))
         : value;
-const reveal = (value: any, previous: any): any => {
+const reveal = (value: unknown, previous: unknown): unknown => {
   if (isSecret(value)) return typeof previous === 'string' ? previous : '';
   // An empty value from a site that has no secret does not erase the one saved here.
   if (value === '' && typeof previous === 'string' && previous.startsWith('enc:')) return previous;
   if (Array.isArray(value)) return value.map((item) => reveal(item, twin(item, value, previous)));
-  return isObject(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, reveal(item, previous?.[key])])) : value;
+  return isData(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, reveal(item, dataOf(previous)[key])])) : value;
 };
 /** The saved row that a row of a list stands for. Rows are matched by what they say and not by their place, so a secret never moves to another address. */
-function twin(row: any, rows: any[], saved: any): any {
-  if (!isObject(row) || !Array.isArray(saved)) return undefined;
-  const plain = (item: any): string =>
+function twin(row: unknown, rows: unknown[], saved: unknown): unknown {
+  if (!isData(row) || !Array.isArray(saved)) return undefined;
+  const plain = (item: unknown): string =>
     JSON.stringify(
-      Object.entries(item ?? {})
+      Object.entries(dataOf(item))
         .filter(([, value]) => ['string', 'number'].includes(typeof value) && value !== '' && !String(value).startsWith('enc:'))
         .slice(0, 1),
     );
@@ -84,29 +84,29 @@ function twin(row: any, rows: any[], saved: any): any {
   return mark === '[]' || found.length !== 1 || rows.filter((item) => plain(item) === mark).length !== 1 ? undefined : found[0];
 }
 
-type Leaf = (field: Field, value: any, previous: any) => Promise<any>;
+type Leaf = (field: Field, value: unknown, previous: unknown) => Promise<unknown>;
 async function walk(
   fields: Field[],
-  values: Record<string, any>,
-  previous: any,
-  other: (value: any, previous: any) => any,
+  values: Data,
+  previous: unknown,
+  other: (value: unknown, previous: unknown) => unknown,
   leaf: Leaf,
-): Promise<Record<string, any>> {
+): Promise<Data> {
   const known = new Map(fields.map((field) => [field.name, field]));
-  const next: Record<string, any> = {};
+  const next: Data = {};
   for (const [name, value] of Object.entries(values)) {
     const field = known.get(name);
-    const before = previous?.[name];
+    const before = dataOf(previous)[name];
     if (!field) next[name] = other(value, before);
-    else if (field.type === 'group' && isObject(value)) next[name] = await walk(field.fields ?? [], value, before, other, leaf);
+    else if (field.type === 'group' && isData(value)) next[name] = await walk(field.fields ?? [], value, before, other, leaf);
     else if ((field.type === 'repeater' || field.type === 'flexible') && Array.isArray(value))
       next[name] = await Promise.all(
         value.map((row) =>
           walk(
             field.type === 'repeater'
               ? (field.fields ?? [])
-              : (field.layouts?.find((layout) => layout.name === row?._layout)?.fields ?? []),
-            isObject(row) ? row : {},
+              : (field.layouts?.find((layout) => layout.name === dataOf(row)._layout)?.fields ?? []),
+            dataOf(row),
             twin(row, value, before),
             other,
             leaf,
@@ -119,11 +119,7 @@ async function walk(
 }
 
 /** Gives every number of a row in the values of declared fields a new one; null takes the link away. Everything else stays. */
-export const relink = (
-  fields: Field[],
-  values: Record<string, any>,
-  change: (kind: Kind, id: number) => number | null,
-): Promise<Record<string, any>> =>
+export const relink = (fields: Field[], values: Data, change: (kind: Kind, id: number) => number | null): Promise<Data> =>
   walk(
     fields,
     values ?? {},
@@ -137,7 +133,7 @@ export const relink = (
     },
   );
 /** Replaces numbers and secrets in the values of declared fields. */
-export const pack = (fields: Field[], values: Record<string, any>, trail: Trail = {}): Promise<Record<string, any>> =>
+export const pack = (fields: Field[], values: Data, trail: Trail = {}): Promise<Data> =>
   walk(fields, values ?? {}, undefined, hide, async (field, value) => {
     const kind = KIND[field.type];
     if (!kind) return field.type === 'secret' && value ? SECRET : hide(value);
@@ -146,12 +142,7 @@ export const pack = (fields: Field[], values: Record<string, any>, trail: Trail 
       : refOf(kind, value, trail);
   });
 /** The other way round. A secret keeps the value it already has here. */
-export const unpack = (
-  fields: Field[],
-  values: Record<string, any>,
-  previous: Record<string, any> = {},
-  trail: Trail = {},
-): Promise<Record<string, any>> =>
+export const unpack = (fields: Field[], values: Data, previous: Data = {}, trail: Trail = {}): Promise<Data> =>
   walk(fields, values ?? {}, previous, reveal, async (field, value, before) => {
     const kind = KIND[field.type];
     if (!kind) return reveal(value, before);

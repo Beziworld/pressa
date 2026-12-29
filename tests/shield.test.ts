@@ -24,7 +24,7 @@ import {
 } from '../src/core/shield.ts';
 import { addPart, HANDED, handedForm, partSize, phpLimit, received } from '../src/core/upload-parts.ts';
 import { sign } from '../src/core/render.ts';
-import { account, freshSite } from './setup.ts';
+import { account, freshSite, settle } from './setup.ts';
 
 beforeEach(async () => {
   await freshSite();
@@ -197,9 +197,7 @@ describe('large files and long work', () => {
       later,
       2,
     )) as { address: string };
-    await new Promise((resolve) => {
-      setTimeout(resolve, 30);
-    });
+    await settle();
     waitPage({ url: new URL(broken.address, 'http://a.pl') }, (notice) => left.push(notice));
     expect(left.at(-1)).toEqual({ ok: false, text: 'Archiwum jest uszkodzone.' });
   });

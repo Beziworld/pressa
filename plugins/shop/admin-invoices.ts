@@ -1,9 +1,11 @@
 import { all, count } from '@/core/db';
-import { t } from '@/core/i18n';
+import { mainLanguage, t } from '@/core/i18n';
+import { panelScript } from '@/core/panel-scripts';
 import { formatDate } from '@/core/posts';
-import type { PluginApi } from '@/core/plugins';
+import type { PluginApi, ScreenContext } from '@/core/plugins';
 import { escapeHtml } from '@/core/util';
 import { findCase } from './cases';
+import { today } from './catalog';
 import { fa3Sums } from './fa3';
 import {
   buyerNow,
@@ -15,6 +17,7 @@ import {
   hydrateInvoice,
   INVOICE_KIND,
   issue,
+  issueLoose,
   KSEF_STATUS,
   linesNow,
   mailInvoice,
@@ -25,7 +28,7 @@ import {
   type KsefStatus,
 } from './invoices';
 import { signIn, workKsef } from './ksef';
-import { money, toCents } from './money';
+import { money, RATES, toCents } from './money';
 import { rateLabel } from './taxes';
 import { findOrder, type Order } from './orders';
 import { option } from '@/core/options';
@@ -42,6 +45,11 @@ const field = (name: string, label: string, value: string, more = ''): string =>
   `<div><label class="label" for="b_${name}">${label}</label><input id="b_${name}" name="${name}" value="${escapeHtml(value)}" ${more}></div>`;
 const buyerFields = (buyer: Buyer, fixed = false): string =>
   `<div class="fields">${field('name', t('Nabywca'), buyer.name, 'required maxlength="300"')}${fixed ? '' : field('nip', t('NIP lub numer VAT-UE'), buyer.nip, 'maxlength="30"')}${field('street', t('Ulica i numer'), buyer.street, 'maxlength="300"')}${field('city', t('Kod pocztowy i miejscowość'), buyer.city, 'required maxlength="200"')}${field('country', t('Kraj'), buyer.country, 'required maxlength="2" pattern="[A-Za-z]{2}"')}</div>`;
+/** What a person typed before an error, so that nothing has to be written again. */
+const kept = new WeakMap<object, FormData>();
+const kindOf = (value: unknown): 'invoice' | 'receipt' | 'proforma' => (value === 'receipt' || value === 'proforma' ? value : 'invoice');
+/** Ways of paying of a document without an order. The names go on the document. */
+const PAID_BY = ['Przelew', 'Gotówka', 'Karta'];
 const kick = (): void => {
   void workKsef().catch((error) => console.error('[shop]', error));
 };
@@ -108,11 +116,48 @@ export function addInvoiceScreen(api: PluginApi): void {
       issue: async (form, { user }) => {
         const order = await findOrder(Number(form.get('order')));
         if (!order) throw new Error('Nie ma takiego zamówienia.');
-        const { invoice, fresh } = await issue(order, form.get('kind') === 'receipt' ? 'receipt' : 'invoice', user.id, buyerFrom(form));
+        const { invoice, fresh } = await issue(order, kindOf(form.get('kind')), user.id, buyerFrom(form));
         if (!fresh) return t('To zamówienie ma już dokument {number}.', { number: invoice.number });
         if (invoice.ksef_status) kick();
         else await mailInvoice(invoice.id);
         return t('Wystawiono {number}.', { number: invoice.number });
+      },
+      loose: async (form, context) => {
+        kept.set(context, form);
+        const read = (name: string): string => String(form.get(name) ?? '').trim();
+        const lines = [...form.keys()]
+          .filter((name) => /^name_\d{1,3}$/.test(name) && read(name))
+          .slice(0, 100)
+          .map((name) => {
+            const index = name.slice(5);
+            return {
+              name: read(name),
+              quantity: Number(read(`quantity_${index}`) || 1),
+              price: toCents(read(`price_${index}`)) ?? 0,
+              rate: read(`rate_${index}`),
+            };
+          });
+        const by = PAID_BY.includes(read('payment')) ? read('payment') : PAID_BY[0];
+        const { invoice, fresh } = await issueLoose(
+          {
+            kind: read('kind') === 'proforma' ? 'proforma' : 'invoice',
+            buyer: buyerFrom(form),
+            email: read('email'),
+            lines,
+            payment: t(by, {}, mainLanguage()),
+            soldOn: read('sold'),
+            due: read('due'),
+            paidOn: read('paid'),
+            note: read('note'),
+            key: read('key'),
+          },
+          context.user.id,
+        );
+        if (fresh) {
+          if (invoice.ksef_status) kick();
+          else if (invoice.data.email) await mailInvoice(invoice.id);
+        }
+        return { text: t('Wystawiono {number}.', { number: invoice.number }), to: `/admin/x/shop/invoices?id=${invoice.id}` };
       },
       correct: async (form, { user }) => {
         const invoice = await chosen(form);
@@ -151,7 +196,9 @@ export function addInvoiceScreen(api: PluginApi): void {
         return 'Kolejka KSeF sprawdzona.';
       },
     },
-    render: async ({ params }) => {
+    render: async (context) => {
+      const { params } = context;
+      if (params.has('new')) return looseScreen(context);
       const invoice = Number(params.get('id')) ? await findInvoice(Number(params.get('id'))) : null;
       if (invoice) return invoiceScreen(invoice, Number(params.get('case')) || 0);
       const order = Number(params.get('order')) ? await findOrder(Number(params.get('order'))) : null;
@@ -164,8 +211,44 @@ const missing = (): string =>
     ? ''
     : `<p class="notice warning"><span>${t('Uzupełnij dane sprzedawcy, żeby wystawiać dokumenty.')}</span> <a class="button" href="/admin/plugins/shop">${t('Ustawienia')}</a></p>`;
 function newScreen(order: Order): string {
-  return `<p><a href="/admin/x/shop/orders?id=${order.id}">${t('Zamówienie {number}', { number: escapeHtml(order.number) })}</a></p>${missing()}<form method="post" class="panel"><h2>${t('Nowy dokument')}</h2><input type="hidden" name="order" value="${order.id}"><div class="fields"><div><label class="label" for="kind">${t('Rodzaj')}</label><select id="kind" name="kind"><option value="invoice">${escapeHtml(INVOICE_KIND.invoice)}</option><option value="receipt">${escapeHtml(INVOICE_KIND.receipt)}</option></select></div></div>${buyerFields(buyerOf(order))}<p class="muted">${t('Kwota: {total}. Po wystawieniu dokumentu nie da się usunąć, można go tylko skorygować.', { total: escapeHtml(money(order.total, order.currency)) })}</p><div class="form-foot"><button name="_action" value="issue" class="primary">${t('Wystaw')}</button></div></form>`;
+  return `<p><a href="/admin/x/shop/orders?id=${order.id}">${t('Zamówienie {number}', { number: escapeHtml(order.number) })}</a></p>${missing()}<form method="post" class="panel"><h2>${t('Nowy dokument')}</h2><input type="hidden" name="order" value="${order.id}"><div class="fields"><div><label class="label" for="kind">${t('Rodzaj')}</label><select id="kind" name="kind"><option value="invoice">${escapeHtml(INVOICE_KIND.invoice)}</option><option value="proforma">${escapeHtml(INVOICE_KIND.proforma)}</option><option value="receipt">${escapeHtml(INVOICE_KIND.receipt)}</option></select></div></div>${buyerFields(buyerOf(order))}<p class="muted">${t('Kwota: {total}. Po wystawieniu dokumentu nie da się usunąć, można go tylko skorygować.', { total: escapeHtml(money(order.total, order.currency)) })}</p><div class="form-foot"><button name="_action" value="issue" class="primary">${t('Wystaw')}</button></div></form>`;
 }
+/** A form for a document of something sold outside the shop; from a proforma it starts with what stands there. */
+async function looseScreen(context: ScreenContext): Promise<string> {
+  const form = kept.get(context);
+  const from = await findInvoice(Number(context.params.get('new')) || 0);
+  const base = from?.kind === 'proforma' ? from : null;
+  const read = (name: string, or = ''): string => String(form?.get(name) ?? or);
+  const kind = read('kind', base ? 'invoice' : (context.params.get('kind') ?? ''));
+  const buyer = form ? buyerFrom(form) : (base?.data.buyer ?? { name: '', nip: '', street: '', city: '', country: 'PL' });
+  const lines = base?.data.lines ?? [];
+  const typedRows = [...(form?.keys() ?? [])].filter((name) => /^name_\d{1,3}$/.test(name)).length;
+  const row = (index: number): string => {
+    const line = lines[index];
+    const rate = read(`rate_${index}`, line?.rate ?? '23');
+    return `<tr><td><input name="name_${index}" value="${escapeHtml(read(`name_${index}`, line?.name))}" maxlength="300" aria-label="${t('Nazwa')}" style="width:100%;min-width:12em"></td><td><input name="quantity_${index}" value="${escapeHtml(read(`quantity_${index}`, line ? String(line.quantity) : ''))}" inputmode="numeric" placeholder="1" aria-label="${t('Liczba')}" style="width:5em"></td><td><input name="price_${index}" value="${escapeHtml(read(`price_${index}`, line ? typed(line.total / line.quantity) : ''))}" inputmode="decimal" aria-label="${t('Cena brutto za sztukę (zł)')}" style="width:8em"></td><td><select name="rate_${index}" aria-label="${t('Stawka VAT')}">${RATES.map((one) => `<option value="${one}"${one === rate ? ' selected' : ''}>${escapeHtml(rateLabel(one))}</option>`).join('')}</select></td></tr>`;
+  };
+  const date = (name: string, label: string, value = '', help = ''): string =>
+    `<div><label class="label" for="b_${name}">${label}</label><input type="date" id="b_${name}" name="${name}" value="${escapeHtml(read(name, value))}"${help ? ` aria-describedby="b_${name}_help"` : ''}>${help ? `<p class="help" id="b_${name}_help">${help}</p>` : ''}</div>`;
+  const by = read('payment', PAID_BY[0]);
+  return `<p><a href="?">${t('Wszystkie dokumenty')}</a></p>${missing()}<form method="post" class="panel"><h2>${t('Dokument bez zamówienia')}</h2><p class="muted">${t('Dla sprzedaży poza sklepem. Stanów w magazynie nie zmienia.')}</p><input type="hidden" name="key" value="${escapeHtml(read('key', newChange()))}"><div class="fields"><div><label class="label" for="kind">${t('Rodzaj')}</label><select id="kind" name="kind">${(['invoice', 'proforma'] as const).map((one) => `<option value="${one}"${one === kind ? ' selected' : ''}>${escapeHtml(INVOICE_KIND[one])}</option>`).join('')}</select></div></div>${buyerFields(buyer)}<div class="fields">${field('email', t('E-mail (wyślemy na niego dokument)'), read('email', base?.data.email), 'type="email" maxlength="200"')}</div><div class="table-wrap"><table class="list"><thead><tr><th>${t('Nazwa')}</th><th>${t('Liczba')}</th><th>${t('Cena brutto za sztukę (zł)')}</th><th>${t('Stawka VAT')}</th></tr></thead><tbody data-rows>${Array.from({ length: Math.max(3, lines.length, typedRows) }, (_, index) => row(index)).join('')}</tbody></table></div><p><button type="button" data-more hidden>${t('Dodaj wiersz')}</button></p><div class="fields"><div><label class="label" for="b_payment">${t('Sposób płatności')}</label><select id="b_payment" name="payment">${PAID_BY.map((one) => `<option value="${one}"${one === by ? ' selected' : ''}>${t(one)}</option>`).join('')}</select></div>${date('due', t('Termin płatności'))}${date('paid', t('Zapłacono dnia'), '', t('Zostaw puste, jeśli faktura czeka na wpłatę.'))}${date('sold', t('Data sprzedaży'), today())}<div><label class="label" for="b_note">${t('Uwagi')}</label><textarea id="b_note" name="note" rows="2" maxlength="1000">${escapeHtml(read('note'))}</textarea></div></div><p class="muted">${t('Wystawionej faktury nie da się usunąć, można ją tylko skorygować.')}</p><div class="form-foot"><button name="_action" value="loose" class="primary">${t('Wystaw')}</button></div></form>${panelScript(MORE_ROWS)}`;
+}
+/** Adds an empty line to the document. */
+const MORE_ROWS = `(() => {
+  const body = document.querySelector('[data-rows]');
+  const more = document.querySelector('[data-more]');
+  more.hidden = false;
+  more.addEventListener('click', () => {
+    const row = body.lastElementChild.cloneNode(true);
+    const index = body.children.length;
+    row.querySelectorAll('input, select').forEach((input) => {
+      input.name = input.name.replace(/\\d+$/, index);
+      if (input.tagName === 'INPUT') input.value = '';
+    });
+    body.append(row);
+    row.querySelector('input').focus();
+  });
+})();`;
 async function invoiceList(params: URLSearchParams): Promise<string> {
   const settings = option<Record<string, any>>('plugin_shop', {});
   const status = params.get('ksef') ?? '';
@@ -211,7 +294,7 @@ async function invoiceList(params: URLSearchParams): Promise<string> {
     pages > 1
       ? `<nav class="pager" aria-label="${t('Strony')}">${page > 1 ? `<a href="${link({ page: page - 1 })}">${t('Poprzednia')}</a>` : ''}<span>${t('Strona {page} z {pages}', { page, pages })}</span>${page < pages ? `<a href="${link({ page: page + 1 })}">${t('Następna')}</a>` : ''}</nav>`
       : '';
-  return `${missing()}${tabs}<div class="filters">${pick}${ksef}</div>${rows.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Numer')}</th><th>${t('Nabywca')}</th><th>${t('Data wystawienia')}</th><th>${t('Kwota')}</th><th>KSeF</th></tr></thead><tbody>${rows.map((one) => `<tr><td><a href="?id=${one.id}">${escapeHtml(one.number)}</a><br><small>${escapeHtml(INVOICE_KIND[one.kind])}</small></td><td>${escapeHtml(one.data.buyer.name)}${one.data.buyer.nip ? `<br><small>${escapeHtml(one.data.buyer.nip)}</small>` : ''}</td><td class="num">${day(one.issued_on)}</td><td class="num">${escapeHtml(money(one.total, one.data.currency))}</td><td>${one.kind === 'receipt' ? '' : badge(one.ksef_status)}</td></tr>`).join('')}</tbody></table></div>${pager}` : `<div class="panel empty">${t('Nic tu nie ma.')}</div>`}`;
+  return `${missing()}${tabs}<div class="filters">${pick}${ksef}<a class="button" href="?new=1">${t('Dokument bez zamówienia')}</a></div>${rows.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Numer')}</th><th>${t('Nabywca')}</th><th>${t('Data wystawienia')}</th><th>${t('Kwota')}</th><th>KSeF</th></tr></thead><tbody>${rows.map((one) => `<tr><td><a href="?id=${one.id}">${escapeHtml(one.number)}</a><br><small>${escapeHtml(INVOICE_KIND[one.kind])}</small></td><td>${escapeHtml(one.data.buyer.name)}${one.data.buyer.nip ? `<br><small>${escapeHtml(one.data.buyer.nip)}</small>` : ''}</td><td class="num">${day(one.issued_on)}</td><td class="num">${escapeHtml(money(one.total, one.data.currency))}</td><td>${one.kind === 'receipt' || one.kind === 'proforma' ? '' : badge(one.ksef_status)}</td></tr>`).join('')}</tbody></table></div>${pager}` : `<div class="panel empty">${t('Nic tu nie ma.')}</div>`}`;
 }
 async function invoiceScreen(invoice: Invoice, caseId: number): Promise<string> {
   const { data } = invoice;
@@ -228,6 +311,10 @@ async function invoiceScreen(invoice: Invoice, caseId: number): Promise<string> 
   const ksef = invoice.ksef_status
     ? `<section class="panel"><div class="panel-head"><h2>KSeF</h2>${badge(invoice.ksef_status)}</div><dl class="answers">${row(t('Numer KSeF'), escapeHtml(invoice.ksef_number))}${row(t('Środowisko'), escapeHtml({ test: t('Testowe'), demo: t('Demo'), prod: t('Produkcyjne') }[invoice.ksef_env] ?? ''))}${row(t('Odpowiedź'), escapeHtml(invoice.ksef_error))}</dl>${invoice.ksef_status === 'failed' ? `<form method="post"><p>${t('Ta faktura nie została wystawiona, bo KSeF jej nie przyjął. Popraw dane i wyślij ją ponownie z tym samym numerem.')}</p><input type="hidden" name="id" value="${invoice.id}">${buyerFields(data.buyer, !!parent)}<div class="form-foot"><button name="_action" value="repair" class="primary">${t('Popraw i wyślij')}</button></div></form>` : ''}</section>`
     : '';
+  const next =
+    invoice.kind === 'proforma'
+      ? `<section class="panel"><h2>${t('Po wpłacie')}</h2><p class="muted">${t('Proforma nie jest fakturą. Gdy dostaniesz pieniądze, wystaw do niej fakturę.')}</p><a class="button" href="?${invoice.order_id ? `order=${invoice.order_id}` : `new=${invoice.id}`}">${t('Wystaw fakturę')}</a></section>`
+      : '';
   const settled = [invoice, ...later].every((one) => !one.ksef_status || one.ksef_status === 'done');
   const lines = invoice.kind === 'invoice' ? await linesNow(invoice) : [];
   const item = caseId ? await findCase(caseId) : null;
@@ -249,5 +336,5 @@ async function invoiceScreen(invoice: Invoice, caseId: number): Promise<string> 
             .join(
               '',
             )}</tbody></table></div><details class="fields"><summary>${t('Popraw dane nabywcy')}</summary>${buyerFields(await buyerNow(invoice), true)}<p class="muted">${t('Błędnego NIP nie da się skorygować. Wystaw korektę do zera, a potem nową fakturę.')}</p></details><div class="fields">${field('reason', t('Przyczyna korekty'), item ? t('Zwrot towaru') : '', 'required maxlength="250"')}</div><div class="form-foot"><button name="_action" value="correct" class="primary">${t('Wystaw korektę')}</button></div></form>`;
-  return `<p><a href="?">${t('Wszystkie dokumenty')}</a></p><div class="panel-head"><h2>${escapeHtml(INVOICE_KIND[invoice.kind])} ${escapeHtml(invoice.number)}</h2><div>${file('pdf', 'PDF')} ${invoice.xml ? file('xml', 'XML') : ''} ${invoice.ksef_status === 'done' ? file('upo', 'UPO') : ''}</div></div><div class="two"><div><section class="panel"><dl class="answers">${row(t('Data wystawienia'), day(invoice.issued_on))}${row(t('Zamówienie'), invoice.order_id ? `<a href="/admin/x/shop/orders?id=${invoice.order_id}">${escapeHtml(data.order)}</a>` : escapeHtml(data.order))}${parent ? row(t('Do faktury'), `<a href="?id=${parent.id}">${escapeHtml(parent.number)}</a>`) : ''}${row(t('Korekty'), later.map((one) => `<a href="?id=${one.id}">${escapeHtml(one.number)}</a>, ${cash(one.total)}`).join('<br>'))}${row(t('Przyczyna korekty'), escapeHtml(data.reason ?? ''))}${row(t('Nabywca'), place(data.buyer))}${row(data.before ? t('Zmiana kwoty') : t('Kwota'), `<strong>${cash(invoice.total)}</strong>`)}</dl></section>${data.before ? `<h3>${t('Przed korektą')}</h3>${table(data.before)}<h3>${t('Po korekcie')}</h3>` : ''}${table(data.lines)}</div><div>${ksef}<form method="post" class="panel"><h2>${t('Klient')}</h2><p class="muted">${invoice.mailed_at ? t('Link wysłany {date}.', { date: day(invoice.mailed_at) }) : t('Klient nie dostał jeszcze linku.')}</p><input type="hidden" name="id" value="${invoice.id}"><button name="_action" value="mail">${t('Wyślij link do dokumentu')}</button></form>${fix}</div></div>`;
+  return `<p><a href="?">${t('Wszystkie dokumenty')}</a></p><div class="panel-head"><h2>${escapeHtml(INVOICE_KIND[invoice.kind])} ${escapeHtml(invoice.number)}</h2><div>${file('pdf', 'PDF')} ${invoice.xml ? file('xml', 'XML') : ''} ${invoice.ksef_status === 'done' ? file('upo', 'UPO') : ''}</div></div><div class="two"><div><section class="panel"><dl class="answers">${row(t('Data wystawienia'), day(invoice.issued_on))}${row(t('Zamówienie'), invoice.order_id ? `<a href="/admin/x/shop/orders?id=${invoice.order_id}">${escapeHtml(data.order)}</a>` : escapeHtml(data.order))}${parent ? row(t('Do faktury'), `<a href="?id=${parent.id}">${escapeHtml(parent.number)}</a>`) : ''}${row(t('Korekty'), later.map((one) => `<a href="?id=${one.id}">${escapeHtml(one.number)}</a>, ${cash(one.total)}`).join('<br>'))}${row(t('Przyczyna korekty'), escapeHtml(data.reason ?? ''))}${row(t('Termin płatności'), data.due ? day(data.due) : '')}${row(t('Nabywca'), place(data.buyer))}${row(data.before ? t('Zmiana kwoty') : t('Kwota'), `<strong>${cash(invoice.total)}</strong>`)}</dl></section>${data.before ? `<h3>${t('Przed korektą')}</h3>${table(data.before)}<h3>${t('Po korekcie')}</h3>` : ''}${table(data.lines)}</div><div>${ksef}<form method="post" class="panel"><h2>${t('Klient')}</h2><p class="muted">${invoice.mailed_at ? t('Link wysłany {date}.', { date: day(invoice.mailed_at) }) : t('Klient nie dostał jeszcze linku.')}</p><input type="hidden" name="id" value="${invoice.id}"><button name="_action" value="mail">${t('Wyślij link do dokumentu')}</button></form>${next}${fix}</div></div>`;
 }

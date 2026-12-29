@@ -7,7 +7,7 @@ import { meta, permalink, queryPosts, type Post } from '@/core/posts';
 import { isHidden, siteUrl } from '@/core/render';
 import { postTexts } from '@/core/seo/head';
 import { seoSettings } from '@/core/seo/settings';
-import { contentTypes } from '@/core/types';
+import { listedTypes } from '@/core/types';
 
 /** A short guide to the site for assistants, in the format of llmstxt.org: key content first, then pages and the newest entries. */
 export const GET: APIRoute = ({ request }) =>
@@ -26,7 +26,7 @@ export const GET: APIRoute = ({ request }) =>
     const key = new Set(
       (await all("SELECT post_id FROM {post_meta} WHERE name = 'seo_cornerstone' AND value = 'true'")).map((row) => row.post_id as number),
     );
-    const types = contentTypes();
+    const types = listedTypes();
     const important = key.size
       ? (await queryPosts({ total: false, type: types.map((type) => type.name), ids: [...key], perPage: 50 })).posts
       : [];
@@ -38,6 +38,6 @@ export const GET: APIRoute = ({ request }) =>
         ),
       ),
     );
-    const text = `# ${own(option('site_title'))}\n${option('tagline') ? `\n> ${own(option('tagline'))}\n` : ''}${await section('Key content', important)}${rest.join('')}`;
+    const text = `# ${own(option('site_title'))}\n${option('tagline') ? `\n> ${own(option('tagline'))}\n` : ''}\nEvery page listed here is also available as Markdown: add ?format=markdown to its address.\n${await section('Key content', important)}${rest.join('')}`;
     return new Response(text, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
   });

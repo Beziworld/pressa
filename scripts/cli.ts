@@ -281,6 +281,21 @@ const commands: Record<string, Command> = {
       );
     },
   },
+  freeze: {
+    usage: 'freeze <on|off> [--note]',
+    about: 'Wstrzymuje albo przywraca wszystkie zmiany na witrynie i w panelu. Czytanie, logowanie i kopie działają dalej.',
+    run: async ([state], flags) => {
+      if (state !== 'on' && state !== 'off') throw new Problem('Podaj on albo off.');
+      await connected();
+      const { freeze, thaw } = await import('../src/core/freeze.ts');
+      await (state === 'on' ? freeze({ note: typeof flags.note === 'string' ? flags.note : '' }) : thaw());
+      console.log(
+        state === 'on'
+          ? 'Zmiany są wstrzymane. Przywrócisz je w panelu, w Narzędziach, albo poleceniem freeze off.'
+          : 'Zmiany znów działają.',
+      );
+    },
+  },
   'user:password': {
     usage: 'user:password <login> [--password]',
     about: 'Ustawia nowe hasło i wylogowuje konto ze wszystkich urządzeń. Bez --password wylosuje hasło.',
@@ -699,6 +714,37 @@ export default {
       if (!answer.done) process.exitCode = 1;
     },
   },
+  'theme:new': {
+    usage: 'theme:new <katalog> [--parent one]',
+    about: 'Zaczyna motyw bez kodu do instalowania z panelu: opis, style, układ i klucz autora.',
+    run: async ([folder], flags) => {
+      if (!folder) throw new Problem('Podaj katalog.');
+      const { newTheme } = await import('../src/box/kit.ts');
+      const { slug, key } = newTheme(folder, text(flags, 'parent', 'one'));
+      console.log(`Motyw ${slug} jest gotowy do pracy. Klucz: ${key}. Zachowaj kopię pliku .pressa-key.`);
+    },
+  },
+  'theme:pack': {
+    usage: 'theme:pack <katalog> [plik.pressa]',
+    about: 'Sprawdza i podpisuje paczkę motywu, którą zainstalujesz z panelu.',
+    run: async ([folder, out]) => {
+      if (!folder) throw new Problem('Podaj katalog.');
+      const { packThemeTo } = await import('../src/box/kit.ts');
+      const { file, key } = packThemeTo(folder, out);
+      console.log(`${file}\nKlucz: ${key}`);
+    },
+  },
+  'theme:install': {
+    usage: 'theme:install <plik.pressa> [--yes]',
+    about: 'Instaluje albo aktualizuje motyw z pliku. Najpierw pokazuje uwagi; z --yes instaluje.',
+    run: async ([file], flags) => {
+      if (!file || !existsSync(file)) throw new Problem('Podaj plik motywu.');
+      const body = JSON.stringify({ archive: readFileSync(file).toString('base64'), yes: !!flags.yes });
+      const answer = await callServer('config?mode=theme', `config:theme:${body}`, flags, body);
+      console.log(answer.text);
+      if (!answer.done) process.exitCode = 1;
+    },
+  },
   strings: {
     usage: 'strings',
     about: 'Zbiera teksty interfejsu z kodu do tłumaczenia i pokazuje, ile brakuje w katalogach języków.',
@@ -725,6 +771,7 @@ const {
         'port',
         'host',
         'from',
+        'note',
         'driver',
         'title',
         'url',

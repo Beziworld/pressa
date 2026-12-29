@@ -87,6 +87,23 @@ final class Client
         return TermList::from($this->call('GET', '/v1/terms/' . rawurlencode($taxonomy)))->items;
     }
 
+    /** @param array<string, mixed> $input See TermInput in the documentation. */
+    public function addTerm(string $taxonomy, array $input): Term
+    {
+        return Term::from($this->call('POST', '/v1/terms/' . rawurlencode($taxonomy), [], $input));
+    }
+
+    /** @param array<string, mixed> $input See TermInput in the documentation. */
+    public function changeTerm(string $taxonomy, int|string $id, array $input): Term
+    {
+        return Term::from($this->call('PATCH', '/v1/terms/' . rawurlencode($taxonomy) . '/' . rawurlencode((string) $id), [], $input));
+    }
+
+    public function removeTerm(string $taxonomy, int|string $id): void
+    {
+        $this->call('DELETE', '/v1/terms/' . rawurlencode($taxonomy) . '/' . rawurlencode((string) $id));
+    }
+
     /** @return list<Author> */
     public function authors(): array
     {
@@ -106,6 +123,95 @@ final class Client
             throw new PressaException('There is no file ' . $file . '.');
         }
         return Media::from($this->call('POST', '/v1/media', [], ['file' => new \CURLFile($file, null, $name ?? basename($file))] + $values, true));
+    }
+
+    /** @param array<string, mixed> $input See MediaInput in the documentation. */
+    public function describeMedia(int|string $id, array $input): Media
+    {
+        return Media::from($this->call('PATCH', '/v1/media/' . rawurlencode((string) $id), [], $input));
+    }
+
+    public function removeMedia(int|string $id): void
+    {
+        $this->call('DELETE', '/v1/media/' . rawurlencode((string) $id));
+    }
+
+    /**
+     * Finished links of the menu that stands in a place of the theme.
+     *
+     * @return list<Link>
+     */
+    public function navigation(string $place, ?string $language = null): array
+    {
+        return LinkList::from($this->call('GET', '/v1/navigation/' . rawurlencode($place), ['language' => $language]))->items;
+    }
+
+    /** @return list<Menu> */
+    public function menus(): array
+    {
+        return MenuList::from($this->call('GET', '/v1/menus'))->items;
+    }
+
+    public function menu(int|string $id): Menu
+    {
+        return Menu::from($this->call('GET', '/v1/menus/' . rawurlencode((string) $id)));
+    }
+
+    /** @param array<string, mixed> $input See MenuInput in the documentation. */
+    public function addMenu(array $input): Menu
+    {
+        return Menu::from($this->call('POST', '/v1/menus', [], $input));
+    }
+
+    /** @param array<string, mixed> $input See MenuInput in the documentation. */
+    public function changeMenu(int|string $id, array $input): Menu
+    {
+        return Menu::from($this->call('PATCH', '/v1/menus/' . rawurlencode((string) $id), [], $input));
+    }
+
+    public function removeMenu(int|string $id): void
+    {
+        $this->call('DELETE', '/v1/menus/' . rawurlencode((string) $id));
+    }
+
+    /** @param array<string, scalar|null> $query page, per_page, entry, status */
+    public function comments(array $query = []): CommentList
+    {
+        return CommentList::from($this->call('GET', '/v1/comments', $query));
+    }
+
+    /** @param array<string, mixed> $input See CommentInput in the documentation. */
+    public function comment(array $input): Comment
+    {
+        return Comment::from($this->call('POST', '/v1/comments', [], $input));
+    }
+
+    /** @param array<string, mixed> $input See CommentChange in the documentation. */
+    public function changeComment(int|string $id, array $input): Comment
+    {
+        return Comment::from($this->call('PATCH', '/v1/comments/' . rawurlencode((string) $id), [], $input));
+    }
+
+    public function removeComment(int|string $id): void
+    {
+        $this->call('DELETE', '/v1/comments/' . rawurlencode((string) $id));
+    }
+
+    /** @return list<Hook> */
+    public function hooks(): array
+    {
+        return HookList::from($this->call('GET', '/v1/hooks'))->items;
+    }
+
+    /** Sends every event of a kind to an address. The returned secret signs them and is shown once. */
+    public function subscribe(string $url, string $event): HookSecret
+    {
+        return HookSecret::from($this->call('POST', '/v1/hooks', [], ['url' => $url, 'event' => $event]));
+    }
+
+    public function unsubscribe(int|string $id): void
+    {
+        $this->call('DELETE', '/v1/hooks/' . rawurlencode((string) $id));
     }
 
     /** @return list<Folder> */

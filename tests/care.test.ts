@@ -64,6 +64,8 @@ describe('writing', () => {
     );
     expect(spokenText('i dalej', 'pl', 'Zaczęte')).toBe(' i dalej');
     expect(spokenText('koniec nowy akapit nowa myśl', 'pl', 'x ')).toBe('koniec\nNowa myśl');
+    expect(spokenText('добрий день кома як справи знак питання', 'uk', '')).toBe('Добрий день, як справи?');
+    expect(spokenText('venite punto interrogativo sono appunto qui punto', 'it', '')).toBe('Venite? Sono appunto qui.');
   });
   it('names shortcuts by places of keys and refuses those the browser needs', () => {
     expect(comboOf({ ctrlKey: false, metaKey: true, altKey: true, shiftKey: false, code: 'KeyM' })).toBe('Ctrl+Alt+KeyM');

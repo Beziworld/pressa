@@ -1,5 +1,8 @@
 import {
   Database,
+  Highlighter,
+  Superscript,
+  Subscript,
   Filter,
   MapPin,
   Coins,
@@ -151,6 +154,9 @@ const ICONS = {
   job: BriefcaseBusiness,
   poll: ListChecks,
   help: CircleHelp,
+  highlight: Highlighter,
+  superscript: Superscript,
+  subscript: Subscript,
   history: History,
   rows: Rows3,
   price: BadgeDollarSign,

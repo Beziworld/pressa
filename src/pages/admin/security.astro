@@ -7,7 +7,9 @@ import { beginSetup, checkCode, codesLeft, confirmSetup, isRequired, removeTwoFa
 import { siteUrl } from '@/core/render';
 import { record } from '@/core/activity';
 import { formatDate } from '@/core/posts';
-import { createToken, listTokens, mayConnect, removeToken } from '@/core/tokens';
+import { areasOf, createToken, listTokens, mayConnect, removeToken } from '@/core/tokens';
+import KeyScope from '@/admin/KeyScope.astro';
+import { AREAS, isLevel, LEVELS, levelOfKey } from '@/core/key-scope';
 import { addPasskey, listPasskeys, removePasskey } from '@/core/passkeys';
 import { sendMail } from '@/core/mail';
 import { option } from '@/core/options';
@@ -42,7 +44,7 @@ const { response, notice } = await handle(Astro, {
   'end-others': async () => ({ text: t('Wylogowane urządzenia: {value}.', { value: await endSessions(user.id, token) }) }),
   'add-token': async (input) => {
     await prove(input);
-    created = await createToken(user, String(input.token_name ?? ''), !!input.writes, Number(input.days));
+    created = await createToken(user, String(input.token_name ?? ''), isLevel(input.level) ? input.level : 'read', Number(input.days), input.areas);
     await record(user, t('Utworzono klucz API.'), Astro.url.pathname, Astro.locals.address);
   },
   'add-passkey': async (input) => {
@@ -121,13 +123,13 @@ const left = active ? await codesLeft(user.id) : 0;
   {keys && (
     <section class="panel" id="api">
       <h2>{t('Klucze API')}</h2>
-      <p class="muted">{t('Aplikacja z kluczem działa z uprawnieniami Twojego konta. Adresy: REST {rest}, GraphQL {graphql}, asystenci AI (MCP) {mcp}.', { rest: siteUrl('/api/v1'), graphql: siteUrl('/api/graphql'), mcp: siteUrl('/api/mcp') })}</p>
+      <p class="muted">{t('Aplikacja z kluczem działa z uprawnieniami Twojego konta. Adresy: REST {rest}, GraphQL {graphql}, asystenci AI (MCP) {mcp}. Asystent, który umie się zalogować, nie potrzebuje klucza: wystarczy podać mu ten ostatni adres.', { rest: siteUrl('/api/v1'), graphql: siteUrl('/api/graphql'), mcp: siteUrl('/api/mcp') })}</p>
       {created && <p class="notice ok">{t('Skopiuj klucz teraz, później go nie pokażemy:')} <code class="secret">{created}</code> <button type="button" data-copy={created}>{t('Kopiuj')}</button></p>}
-      {keys.length > 0 && <ul class="plain-list">{keys.map((item) => <li><span>{item.name} <span class="status">{item.writes ? t('Odczyt i zapis') : t('Tylko odczyt')}</span><br /><small>{item.used_at ? t('Ostatnio użyty: {date}', { date: day(item.used_at) }) : t('Jeszcze nieużyty')}{item.expires_at && `, ${t('ważny do {date}', { date: day(item.expires_at) })}`}</small></span><form method="post"><input type="hidden" name="id" value={item.id} /><button class="plain danger" name="_action" value="remove-token" data-confirm-text={t('Usunąć klucz „{name}”? Aplikacja, która go używa, straci dostęp.', { name: item.name })} aria-label={t('Usuń: {label}', { label: item.name })}>{t('Usuń')}</button></form></li>)}</ul>}
+      {keys.length > 0 && <ul class="plain-list">{keys.map((item) => <li><span>{item.name} <span class="status">{LEVELS[levelOfKey(item)]}</span>{item.client && <> <span class="status ok">{t('Aplikacja')}</span></>}<br /><small>{areasOf(item).map((area) => `${AREAS[area]}; `)}{item.used_at ? t('Ostatnio użyty: {date}', { date: day(item.used_at) }) : t('Jeszcze nieużyty')}{(item.client ? item.refresh_until : item.expires_at) && `, ${t('ważny do {date}', { date: day((item.client ? item.refresh_until : item.expires_at)!) })}`}</small></span><form method="post"><input type="hidden" name="id" value={item.id} /><button class="plain danger" name="_action" value="remove-token" data-confirm-text={t('Usunąć klucz „{name}”? Aplikacja, która go używa, straci dostęp.', { name: item.name })} aria-label={t('Usuń: {label}', { label: item.name })}>{t('Usuń')}</button></form></li>)}</ul>}
       <form method="post" class="fields rows">
         <div><label class="label" for="token_name">{t('Nazwa')}</label><input id="token_name" name="token_name" maxlength="100" placeholder={t('Aplikacja mobilna')} required /></div>
         <div><label class="label" for="days">{t('Ważność')}</label><select id="days" name="days"><option value="90">{t('90 dni')}</option><option value="365">{t('Rok')}</option><option value="0">{t('Bez terminu')}</option></select></div>
-        <div><span class="label">{t('Zakres')}</span><label class="toggle"><input type="checkbox" name="writes" value="1" /><span>{t('Pozwól zmieniać treści')}</span></label></div>
+        <KeyScope level="read" />
         <div><label class="label" for="token_password">{t('Hasło do Pressy')}</label><input id="token_password" type="password" name="password" autocomplete="current-password" required /></div>
         <div class="form-foot"><button name="_action" value="add-token">{t('Utwórz klucz')}</button></div>
       </form>

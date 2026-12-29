@@ -5,12 +5,14 @@
 | Branch | What it holds | Where changes come from |
 | --- | --- | --- |
 | `master` | the newest stable release, always | the branch of the newest line |
-| `1.0.x`, `1.1.x` | one line of versions: its test versions, the release and every fix after it | `dev` on the day features are frozen, then fixes only |
+| `1.0.x`, `1.1.x`, `1.2.x` | one line of versions: its test versions, the release and every fix after it | `dev` on the day features are frozen, then fixes only |
 | `dev` | finished work for the next line | `task-*`, `refactor-*` and `docs-*` |
 | `task-*`, `refactor-*`, `docs-*` | one change | `dev`, or a line when it is a fix |
 | `hotfix-*` | an urgent fix of a published version | the branch of that line |
 
 `master`, `dev` and the branches of lines are changed only through pull requests with passing tests. Their history is never rewritten, and a published tag is never moved. A bad release is followed by the next number.
+
+Every pull request goes through all the tests. When exactly the same files reach another branch within a week, the tests are not repeated, because they have already passed. The workflow that publishes a version always runs its own.
 
 ## Numbers
 

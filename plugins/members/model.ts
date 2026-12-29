@@ -177,6 +177,18 @@ export async function addSeat(access: Access, email: string): Promise<void> {
     });
   });
 }
+/** Leaves as many places as the access has, from the oldest ones; the payer takes one too. Gives the addresses that lost theirs. */
+export async function trimSeats(id: number): Promise<string[]> {
+  return transaction(async () => {
+    await run('UPDATE {mb_access} SET updated_at = ? WHERE id = ?', now(), id);
+    const access = await findAccess(id);
+    const extra = (await all<{ id: number; email: string }>('SELECT id, email FROM {mb_seats} WHERE access_id = ? ORDER BY id', id)).slice(
+      Math.max(0, (access?.seats ?? 1) - 1),
+    );
+    for (const seat of extra) await run('DELETE FROM {mb_seats} WHERE id = ?', seat.id);
+    return extra.map((seat) => seat.email);
+  });
+}
 /** Ties places to an account made later with the same email. */
 export const claimSeats = async (user: User): Promise<void> => {
   await run('UPDATE {mb_seats} SET user_id = ? WHERE user_id IS NULL AND LOWER(email) = ?', user.id, user.email.toLowerCase());

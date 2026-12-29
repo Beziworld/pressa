@@ -10,7 +10,10 @@ import { isLanguage, LANGUAGES, mainLanguage, PANEL, SOURCE, t } from '@/core/i1
 import { isPowerful, outranks, roles } from '@/core/roles';
 import { removeTwoFactor } from '@/core/two-factor';
 import { deleteForGood } from '@/core/privacy';
+import { createInvited, invite, inviteLink, INVITE_DAYS } from '@/core/invites';
+import { giveAccount, inviteQuietly, savePenPerson } from '@/core/pen-people';
 import { can, checkPassword, deleteUser, findUser, listUsers, saveUser, disableUser, enableUser } from '@/core/users';
+import { record } from '@/core/activity';
 
 const me = Astro.locals.user!;
 const manager = can(me, 'manage_users');
@@ -18,14 +21,38 @@ const isNew = Astro.params.id === 'new';
 const target = isNew ? undefined : await findUser(Number(Astro.params.id));
 if (!isNew && !target) return Astro.redirect('/admin/users');
 const self = target?.id === me.id;
+/** Somebody who signs texts and has no account. */
+const pen = target ? !!target.no_account : isNew && Astro.url.searchParams.get('pen') === '1';
 const admin = manager && (!target || self || outranks(me.role, target.role));
 if (!admin && !self) return denied();
 const grantable = Object.entries(roles()).filter(([key]) => outranks(me.role, key));
 const devices = self ? await devicesOf(me.id) : [];
 const others = (await listUsers()).filter((user) => user.id !== target?.id);
+const cleanLinks = (text: unknown): string => linksOf({ links: String(text ?? '') }).map((link) => link.url).join('\n');
+let shownLink = '';
 const { response, notice, values } = await handle(Astro, {
+  invite: async (input) => {
+    if (!admin || !target || self) throw new Error('Nie masz uprawnień do tej operacji.');
+    if (isPowerful(target.role) && !(await checkPassword(me.id, String(input.admin_password ?? '')))) throw new Error('Rola tego konta pozwala zarządzać witryną. Podaj swoje obecne hasło.');
+    if (input.way === 'link') { shownLink = await inviteLink(target); await record(me, t('Odnośnik jest gotowy. Poprzedni już nie działa.'), Astro.url.pathname, Astro.locals.address); return { text: '' }; }
+    await invite(target.id).catch((error) => { console.error('[mail]', error.message); throw new Error('Nie udało się wysłać zaproszenia. Przekaż tej osobie odnośnik w inny sposób.'); });
+    return { text: t('Zaproszenie wysłane na adres {email}.', { email: target.email }) };
+  },
   'device-off': async (input) => { await removeDevice(me.id, Number(input.device)); return { text: t('Urządzenie usunięte.') }; },
+  join: async (input) => {
+    if (!admin || !target?.no_account) throw new Error('Nie masz uprawnień do tej operacji.');
+    const role = String(input.role ?? '');
+    if (!grantable.some(([key]) => key === role)) throw new Error('Nie możesz nadać tej roli.');
+    if (isPowerful(role) && !(await checkPassword(me.id, String(input.current ?? '')))) throw new Error('Rola tego konta pozwala zarządzać witryną. Podaj swoje obecne hasło.');
+    const { id, email } = await giveAccount(target.id, { login: String(input.login ?? ''), email: String(input.email ?? ''), role });
+    return { to: `/admin/users/${id}#invite`, text: (await inviteQuietly(id)) ? t('Zaproszenie wysłane na adres {email}.', { email }) : t('Konto jest gotowe, ale wiadomość nie wyszła. Przekaż tej osobie odnośnik w inny sposób.') };
+  },
   save: async (input) => {
+    if (pen) {
+      if (!admin) throw new Error('Nie masz uprawnień do tej operacji.');
+      const id = await savePenPerson({ name: String(input.name ?? ''), bio: String(input.bio ?? ''), job: String(input.job ?? ''), links: cleanLinks(input.links), avatar_id: can(me, 'upload') ? Number(input.avatar_id) || null : (target?.avatar_id ?? null) }, target?.id);
+      return { to: `/admin/users/${id}`, text: t('Zapisano.') };
+    }
     if (admin && !self && !grantable.some(([key]) => key === input.role)) throw new Error('Nie możesz nadać tej roli.');
     const password = String(input.password ?? '');
     const email = String(input.email ?? '').trim();
@@ -34,15 +61,22 @@ const { response, notice, values } = await handle(Astro, {
     }
     // An open session alone must not be enough to take over the site.
     const role = String(input.role ?? '');
-    if (!self && [role, target?.role ?? ''].some(isPowerful) && (password || email !== target?.email || role !== target?.role)) {
+    if (!self && [role, target?.role ?? ''].some(isPowerful) && (isNew || password || email !== target?.email || role !== target?.role)) {
       if (!(await checkPassword(me.id, String(input.current ?? '')))) throw new Error('Rola tego konta pozwala zarządzać witryną. Podaj swoje obecne hasło.');
     }
-    const id = await saveUser({ login: isNew ? String(input.login ?? '') : target!.login, email, name: String(input.name ?? ''), role: admin && !self ? String(input.role ?? '') : (target?.role ?? 'subscriber'), bio: String(input.bio ?? '').slice(0, 2000), job: String(input.job ?? ''), links: linksOf({ links: String(input.links ?? '') }).map((link) => link.url).join('\n'), avatar_id: can(me, 'upload') ? Number(input.avatar_id) || null : (target?.avatar_id ?? null), password: password || undefined, language: isLanguage(input.language) ? input.language : '' }, target?.id);
+    const byLink = isNew && input.way !== 'password';
+    const person = { login: isNew ? String(input.login ?? '') : target!.login, email, name: String(input.name ?? ''), role: admin && !self ? String(input.role ?? '') : (target?.role ?? 'subscriber'), bio: String(input.bio ?? '').slice(0, 2000), job: String(input.job ?? ''), links: cleanLinks(input.links), avatar_id: can(me, 'upload') ? Number(input.avatar_id) || null : (target?.avatar_id ?? null), language: isLanguage(input.language) ? input.language : '' };
+    if (byLink) {
+      const id = await createInvited(person);
+      const sent = await invite(id).then(() => true, (error) => { console.error('[mail]', error.message); return false; });
+      return { to: `/admin/users/${id}#invite`, text: sent ? t('Zaproszenie wysłane na adres {email}.', { email }) : t('Konto jest gotowe, ale wiadomość nie wyszła. Przekaż tej osobie odnośnik w inny sposób.') };
+    }
+    const id = await saveUser({ ...person, password: password || undefined }, target?.id);
     if (self && password) await signIn(Astro, id, true);
     return { to: `/admin/users/${id}`, text: t('Zapisano.') };
   },
   power: async (input) => {
-    if (!admin || !target || self) throw new Error('Nie masz uprawnień do tej operacji.');
+    if (!admin || !target || self || pen) throw new Error('Nie masz uprawnień do tej operacji.');
     if (target.disabled) { await enableUser(target.id); return { text: t('Konto włączone.') }; }
     await disableUser(target.id);
     return { text: t('Konto wyłączone. Jego sesje i klucze już nie działają.') };
@@ -60,41 +94,74 @@ const { response, notice, values } = await handle(Astro, {
     const heir = others.find((user) => user.id === Number(input.heir));
     if (!heir) throw new Error('Wskaż, komu przekazać treści.');
     await (input.wish === '1' ? deleteForGood : deleteUser)(target.id, heir.id);
-    return { to: '/admin/users', text: t('Konto usunięte, treści przekazane.') };
+    return { to: '/admin/users', text: pen ? t('Osoba usunięta, treści przekazane.') : t('Konto usunięte, treści przekazane.') };
   },
 });
-if (response) return response;
+// The link is shown once, in the answer to the form, so this answer must not be a redirect.
+if (response && !shownLink) return response;
 const shown = { ...target, ...values };
 ---
-<Layout back={manager ? undefined : { label: t('Kokpit'), url: '/admin' }} title={isNew ? t('Nowy użytkownik') : self ? t('Twój profil') : target!.name} notice={notice}>
+<Layout back={manager ? undefined : { label: t('Kokpit'), url: '/admin' }} intro={pen ? t('Podpisuje teksty i ma swoją stronę autora, ale nie może się zalogować: nie ma hasła, kluczy ani adresu.') : undefined} title={isNew && pen ? t('Nowy autor bez konta') : isNew ? t('Nowy użytkownik') : self ? t('Twój profil') : target!.name} notice={notice}>
   <form method="post" class="stack" data-guard>
     <section class="panel fields rows">
-      {isNew ? <div><label class="label" for="login">{t('Login')}</label><input id="login" name="login" value={shown.login} autocomplete="off" required /></div> : <div><span class="label">{t('Login')}</span><p class="value">{target!.login}</p></div>}
-      <div><label class="label" for="name">{t('Nazwa wyświetlana')}</label><input id="name" name="name" value={shown.name} autocomplete="name" /></div>
-      <div><label class="label" for="email">{t('E-mail')}</label><input id="email" type="email" name="email" value={shown.email} autocomplete="email" required /></div>
-      {admin && !self && <div><label class="label" for="role">{t('Rola')}</label><select id="role" name="role">{grantable.map(([key, role]) => <option value={key} selected={(shown.role ?? 'author') === key}>{role.label}</option>)}</select></div>}
-      <div><label class="label" for="language">{t('Język panelu')}</label><select id="language" name="language">{PANEL.map((code) => <option value={code} selected={(shown.language || (PANEL.includes(mainLanguage()) ? mainLanguage() : SOURCE)) === code}>{LANGUAGES[code]}</option>)}</select></div>
+      {pen ? null : isNew ? <div><label class="label" for="login">{t('Login')}</label><input id="login" name="login" value={shown.login} autocomplete="off" required /></div> : <div><span class="label">{t('Login')}</span><p class="value">{target!.login}</p></div>}
+      <div><label class="label" for="name">{t('Nazwa wyświetlana')}</label><input id="name" name="name" value={shown.name} autocomplete={pen ? 'off' : 'name'} required={pen} /></div>
+      {!pen && <div><label class="label" for="email">{t('E-mail')}</label><input id="email" type="email" name="email" value={shown.email} autocomplete="email" required /></div>}
+      {admin && !self && !pen && <div><label class="label" for="role">{t('Rola')}</label><select id="role" name="role">{grantable.map(([key, role]) => <option value={key} selected={(shown.role ?? 'author') === key}>{role.label}</option>)}</select></div>}
+      {!pen && <div><label class="label" for="language">{t('Język panelu')}</label><select id="language" name="language">{PANEL.map((code) => <option value={code} selected={(shown.language || (PANEL.includes(mainLanguage()) ? mainLanguage() : SOURCE)) === code}>{LANGUAGES[code]}</option>)}</select></div>}
       <div><label class="label" for="job">{t('Stanowisko albo specjalizacja')}</label><input id="job" name="job" maxlength="190" value={shown.job} /></div>
       <div><label class="label" for="links">{t('Profile w innych miejscach')}</label><textarea id="links" name="links" rows="3" placeholder="https://www.linkedin.com/in/…" aria-describedby="links-help">{shown.links}</textarea><small id="links-help">{t('Każdy adres w osobnym wierszu. Pokażemy je na stronie autora i podamy wyszukiwarkom.')}</small></div>
       <div><label class="label" for="bio">{t('O autorze')}</label><textarea id="bio" name="bio" rows="3" aria-describedby="bio-help">{shown.bio}</textarea><small id="bio-help">{t('Pojawi się pod wpisami i na stronie autora.')}</small></div>
       {can(me, 'upload') && <FieldInput field={{ name: 'avatar_id', label: t('Zdjęcie'), type: 'image' }} name="avatar_id" value={target?.avatar_id} depth={0} />}
     </section>
-    <section class="panel"><h2>{isNew ? t('Hasło') : t('Zmiana hasła')}</h2><div class="fields rows">
+    {!pen && <section class="panel"><h2>{isNew ? t('Hasło') : t('Zmiana hasła')}</h2><div class="fields rows">
       {self && <div><label class="label" for="current">{t('Obecne hasło')}</label><input id="current" type="password" name="current" autocomplete="current-password" /></div>}
       {admin && !self && <div><label class="label" for="current">{t('Twoje obecne hasło')}</label><input id="current" type="password" name="current" autocomplete="current-password" aria-describedby="current-help" /><small id="current-help">{t('Potrzebne, gdy rola konta pozwala zarządzać witryną.')}</small></div>}
-      <div><label class="label" for="password">{isNew ? t('Hasło') : t('Nowe hasło')}</label><input id="password" type="password" name="password" autocomplete="new-password" minlength="10" required={isNew} aria-describedby="pass-help" /><small id="pass-help">{t('Co najmniej 10 znaków.')}{!isNew && ` ${t('Puste: bez zmian. Zmiana wyloguje konto na innych urządzeniach i usunie jego klucze API.')}`}</small></div>
-    </div></section>
+      {isNew && <div><span class="label" id="way-label">{t('Jak ustawić hasło')}</span><div class="choices" role="group" aria-labelledby="way-label"><label><input type="radio" name="way" value="invite" checked={values?.way !== 'password'} />{t('Wyślij zaproszenie. Osoba ustawi hasło sama.')}</label><label><input type="radio" name="way" value="password" checked={values?.way === 'password'} />{t('Ustaw hasło teraz')}</label></div></div>}
+      <div data-own-password hidden={isNew && values?.way !== 'password'}><label class="label" for="password">{isNew ? t('Hasło') : t('Nowe hasło')}</label><input id="password" type="password" name="password" autocomplete="new-password" minlength="10" aria-describedby="pass-help" /><small id="pass-help">{t('Co najmniej 10 znaków.')}{!isNew && ` ${t('Puste: bez zmian. Zmiana wyloguje konto na innych urządzeniach i usunie jego klucze API.')}`}</small></div>
+    </div></section>}
     {self && <section class="panel panel-head"><div><h2>{t('Logowanie dwuskładnikowe (2FA)')}</h2><p class="muted">{me.two_factor ? t('Włączone. Logowanie wymaga hasła i kodu.') : t('Wyłączone. Do zalogowania wystarcza hasło.')}</p></div><a class="button" href="/admin/security">{me.two_factor ? t('Zarządzaj') : t('Włącz')}</a></section>}
     {self && <section class="panel" id="push"><h2>{t('Powiadomienia i aplikacja')}</h2><p class="muted">{t('To, co witryna pisze do Ciebie e-mailem, może też przyjść jako powiadomienie: komentarze, zgłoszenia, zamówienia, uwagi do tekstów. Na ekranie zobaczysz tylko temat.')}</p><div class="inline" data-push={(await pushKeys()).public}><button type="button" data-push-on>{t('Włącz na tym urządzeniu')}</button><button type="button" data-install hidden>{t('Zainstaluj panel jak aplikację')}</button><small role="status"></small></div>{devices.length > 0 && <ul class="plain-list">{devices.map((device) => <li><span>{device.name}<br /><small>{t('od {date}', { date: formatDate(device.created_at, { dateStyle: 'medium' }) })}</small></span><button class="plain danger" type="submit" form="device-off" name="device" value={device.id}>{t('Usuń')}</button></li>)}</ul>}</section>}
     {self && <section class="panel" id="look"><h2>{t('Wygląd panelu')}</h2><p class="muted">{t('Zapamiętujemy go od razu, w tej przeglądarce. Witryny nie zmienia.')}</p><Looks /></section>}
     <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz')}</button></div>
   </form>
+  {admin && target && pen && (
+    <form method="post" class="panel" id="join"><h2>{t('Załóż tej osobie konto')}</h2><p class="muted">{t('Dostanie zaproszenie i sama ustawi hasło. Teksty, opis, zdjęcie i adres strony autora zostaną bez zmian. Gdy ma już tu drugie konto, usuń tę osobę niżej i przekaż teksty tamtemu kontu.')}</p>
+      <div class="fields rows">
+        <div><label class="label" for="join-login">{t('Login')}</label><input id="join-login" name="login" value={values?.login} autocomplete="off" required /></div>
+        <div><label class="label" for="join-email">{t('E-mail')}</label><input id="join-email" type="email" name="email" value={values?.email} autocomplete="off" required /></div>
+        <div><label class="label" for="join-role">{t('Rola')}</label><select id="join-role" name="role">{grantable.map(([key, role]) => <option value={key} selected={(values?.role ?? 'author') === key}>{role.label}</option>)}</select></div>
+        <div><label class="label" for="join-current">{t('Twoje obecne hasło')}</label><input id="join-current" type="password" name="current" autocomplete="current-password" aria-describedby="join-help" /><small id="join-help">{t('Potrzebne, gdy rola konta pozwala zarządzać witryną.')}</small></div>
+      </div>
+      <div class="form-foot"><button name="_action" value="join">{t('Załóż konto i wyślij zaproszenie')}</button></div></form>
+  )}
+  {admin && target && !self && target.invited_at && !target.disabled && (
+    <form method="post" class="panel stack" id="invite"><div><h2>{t('Zaproszenie')}</h2><p class="muted">{t('Ta osoba nie ustawiła jeszcze hasła. Odnośnik działa {days} dni, od {date}.', { days: INVITE_DAYS, date: formatDate(target.invited_at, { dateStyle: 'medium', timeStyle: 'short' }) })}</p></div>
+      {shownLink && <div><label class="label" for="invite-link">{t('Odnośnik tylko dla tej osoby')}</label><div class="inline"><input id="invite-link" class="wide" value={shownLink} readonly aria-describedby="invite-link-hint" /><button type="button" data-copy={shownLink}>{t('Kopiuj')}</button></div><p class="muted" id="invite-link-hint" role="status">{t('Odnośnik jest gotowy. Poprzedni już nie działa.')}</p></div>}
+      {isPowerful(target.role) && <div><label class="label" for="invite-password">{t('Twoje obecne hasło')}</label><input id="invite-password" type="password" name="admin_password" autocomplete="current-password" required /></div>}
+      <input type="hidden" name="_action" value="invite" /><div class="inline"><button name="way" value="mail">{t('Wyślij ponownie')}</button><button name="way" value="link">{t('Pokaż nowy odnośnik')}</button></div></form>
+  )}
   {admin && target && !self && !!target.two_factor && (
     <form method="post" class="panel"><h2>{t('Logowanie dwuskładnikowe (2FA)')}</h2><p class="muted">{t('Wyłącz je, gdy użytkownik stracił telefon i kody zapasowe. Najpierw upewnij się, że to on prosi.')}</p><div class="inline"><label for="admin-password">{t('Twoje hasło:')}</label><input id="admin-password" type="password" name="admin_password" autocomplete="current-password" required /><button class="danger" name="_action" value="two-factor-off">{t('Wyłącz 2FA')}</button></div></form>
   )}
   {admin && target && !self && others.length > 0 && (
-    <form method="post" class="panel"><h2>{target!.disabled ? t('Konto wyłączone') : t('Wyłącz konto')}</h2><p class="muted">{target!.disabled ? t('Nikt się na nie nie zaloguje. Treści i podpis zostały.') : t('Wyloguje je wszędzie i unieważni jego klucze API. Treści i podpis zostaną.')}</p><button name="_action" value="power">{target!.disabled ? t('Włącz konto') : t('Wyłącz konto')}</button></form>
-    <form method="post" class="panel stack"><h2>{t('Usuń konto')}</h2><div class="inline"><label for="heir">{t('Treści przekaż:')}</label><select id="heir" name="heir">{others.map((user) => <option value={user.id}>{user.name}</option>)}</select><button class="danger" name="_action" value="delete" data-confirm-text={t('Usunąć konto „{name}”?', { name: target.name })}>{t('Usuń konto')}</button></div><div><label class="toggle"><input type="checkbox" name="wish" value="1" />{t('Usuwam na prośbę tej osoby')}</label></div><small>{t('Gdy przywrócisz starszą kopię, konto zniknie ponownie. Bez zaznaczenia wróci razem z kopią.')}</small></form>
+    <>
+    {!pen && <form method="post" class="panel"><h2>{target!.disabled ? t('Konto wyłączone') : t('Wyłącz konto')}</h2><p class="muted">{target!.disabled ? t('Nikt się na nie nie zaloguje. Treści i podpis zostały.') : t('Wyloguje je wszędzie i unieważni jego klucze API. Treści i podpis zostaną.')}</p><button name="_action" value="power">{target!.disabled ? t('Włącz konto') : t('Wyłącz konto')}</button></form>}
+    <form method="post" class="panel stack"><h2>{pen ? t('Usuń osobę') : t('Usuń konto')}</h2><div class="inline"><label for="heir">{t('Treści przekaż:')}</label><select id="heir" name="heir" data-people>{others.map((user) => <option value={user.id}>{user.name}</option>)}</select><button class="danger" name="_action" value="delete" data-confirm-text={pen ? t('Usunąć osobę „{name}”?', { name: target.name }) : t('Usunąć konto „{name}”?', { name: target.name })}>{pen ? t('Usuń osobę') : t('Usuń konto')}</button></div><div><label class="toggle"><input type="checkbox" name="wish" value="1" />{t('Usuwam na prośbę tej osoby')}</label></div><small>{t('Gdy przywrócisz starszą kopię, konto zniknie ponownie. Bez zaznaczenia wróci razem z kopią.')}</small></form>
+    </>
   )}
   {self && <form method="post" id="device-off"><input type="hidden" name="_action" value="device-off" /></form>}
 </Layout>
+<script>
+  const own = document.querySelector<HTMLElement>('[data-own-password]');
+  const ways = document.querySelectorAll<HTMLInputElement>('input[type=radio][name=way]');
+  const follow = (): void => {
+    const hand = [...ways].some((way) => way.checked && way.value === 'password');
+    own!.hidden = !hand;
+    own!.querySelector('input')!.required = hand;
+  };
+  if (own && ways.length) {
+    ways.forEach((way) => way.addEventListener('change', follow));
+    follow();
+  }
+</script>

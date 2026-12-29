@@ -8,9 +8,10 @@ import { formatDate, STATUS } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { contentType, contentTypes } from '@/core/types';
 import { escapeHtml } from '@/core/util';
+import { passes, ruleFields, type Rules } from './rules';
 import { changeInbox, inboxes, makeInbox, mapOf, OPTION, receive, removeInbox, showKey, valueAt } from './inbox';
 
-interface Hook {
+interface Hook extends Rules {
   url: string;
   events: string[];
   secret: string;
@@ -21,6 +22,8 @@ interface Delivery {
   status: number;
   error: string;
 }
+/** Tells receivers with the same address apart and gives nothing of the secret away. */
+const markOf = (hook: Hook): string => signBody(hook.url, secret(hook.secret)).slice(7, 39);
 
 export default {
   slug: 'webhooks',
@@ -44,6 +47,7 @@ export default {
           fields: [
             { name: 'url', label: 'Adres', type: 'url', required: true, placeholder: 'https://' },
             { name: 'events', label: 'Zdarzenia', type: 'checkbox', options: EVENTS },
+            ...ruleFields(),
             { name: 'secret', label: 'Sekret', type: 'secret', help: 'Zapisane w postaci zaszyfrowanej. Puste: bez zmian.' },
           ],
         },
@@ -52,10 +56,15 @@ export default {
   ],
   register(api) {
     const hooks = (): Hook[] => (api.settings().hooks ?? []) as Hook[];
-    api.addChannel('hook', async ({ url, event, body }: { url: string; event: string; body: string }) => {
-      const hook = hooks().find((item) => item.url === url);
+    api.addChannel('hook', async ({ url, event, body, mark }: { url: string; event: string; body: string; mark?: string }) => {
+      const same = hooks().filter((item) => item.url === url);
+      // With a secret changed while the message waited, or a message without a mark, the address has to be enough.
+      const hook = same.find((item) => markOf(item) === mark) ?? same[0];
       // A receiver removed in the meantime wants nothing any more.
-      if (!hook) return;
+      if (hook) await deliver(hook, event, body);
+    });
+    async function deliver(hook: Hook, event: string, body: string): Promise<void> {
+      const { url } = hook;
       const key = secret(hook.secret);
       // Without this note a message the receiver already has would look like one that failed, and would go again.
       const note = (status: number, error = ''): Promise<number> =>
@@ -80,12 +89,12 @@ export default {
         throw error;
       }
       await note(200);
-    });
+    }
     api.onEvent(async (event, data) => {
       const body = JSON.stringify({ event, site: siteUrl(), sent_at: new Date().toISOString(), data });
       for (const hook of hooks())
-        if (/^https?:\/\//.test(hook.url) && URL.canParse(hook.url) && hook.events?.includes(event))
-          await api.send('hook', `${event} → ${new URL(hook.url).host}`, { url: hook.url, event, body });
+        if (/^https?:\/\//.test(hook.url) && URL.canParse(hook.url) && hook.events?.includes(event) && passes(hook, event, data))
+          await api.send('hook', `${event} → ${new URL(hook.url).host}`, { url: hook.url, event, body, mark: markOf(hook) });
     });
     api
       .schedule('prune', 'Usuwanie starych wysyłek webhooków', () =>
@@ -155,16 +164,39 @@ export default {
       slug: 'log',
       label: 'Webhooki',
       icon: 'webhook',
+      capability: 'manage_plugins',
+      actions: {
+        test: async (form) => {
+          const hook = hooks()[Number(form.get('hook'))];
+          if (!hook || !/^https?:\/\//.test(hook.url) || !URL.canParse(hook.url)) throw new Error('Nie ma takiego odbiorcy.');
+          await deliver(
+            hook,
+            'ping',
+            JSON.stringify({ event: 'ping', site: siteUrl(), sent_at: new Date().toISOString(), data: { test: true } }),
+          );
+          return t('Odbiorca {host} przyjął próbną wiadomość.', { host: new URL(hook.url).host });
+        },
+      },
       render: async () => {
+        const receivers = hooks()
+          .map(
+            (hook, index) =>
+              `<tr><td><code class="file-name">${escapeHtml(hook.url)}</code></td><td>${escapeHtml((hook.events ?? []).map((event) => EVENTS[event as keyof typeof EVENTS] ?? event).join(', ') || t('Nie wybrano zdarzeń'))}</td><td><form method="post" class="actions"><input type="hidden" name="hook" value="${index}"><button name="_action" value="test">${t('Wyślij próbę')}</button></form></td></tr>`,
+          )
+          .join('');
+        const list = receivers
+          ? `<h2>${t('Odbiorcy')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Adres')}</th><th>${t('Zdarzenia')}</th><th></th></tr></thead><tbody>${receivers}</tbody></table></div><p class="muted">${t('Próba ma zdarzenie „ping” i podpis jak każda wiadomość.')}</p>`
+          : '';
         const rows = (await api.records.list<Delivery>('delivery', { perPage: 100 }))
           .map(
             ({ data, created_at }) =>
-              `<tr><td>${escapeHtml(t(EVENTS[data.event as keyof typeof EVENTS] ?? data.event))}</td><td>${escapeHtml(data.url)}</td><td><span class="status ${data.status >= 200 && data.status < 300 ? 'ok' : 'bad'}">${data.status || t('Brak odpowiedzi')}</span>${data.error ? `<br><small>${escapeHtml(data.error)}</small>` : ''}</td><td class="num">${formatDate(created_at, { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>`,
+              `<tr><td>${escapeHtml(data.event === 'ping' ? t('Próba') : (EVENTS[data.event as keyof typeof EVENTS] ?? data.event))}</td><td>${escapeHtml(data.url)}</td><td><span class="status ${data.status >= 200 && data.status < 300 ? 'ok' : 'bad'}">${data.status || t('Brak odpowiedzi')}</span>${data.error ? `<br><small>${escapeHtml(data.error)}</small>` : ''}</td><td class="num">${formatDate(created_at, { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>`,
           )
           .join('');
+        const add = `<a class="button" href="/admin/plugins/webhooks">${t('Dodaj odbiorcę')}</a>`;
         return rows
-          ? `<div class="table-wrap"><table class="list"><thead><tr><th>${t('Zdarzenie')}</th><th>${t('Adres')}</th><th>${t('Odpowiedź')}</th><th>${t('Data')}</th></tr></thead><tbody>${rows}</tbody></table></div>`
-          : `<div class="panel empty">${t('Nic jeszcze nie wysłano.')}<br><a class="button" href="/admin/plugins/webhooks">${t('Dodaj odbiorcę')}</a></div>`;
+          ? `${list}<h2>${t('Ostatnie wysyłki')}</h2><div class="table-wrap"><table class="list"><thead><tr><th>${t('Zdarzenie')}</th><th>${t('Adres')}</th><th>${t('Odpowiedź')}</th><th>${t('Data')}</th></tr></thead><tbody>${rows}</tbody></table></div>`
+          : `${list}<div class="panel empty">${t('Nic jeszcze nie wysłano.')}${list ? '' : `<br>${add}`}</div>`;
       },
     });
   },

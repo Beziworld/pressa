@@ -959,6 +959,7 @@ const FILES: [address: string, field: string, name: string[], make: (dice: Dice)
   ['/admin/multilingual', 'file', ['a.xliff'], xliff, { _action: 'import' }],
   ['/admin/translations', 'file', ['a.json'], loose, { _action: 'import' }],
   ['/admin/plugins/install', 'file', ['a.pressa'], zip, { _action: 'file' }],
+  ['/admin/themes/install', 'file', ['a.pressa'], zip, { _action: 'file' }],
   ['/admin/figma', 'file', ['a.json'], loose, { _action: 'read' }],
   [
     '/admin/media',

@@ -5,7 +5,7 @@ import { carrierOf } from '../shop/carriers';
 import { askService, pushStock, queue, Refused, workLinks } from '../shop/links';
 import { toCents } from '../shop/money';
 import { findOrder } from '../shop/orders';
-import { dropOrder, numbersOf, queueSent, readKeys, saveKeys, takeOrder, tieOffers, type Sold } from './market';
+import { dropOrder, numbersOf, queueSent, readKeys, saveKeys, takeOrder, tellLost, tieOffers, type Offer, type Sold } from './market';
 
 type Settings = Record<string, any>;
 interface Keys {
@@ -16,7 +16,10 @@ interface Keys {
   link?: string;
   code?: string;
   ends?: number;
+  /** When Allegro ended the connection. */ lost?: string;
   /** The last event read. */ event?: string;
+  /** When returns were read last. */ returns?: string;
+  /** Invoices issued since then are sent. */ bills?: string;
 }
 const MEDIA = 'application/vnd.allegro.public.v1+json';
 const AGENT = 'Pressa-Shop/1.0 (+https://github.com/Beziworld/pressa)';
@@ -66,7 +69,7 @@ export async function join(settings: Settings): Promise<string> {
   return link;
 }
 const keep = (data: any): Promise<void> => {
-  const { device: _device, link: _link, code: _code, ends: _ends, ...rest } = keysOf();
+  const { device: _device, link: _link, code: _code, ends: _ends, lost: _lost, ...rest } = keysOf();
   return saveKeys('allegro', {
     ...rest,
     access: data.access_token,
@@ -106,7 +109,11 @@ async function token(settings: Settings): Promise<string> {
       await keep(data);
       return data.access_token as string;
     }
-    if (status === 400 || status === 401) await saveKeys('allegro', { event: keysOf().event });
+    if (status === 400 || status === 401) {
+      const { access: _access, refresh: _refresh, until: _until, ...rest } = keysOf();
+      await saveKeys('allegro', { ...rest, lost: new Date().toISOString() });
+      await tellLost('allegro');
+    }
     throw new Error(
       status === 400 || status === 401
         ? 'Allegro zakończyło połączenie. Połącz konto jeszcze raz.'
@@ -117,18 +124,19 @@ async function token(settings: Settings): Promise<string> {
   });
   return renewing;
 }
-async function ask(settings: Settings, method: string, path: string, body?: unknown): Promise<any> {
+export async function ask(settings: Settings, method: string, path: string, body?: unknown, media = MEDIA): Promise<any> {
   return (
     await askService('Allegro', `${host(settings, 'api.')}${path}`, {
       method,
       headers: {
         authorization: `Bearer ${await token(settings)}`,
-        accept: MEDIA,
+        accept: media,
         'user-agent': AGENT,
         'accept-language': 'pl-PL',
-        ...(body ? { 'content-type': MEDIA } : {}),
+        // The browser part of a form names its own border, so its type is left to the sender.
+        ...(body && !(body instanceof FormData) ? { 'content-type': media } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
     })
   ).data;
 }
@@ -241,7 +249,7 @@ export async function bringOrders(settings: Settings): Promise<number> {
   return taken;
 }
 export async function bringOffers(settings: Settings): Promise<number> {
-  const offers: { id: string; code: string; stock: number | null }[] = [];
+  const offers: Offer[] = [];
   for (let offset = 0; offset < 200_000; offset += 1000) {
     const { offers: part = [] } = await ask(
       settings,
@@ -249,13 +257,12 @@ export async function bringOffers(settings: Settings): Promise<number> {
       `/sale/offers?limit=1000&offset=${offset}&publication.status=ACTIVE&publication.status=ENDED&sellingMode.format=BUY_NOW`,
     );
     offers.push(
-      ...part
-        .filter((one: any) => one.external?.id)
-        .map((one: any) => ({
-          id: String(one.id),
-          code: String(one.external.id),
-          stock: one.publication?.status === 'ENDED' ? 0 : Number(one.stock?.available ?? 0),
-        })),
+      ...part.map((one: any) => ({
+        id: String(one.id),
+        code: String(one.external?.id ?? ''),
+        name: String(one.name ?? ''),
+        stock: one.publication?.status === 'ENDED' ? 0 : Number(one.stock?.available ?? 0),
+      })),
     );
     if (part.length < 1000) break;
   }

@@ -1,3 +1,4 @@
+import { openText } from '../when.ts';
 import { applyFilters } from '../hooks.ts';
 import { authorsOf, linksOf } from '../authors.ts';
 import { AI_USED, sourceType } from '../ai-used.ts';
@@ -8,7 +9,7 @@ import { findMedia, mediaUrl } from '../media.ts';
 import { option, siteAddress } from '../options.ts';
 import { excerpt, findPost, formatDate, mainTerm, meta, permalink, termLink, type Post } from '../posts.ts';
 import type { SiteQuery } from '../query.ts';
-import { taxonomy } from '../types.ts';
+import { contentType, taxonomy } from '../types.ts';
 import { findUser, type User } from '../users.ts';
 import { escapeHtml, plain } from '../util.ts';
 import { branchesOf, branchFacts } from './local.ts';
@@ -144,6 +145,7 @@ export async function seoHead({ query }: PageContext, base: { title: string; can
   const single = post && query.kind !== 'home' ? post : undefined;
   const fields = post ? await meta(post.id) : {};
   const about = json<TermSeo>(term?.seo, {});
+  const kind = single ? contentType(single.type) : query.type;
   const site = own(option('site_title'));
   const values = {
     title: query.title,
@@ -152,7 +154,7 @@ export async function seoHead({ query }: PageContext, base: { title: string; can
     sep: settings.separator,
     page: page > 1 ? t('strona {page}', { page }) : '',
     year: String(new Date().getFullYear()),
-    description: term ? plain(term.description) : author ? author.bio : '',
+    description: term ? plain(term.description) : author ? author.bio : own(query.type?.description ?? ''),
     excerpt: '',
     category: term?.name ?? '',
     author: author?.name ?? '',
@@ -174,13 +176,17 @@ export async function seoHead({ query }: PageContext, base: { title: string; can
       ? settings.home_description || values.tagline
       : term
         ? about.description || settings[`description_tax_${term.taxonomy}`]
-        : (author?.bio ?? '');
+        : (author?.bio ?? own(query.type?.description ?? ''));
     texts.title = fillTemplate(template || '%title% %page% %sep% %site%', values);
     texts.description = fillTemplate(words ?? '', values).slice(0, 320);
     Object.assign(texts, { socialTitle: texts.title, socialDescription: texts.description });
   }
   const noindex =
-    base.hidden || !!fields.seo_noindex || !!about.noindex || (settings.hide_archives && ['date', 'author'].includes(query.kind));
+    base.hidden ||
+    !!kind?.unlisted ||
+    !!fields.seo_noindex ||
+    !!about.noindex ||
+    (settings.hide_archives && ['date', 'author'].includes(query.kind));
   const robots = [...(noindex ? ['noindex'] : ['max-image-preview:large', 'max-snippet:-1']), ...(fields.seo_nofollow ? ['nofollow'] : [])];
   const canonical = fields.seo_canonical ? absolute(String(fields.seo_canonical)) : base.canonical;
   const image = await findMedia(fields.seo_image || post?.featured_id || settings.image);
@@ -336,7 +342,7 @@ async function schemaGraph(
       });
     }
     if (!post.closed)
-      graph.push(...blockSchemas(post.content, post.title), ...(await videosOf(post)).map((video) => videoFacts(video, post)));
+      graph.push(...blockSchemas(openText(post.content), post.title), ...(await videosOf(post)).map((video) => videoFacts(video, post)));
   }
   return graph;
 }

@@ -500,6 +500,10 @@ label {
 .toc a[data-on] {
   font-weight: 620;
 }
+/* An entry that carries the block of sharing needs no second row of the same links. */
+.article-main:has(.entry-share) > .share {
+  display: none;
+}
 .share {
   display: flex;
   flex-wrap: wrap;
@@ -743,6 +747,23 @@ label {
 .lost .error-art {
   width: 100%;
   height: auto;
+}
+.lost-close {
+  grid-column: 1 / -1;
+}
+.lost-close h2 {
+  font-size: calc(var(--scale, 1) * 22px);
+}
+.lost-close ul {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.lost-close a {
+  font-size: 18px;
+  font-weight: 560;
 }
 @media (max-width: 760px) {
   .lost {

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { createServer as createHttp } from 'node:http';
-import { createServer, type AddressInfo, type Server } from 'node:net';
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { openProxy, openSilence } from './proxy.ts';
@@ -104,8 +104,11 @@ if (through && proxy) {
 // The door to the mail server changes during the checks, so the site keeps one address of it.
 let mailTo = postPort;
 const { connect } = await import('node:net');
+const throughDoor = new Set<Socket>();
 const mailDoor = createServer((near) => {
   const far = connect(mailTo, '127.0.0.1');
+  throughDoor.add(near);
+  near.on('close', () => throughDoor.delete(near));
   near.on('error', () => far.destroy());
   far.on('error', () => near.destroy());
   near.pipe(far).pipe(near);
@@ -399,6 +402,8 @@ if (proxy) {
 
 // Services that take a connection and never say a word.
 mailTo = silence.port;
+// The site keeps its connection for the next letters, and a server that fails takes that one down as well.
+for (const socket of throughDoor) socket.destroy();
 await setOption('plugin_webhooks', { hooks: [{ url: silent, events: ['post.published'], secret: '' }] });
 {
   const saved = await publish('Mimo ciszy', 'mimo-ciszy');

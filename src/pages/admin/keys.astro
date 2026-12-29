@@ -1,0 +1,38 @@
+---
+import { t } from '@/core/i18n';
+import Empty from '@/admin/Empty.astro';
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { AREAS, LEVELS, levelOfKey } from '@/core/key-scope';
+import { formatDate } from '@/core/posts';
+import { allTokens, areasOf, isExpired, removeToken } from '@/core/tokens';
+import { can } from '@/core/users';
+
+/** Keys and applications of every account in one place. */
+if (!can(Astro.locals.user, 'manage_users')) return denied();
+const { response, notice } = await handle(Astro, {
+  remove: async (input) => {
+    const key = (await allTokens()).find((item) => item.id === Number(input.id));
+    if (!key || !(await removeToken(key.user_id, key.id))) return { text: t('Nic nie zmieniono.') };
+    return { text: t('Klucz „{name}” ({owner}) usunięty.', { name: key.name, owner: key.owner }) };
+  },
+});
+if (response) return response;
+const keys = await allTokens();
+const day = (value: string) => formatDate(value, { dateStyle: 'medium' });
+const quiet = new Date(Date.now() - 90 * 864e5).toISOString();
+---
+<Layout title={t('Klucze i aplikacje')} notice={notice} intro={t('Programy i asystenci, którzy pracują z witryną w imieniu kont. Usuń te, których nikt już nie używa.')}>
+  <Fragment slot="actions"><a class="button" href="/admin/rest">{t('Opis API')}</a></Fragment>
+  {keys.length ? (
+    <div class="table-wrap"><table class="list"><thead><tr><th>{t('Nazwa')}</th><th>{t('Konto')}</th><th>{t('Zakres')}</th><th>{t('Ostatnio użyty')}</th><th>{t('Ważny do')}</th><th><span class="sr-only">{t('Działania')}</span></th></tr></thead><tbody>
+      {keys.map((key) => { const areas = areasOf(key); const last = key.used_at ?? key.created_at; const end = key.client ? key.refresh_until : key.expires_at; return (
+        <tr><td><strong>{key.name}</strong><br /><small>{key.client ? t('Aplikacja wpuszczona przez konto') : t('Klucz API')}, {t('od {date}', { date: day(key.created_at) })}</small></td>
+          <td><a href={`/admin/users/${key.user_id}`}>{key.owner}</a></td>
+          <td>{LEVELS[levelOfKey(key)]}{areas.length > 0 && <><br /><small>{areas.map((area) => AREAS[area]).join('; ')}</small></>}</td>
+          <td>{key.used_at ? day(key.used_at) : t('Jeszcze nieużyty')}{last < quiet && <><br /><span class="status pending">{t('Od 90 dni nieużywany')}</span></>}</td>
+          <td>{isExpired(key) ? <span class="status">{t('Wygasł')}</span> : end ? day(end) : <span class="status pending">{t('Bez terminu')}</span>}</td>
+          <td><form method="post"><input type="hidden" name="id" value={key.id} /><button class="plain danger" name="_action" value="remove" data-confirm-text={t('Usunąć klucz „{name}”? Aplikacja, która go używa, straci dostęp.', { name: key.name })} aria-label={t('Usuń: {label}', { label: key.name })}>{t('Usuń')}</button></form></td></tr>); })}
+    </tbody></table></div>
+  ) : <Empty icon="key" text={t('Żadne konto nie ma klucza ani podłączonej aplikacji.')} />}
+</Layout>

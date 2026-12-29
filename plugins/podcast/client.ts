@@ -14,6 +14,9 @@ interface Playing {
   saved: number;
 }
 const KEY = 'pressa-podcast';
+/** Folder the site stands in. Addresses kept in data are written without it. */
+const base = document.documentElement.dataset.base ?? '';
+const whole = (address: string): string => (address.startsWith('/') && !address.startsWith('//') ? base + address : address);
 const read = (): Playing | null => {
   try {
     return JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as Playing | null;
@@ -53,7 +56,7 @@ function watch(sound: HTMLAudioElement, data: Omit<Playing, 'at' | 'speed' | 'on
       navigator.mediaSession.metadata = new MediaMetadata({
         title: data.title,
         artist: document.title,
-        ...(data.image ? { artwork: [{ src: data.image }] } : {}),
+        ...(data.image ? { artwork: [{ src: whole(data.image) }] } : {}),
       });
       navigator.mediaSession.setActionHandler('seekbackward', () => {
         sound.currentTime -= 15;
@@ -104,7 +107,7 @@ for (const box of document.querySelectorAll<HTMLElement>('[data-pc]')) {
   box.querySelector('[data-pc-window]')?.addEventListener('click', () => {
     sound.pause();
     write(null);
-    window.open(`${data.url}?window=podcast&at=${Math.floor(sound.currentTime)}#listen`, 'pressa-podcast', 'width=460,height=560');
+    window.open(`${whole(data.url)}?window=podcast&at=${Math.floor(sound.currentTime)}#listen`, 'pressa-podcast', 'width=460,height=560');
   });
   for (const button of box.closest('.pc')?.querySelectorAll<HTMLButtonElement>('[data-pc-at]') ?? []) {
     button.disabled = false;
@@ -125,9 +128,9 @@ if (saved && !taken && Date.now() - saved.saved < 12 * 36e5) {
   const bar = document.createElement('aside');
   bar.className = 'pc-bar';
   bar.setAttribute('aria-label', words.name ?? 'Podcast');
-  const sound = Object.assign(new Audio(`/pressa/podcast/play/${saved.id}.mp3`), { preload: 'none' });
+  const sound = Object.assign(new Audio(`${base}/pressa/podcast/play/${saved.id}.mp3`), { preload: 'none' });
   const button = Object.assign(document.createElement('button'), { type: 'button' });
-  const link = Object.assign(document.createElement('a'), { href: saved.url, textContent: saved.title });
+  const link = Object.assign(document.createElement('a'), { href: whole(saved.url), textContent: saved.title });
   const clock = document.createElement('small');
   const close = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost', textContent: words.close ?? '×' });
   const show = (): void => {
@@ -158,7 +161,10 @@ if (saved && !taken && Date.now() - saved.saved < 12 * 36e5) {
 }
 /** Films in several qualities: the choice stays for the next film. */
 for (const film of document.querySelectorAll<HTMLVideoElement>('video[data-pc-films]')) {
-  const files = JSON.parse(film.dataset.pcFilms!) as { height: number; src: string }[];
+  const files = (JSON.parse(film.dataset.pcFilms!) as { height: number; src: string }[]).map((file) => ({
+    ...file,
+    src: whole(file.src),
+  }));
   const box = document.createElement('p');
   box.className = 'pc-quality';
   const label = Object.assign(document.createElement('label'), { textContent: `${film.dataset.label} ` });

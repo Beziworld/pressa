@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  accountOf,
   askShifts,
   confirmShifts,
   findGift,
@@ -12,6 +13,8 @@ import {
   type Gift,
 } from '../plugins/giving/model.ts';
 import { changePlan, give, receive, renewPlans, sendCards, sendYears, type Wish } from '../plugins/giving/money.ts';
+import { matchTransfers, readStatement, takeTransfers } from '../plugins/giving/bank.ts';
+import { letters, peopleFor, quiet, startMailing } from '../plugins/giving/mailing.ts';
 import { reportHtml, taxHtml } from '../plugins/giving/pages.ts';
 import { giftPaper, helperPaper, yearPaper } from '../plugins/giving/paper.ts';
 import { today } from '../plugins/shop/catalog.ts';
@@ -25,11 +28,12 @@ import { addFilter, applyFilters, doAction, removeOwner } from '../src/core/hook
 import type { Message } from '../src/core/mail.ts';
 import { setOption } from '../src/core/options.ts';
 import { pdfText } from '../src/core/pdf.ts';
-import { pluginRoute, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
+import { pluginRoute, screens, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
 import { meta, savePost, type Post } from '../src/core/posts.ts';
 import { freshSite } from './setup.ts';
 
 const sent: Message[] = [];
+let mailDown = false;
 const ORG = {
   name: 'Fundacja Żubr',
   krs: '0000123456',
@@ -42,6 +46,7 @@ const ORG = {
 beforeEach(async () => {
   await freshSite();
   sent.length = 0;
+  mailDown = false;
   for (const name of ['shop', 'giving']) stopPlugin(name);
   await setOption('active_plugins', []);
   await setOption('site_url', 'https://example.com');
@@ -61,6 +66,7 @@ beforeEach(async () => {
     () => ({
       name: 'test',
       send: async (message) => {
+        if (mailDown) throw new Error('The mail server is down.');
         sent.push(message);
       },
     }),
@@ -268,6 +274,211 @@ describe('regular giving', () => {
   });
 });
 
+describe('faults and money given back', () => {
+  it('try a card again after a fault of the mail, also when the yearly letter went out in the meantime', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const day = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+    await give(wish({ data: { honour: { kind: 'name', who: 'Jan', to: 'jan@example.com', text: '', day } } as never }));
+    await pay(await last());
+    const year = today().slice(0, 4);
+    expect([await sendYears(year), await sendYears(year)]).toEqual([1, 0]);
+    vi.useFakeTimers({ now: Date.now() + 6 * 864e5, toFake: ['Date'] });
+    mailDown = true;
+    expect(await sendCards()).toBe(0);
+    mailDown = false;
+    expect([await sendCards(), await sendCards()]).toEqual([1, 0]);
+    vi.useRealTimers();
+    expect(sent.filter((one) => one.to === 'jan@example.com')).toHaveLength(1);
+  });
+  it('take a period of membership back together with its fee, and only that one', async () => {
+    const id = await insert('gv_members', {
+      number: '7',
+      name: 'Jan Nowak',
+      email: 'jan@example.com',
+      status: 'active',
+      fee: 3000,
+      every: 'm1',
+      since: '2026-01-10',
+      paid_until: null,
+      told_on: '',
+      note: '',
+      created_at: now(),
+      updated_at: now(),
+    });
+    const fee = async (): Promise<Gift> => {
+      await give(wish({ member: id, amount: 3000 }));
+      const gift = await last();
+      await pay(gift);
+      return gift;
+    };
+    const first = await fee();
+    const one = (await findMember(id))!.paid_until;
+    await fee();
+    const two = (await findMember(id))!.paid_until;
+    expect([one, two]).toEqual(['2026-02-10', '2026-03-10']);
+    await moveOrder((await findOrder(first.order_id!))!, 'refunded', null);
+    expect((await findMember(id))!.paid_until).toBe('2026-02-10');
+  });
+  it('count the money gathered elsewhere and people without an address in the settlement', async () => {
+    const post = await campaign({ gv_start: '200' });
+    for (const name of ['A', 'B']) {
+      await give(wish({ post: post.id, name }));
+      await pay(await last());
+    }
+    await run("UPDATE {gv_gifts} SET email = ''");
+    const fields = await meta(post.id);
+    expect([(await accountOf(post.id)).raised, (await sumsOf(post.id, fields)).raised]).toEqual([30000, 30000]);
+    expect(await accountOf(null)).toMatchObject({ raised: 30000, outside: 20000 });
+    expect((await accountOf(post.id, today().slice(0, 4))).raised).toBe(10000);
+    expect((await sumsOf(post.id, fields)).people).toBe(2);
+  });
+});
+describe('a statement of the bank', () => {
+  const sheet = (rows: string[]): string =>
+    ['mBank S.A.;;;;', '#Klient;JAN', '', '#Data operacji;#Opis operacji;#Rachunek;#Kategoria;#Kwota;#Nadawca', ...rows].join('\r\n');
+  it('is read from CSV and MT940', () => {
+    expect(
+      readStatement(sheet(['2026-05-02;"Darowizna; dla kotów";1;x;1 250,50 PLN;ANNA NOWAK', '2026-05-03;Prąd;1;x;-90,00 PLN;ENEA'])),
+    ).toEqual([{ day: '2026-05-02', amount: 125050, title: 'Darowizna; dla kotów', from: 'ANNA NOWAK' }]);
+    expect(readStatement('Data transakcji,Kwota,Tytuł\n31.05.2026,"2.500,00",Na żubry')).toEqual([
+      { day: '2026-05-31', amount: 250000, title: 'Na żubry', from: '' },
+    ]);
+    const mt =
+      ':20:1\n:25:PL61\n:61:2605020502C50,00N944NONREF\n:86:944?00PRZELEW?20Darowizna na?21 karme?32ANNA?33NOWAK\n:61:2605030503D10,00N1\n:86:020?20Oplata\n:62F:C260503PLN1,00\n-';
+    expect(readStatement(mt)).toEqual([{ day: '2026-05-02', amount: 5000, title: 'Darowizna na karme', from: 'ANNANOWAK' }]);
+    for (const text of ['', 'a;b\n1;2', ':61:zle']) expect(() => readStatement(text)).toThrow('W tym pliku');
+  });
+  it('finds promised gifts and fees, asks about the rest, and never writes anything down twice', async () => {
+    const post = await campaign();
+    await give(wish({ post: post.id }));
+    const gift = await last();
+    const order = (await findOrder(gift.order_id!))!;
+    const member = await insert('gv_members', {
+      number: 'C-7',
+      name: 'Jan Żuk',
+      email: 'jan@example.com',
+      status: 'active',
+      fee: 3000,
+      every: 'y1',
+      since: '2026-01-10',
+      paid_until: null,
+      told_on: '',
+      note: '',
+      created_at: now(),
+      updated_at: now(),
+    });
+    const list = readStatement(
+      sheet([
+        `2026-05-02;Darowizna ${order.number};1;x;50,00;OLA ZAK`,
+        `2026-05-02;${order.number} inna kwota;1;x;40,00;OLA ZAK`,
+        '2026-05-03;Składka C-7;1;x;30,00;JAN ZUK',
+        '2026-05-04;na zwierzaki;1;x;15,00;ANONIM',
+        '2026-05-04;na zwierzaki;1;x;15,00;ANONIM',
+      ]),
+    );
+    const rows = await matchTransfers(list);
+    expect(rows.map((row) => row.guess)).toEqual([
+      { kind: 'gift', id: gift.id },
+      { kind: 'new' },
+      { kind: 'fee', id: member },
+      { kind: 'new' },
+      { kind: 'new' },
+    ]);
+    const keys: string[] = [];
+    const choices = new Map([
+      [rows[0].key, `gift:${gift.id}`],
+      [rows[2].key, `fee:${member}`],
+      [rows[3].key, `new:${post.id}`],
+      [rows[4].key, 'new:0'],
+    ]);
+    const take = (): Promise<number> => takeTransfers(rows, choices, async (key) => void keys.push(key));
+    expect([await take(), await take()]).toEqual([4, 0]);
+    expect((await findOrder(order.id))!.status).not.toBe('new');
+    expect((await findGift(gift.id))!).toMatchObject({ status: 'paid', paid_on: '2026-05-02' });
+    expect((await findMember(member))!.paid_until).toBe('2027-01-10');
+    expect((await sumsOf(post.id, await meta(post.id))).raised).toBe(6500);
+    expect((await matchTransfers(list)).filter((row) => row.guess.kind === 'known')).toHaveLength(3);
+  });
+  it('goes through the panel, which asks before it writes', async () => {
+    const screen = screens().find((one) => one.slug === 'bank')!;
+    const context = { url: new URL('https://example.com/admin/x/giving/bank'), user: {} as never, params: new URLSearchParams() };
+    const form = new FormData();
+    form.set('file', new File([sheet(['2026-05-04;na <b>zwierzaki;1;x;15,00;ANONIM'])], 'b.csv'));
+    await screen.actions!.read(form, context);
+    const html = await screen.render(context);
+    expect(html).toContain('na &lt;b&gt;zwierzaki');
+    expect(await count('SELECT COUNT(*) FROM {gv_gifts}')).toBe(0);
+    const answer = new FormData();
+    answer.set('statement', /name="statement" value="(\d+)"/.exec(html)![1]);
+    answer.set(/name="(bank:\w+)"/.exec(html)![1], 'new:0');
+    expect(await screen.actions!.take(answer, context)).toBe('Zapisane wpłaty: 1.');
+    expect(await screen.render(context)).toContain('Zapisane już wcześniej: 1.');
+    await expect((async () => screen.actions!.read(new FormData(), context))()).rejects.toThrow('Wybierz plik');
+  });
+});
+describe('letters to donors', () => {
+  const donor = async (email: string, contact: boolean): Promise<void> => {
+    await give(wish({ email, data: { contact } as never }));
+    await pay(await last());
+  };
+  const everyone = { post: 0, since: '', regular: false };
+  it('go only to people who agreed, once, with a way to take the agreement back', async () => {
+    await donor('tak@example.com', true);
+    await donor('nie@example.com', false);
+    await donor('potem@example.com', true);
+    sent.length = 0;
+    expect(await peopleFor(everyone)).toEqual(['potem@example.com', 'tak@example.com']);
+    expect([
+      await peopleFor({ ...everyone, post: 99 }),
+      await peopleFor({ ...everyone, regular: true }),
+      await peopleFor({ ...everyone, since: '2999-01-01' }),
+    ]).toEqual([[], [], []]);
+    expect(await startMailing('Co słychać', 'Pierwszy <akapit>\n\nDrugi https://example.com/a.', everyone)).toBe(2);
+    await quiet('potem@example.com');
+    expect([await letters.send(), await letters.send()]).toEqual([1, 0]);
+    expect(sent.map((one) => one.to)).toEqual(['tak@example.com']);
+    expect(sent[0].html).toContain('<p>Pierwszy &lt;akapit&gt;</p>');
+    expect((await letters.list())[0]).toMatchObject({ status: 'done', sent: 1, all: 2 });
+    const url = new URL(sent[0].headers!['List-Unsubscribe'].slice(1, -1));
+    const ask = (method: string): Promise<Response> | Response =>
+      pluginRoute('giving/quiet')!({ request: new Request(url, { method }), url, user: null, address: '', sure: false });
+    expect(await (await ask('GET')).text()).toContain('<form method="post">');
+    expect(await peopleFor(everyone)).toEqual(['tak@example.com']);
+    expect((await ask('POST')).status).toBe(200);
+    expect(await peopleFor(everyone)).toEqual([]);
+    const wrong = new URL('https://example.com/pressa/giving/quiet?of=a@b.pl.xxx');
+    expect(
+      (await pluginRoute('giving/quiet')!({ request: new Request(wrong), url: wrong, user: null, address: '', sure: false })).status,
+    ).toBe(404);
+    await expect(startMailing('a', 'b', everyone)).rejects.toThrow('Nikt');
+  });
+  it('wait for the mail to work, and stop when asked', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await donor('tak@example.com', true);
+    sent.length = 0;
+    await startMailing('a', 'b', everyone);
+    mailDown = true;
+    expect(await letters.send()).toBe(0);
+    mailDown = false;
+    expect(await letters.send()).toBe(1);
+    await startMailing('c', 'd', everyone);
+    await letters.stop((await letters.list())[0].id);
+    expect(await letters.send()).toBe(0);
+  });
+});
+it('gives the list of gifts of any year, and only to people who may see it', async () => {
+  for (const day of ['2024-03-01', '2025-04-01']) {
+    await give(wish({ name: day }));
+    await receive(await last(), day);
+  }
+  const csv = async (year: string, role: string | null): Promise<string> => {
+    const url = new URL(`https://example.com/pressa/giving/csv?year=${year}`);
+    const user = role ? ({ id: 1, role, email: 'a@example.com', name: 'A' } as never) : null;
+    return (await pluginRoute('giving/csv')!({ request: new Request(url), url, user, address: '', sure: false })).text();
+  };
+  expect([(await csv('2024', 'administrator')).split('\n').length, (await csv('all', 'administrator')).split('\n').length]).toEqual([3, 4]);
+  expect(await csv('all', null)).not.toContain('2024-03-01');
+});
 it('shows where the money went', async () => {
   const post = await campaign();
   await give(wish({ post: post.id }));

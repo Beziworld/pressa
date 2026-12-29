@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import type { Comment } from './comments.ts';
+import { all } from './db.ts';
 import { addAction } from './hooks.ts';
 import { labels } from './i18n.ts';
 import { decrypt, encrypt, isTest, option, setOption } from './options.ts';
@@ -20,7 +21,13 @@ export const EVENTS = labels({
   'order.created': 'Nowe zamówienie',
   'order.status': 'Zmiana stanu zamówienia',
   'booking.made': 'Nowa rezerwacja',
+  'order.refunded': 'Zwrot pieniędzy za zamówienie',
+  'stock.low': 'Kończący się towar',
+  'booking.cancelled': 'Odwołana rezerwacja',
   'gift.paid': 'Wpłacona darowizna',
+  'newsletter.joined': 'Zapis na newsletter',
+  'user.created': 'Nowe konto',
+  'alarm.raised': 'Alarm: awaria usługi, kopia zapasowa, spadek odwiedzin',
 });
 export type EventName = keyof typeof EVENTS;
 export type Listener = (event: EventName, data: Record<string, any>) => unknown;
@@ -150,9 +157,11 @@ export function watchHappenings(): void {
   );
   listen(
     'forms:sent',
-    (title: string, entry?: { values: { label: string; value: string; type?: string }[]; sender?: string }) =>
+    (title: string, entry?: { values: { label: string; value: string; type?: string }[]; sender?: string; slug?: string; page?: string }) =>
       later('form.sent', () => ({
         form: title,
+        form_id: entry?.slug ?? '',
+        page: entry?.page ? siteUrl(entry.page) : '',
         email: entry?.sender ?? '',
         fields: Object.fromEntries((entry?.values ?? []).map((item) => [item.label, item.value])),
         sent_at: new Date().toISOString(),
@@ -160,7 +169,19 @@ export function watchHappenings(): void {
     300,
     'core',
   );
-  const order = (one: any): Record<string, any> => ({
+  const bought = async (id: number): Promise<Record<string, any>[]> =>
+    (
+      await all<{ post_id: number | null; sku: string; name: string; quantity: number; price: number }>(
+        'SELECT post_id, sku, name, quantity, price FROM {shop_lines} WHERE order_id = ? ORDER BY id',
+        id,
+      )
+    ).map((line) => ({
+      id: line.sku || String(line.post_id ?? ''),
+      name: line.name,
+      quantity: line.quantity,
+      price: line.price / 100,
+    }));
+  const order = async (one: any): Promise<Record<string, any>> => ({
     id: one.id,
     number: one.number,
     status: one.status,
@@ -170,6 +191,7 @@ export function watchHappenings(): void {
     payment: one.payment,
     shipping: one.shipping,
     customer: { name: one.data?.address?.name ?? '', phone: one.data?.phone ?? '', company: one.data?.company ?? '' },
+    items: await bought(one.id),
     paid_at: one.paid_at,
     created_at: one.created_at,
   });
@@ -177,6 +199,40 @@ export function watchHappenings(): void {
     'shop:order',
     (one: any) => {
       if (!one.data?.giving) later('order.created', () => order(one));
+    },
+    300,
+    'core',
+  );
+  listen(
+    'shop:status',
+    (one: any) => {
+      if (one.status === 'refunded' && !one.data?.giving) later('order.refunded', () => order(one));
+    },
+    300,
+    'core',
+  );
+  // An order given back whole changes its state, which is told above. A part of it leaves the state as it was.
+  listen(
+    'shop:refund',
+    (one: any, back: { amount: number; whole?: boolean }) => {
+      if (!back.whole && !one.data?.giving)
+        later('order.refunded', async () => ({ ...(await order(one)), partial: true, refunded: back.amount / 100 }));
+    },
+    300,
+    'core',
+  );
+  // Raised by plugins that watch over something and need a person now.
+  listen(
+    'site:alarm',
+    (one: { source: string; title: string; text: string; url: string }) =>
+      later('alarm.raised', () => ({ ...one, at: new Date().toISOString() })),
+    300,
+    'core',
+  );
+  listen(
+    'shop:low',
+    (items: any[]) => {
+      for (const one of items) later('stock.low', () => one);
     },
     300,
     'core',
@@ -203,23 +259,61 @@ export function watchHappenings(): void {
   listen(
     'shop:status',
     (one: any, before: string) => {
-      if (!one.data?.giving) later('order.status', () => ({ ...order(one), before }));
+      if (!one.data?.giving) later('order.status', async () => ({ ...(await order(one)), before }));
+    },
+    300,
+    'core',
+  );
+  const booking = async (one: any): Promise<Record<string, any>> => ({
+    id: one.id,
+    service: (await findPost(one.post_id))?.title ?? '',
+    starts_at: one.start_at,
+    people: one.people,
+    name: one.name,
+    email: one.email,
+    phone: one.phone,
+    status: one.status,
+  });
+  listen('booking:made', (one: any) => later('booking.made', () => booking(one)), 300, 'core');
+  listen(
+    'booking:status',
+    (one: any, before: string, reason = '') => {
+      if (one.status === 'cancelled') later('booking.cancelled', async () => ({ ...(await booking(one)), before, reason }));
     },
     300,
     'core',
   );
   listen(
-    'booking:made',
-    (one: any) =>
-      later('booking.made', async () => ({
-        id: one.id,
-        service: (await findPost(one.post_id))?.title ?? '',
-        starts_at: one.start_at,
-        people: one.people,
-        name: one.name,
-        email: one.email,
-        phone: one.phone,
-        status: one.status,
+    'newsletter:joined',
+    (id: number) =>
+      later('newsletter.joined', async () => {
+        const [person] = await all('SELECT email, name, language, source, confirmed_at FROM {nl_people} WHERE id = ?', id);
+        const lists = await all<{ name: string }>(
+          'SELECT l.name FROM {nl_links} k JOIN {nl_lists} l ON l.id = k.list_id WHERE k.person_id = ? ORDER BY l.id',
+          id,
+        );
+        return {
+          id,
+          email: person?.email ?? '',
+          name: person?.name ?? '',
+          language: person?.language ?? '',
+          source: person?.source ?? '',
+          lists: lists.map((list) => list.name),
+          joined_at: person?.confirmed_at ?? null,
+        };
+      }),
+    300,
+    'core',
+  );
+  addAction(
+    'user.created',
+    (user) =>
+      later('user.created', () => ({
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        created_at: user.created_at,
       })),
     300,
     'core',

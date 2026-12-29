@@ -1,4 +1,4 @@
-import { all, count, insert, now, run } from './db.ts';
+import { BIGGEST_ID, all, count, insert, now, run } from './db.ts';
 import { createHmac } from 'node:crypto';
 import { decrypt, instanceKey, option, setOption } from './options.ts';
 import { inTurn } from './users.ts';
@@ -30,7 +30,13 @@ export async function record(who: { id: number | null; name: string }, text: str
   }
 }
 export async function listActivity(
-  filter: { user?: number; search?: string; page?: number },
+  filter: {
+    user?: number;
+    search?: string;
+    page?: number;
+    /** Moments in ISO, both included. */ from?: string | null;
+    until?: string | null;
+  },
   perPage = 50,
 ): Promise<{ items: Activity[]; pages: number }> {
   const where = ['1 = 1'];
@@ -44,6 +50,14 @@ export async function listActivity(
     where.push("(text LIKE ? ESCAPE '!' OR path LIKE ? ESCAPE '!' OR name LIKE ? ESCAPE '!')");
     params.push(like, like, like);
   }
+  for (const [moment, sign] of [
+    [filter.from, '>='],
+    [filter.until, '<='],
+  ] as const)
+    if (moment) {
+      where.push(`created_at ${sign} ?`);
+      params.push(moment);
+    }
   const total = await count(`SELECT COUNT(*) FROM {activity} WHERE ${where.join(' AND ')}`, ...params);
   const items = await all<Activity>(
     `SELECT * FROM {activity} WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ? OFFSET ?`,
@@ -113,7 +127,7 @@ export async function pruneActivity(): Promise<number> {
   const [keep] = await all<Activity>('SELECT id FROM {activity} WHERE created_at >= ? ORDER BY id LIMIT 1', until);
   const [end] = await all<Activity>(
     `SELECT id, seal FROM {activity} WHERE id < ? AND id <= ? ORDER BY id DESC LIMIT 1`,
-    keep?.id ?? Number.MAX_SAFE_INTEGER,
+    keep?.id ?? BIGGEST_ID,
     option<Chain>('activity_last', START).id,
   );
   if (!end) return 0;

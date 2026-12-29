@@ -6,12 +6,16 @@ import type { Plugin } from '@/core/plugins';
 import { formatDate } from '@/core/posts';
 import { siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
+import { panelScript } from '@/core/panel-scripts';
 import { money, toCents } from '../shop/money';
 import type { Order } from '../shop/orders';
 import { around, describe, EMAIL, facts, go, reader, say, styled } from '../shared/entry';
 import {
   ALLERGENS,
   cardOf,
+  pause,
+  pausedUntil,
+  RATES,
   DIETS,
   DISH,
   followMeal,
@@ -21,12 +25,27 @@ import {
   STATUS,
   takeMeal,
   tidyMeals,
+  type Meal,
   type Status,
 } from './model';
 import { cardHtml, orderHtml } from './pages';
 
 const CSS =
-  '.rs-dishes{display:grid;gap:0;padding:0;list-style:none}.rs-dishes li{display:flex;gap:16px;padding:14px 0;border-bottom:1px solid var(--line,#d9dde5)}.rs-dishes li>div:not(.rs-price){flex:1;min-width:0}.rs-dishes h3{margin:0;font-size:1.1em}.rs-dishes p{margin:.25em 0 0}.rs-dishes img{width:96px;height:96px;object-fit:cover;border-radius:var(--radius,8px)}.rs-price{display:grid;align-content:start;gap:4px;text-align:end;white-space:nowrap}.is-out{opacity:.72}.rs-filter{display:flex;flex-wrap:wrap;align-items:end;gap:14px;margin-bottom:1.5em}.rs-filter select{min-height:44px;padding:8px 12px;font:inherit}.rs-filter summary{min-height:44px;padding:9px 0;cursor:pointer}.rs-filter details>div{display:flex;flex-wrap:wrap;gap:8px 18px}.rs-row{display:grid!important;grid-template-columns:minmax(0,1fr) auto 84px;align-items:center;gap:12px!important;font-weight:400!important}.rs-row small{display:block}.rs-sum{margin:0;font-size:1.4em;font-weight:700}[data-delivery][hidden]{display:none}';
+  '.rs-dishes{display:grid;gap:0;padding:0;list-style:none}.rs-dishes li{display:flex;gap:16px;padding:14px 0;border-bottom:1px solid var(--line,#d9dde5)}.rs-dishes li>div:not(.rs-price){flex:1;min-width:0}.rs-dishes h3{margin:0;font-size:1.1em}.rs-dishes p{margin:.25em 0 0}.rs-dishes img{width:96px;height:96px;object-fit:cover;border-radius:var(--radius,8px)}.rs-price{display:grid;align-content:start;gap:4px;text-align:end;white-space:nowrap}.is-out{opacity:.72}.rs-filter{display:flex;flex-wrap:wrap;align-items:end;gap:14px;margin-bottom:1.5em}.rs-filter select{min-height:44px;padding:8px 12px;font:inherit}.rs-filter summary{min-height:44px;padding:9px 0;cursor:pointer}.rs-filter details>div{display:flex;flex-wrap:wrap;gap:8px 18px}.rs-row{display:grid!important;grid-template-columns:minmax(0,1fr) auto 84px;align-items:center;gap:12px!important;font-weight:400!important}.rs-row small{display:block}.rs-sum{margin:0;font-size:1.4em;font-weight:700}[data-delivery][hidden]{display:none}.rs-extras{padding:2px 0 8px 16px;border-inline-start:3px solid var(--line,#d9dde5)}.rs-extras summary{min-height:44px;padding:9px 0;cursor:pointer}.rs-extras label{margin-bottom:8px}.rs-extras[hidden]{display:none}.rs-zones{margin:0;padding-inline-start:1.2em}';
+/** Takes new orders to the screen and rings when one comes. Browsers let a page play only after somebody has pressed something. */
+const KITCHEN = `(()=>{const box=document.querySelector('[data-kitchen]'),button=document.querySelector('[data-sound]');let sound=null;const ids=()=>new Set([...box.querySelectorAll('[data-status=new]')].map((one)=>one.dataset.meal));let known=ids();const ring=()=>{if(!sound)return;[0,.25,.5].forEach((after)=>{const tone=sound.createOscillator(),level=sound.createGain();tone.frequency.value=880;level.gain.setValueAtTime(.4,sound.currentTime+after);level.gain.exponentialRampToValueAtTime(.001,sound.currentTime+after+.2);tone.connect(level).connect(sound.destination);tone.start(sound.currentTime+after);tone.stop(sound.currentTime+after+.2)})};button.addEventListener('click',()=>{sound=sound||new AudioContext();sound.resume();button.textContent=button.dataset.on;button.setAttribute('aria-pressed','true');ring()});setInterval(async()=>{try{const answer=await fetch(location.href,{headers:{accept:'text/html'}});if(!answer.ok||answer.redirected)return;const fresh=new DOMParser().parseFromString(await answer.text(),'text/html').querySelector('[data-kitchen]');if(!fresh||fresh.innerHTML===box.innerHTML)return;box.replaceChildren(...fresh.childNodes);const now=ids();if([...now].some((id)=>!known.has(id)))ring();known=now}catch{}},15000)})()`;
+const pauseHtml = (): string => {
+  const until = pausedUntil();
+  return `<form method="post" class="panel inline"><span>${
+    until
+      ? `<b>${say('Nie przyjmujemy zamówień przez stronę')}</b>${until === 'always' ? '' : ` ${say('do {time}', { time: formatDate(until, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })}`}`
+      : say('Za dużo pracy? Wstrzymaj zamówienia przez stronę:')
+  }</span>${
+    until
+      ? `<input type="hidden" name="length" value=""><button class="primary" name="_action" value="pause">${say('Przyjmuj znowu')}</button>`
+      : `<select name="length" aria-label="${say('Na jak długo')}"><option value="30">${say('30 minut')}</option><option value="60">${say('godzina')}</option><option value="120">${say('2 godziny')}</option><option value="day">${say('do końca dnia')}</option><option value="always">${say('do odwołania')}</option></select><button name="_action" value="pause">${say('Wstrzymaj')}</button>`
+  }</form>`;
+};
 const FIELDS = [
   { name: 'rs_price', label: 'Cena (zł)', type: 'text' as const, placeholder: '32,00' },
   {
@@ -42,6 +61,19 @@ const FIELDS = [
     ],
   },
   {
+    name: 'rs_extras',
+    label: 'Dodatki',
+    type: 'repeater' as const,
+    button: 'Dodaj dodatek',
+    max: 60,
+    help: 'Do wyboru przy zamówieniu na wynos. Wpisz tę samą grupę przy kilku dodatkach, na przykład „Sos”, a klient wybierze jeden z nich. Bez grupy weźmie, ile chce.',
+    fields: [
+      { name: 'name', label: 'Nazwa', type: 'text' as const, required: true, placeholder: 'Podwójny ser' },
+      { name: 'price', label: 'Dopłata (zł)', type: 'text' as const, placeholder: '4,00' },
+      { name: 'group', label: 'Grupa', type: 'text' as const },
+    ],
+  },
+  {
     name: 'rs_allergens',
     label: 'Alergeny',
     type: 'checkbox' as const,
@@ -49,6 +81,20 @@ const FIELDS = [
     help: 'Prawo wymaga podania tych czternastu grup.',
   },
   { name: 'rs_diets', label: 'Oznaczenia', type: 'checkbox' as const, options: DIETS },
+  {
+    name: 'rs_hours',
+    label: 'Kiedy podajemy',
+    type: 'textarea' as const,
+    placeholder: 'pn-pt 12:00-16:00',
+    help: 'Puste: zawsze, gdy działa kuchnia.',
+  },
+  {
+    name: 'rs_rate',
+    label: 'VAT',
+    type: 'select' as const,
+    options: { '': 'Jak w ustawieniach wtyczki', ...RATES },
+    help: 'Na przykład 23% dla napojów i alkoholu.',
+  },
   { name: 'rs_away', label: 'Można zamówić na wynos', type: 'toggle' as const, default: true },
   { name: 'rs_out', label: 'Dziś niedostępne', type: 'toggle' as const },
 ];
@@ -69,7 +115,7 @@ export default {
           label: 'Kiedy wydajemy zamówienia',
           type: 'textarea',
           default: 'pn-nd 12:00-21:00',
-          help: 'Każdy zakres dni w osobnej linii, na przykład: pn-czw 12:00-20:00.',
+          help: 'Każdy zakres dni w osobnej linii, na przykład: pn-czw 12:00-20:00. Możesz wpisać też godziny po północy: pt-so 18:00-2:00.',
         },
         { name: 'lead', label: 'Ile minut potrzebuje kuchnia', type: 'number', default: 40, min: 0, max: 1440 },
         { name: 'step', label: 'Godziny co (min)', type: 'number', default: 15, min: 5, max: 120 },
@@ -82,7 +128,7 @@ export default {
           label: 'VAT',
           type: 'select',
           default: '8',
-          options: labels({ 23: '23%', 8: '8%', 5: '5%', zw: 'Zwolniony z VAT' }),
+          options: RATES,
           help: 'Trafi na fakturę ze sklepu przy płatności przez stronę.',
         },
       ],
@@ -100,6 +146,22 @@ export default {
           placeholder: '30-0, 31-1',
           help: 'Początki kodów, do których dowozisz. Puste: wszędzie.',
           when: { field: 'deliver', is: ['1'] },
+        },
+        {
+          name: 'zones',
+          label: 'Strefy dostawy',
+          type: 'repeater',
+          button: 'Dodaj strefę',
+          max: 40,
+          help: 'Gdy koszt zależy od miejsca. Strefy zastępują koszt i kody wyżej. Gdy kod pasuje do kilku, liczy się najdokładniejszy.',
+          when: { field: 'deliver', is: ['1'] },
+          fields: [
+            { name: 'name', label: 'Nazwa', type: 'text', required: true, placeholder: 'Centrum' },
+            { name: 'areas', label: 'Kody pocztowe', type: 'text', required: true, placeholder: '30-0, 31-1' },
+            { name: 'fee', label: 'Koszt dostawy (zł)', type: 'text' },
+            { name: 'least', label: 'Najmniejsze zamówienie (zł)', type: 'text' },
+            { name: 'free', label: 'Za darmo od kwoty (zł)', type: 'text' },
+          ],
         },
       ],
     },
@@ -119,7 +181,13 @@ export default {
     api.addCapability({ name: 'meals', label: 'Zamówienia na wynos', help: 'Lista zamówień z danymi klientów i zmiana ich stanu.' });
     styled(api, CSS);
     around(api, DISH, async (_, values) => ({
-      before: await facts([{ name: 'rs_price', label: 'Cena (zł)', type: 'text' }, ...FIELDS.slice(2, 4)], values),
+      before: await facts(
+        [
+          { name: 'rs_price', label: 'Cena (zł)', type: 'text' },
+          ...FIELDS.filter(({ name }) => ['rs_allergens', 'rs_diets'].includes(name)),
+        ],
+        values,
+      ),
     }));
     describe(api, DISH, (post, values, url, image) => ({
       '@type': 'MenuItem',
@@ -199,6 +267,12 @@ export default {
         const quantity = Number(value);
         return dish && quantity > 0 ? [{ dish: Number(dish), portion: Number(portion), quantity }] : [];
       });
+      const extras = [...form].flatMap(([name, value]) => {
+        const [, kind, dish, extra] = /^([eg])(\d{1,10})-(\d{1,3})$/.exec(name) ?? [];
+        const count = Number(value);
+        if (kind === 'g') return value === '' ? [] : [{ dish: Number(dish), extra: count, quantity: 1 }];
+        return kind && count > 0 ? [{ dish: Number(dish), extra: Number(extra), quantity: count }] : [];
+      });
       return withLanguage(code, true, async () => {
         try {
           return go(
@@ -215,13 +289,14 @@ export default {
                 address: { street: read('street'), postcode: read('postcode', 12), city: read('city', 100) },
                 way: read('way', 40) || 'place',
                 wanted,
+                extras,
               },
               siteUrl(page),
             ),
           );
         } catch (error) {
           const { message } = error as Error;
-          if (!/^(dish|empty|least|area|pay|time)$/.test(message)) console.error('[restaurant]', error);
+          if (!/^(dish|empty|least|area|pay|time|extra|hours|pause)$/.test(message)) console.error('[restaurant]', error);
           return fail(/^\w{3,5}$/.test(message) ? message : 'other');
         }
       });
@@ -269,15 +344,46 @@ export default {
           );
           return 'Zapisano.';
         },
+        pause: async (form) => {
+          await pause(String(form.get('length') ?? ''));
+          return form.get('length') ? 'Zamówienia przez stronę są wstrzymane.' : 'Znów przyjmujemy zamówienia.';
+        },
       },
       render: async ({ params }) => {
         const past = params.get('view') === 'past';
         const list = past
           ? await mealsWhere("status IN ('done', 'cancelled') ORDER BY ready_at DESC LIMIT 100")
           : await mealsWhere("status IN ('new', 'cooking', 'ready') ORDER BY ready_at LIMIT 200");
+        const unclear = past ? [] : (await cardOf()).flatMap(({ dishes }) => dishes.filter((dish) => dish.unclear));
         const row = (meal: (typeof list)[number]): string =>
           `<tr><td><b>${escapeHtml(formatDate(meal.ready_at, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</b><br><span class="status ${meal.status === 'new' ? 'pending' : meal.status === 'cancelled' ? 'bad' : 'ok'}">${say(STATUS[meal.status])}</span></td><td>${meal.data.lines.map((line) => `<b>${line.quantity} ×</b> ${escapeHtml(line.name)}`).join('<br>')}${meal.data.note ? `<br><small>${escapeHtml(meal.data.note)}</small>` : ''}</td><td>${escapeHtml(meal.name)}<br><a href="tel:${escapeHtml(meal.phone)}">${escapeHtml(meal.phone)}</a>${meal.data.address ? `<br><small>${escapeHtml(`${meal.data.address.street}, ${meal.data.address.postcode} ${meal.data.address.city}`)}</small>` : ''}</td><td>${escapeHtml(money(meal.total, 'PLN', language()))}<br><small>${meal.data.paid ? say('zapłacone') : say('przy odbiorze')}</small></td><td>${NEXT[meal.status] ? `<form method="post" class="actions"><input type="hidden" name="id" value="${meal.id}"><input type="hidden" name="to" value="${NEXT[meal.status]}"><button class="primary" name="_action" value="move">${say(STATUS[NEXT[meal.status]!])}</button></form><details><summary>${say('Anuluj')}</summary><form method="post"><input type="hidden" name="id" value="${meal.id}"><input type="hidden" name="to" value="cancelled"><label class="label" for="why-${meal.id}">${say('Powód dla klienta')}</label><input id="why-${meal.id}" name="reason" maxlength="300"><button class="danger" name="_action" value="move">${say('Anuluj zamówienie')}</button></form></details>` : ''}</td></tr>`;
-        return `<nav class="tabs"><a href="?"${past ? '' : ' aria-current="page"'}>${say('Bieżące')}</a><a href="?view=past"${past ? ' aria-current="page"' : ''}>${say('Zakończone')}</a></nav>${list.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${say('Na kiedy')}</th><th>${say('Zamówienie')}</th><th>${say('Klient')}</th><th>${say('Razem')}</th><th>${say('Dalej')}</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<div class="panel empty">${say('Nie ma tu zamówień.')}</div>`}`;
+        return `<nav class="tabs"><a href="?"${past ? '' : ' aria-current="page"'}>${say('Bieżące')}</a><a href="?view=past"${past ? ' aria-current="page"' : ''}>${say('Zakończone')}</a><a href="/admin/x/restaurant/kitchen">${say('Ekran kuchni')}</a></nav>${past ? '' : pauseHtml()}${unclear.length ? `<p class="notice warning">${say('Nie rozumiemy godzin wpisanych przy daniach, więc podajemy je zawsze: {names}. Wpisz je tak: pn-pt 12:00-16:00.', { names: unclear.map((dish) => dish.title).join(', ') })}</p>` : ''}${list.length ? `<div class="table-wrap"><table class="list"><thead><tr><th>${say('Na kiedy')}</th><th>${say('Zamówienie')}</th><th>${say('Klient')}</th><th>${say('Razem')}</th><th>${say('Dalej')}</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>` : `<div class="panel empty">${say('Nie ma tu zamówień.')}</div>`}`;
+      },
+    });
+    api.addScreen({
+      slug: 'kitchen',
+      label: 'Ekran kuchni',
+      icon: 'recipe',
+      capability: 'meals',
+      group: 'content',
+      actions: {
+        move: async (form) => {
+          const id = Number(form.get('id'));
+          const [meal] = await mealsWhere("id = ? AND status IN ('new', 'cooking', 'ready')", id);
+          // Two people may press the same button, and the second press must not skip a step.
+          if (meal?.status === form.get('from')) await moveMeal(id, NEXT[meal.status]!);
+          return '';
+        },
+        pause: async (form) => {
+          await pause(String(form.get('length') ?? ''));
+          return form.get('length') ? 'Zamówienia przez stronę są wstrzymane.' : 'Znów przyjmujemy zamówienia.';
+        },
+      },
+      render: async () => {
+        const list = await mealsWhere("status IN ('new', 'cooking', 'ready') ORDER BY ready_at, id LIMIT 200");
+        const card = (meal: Meal): string =>
+          `<article class="panel rs-ticket" data-meal="${meal.id}" data-status="${meal.status}"${Date.parse(meal.ready_at) < Date.now() && meal.status !== 'ready' ? ' data-late' : ''}><header><b>${escapeHtml(formatDate(meal.ready_at, { hour: '2-digit', minute: '2-digit' }))}</b><span class="status ${meal.status === 'new' ? 'pending' : 'ok'}">${say(STATUS[meal.status])}</span></header><p>${escapeHtml(formatDate(meal.ready_at, { weekday: 'long', day: 'numeric', month: 'long' }))}, ${meal.kind === 'pickup' ? say('odbiór na miejscu') : say('dostawa')}</p><ul>${meal.data.lines.map((line) => `<li${line.name.startsWith('+ ') ? ' class="is-extra"' : ''}><b>${line.quantity} ×</b> ${escapeHtml(line.name)}</li>`).join('')}</ul>${meal.data.note ? `<p class="notice warning">${escapeHtml(meal.data.note)}</p>` : ''}<p>${escapeHtml(meal.name)}, <a href="tel:${escapeHtml(meal.phone)}">${escapeHtml(meal.phone)}</a></p><form method="post"><input type="hidden" name="id" value="${meal.id}"><input type="hidden" name="from" value="${meal.status}"><button class="primary" name="_action" value="move">${say(STATUS[NEXT[meal.status]!])}</button></form></article>`;
+        return `<style>.rs-kitchen{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px;align-items:start}.rs-ticket{margin:0;font-size:1.1em}.rs-ticket header{display:flex;align-items:center;justify-content:space-between;gap:12px}.rs-ticket header b{font-size:2em;line-height:1.1}.rs-ticket ul{padding:0;list-style:none}.rs-ticket li{padding:6px 0;border-bottom:1px solid var(--line)}.rs-ticket .is-extra{padding-left:1.6em}.rs-ticket button{width:100%;min-height:52px;font-size:1.05em}.rs-ticket[data-late] header b{color:var(--danger,#b3261e)}</style><p class="inline"><a class="button" href="/admin/x/restaurant/orders">${say('Lista zamówień')}</a><button type="button" data-sound data-on="${say('Dźwięk włączony')}" aria-pressed="false">${say('Włącz dźwięk')}</button></p>${pauseHtml()}<div data-kitchen aria-live="polite"><div class="rs-kitchen">${list.map(card).join('')}</div>${list.length ? '' : `<div class="panel empty">${say('Kuchnia ma wolne. Nowe zamówienia pokażą się tu same.')}</div>`}</div>${panelScript(KITCHEN)}`;
       },
     });
     api.addTile({

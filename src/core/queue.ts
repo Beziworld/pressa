@@ -1,5 +1,6 @@
 import { rest } from './calm.ts';
 import { all, count, forLongWork, get, insert, json, now, run, surely } from './db.ts';
+import { Frozen, isFrozen } from './freeze.ts';
 import { labels, t } from './i18n.ts';
 import { asOwner, noteUse } from './permissions.ts';
 
@@ -55,10 +56,16 @@ const PART = 45_000;
 /** A lock further away than this was set by a clock that has been put back since. */
 export const SLACK = 2 * 36e5;
 
-const store = globalThis as unknown as { __pressaJobs?: Map<string, { owner: string; run: JobRun }>; __pressaWorking?: boolean };
-const kinds = (): Map<string, { owner: string; run: JobRun }> => (store.__pressaJobs ??= new Map());
-export const handleJob = (kind: string, work: JobRun, owner = 'site'): void =>
-  void kinds().set(owner === 'site' ? kind : `${owner}/${kind}`, { owner, run: work });
+interface Kind {
+  owner: string;
+  run: JobRun;
+  steady: boolean;
+}
+const store = globalThis as unknown as { __pressaJobs?: Map<string, Kind>; __pressaWorking?: boolean };
+const kinds = (): Map<string, Kind> => (store.__pressaJobs ??= new Map());
+/** `steady` is for work that goes on while changes are frozen, because it changes nothing people see. Other work waits. */
+export const handleJob = (kind: string, work: JobRun, owner = 'site', steady = false): void =>
+  void kinds().set(owner === 'site' ? kind : `${owner}/${kind}`, { owner, run: work, steady });
 export const removeJobs = (owner: string): void => {
   for (const [name, item] of kinds()) if (item.owner === owner) kinds().delete(name);
 };
@@ -93,7 +100,8 @@ export async function addJob(
 
 /** Takes the next job, for this process alone. */
 async function claim(): Promise<any> {
-  const known = [...kinds().keys()];
+  const frozen = isFrozen();
+  const known = [...kinds()].filter(([, kind]) => kind.steady || !frozen).map(([name]) => name);
   if (!known.length) return null;
   // A row from the future means that the clock was put back: work that was due then is due now, and only what somebody has planned for later waits.
   const far = new Date(Date.now() + LOCK + SLACK).toISOString();
@@ -202,6 +210,11 @@ async function work(row: any): Promise<boolean> {
     }
     return await close({ status: 'done', note: String(result ?? '').slice(0, 1000) });
   } catch (error) {
+    // Frozen on the way: the work goes on from here when changes are allowed again, and it is not its fault.
+    if (error instanceof Frozen) {
+      await close({ status: 'waiting', note: '', run_at: now() });
+      return false;
+    }
     const delay = error instanceof JobStop ? undefined : DELAYS[row.attempts];
     const note = String((error as Error)?.message ?? error).slice(0, 1000);
     if (!(error instanceof JobStop)) console.error(`[jobs] ${row.kind}`, error);

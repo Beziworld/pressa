@@ -136,6 +136,11 @@ export async function leave(id: number, status: 'out' | 'bounced' | 'complained'
     await run("UPDATE {nl_sends} SET status = 'left' WHERE person_id = ? AND status = 'wait'", id);
   });
 }
+/** Takes back an address that was given up because letters returned. Whoever left on their own can only come back on their own. */
+export async function restore(id: number): Promise<void> {
+  if (!(await run("UPDATE {nl_people} SET status = 'active', misses = 0, left_at = NULL WHERE id = ? AND status = 'bounced'", id)).changes)
+    throw new Error('Przywrócić można tylko adres, który nie działał.');
+}
 const WALL = 3;
 /** Notes that a letter did not arrive. One hard refusal is enough; full boxes and the like need a few in a row. */
 export async function bounce(id: number, hard: boolean): Promise<void> {
@@ -198,16 +203,27 @@ const meaning = (text: string): Status =>
       : /unconfirm|pending|non-sub|niepotw/i.test(text)
         ? 'pending'
         : 'active';
+export const MOST_ROWS = 200_000;
+export interface ImportOptions {
+  lists: number[];
+  status?: Status;
+  language: string;
+}
+/** Rows of a file with people, or a clear word when it has no addresses. */
+export function peopleRows(text: string): Record<string, string>[] {
+  const rows = readSheet(text);
+  if (rows.length && !Object.keys(rows[0]).some((name) => /e-?mail/.test(name)))
+    throw new Error('W pliku nie ma kolumny z adresami e-mail.');
+  return rows.slice(0, MOST_ROWS);
+}
 /**
  * Takes people over from a file of Mailchimp, MailPoet or any sheet with a column of emails. Whoever
  * has left here or there stays out: no file can sign a person up again.
  */
-export async function importPeople(text: string, options: { lists: number[]; status?: Status; language: string }): Promise<Imported> {
+export const importPeople = async (text: string, options: ImportOptions): Promise<Imported> => importRows(peopleRows(text), options);
+export async function importRows(rows: Record<string, string>[], options: ImportOptions): Promise<Imported> {
   const result: Imported = { added: 0, updated: 0, skipped: 0, wrong: 0 };
-  const rows = readSheet(text);
-  if (rows.length && !Object.keys(rows[0]).some((name) => /e-?mail/.test(name)))
-    throw new Error('W pliku nie ma kolumny z adresami e-mail.');
-  for (const row of rows.slice(0, 200_000)) {
+  for (const row of rows) {
     const email = pick(
       row,
       'email address',

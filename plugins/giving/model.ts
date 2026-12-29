@@ -30,6 +30,11 @@ export interface GiftData {
   honour?: Honour;
   /** The donor agreed to hear about what the organisation does. */ contact: boolean;
   /** Page the form stood on. */ page: number;
+  /** What a fee has paid for: a member, and the end of the paid period before it and after it. */ fee?: {
+    member: number;
+    from: string | null;
+    to: string;
+  };
 }
 export interface Gift {
   id: number;
@@ -93,6 +98,18 @@ export const readMark = (kind: string, mark: string): string => {
   return at > 0 && signedEquals(`giving-${kind}:${id}`, mark.slice(at + 1)) ? id : '';
 };
 
+/** Money gathered elsewhere, as the owner has written it down. */
+const startOf = (value: unknown): number =>
+  Math.max(
+    0,
+    Math.round(
+      (Number(
+        String(value ?? '')
+          .replace(/\s/g, '')
+          .replace(',', '.'),
+      ) || 0) * 100,
+    ),
+  );
 export interface Sums {
   raised: number;
   people: number;
@@ -108,7 +125,7 @@ export async function sumsOf(id: number, fields: Record<string, any>): Promise<S
     "SELECT SUM(amount) AS total, COUNT(DISTINCT CASE WHEN email = '' THEN CAST(id AS CHAR(20)) ELSE email END) AS people FROM {gv_gifts} WHERE post_id = ? AND status = 'paid'",
     id,
   );
-  const raised = Number(row?.total ?? 0) + Math.max(0, Math.round((Number(String(fields.gv_start ?? '').replace(',', '.')) || 0) * 100));
+  const raised = Number(row?.total ?? 0) + startOf(fields.gv_start);
   const goal = Math.max(
     0,
     Math.round(
@@ -165,6 +182,7 @@ export interface Cost {
 }
 export interface Account {
   raised: number;
+  /** The part of it that was gathered outside of the site. */ outside: number;
   gifts: number;
   people: number;
   spent: number;
@@ -180,9 +198,17 @@ export async function accountOf(post: number | null, year = ''): Promise<Account
   const [gifts, giftsWith] = where('paid_on');
   const [costs, costsWith] = where('day');
   const sums = await get(
-    `SELECT SUM(amount) AS total, COUNT(*) AS gifts, COUNT(DISTINCT email) AS people FROM {gv_gifts} WHERE status = 'paid' AND kind = 'gift' AND ${gifts}`,
+    `SELECT SUM(amount) AS total, COUNT(*) AS gifts, COUNT(DISTINCT CASE WHEN email = '' THEN CAST(id AS CHAR(20)) ELSE email END) AS people FROM {gv_gifts} WHERE status = 'paid' AND kind = 'gift' AND ${gifts}`,
     ...giftsWith,
   );
+  // Money gathered outside of the site has no day, so it counts since the beginning and in no single year.
+  let outside = 0;
+  if (!year)
+    for (const row of await all(
+      `SELECT m.value FROM {post_meta} m JOIN {posts} p ON p.id = m.post_id WHERE m.name = 'gv_start' AND ${post ? 'p.id = ?' : "p.type = ? AND p.status <> 'trash'"}`,
+      post ?? CAMPAIGN,
+    ))
+      outside += startOf(json(row.value, ''));
   const spent = await get(`SELECT SUM(amount) AS total FROM {gv_costs} WHERE ${costs}`, ...costsWith);
   const list = await all<Cost>(`SELECT * FROM {gv_costs} WHERE ${costs} ORDER BY day DESC, id DESC LIMIT 500`, ...costsWith);
   const years = (
@@ -191,7 +217,8 @@ export async function accountOf(post: number | null, year = ''): Promise<Account
     )
   ).map((row) => String(row.year));
   return {
-    raised: Number(sums?.total ?? 0),
+    raised: Number(sums?.total ?? 0) + outside,
+    outside,
     gifts: Number(sums?.gifts ?? 0),
     people: Number(sums?.people ?? 0),
     spent: Number(spent?.total ?? 0),

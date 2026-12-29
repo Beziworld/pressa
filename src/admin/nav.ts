@@ -1,6 +1,7 @@
 import { failedSendings } from '@/core/outbox';
 import { freshFaults } from '@/core/faults';
 import { approvalsFor, mayApprove } from '@/core/approvals';
+import { mayRelease } from '@/core/releases';
 import { option } from '@/core/options';
 import { roles } from '@/core/roles';
 import { isGuarded, wantedScripts } from '@/core/scripts';
@@ -10,7 +11,8 @@ import { applyFilters } from '@/core/hooks';
 import { isActive, screens, type ScreenGroup } from '@/core/plugins';
 import { availableUpdate } from '@/core/updates';
 import { allTypes, PART, PATTERN, taxonomies, type ContentType, DOCUMENT } from '@/core/types';
-import { can, type User } from '@/core/users';
+import { mayConnect } from '@/core/tokens';
+import { can, type KnownCapability, type User } from '@/core/users';
 import { askedOf, hasShared } from '@/core/doc-access';
 import { canCreate } from '@/core/access';
 
@@ -43,12 +45,12 @@ export async function navigation(user: User): Promise<NavGroup[]> {
 export async function fullNavigation(user: User): Promise<NavGroup[]> {
   const unsent = can(user, 'manage_options') ? await failedSendings() : 0;
   const faults = can(user, 'manage_options') ? await freshFaults(option('faults_seen', '')) : 0;
-  const show = (capability: string, ...items: NavItem[]): NavItem[] => (can(user, capability) ? items : []);
+  const show = (capability: KnownCapability, ...items: NavItem[]): NavItem[] => (can(user, capability) ? items : []);
   const names = taxonomies();
   const typeItem = (type: ContentType): NavItem => ({
     label: type.label,
     url: `/admin/content/${type.name}`,
-    icon: type.name === 'post' ? 'post' : type.name === 'page' ? 'page' : type.name === PATTERN ? 'blocks' : 'shapes',
+    icon: type.name === 'post' ? 'post' : type.name === 'page' ? 'page' : type.name === PATTERN ? 'blocks' : (type.icon ?? 'shapes'),
     children: can(user, 'manage_terms')
       ? names
           .filter((item) => type.taxonomies.includes(item.name))
@@ -96,6 +98,7 @@ export async function fullNavigation(user: User): Promise<NavGroup[]> {
         ...(types.some((type) => ![PATTERN, PART].includes(type.name))
           ? [{ label: t('Kalendarz'), url: '/admin/calendar', icon: 'clock' }]
           : []),
+        ...(mayRelease(user) ? [{ label: t('Wydania'), url: '/admin/releases', icon: 'calendar' }] : []),
         ...show('upload', { label: t('Media'), url: '/admin/media', icon: 'image' }),
         ...show('moderate', { label: t('Komentarze'), url: '/admin/comments', icon: 'comments', badge: pending }),
         ...own('content'),
@@ -151,6 +154,8 @@ export async function fullNavigation(user: User): Promise<NavGroup[]> {
         ...show('manage_roles', { label: t('Role i uprawnienia'), url: '/admin/roles', icon: 'key' }),
         ...show('manage_users', { label: t('Pokaż panel'), url: '/admin/guest', icon: 'eye' }),
         ...(can(user, '*') ? [{ label: t('Konta firmowe'), url: '/admin/company', icon: 'logos' }] : []),
+        ...show('manage_users', { label: t('Klucze i aplikacje'), url: '/admin/keys', icon: 'key' }),
+        ...(mayConnect(user) || can(user, 'manage_users') ? [{ label: t('Opis API'), url: '/admin/rest', icon: 'braces' }] : []),
         ...show('view_activity', { label: t('Dziennik zdarzeń'), url: '/admin/activity', icon: 'activity' }),
         ...own('people'),
       ],

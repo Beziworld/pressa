@@ -1,5 +1,5 @@
-import { all, get, run } from '@/core/db';
-import { findOrder, linesOf, moveOrder, type Order, type OrderLine } from './orders';
+import { all, get, json, run } from '@/core/db';
+import { findOrder, linesOf, moveOrder, workOf, type Order, type OrderLine } from './orders';
 
 export interface PickLine extends OrderLine {
   picked: number;
@@ -13,20 +13,32 @@ export const pickLines = async (orderId: number): Promise<PickLine[]> =>
       orderId,
     )
   ).map((row) => ({ ...row, id: Number(row.id), quantity: Number(row.quantity), picked: Number(row.picked), ean: row.ean ?? '' }));
+/** Orders that wait and have something to pack; a paid booking or a file is no parcel. */
+async function parcels(): Promise<number[]> {
+  const found: number[] = [];
+  for (const row of await all<any>("SELECT id, shipping, data FROM {shop_orders} WHERE status IN ('paid', 'packing') ORDER BY id"))
+    if (
+      (await workOf({ id: Number(row.id), shipping: row.shipping, data: json<Order['data']>(row.data, {} as Order['data']) })) === 'parcel'
+    )
+      found.push(Number(row.id));
+  return found;
+}
 /** Everything needed for the orders that wait, added up, so one walk through the shelves is enough. */
 export async function pickList(): Promise<{ name: string; sku: string; ean: string; quantity: number; orders: number }[]> {
+  const ids = await parcels();
   return (
     await all<any>(
-      "SELECT l.name, l.sku, MAX(COALESCE(i.ean, '')) AS ean, SUM(l.quantity - l.picked) AS quantity, COUNT(DISTINCT l.order_id) AS orders FROM {shop_lines} l JOIN {shop_orders} o ON o.id = l.order_id LEFT JOIN {shop_items} i ON i.id = l.item_id WHERE o.status IN ('paid', 'packing') AND l.quantity > l.picked GROUP BY l.name, l.sku ORDER BY l.name",
+      `SELECT l.name, l.sku, MAX(COALESCE(i.ean, '')) AS ean, SUM(l.quantity - l.picked) AS quantity, COUNT(DISTINCT l.order_id) AS orders FROM {shop_lines} l JOIN {shop_orders} o ON o.id = l.order_id LEFT JOIN {shop_items} i ON i.id = l.item_id WHERE o.id IN (${ids.join(', ') || '0'}) AND l.quantity > l.picked GROUP BY l.name, l.sku ORDER BY l.name`,
     )
   ).map((row) => ({ ...row, quantity: Number(row.quantity), orders: Number(row.orders) }));
 }
 export async function waitingOrders(): Promise<
   (Pick<Order, 'id' | 'number' | 'status' | 'created_at'> & { pieces: number; picked: number })[]
 > {
+  const ids = await parcels();
   return (
     await all<any>(
-      "SELECT o.id, o.number, o.status, o.created_at, SUM(l.quantity) AS pieces, SUM(l.picked) AS picked FROM {shop_orders} o JOIN {shop_lines} l ON l.order_id = o.id WHERE o.status IN ('paid', 'packing') GROUP BY o.id, o.number, o.status, o.created_at ORDER BY o.id LIMIT 200",
+      `SELECT o.id, o.number, o.status, o.created_at, SUM(l.quantity) AS pieces, SUM(l.picked) AS picked FROM {shop_orders} o JOIN {shop_lines} l ON l.order_id = o.id WHERE o.id IN (${ids.join(', ') || '0'}) GROUP BY o.id, o.number, o.status, o.created_at ORDER BY o.id LIMIT 200`,
     )
   ).map((row) => ({ ...row, id: Number(row.id), pieces: Number(row.pieces), picked: Number(row.picked) }));
 }

@@ -183,7 +183,10 @@ export async function follow(order: Order): Promise<void> {
           'Dwie kolejne wpłaty nie dotarły, więc następnych nie będzie. Możesz je wznowić w każdej chwili.',
         );
     }
-  } else if (order.status === 'refunded') await run("UPDATE {gv_gifts} SET status = 'refunded' WHERE id = ? AND status = 'paid'", gift.id);
+  } else if (order.status === 'refunded') {
+    if ((await run("UPDATE {gv_gifts} SET status = 'refunded' WHERE id = ? AND status = 'paid'", gift.id)).changes)
+      await takeBack((await findGift(gift.id))!);
+  }
 }
 /** The money is here: a number, thanks, and what follows from it. Runs once for a gift. */
 export async function receive(gift: Gift, day: string): Promise<boolean> {
@@ -194,7 +197,7 @@ export async function receive(gift: Gift, day: string): Promise<boolean> {
       now(),
       gift.plan_id,
     );
-  if (gift.member_id) await prolong(gift.member_id);
+  if (gift.member_id) await prolong(gift.member_id, gift.id);
   const fresh = (await findGift(gift.id))!;
   await thank(fresh);
   await sendCard(fresh);
@@ -205,25 +208,64 @@ export async function receive(gift: Gift, day: string): Promise<boolean> {
   });
   return true;
 }
-/** A fee moves the end of the paid period on by one. */
-export async function prolong(id: number): Promise<void> {
+/** A fee moves the end of the paid period on by one. The gift remembers it, so that money given back takes the period back as well. */
+export async function prolong(id: number, giftId: number): Promise<void> {
   const member = await findMember(id);
   if (!member) return;
   const until = nextDay(member.paid_until ?? member.since, member.every, Number(member.since.slice(8)));
-  await run(
+  const { changes } = await run(
     `UPDATE {gv_members} SET paid_until = ?, updated_at = ? WHERE id = ? AND ${member.paid_until ? 'paid_until = ?' : 'paid_until IS NULL'}`,
     until,
     now(),
     id,
     ...(member.paid_until ? [member.paid_until] : []),
   );
+  const gift = changes ? await findGift(giftId) : null;
+  if (gift)
+    await run(
+      'UPDATE {gv_gifts} SET data = ? WHERE id = ?',
+      JSON.stringify({ ...gift.data, fee: { member: id, from: member.paid_until, to: until } }),
+      giftId,
+    );
+}
+/** Moves the end of the paid period back by one after a fee was given back or removed. Later fees keep what they paid for. */
+export async function takeBack(gift: Gift): Promise<void> {
+  const member = await findMember(gift.data.fee?.member ?? gift.member_id ?? 0);
+  if (gift.kind !== 'fee' || !member?.paid_until) return;
+  const step = (from: string | null): string => nextDay(from ?? member.since, member.every, Number(member.since.slice(8)));
+  let before = gift.data.fee ? gift.data.fee.from : null;
+  for (let turn = 0, at = before; turn < 240; turn++) {
+    const next = step(at);
+    if (next >= member.paid_until) {
+      if (next === member.paid_until) before = at;
+      else if (!gift.data.fee) return;
+      break;
+    }
+    at = next;
+  }
+  await run(
+    'UPDATE {gv_members} SET paid_until = ?, updated_at = ? WHERE id = ? AND paid_until = ?',
+    before,
+    now(),
+    member.id,
+    member.paid_until,
+  );
 }
 
 /* Letters */
-const letter = async (to: string, code: string, subject: string, html: string): Promise<void> => {
-  if (to) await sendMail({ to, subject, html }).catch((error) => console.error('[giving]', error.message));
-  void code;
-};
+const letter = (to: string, subject: string, html: string): Promise<boolean> =>
+  to
+    ? sendMail({ to, subject, html }).then(
+        () => true,
+        (error) => {
+          console.error('[giving]', error.message);
+          return false;
+        },
+      )
+    : Promise.resolve(false);
+/** `told` holds two marks at once: 1 for the card, 2 for the letter about the whole year. */
+const CARD = 1;
+const YEAR = 2;
 const link = (url: string, text: string): string => `<p><a href="${escapeHtml(url)}">${escapeHtml(text)}</a></p>`;
 export const paperUrl = (gift: Gift): string => siteUrl(`/pressa/giving/paper?gift=${markOf('gift', gift.id)}`);
 export const yearUrl = (email: string, year: string): string =>
@@ -244,7 +286,6 @@ async function thank(gift: Gift): Promise<void> {
     const plan = gift.plan_id ? await findPlan(gift.plan_id) : null;
     await letter(
       gift.email,
-      code,
       t('Dziękujemy: {amount}', { amount: money(gift.amount, 'PLN', code) }),
       `<p>${escapeHtml(t(words)).replace(/\n/g, '<br>')}</p><p>${escapeHtml(t('{amount} na: {title}. Numer: {number}.', { amount: money(gift.amount, 'PLN', code), title: await titleOf(gift), number: gift.receipt ?? '' }))}</p>${settingsOf().name ? link(paperUrl(gift), t('Pobierz potwierdzenie (PDF)')) : ''}${plan ? link(await planUrl(plan), t('Zmień albo zakończ cykliczne wpłaty')) : ''}`,
     );
@@ -255,7 +296,6 @@ async function tellTransfer(gift: Gift, order: Order): Promise<void> {
   await withLanguage(code, true, async () =>
     letter(
       gift.email,
-      code,
       t('Dane do przelewu: {amount}', { amount: money(gift.amount, 'PLN', code) }),
       `<p>${escapeHtml(t('Dziękujemy za chęć pomocy. Zostało tylko zrobić przelew.'))}</p><p>${escapeHtml(order.data.paymentText).replace(/\n/g, '<br>')}<br>${escapeHtml(t('Kwota: {amount}', { amount: money(gift.amount, 'PLN', code) }))}<br>${escapeHtml(t('Tytuł: {number}', { number: order.number }))}</p>`,
     ),
@@ -264,25 +304,26 @@ async function tellTransfer(gift: Gift, order: Order): Promise<void> {
 /** The card for somebody in whose name a gift was made. It goes out once, on the chosen day or at once. */
 export async function sendCard(gift: Gift): Promise<boolean> {
   const honour = gift.data.honour;
-  if (!honour?.to || gift.status !== 'paid' || gift.told || (honour.day && honour.day > today())) return false;
-  if (!(await run('UPDATE {gv_gifts} SET told = 1 WHERE id = ? AND told = 0', gift.id)).changes) return false;
+  if (!honour?.to || gift.status !== 'paid' || gift.told & CARD || (honour.day && honour.day > today())) return false;
+  if (!(await run(`UPDATE {gv_gifts} SET told = told + ${CARD} WHERE id = ? AND told IN (0, ${YEAR})`, gift.id)).changes) return false;
   const code = gift.data.language || mainLanguage();
-  await withLanguage(code, true, async () =>
+  const sent = await withLanguage(code, true, async () =>
     letter(
       honour.to,
-      code,
       honour.kind === 'memory'
         ? t('Darowizna ku pamięci: {who}', { who: honour.who })
         : t('Darowizna w Twoim imieniu od: {name}', { name: gift.name }),
       `<p>${escapeHtml(honour.kind === 'memory' ? t('{name} przekazuje darowiznę ku pamięci: {who}.', { name: gift.name, who: honour.who }) : t('{name} przekazuje darowiznę w Twoim imieniu.', { name: gift.name }))}</p>${honour.text ? `<blockquote>${escapeHtml(honour.text).replace(/\n/g, '<br>')}</blockquote>` : ''}<p>${escapeHtml(t('Na: {title}', { title: await titleOf(gift) }))}</p>${link(await pageOfGift(gift), t('Zobacz, w czym pomaga'))}`,
     ),
   );
-  return true;
+  // A card that did not leave tries again with the cards of the next day.
+  if (!sent) await run(`UPDATE {gv_gifts} SET told = told - ${CARD} WHERE id = ? AND told IN (${CARD}, ${CARD + YEAR})`, gift.id);
+  return sent;
 }
 export async function sendCards(): Promise<number> {
   let sent = 0;
   for (const row of await all(
-    "SELECT * FROM {gv_gifts} WHERE status = 'paid' AND told = 0 AND data LIKE '%\"honour\":%' ORDER BY id DESC LIMIT 2000",
+    "SELECT * FROM {gv_gifts} WHERE status = 'paid' AND told IN (0, 2) AND data LIKE '%\"honour\":%' ORDER BY id DESC LIMIT 2000",
   ))
     if (await sendCard(giftOf(row))) sent++;
   return sent;
@@ -294,7 +335,6 @@ async function tell(plan: Plan, subject: string, text: string, values: Record<st
   await withLanguage(code, true, async () =>
     letter(
       plan.email,
-      code,
       t(subject, values),
       `<p>${escapeHtml(t(text, values))}</p>${more}${link(url, t('Zmień albo zakończ cykliczne wpłaty'))}`,
     ),
@@ -430,17 +470,17 @@ export async function sendYears(year: string): Promise<number> {
     Number(year),
   )) {
     // Remembered with the last gift of the year, so a task that ran twice does not write twice.
-    if (!(await run('UPDATE {gv_gifts} SET told = told + 2 WHERE id = ? AND told < 2', row.last)).changes) continue;
+    if (!(await run(`UPDATE {gv_gifts} SET told = told + ${YEAR} WHERE id = ? AND told < ${YEAR}`, row.last)).changes) continue;
     const code = (await findGift(row.last))!.data.language || mainLanguage();
-    await withLanguage(code, true, async () =>
+    const done = await withLanguage(code, true, async () =>
       letter(
         row.email,
-        code,
         t('Twoje darowizny w roku {year}: {amount}', { year, amount: money(Number(row.total), 'PLN', code) }),
         `<p>${escapeHtml(t('Dziękujemy za cały rok pomocy. W zestawieniu są wszystkie Twoje wpłaty. Przyda się do rozliczenia podatku.'))}</p>${link(yearUrl(row.email, year), t('Pobierz zestawienie (PDF)'))}`,
       ),
     );
-    sent++;
+    if (done) sent++;
+    else await run(`UPDATE {gv_gifts} SET told = told - ${YEAR} WHERE id = ? AND told >= ${YEAR}`, row.last);
   }
   return sent;
 }

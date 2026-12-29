@@ -32,7 +32,7 @@
 
 ## Wtyczka spoza zestawu
 
-Zainstalujesz ją z pliku `.pressa` albo z katalogu. Sprawdzamy podpis autora i pokazujemy uprawnienia. Wtyczka, która wciąż się psuje, zostaje wyłączona, a Ty dostajesz wiadomość.
+Zainstalujesz ją z pliku `.pressa` albo z katalogu. Sprawdzamy podpis autora i pokazujemy uprawnienia. Świeża wersja czeka najpierw 3 dni, bo zła zwykle wychodzi wtedy na jaw. Możesz zmienić tę liczbę albo zainstalować od razu. Wtyczka, która wciąż się psuje, zostaje wyłączona, a Ty dostajesz wiadomość.
 
 ## Własne rodzaje treści
 

@@ -3,8 +3,11 @@ import nodemailer from 'nodemailer';
 import { all, count, get, insert, isOutage, json, now, run, surely, update } from './db.ts';
 import { sayOnce } from './faults.ts';
 import { applyFilters } from './hooks.ts';
+import { Parser } from 'htmlparser2';
 import { labels, t } from './i18n.ts';
+import { escapeHtml } from './links.ts';
 import { dress } from './mail-look.ts';
+import { isNowhere } from './nowhere.ts';
 import { isTest, option } from './options.ts';
 import { demand } from './permissions.ts';
 import { currentVisit } from './visit.ts';
@@ -114,14 +117,43 @@ export const isPassing = (error: any): boolean =>
 export const nextAttempt = (attempts: number, from = Date.now()): string | null =>
   DELAYS[attempts - 1] ? new Date(from + DELAYS[attempts - 1] * 6e4).toISOString() : null;
 
+/** Text of HTML with every code of a character turned into the character. */
+const decode = (html: string): string => {
+  let text = '';
+  const parser = new Parser({ ontext: (part) => void (text += part) }, { decodeEntities: true });
+  parser.end(html);
+  return text;
+};
+/** A letter for programs that show no HTML: with addresses of links, lines and lists, and without codes of characters. */
+export function textOf(html: string): string {
+  const words = (part: string): string =>
+    decode(part.replace(/<[^>]*>/g, ''))
+      .replace(/\s+/g, ' ')
+      .trim();
+  const text = html
+    .replace(/<!--[\s\S]*?-->|<(style|script|head|title)\b[\s\S]*?<\/\1>/gi, '')
+    .replace(/\s+/g, ' ')
+    .replace(/<a\b[^>]*?\shref=(["'])(.*?)\1[^>]*>(.*?)<\/a>/gi, (_, __, href: string, label: string) => {
+      const said = words(label) || words(/\balt="([^"]*)"/i.exec(label)?.[1] ?? '');
+      const address = decode(href).trim();
+      const same = said === address || said === address.replace(/^(mailto|tel):/i, '');
+      return !/^(https?|mailto|tel):/i.test(address) || same ? label : `${escapeHtml(said)}${said ? ': ' : ''}${escapeHtml(address)}`;
+    })
+    .replace(/<li\b[^>]*>/gi, '\n- ')
+    .replace(/<br\s*\/?>|<\/(tr|li|dt|dd)>/gi, '\n')
+    .replace(/<\/?(p|div|h[1-6]|ul|ol|table|blockquote|section|hr|pre)\b[^>]*>/gi, '\n\n');
+  return decode(text.replace(/<\/?t[dh]\b[^>]*>/gi, ' ').replace(/<[^>]*>/g, ''))
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n')
+    .replace(/\n+(?=- )/g, (gap) => (gap.length > 2 ? '\n\n' : '\n'))
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
 async function prepare(message: Message): Promise<Message> {
   const from = option('admin_email') ? `"${option('site_title').replace(/["\r\n]/g, '')}" <${option('admin_email')}>` : undefined;
   return applyFilters('mail', {
     from,
-    text: message.html
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim(),
+    text: textOf(message.html),
     ...message,
     subject: message.subject.replace(/[\r\n]+/g, ' '),
   });
@@ -155,6 +187,7 @@ const isHeld = async (to: string): Promise<boolean> =>
  */
 export async function sendMail(message: Message): Promise<'sent' | 'held'> {
   demand('mail');
+  if (isNowhere(message.to)) return 'held';
   const { private: secret, topic, direct, ...prepared } = await prepare(message);
   // Kept in the panel before anything can go wrong with the mail. A list that fails never stops a letter.
   const wanted =

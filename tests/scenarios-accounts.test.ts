@@ -62,10 +62,10 @@ describe('sessions', () => {
   it('follow a lower role from the next click', async () => {
     const editor = await account('editor', 'editor');
     const token = await startSession(editor.id);
-    expect(can(await sessionUser(token), 'edit_others')).toBe(can(editor, 'edit_others'));
+    expect(can(await sessionUser(token), 'others.post')).toBe(can(editor, 'others.post'));
     await saveUser(as(editor, 'subscriber'), editor.id);
     const now = await sessionUser(token);
-    expect([now?.role, can(now, 'manage_options'), can(now, 'edit_others')]).toEqual(['subscriber', false, false]);
+    expect([now?.role, can(now, 'manage_options'), can(now, 'others.post')]).toEqual(['subscriber', false, false]);
     await disableUser(editor.id);
     expect(await sessionUser(token)).toBeNull();
   });

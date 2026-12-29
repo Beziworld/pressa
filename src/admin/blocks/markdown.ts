@@ -1,3 +1,4 @@
+import { fill } from '../trusted.ts';
 import { Marked } from 'marked';
 
 /**
@@ -81,6 +82,7 @@ function table(element: Element): string | null {
   const simple =
     rows.length > 1 &&
     bare(element, ['style']) &&
+    !element.querySelector('caption, col[class]') &&
     rows[0].every((cell) => cell.localName === 'th') &&
     rows
       .slice(1)
@@ -132,7 +134,7 @@ export function block(element: Element): string {
 }
 export function toMarkdown(html: string): string {
   const holder = document.createElement('template');
-  holder.innerHTML = html;
+  fill(holder, html);
   return [...holder.content.childNodes]
     .map((node) => (node instanceof Element ? block(node) : line(inline(node))))
     .filter(Boolean)

@@ -24,7 +24,9 @@ import type { Message } from '../src/core/mail.ts';
 import { encrypt, setOption } from '../src/core/options.ts';
 import { stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
 import { savePost } from '../src/core/posts.ts';
-import { freshSite } from './setup.ts';
+import { labelsOf, packMany } from '../plugins/shop/many.ts';
+import { readZip } from '../src/core/zip.ts';
+import { account, freshSite } from './setup.ts';
 
 const sent: Message[] = [];
 const secret = encrypt('secret');
@@ -272,7 +274,6 @@ it('keeps a parcel nobody knows about and forgets one that was refused', async (
   await dropParcel(parcel);
   expect((await unpacked(order))[0].left).toBe(1);
   await expect(pack(order, await packing(order, 'orlen', 1), null)).rejects.toThrow('punktu');
-  await expect(pack(order, await packing(order, 'dpd', 1, { point: 'X1234' }), null)).rejects.toThrow('punktów');
   const own = await pack(order, await packing(order, 'own', 1, { weight: 0, tracking: 'ABC', link: 'javascript:alert(1)' }), null);
   expect([own.status, linkOf(own)]).toEqual(['moving', '']);
 });
@@ -316,4 +317,205 @@ it('speaks with carriers that use SOAP and reads what they say', async () => {
   broken = '<s:Fault><faultstring>Bad &lt;password&gt;</faultstring></s:Fault>';
   await expect(pack(order, await packing(order, 'dhl', 1), null)).rejects.toThrow('Bad <password>');
   expect((await get('SELECT COUNT(*) AS n FROM {shop_parcels} WHERE status = ?', 'unsure'))!.n == 0).toBe(true);
+});
+
+it('sends abroad in the way each carrier has for it, and refuses what stays in Poland', async () => {
+  const order = await buy(1, {
+    address: { name: 'Hans Müller', street: 'Lange Str. 5', postcode: '10115', city: 'Berlin', country: 'DE' },
+    phone: '+49 170 1234567',
+  });
+  let body = '';
+  const answers: Record<string, string> = {
+    generatePackagesNumbersV9:
+      '<return><Status>OK</Status><SessionId>5</SessionId><Packages><Package><Status>OK</Status><Parcels><Parcel><Waybill>0000001</Waybill></Parcel></Parcels></Package></Packages></return>',
+    generateSpedLabelsV4: `<return><documentData>${Buffer.from(`%PDF-${'x'.repeat(60)}`).toString('base64')}</documentData></return>`,
+    packagesPickupCallV4: '<return><orderNumber>K1</orderNumber></return>',
+    createShipments: '<createShipmentsResult><item><shipmentId>0000002</shipmentId></item></createShipmentsResult>',
+  };
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    body = String(init.body);
+    const method = /<soapenv:Body><(?:\w+:)?(\w+)/.exec(body)![1];
+    return new Response(
+      `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><n:${method}Response xmlns:n="n">${answers[method]}</n:${method}Response></s:Body></s:Envelope>`,
+    );
+  });
+  await run("UPDATE {shop_orders} SET payment = 'transfer', paid_at = created_at WHERE id = ?", order.id);
+  const paid = (await findOrder(order.id))!;
+  const parcel = await pack(paid, await packing(paid, 'dpd', 1), null);
+  expect(body).toContain('<countryCode>DE</countryCode>');
+  expect(body).toContain('<postalCode>10115</postalCode>');
+  expect(body).toContain('<phone>+491701234567</phone>');
+  await labelOf(parcel);
+  expect(body).toContain('<sessionType>INTERNATIONAL</sessionType>');
+  await callCourier('dpd', '2027-01-04', '10:00', '16:00');
+  expect(body).toContain('<orderType>INTERNATIONAL</orderType>');
+  await run("UPDATE {shop_parcels} SET status = 'cancelled'");
+  await pack(paid, await packing(paid, 'dhl', 1), null);
+  expect(body).toContain('<product>EK</product>');
+  expect(body).toContain('<addressType>C</addressType>');
+  expect(body).toContain('<country>DE</country>');
+  await run("UPDATE {shop_parcels} SET status = 'cancelled'");
+  for (const carrier of ['inpost', 'post'])
+    await expect(pack(paid, await packing(paid, carrier, 1), null)).rejects.toThrow('tylko w Polsce');
+  const far = { ...paid, data: { ...paid.data, address: { ...paid.data.address, country: 'CH' } } };
+  await expect(pack(far, await packing(far, 'dhl', 1), null)).rejects.toThrow('poza Unię');
+  const cod = { ...paid, payment: 'cod', paid_at: null };
+  await expect(pack(cod, await packing(cod, 'dpd', 1), null)).rejects.toThrow('pobraniem');
+});
+it('orders parcels for many orders at once and gives their labels in one file', async () => {
+  let made = 0;
+  vi.stubGlobal('fetch', async (address: string, init: RequestInit = {}) => {
+    const url = new URL(address);
+    if (url.pathname.endsWith('/label'))
+      return url.pathname.includes('/2/') ? new Response('no', { status: 404 }) : new Response(`%PDF-${'x'.repeat(60)}`);
+    if (init.body) return Response.json({ id: ++made, status: 'created', tracking_number: `T${made}` }, { status: 201 });
+    return Response.json({ id: Number(url.pathname.split('/').at(-1)), status: 'confirmed', tracking_number: 'T' });
+  });
+  await setOption('plugin_shop', {
+    ...SETTINGS,
+    shipping: [{ name: 'Kurier', carrier: 'inpost', parcel: 'M', parcel_size: '20 x 20 x 10' }],
+  });
+  const orders = [await buy(1), await buy(2), await buy(1)];
+  for (const order of orders.slice(0, 2)) await run("UPDATE {shop_orders} SET shipping = '0-abc' WHERE id = ?", order.id);
+  const ids = orders.map((order) => order.id);
+  const boss = (await account('boss', 'administrator')).id;
+  const first = await packMany(ids, boss);
+  expect([first.done, first.problems]).toEqual([2, [`${orders[2].number}: Dostawa tego zamówienia nie ma przewoźnika.`]]);
+  expect((await parcelsOf(ids[1]))[0].data).toMatchObject({ weight: 800, size: 'M', sides: [20, 20, 10], cod: 10000 });
+  expect((await findOrder(ids[0]))!.data.tracking).toContain('T1');
+  // A second press orders nothing more.
+  expect((await packMany(ids.slice(0, 2), boss)).done).toBe(0);
+  expect(made).toBe(2);
+  const files = readZip((await labelsOf(ids))!);
+  expect(files.size).toBe(2);
+  expect([...files.keys()].filter((name) => name.endsWith('.pdf'))).toHaveLength(1);
+  expect(files.get('brak.txt')!().toString()).toContain(orders[1].number);
+  expect(await labelsOf([ids[2]])).toBeNull();
+});
+
+const soapWith = (answer: (method: string, body: string, url: string) => string): void => {
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    const body = String(init.body);
+    const method = /<soapenv:Body><(?:\w+:)?(\w+)/.exec(body)![1];
+    return new Response(
+      `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><n:${method}Response xmlns:n="n">${answer(method, body, String(url))}</n:${method}Response></s:Body></s:Envelope>`,
+    );
+  });
+};
+const listed = (carrier: string): Promise<void> =>
+  setOption('plugin_shop', { ...SETTINGS, dpd_points: encrypt('k&y'), shipping: [{ name: 'P', kind: 'point', carrier, price: '9' }] });
+it('follows parcels of DPD and of the Post', async () => {
+  const dpd = async (...codes: string[]): Promise<unknown> => {
+    let asked = '';
+    soapWith((_method, body) => {
+      asked = body;
+      return `<return><confirmId>0</confirmId>${codes.map((code, at) => `<eventsList><businessCode>${code}</businessCode><description>D ${code}</description><eventTime>2027-01-0${at + 1}T10:00:00</eventTime></eventsList>`).join('')}</return>`;
+    });
+    const heard = await carrierOf('dpd')!.hear!(SETTINGS, { outside: '5', tracking: '0000001' });
+    expect(asked).toContain('<waybill>0000001</waybill>');
+    return heard.state;
+  };
+  expect(await dpd()).toBeNull();
+  expect(await dpd('030103')).toBe('ready');
+  expect(await dpd('030103', '040101')).toBe('moving');
+  // A message about the parcel is not a move of the parcel.
+  expect(await dpd('040101', '511201', '511701')).toBe('waiting');
+  expect(await dpd('040101', '511201', '701901')).toBe('delivered');
+  expect(await dpd('040101', '200400', '230403', '190101')).toBe('returned');
+  const post = async (...codes: string[]): Promise<unknown> => {
+    let asked = '';
+    soapWith((_method, body) => {
+      asked = body;
+      return `<n:return xmlns:x="x">${codes.length ? `<x:danePrzesylki><x:zdarzenia>${codes.map((code, at) => `<x:zdarzenie><x:czas>2027-01-0${at + 1} 10:00</x:czas><x:kod>${code}</x:kod><x:nazwa>N ${code}</x:nazwa></x:zdarzenie>`).join('')}</x:zdarzenia></x:danePrzesylki>` : '<x:danePrzesylki xmlns:i="i" i:nil="true"/>'}<x:status>0</x:status></n:return>`;
+    });
+    const heard = await carrierOf('post')!.hear!(SETTINGS, { outside: 'G', tracking: '0000004' });
+    expect(asked).toMatch(/<soapenv:Header>.*UsernameToken.*<t:numer>0000004</);
+    return heard.state;
+  };
+  expect([await post(), await post('P_REJ_KN'), await post('P_NAD'), await post('P_NAD', 'P_A', 'P_WSMS')]).toEqual([
+    null,
+    'ready',
+    'moving',
+    'waiting',
+  ]);
+  expect([await post('P_NAD', 'P_D'), await post('P_NAD', 'P_ZZPZ', 'P_D')]).toEqual(['delivered', 'returned']);
+});
+it('sends to points of DPD, DHL and the Post and keeps their lists', async () => {
+  const PLACE = {
+    active: true,
+    servicePudo: '100;101',
+    name: 'Kiosk',
+    address1: 'Długa 1',
+    city: 'Gdańsk',
+    latitude: '54.35',
+    longitude: '18.65',
+  };
+  let asked = '';
+  await listed('dpd');
+  vi.stubGlobal('fetch', async (url: string) => {
+    asked = url;
+    return Response.json({
+      pudoItems: [
+        { ...PLACE, pudoId: 'PL1', zipCode: '80001' },
+        { ...PLACE, pudoId: 'PL2', zipCode: '80002', servicePudo: '100' },
+        { ...PLACE, pudoId: 'PL3', zipCode: '80003', active: false },
+        { ...PLACE, pudoId: 'PL4', zipCode: '80004', servicePudo: '200' },
+      ],
+    });
+  });
+  expect(await refreshPoints(true)).toBe(2);
+  expect(asked).toContain('key=k%26y');
+  expect((await searchPoints('dpd', '80-001')).map((one) => [one.code, one.address, one.about])).toEqual([
+    ['PL1', 'Długa 1, 80-001 Gdańsk', ''],
+    ['PL2', 'Długa 1, 80-002 Gdańsk', 'bez płatności przy odbiorze'],
+  ]);
+  vi.stubGlobal('fetch', async () => Response.json({ code: '314', message: 'Invalid key' }, { status: 401 }));
+  await expect(refreshPoints(true)).rejects.toThrow('DPD: Invalid key');
+  expect(await findPoint('dpd', 'pl1')).not.toBeNull();
+
+  await listed('post');
+  soapWith((_method, body) => {
+    const region = /<idWojewodztwo>(\d\d)</.exec(body)![1];
+    const office = (id: number, more: string): string =>
+      `<placowka id="${id}" nazwa="FUP Poznań" ulica="Kwiatowa" numerDomu="3" miejscowosc="Poznań" kodPocztowy="60001" ${more}><lokalizacjaGeograficzna><dlugosc>16.9</dlugosc><szerokosc>52.4</szerokosc></lokalizacjaGeograficzna></placowka>`;
+    return region === '30' ? office(240601, 'punktWydaniaEPrzesylki="true"') + office(240602, 'punktWydaniaEPrzesylki="false"') : '';
+  });
+  expect(await refreshPoints(true)).toBe(1);
+  expect(await searchPoints('post', 'Poznań')).toMatchObject([{ code: '240601', address: 'Kwiatowa 3, 60-001 Poznań' }]);
+
+  await listed('dhl');
+  soapWith((_method, body) => {
+    asked = body;
+    return '<getNearestServicepointsAllResult><points><item><address><postcode>30002</postcode><city>Kraków</city><street>Karmelicka</street><houseNumber>7</houseNumber></address><longitude>19.93</longitude><latitude>50.06</latitude><sap>4111177</sap><name>Sklep</name><cod>false</cod></item></points></getNearestServicepointsAllResult>';
+  });
+  expect(await searchPoints('dhl', '30-002')).toMatchObject([{ code: '4111177', name: 'Sklep', address: 'Karmelicka 7, 30-002 Kraków' }]);
+  expect(asked).toContain('<postcode>30002</postcode>');
+  expect([(await findPoint('dhl', '4111177'))?.name, (await findPoint('dhl', '5000000'))?.name, await findPoint('dhl', 'abc')]).toEqual([
+    'Sklep',
+    'DHL 5000000',
+    null,
+  ]);
+  expect(await refreshPoints(true)).toBe(0);
+
+  const order = await buy(3);
+  const bodies: string[] = [];
+  soapWith((method, body) => {
+    bodies.push(body);
+    return {
+      generatePackagesNumbersV9:
+        '<return><Status>OK</Status><SessionId>5</SessionId><Packages><Package><Parcels><Parcel><Waybill>1</Waybill></Parcel></Parcels></Package></Packages></return>',
+      createShipments: '<createShipmentsResult><item><shipmentId>2</shipmentId></item></createShipmentsResult>',
+      addShipment: '<retval numerNadania="3" guid="G"/>',
+    }[method]!;
+  });
+  for (const [carrier, point] of [
+    ['dpd', 'PL1'],
+    ['dhl', '4111177'],
+    ['post', '240601'],
+  ])
+    await pack(order, await packing(order, carrier, 1, { point }), null);
+  expect(bodies[0]).toContain('<dpdPickup><pudo>PL1</pudo></dpdPickup>');
+  expect(bodies[1]).toContain('<product>SP</product>');
+  expect(bodies[1]).toContain('<servicePointAccountNumber>4111177</servicePointAccountNumber>');
+  expect(bodies[2]).toContain('<punktOdbioru id="240601"/></przesylki>');
 });

@@ -24,6 +24,8 @@ final readonly class Media
         public ?int $height,
         /** @var int|null Number of the folder. */
         public ?int $folder,
+        /** @var string `made` when a program has made it, `changed` when it was changed with one, otherwise empty. */
+        public string $ai,
     ) {
     }
 
@@ -39,6 +41,7 @@ final readonly class Media
             width: $data['width'] ?? null,
             height: $data['height'] ?? null,
             folder: $data['folder'] ?? null,
+            ai: $data['ai'],
         );
     }
 }

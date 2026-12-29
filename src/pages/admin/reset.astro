@@ -5,7 +5,7 @@ import { handle, takeNotice } from '@/admin/page';
 import { sendMail } from '@/core/mail';
 import { option } from '@/core/options';
 import { siteUrl } from '@/core/render';
-import { consumeReset, createReset } from '@/core/users';
+import { consumeReset, createReset, resetOwner } from '@/core/users';
 import { escapeHtml } from '@/core/util';
 
 const token = Astro.url.searchParams.get('token') ?? '';
@@ -24,12 +24,13 @@ const { response, notice } = await handle(Astro, {
   },
 });
 if (response) return response;
+const owner = token ? await resetOwner(token) : undefined;
 ---
-<Gate title={token ? t('Ustaw nowe hasło') : t('Odzyskaj hasło')} notice={notice ?? takeNotice(Astro)} intro={token ? undefined : t('Podaj login albo e-mail, a wyślemy odnośnik do zmiany hasła.')}>
-  <form method="post">
+<Gate title={token ? t('Ustaw nowe hasło') : t('Odzyskaj hasło')} notice={notice ?? takeNotice(Astro)} intro={token ? owner && t('Twój login: {login}', { login: owner.login }) : t('Podaj login albo e-mail, a wyślemy odnośnik do zmiany hasła.')}>
+  {token && !owner ? <p>{t('Odnośnik wygasł. Poproś o nowy.')} <a href="/admin/reset">{t('Odzyskaj hasło')}</a></p> : <form method="post">
     {token
       ? <div class="field"><label class="label" for="password">{t('Nowe hasło')}</label><input id="password" type="password" name="password" minlength="10" autocomplete="new-password" required /></div>
       : <div class="field"><label class="label" for="login">{t('Login lub e-mail')}</label><input id="login" name="login" autocomplete="username" required /></div>}
     <div class="form-foot"><button class="primary" name="_action" value={token ? 'change' : 'request'}>{token ? t('Zapisz hasło') : t('Wyślij odnośnik')}</button><a href="/admin/login">{t('Wróć do logowania')}</a></div>
-  </form>
+  </form>}
 </Gate>

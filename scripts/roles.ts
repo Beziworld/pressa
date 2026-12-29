@@ -36,19 +36,21 @@ const SCREENS: Record<string, Screen> = {
   approvals: [['approvals'], 'AEUCR', { [NOBODY]: 'approve back' }],
   // Everybody else sees the sheet on which access is asked for.
   'ask/[id]': [['ask/{private}'], 'AER', { [SIGNED_IN]: 'ask' }],
+  'beside/[id]/all': [['beside/{open}/all'], 'AE', { AE: 'save' }],
   'beside/[id]': [['beside/{translation}'], 'AE', { AE: 'save propose current' }],
   bots: [['bots'], 'A', { A: 'undo' }],
   calendar: [['calendar'], 'AEUCP', { AE: 'move' }],
   changes: [['changes'], 'A', { A: 'undo' }],
-  comments: [['comments', 'comments?status=pending'], 'AE', { AE: 'bulk reply' }],
+  comments: [['comments', 'comments?status=pending'], 'AE', { AE: 'bulk reply correct' }],
+  connect: [['connect'], SIGNED_IN, { [SIGNED_IN]: 'allow refuse' }],
   company: [['company'], 'A', { A: 'save remove only scim token token-off' }],
   'content/[type]/[id]': [
     ['content/post/{private}', 'content/post/{draft}', 'content/page/{page}'],
     'AERP',
-    { AE: 'save publish plan unplan trash translate become restore' },
+    { AE: 'save publish plan unplan hold trash translate become restore' },
   ],
   'content/[type]/import': [['content/post/import', 'content/page/import'], 'AE', { AE: 'file try start undo' }],
-  'content/[type]/index': [['content/post'], 'AEUCP', { AE: 'bulk place save trash', AEUC: 'keep forget' }],
+  'content/[type]/index': [['content/post'], 'AEUCP', { AE: 'bulk quick place save trash', AEUC: 'keep forget' }],
   copy: [['copy'], 'A', { A: 'make drop bring repository fetch compare live' }],
   customize: [['customize'], 'AP', { A: 'save reset restore' }],
   docs: [['docs', 'docs?shelf=all'], 'AEUCR', { AEUC: 'new bring template trash', AEUCR: 'folder star put folder-drop' }],
@@ -61,28 +63,36 @@ const SCREENS: Record<string, Screen> = {
   hub: [['hub'], 'A', { A: 'make end' }],
   index: [[''], `${SIGNED_IN}P`, { A: 'clear', AEUC: 'draft', [SIGNED_IN]: 'arrange arrange-back' }],
   install: [['install'], EVERYBODY, { [NOBODY]: 'database take site' }],
+  keys: [['keys'], 'A', { A: 'remove' }],
   login: [['login'], EVERYBODY, { [EVERYBODY]: 'logout login passkey code back' }],
   'mail/[id]': [['mail/{mail}'], 'A'],
   'mail/index': [['mail'], 'A', { A: 'test resend check' }],
   'manual/[...slug]': [['manual', 'manual/api'], `${SIGNED_IN}P`],
-  'media/[id]': [['media/{file}'], 'AEUP', { AE: 'save crop link replace original trash restore delete' }],
-  'media/index': [['media'], 'AEUP', { AE: 'move trash restore delete folder-add folder-save folder-move folder-delete', AEU: 'upload' }],
-  menus: [['menus?id=1'], 'AEP', { AE: 'save delete' }],
+  'media/[id]': [['media/{file}'], 'AEUP', { AE: 'save crop turn link replace original trash restore delete' }],
+  'media/index': [
+    ['media'],
+    'AEUP',
+    { AE: 'move bulk trash restore delete folder-add folder-save folder-move folder-delete', AEU: 'upload' },
+  ],
+  'my-menu': [['my-menu'], SIGNED_IN, { [SIGNED_IN]: 'up down hide show reset' }],
+  menus: [['menus?id=1'], 'AEP', { AE: 'save hold delete' }],
   multilingual: [['multilingual'], 'A', { A: 'export import machine' }],
   news: [['news'], 'AEUC', { AEUC: 'open read again all ways' }],
   outbox: [['outbox'], 'A', { A: 'again drop unhook' }],
   parts: [['parts'], 'AP', { A: 'create' }],
   'plugins/[slug]': [['plugins/smtp', 'plugins/backup', 'plugins/shop'], 'A', { A: 'save' }],
   'plugins/index': [['plugins'], 'A', { A: 'on off mute unmute back remove bar read purge' }],
-  'plugins/install': [['plugins/install'], 'A', { A: 'file take install source' }],
+  'plugins/install': [['plugins/install'], 'A', { A: 'file take install source closed wait' }],
   pulse: [['pulse'], 'A', { A: 'database repair key key-off' }],
-  register: [['register'], EVERYBODY, { [NOBODY]: 'register' }],
+  register: [['register'], EVERYBODY, { [NOBODY]: 'register confirm' }],
+  releases: [['releases'], 'AE', { AE: 'add rename publish withdraw take go plan unplan look undo drop' }],
   report: [['report'], 'A', { A: 'send' }],
   reset: [['reset'], EVERYBODY, { [EVERYBODY]: 'request change' }],
+  rest: [['rest'], 'A'],
   'roles/[role]': [['roles/editor', 'roles/new'], 'A', { A: 'save reset delete' }],
   'roles/index': [['roles'], 'A'],
   schedule: [['schedule'], 'A', { A: 'run pause stop repeat resume' }],
-  scripts: [['scripts'], 'A', { A: 'allow refuse withdraw' }],
+  scripts: [['scripts'], 'A', { A: 'allow refuse withdraw trial full off' }],
   searches: [['searches'], 'AE', { AE: 'pins clear' }],
   security: [
     ['security'],
@@ -92,7 +102,7 @@ const SCREENS: Record<string, Screen> = {
   'seo/[section]': [
     ['overview', 'bulk', 'phrases', 'links', 'facts', 'redirects', 'settings'].map((name) => `seo/${name}`),
     'AEP',
-    { AE: 'settings bulk propose redirect-save redirect-delete forget reindex outer joinings facts rate' },
+    { AE: 'settings bulk propose redirect-save redirect-delete redirect-bring forget reindex outer joinings facts rate' },
   ],
   server: [['server'], 'A', { A: 'try move offer offer-off check watch' }],
   'settings/[section]': [
@@ -129,15 +139,16 @@ const SCREENS: Record<string, Screen> = {
   ],
   start: [['start'], 'A', { A: 'make' }],
   sure: [['sure'], SIGNED_IN, { [SIGNED_IN]: 'confirm passkey' }],
-  'terms/[taxonomy]': [['terms/category', 'terms/tag'], 'AEP', { AE: 'save delete' }],
-  themes: [['themes'], 'AP', { A: 'activate' }],
-  tools: [['tools'], 'A', { A: 'export erase images revisions safe policy files trash contacts' }],
+  'terms/[taxonomy]': [['terms/category', 'terms/tag'], 'AEP', { AE: 'save merge delete' }],
+  themes: [['themes'], 'AP', { A: 'activate back drop older remove' }],
+  'themes/install': [['themes/install'], 'A', { A: 'file take install' }],
+  tools: [['tools'], 'A', { A: 'export erase images revisions safe freeze thaw policy files trash contacts' }],
   transfer: [['transfer'], 'A', { A: 'config-export config-compare config-import content-export content-plan content-import test live' }],
   translations: [['translations'], 'A', { A: 'propose save import' }],
   types: [['types'], 'A', { A: 'save' }],
   undo: [['undo'], SIGNED_IN, { A: 'undo' }],
   updates: [['updates'], 'A', { A: 'check back trial install upgrade stay reconsider save' }],
-  'users/[id]': [['users/{boss}', 'users/{other}', 'users/new'], 'A', { A: 'device-off save power two-factor-off delete' }],
+  'users/[id]': [['users/{boss}', 'users/{other}', 'users/new'], 'A', { A: 'device-off save invite power two-factor-off join delete' }],
   'users/index': [['users'], 'A'],
   'versions/[id]': [['versions/{private}', 'versions/{draft}'], 'AER', { AE: 'restore piece name copy' }],
   widgets: [['widgets'], 'AP', { A: 'save' }],
@@ -153,6 +164,23 @@ const MORE_SCREENS: Screen[] = [
 
 /** Screens of official plugins. One permission opens a screen together with everything on it. */
 const PLUGIN_SCREENS: Record<string, string> = {
+  'bip/requests': 'AE',
+  'booking/grid': 'A',
+  'booking/codes': 'A',
+  'crm/state': 'A',
+  'directory/changes': 'AE',
+  'giving/bank': 'A',
+  'giving/letters': 'A',
+  'insert-code/snippets': 'A',
+  'members/letters': 'A',
+  'members/numbers': 'A',
+  'messengers/channels': 'A',
+  'office/questions': 'AE',
+  'restaurant/kitchen': 'A',
+  'school/plans': 'AE',
+  'shop/counting': 'A',
+  'shop/sheets': 'A',
+  'social/posts': 'AEUC',
   'backup/list': 'A',
   'bip/check': 'A',
   'booking/bookings': 'A',
@@ -216,9 +244,9 @@ const WITH_PASSWORD: Record<string, string> = {
   'users/{other}': 'delete',
   'roles/editor': 'save reset delete',
   plugins: 'on off purge remove back',
-  'plugins/install': 'install source',
+  'plugins/install': 'install source closed wait',
   hub: 'make',
-  scripts: 'allow',
+  scripts: 'allow trial off',
   shield: 'save',
   copy: 'bring live repository',
   changes: 'undo',
@@ -226,16 +254,28 @@ const WITH_PASSWORD: Record<string, string> = {
   'plugins/backup': 'save',
   'plugins/limit-login': 'save',
   'plugins/smtp': 'save',
-  themes: 'activate',
+  themes: 'activate back older remove',
+  'themes/install': 'install',
   'settings/security': 'save',
   transfer: 'config-import content-import test',
-  tools: 'export erase safe',
+  tools: 'export erase safe freeze thaw',
   updates: 'install',
   'x/shop/orders': 'refund',
-  'x/backup/list': 'remove piece trust',
+  'x/backup/list': 'remove piece trust lock unlock',
+  'x/sites/sites': 'update share drop',
 };
 /** Addresses of plugins below /pressa that belong to people who run the site. All others answer everybody, each with a check of its own. */
 const PLUGIN_STAFF: Record<string, string> = {
+  'booking/export.csv': 'A',
+  'consent/export': 'A',
+  'members/students': 'A',
+  'shop/counting.csv': 'A',
+  'shop/goods': 'A',
+  'shop/labels': 'A',
+  'shop/orders.csv': 'A',
+  'shop/stock.csv': 'A',
+  'shop/tiers.csv': 'A',
+  'support/typing': 'A',
   'backup/download': 'A',
   'booking/joined': 'A',
   'forms/export': 'AE',
@@ -253,6 +293,26 @@ const PLUGIN_STAFF: Record<string, string> = {
   'stats/joined': 'A',
 };
 const PLUGIN_PUBLIC = [
+  'bip/rejestr-zmian.csv',
+  'bip/request',
+  'booking/price',
+  'booking/ticket.pdf',
+  'club/matches.ics',
+  'directory/edit',
+  'directory/key',
+  'directory/message',
+  'estate/card',
+  'forms/step',
+  'google-place/show',
+  'office/ask',
+  'podcast/key',
+  'proofs/pay',
+  'school/wzor.csv',
+  'shop/again',
+  'shop/balance',
+  'shop/guarantee',
+  'stats/contact',
+  'support/watch',
   'booking/book',
   'booking/calendar.ics',
   'booking/change',
@@ -338,7 +398,18 @@ const PLUGIN_PUBLIC = [
   'support/vote',
 ];
 /** Addresses that take data from other servers, so a foreign origin is no reason to refuse; each checks a signature or a key. */
-const PLUGIN_FOREIGN = ['newsletter/confirm', 'newsletter/leave', 'newsletter/reports', 'shop/notify', 'sites/run', 'webhooks/in'];
+const PLUGIN_FOREIGN = [
+  'giving/quiet',
+  'members/quiet',
+  'support/watch-off',
+  'support/watch-on',
+  'newsletter/confirm',
+  'newsletter/leave',
+  'newsletter/reports',
+  'shop/notify',
+  'sites/run',
+  'webhooks/in',
+];
 
 /** What a script file answers: method, address, who gets it and the fields sent. `key` marks an address that takes a signature or a key and knows nothing of accounts. The last value is the answer to those let in where there is nothing to give them, such as an entry that does not exist. */
 type Endpoint = [method: 'GET' | 'POST', address: string, who: string, fields?: Record<string, string>, answer?: number];
@@ -350,6 +421,8 @@ const ENDPOINTS: Record<string, Endpoint[] | 'key'> = {
     ['GET', '/admin/api/part?id=abcdefghijkl', 'AEU'],
     ['GET', '/admin/api/find?q=tajne', `${SIGNED_IN}P`],
     ['GET', '/admin/api/library', 'AEUCP'],
+    ['GET', '/admin/api/chosen?ids={private}', 'AEUCP'],
+    ['GET', '/admin/api/terms?q=ta', 'AEUCP'],
     ['GET', '/admin/api/posts?q=tajne', 'AEUCP'],
     ['GET', '/admin/api/posts?q=tajne&kind=page', 'AEUCP'],
     ['GET', '/admin/api/patterns', 'AEUCP'],
@@ -366,6 +439,7 @@ const ENDPOINTS: Record<string, Endpoint[] | 'key'> = {
     ['POST', '/admin/api/share', 'AE', { post: '{private}', action: 'people' }],
     ['POST', '/admin/api/share', 'AE', { post: '{draft}', action: 'create', days: '1' }],
     ['POST', '/admin/api/pattern', 'AE', { title: 'Wzór', html: '<p>x</p>' }],
+    ['POST', '/admin/api/pattern-text', 'AEUC', { id: '0' }, 404],
     ['POST', '/admin/api/keys', SIGNED_IN, { keys: '{}' }],
     ['POST', '/admin/api/spelling', 'AEUC', { texts: '[]' }, 502],
     ['POST', '/admin/api/push', SIGNED_IN, {}, 502],
@@ -379,6 +453,10 @@ const ENDPOINTS: Record<string, Endpoint[] | 'key'> = {
     ['POST', '/admin/api/live', 'AE', { post: '{private}', action: 'merge', base: '', mine: '', theirs: '' }],
     ['POST', '/admin/api/live', 'AE', { post: '{draft}', action: 'moment', title: 'x', html: '<p>x</p>' }],
   ],
+  'admin/media/zip': [['POST', '/admin/media/zip', 'AEU', { 'ids[]': '{file}' }]],
+  'admin/pins': [['POST', '/admin/pins', SIGNED_IN, { rows: '20' }]],
+  'admin/seo/redirects.csv': [['GET', '/admin/seo/redirects.csv', 'AE']],
+  'admin/themes/export': [['POST', '/admin/themes/export', 'A', { name: 'Podmiana' }]],
   'admin/api/plain': [['POST', '/admin/api/plain', 'A']],
   'admin/api/wordpress': [['POST', '/admin/api/wordpress', 'A']],
   'admin/app-icon': [['GET', '/admin/app-icon', SIGNED_IN]],
@@ -398,6 +476,9 @@ const ENDPOINTS: Record<string, Endpoint[] | 'key'> = {
   ],
   'api/graphql': [['GET', '/api/graphql?query={site{title}}', EVERYBODY]],
   'api/mcp': 'key',
+  'api/oauth/register': 'key',
+  'api/oauth/token': 'key',
+  'api/oauth/revoke': 'key',
   'api/scim/v2/[...path]': 'key',
   'pressa/config': 'key',
   'pressa/copy': 'key',
@@ -410,6 +491,10 @@ const ENDPOINTS: Record<string, Endpoint[] | 'key'> = {
     ['GET', '/api/v1/content/post', EVERYBODY],
   ],
   feed: [['GET', '/feed', EVERYBODY]],
+  '[...path]/feed': [
+    ['GET', '/nic-takiego/feed', NOBODY],
+    ['GET', '/tajne-prywatne/feed', NOBODY],
+  ],
   'llms.txt': [['GET', '/llms.txt', EVERYBODY]],
   'robots.txt': [['GET', '/robots.txt', EVERYBODY]],
   'sitemap.xml': [['GET', '/sitemap.xml', EVERYBODY]],
@@ -447,6 +532,7 @@ const ENDPOINTS: Record<string, Endpoint[] | 'key'> = {
     ['GET', '/pressa/sso/none/start', NOBODY],
     ['POST', '/pressa/sso/none/acs', NOBODY],
   ],
+  'pressa/theme/[slug]/[stamp]/[...file]': [['GET', '/pressa/theme/none/x/style.css', NOBODY]],
   'pressa/vitals': [['POST', '/pressa/vitals', EVERYBODY]],
   'uploads/[...file]': [
     ['GET', '/uploads/{upload}', EVERYBODY],
@@ -517,7 +603,9 @@ async function readRegistry(): Promise<Registry> {
           ? next(`${name}.ts`, context)
           : next(name, context),
     load: (url, context, next) =>
-      /\.css|\?raw/.test(url) ? { format: 'module', source: 'export default ""', shortCircuit: true } : next(url, context),
+      /\.css|\?raw/.test(url)
+        ? { format: 'module', source: 'export default ""', shortCircuit: true }
+        : next(url, url.endsWith('.json') ? { ...context, importAttributes: { type: 'json' } } : context),
   });
   const load = (file: string): Promise<any> => import(pathToFileURL(path.resolve(file)).href);
   const [{ declareNeeds }, { apiFor, screens }, { roles }] = [
@@ -646,6 +734,7 @@ async function person(who: Person, role: string): Promise<number> {
     email: `${login}@example.com`,
     name: `Osoba ${who}`,
     role,
+    way: 'password',
     password: `haslo-dlugie-${who}-1`,
     current: site.password,
   });
@@ -669,7 +758,7 @@ async function file(who: Person, name: string): Promise<string> {
 await signIn('A', site.login, site.password);
 for (const slug of registry.plugins)
   check(`the plugin ${slug} starts`, (await ask('A', '/admin/plugins', form({ _action: 'on', slug }))).status === 303);
-await must('A', '/admin/settings/languages', { _action: 'save', language: 'pl', 'languages[]': 'en' });
+await must('A', '/admin/settings/languages', { _action: 'save', language: 'pl', 'languages[]': ['en', 'de'] });
 const ids: Record<string, string> = { boss: '1', theme: 'one' };
 const ROLES: Record<string, string> = { E: 'editor', U: 'author', C: 'contributor', R: 'reviewer', S: 'subscriber', M: 'subscriber' };
 for (const [who, role] of Object.entries(ROLES)) ids[`person${who}`] = String(await person(who, role));
@@ -866,7 +955,7 @@ const FIELDS: Record<string, Values> = {
     view: '1',
     name: 'Podmiana',
   },
-  'media/index': { 'ids[]': '{file}', target: '1', name: 'Podmiana', folder: '1' },
+  'media/index': { operation: 'credit', credit: 'Podmiana', 'ids[]': '{file}', target: '1', name: 'Podmiana', folder: '1' },
   'media/[id]': { title: 'Podmiana', alt: 'Podmiana', left: '0', top: '0', width: '10', height: '10' },
   docs: { 'ids[]': '{draft}', name: 'Podmiana' },
   undo: { id: '{undo}' },
@@ -1065,7 +1154,7 @@ async function makeKey(who: Person, password: string, writes: boolean): Promise<
         await ask(
           who,
           '/admin/security',
-          form({ _action: 'add-token', password, token_name: 'Próba', writes: writes ? '1' : '', days: '30' }),
+          form({ _action: 'add-token', password, token_name: 'Próba', level: writes ? 'write' : 'read', days: '30' }),
         )
       ).text,
     )?.[0] ?? ''

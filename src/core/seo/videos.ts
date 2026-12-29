@@ -1,3 +1,4 @@
+import { openText } from '../when.ts';
 import { embedSource } from '../embed.ts';
 import { findMedia, mediaUrl } from '../media.ts';
 import { siteAddress } from '../options.ts';
@@ -14,12 +15,13 @@ export interface Video {
 const absolute = (address: string): string => (address.startsWith('/') ? siteAddress() + address : address);
 /** Films in a text, as maps for search engines need them. One without a picture is left out, because it would be refused. */
 export async function videosOf(post: Post): Promise<Video[]> {
-  if (!/<video|youtu|vimeo/i.test(post.content)) return [];
+  const content = openText(post.content);
+  if (!/<video|youtu|vimeo/i.test(content)) return [];
   const cover = await findMedia(post.featured_id);
   const image = cover ? absolute(mediaUrl(cover, 'large')) : '';
-  const about = post.excerpt || plain(post.content).slice(0, 300) || post.title;
+  const about = post.excerpt || plain(content).slice(0, 300) || post.title;
   const found = new Map<string, Video>();
-  for (const [whole, attributes, body] of post.content.matchAll(
+  for (const [whole, attributes, body] of content.matchAll(
     /<video\b([^>]*)>([\s\S]*?)<\/video>(?:\s*<figcaption[^>]*>[\s\S]*?<\/figcaption>)?/gi,
   )) {
     const file = /\ssrc="([^"]+)"/i.exec(attributes)?.[1] ?? /<source\b[^>]*\ssrc="([^"]+)"/i.exec(body)?.[1];
@@ -35,7 +37,7 @@ export async function videosOf(post: Post): Promise<Video[]> {
         file: absolute(file.replace(/&amp;/g, '&')),
       });
   }
-  for (const [address] of post.content.matchAll(
+  for (const [address] of content.matchAll(
     /https:\/\/(?:www\.|m\.|player\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be|vimeo\.com)\/[^\s"'<\]]+/gi,
   )) {
     const player = embedSource(address);

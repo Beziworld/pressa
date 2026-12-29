@@ -44,7 +44,7 @@ const LOOK = { new: ['pending', t('Do przetłumaczenia')], same: ['', t('Tak jak
 ---
 <Layout title={source.title || t('(bez tytułu)')} notice={notice} back={{ label: t('Wersje językowe'), url: `/admin/multilingual?type=${source.type}` }} intro={`${LANGUAGES[from]} → ${LANGUAGES[code]}`}>
   <Fragment slot="actions"><a class="button" href={`/admin/content/${source.type}/${source.id}`}>{t('Edytuj oryginał')}</a>{target && <a class="button" href={`/admin/content/${target.type}/${target.id}`}>{t('Edytuj tłumaczenie')}</a>}</Fragment>
-  {codes.length > 1 && <nav class="tabs" aria-label={t('Język tłumaczenia')}>{codes.map((item) => <a href={`?language=${item}`} aria-current={item === code ? 'page' : undefined}>{LANGUAGES[item]}</a>)}</nav>}
+  {codes.length > 1 && <nav class="tabs" aria-label={t('Język tłumaczenia')}>{codes.map((item) => <a href={`?language=${item}`} aria-current={item === code ? 'page' : undefined}>{LANGUAGES[item]}</a>)}<a href={`/admin/beside/${source.id}/all`}>{t('Wszystkie')}</a></nav>}
   {stale && <p class="notice">{t('Oryginał zmienił się po tym tłumaczeniu. Nowe i zmienione zdania mają znacznik „Do przetłumaczenia”.')}</p>}
   {loose && <p class="notice">{t('Tłumaczenie ma inny układ niż oryginał, więc nie dopasujemy zdań. Zapis z tego ekranu ułoży je od nowa według oryginału. Jeśli wolisz zostawić układ, popraw je w edytorze i oznacz jako aktualne.')}</p>}
   {proposed.texts && <p class="notice ok">{t('Propozycje tłumaczeń: {count}. Przeczytaj je i zapisz, dopiero wtedy zaczną obowiązywać.', { count: proposed.texts.size })}</p>}

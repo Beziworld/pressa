@@ -21,11 +21,12 @@ const EVERY = 5 * 6e4;
 /** An installation that has been silent for so long has been switched off. */
 const ALIVE = 30 * 6e4;
 const FORGET = 864e5;
-const store = globalThis as unknown as { __pressaTwin?: { from: number; told: number } };
+const store = globalThis as unknown as { __pressaTwin?: { from: number; told: number; name?: string } };
 const ownName = (): string =>
   `twin_${createHash('sha256').update('twin').update(encryptionKey()).update(instanceKey()).digest('hex').slice(0, 16)}_seen`;
 const others = (): [string, Twin][] => {
-  const own = ownName();
+  // Both keys lie in files, and the screens of the panel ask all the time. The name is made anew with every mark.
+  const own = store.__pressaTwin?.name ?? ownName();
   return [...optionMap()].filter(([name, value]) => NAME.test(name) && name !== own && !!value && typeof value === 'object') as [
     string,
     Twin,
@@ -37,8 +38,9 @@ export async function leaveMark(date = Date.now()): Promise<void> {
   const mine = (store.__pressaTwin ??= { from: date, told: -Infinity });
   if (performance.now() - mine.told < EVERY) return;
   mine.told = performance.now();
+  mine.name = ownName();
   await upsert('options', ['name'], {
-    name: ownName(),
+    name: mine.name,
     value: JSON.stringify({ at: new Date(date).toISOString(), host: hostname(), folder: dataDir(), url: siteAddress() } satisfies Twin),
   });
   for (const [name, twin] of others())

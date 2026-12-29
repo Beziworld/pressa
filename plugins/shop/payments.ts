@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { all, count, get, insert, now, run, transaction } from '@/core/db';
+import { isFrozen } from '@/core/freeze';
 import { labels, mainLanguage, t } from '@/core/i18n';
 import { sendMail } from '@/core/mail';
 import { option, setOption } from '@/core/options';
+import { doAction } from '@/core/hooks';
 import { siteUrl } from '@/core/render';
 import { escapeHtml } from '@/core/util';
 import { currentVisit } from '@/core/visit';
-import { gatewayOf, GATEWAYS, Refused, type Said, type Way } from './gateways';
+import { gatewayOf, GATEWAYS, Refused, type Card, type Said, type Way } from './gateways';
 import { money } from './money';
 import { addNote, dueOf, expireOrders, findOrder, moveOrder, NEXT, type Order, type Payment } from './orders';
 
@@ -141,7 +143,7 @@ export async function startPayment(order: Order, back: string): Promise<string> 
 }
 
 /** Pays an order with the card used for an earlier one. False when the customer has to do it. */
-export async function chargeAgain(order: Order, earlier: number): Promise<boolean> {
+export async function chargeAgain(order: Order, earlier: number, card?: Card): Promise<boolean> {
   const settings = settingsOf();
   const gateway = gatewayOf(order.payment);
   const before = await get<PaymentRow>(
@@ -149,7 +151,7 @@ export async function chargeAgain(order: Order, earlier: number): Promise<boolea
     earlier,
     gateway?.id ?? '',
   );
-  if (!gateway?.again || !gateway.ready(settings) || !before) return false;
+  if (!gateway?.again || !gateway.ready(settings) || (!before && !card)) return false;
   const attempt = {
     reference: `${order.id}-${randomBytes(12).toString('hex')}`,
     outside_id: '',
@@ -166,7 +168,7 @@ export async function chargeAgain(order: Order, earlier: number): Promise<boolea
     created_at: now(),
   });
   try {
-    const ask = (): Promise<Said> => gateway.again!(settings, before, { ...attempt, number: order.number });
+    const ask = (): Promise<Said> => gateway.again!(settings, before ?? null, { ...attempt, number: order.number }, card);
     // After a lost answer the same question is safe, because the operator knows it by its reference.
     const said = await ask().catch((error) => {
       if (error instanceof Refused) throw error;
@@ -231,7 +233,13 @@ export async function settle(operator: string, said: Said): Promise<void> {
     ).changes
   )
     return;
-  if (order.status === 'new' && (await moveOrder(order, 'paid', null))) return;
+  if (order.status === 'new' && (await moveOrder(order, 'paid', null))) {
+    // The order was corrected while the customer was paying, so the panel has to show the difference.
+    const fresh = (await findOrder(order.id))!;
+    if (row.amount !== dueOf(fresh))
+      await run('UPDATE {shop_orders} SET data = ? WHERE id = ?', JSON.stringify({ ...fresh.data, settled: row.amount }), order.id);
+    return;
+  }
   // The money has come for an order that no longer waits for it: it was let go, cancelled or paid already.
   await tellOwner(
     order,
@@ -261,6 +269,8 @@ export async function finishPaid(at = Date.now()): Promise<number> {
 }
 /** Asks the operator about attempts that have not ended, because a report can get lost. */
 export async function refreshPayments(orderId?: number): Promise<void> {
+  // Nothing can be written down now, and the operator keeps the answer until it can.
+  if (isFrozen()) return;
   const settings = settingsOf();
   const rows = await all<PaymentRow>(
     `SELECT * FROM {shop_payments} WHERE status = 'started' AND created_at >= ? AND (checked_at IS NULL OR checked_at < ?) ${orderId ? 'AND order_id = ?' : ''} ORDER BY id DESC LIMIT 40`,
@@ -274,6 +284,25 @@ export async function refreshPayments(orderId?: number): Promise<void> {
     await run('UPDATE {shop_payments} SET checked_at = ? WHERE id = ?', now(), row.id);
     try {
       await settle(row.operator, { ...(await gateway.check(settings, row)), reference: row.reference });
+    } catch (error) {
+      console.error('[shop]', (error as Error).message);
+    }
+  }
+}
+/** Asks how refunds have ended at operators that send no report about them. */
+export async function refreshRefunds(): Promise<void> {
+  const settings = settingsOf();
+  const rows = await all<RefundRow & { outside: string }>(
+    "SELECT r.*, r.outside_id AS outside FROM {shop_refunds} r WHERE r.status = 'waiting' AND r.outside_id != '' AND r.created_at >= ? ORDER BY r.id DESC LIMIT 40",
+    new Date(Date.now() - 45 * 864e5).toISOString(),
+  );
+  for (const refund of rows) {
+    const row = (await get<PaymentRow>('SELECT * FROM {shop_payments} WHERE id = ?', refund.payment_id))!;
+    const gateway = gatewayOf(row.operator);
+    if (!gateway?.refunded || !gateway.ready(settings)) continue;
+    try {
+      const state = await gateway.refunded(settings, row, refund.outside);
+      if (state !== 'waiting') await endRefund(refund, row, state === 'paid');
     } catch (error) {
       console.error('[shop]', (error as Error).message);
     }
@@ -333,7 +362,10 @@ export async function sendRefund(id: number): Promise<RefundRow['status']> {
     await run("UPDATE {shop_refunds} SET outside_id = ?, note = '' WHERE id = ?", outside, id);
     if (state !== 'waiting') await endRefund(refund, row, state === 'paid');
     // Przelewy24 gives no answer here that the money has gone back, so an accepted order for it has to be enough.
-    else if (row.operator === 'p24') await markReturned(row);
+    else if (row.operator === 'p24') {
+      await tellReturned(refund, row);
+      await markReturned(row);
+    }
     return state === 'paid' ? 'done' : state === 'failed' ? 'failed' : 'waiting';
   } catch (error) {
     if (error instanceof Refused) {
@@ -347,8 +379,26 @@ export async function sendRefund(id: number): Promise<RefundRow['status']> {
     );
   }
 }
+/**
+ * Gives back a part of what was paid for an order, and says how much in the language of the customer.
+ * Where no operator can do it, a note tells the owner to send the money; `{amount}` stands for the sum.
+ */
+export async function refundOrder(order: Order, amount: number, note: string): Promise<string> {
+  if (!order.paid_at || order.status === 'refunded' || amount < 1) return '';
+  const text = money(amount, order.currency, order.data.language);
+  const online = (await paymentsOf(order.id)).find((payment) => payment.status === 'paid' && payment.amount - payment.refunded >= amount);
+  if (online)
+    try {
+      await refundPayment(online.id, amount, null);
+      return text;
+    } catch (error) {
+      console.error('[shop]', (error as Error).message);
+    }
+  await addNote(order.id, t(note, { amount: text }, mainLanguage()), null);
+  return text;
+}
 async function endRefund(refund: RefundRow, row: PaymentRow, good: boolean, note = ''): Promise<void> {
-  await transaction(async () => {
+  const ended = await transaction(async () => {
     if (
       !(
         await run(
@@ -359,15 +409,32 @@ async function endRefund(refund: RefundRow, row: PaymentRow, good: boolean, note
         )
       ).changes
     )
-      return;
+      return false;
     if (!good) await run('UPDATE {shop_payments} SET refunded = refunded - ? WHERE id = ?', refund.amount, row.id);
+    return true;
   });
-  if (good) await markReturned(row);
-  else
+  if (!ended) return;
+  if (good) {
+    // Money ordered at Przelewy24 was told about at once, because no answer from there is certain to come.
+    if (row.operator !== 'p24') await tellReturned(refund, row);
+    await markReturned(row);
+  } else
     await tellOwner(
       (await findOrder(row.order_id))!,
       t('Operator odrzucił zwrot {amount}.', { amount: money(refund.amount, row.currency) }, mainLanguage()),
     );
+}
+/** Tells other plugins that money has gone back, also when it was only a part of it. */
+async function tellReturned(refund: RefundRow, row: PaymentRow): Promise<void> {
+  const [order, fresh] = [await findOrder(row.order_id), await get<PaymentRow>('SELECT * FROM {shop_payments} WHERE id = ?', row.id)];
+  if (order && fresh)
+    await doAction('shop:refund', order, {
+      amount: refund.amount,
+      currency: row.currency,
+      operator: row.operator,
+      reference: refund.reference,
+      whole: fresh.refunded >= fresh.amount,
+    });
 }
 /** An order whose whole payment went back is refunded. */
 async function markReturned(row: PaymentRow): Promise<void> {

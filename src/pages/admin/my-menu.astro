@@ -1,0 +1,45 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { navigation } from '@/admin/nav';
+import { arrangedMenu, hideItem, isOwnMenu, moveItem, resetMenu } from '@/admin/own-menu';
+import { t } from '@/core/i18n';
+import { icon } from '@/icons';
+
+/** The own menu of the person who is signed in; what others see never changes here. */
+const user = Astro.locals.user!;
+if (user.id < 1) return denied();
+const menu = await navigation(user);
+const place = (url: string): string => `m${url.replace(/[^\w]+/g, '-')}`;
+const change = (work: (url: string) => Promise<void>) => async (input: Record<string, unknown>) => {
+  const url = String(input.url ?? '');
+  await work(url);
+  return { to: `/admin/my-menu#${place(url)}` };
+};
+const { response, notice } = await handle(Astro, {
+  up: change((url) => moveItem(user.id, menu, url, -1)),
+  down: change((url) => moveItem(user.id, menu, url, 1)),
+  hide: change((url) => hideItem(user.id, menu, url, true)),
+  show: change((url) => hideItem(user.id, menu, url, false)),
+  reset: async () => { await resetMenu(user.id); return { text: t('Menu wygląda jak na początku.') }; },
+});
+if (response) return response;
+const groups = arrangedMenu(user.id, menu);
+---
+<Layout title={t('Twoje menu')} notice={notice} intro={t('Ułóż menu panelu pod siebie. Widzisz to tylko Ty, a ukryte ekrany znajdziesz przez Ctrl+K.')}>
+  {isOwnMenu(user.id) && <form method="post" slot="actions"><button name="_action" value="reset" data-confirm-text={t('Przywrócić początkowe menu?')}>{t('Przywróć początkowe')}</button></form>}
+  {groups.map((group) => (
+    <section class="panel"><h2>{group.label || t('Na górze')}</h2>
+      <ul class="plain-list">{group.items.map((item, index) => (
+        <li id={place(item.url)}>
+          <span class="inline own-name"><Fragment set:html={icon(item.icon, 17)} /><span class:list={{ muted: item.hidden }}>{item.label}</span>{item.hidden && <span class="status">{t('Ukryty')}</span>}</span>
+          <form method="post" class="inline"><input type="hidden" name="url" value={item.url} />
+            <button class="icon-only" name="_action" value="up" disabled={index === 0} aria-label={t('Wyżej: {label}', { label: item.label })} set:html={icon('up', 16)} />
+            <button class="icon-only" name="_action" value="down" disabled={index === group.items.length - 1} aria-label={t('Niżej: {label}', { label: item.label })} set:html={icon('down', 16)} />
+            {item.url !== '/admin' && <button name="_action" value={item.hidden ? 'show' : 'hide'} aria-label={item.hidden ? t('Pokaż w menu: {label}', { label: item.label }) : t('Ukryj w menu: {label}', { label: item.label })}>{item.hidden ? t('Pokaż') : t('Ukryj')}</button>}
+          </form>
+        </li>
+      ))}</ul>
+    </section>
+  ))}
+</Layout>

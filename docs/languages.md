@@ -5,13 +5,15 @@ Choose the main language and additional ones in **Settings → Languages**. Ever
 - **Content.** An entry or a term has one version per language. Use **Translate** in the editor to create one. The versions are linked, and the site adds `hreflang` for them.
 - **Menus.** A language may have its own menu. Without one, the main menu is used with links to the translated entries.
 - **Texts.** **Appearance → Translations** lists the texts of the theme, plugins, menus and settings, and shows what is missing.
-- **Panel.** Every account chooses the language of its panel.
+- **Panel.** Every account chooses the language of its panel: Polish, English, German, Ukrainian, Czech, French, Spanish or Italian. Native speakers have not reviewed the last five yet; correct a text on the same **Translations** screen, or send a better one to the repository.
 
 ## Keeping translations up to date
 
 Each version remembers which state of the original it was made from. **Visibility → Language versions** shows what is ready, what is missing and where the original has changed since.
 
 A click on the state opens the original and the translation side by side, sentence by sentence. After a change of the original only new and changed sentences wait; the others stay as they were. Marks such as `<g0>` stand for bold text and links, and each has to stay in the translation.
+
+**All languages at once.** The tab **All** puts every language of an entry next to the original on one screen. Only languages with a change are saved, and new versions begin as drafts. **Duplicate with languages** copies an entry together with all its versions.
 
 **For a translation agency** choose entries and download a file in XLIFF 1.2. The file that comes back goes in on the same screen. Sentences the original no longer has are counted and left out.
 
@@ -38,7 +40,7 @@ A monthly limit of characters stops the spending, and the settings screen lists 
 
 ## Files
 
-Interface texts live in `src/lang/{code}.json`. The source language of the code is Polish, and a missing translation falls back to it. English and German are complete.
+Interface texts live in `src/lang/{code}.json`. The source language of the code is Polish. A text without a translation is shown in English. All eight languages of the panel are complete. The build puts each language in a file of its own, and a running site reads it when somebody first needs it.
 
 ```bash
 npm run pressa strings

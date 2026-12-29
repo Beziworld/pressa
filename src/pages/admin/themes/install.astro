@@ -1,0 +1,67 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { catalogUrl, readCatalog, signedCatalog, takePackage, type Catalog } from '@/core/catalog';
+import { t } from '@/core/i18n';
+import { demandAge, waitOf, waitOfFile, waitText } from '@/core/package-age';
+import { installTheme, proposeTheme, type ThemeProposal } from '@/core/theme-install';
+import { installedThemes } from '@/core/theme-store';
+import { findTheme } from '@/core/themes';
+import { keepUpload, takeUpload } from '@/core/transfer';
+import { can } from '@/core/users';
+import { fits, newer } from '../../../box/package';
+import { VERSION } from '@/core/updates';
+const user = Astro.locals.user;
+if (!can(user, 'manage_themes') || !can(user, 'manage_plugins')) return denied();
+let ask: { proposal: ThemeProposal; token: string } | null = null;
+const show = async (data: Buffer): Promise<never> => { ask = { proposal: await proposeTheme(data), token: keepUpload(data) }; throw new Error(''); };
+const { response, notice } = await handle(Astro, {
+  file: async (_, form) => { const file = form.get('file'); if (!(file instanceof File) || !file.size) throw new Error('Wybierz plik motywu.'); return show(Buffer.from(await file.arrayBuffer())); },
+  take: async (_, form) => { const entry = (await readCatalog()).themes.find((item) => item.slug === String(form.get('slug'))); if (!entry?.url || !entry.hash) throw new Error('Tego motywu nie ma już w katalogu.'); return show(await takePackage({ url: entry.url, hash: entry.hash })); },
+  install: async (_, form) => {
+    const data = takeUpload(String(form.get('token')));
+    const { manifest } = await proposeTheme(data);
+    await demandAge(data, manifest.slug, manifest.version, form.get('early') === '1');
+    const { slug, waiting } = await installTheme(data, { agreedKey: String(form.get('key') ?? '') });
+    return { to: `/admin/customize?theme=${slug}`, text: waiting ? t('Nowa wersja czeka. Obejrzyj ją i włącz, goście widzą nadal obecną.') : t('Motyw zainstalowany. Obejrzyj go i włącz, kiedy będzie dobrze wyglądał.') };
+  },
+});
+if (response) return response;
+let catalog: Catalog | null = null;
+let trouble = '';
+if (!ask) try { catalog = await readCatalog(Astro.url.searchParams.has('fresh')); } catch (error) { trouble = (error as Error).message; }
+const here = installedThemes();
+const question = ask as { proposal: ThemeProposal; token: string } | null;
+const about = question?.proposal.manifest;
+const early = question && about && !question.proposal.problem ? await waitOfFile(takeUpload(question.token), about.slug, about.version) : null;
+const signed = catalog ? await signedCatalog() : null;
+---
+<Layout title={t('Dodaj motyw')} notice={question ? null : notice} back={{ label: t('Motywy'), url: '/admin/themes' }} intro={t('Motyw z pliku ma kolory, kroje, style i układy z bloków, ale żadnego kodu. Niczego też nie pobiera z innych serwerów.')}>
+  {question && about ? (
+    <form method="post" class="panel fields">
+      <h2>{about.name} <small>{about.version}</small></h2>
+      {question.proposal.picture && <img class="theme-shot" src={question.proposal.picture} alt={t('Wygląd motywu {name}', { name: about.name })} />}
+      <p>{about.description}</p>
+      <p class="muted">{t('Autor: {author}. Klucz: {key}', { author: about.author, key: question.proposal.key })}{about.parent && ` ${t('Motyw potomny: {parent}', { parent: findTheme(about.parent)?.name ?? about.parent })}`}</p>
+      {question.proposal.problem ? <p class="notice error">{question.proposal.problem}</p> : <>
+        {question.proposal.from && <p>{t('Masz teraz wersję {version}. Zostanie pod ręką, gdyby nowa zawiodła.', { version: question.proposal.from })}</p>}
+        {question.proposal.remarks.length ? <div><b>{t('Uwagi ze sprawdzenia:')}</b><ul class="plain-list">{question.proposal.remarks.map((text) => <li><span>{text}</span></li>)}</ul></div> : <p class="notice ok">{t('Kontrast, waga i układy sprawdzone, bez uwag.')}</p>}
+        {question.proposal.newKey && <><p class="notice warning"><span><b>{t('Tę wersję podpisał ktoś inny niż dotąd.')}</b> {t('Sprawdź to u autora, zanim się zgodzisz.')}</span></p><label class="toggle tick"><input type="checkbox" name="key" value={question.proposal.key} required />{t('Ufam nowemu właścicielowi')}</label></>}
+        {early && <><p class="notice warning"><span>{waitText(early)} {t('Świeże wersje bywają podrzucone po włamaniu do autora, a wychodzi to zwykle po paru dniach.')}</span></p><label class="toggle tick"><input type="checkbox" name="early" value="1" required />{t('Nie chcę czekać')}</label></>}
+        <input type="hidden" name="token" value={question.token} />
+      </>}
+      <div class="form-foot">{!question.proposal.problem && <button class="primary" name="_action" value="install">{t('Zainstaluj i obejrzyj')}</button>}<a class="button" href="/admin/themes/install">{t('Anuluj')}</a></div>
+    </form>
+  ) : <>
+    {trouble && <p class="notice warning">{trouble}</p>}
+    {(catalog?.themes.length ?? 0) > 0 && <div class="cards">{catalog!.themes.map((item) => { const mine = here[item.slug]; const wait = item.url && fits(VERSION, item.pressa ?? '*') && (!mine || newer(item.version ?? '0.0.0', mine.manifest.version)) ? waitOf(item, signed) : null; return (
+      <article class="card">{item.screenshot ? <img src={new URL(item.screenshot, catalogUrl()).href} alt={t('Wygląd motywu {name}', { name: item.name })} loading="lazy" /> : <div class="shot"></div>}<div>
+        <h2>{item.name} <small>{item.version}</small></h2><small>{item.author}</small><p>{item.description}</p>
+        {wait && <p><span class="status pending">{t('Świeża wersja')}</span> <small>{waitText(wait)}</small></p>}
+        <div class="form-foot">{!item.url ? <small class="muted">{t('Wymaga przebudowania aplikacji.')}</small> : !fits(VERSION, item.pressa ?? '*') ? <small class="danger">{t('Wymaga Pressy {range}', { range: item.pressa! })}</small> : mine && !newer(item.version ?? '0.0.0', mine.manifest.version) ? <span class="status ok">{t('Zainstalowany')}</span> : <form method="post"><input type="hidden" name="slug" value={item.slug} /><button class={wait ? undefined : 'primary'} name="_action" value="take">{wait ? t('Zobacz mimo to') : mine ? t('Zaktualizuj') : t('Zainstaluj')}</button></form>}{item.homepage && <a class="button" href={item.homepage} target="_blank" rel="noopener">{t('O motywie')}</a>}</div>
+      </div></article>
+    ); })}</div>}
+    {catalog && !catalog.themes.length && <div class="panel empty">{t('W katalogu nie ma jeszcze motywów.')}</div>}
+    <form method="post" enctype="multipart/form-data" class="panel fields"><h2>{t('Z pliku')}</h2><p class="muted">{t('Plik .pressa od autora motywu albo pobrany z innej Twojej witryny. Najpierw pokażemy, co w nim jest.')}</p><input type="file" name="file" accept=".pressa" required aria-label={t('Plik motywu')} /><div class="form-foot"><button class="primary" name="_action" value="file">{t('Wczytaj')}</button></div></form>
+  </>}
+</Layout>

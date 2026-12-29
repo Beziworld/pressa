@@ -84,7 +84,8 @@ const HOLES =
   /^\/(?:wp-(?:login|config|admin|content|includes)|xmlrpc\.php|\.(?:env|git|aws|ssh|svn|htpasswd|DS_Store)|phpmyadmin|pma\/|adminer|vendor\/phpunit|cgi-bin|boaform|HNAP1|actuator|solr\/|_ignition|owa\/|autodiscover|shell|config\.json|backup\.(?:sql|zip|tar)|dump\.sql|server-status|telescope\/|\?XDEBUG)|\.(?:php\d?|asp|aspx|jsp|cgi|bak|sql)$|\/\.(?:env|git)\b|\.\.%2f|%00/i;
 export const isHole = (path: string): boolean => HOLES.test(path);
 /** What takes little to give, or is asked for in dozens by one page. */
-const LIGHT = /^\/(_astro|_image|uploads|api|pressa\/(?!forms|support)|admin|favicon|robots\.txt|sitemap)/;
+const LIGHT =
+  /^\/(_astro|_image|uploads|api|pressa\/(?!forms|support)|admin|favicon|robots\.txt|ads\.txt|security\.txt|\.well-known|sitemap)/;
 const PROBES = 4;
 const SPAN = 10 * 6e4;
 const modeOf = (rule: Rule): Mode => (rule === 'banned' ? 'block' : option(`shield_${rule}` as 'shield_probe'));

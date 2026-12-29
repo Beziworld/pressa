@@ -1,7 +1,12 @@
+import { siteScript } from './site-scripts.ts';
 import { contrast, isColor, mix, readable } from './colors.ts';
 import type { Field } from './fields.ts';
+import { OWN_CSS, safeCss } from './own-css.ts';
+import { isSafe } from './options.ts';
 import { fontFaces, typeface, typefaces } from './fonts.ts';
 import type { Theme } from './themes.ts';
+import { stateFields, stateRules } from './look-states.ts';
+import { swatchFields, swatchVariables } from './swatches.ts';
 import { escapeHtml } from './util.ts';
 
 export interface Palette {
@@ -58,6 +63,7 @@ export function lookSections(theme: Theme): { title: string; fields: Field[] }[]
         color(light.line, { name: 'look_line', label: 'Linie' }),
       ],
     },
+    { title: 'Dodatkowe kolory do treści', fields: swatchFields(start) },
     {
       title: 'Tryb ciemny',
       fields: [
@@ -156,6 +162,7 @@ export function lookSections(theme: Theme): { title: string; fields: Field[] }[]
         },
       ],
     },
+    { title: 'Pod kursorem, z klawiatury i po naciśnięciu', fields: stateFields(start) },
     {
       title: 'Ruch',
       fields: [
@@ -177,6 +184,19 @@ export function lookSections(theme: Theme): { title: string; fields: Field[] }[]
         { name: 'print_note', label: 'Dopisek na końcu wydruku', type: 'text', help: 'Obok dodamy adres strony.' },
       ],
     },
+    {
+      title: 'Własny CSS',
+      fields: [
+        {
+          name: OWN_CSS,
+          label: 'Reguły CSS',
+          type: 'code',
+          default: '',
+          placeholder: '.site-head { border-bottom: 2px solid var(--accent); }',
+          help: 'Działają na każdej stronie witryny, po stylach motywu. Kolory motywu są w zmiennych, np. var(--accent), var(--text), var(--band). W trybie bezpiecznym są wyłączone.',
+        },
+      ],
+    },
   ];
 }
 /** Backgrounds a colour of a theme is read on. A theme may name its own in the field. */
@@ -188,6 +208,29 @@ const pick = (value: unknown, other: string): string => (isColor(value) ? value 
 export const darkAccent = (options: Values): string => pick(options.dark_accent, mix(pick(options.accent, '#2145d6'), '#ffffff', 0.45));
 const CORNERS: Record<string, string> = { square: '0px', soft: '8px', pill: '999px' };
 
+const fieldsOf = (theme: Theme): Field[] => (theme.options ?? []).flatMap((section) => section.fields);
+/** Variables a theme has named in its own settings. */
+function ownVariables(options: Values, theme: Theme): Record<string, string> {
+  return Object.fromEntries(
+    fieldsOf(theme).flatMap(({ name, css, type, unit = '', options: choices }): [string, string][] => {
+      const value = options[name];
+      if (!css || value === undefined || value === null || value === '') return [];
+      if (type === 'color') return isColor(value) ? [[css, value]] : [];
+      if (type === 'toggle') return [[css, value ? '1' : '0']];
+      if (type === 'select') return choices && Object.hasOwn(choices, String(value)) ? [[css, String(value)]] : [];
+      return Number.isFinite(Number(value)) ? [[css, `${Number(value)}${unit}`]] : [];
+    }),
+  );
+}
+/** Attributes of the page for settings of the theme that styles ask about, such as `data-theme-frame="wide"`. */
+export const lookMarks = (options: Values, theme: Theme): Record<string, string> =>
+  Object.fromEntries(
+    fieldsOf(theme).flatMap(({ name, mark, type }): [string, string][] => {
+      const value = options[name];
+      if (!mark || value === undefined || value === null || (type === 'toggle' && !value)) return [];
+      return [[`data-theme-${name.replaceAll('_', '-')}`, type === 'toggle' ? '1' : String(value)]];
+    }),
+  );
 /** Variables of the appearance. The editor puts them on its canvas, and the site in the head of each page. */
 export function lookVariables(options: Values, theme: Theme): Record<string, string> {
   const { light, dark } = paletteOf(theme);
@@ -200,6 +243,8 @@ export function lookVariables(options: Values, theme: Theme): Record<string, str
   const sans = face(options.look_sans);
   return Object.fromEntries(
     Object.entries({
+      ...ownVariables(options, theme),
+      ...swatchVariables(options, pick(options.dark_bg, dark.bg)),
       '--accent-base': accent,
       '--on-base': readable(accent),
       '--accent': `light-dark(${accent}, ${pale})`,
@@ -257,6 +302,7 @@ export async function lookHtml(options: Values, theme: Theme): Promise<string> {
     options.look_head || options.look_sans ? ':root:root :is(h1,h2,h3,h4,.site-name){font-family:var(--head)}' : '',
     options.head_weight ? ':root:root :is(h1,h2,h3,h4){font-weight:var(--head-weight)}' : '',
     CORNERS[options.look_button] ? ':root:root :is(button,.button,.ghost,.block-button){border-radius:var(--button-radius)}' : '',
+    stateRules(options),
     options.look_motion === false ? ':root:root [class*=move-]{animation:none}' : '',
     options.look_pages ? '@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}' : '',
     PRINT,
@@ -265,13 +311,19 @@ export async function lookHtml(options: Values, theme: Theme): Promise<string> {
       ? ''
       : `@media print{.entry-content a[href^=http]::after{content:' (' attr(href) ')';font-size:.8em;overflow-wrap:anywhere}}`,
   ].join('');
+  // In an element of its own, so a mistake there spoils nothing else.
+  const own = isSafe() ? '' : String(options[OWN_CSS] ?? '').trim();
   const mode = options.look_switch
-    ? `<script>try{const m=localStorage.getItem('pressa-mode');if(m==='light'||m==='dark')document.documentElement.dataset.scheme=m}catch{}</script>`
+    ? siteScript(
+        `try{const m=localStorage.getItem('pressa-mode');if(m==='light'||m==='dark')document.documentElement.dataset.scheme=m}catch{}`,
+      )
     : '';
   const ease = options.look_ease
-    ? `<script>try{const p=document.documentElement.dataset;if(localStorage.getItem('pressa-contrast')==='1')p.contrast='1';const s=localStorage.getItem('pressa-size');if(s==='1'||s==='2')p.size=s}catch{}</script>`
+    ? siteScript(
+        `try{const p=document.documentElement.dataset;if(localStorage.getItem('pressa-contrast')==='1')p.contrast='1';const s=localStorage.getItem('pressa-size');if(s==='1'||s==='2')p.size=s}catch{}`,
+      )
     : '';
-  return `${sheets.map((sheet) => `<link rel="stylesheet" href="${escapeHtml(sheet)}">`).join('')}<style id="look">${css}</style>${mode}${ease}`;
+  return `${sheets.map((sheet) => `<link rel="stylesheet" href="${escapeHtml(sheet)}">`).join('')}<style id="look">${css}</style>${own ? `<style id="look-own">${safeCss(own)}</style>` : ''}${mode}${ease}`;
 }
 const PRINT =
   '@media print{html:root:root{color-scheme:light;--bg:#fff;--band:#fff;--text:#000;--muted:#333;--accent:#000;--deep:#fff}body{background:#fff;color:#000}.head-menu,.menu-button,.site-foot,.skip,.pressa-bar,.toc,.share,.comments,.comment-form,.pagination,.breadcrumbs,.search-form,.side,.consent,.consent-open,.block-buttons,.embed,video,audio,form,dialog,[class*=on-screen]{display:none!important}.site-head{position:static!important;border:0}.article-grid,.list-page{display:block!important}main{max-width:none}h1,h2,h3,h4{break-after:avoid}img,table,blockquote,pre,figure{break-inside:avoid}.print-end{display:block!important;margin-top:2em;padding-top:1em;border-top:1px solid #000}details:not([open])::details-content{content-visibility:visible;height:auto}[class*=bg-]{border:1px solid #999}}@media not print{.print-end{display:none}}';

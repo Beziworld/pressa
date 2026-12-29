@@ -97,7 +97,7 @@ export const START: { slug: string; title: string; text: string }[] = [
   {
     slug: 'nieudostepnione',
     title: 'Informacje nieudostępnione w BIP',
-    text: '<p>Informacja publiczna, której tu nie ma, jest udostępniana na wniosek. [Napisz, jak go złożyć i na jaki adres.]</p>',
+    text: '<p>Informacja publiczna, której tu nie ma, jest udostępniana na wniosek. [Napisz, jak go złożyć i na jaki adres.]</p><div class="block-dynamic" data-block="bip-request" data-attrs="{}"></div>',
   },
   { slug: 'rejestr-zmian', title: 'Rejestr zmian', text: '<div class="block-dynamic" data-block="bip-changes" data-attrs="{}"></div>' },
 ];

@@ -54,6 +54,7 @@ export interface Rule {
   every: number;
   /** Days of the week, for weekly ones. */ days: number[];
   /** Same day of the month, or the same weekday such as the second Tuesday. */ by: 'date' | 'weekday';
+  /** Counts that weekday from the end of the month: 1 is the last one. */ back?: number;
   until: string;
   count: number;
   skip: string[];
@@ -92,7 +93,11 @@ export function daysOf(rule: Rule, last: string): string[] {
       if (base > end) break;
       const size = new Date(Date.UTC(Number(base.slice(0, 4)), Number(base.slice(5, 7)), 0)).getUTCDate();
       let on = date;
-      if (rule.by === 'weekday' && rule.repeat === 'month') {
+      if (rule.by === 'weekday' && rule.back) {
+        const last = `${base.slice(0, 8)}${size}`;
+        on = size - ((weekday(last) - weekday(first) + 7) % 7) - (rule.back - 1) * 7;
+        if (on < 1) continue;
+      } else if (rule.by === 'weekday') {
         on = 1 + ((weekday(first) - weekday(base) + 7) % 7) + (nth - 1) * 7;
         if (nth === 5) while (on > size) on -= 7;
       }
@@ -125,6 +130,11 @@ const WEEKS: Record<string, string[]> = {
   pl: ['pn', 'wt', 'śr', 'cz', 'pt', 'so', 'nd'],
   en: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'],
   de: ['mo', 'di', 'mi', 'do', 'fr', 'sa', 'so'],
+  uk: ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'],
+  cs: ['po', 'út', 'st', 'čt', 'pá', 'so', 'ne'],
+  fr: ['lu', 'ma', 'me', 'je', 've', 'sa', 'di'],
+  es: ['lu', 'ma', 'mi', 'ju', 'vi', 'sa', 'do'],
+  it: ['lu', 'ma', 'me', 'gi', 've', 'sa', 'do'],
 };
 const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '');
 /**
@@ -137,8 +147,12 @@ function daysIn(text: string, first: string): (name?: string) => number {
   const week = [WEEKS[first], ...Object.values(WEEKS)].find((one) => one && names.every((name) => at(one, name))) ?? WEEKS.pl;
   return (name) => (name ? at(week, name) : 0);
 }
-/** Reads lines such as `mon-fri 9:00-13:00, 14:00-17:00`, also with names of days in Polish and German. What is not named is free time. */
-export function readHours(text: string, first = mainLanguage()): Hours {
+/**
+ * Reads lines such as `mon-fri 9:00-13:00, 14:00-17:00`, also with names of days in every language of the panel.
+ * What is not named is free time. Where `overnight` is allowed, hours such as 18:00-2:00 end on the
+ * next day and their end goes past 1440 minutes.
+ */
+export function readHours(text: string, first = mainLanguage(), overnight = false): Hours {
   const hours: Hours = {};
   const at = daysIn(text.toLowerCase(), first);
   for (const line of text
@@ -149,6 +163,7 @@ export function readHours(text: string, first = mainLanguage()): Hours {
     const found = /^([\p{L}]+)(?:\s*-\s*([\p{L}]+))?\s*:?\s+(.+)$/u.exec(line);
     const [from, to] = [at(found?.[1]), found?.[2] ? at(found[2]) : at(found?.[1])];
     const spans = (found?.[3] ?? '').split(/[,;]/).map((part) => part.split('-').map(clockOf)) as [number, number][];
+    if (overnight) for (const one of spans) if (one.length === 2 && one[1] !== null && one[0] !== null && one[1] < one[0]) one[1] += 1440;
     if (
       !found ||
       !from ||
@@ -161,7 +176,8 @@ export function readHours(text: string, first = mainLanguage()): Hours {
   }
   return hours;
 }
-const clock = (value: number): string => `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
+const clock = (value: number): string =>
+  `${value > 1440 ? Math.floor(value / 60) - 24 : Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
 /** Hours as text, with days that are the same put together. */
 export function hoursText(hours: Hours, language = mainLanguage()): string {
   const names = WEEKS[language] ?? WEEKS.en;

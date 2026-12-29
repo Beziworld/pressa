@@ -16,7 +16,13 @@ Fill in the name of the organisation in the settings. Each paid gift gets a numb
 
 Gifts are not sales. The shop makes no invoices for them, sends no messages of its own and leaves them out of its reports.
 
-**Wpłaty** in the panel also takes gifts made elsewhere, such as cash, and gives a CSV file for accounting.
+**Wpłaty** in the panel also takes gifts made elsewhere, such as cash, and gives a CSV file for accounting, for any year.
+
+**Wyciąg z banku** reads the history of an account in CSV or MT940. Transfers with the number of an order in the title and membership fees are recognised. About the others you decide, and nothing is saved before you confirm. The same line is never saved twice, also when the next file covers the same days.
+
+## Messages to donors
+
+**Wiadomości do darczyńców** writes to those who agreed to it, all of them or the donors of one collection, those who give regularly, or those who gave since a day. The form asks for the consent only when you enter its words in the settings, in the part about personal data. Every message has a link that takes the consent back.
 
 ## Public account
 

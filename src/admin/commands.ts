@@ -1,4 +1,5 @@
 import { canCreate } from '@/core/access';
+import { isFrozen } from '@/core/freeze';
 import { t } from '@/core/i18n';
 import { option } from '@/core/options';
 import { isActive } from '@/core/plugins';
@@ -14,6 +15,14 @@ export interface Command {
   icon: string;
   /** Where it leads. */ url?: string;
   /** Switches a setting: the name and the value it will get. */ set?: [name: string, value: boolean];
+  /** Does something and says what has come of it. */ run?: () => Promise<Outcome>;
+  /** An element of the open screen that does the same with work not saved yet. It is used in place of the rest when it is there. */ press?: string;
+  /** Shown next to the name in place of the word "command". */ about?: string;
+}
+export interface Outcome {
+  text: string;
+  to?: string;
+  undo?: number;
 }
 export function commandsFor(user: User): Command[] {
   const list: (Command | false)[] = [
@@ -89,6 +98,20 @@ export function commandsFor(user: User): Command[] {
             set: ['discourage_search', true],
           }),
     can(user, 'manage_options') && {
+      id: 'freeze',
+      label: isFrozen() ? t('Przywróć zmiany') : t('Zamroź zmiany'),
+      words: t('tylko odczyt blokada zapisu wstrzymaj'),
+      icon: 'history',
+      url: '/admin/tools#freeze',
+    },
+    user.id > 0 && {
+      id: 'own-menu',
+      label: t('Ułóż menu panelu'),
+      words: t('ukryj ekran kolejność menu boczne'),
+      icon: 'sliders',
+      url: '/admin/my-menu',
+    },
+    can(user, 'manage_options') && {
       id: 'title',
       label: t('Zmień nazwę witryny'),
       words: t('tytuł strony opis'),
@@ -131,6 +154,14 @@ export function commandsFor(user: User): Command[] {
       icon: 'plug',
       url: '/admin/plugins/install',
     },
+    can(user, 'manage_plugins') &&
+      can(user, 'manage_themes') && {
+        id: 'theme',
+        label: t('Dodaj motyw'),
+        words: t('szablon wygląd zainstaluj'),
+        icon: 'theme',
+        url: '/admin/themes/install',
+      },
     { id: 'undo', label: t('Cofnij ostatnią operację'), words: t('przywróć pomyłka wróć'), icon: 'undo', url: '/admin/undo' },
     { id: 'password', label: t('Zmień swoje hasło'), words: t('hasło konto profil'), icon: 'key', url: `/admin/users/${user.id}` },
     {
@@ -144,7 +175,7 @@ export function commandsFor(user: User): Command[] {
   return list.filter((item): item is Command => !!item);
 }
 /** Commands whose words begin like the words of the question; endings may differ, as in "stronę" and "strona". */
-export function findCommands(question: string, user: User): Command[] {
+export function findCommands(question: string, list: Command[]): Command[] {
   const asked = fold(question)
     .split(/\s+/)
     .filter((word) => word.length > 1);
@@ -153,7 +184,7 @@ export function findCommands(question: string, user: User): Command[] {
     const most = Math.max(3, Math.min(word.length, other.length) - 2);
     return other.startsWith(word) || (word.length > 3 && other.length > 3 && word.slice(0, most) === other.slice(0, most));
   };
-  return commandsFor(user)
+  return list
     .map((command) => {
       const words = fold(`${command.label} ${command.words}`).split(/[\s:]+/);
       const own = fold(command.label).split(/[\s:]+/);
@@ -165,6 +196,6 @@ export function findCommands(question: string, user: User): Command[] {
     })
     .filter(({ hits }) => hits === asked.length)
     .sort((a, b) => b.close - a.close)
-    .slice(0, 4)
+    .slice(0, 6)
     .map(({ command }) => command);
 }

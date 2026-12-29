@@ -1,8 +1,9 @@
-import { keyOf, numbers, sumText, visible, type Input, type Values } from './logic';
+import { keyOf, nameOf, numbers, sumText, visible, type Input, type Values } from './logic';
 
 /** Makes forms livelier: hides fields that do not apply, counts sums, shows one step at a time and sends without leaving the page. */
 interface Setup {
   inputs: Input[];
+  prefill?: boolean;
   words: {
     next: string;
     back: string;
@@ -23,6 +24,20 @@ interface Setup {
 
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, values: Partial<HTMLElementTagNameMap[K]>): HTMLElementTagNameMap[K] =>
   Object.assign(document.createElement(tag), values);
+
+/** Kinds of fields an address of a page may fill in. A consent is always given by hand. */
+const OPEN = ['text', 'textarea', 'email', 'tel', 'number', 'date', 'select', 'radio', 'checkboxes'];
+/** Puts answers into the controls of one field. A choice that is not on the list changes nothing. */
+function fill(form: HTMLFormElement, index: number, given: string[]): void {
+  form.querySelectorAll<HTMLInputElement>(`[name="f${index}"]`).forEach((control) => {
+    if (control.type === 'checkbox' || control.type === 'radio') control.checked = given.includes(control.value);
+    else if (control.type !== 'file') {
+      const before = control.value;
+      control.value = given[0] ?? '';
+      if (control instanceof HTMLSelectElement && control.selectedIndex < 0) control.value = before;
+    }
+  });
+}
 
 /** Adds a place to sign by hand. The typed name stays the answer, so a signature is possible with a keyboard alone. */
 function signature(box: HTMLElement, words: Setup['words']): void {
@@ -67,7 +82,7 @@ function signature(box: HTMLElement, words: Setup['words']): void {
 }
 
 function start(form: HTMLFormElement): void {
-  const { inputs, words } = JSON.parse(form.dataset.form!) as Setup;
+  const { inputs, words, prefill } = JSON.parse(form.dataset.form!) as Setup;
   const base = document.documentElement.dataset.base ?? '';
   const boxes = inputs.map((_, index) => form.querySelector<HTMLElement>(`[data-input="${index}"]`));
   const read = (): Values => {
@@ -105,9 +120,32 @@ function start(form: HTMLFormElement): void {
   boxes.forEach((box, index) => {
     if (box && inputs[index].type === 'signature') signature(box, words);
   });
+  if (prefill) {
+    const asked = new Map<string, string[]>();
+    for (const [name, value] of new URLSearchParams(location.search)) asked.set(nameOf(name), [...(asked.get(nameOf(name)) ?? []), value]);
+    const used = new Set<string>();
+    inputs.forEach((input, index) => {
+      const given = asked.get(keyOf(input));
+      if (!given || used.has(keyOf(input)) || !OPEN.includes(input.type)) return;
+      used.add(keyOf(input));
+      fill(form, index, given);
+    });
+  }
   form.addEventListener('input', settle);
   form.addEventListener('change', settle);
   settle();
+
+  // Only the number of the step travels, once for each, so the owner learns where people give up.
+  const reached = new Set<number>();
+  const reach = (step: number): void => {
+    if (reached.has(step)) return;
+    reached.add(step);
+    const body = new FormData();
+    body.set('form', form.querySelector<HTMLInputElement>('input[name=form]')!.value);
+    body.set('step', String(step));
+    void fetch(`${base}/pressa/forms/step`, { method: 'POST', body, keepalive: true }).catch(() => undefined);
+  };
+  form.addEventListener('input', () => reach(0), { once: true });
 
   const steps = [...form.querySelectorAll<HTMLElement>('[data-step]')];
   const send = form.querySelector<HTMLButtonElement>('button[data-send]')!;
@@ -138,11 +176,18 @@ function start(form: HTMLFormElement): void {
       );
     back.addEventListener('click', () => show(current - 1));
     next.addEventListener('click', () => {
-      if (valid()) show(current + 1);
+      if (!valid()) return;
+      reach(0);
+      show(current + 1);
+      reach(current);
     });
     // Enter goes to the next step before the last one sends.
     form.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && current < steps.length - 1 && (event.target as Element).matches('input:not([type=checkbox])')) {
+      if (
+        event.key === 'Enter' &&
+        current < steps.length - 1 &&
+        (event.target as Element).matches('input:not([type=checkbox], [type=radio])')
+      ) {
         event.preventDefault();
         next.click();
       }
@@ -235,11 +280,7 @@ function start(form: HTMLFormElement): void {
         }
         inputs.forEach((input, index) => {
           const given = values[keyOf(input)];
-          if (!given) return;
-          form.querySelectorAll<HTMLInputElement>(`[name="f${index}"]`).forEach((control) => {
-            if (control.type === 'checkbox') control.checked = given.includes(control.value);
-            else if (control.type !== 'file') control.value = given[0] ?? '';
-          });
+          if (given) fill(form, index, given);
         });
         settle();
         show(words.loaded, false);
@@ -263,7 +304,11 @@ function start(form: HTMLFormElement): void {
     if (draft) body.set('draft', draft);
     try {
       const response = await fetch(base + '/pressa/forms/send', { method: 'POST', body, headers: { Accept: 'application/json' } });
-      const answer = (await response.json()) as { state: string; text?: string };
+      const answer = (await response.json()) as { state: string; text?: string; to?: string };
+      if (answer.state === 'ok' && answer.to) {
+        location.assign(answer.to.startsWith('/') ? base + answer.to : answer.to);
+        return;
+      }
       say(answer.state, answer.text);
       // What was sent is over; after a failure everything stays where it was.
       if (answer.state === 'ok')

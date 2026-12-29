@@ -8,7 +8,7 @@ const SHOWN = new Set(['label', 'title', 'help', 'text', 'placeholder', 'singula
 /** Properties that hold a map of values and their names. */
 const MAPS = new Set(['options', 'pageTemplates', 'menus', 'areas', 'palette']);
 const DECLARING =
-  /^(themes|plugins)\/|^src\/core\/(seo\/settings|seo\/local|options|roles|error-page|fields|field-builder|widgets|blocks|types|themes|look|parts|part-blocks|more-blocks|listing|site-start)\.ts$|^src\/admin\/|^src\/pages\/(admin|uploads|sitemap)|^schedule\.ts$|^src\/(middleware\.ts$|steps\/)/;
+  /^(themes|plugins)\/|^src\/core\/(seo\/settings|seo\/local|options|roles|error-page|fields|field-builder|widgets|blocks|types|themes|look|parts|part-blocks|more-blocks|site-lists|look-states|field-lines|listing|site-start)\.ts$|^src\/admin\/|^src\/pages\/(admin|uploads|sitemap)|^schedule\.ts$|^src\/(middleware\.ts$|steps\/)/;
 const PUBLIC =
   /^themes\/|^src\/components\/|^src\/pages\/(\[\.\.\.path\]|500|feed|pressa)|^src\/(middleware\.ts$|steps\/)|^src\/core\/(antispam|blocks|comments|error-page|posts|query|render|widgets|parts|part-blocks|plain-site)\.ts$/;
 const isText = (value: string): boolean =>
@@ -48,6 +48,18 @@ function collectExpressions(value: unknown, code: string, parts: string[]): void
   Object.values(node).forEach((child) => collectExpressions(child, code, parts));
 }
 
+/** Whole sentences that an expression may give, also when a condition chooses between them. */
+const sentences = (node: ts.Node): ts.StringLiteralLike[] =>
+  ts.isStringLiteralLike(node)
+    ? /^\p{Lu}.*\.$/u.test(node.text)
+      ? [node]
+      : []
+    : ts.isConditionalExpression(node)
+      ? [...sentences(node.whenTrue), ...sentences(node.whenFalse)]
+      : ts.isParenthesizedExpression(node)
+        ? sentences(node.expression)
+        : [];
+
 const found: Record<Area, Set<string>> = { site: new Set(), panel: new Set(), client: new Set() };
 for (const path of globSync('{src,themes,plugins}/**/*.{ts,astro}').concat('schedule.ts').sort()) {
   const file = path.replaceAll('\\', '/');
@@ -82,8 +94,8 @@ for (const path of globSync('{src,themes,plugins}/**/*.{ts,astro}').concat('sche
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
       const name = node.expression.getText(tree).replace(/\s+/g, '');
-      // `say` and `tell` are local helpers that pass the text on to `t` in the language of a visitor or of the site.
-      if (['t', 'say', 'tell'].includes(name) && node.arguments[0]) add(node.arguments[0], area, true);
+      // `say`, `tell` and `hint` are local helpers that pass the text on to `t` in the language of a visitor or of the site.
+      if (['t', 'say', 'tell', 'hint'].includes(name) && node.arguments[0]) add(node.arguments[0], area, true);
       // `tell` may also get somebody to write to first, and then the subject and the text.
       if (name === 'tell') for (const extra of node.arguments.slice(1)) if (ts.isStringLiteralLike(extra)) add(extra, area);
       if (name === 'refuse') node.arguments.forEach((argument) => add(argument, 'panel'));
@@ -98,12 +110,10 @@ for (const path of globSync('{src,themes,plugins}/**/*.{ts,astro}').concat('sche
     // Messages that actions of screens return, and those kept under a name.
     if (
       file.startsWith('plugins/') &&
-      ts.isReturnStatement(node) &&
-      node.expression &&
-      ts.isStringLiteral(node.expression) &&
-      /^\p{Lu}.*\.$/u.test(node.expression.text)
+      (ts.isReturnStatement(node) || ts.isVariableDeclaration(node)) &&
+      sentences((ts.isReturnStatement(node) ? node.expression : node.initializer) ?? node).length
     )
-      add(node.expression, 'panel');
+      for (const sentence of sentences((ts.isReturnStatement(node) ? node.expression : node.initializer)!)) add(sentence, 'panel');
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&

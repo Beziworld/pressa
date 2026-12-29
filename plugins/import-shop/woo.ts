@@ -1,5 +1,5 @@
-import type { NewOrder, NewProduct, NewVariant, Page, Source } from './model';
-import { rateOf, words } from './model';
+import type { NewCategory, NewCode, NewOrder, NewProduct, NewReview, NewVariant, Page, Source } from './model';
+import { dayBefore, rateOf, STRANGE, words } from './model';
 import type { OrderStatus } from '../shop/orders';
 
 export type Ask = (path: string) => Promise<{ data: any; headers: Record<string, unknown> }>;
@@ -18,19 +18,67 @@ const PER = 50;
 
 /** Reads a WooCommerce shop through its own interface (version 3), with a key that may only read. */
 export function woo(ask: Ask, settings: { /** Whether prices in that shop are entered with tax. */ gross: boolean }): Source {
-  let categories: Map<number, { name: string; parent: number }> | undefined;
-  const pathOf = async (id: number): Promise<string[]> => {
+  let categories: Map<number, { name: string; parent: number; slug: string; text: string }> | undefined;
+  const known = async (): Promise<NonNullable<typeof categories>> => {
     if (!categories) {
       categories = new Map();
       for (let page = 1; page < 200; page++) {
         const { data } = await ask(`products/categories?per_page=100&page=${page}`);
-        for (const row of data) categories.set(Number(row.id), { name: String(row.name), parent: Number(row.parent) });
+        for (const row of data)
+          categories.set(Number(row.id), {
+            name: words(row.name),
+            parent: Number(row.parent),
+            slug: String(row.slug ?? ''),
+            text: words(row.description),
+          });
         if (data.length < 100) break;
       }
     }
-    const path: string[] = [];
-    for (let at = id; categories.has(at) && path.length < 8; at = categories.get(at)!.parent) path.unshift(words(categories.get(at)!.name));
-    return path;
+    return categories;
+  };
+  /** The categories from the top one down to this one. */
+  const lineOf = async (id: number): Promise<{ name: string; slug: string }[]> => {
+    const all = await known();
+    const line: { name: string; slug: string }[] = [];
+    for (let at = id; all.has(at) && line.length < 8; at = all.get(at)!.parent) line.unshift(all.get(at)!);
+    return line;
+  };
+  const pathOf = async (id: number): Promise<string[]> => (await lineOf(id)).map((one) => one.name);
+  const codeOf = async (row: any): Promise<NewCode> => {
+    const list = (name: string): any[] => (Array.isArray(row[name]) ? row[name] : []);
+    const [amount, ends] = [Number(row.amount) || 0, String(row.date_expires ?? '')];
+    const categoryIds = list('product_categories');
+    const strange =
+      !['percent', 'fixed_cart'].includes(row.discount_type) || (row.free_shipping && amount > 0)
+        ? STRANGE.kind
+        : list('email_restrictions').length
+          ? STRANGE.people
+          : list('excluded_product_ids').length ||
+              list('excluded_product_categories').length ||
+              categoryIds.length > 1 ||
+              (categoryIds.length && list('product_ids').length) ||
+              row.exclude_sale_items ||
+              Number(row.maximum_amount) > 0 ||
+              Number(row.limit_usage_to_x_items) > 0
+            ? STRANGE.rules
+            : '';
+    return {
+      key: `woo:${row.id}`,
+      code: String(row.code ?? ''),
+      name: words(row.description) || String(row.code ?? ''),
+      kind: row.free_shipping ? 'shipping' : row.discount_type === 'percent' ? 'percent' : 'amount',
+      value: String(amount),
+      min: Number(row.minimum_amount) > 0 ? String(row.minimum_amount) : '',
+      from: '',
+      // A date without an hour means the first minute of that day.
+      to: !ends ? '' : /T(?!00:00)/.test(ends) ? day(ends) : dayBefore(day(ends)),
+      limit: Number(row.usage_limit) || 0,
+      each: Number(row.usage_limit_per_user) || 0,
+      used: Number(row.usage_count) || 0,
+      category: categoryIds.length ? await pathOf(Number(categoryIds[0])) : null,
+      products: list('product_ids').map((id) => `woo:${id}`),
+      strange,
+    };
   };
   const priced = (value: unknown, rate: string): string => {
     const amount = Number(value) || 0;
@@ -55,6 +103,55 @@ export function woo(ask: Ask, settings: { /** Whether prices in that shop are en
     };
   };
   return {
+    categories: async (): Promise<Page<NewCategory>> => ({
+      more: false,
+      items: await Promise.all(
+        [...(await known())].map(async ([id, one]) => {
+          const line = await lineOf(id);
+          const slugs = line.map((step) => step.slug);
+          return {
+            key: `woo:${id}`,
+            names: line.map((step) => step.name),
+            slug: one.slug,
+            text: one.text,
+            // Shops in Polish begin these addresses with a Polish word.
+            paths: slugs.every(Boolean) ? ['product-category', 'kategoria-produktu'].map((base) => `/${base}/${slugs.join('/')}/`) : [],
+          };
+        }),
+      ),
+    }),
+    reviews: async (number): Promise<Page<NewReview>> => {
+      const { rows, more } = await page('products/reviews?status=all&orderby=id&order=asc', number);
+      return {
+        more,
+        items: rows
+          .filter((row) => ['approved', 'hold'].includes(row.status))
+          .map((row) => ({
+            key: `woo:${row.id}`,
+            product: `woo:${row.product_id}`,
+            slug: '',
+            sku: '',
+            author: words(row.reviewer),
+            email: String(row.reviewer_email ?? ''),
+            rating: Number(row.rating) || 0,
+            text: String(row.review ?? '')
+              .replace(/<\/p>|<br\s*\/?>/gi, '\n')
+              .split('\n')
+              .map(words)
+              .join('\n')
+              .trim(),
+            reply: '',
+            created: row.date_created_gmt ? `${row.date_created_gmt}Z` : String(row.date_created ?? ''),
+            shown: row.status === 'approved',
+            verified: !!row.verified,
+            photos: [],
+          })),
+      };
+    },
+    codes: async (number): Promise<Page<NewCode>> => {
+      const { rows, more } = await page('coupons?orderby=id&order=asc', number);
+      return { more, items: await Promise.all(rows.map(codeOf)) };
+    },
     products: async (number): Promise<Page<NewProduct>> => {
       const { rows, more } = await page('products?status=any&orderby=id&order=asc', number);
       const items: NewProduct[] = [];

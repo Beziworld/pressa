@@ -9,11 +9,12 @@ import { dialect, all, bind, dataDir, insertMany, moveOldData, now, run, syncIds
 import { t } from './i18n.ts';
 import { isActive, plugins, pluginSettings, syncPlugins } from './plugins.ts';
 import { erased, keepErased, repeatErasures } from './privacy.ts';
-import { decrypt, isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
+import { thaw } from './freeze.ts';
+import { decrypt, encrypt, isTest, loadOptions, markAsTest, option, setOption } from './options.ts';
 import { isFromTest, isKept, withLive, type Tables } from './keep.ts';
 import { dumpTables, fillTables, makeTables, tablesIn } from './own-tables.ts';
 import { PORTABLE, schema, TABLES } from './schema.ts';
-import { isSealed, once, Reader, seal, unsealStream } from './vault.ts';
+import { isSealed, once, Reader, seal, SHORTEST_PASSWORD, unsealStream } from './vault.ts';
 
 const FORMAT = 1;
 /** Sessions and unfinished sign-ins never leave the site, and the index of the search is made anew. */
@@ -54,6 +55,16 @@ export const sealsHere = (): boolean => option<boolean>('backup_sealed', false);
 export const backupPassword = (): string =>
   decrypt(String(option<Record<string, unknown>>('plugin_backup', {}).password ?? '')) || process.env.BACKUP_PASSWORD || '';
 export const LOST = 'Nie da się odczytać zapisanego hasła do kopii. Ustaw je ponownie na ekranie Kopie zapasowe.';
+/**
+ * One password for all copies: those here, once the owner asks for it, and those outside. Two of
+ * them would only be easier to mix up on the day they are needed.
+ */
+export async function sealCopies(password: string, again: string): Promise<void> {
+  if (password.length < SHORTEST_PASSWORD) throw new Error('Hasło do kopii musi mieć co najmniej 12 znaków.');
+  if (password !== again) throw new Error('Hasła nie są takie same.');
+  await setOption('plugin_backup', { ...option('plugin_backup', {}), password: encrypt(password) });
+  await setOption('backup_sealed', true);
+}
 /** Password for a new copy; empty when copies stay readable. Never falls back to a readable copy when the owner wants encrypted ones. */
 function sealingPassword(): string {
   if (!sealsHere()) return '';
@@ -301,6 +312,9 @@ const files = (dir: string, base = ''): string[] =>
 
 /** Copies made just before a big change hold the database and only those files that the change replaces or deletes. */
 export const isGuard = (name: string): boolean => /-before\.tar\.gz(\.enc)?$/.test(name);
+/** Copies of the database alone, which may be made more often than those with all files. Restoring one leaves the files as they are. */
+export const isDatabase = (name: string): boolean => /-database\.tar\.gz(\.enc)?$/.test(name);
+export const createDatabaseCopy = (): Promise<string> => createBackup([], '', false, '-database');
 const KEEP_GUARDS = 5;
 /** Archives made only to carry the site somewhere else, removed as soon as it is there. */
 const isPassing = (name: string): boolean => /-passing\.tar\.gz$/.test(name);
@@ -338,7 +352,7 @@ export async function guard(lost: string[] = []): Promise<void> {
  * the archive needs that copy to be restored. With a password in the settings the archive is
  * encrypted on its way to the disk, so its readable form never lies there.
  */
-export async function createBackup(before?: string[], since = '', passing = false): Promise<string> {
+export async function createBackup(before?: string[], since = '', passing = false, kind = '-before'): Promise<string> {
   // Settled first, so nothing is read for a copy that could not be written.
   const password = passing ? '' : sealingPassword();
   for (const name of readdirSync(dataDir('backups')).filter(isPassing)) {
@@ -399,7 +413,7 @@ export async function createBackup(before?: string[], since = '', passing = fals
     .filter((file) => file.startsWith(`pressa-${moment}`))
     .map((file) => Number(/^-(\d+)/.exec(file.slice(7 + moment.length))?.[1] ?? 1));
   for (let turn = Math.max(0, ...turns) + 1; !name; turn++) {
-    const free = `pressa-${moment}${turn > 1 ? `-${turn}` : ''}${passing ? '-passing' : before ? '-before' : known ? `-since-${plainName(since).slice(7, -7)}` : ''}.tar.gz${password ? SEALED : ''}`;
+    const free = `pressa-${moment}${turn > 1 ? `-${turn}` : ''}${passing ? '-passing' : before ? kind : known ? `-since-${plainName(since).slice(7, -7)}` : ''}.tar.gz${password ? SEALED : ''}`;
     try {
       closeSync(openSync(path.join(dataDir('backups'), `${free}.part`), 'wx', 0o600));
       name = free;
@@ -529,6 +543,8 @@ async function restoreData(data: Stored, copy?: { url: string }): Promise<void> 
       await moveOldData([...(data.tables.media_folders ? [] : ['mailLog' as const]), ...(data.tables.redirects ? [] : ['seo' as const])]);
       // Settled before anybody can see the restored data, so a copy never acts as the live site.
       await loadOptions();
+      // A copy is often made while changes are frozen, and the site that comes out of it has to work.
+      if (option('read_only')) await thaw();
       if (place) await markAsTest(place.url, data.created);
       else if (isTest()) await setOption('environment', 'production');
       await keepErased(known, data.created, !merged);

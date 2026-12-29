@@ -1,3 +1,4 @@
+import { fill } from '../trusted.ts';
 import { getHTMLFromFragment, type Editor } from '@tiptap/core';
 import { DOMParser, Slice } from '@tiptap/pm/model';
 import { at } from '../base';
@@ -178,7 +179,7 @@ export function startWriting(
     const data = await ask(way, { html: source });
     if (!data) return close();
     const holder = document.createElement('div');
-    holder.innerHTML = data.html;
+    fill(holder, data.html);
     const fresh = DOMParser.fromSchema(editor.schema).parse(holder, { preserveWhitespace: true }).content;
     const text = el('div', { className: 'ed-proposal-text' });
     for (const line of holder.innerText.split(/\n+/)) if (line.trim()) text.append(el('p', { textContent: line }));

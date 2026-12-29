@@ -9,6 +9,7 @@ import { escapeHtml } from '@/core/util';
 import { carrierOf, splitStreet, type ParcelState, type Party, type Size } from './carriers';
 import { Refused } from './gateways';
 import { addNote, dueOf, findOrder, linesOf, moveOrder, NEXT, type Order } from './orders';
+import { UNION } from './taxes';
 
 type Settings = Record<string, any>;
 const settingsOf = (): Settings => option<Settings>('plugin_shop', {});
@@ -31,6 +32,7 @@ export interface ParcelData {
   cod: number;
   insurance: number;
   /** Pieces of each line inside. */ lines: { line: number; name: string; quantity: number }[];
+  /** Sent to another country. */ abroad?: boolean;
   said?: string;
   link?: string;
 }
@@ -140,9 +142,15 @@ export async function pack(order: Order, input: Packing, userId: number | null):
   const own = input.carrier === 'own';
   if (!own && !carrier?.ready(settings)) throw new Error('Ten przewoźnik nie jest połączony. Uzupełnij jego dane w ustawieniach.');
   if (!own && !canSend(settings)) throw new Error('Uzupełnij dane nadawcy w ustawieniach dostawy.');
-  if (carrier && !carrier.kinds.includes(input.point ? 'point' : 'door'))
-    throw new Error(input.point ? 'Ten przewoźnik nie wysyła do punktów.' : 'Podaj kod punktu odbioru.');
+  if (carrier && !input.point && !carrier.kinds.includes('door')) throw new Error('Podaj kod punktu odbioru.');
   if (!own && !(input.weight > 0)) throw new Error('Podaj wagę paczki.');
+  const receiver = receiverOf(order);
+  const abroad = receiver.country !== 'PL';
+  if (abroad && carrier) {
+    if (!carrier.abroad) throw new Error('Tym połączeniem wyślesz tylko w Polsce. Nadaj paczkę u przewoźnika i wpisz jej numer ręcznie.');
+    if (!UNION.includes(receiver.country))
+      throw new Error('Paczka poza Unię wymaga danych celnych. Nadaj ją na stronie przewoźnika i wpisz jej numer ręcznie.');
+  }
   const lines = (await unpacked(order)).flatMap(({ line, name, left }) => {
     const quantity = Math.min(left, Math.max(0, Math.trunc(input.pieces.get(line) ?? 0)));
     return quantity ? [{ line, name, quantity }] : [];
@@ -150,6 +158,7 @@ export async function pack(order: Order, input: Packing, userId: number | null):
   if (!lines.length) throw new Error('Wybierz, co wkładasz do paczki.');
   if (own && !input.tracking?.trim() && !input.link?.trim()) throw new Error('Wpisz numer przesyłki albo link do śledzenia.');
   const cod = own ? 0 : await codOf(order);
+  if (cod && abroad) throw new Error('Za granicę nie wyślesz paczki za pobraniem. Poproś klienta o płatność z góry.');
   const data: ParcelData = {
     weight: Math.round(input.weight),
     size: input.size,
@@ -158,6 +167,7 @@ export async function pack(order: Order, input: Packing, userId: number | null):
     cod,
     insurance: input.insured ? input.insurance : 0,
     lines,
+    ...(abroad ? { abroad } : {}),
     ...(input.link?.trim() && /^https?:\/\//.test(input.link.trim()) ? { link: input.link.trim().slice(0, 300) } : {}),
   };
   let id: number;
@@ -185,7 +195,7 @@ export async function pack(order: Order, input: Packing, userId: number | null):
     try {
       const made = await carrier.create(settings, {
         sender: senderOf(settings),
-        receiver: receiverOf(order),
+        receiver,
         point: data.point,
         weight: data.weight,
         size: data.size,
@@ -230,7 +240,11 @@ export async function labelOf(parcel: Parcel): Promise<Buffer> {
   if (kept) return Buffer.from(kept, 'base64');
   const carrier = carrierOf(parcel.carrier);
   if (!carrier?.label || !parcel.outside_id) throw new Error('Ta przesyłka nie ma etykiety.');
-  const label = await carrier.label(settingsOf(), { outside: parcel.outside_id, tracking: parcel.tracking });
+  const label = await carrier.label(settingsOf(), {
+    outside: parcel.outside_id,
+    tracking: parcel.tracking,
+    abroad: parcel.data.abroad,
+  });
   await run('UPDATE {shop_parcels} SET label = ? WHERE id = ?', label.toString('base64'), parcel.id);
   return label;
 }
@@ -319,7 +333,12 @@ export async function callCourier(carrierId: string, day: string, from: string, 
       from,
       to,
       sender: senderOf(settings),
-      parcels: parcels.map((one) => ({ outside: one.outside_id, tracking: one.tracking, weight: one.data.weight })),
+      parcels: parcels.map((one) => ({
+        outside: one.outside_id,
+        tracking: one.tracking,
+        weight: one.data.weight,
+        abroad: one.data.abroad,
+      })),
     });
     await run('UPDATE {shop_parcels} SET pickup = ? WHERE pickup = ?', number.slice(0, 60), mark);
     return { number, parcels: parcels.length };

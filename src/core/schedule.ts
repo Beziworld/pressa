@@ -1,4 +1,5 @@
 import { all, get, insert, isOutage, now, run, surely } from './db.ts';
+import { Frozen, isFrozen, thawedAt } from './freeze.ts';
 import { mainLanguage, t } from './i18n.ts';
 import { sendMail } from './mail.ts';
 import { option, setOption } from './options.ts';
@@ -36,8 +37,18 @@ export function parseCron(expression: string): Fields {
   }) as Fields;
 }
 
+/** Making a formatter costs far more than using it, and every task asks for the time of its zone several times. */
+const clocks = new Map<string, Intl.DateTimeFormat>();
+function clockOf(timeZone: string): Intl.DateTimeFormat {
+  let found = clocks.get(timeZone);
+  if (!found) clocks.set(timeZone, (found = new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'medium' })));
+  return found;
+}
 /** Clock time in a zone, kept in the UTC fields of a date, so that plain arithmetic works on it. */
-const wall = (date: Date, timeZone: string): Date => new Date(`${date.toLocaleString('sv-SE', { timeZone }).replace(' ', 'T')}Z`);
+const wall = (date: Date, timeZone: string): Date =>
+  timeZone === 'UTC'
+    ? new Date(Math.floor(date.getTime() / 1000) * 1000)
+    : new Date(`${clockOf(timeZone).format(date).replace(' ', 'T')}Z`);
 const stamp = (date: Date): string => date.toISOString().slice(0, 16);
 
 /**
@@ -45,6 +56,17 @@ const stamp = (date: Date): string => date.toISOString().slice(0, 16);
  * Days are checked first, which keeps rare expressions cheap.
  */
 export function nearest(expression: string, from: Date, direction: -1 | 1): string | null {
+  const key = `${expression}|${stamp(from)}|${direction}`;
+  let minute = minutesFound.get(key);
+  if (minute === undefined) {
+    if (minutesFound.size >= 1000) minutesFound.clear();
+    minutesFound.set(key, (minute = search(expression, from, direction)));
+  }
+  return minute;
+}
+/** The answer depends on nothing but the question, and a screen with the state of all tasks asks the same several times. */
+const minutesFound = new Map<string, string | null>();
+function search(expression: string, from: Date, direction: -1 | 1): string | null {
   const [minutes, hours, days, months, weekdays] = parseCron(expression);
   const [, , dayPart, , weekPart] = expression.trim().split(/\s+/);
   const start = from.getUTCHours() * 60 + from.getUTCMinutes();
@@ -132,6 +154,12 @@ export class Task {
     this.limit = minutes;
     return this;
   }
+  /** Runs also while changes are frozen, because it changes nothing people see. Others wait and run once afterwards. */
+  steady = false;
+  whenFrozen(): this {
+    this.steady = true;
+    return this;
+  }
 
   /**
    * Clock against which the expression is read. Tasks tied to an hour follow the time zone of the
@@ -209,7 +237,7 @@ export async function runDue(date = new Date()): Promise<string[]> {
         await insert('schedule', { name: task.name, slot, output: '' }).catch(() => undefined);
         return '';
       }
-      if (isPaused(task.name)) return '';
+      if (isPaused(task.name) || (isFrozen() && !task.steady)) return '';
       // A clock that ran ahead and was put back would silence the task until that time comes. Clock time of a zone goes back by an hour every autumn, which is nothing unusual.
       const ahead = (Date.parse(`${state.slot}Z`) - Date.parse(`${slot}Z`)) / 6e4;
       if (ahead > gapOf(task, slot) + (task.expression.split(/\s+/)[1] === '*' ? 0 : 60))
@@ -217,7 +245,8 @@ export async function runDue(date = new Date()): Promise<string[]> {
       if (ahead >= 0) return '';
       const gone = (task.time(date).getTime() - Date.parse(`${state.slot}Z`)) / 6e4 - gapOf(task, state.slot);
       if (!(await execute(task, slot))) return '';
-      if (gone >= MISSED) {
+      // A task that waited for the end of the freezing came late on purpose.
+      if (gone >= MISSED && (task.steady || thawedAt() < stamp(new Date(date.getTime() - LATE * 6e4)))) {
         missed.push(t(task.label, {}, mainLanguage()));
         if (state.started_at && state.started_at > since) since = state.started_at;
       }
@@ -232,22 +261,21 @@ export async function runDue(date = new Date()): Promise<string[]> {
 const LATE = 15;
 /** After this many minutes a run that finally happened is worth a message, because something came out late. */
 const MISSED = 60;
-const lateBy = (task: Task, date: Date): number => (task.time(date).getTime() - Date.parse(`${task.previous(date)}Z`)) / 6e4;
 /** Tasks that should have run a while ago and did not. */
 export async function lateTasks(date = new Date()): Promise<Task[]> {
   if (isResting(date)) return [];
   const states = await taskStates();
+  const waiting = isFrozen() || thawedAt() > new Date(date.getTime() - LATE * 6e4).toISOString();
   return tasks().filter((task) => {
+    if (waiting && !task.steady) return false;
     const state = states.get(task.name);
-    if (
-      !state ||
-      isPaused(task.name) ||
-      task.previous(date) <= state.slot ||
-      (state.locked_until && state.locked_until > date.toISOString())
-    )
-      return false;
+    if (!state || isPaused(task.name) || (state.locked_until && state.locked_until > date.toISOString())) return false;
+    const time = task.time(date);
+    const slot = nearest(task.expression, time, -1) ?? '';
+    if (slot <= state.slot) return false;
     // Tasks of every minute are late as soon as the clock has stood still, whatever minute it is now.
-    return Math.max(lateBy(task, date), (task.time(date).getTime() - Date.parse(`${state.slot}Z`)) / 6e4 - gapOf(task, state.slot)) >= LATE;
+    const since = (minute: string): number => (time.getTime() - Date.parse(`${minute}Z`)) / 6e4;
+    return Math.max(since(slot), since(state.slot) - gapOf(task, state.slot)) >= LATE;
   });
 }
 /** Minutes between a run and the one after it. */
@@ -269,6 +297,7 @@ async function tellLate(names: string[], since: string): Promise<void> {
 export async function runNow(name: string): Promise<TaskState> {
   const task = registry().get(name);
   if (!task) throw new Error('Nie ma takiego zadania.');
+  if (isFrozen() && !task.steady) throw new Frozen();
   if (!(await get('SELECT 1 AS found FROM {schedule} WHERE name = ?', name)))
     await insert('schedule', { name, slot: task.previous(), output: '' });
   if (!(await execute(task))) throw new Error('To zadanie właśnie trwa albo jego warunek nie jest spełniony.');

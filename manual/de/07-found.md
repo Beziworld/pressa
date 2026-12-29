@@ -16,6 +16,8 @@ Unter [Barrierefreiheit](/admin/accessibility) finden Sie Hindernisse für Mensc
 
 Unter [Bots und KI](/admin/bots) sehen Sie, welche Programme die Website lesen und was sie den Server kosten, und entscheiden, welche draußen bleiben.
 
+Werbenetzwerke und Sicherheitsforscher suchen nach den Dateien `ads.txt` und `security.txt`. Sie füllen sie in den Einstellungen unter Dateien für Programme aus.
+
 ## Mehrere Sprachen
 
 Sprachen fügen Sie in den Einstellungen hinzu. Unter [Sprachversionen](/admin/multilingual) sehen Sie, was übersetzt ist und wo die Übersetzung nicht mehr dem Original entspricht. Sie übersetzen Satz für Satz neben dem Original, selbst oder mithilfe der KI. Texte des Themes und der Plugins ändern Sie unter [Übersetzungen](/admin/translations).

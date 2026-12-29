@@ -8,6 +8,7 @@ import {
   finishPaid,
   onlinePayments,
   paymentsOf,
+  refreshRefunds,
   refreshWays,
   refundPayment,
   refundsOf,
@@ -16,7 +17,7 @@ import {
 } from '../plugins/shop/payments.ts';
 import { bringPayouts, missingPayouts, readStatement } from '../plugins/shop/payouts.ts';
 import { all, count, insert, run } from '../src/core/db.ts';
-import { addFilter, removeOwner } from '../src/core/hooks.ts';
+import { addAction, addFilter, removeOwner } from '../src/core/hooks.ts';
 import type { Message } from '../src/core/mail.ts';
 import { encrypt, option, setOption } from '../src/core/options.ts';
 import { isForeignRoute, pluginRoute, stopPlugin, syncPlugins, togglePlugin } from '../src/core/plugins.ts';
@@ -38,6 +39,10 @@ const KEYS = {
   payu_client: '300746',
   payu_secret: encrypt('client-secret'),
   payu_second: encrypt('second'),
+  tpay: true,
+  tpay_client: 'client-1',
+  tpay_secret: encrypt('tpay-secret'),
+  tpay_code: encrypt('code'),
   stripe: true,
   stripe_key: encrypt('sk_live_x'),
   stripe_hook: encrypt('whsec_x'),
@@ -67,7 +72,12 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
     const url = new URL(input);
     const text = String(init.body ?? '');
-    const body = init.body instanceof URLSearchParams ? Object.fromEntries(init.body) : text ? JSON.parse(text) : null;
+    const body =
+      init.body instanceof URLSearchParams || init.body instanceof FormData
+        ? Object.fromEntries(init.body as any)
+        : text
+          ? JSON.parse(text)
+          : null;
     seen.push({ url: input, method: init.method ?? 'GET', body, headers: new Headers(init.headers) });
     return answer(url, body);
   });
@@ -409,6 +419,7 @@ it('offers instalments of the operator only for amounts it takes, and leads stra
     ['p24.227', true, true],
     ['payu', true, true],
     ['payu.ai', false, true],
+    ['tpay', true, true],
   ]);
   await startPayment(await order('payu.ai'), 'https://x.pl/');
   expect(seen.at(-1)!.body.payMethods).toEqual({ payMethod: { type: 'PBL', value: 'ai' } });
@@ -561,4 +572,81 @@ it('leaves the other ways to pay when one operator is down', async () => {
   await expect(startPayment(one, 'http://localhost:4321/x')).rejects.toThrow();
   expect(await status(one)).toBe('new');
   expect(await startPayment({ ...one, payment: 'stripe' }, 'http://localhost:4321/x')).toContain('stripe.com');
+});
+
+const tpayReport = (reference: string, more: Record<string, string> = {}, code = 'code'): string => {
+  const fields: Record<string, string> = {
+    id: '1010',
+    tr_id: 'TR-1',
+    tr_amount: '50.00',
+    tr_crc: reference,
+    tr_status: 'TRUE',
+    ...more,
+  };
+  const sum = createHash('md5').update(`${fields.id}${fields.tr_id}${fields.tr_amount}${fields.tr_crc}${code}`).digest('hex');
+  return new URLSearchParams({ ...fields, md5sum: sum }).toString();
+};
+it('takes money through Tpay only after Tpay itself confirms it, and gives it back once', async () => {
+  let state = 'pending';
+  let refunds: { refundId: string; status: string; amount: number }[] = [];
+  let lose = false;
+  answer = (url, body) => {
+    if (url.pathname === '/oauth/auth')
+      return body.client_secret === 'tpay-secret' ? json({ access_token: 'T', expires_in: 7200 }) : json({}, 401);
+    if (url.pathname.endsWith('/refunds')) {
+      if (body) {
+        refunds.push({ refundId: `rf_${refunds.length + 1}`, status: 'new', amount: body.amount });
+        if (lose) throw new Error('lost');
+      }
+      return json({ result: 'success', refundsList: refunds });
+    }
+    const paid = { result: 'success', transactionId: 'ta_1', status: state, amount: 50, currency: 'PLN' };
+    return json(body ? { ...paid, transactionPaymentUrl: 'https://secure.tpay.com/?t=1' } : paid);
+  };
+  const told: any[] = [];
+  addAction('shop:refund', (_order: Order, what: any) => void told.push(what), 10, 'test');
+  const one = await order('tpay');
+  expect(await startPayment(one, 'https://shop.example/back')).toBe('https://secure.tpay.com/?t=1');
+  const [payment] = await paymentsOf(one.id);
+  const asked = seen.find((call) => call.url === 'https://api.tpay.com/transactions')!;
+  expect([
+    asked.body.amount,
+    asked.body.hiddenDescription,
+    asked.body.callbacks.notification.url,
+    asked.headers.get('authorization'),
+  ]).toEqual([50, payment.reference, expect.stringContaining('/pressa/shop/notify?by=tpay'), 'Bearer T']);
+  expect(await report('tpay', tpayReport(payment.reference, {}, 'other'))).toBe(400);
+  // A good sum is not enough while Tpay says that the money is not there.
+  expect(await report('tpay', tpayReport(payment.reference))).toBe(200);
+  expect(await status(one)).toBe('new');
+  state = 'correct';
+  const url = new URL('http://localhost:4321/pressa/shop/notify?by=tpay');
+  const reply = await pluginRoute('shop/notify')!({
+    request: new Request(url, { method: 'POST', body: tpayReport(payment.reference) }),
+    url,
+    user: null,
+    address: '',
+    sure: false,
+  });
+  expect(await reply.text()).toBe('TRUE');
+  expect(await status(one)).toBe('paid');
+
+  // The answer about a part gets lost, and asking again finds that refund instead of making another.
+  lose = true;
+  await expect(refundPayment(payment.id, 2000, null)).rejects.toThrow('nie wykona się dwa razy');
+  lose = false;
+  const [part] = await refundsOf(one.id);
+  expect(await sendRefund(part.id)).toBe('waiting');
+  expect(refunds).toHaveLength(1);
+  expect(told).toEqual([]);
+  refunds = refunds.map((refund) => ({ ...refund, status: 'done' }));
+  await refreshRefunds();
+  await refreshRefunds();
+  expect(told).toEqual([{ amount: 2000, currency: 'PLN', operator: 'tpay', reference: part.reference, whole: false }]);
+  expect(await status(one)).toBe('paid');
+  expect(await refundPayment(payment.id, 3000, null)).toBe('waiting');
+  refunds = refunds.map((refund) => ({ ...refund, status: 'done' }));
+  await refreshRefunds();
+  expect(told.at(-1)).toMatchObject({ amount: 3000, whole: true });
+  expect(await status(one)).toBe('refunded');
 });

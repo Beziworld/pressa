@@ -27,6 +27,11 @@ import {
   state,
   tryConnection,
   tryOut,
+  makeDatabase,
+  placeFor,
+  placesOf,
+  sentTo,
+  awayAs,
   type Settings,
 } from '../plugins/backup/offsite.ts';
 import {
@@ -36,6 +41,7 @@ import {
   createBackup,
   createPassing,
   guard,
+  isDatabase,
   isGuard,
   listBackups,
   openArchive,
@@ -53,10 +59,11 @@ import { findPost, savePost, trashPost } from '../src/core/posts.ts';
 import { plugins, screens, stopPlugin, syncPlugins } from '../src/core/plugins.ts';
 import { runJobs } from '../src/core/queue.ts';
 import { giveSite, makeOffer, readOffer } from '../src/core/relocate.ts';
+import { addAction, addFilter, removeOwner } from '../src/core/hooks.ts';
 import { addTask, removeTasks, runNow } from '../src/core/schedule.ts';
 import { riskyActions } from '../src/core/sure.ts';
 import { deleteFile, getFile, listFiles, putFile, sign, type Bucket, type Transfer } from '../src/core/s3.ts';
-import { isSealed, seal, unseal, unsealStream } from '../src/core/vault.ts';
+import { isSealed, seal, sealedSize, unseal, unsealStream } from '../src/core/vault.ts';
 import { account, freshSite, PASSWORD as ACCOUNT } from './setup.ts';
 
 // Other test files make copies at the same time, and these tests clear their folder.
@@ -1081,4 +1088,176 @@ it('creates and fills tables after those they point to', () => {
     for (const [, target] of step.matchAll(/REFERENCES \{(\w+)\}/g))
       if (target !== name) expect(TABLES.indexOf(target), `${name} before ${target}`).toBeLessThan(TABLES.indexOf(name));
   }
+});
+
+describe('a disk over WebDAV', () => {
+  const files = new Map<string, Buffer>();
+  const folders = new Set<string>();
+  let server: Server;
+  let full = false;
+  let seen: string[] = [];
+  const base = '/dav/jan';
+  const url = (): string => `http://127.0.0.1:${(server.address() as AddressInfo).port}${base}/`;
+  beforeAll(async () => {
+    server = createServer(async (request, response) => {
+      const parts: Buffer[] = [];
+      for await (const part of request) parts.push(part as Buffer);
+      const place = decodeURIComponent(new URL(request.url!, 'http://x').pathname).slice(base.length + 1);
+      const reply = (status: number, body: string | Buffer = ''): void => void response.writeHead(status).end(body);
+      seen.push(`${request.method} ${request.headers['content-length'] ?? '-'}`);
+      if (request.headers.authorization !== `Basic ${Buffer.from('jan:tajne hasło').toString('base64')}`) return reply(401);
+      const folder = place.replace(/\/$/, '');
+      if (request.method === 'MKCOL') {
+        if (folders.has(folder)) return reply(405);
+        folders.add(folder);
+        return reply(201);
+      }
+      if (request.method === 'PUT') {
+        if (full) return reply(507);
+        if (!folders.has(place.split('/').slice(0, -1).join('/'))) return reply(409);
+        files.set(place, Buffer.concat(parts));
+        return reply(201);
+      }
+      if (request.method === 'MOVE') {
+        const target = decodeURIComponent(new URL(String(request.headers.destination)).pathname).slice(base.length + 1);
+        files.set(target, files.get(place)!);
+        files.delete(place);
+        return reply(201);
+      }
+      if (request.method === 'DELETE') return reply(files.delete(place) ? 204 : 404);
+      if (request.method === 'GET') return files.has(place) ? reply(200, files.get(place)) : reply(404);
+      if (!folders.has(folder)) return reply(404);
+      const item = (name: string, inside: string): string =>
+        `<d:response><d:href>${base}/${name.split('/').map(encodeURIComponent).join('/')}</d:href><d:propstat><d:prop>${inside}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
+      reply(
+        207,
+        `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">${item(`${folder}/`, '<d:resourcetype><d:collection/></d:resourcetype>')}${[
+          ...files,
+        ]
+          .filter(([name]) => name.startsWith(`${folder}/`))
+          .map(([name, data]) =>
+            item(
+              name,
+              `<d:resourcetype/><d:getcontentlength>${data.length}</d:getcontentlength><d:getlastmodified>${new Date().toUTCString()}</d:getlastmodified>`,
+            ),
+          )
+          .join('')}</d:multistatus>`,
+      );
+    });
+    await new Promise<void>((done) => void server.listen(0, '127.0.0.1', done));
+  });
+  afterAll(() => void server.close());
+  beforeEach(async () => {
+    await freshSite();
+    files.clear();
+    folders.clear();
+    seen = [];
+    full = false;
+    for (const { name } of listBackups()) removeBackup(name);
+    await account('boss', 'administrator');
+    await setOption('site_url', 'https://example.com');
+  });
+  const settings = (more: Partial<Settings> = {}): Settings => ({
+    daily: true,
+    keep: 5,
+    keep_offsite: 5,
+    offsite: 'webdav',
+    dav: url(),
+    user: 'jan',
+    server_password: encrypt('tajne hasło'),
+    password: encrypt(PASSWORD),
+    ...more,
+  });
+  it('knows the length of a sealed copy before it is sealed', async () => {
+    for (const size of [0, 1, 1024 * 1024, 1024 * 1024 + 1])
+      expect((await collect(seal(stream(Buffer.alloc(size)), PASSWORD))).length).toBe(sealedSize(size));
+  });
+  it('takes copies, tries them out and gives them back', async () => {
+    await tryConnection(settings());
+    expect([...files.keys()]).toEqual([]);
+    const name = await make(settings());
+    const [copy] = await remoteCopies(settings());
+    expect(copy.name).toBe(`${name}.enc`);
+    // The length goes ahead of the file, because many servers take nothing without it.
+    expect(seen).toContain(`PUT ${copy.size}`);
+    expect((await tryOut(settings()))!.users).toBe(1);
+    expect(alarm(settings())).toBeNull();
+  });
+  it('says plainly why it does not take a copy, and leaves no half of a file', async () => {
+    await expect(tryConnection(settings({ server_password: encrypt('nie to') }))).rejects.toThrow('nazwy użytkownika albo hasła');
+    await expect(tryConnection(settings({ dav: 'ftp://x' }))).rejects.toThrow('nieprawidłowy');
+    await expect(tryConnection(settings({ dav: '' }))).rejects.toThrow('Uzupełnij');
+    full = true;
+    await expect(make(settings())).rejects.toThrow('zabrakło miejsca');
+    expect([files.size, alarm(settings())]).toEqual([0, 'Ostatnia kopia nie trafiła poza serwer.']);
+  });
+  it('can be the second place, and one of them failing does not stop the other', async () => {
+    const both = settings({
+      dav: 'http://127.0.0.1:1/',
+      b_offsite: 'webdav',
+      b_dav: url(),
+      b_user: 'jan',
+      b_server_password: encrypt('tajne hasło'),
+      b_keep_offsite: 5,
+    });
+    const [first, second] = placesOf(both);
+    await expect(make(both)).rejects.toThrow('połączyć');
+    const [copy] = await remoteCopies(second);
+    expect([!!sentTo(first)!.error, sentTo(second)!.error, placeFor(both, awayAs(second, copy.name)).slot]).toEqual([true, undefined, 'b']);
+    expect((await useCopy(second, copy.name, checkBackup)).users).toBe(1);
+    expect(() => placeFor(settings(), awayAs(second, copy.name))).toThrow('Nie ma takiej');
+    // The second place failing is said in its own words.
+    const other = { ...both, dav: url(), b_dav: 'http://127.0.0.1:1/' };
+    await expect(make(other)).rejects.toThrow('połączyć');
+    expect(alarm(other)).toBe('Ostatnia kopia nie trafiła do drugiego miejsca.');
+  });
+  it('gets the database alone on its own rhythm, which never pushes whole copies out', async () => {
+    const own = settings({ base_rhythm: 'hourly', keep: 1, keep_offsite: 1, keep_base: 2 });
+    mkdirSync(`${process.env.DATA_DIR}/uploads/2026`, { recursive: true });
+    writeFileSync(`${process.env.DATA_DIR}/uploads/2026/b.txt`, 'file');
+    const whole = await make(own);
+    for (let count = 0; count < 3; count++) await makeDatabase(own);
+    const kinds = (list: { name: string }[]): number[] => [
+      list.filter((one) => isDatabase(one.name)).length,
+      list.filter((one) => !isDatabase(one.name)).length,
+    ];
+    expect([kinds(listBackups()), kinds(await remoteCopies(own))]).toEqual([
+      [2, 1],
+      [2, 1],
+    ]);
+    expect(state().made!.name).toBe(whole);
+    expect((await tryOut(own))!.users).toBe(1);
+    expect(state().checked!.name).toBe(`${whole}.enc`);
+    // Restoring it changes the database and leaves the files as they are.
+    writeFileSync(`${process.env.DATA_DIR}/uploads/2026/b.txt`, 'newer');
+    const alone = listBackups().find((one) => isDatabase(one.name))!;
+    await restoreBackup(openBackup(alone.name));
+    expect(readFileSync(`${process.env.DATA_DIR}/uploads/2026/b.txt`, 'utf8')).toBe('newer');
+    rmSync(`${process.env.DATA_DIR}/uploads/2026`, { recursive: true, force: true });
+    expect(alarm(own, Date.now() + 12 * 36e5)).toBe('Kopie samej bazy nie powstają tak często, jak mówi plan.');
+  });
+  it('writes about a trouble once, and again only after it has passed', async () => {
+    const letters: string[] = [];
+    const heard: string[] = [];
+    addFilter('mail.transport', () => ({ name: 'test', send: async (message) => void letters.push(message.to) }), 10, 'test');
+    addAction('site:alarm' as any, (one: any) => void heard.push(one.source), 10, 'test');
+    await setOption('admin_email', 'office@example.com');
+    stopPlugin('backup');
+    await setOption('active_plugins', ['backup']);
+    await setOption('plugin_backup', settings());
+    syncPlugins();
+    full = true;
+    const nightly = () => runNow('backup/daily').catch(() => undefined);
+    await nightly();
+    await nightly();
+    expect([letters, heard]).toEqual([['office@example.com'], ['backup']]);
+    full = false;
+    await nightly();
+    full = true;
+    await nightly();
+    expect(letters).toHaveLength(2);
+    removeOwner('test');
+    await setOption('active_plugins', []);
+    syncPlugins();
+  });
 });

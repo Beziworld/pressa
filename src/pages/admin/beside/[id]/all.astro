@@ -1,0 +1,43 @@
+---
+import Layout from '@/admin/Layout.astro';
+import { denied, handle } from '@/admin/page';
+import { canCreate, canEdit } from '@/core/access';
+import { directionOf, LANGUAGES, mainLanguage, siteLanguages, t } from '@/core/i18n';
+import { pairOf, saveVersions } from '@/core/language-versions';
+import { findPost, STATUS } from '@/core/posts';
+
+const user = Astro.locals.user!;
+const source = await findPost(Number(Astro.params.id));
+if (!source || source.status === 'trash') return Astro.redirect('/admin/multilingual');
+if (!canEdit(user, source) || !canCreate(user, source.type)) return denied();
+const from = source.language || mainLanguage();
+const codes = siteLanguages().filter((item) => item !== from);
+if (codes.length < 2) return Astro.redirect(`/admin/beside/${source.id}`);
+const { response, notice, values } = await handle(Astro, {
+  save: async (_, form) => {
+    if (Number(form.get('version')) !== source.version) throw new Error('Oryginał właśnie się zmienił. Skopiuj swoje zdania i odśwież stronę.');
+    const saved = await saveVersions(source, codes.filter((code) => form.has(`text-${code}`)).map((code) => ({ code, against: Number(form.get(`against-${code}`)) || null, texts: form.getAll(`text-${code}`).map(String) })), user);
+    return { to: `/admin/beside/${source.id}/all`, text: saved.length ? t('Zapisane języki: {list}.', { list: saved.map((code) => LANGUAGES[code]).join(', ') }) : t('Nic się nie zmieniło.') };
+  },
+});
+if (response) return response;
+const columns = await Promise.all(codes.map(async (code) => {
+  const pair = await pairOf(source, code);
+  return { code, ...pair, left: pair.segments.filter((item) => item.state === 'new').length, fixed: pair.loose || (!!pair.target && !canEdit(user, pair.target)) };
+}));
+const typed = (code: string, index: number): string | undefined => (values ? [(values as Record<string, unknown>)[`text-${code}`] ?? []].flat().map(String)[index] : undefined);
+---
+<Layout title={source.title || t('(bez tytułu)')} notice={notice} back={{ label: t('Wersje językowe'), url: `/admin/multilingual?type=${source.type}` }} intro={t('Wszystkie języki obok siebie')}>
+  <a slot="actions" class="button" href={`/admin/content/${source.type}/${source.id}`}>{t('Edytuj oryginał')}</a>
+  <nav class="tabs" aria-label={t('Język tłumaczenia')}>{codes.map((item) => <a href={`/admin/beside/${source.id}?language=${item}`}>{LANGUAGES[item]}</a>)}<a href={`/admin/beside/${source.id}/all`} aria-current="page">{t('Wszystkie')}</a></nav>
+  <form method="post" data-guard class="beside many">
+    <input type="hidden" name="version" value={source.version} />{columns.map((column) => column.target && <input type="hidden" name={`against-${column.code}`} value={column.target.version} />)}
+    <div class="table-wrap" tabindex="0" role="region" aria-label={t('Wszystkie języki obok siebie')}><table class="list strings"><thead><tr><th>{LANGUAGES[from]}</th>{columns.map((column) => <th>{LANGUAGES[column.code]} <small>({column.target ? STATUS[column.target.status] : t('Brak')}{column.left > 0 && !column.loose && `, ${t('zostało: {count}', { count: column.left })}`})</small>{column.loose && <small><a href={`/admin/content/${column.target!.type}/${column.target!.id}`}>{t('Inny układ niż w oryginale. Popraw w edytorze.')}</a></small>}</th>)}</tr></thead><tbody>
+      {source && columns[0].segments.map((segment, index) => <tr>
+        <td lang={from} dir={directionOf(from)}>{segment.source}</td>
+        {columns.map((column) => <td>{column.fixed ? <span lang={column.code} dir={directionOf(column.code)}>{column.segments[index].target}</span> : <textarea name={`text-${column.code}`} lang={column.code} dir={directionOf(column.code)} aria-label={`${LANGUAGES[column.code]}: ${segment.source.slice(0, 80)}`} rows={Math.min(8, Math.max(1, Math.ceil(segment.source.length / 40)))}>{typed(column.code, index) ?? column.segments[index].target}</textarea>}</td>)}
+      </tr>)}
+    </tbody></table></div>
+    <div class="form-foot"><button class="primary" name="_action" value="save">{t('Zapisz tłumaczenia')}</button><span class="muted">{t('Zapiszą się tylko języki, w których coś zmienisz. Nowe wersje powstaną jako szkice.')}</span></div>
+  </form>
+</Layout>

@@ -3,29 +3,42 @@ import { get } from '@/core/db';
 import { offerUndo, type Step } from '@/core/undo';
 import { t } from '@/core/i18n';
 import Pager from '@/admin/Pager.astro';
+import { rowsOf } from '@/admin/rows';
 import Empty from '@/admin/Empty.astro';
 import Layout from '@/admin/Layout.astro';
 import { denied, handle } from '@/admin/page';
-import { addComment, clearReports, COMMENT_STATUS, deleteComment, listComments, setCommentStatus, type CommentStatus } from '@/core/comments';
+import { addComment, blockAuthor, correctComment, findComment, isListed, clearReports, COMMENT_STATUS, deleteComment, listComments, setCommentStatus, type CommentStatus } from '@/core/comments';
 import { findPost, formatDate, permalink } from '@/core/posts';
+import { judgementsOf, judgementText } from '@/core/comment-judge';
 import { guardText, reasonsFor, reasonText } from '@/core/spam';
 import { can } from '@/core/users';
 
 const user = Astro.locals.user!;
 if (!can(user, 'moderate')) return denied();
-const status = Astro.url.searchParams.get('status') ?? 'all';
-const page = Math.max(1, Number(Astro.url.searchParams.get('page')) || 1);
+const params = Astro.url.searchParams;
+const status = params.get('status') ?? 'all';
+const page = Math.max(1, Number(params.get('page')) || 1);
+const search = params.get('q') ?? '';
+const [about, only] = [Number(params.get('post')) || 0, Number(params.get('id')) || 0];
+const link = (values: Record<string, string>): string => { const next = new URLSearchParams(params); next.delete('page'); next.delete('id'); for (const [name, value] of Object.entries(values)) if (value) next.set(name, value); else next.delete(name); return `?${next}`; };
 const { response, notice } = await handle(Astro, {
   bulk: async (input) => {
     const ids = [input.ids ?? []].flat().map(Number);
     if (!ids.length) throw new Error('Zaznacz co najmniej jeden komentarz.');
     const steps: Step[] = [];
     if (input.operation === 'clear') for (const id of ids) await clearReports(id);
+    else if (input.operation === 'block') for (const id of ids) { const before = (await findComment(id))?.status; await blockAuthor(id); await setCommentStatus(id, 'spam'); if (before && before !== 'spam') steps.push({ what: 'comment', id, status: before, after: 'spam' }); }
     else if (input.operation === 'delete') for (const id of ids) await deleteComment(id);
     else if (Object.hasOwn(COMMENT_STATUS, String(input.operation))) for (const id of ids) { const before = (await get('SELECT status FROM {comments} WHERE id = ?', id))?.status as string | undefined; await setCommentStatus(id, input.operation as CommentStatus); if (before && before !== input.operation) steps.push({ what: 'comment', id, status: before, after: input.operation }); }
     else throw new Error('Wybierz operację.');
     const text = t('Zmieniono komentarze: {length}.', { length: ids.length });
     return { text, undo: await offerUndo(user.id, text, steps) };
+  },
+  correct: async (input) => {
+    const comment = await findComment(Number(input.id));
+    if (!comment) throw new Error('Nie ma już tego komentarza.');
+    await correctComment(comment, String(input.content ?? ''), user);
+    return { text: t('Komentarz poprawiony.') };
   },
   reply: async (input) => {
     const post = await findPost(Number(input.post_id));
@@ -36,15 +49,23 @@ const { response, notice } = await handle(Astro, {
   },
 });
 if (response) return response;
-const { items, pages } = await listComments(status, page);
+const { items, pages, total } = await listComments(status, page, rowsOf(user.id, 30), { search, post: about, id: only });
+const aboutPost = about ? await findPost(about) : undefined;
 const reasons = await reasonsFor(items.filter((item) => item.status === 'spam').map((item) => `comment:${item.id}`));
 const guard = guardText();
+const remarks = await judgementsOf(items.map((item) => item.id));
 const urls = await Promise.all(items.map((item) => (item.post ? permalink(item.post) : '')));
 ---
 <Layout title={t('Komentarze')} notice={notice}>
   {guard && <p class="notice warning">{guard}</p>}
   {status === 'spam' && <p class="muted">{t('Zatwierdź to, co trafiło tu przez pomyłkę. Filtr na Twoim serwerze uczy się na każdej takiej decyzji.')}</p>}
-  <nav class="tabs" aria-label={t('Status')}>{[['all', t('Wszystkie')], ...Object.entries(COMMENT_STATUS), ['reported', t('Zgłoszone')]].map(([key, label]) => <a href={`?status=${key}`} aria-current={status === key ? 'page' : undefined}>{label}</a>)}</nav>
+  <nav class="tabs" aria-label={t('Status')}>{[['all', t('Wszystkie')], ...Object.entries(COMMENT_STATUS), ['reported', t('Zgłoszone')]].map(([key, label]) => <a href={link({ status: key })} aria-current={!only && status === key ? 'page' : undefined}>{label}</a>)}</nav>
+  <form class="inline filters">
+    <input type="hidden" name="status" value={status} />{about > 0 && <input type="hidden" name="post" value={about} />}
+    <input type="search" name="q" value={search} aria-label={t('Szukaj')} placeholder={t('Autor, e-mail albo treść')} /><button>{t('Szukaj')}</button>
+    <small class="muted">{t('Komentarze: {count}', { count: total })}</small>
+    {(only > 0 || search || about > 0) && <a href={`?status=${status}`}>{aboutPost ? t('Tylko „{title}”. Pokaż wszystkie', { title: aboutPost.title }) : t('Pokaż wszystkie')}</a>}
+  </form>
   {items.length ? (
     <>
       <form method="post" id="bulk"></form>
@@ -53,20 +74,21 @@ const urls = await Promise.all(items.map((item) => (item.post ? permalink(item.p
         <tbody>{items.map((item, index) => (
           <tr>
             <td class="check"><input type="checkbox" name="ids[]" value={item.id} form="bulk" aria-label={t('Zaznacz komentarz: {author}', { author: item.author })} /></td>
-            <td><strong>{item.author}</strong><br /><small>{item.email}</small></td>
+            <td><strong>{item.author}</strong><br /><small>{item.email}</small>{item.email && isListed(item.email) && <><br /><span class="status bad">{t('Zablokowany')}</span></>}</td>
             <td class="said">{item.content}
               <details><summary><small>{t('Odpowiedz')}</small></summary><form method="post" class="fields"><input type="hidden" name="post_id" value={item.post_id} /><input type="hidden" name="parent_id" value={item.id} /><textarea name="content" rows="3" required aria-label={t('Odpowiedź dla: {author}', { author: item.author })}></textarea><div><button name="_action" value="reply">{t('Zatwierdź i odpowiedz')}</button></div></form></details>
+              <details><summary><small>{t('Popraw')}</small></summary><form method="post" class="fields"><input type="hidden" name="id" value={item.id} /><textarea name="content" rows="4" maxlength="5000" required aria-label={t('Treść komentarza: {author}', { author: item.author })}>{item.content}</textarea><div><button name="_action" value="correct">{t('Zapisz')}</button></div></form></details>
             </td>
-            <td><span class={`status ${item.status}`}>{COMMENT_STATUS[item.status]}</span>{item.reports > 0 && <><br /><small>{t('Zgłoszenia: {count}', { count: item.reports })}</small></>}{reasons.has(`comment:${item.id}`) && <><br /><small>{reasonText(reasons.get(`comment:${item.id}`)!)}</small></>}</td>
-            <td><a href={`${urls[index]}#komentarz-${item.id}`}>{item.post?.title}</a><br /><small>{formatDate(item.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></td>
+            <td><span class={`status ${item.status}`}>{COMMENT_STATUS[item.status]}</span>{item.reports > 0 && <><br /><small>{t('Zgłoszenia: {count}', { count: item.reports })}</small></>}{reasons.has(`comment:${item.id}`) && <><br /><small>{reasonText(reasons.get(`comment:${item.id}`)!)}</small></>}{remarks.has(item.id) && <><br /><small>{t('AI radzi sprawdzić: {reason}', { reason: judgementText(remarks.get(item.id)!) })}</small></>}</td>
+            <td><a href={`${urls[index]}#komentarz-${item.id}`}>{item.post?.title}</a><br />{!about && <><small><a href={link({ post: String(item.post_id), q: '' })}>{t('Tylko z tego wpisu')}</a></small><br /></>}<small>{formatDate(item.created_at, { dateStyle: 'medium', timeStyle: 'short' })}</small></td>
           </tr>
         ))}</tbody>
       </table></div>
       <div class="form-foot bulk-bar">
-        <select name="operation" form="bulk" aria-label={t('Operacja na zaznaczonych')}><option value="">{t('Z zaznaczonymi')}</option><option value="approved">{t('Zatwierdź')}</option>{status === 'reported' && <option value="clear">{t('Zostaw mimo zgłoszeń')}</option>}<option value="pending">{t('Cofnij zatwierdzenie')}</option><option value="spam">{t('Oznacz jako spam')}</option><option value="trash">{t('Do kosza')}</option>{(status === 'trash' || status === 'spam') && <option value="delete">{t('Usuń na stałe')}</option>}</select>
+        <select name="operation" form="bulk" aria-label={t('Operacja na zaznaczonych')}><option value="">{t('Z zaznaczonymi')}</option><option value="approved">{t('Zatwierdź')}</option>{status === 'reported' && <option value="clear">{t('Zostaw mimo zgłoszeń')}</option>}<option value="pending">{t('Cofnij zatwierdzenie')}</option><option value="spam">{t('Oznacz jako spam')}</option><option value="block">{t('Spam i zablokuj autora')}</option><option value="trash">{t('Do kosza')}</option>{(status === 'trash' || status === 'spam') && <option value="delete">{t('Usuń na stałe')}</option>}</select>
         <button form="bulk" name="_action" value="bulk">{t('Wykonaj')}</button>
       </div>
     </>
   ) : <Empty icon="comments" text={status === 'pending' ? t('Wszystko sprawdzone.') : t('Nie ma tu komentarzy.')} />}
-  <Pager page={page} pages={pages} link={(to) => `?status=${status}&page=${to}`} />
+  <Pager page={page} pages={pages} link={(to) => link({ page: String(to) })} rows={rowsOf(user.id, 30)} total={total} />
 </Layout>
