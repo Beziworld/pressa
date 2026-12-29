@@ -22,3 +22,12 @@ describe('addresses that start with an underscore', () => {
     expect(passed).toBe(true);
   });
 });
+
+describe('addresses read in two ways', () => {
+  it.each([['/admin/x/..%5C..%5Cwindows', '/admin/x/[plugin]/[screen]'], ['/admin/content/..%5C..%5C..%5Cx', '/admin/content/[type]'], ['/pressa/..%5Capi%5Cx', '/pressa/[...route]']])('%s does not reach the code of a screen past the rules of access', async (address, pattern) => {
+    // The framework decodes an address before it passes it on, and a backslash then works as a slash.
+    const { response, passed } = await visit(decodeURIComponent(address), pattern);
+    expect(response.status).toBe(404);
+    expect(passed).toBe(false);
+  });
+});

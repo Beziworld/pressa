@@ -58,6 +58,13 @@ function sameOrigin(request: Request, url: URL): boolean {
   return [new URL(siteUrl()).host, request.headers.get('host') ?? url.host].includes(URL.canParse(origin) ? new URL(origin).host : '');
 }
 
+const areaOf = (address: string): string => /^\/(admin|api|pressa)(?=\/|$)/.exec(address)?.[1] ?? '';
+/**
+ * Whether an address was read in two ways: a backslash hidden in it leads the router to one part
+ * of the application and the rules of access to another. No honest address does that.
+ */
+const isAmbiguous = (path: string, pattern = ''): boolean => !!areaOf(pattern) && areaOf(pattern) !== areaOf(path);
+
 const OUTAGE = /^(ECONN|ETIMEDOUT|ENOTFOUND|PROTOCOL_|ER_(ACCESS_DENIED|DBACCESS|BAD_DB|CON_COUNT|SERVER_SHUTDOWN)|ERR_SQLITE)/;
 export const onRequest = defineMiddleware(async (context, next) => {
   const begun = performance.now();
@@ -95,6 +102,7 @@ const handle: MiddlewareHandler = async (context, next) => {
   // Only the framework's own addresses skip the preparation below. The catch-all page cannot be drawn without it.
   if (url.pathname.startsWith('/_')) return context.routePattern === '/[...path]' ? errorResponse(404, { request }) : next();
   let path = url.pathname.replace(/\/+$/, '') || '/';
+  if (isAmbiguous(path, context.routePattern)) return errorResponse(404, { request });
   // A copy for tests answers only the site it belongs to.
   if (!isLetIn(request)) return new Response(null, { status: 403 });
   if (path === '/pressa/health') return health(request);
@@ -295,7 +303,7 @@ async function serve(context: APIContext, next: MiddlewareNext, url: URL, path: 
   if (isWeighing(context.request, url.pathname)) return noting(async (added) => { const page = await (feed ? next('/feed') : next()); const whole = new Response(await page.text(), page); whole.headers.set(WEIGH, encodeURIComponent(JSON.stringify(added()))); return secure(whole, true, true); });
   const make = async (): Promise<Response> => {
     const start = startPage();
-    const page = await notingReads(start.marks, async () => { const made = await draw(); return made.body && /^(text|application\/([\w.+-]*xml|json))/.test(made.headers.get('content-type') ?? '') ? new Response(await made.text(), made) : made; });
+    const page = await notingReads(start.marks, async () => { const made = await draw(); return made.body && /^(text(?!\/event-stream)|application\/([\w.+-]*xml|json))/.test(made.headers.get('content-type') ?? '') ? new Response(await made.text(), made) : made; });
     return keepPage(keep && !page.headers.has('X-Pressa-Plain') ? key : '', page, [...context.cookies.headers()].length > 0, start, url.pathname);
   };
   const kept = keptPage(key);

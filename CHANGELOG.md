@@ -2,6 +2,23 @@
 
 Every version is described in English, Polish and German. The panel shows the part in the language of the account before an update.
 
+## 1.0.4 (2026-12-29)
+
+### English
+
+- A specially written address with a hidden backslash could reach the code of a panel screen without the check of access that belongs to it. Such addresses now answer “not found”. Install this version if you use any version from 1.0.0 to 1.0.3.
+- Programs that listen to events through the API get them at once, instead of waiting until the connection ends.
+
+### Polski
+
+- Specjalnie napisany adres z ukrytym ukośnikiem wstecznym mógł dotrzeć do kodu ekranu panelu z pominięciem należącej do niego kontroli dostępu. Takie adresy odpowiadają teraz „nie znaleziono”. Zainstaluj tę wersję, jeśli używasz którejś z wersji od 1.0.0 do 1.0.3.
+- Programy, które nasłuchują zdarzeń przez API, dostają je od razu, zamiast czekać na koniec połączenia.
+
+### Deutsch
+
+- Eine besonders geschriebene Adresse mit verstecktem Backslash konnte den Code einer Seite der Verwaltung ohne die zugehörige Zugriffsprüfung erreichen. Solche Adressen antworten jetzt mit „nicht gefunden“. Installiere diese Version, wenn du eine Version von 1.0.0 bis 1.0.3 verwendest.
+- Programme, die Ereignisse über die API mithören, erhalten sie sofort, statt auf das Ende der Verbindung zu warten.
+
 ## 1.0.3 (2026-12-28)
 
 ### English
