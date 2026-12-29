@@ -37,8 +37,18 @@ export function parseCron(expression: string): Fields {
   }) as Fields;
 }
 
+/** Making a formatter costs far more than using it, and every task asks for the time of its zone several times. */
+const clocks = new Map<string, Intl.DateTimeFormat>();
+function clockOf(timeZone: string): Intl.DateTimeFormat {
+  let found = clocks.get(timeZone);
+  if (!found) clocks.set(timeZone, (found = new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'medium' })));
+  return found;
+}
 /** Clock time in a zone, kept in the UTC fields of a date, so that plain arithmetic works on it. */
-const wall = (date: Date, timeZone: string): Date => new Date(`${date.toLocaleString('sv-SE', { timeZone }).replace(' ', 'T')}Z`);
+const wall = (date: Date, timeZone: string): Date =>
+  timeZone === 'UTC'
+    ? new Date(Math.floor(date.getTime() / 1000) * 1000)
+    : new Date(`${clockOf(timeZone).format(date).replace(' ', 'T')}Z`);
 const stamp = (date: Date): string => date.toISOString().slice(0, 16);
 
 /**

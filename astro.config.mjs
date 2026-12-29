@@ -12,6 +12,9 @@ if (existsSync('.env')) process.loadEnvFile('.env');
 const wantsTailwind = globSync('themes/*/style.css').some((file) => /@import\s+["']tailwindcss/.test(readFileSync(file, 'utf8')));
 const tailwind = wantsTailwind ? [(await import('@tailwindcss/vite')).default()] : [];
 
+/** Where the server of this build goes. A package is built in a folder of its own. */
+let server;
+
 export default defineConfig({
   site: process.env.SITE_URL || 'http://localhost:4321',
   output: 'server',
@@ -23,10 +26,13 @@ export default defineConfig({
     {
       name: 'inline-scripts',
       hooks: {
+        'astro:config:done': ({ config }) => {
+          server = config.build.server;
+        },
         // Browsers run a script written into a page only by its hash, and only the build knows the ones it has written there.
         'astro:build:ssr': ({ manifest }) => {
           const hashes = manifest.inlinedScripts.map(([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`);
-          writeFileSync(new URL('./dist/server/inline-scripts.json', import.meta.url), JSON.stringify([...new Set(hashes)]));
+          writeFileSync(new URL('./inline-scripts.json', server), JSON.stringify([...new Set(hashes)]));
         },
       },
     },
@@ -39,7 +45,7 @@ export default defineConfig({
           for (const pattern of ['src/lang/??.json', 'themes/*/lang/??.json', 'plugins/*/lang/??.json'])
             for (const file of globSync(pattern).sort())
               Object.assign((words[path.basename(file, '.json')] ??= {}), JSON.parse(readFileSync(file, 'utf8')));
-          const folder = new URL('./dist/server/lang/', import.meta.url);
+          const folder = new URL('./lang/', server);
           mkdirSync(folder, { recursive: true });
           for (const [code, texts] of Object.entries(words)) writeFileSync(new URL(`${code}.json`, folder), JSON.stringify(texts));
         },
